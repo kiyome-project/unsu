@@ -11,7 +11,10 @@ IMAGE=$(sed -n 's/^ *image: \(docker.io\/hashicorp\/consul:[^ ]*\).*$/\1/p' "$RO
 NAMES="unsu-delta-plain unsu-delta-acl unsu-delta-exp unsu-delta-nonvoting unsu-delta-limits"
 TOKEN=00000000-0000-4000-8000-00000000abcd
 # shellcheck disable=SC2086 # list of names
-cleanup() { podman rm -f -t 0 $NAMES >/dev/null 2>&1 || true; }
+cleanup() {
+    podman rm -f -t 0 $NAMES >/dev/null 2>&1 || true
+    rm -f "$OUT.tmp"
+}
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 cleanup
@@ -28,13 +31,16 @@ tokens { initial_management = \"$TOKEN\" } }"
 start unsu-delta-exp -hcl 'experiments = ["resource-apis"]'
 start unsu-delta-nonvoting -non-voting-server
 start unsu-delta-limits -hcl 'limits { request_limits { mode = "enforcing" } }'
+ready=
 for _ in $(seq 1 60); do
     if podman exec unsu-delta-plain consul operator raft list-peers 2>/dev/null | grep -q leader &&
         podman exec unsu-delta-acl curl -sf -H "X-Consul-Token: $TOKEN" http://127.0.0.1:8500/v1/status/leader 2>/dev/null | grep -q 8300; then
+        ready=1
         break
     fi
     sleep 1
 done
+[ -n "$ready" ] || { echo "agents not ready after 60 s" >&2; exit 1; }
 sleep 5 # let the other agents finish start-up logging
 
 # Prints "METHOD PATH -> status body" (body cut at 200 bytes); token from $T.

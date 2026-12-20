@@ -15,7 +15,7 @@ Status: Phase 0 draft, 2026-12-20. Answers OQ-07 in `spec/12-decisions.md`: whic
 
 No Consul source was read for this document.
 
-Release line: CE images exist for 2.0.0 to 2.0.4 and 2.1.0 (and release candidates) on Docker Hub. The release notes label some highlights "Enterprise" and do not say which edition the rest applies to; an unlabelled item is not assumed to be in CE unless observed (marked below).
+Release line: CE images exist for 2.0.0 to 2.0.4, 2.1.0 and 2.1.1 (and release candidates and `-ubi` variants) on Docker Hub. The release notes label some highlights "Enterprise" and do not say which edition the rest applies to; an unlabelled item is not assumed to be in CE unless observed (marked below).
 
 ## 2. Removed or experimental surfaces
 

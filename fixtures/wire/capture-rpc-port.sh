@@ -48,7 +48,10 @@ cleanup
 mkdir -p "$(dirname "$OUT")"
 TMP=$(mktemp -d "$(dirname "$OUT")/.capture.XXXXXX")
 TLS=$(mktemp -d)
-chmod 755 "$TLS" # the agents run as the image's consul user
+# Must stay readable: the agents run as the image's consul user (uid 100), which maps to a host
+# subuid and cannot read a 0700 directory owned by the host user. Throwaway keys for a private
+# network without published ports; deleted on exit.
+chmod 755 "$TLS"
 podman network create --subnet "$P.0/24" "$NET" >/dev/null
 
 agent() { # name ip "source-ip=port=outdir ..." consul-args...

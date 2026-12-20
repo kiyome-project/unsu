@@ -14,6 +14,7 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `wire/capture.sh`, `wire/swap.sh`, `wire/swap_test.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
 | `wire/rpc-port/consul-2.1.1/` | Raw server RPC port recordings other than the M3 capture: internal gRPC (`0x08`), server to server (`0x01`, `0x04`, `0x08`), `0x03` TLS; `workload.log` (workload, probe results, server log lines) and `PROVENANCE` |
 | `wire/capture-rpc-port.sh` | Records `wire/rpc-port/consul-2.1.1/` (see "RPC port capture") |
+| `wire/rpc-port/EVIDENCE.txt` | Development observations without committed captures (client-side DNAT gap, native TLS without ALPN) |
 | `feature-delta/probe.sh`, `feature-delta/consul-2.1.1.txt` | CE edition and surface probe of dev-mode agents (CLI command lists, edition errors, start-up warnings, the RPC method list) for `docs/protocol/feature-delta.md` (OQ-07); no network, containers removed on exit |
 | `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
 | `dns/recorded/queries.jsonl`, `dns/recorded/ordering.jsonl` | Raw request/response hex plus decoded form per query; orderings seen over repeats |
@@ -114,8 +115,9 @@ The capture holds the client agent's own background RPC interleaved with
 the workload in `workload.log`, and bytes, sizes and indexes differ between runs. Consumers must
 not expect byte-identical captures; decode them, do not compare them.
 
-Known gap (M6): the client agent's internal gRPC (`0x08`) connection is not redirected by this
-rule and is missing from the recording (`docs/protocol/rpc.md` section 8.6). The RPC port capture
+Known gap (M6): in development runs this rule did not redirect the client agent's internal gRPC
+(`0x08`) connection, so this recording is expected to lack it (`docs/protocol/rpc.md` section 8.6,
+`wire/rpc-port/EVIDENCE.txt`). The RPC port capture
 below records on the server side instead.
 
 Also tested and rejected: setting the server's `advertise_addr` (same docs page) to the proxy,
