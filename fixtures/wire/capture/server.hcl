@@ -1,0 +1,9 @@
+datacenter       = "unsu-ref"
+data_dir         = "/consul/data"
+server           = true
+bootstrap_expect = 1
+bind_addr        = "0.0.0.0"
+client_addr      = "0.0.0.0"
+log_level        = "INFO"
+enable_script_checks       = false
+enable_local_script_checks = false

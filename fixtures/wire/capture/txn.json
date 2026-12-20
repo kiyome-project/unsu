@@ -1,0 +1,5 @@
+[
+  {"KV": {"Verb": "set", "Key": "capture/txn/a", "Value": "YQ=="}},
+  {"KV": {"Verb": "get", "Key": "capture/txn/a"}},
+  {"KV": {"Verb": "delete", "Key": "capture/txn/a"}}
+]

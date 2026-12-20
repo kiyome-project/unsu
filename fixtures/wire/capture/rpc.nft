@@ -1,0 +1,9 @@
+# Loaded into the client agent's network namespace before the agent starts:
+# its server RPC (TCP 8300) to the server goes to the recording proxy instead.
+# Gossip (8301) stays direct, so the client still learns the server's real address.
+table ip capture {
+  chain out {
+    type nat hook output priority dstnat;
+    ip daddr 10.89.231.10 tcp dport 8300 dnat to 10.89.231.20
+  }
+}
