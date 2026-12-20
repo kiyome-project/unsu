@@ -23,7 +23,7 @@ Machine-readable facts about Consul's wire types: type names, field names as the
 | `hashicorp/consul` v2.1.1 `api/` (own `LICENSE` blob `7c5baa4`, MPL-2.0, `../licenses.md`): `agent.go`, `health.go`, `operator_feature_gate.go` | MPL-2.0 | Go types of overlay fields the capture shows nil or zero; `FeatureGate` |
 | Build info of `/bin/consul` in the pinned 2.1.1 image (`go version -m`, as in `../rpc.md`) | observed | go-raftchunking v0.7.0 in 2.1.1 |
 | `fixtures/wire/rpc/consul-2.1.1/` (`conns/000.*`, `conns/001.*`, `snapshot.snap`, `workload.log`; image `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`) | observed | Every overlay entry; the tag facts of section 4 |
-| ronin `docs/protocol/schema/` (`README.md`, `roots.txt`, `nomad-2.0.7.toml`) | project document | Structure and overlay format |
+| ronin `docs/protocol/schema/` (`README.md`, `roots.txt`, `nomad-2.0.7.toml`) at commit fc89c6f | project document | Structure and overlay format |
 
 Nothing at v2.1.1 outside `api/`, the capture and the binary's build info was read.
 
@@ -60,7 +60,7 @@ type = "HealthCheckDefinition"  # Go type expression
 # underlying = "string"   # named non-struct type
 ```
 
-The overlay uses ronin's form: `[types.X] add = [{ name, wire, type, evidence }]` for added fields, `[types.X.change]` for changed fields, and `[types.X] evidence = ... fields = [...]` for new types. Fields may also carry `only = "json" | "msgpack"` and `omitempty_in = "json" | "msgpack"`; no entry uses them yet.
+The overlay uses ronin's form (commit fc89c6f): `[types.X] add = [{ name, wire, type, evidence }]` for added fields, `[types.X.change]` for changed fields, and `[types.X] evidence = ... fields = [...]` for new types. Fields may also carry `only = "json" | "msgpack"` and `omitempty_in = "json" | "msgpack"`; no entry uses them yet.
 
 ## 3. Types outside `agent/structs`
 
@@ -72,7 +72,7 @@ The extractor follows only types declared in `agent/structs`. These referenced t
 | `types.NodeID`, `types.CheckID` | `string` | String |
 | `api.KVOp`, `api.SessionOp`, `api.NodeOp`, `api.ServiceOp`, `api.CheckOp` | `string` (`api/txn.go`) | String (`Verb` in the `Txn.Apply` capture) |
 | `time.Duration` | int64 nanoseconds | Integer (`../rpc.md` section 4) |
-| `time.Time` (`CARoot.NotBefore`, `NotAfter`, `RotatedOutAt`; `FederationState.UpdatedAt`; `Intention.CreatedAt`, `UpdatedAt`; `*time.Time` in `SourceIntention`) | Go `time.Time` | Raw string of binary time bytes (`../snapshot.md` section 6; exact layout *open*) |
+| `time.Time` (`CARoot.NotBefore`, `NotAfter`, `RotatedOutAt`; `FederationState.UpdatedAt`; `Intention.CreatedAt`, `UpdatedAt`; `*time.Time` in `SourceIntention`) | Go `time.Time` | Raw string of binary time bytes (`../snapshot.md` section 6; layout observed: 15 bytes, version `01`, seconds, nanoseconds, offset; zero time `af 01` + 14 zero-ish bytes ending `ffff`) |
 
 Snapshot record values of types 16 and 29 are not in `agent/structs`; the overlay defines them (`IndexEntry`, `ChunkingState`, `ChunkInfo`).
 

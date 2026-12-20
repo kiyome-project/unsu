@@ -11,7 +11,7 @@ Status: Phase 0 draft, 2026-12-20. Covers connection types, yamux multiplexing, 
 | `hashicorp/yamux` `spec.md` | MPL-2.0 | Frame header layout in section 2, cross-checked against the capture |
 | `hashicorp/consul` at tag v1.16.1 (MPL-2.0 per `docs/protocol/licenses.md`): `agent/pool/conn.go`, `agent/pool/pool.go`, `agent/consul/rpc.go`, `agent/consul/snapshot_endpoint.go`, `agent/structs/snapshot.go`, `agent/structs/structs.go`, `agent/structs/txn.go`, `agent/consul/catalog_endpoint.go`, `agent/consul/health_endpoint.go`, `agent/consul/kvs_endpoint.go`, `agent/consul/session_endpoint.go`, `agent/consul/txn_endpoint.go`, `go.mod` | MPL-2.0 | Connection type bytes, dispatch rules, yamux use, codec handle, snapshot connection flow, endpoint method signatures, struct names and field lists |
 | `hashicorp/consul-net-rpc` at `156cfab66a69` (the module version `go.mod` of v1.16.1 requires), `net-rpc-msgpackrpc/codec.go`. Nearest `LICENSE`: `net-rpc-msgpackrpc/LICENSE.md` (opened: MIT, "Copyright (c) 2013 HashiCorp, Inc."). Repo root `LICENSE` (opened): MPL-2.0. The vendored `go-msgpack/LICENSE` (opened, header and clauses): BSD-3-Clause, "Copyright (c) 2012, 2013 Ugorji Nwoke"; no file under `go-msgpack/` was read | MIT | Request/response framing: header then body, buffered writes |
-| ronin `docs/protocol/rpc.md` (Nomad 2.0.7 capture, Phase 0 codec spike) | project document | Structural model; the codec comparison in section 4 |
+| ronin `docs/protocol/rpc.md` at commit fc89c6f (Nomad 2.0.7 capture, Phase 0 codec spike; `git -C ../ronin show fc89c6f:docs/protocol/rpc.md`) | project document | Structural model; the codec comparison in section 4 |
 
 Nothing at v2.1.1 outside the capture and the binary's build info was read. The v1.16.1 structs are a base: the 2.1.1 wire shape was checked against the capture, and every difference is listed in section 5.
 
@@ -27,7 +27,7 @@ A client opens a TCP connection to the server RPC port (8300 in the reference cl
 | `0x03` | RPCTLS | TLS upgrade, then another type byte inside TLS | from v1.16.1; not observed (*open*) |
 | `0x04` | RPCMultiplexV2 | yamux session carrying msgpack-RPC streams | **observed** (`conns/000`) |
 | `0x05` | RPCSnapshot | One snapshot save or restore per connection | **observed** (`conns/001`) |
-| `0x06` | RPCGossip | WAN gossip over a multiplexed stream (enterprise code path in v1.16.1) | from v1.16.1; not observed |
+| `0x06` | RPCGossip | Stream-level only: not a connection type. Inside a `0x04` session a stream starting with `0x06` is WAN gossip over RPC (mesh-gateway federation); in v1.16.1 the handler is enterprise code and CE closes the stream and logs an unrecognised RPC byte. The config key `connect.enable_mesh_gateway_wan_federation` exists in CE (`config.md`) | from v1.16.1 (`agent/consul/rpc.go`); not observed |
 | `0x07` | RPCTLSInsecure | Like `0x03` but incoming-verify is disabled for that call (used by auto-encrypt sign only) | from v1.16.1; not observed |
 | `0x08` | RPCGRPC | Internal gRPC | from v1.16.1; not observed (*open*) |
 | `0x09` | RPCRaftForwarding | Raft forwarding | from v1.16.1; not observed |
@@ -67,7 +67,7 @@ Header keys are sorted byte-wise, so the response header writes `Error` first. T
 
 Build info of the 2.1.1 binary (`go version -m`, Go go1.26.11): `github.com/hashicorp/yamux v0.1.2`, `github.com/hashicorp/go-msgpack/v2 v2.1.5`, `github.com/hashicorp/consul-net-rpc v0.0.0-20260422052036-0160352460d6`. v1.16.1 required yamux `v0.0.0-20211028200310-0bc27b27de87` and consul-net-rpc `v0.0.0-20221205195236-156cfab66a69` (with its own `go-msgpack/codec`).
 
-## 4. Codec settings compared with ronin's `rpc.md` section 3
+## 4. Codec settings compared with ronin's `rpc.md` section 3 (commit fc89c6f)
 
 The decoding handle in v1.16.1 sets only: raw msgpack strings decode as strings (`RawToString`), and untyped maps decode as `map[string]interface{}`. Encoding settings are defaults. Observed over all 43 header-plus-body messages of `conns/000` (22 requests, 21 responses; the 24 client and 23 server yamux frames include window updates and the unanswered blocking request):
 
@@ -78,7 +78,7 @@ The decoding handle in v1.16.1 sets only: raw msgpack strings decode as strings 
 | Unsigned integers | Not observed: no unsigned field above 127 occurs (all indexes are fixint, no `cc`). Rule assumed from ronin: smallest unsigned form | Not observed; ronin rule |
 | Positive signed integers | **Unsigned forms** (signedness inferred from the v1.16.1 field types: `Port` is `int`, the others `time.Duration`; 2.1.1 types not read): `Port` 8080 is `cd 1f 90`; `MaxStaleDuration` 2 s (int64 ns) is `ce`; `MaxQueryTime` 60 s and `LockDelay` 15 s are `cf` | **Different.** ronin: signed positive above 127 takes the smallest signed form (300 is `d1 01 2c`). Not observed here: negative integers, so the signed form for negatives is *open* |
 | Floats | None in the capture | *open* |
-| `time.Time` | No time value in the capture (*open*) | ronin: 15-byte binary form |
+| `time.Time` | 15-byte binary form as a raw string (`af`): `01`, int64 seconds since year 1, int32 nanoseconds, int16 offset (`ffff` = UTC); observed in the snapshot, `snapshot.md` section 6. No RPC message in the capture carries one | ronin: 15-byte binary form; same size, layout equality not compared byte by byte |
 | Durations | int64 nanoseconds (`MaxQueryTime` 60e9, `LockDelay` 15e9) | Same |
 | Struct encoding | Map keyed by field name, keys in byte-wise sorted order; all struct maps sorted (e.g. `APIGateway` before `AllowNotModifiedResponse`) | Same |
 | Nil pointers, slices, maps | `c0`. A nil `Header`, `Checks`, `Service`, `Ops` entry member is `c0`; an empty non-nil `TaggedAddresses` is `80` | Same for nil |
@@ -105,7 +105,7 @@ All on `conns/000`. Datacenter in the capture: `unsu-ref`. Request/response fiel
 | `Catalog.Deregister` | agent (21) | `DeregisterRequest` | `struct{}` | `Node`, `ServiceID`, `CheckID`, `Datacenter`, `PeerName`, `Token` |
 | `Catalog.ListServices` | workload (13, 22) | `DCSpecificRequest` | `IndexedServices` | Reply `Services`: map service name to tag list |
 | `Health.ServiceNodes` | workload (14) | `ServiceSpecificRequest` | `IndexedCheckServiceNodes` | Reply `Nodes`: list of {`Node`, `Service`, `Checks`}. Request has extra fields in 2.1.1, see below |
-| `KVS.Apply` | workload (8, 11, 16, 18) | `KVSRequest` | `bool` | `Op` strings seen: `set`, `delete`, `lock`, `unlock`; `DirEnt` {`CreateIndex`, `Flags`, `Key`, `LockIndex`, `ModifyIndex`, `Session`, `Value`}. Reply `false` for set and delete, `true` for lock and unlock |
+| `KVS.Apply` | workload (8, 11, 16, 18) | `KVSRequest` | `bool` | `Op` strings seen: `set`, `delete`, `lock`, `unlock`; `DirEnt` {`CreateIndex`, `Flags`, `Key`, `LockIndex`, `ModifyIndex`, `Session`, `Value`}. Reply `false` for set and delete, `true` for lock and unlock (the HTTP `PUT`/`DELETE` of the same operations answer `true`: `http-api.md` KV section) |
 | `KVS.Get` | workload (9, 17) | `KeyRequest` | `IndexedDirEntries` | `Key`; reply `Entries` list of DirEntry |
 | `KVS.List` | workload (10) | `KeyRequest` | `IndexedDirEntries` | `Key` is the prefix (`capture/`) |
 | `Session.Apply` | workload (15, 19) | `SessionRequest` | `string` | `Op` `create` / `destroy`; `Session` {`Behavior`, `Checks`, `CreateIndex`, `ID`, `LockDelay`, `ModifyIndex`, `Name`, `Node`, `NodeChecks`, `ServiceChecks`, `TTL`}. Reply on create is the new session ID; on destroy `""` |
@@ -129,7 +129,7 @@ Observed on `conns/001`, a `consul snapshot save`:
 
 1. Client sends byte `0x05`, then a single msgpack map (no framing, no `Seq`): `AllowStale` false, `Datacenter` `unsu-ref`, `Op` 0, `Token` empty. Four keys, sorted. 45 bytes including the type byte. Struct: `SnapshotRequest`; `Op` 0 is `SnapshotSave`, 1 is `SnapshotRestore` (v1.16.1). The v1.16.1 comment calls the header JSON; on the wire it is msgpack.
 2. Server answers with one msgpack map: `Backend` 0, `ConsistencyLevel` "", `Error` "", `Index` 30, `KnownLeader` true, `LastContact` 0, `NotModified` false, `ResultsFilteredByACLs` false. Struct: `SnapshotResponse` (`Error` plus flattened `QueryMeta`), 104 bytes.
-3. Immediately after the header the server streams the snapshot archive (3651 bytes) until it closes the connection. The streamed bytes equal `fixtures/wire/rpc/consul-2.1.1/snapshot.snap` byte for byte. The archive is gzip (`1f 8b 08`) holding a tar of `meta.json`, `state.bin` and `SHA256SUMS`; its layout belongs to `snapshot.md` (*open*, SNAP).
+3. Immediately after the header the server streams the snapshot archive (3651 bytes) until it closes the connection. The streamed bytes equal `fixtures/wire/rpc/consul-2.1.1/snapshot.snap` byte for byte. The archive is gzip (`1f 8b 08`) holding a tar of `meta.json`, `state.bin` and `SHA256SUMS`; its layout is in `snapshot.md`.
 
 From v1.16.1 (not observed): the server may forward the request to the leader (unless `AllowStale`) or to another datacenter. For `SnapshotRestore` the client sends the header, then the archive bytes, then half-closes the write side; the server restores, then answers with the response header and an empty stream. A non-empty `Error` in the header means failure. Restore with `AllowStale` is refused. All operations need a management-level ACL token when ACLs are on (v1.16.1).
 
@@ -139,7 +139,7 @@ From v1.16.1 (not observed): the server may forward the request to the leader (u
 - Types `0x00`, `0x01`, `0x06`, `0x08`, `0x09` on 2.1.1; gossip and Raft transports; server-to-server forwarding.
 - Server-opened streams to client agents.
 - Error responses (`Error` non-empty and what the body is), blocking-query wake-ups, `NotModified` replies.
-- Negative integers, floats and `time.Time` encodings in Consul 2.1.1.
+- Negative integers and floats in Consul 2.1.1 (`time.Time` is settled: `snapshot.md` section 6).
 - The unsigned-forms difference to ronin: cause (codec fork or handle).
 - `Operator.FeatureGateGet` and other 2.x-only methods: struct names and schemas.
-- Per-method schemas: `docs/protocol/schema/`.
+- Per-method schemas beyond those listed: see `schema/` (`schema/README.md`).

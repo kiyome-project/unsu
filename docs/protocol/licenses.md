@@ -68,4 +68,6 @@ Roots of the 1.16 patch line:
 | `api/`, `sdk/`, `proto-public/` at v1.17.0 and later, including v2.1.1 (own MPL `LICENSE`) | Root and every other directory at v1.17.0 and later, including `agent/`, `agent/structs/`, `envoyextensions/`, `troubleshoot/` |
 | Public docs, the reference 2.1.1 binary as a black box, MPL/MIT/BSD/Apache dependencies | Anything whose nearest `LICENSE` is BUSL-1.1 |
 
+Project documents: ronin's protocol documents (`docs/protocol/`, including `schema/`) at the pinned commit fc89c6f are project documents, not Consul sources, and are allowed inputs for implementation agents (ruling R7). Cite them with the commit.
+
 Per-file check: a file inside an allowed tree is read only after confirming it is not a generated or vendored file with its own licence header.

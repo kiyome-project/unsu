@@ -1,6 +1,6 @@
 # DNS interface
 
-Status: Phase 0 draft. Covers DNS-001 and DNS-002 (lookup forms, record types, negative answers) for the
+Status: Phase 0 draft (2026-12-20). Covers DNS-001 and DNS-002 (lookup forms, record types, negative answers) for the
 default `dns_config` of Consul 2.1.1, observed as a black box. DNS-003 (configuration), DNS-005 (ACLs) and
 the forms that need extra setup are *open* (section 10). Facts and tables only; no source was read.
 
@@ -128,7 +128,7 @@ So without EDNS, answers are cut to 3 records and TC stays 0. The public static-
 (<https://developer.hashicorp.com/consul/docs/services/discovery/dns-static-lookups>) says that over UDP
 Consul truncates the results without setting the truncate bit, that TCP results are not truncated, and that
 for services with more than 500 instances the complete list may not be retrievable; the 3-record cut looks like a record-count limit, not a
-byte-size limit (the cause of the number 3 is *open*). That the 3 records are a random subset of the 20 was
+byte-size limit. The documented likely cause is `udp_answer_limit` (a separate key from `a_record_limit`; see config.md): it limits UDP answers to queries under 512 bytes, which matches the SRV cut on UDP but not on TCP. This is unconfirmed until a DNS-003 recording varies the key (*open*). That the 3 records are a random subset of the 20 was
 seen during development but is *not recorded*: the fixtures keep only counts for these queries (*open*). Smaller answers
 (`web`, 3 instances) are returned whole in every transport.
 
