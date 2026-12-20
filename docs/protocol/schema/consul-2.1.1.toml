@@ -1,0 +1,114 @@
+# Overlay: what Consul 2.1.1 adds to or changes in the v1.16.1 base schema.
+# Every entry carries its evidence (README.md, "Deriving the overlay").
+# Sources: fixtures/wire/rpc/consul-2.1.1 (msgpack: conns/000 RPC bodies, conns/001
+# snapshot header, snapshot.snap records), the MPL-2.0 api/ package of
+# hashicorp/consul v2.1.1 (Go types of fields the capture shows nil or zero),
+# hashicorp/consul v1.16.1 agent/consul/state and hashicorp/go-raftchunking v0.7.0
+# (MPL-2.0) for snapshot record types outside agent/structs.
+# Integer signedness cannot be read from the capture: Consul writes positive signed
+# integers in unsigned forms (../rpc.md section 4).
+# Fields typed "interface{}" were nil in every capture: kept as opaque values until a
+# capture shows them set; the api/ type is named in the evidence.
+
+# ---------------------------------------------------------------- omitempty
+# None. Every base field was present in every captured object of the 43 base struct
+# types the capture reaches (121 objects: RPC requests and replies, snapshot connection,
+# snapshot records), so no field is omitempty on the msgpack wire. With this overlay
+# applied, all 48 reached types (152 objects) match key for key.
+
+# ---------------------------------------------------------------- added fields
+
+[types.ConnectProxyConfig]
+add = [{ name = "LocalServicePorts", wire = "LocalServicePorts", type = "interface{}", evidence = "Catalog.Register request.Service.Proxy and snapshot 0.Service.Proxy: nil; api v2.1.1 AgentServiceConnectProxyConfig.LocalServicePorts is ServicePorts (list of {Name string, Port int, Default bool})" }]
+
+[types.HealthCheckDefinition]
+add = [
+  { name = "SessionName", wire = "SessionName", type = "string", evidence = "Catalog.Register request.Check.Definition, Health.NodeChecks response: string \"\"; api v2.1.1 HealthCheckDefinition.SessionName string" },
+  { name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool", evidence = "Catalog.Register request.Check.Definition, Health.NodeChecks response: false; api v2.1.1 HealthCheckDefinition.TCPUseTLS bool" },
+]
+
+[types.NodeService]
+add = [
+  { name = "AI", wire = "AI", type = "interface{}", evidence = "Catalog.Register request.Service, Health.ServiceNodes response, snapshot 0.Service: nil; api v2.1.1 AgentService.AI is *AgentServiceAI" },
+  { name = "Ports", wire = "Ports", type = "interface{}", evidence = "Catalog.Register request.Service, Health.ServiceNodes response, snapshot 0.Service: nil; api v2.1.1 AgentService.Ports is ServicePorts (list of {Name string, Port int, Default bool})" },
+]
+
+[types.QuerySource]
+add = [{ name = "DisableNode", wire = "DisableNode", type = "bool", evidence = "Catalog.ListServices, Health.ServiceNodes, Operator.FeatureGateGet requests .Source: false" }]
+
+[types.ServiceSpecificRequest]
+add = [
+  { name = "APIGateway", wire = "APIGateway", type = "bool", evidence = "Health.ServiceNodes request: false" },
+  { name = "HealthFilterType", wire = "HealthFilterType", type = "int", evidence = "Health.ServiceNodes request for /v1/health/service/web?passing=true: fixint 2; integer width and signedness open" },
+  { name = "PortName", wire = "PortName", type = "string", evidence = "Health.ServiceNodes request: string \"\"" },
+  { name = "SamenessGroup", wire = "SamenessGroup", type = "string", evidence = "Health.ServiceNodes request: string \"\"" },
+]
+
+# ---------------------------------------------------------------- new types
+# Operator.FeatureGateGet is not in v1.16.1. The Go names of its request and reply
+# structs are not wire-visible and were not read (BUSL); the names below are chosen
+# here. FeatureGate is the api v2.1.1 name of the same field set.
+
+[types.FeatureGateGetRequest]
+evidence = "Operator.FeatureGateGet request (Seq 2, 3): flattened query options plus Datacenter, Name, Node, NodeMetaFilters, PeerName, Source"
+fields = [
+  { name = "Datacenter", wire = "Datacenter", type = "string" },
+  { name = "Name", wire = "Name", type = "string", evidence = "string \"\"" },
+  { name = "Node", wire = "Node", type = "string", evidence = "string \"client-1\"" },
+  { name = "NodeMetaFilters", wire = "NodeMetaFilters", type = "map[string]string", evidence = "nil; same name as DCSpecificRequest.NodeMetaFilters" },
+  { name = "PeerName", wire = "PeerName", type = "string" },
+  { name = "Source", wire = "Source", type = "QuerySource", evidence = "map with the QuerySource keys including DisableNode" },
+  { embedded = true, type = "QueryOptions" },
+]
+
+[types.FeatureGateGetResponse]
+evidence = "Operator.FeatureGateGet response: Features, Uninitialized plus the flattened query meta; Uninitialized appears in no other reply, so it is not a QueryMeta field"
+fields = [
+  { name = "Features", wire = "Features", type = "[]FeatureGate", evidence = "array of 2 maps" },
+  { name = "Uninitialized", wire = "Uninitialized", type = "bool", evidence = "false" },
+  { embedded = true, type = "QueryMeta" },
+]
+
+[types.FeatureGate]
+evidence = "Operator.FeatureGateGet response.Features[]: the 14 keys of api v2.1.1 FeatureGate, types from there"
+fields = [
+  { name = "Name", wire = "Name", type = "string" },
+  { name = "Stage", wire = "Stage", type = "string" },
+  { name = "MinVersion", wire = "MinVersion", type = "string" },
+  { name = "DefaultEnabled", wire = "DefaultEnabled", type = "bool" },
+  { name = "BeforeMinimumVersion", wire = "BeforeMinimumVersion", type = "string" },
+  { name = "Description", wire = "Description", type = "string" },
+  { name = "Owner", wire = "Owner", type = "string" },
+  { name = "DesiredEnabled", wire = "DesiredEnabled", type = "bool" },
+  { name = "EffectiveEnabled", wire = "EffectiveEnabled", type = "bool" },
+  { name = "Eligible", wire = "Eligible", type = "bool" },
+  { name = "Source", wire = "Source", type = "string" },
+  { name = "Reason", wire = "Reason", type = "string" },
+  { name = "PolicyIndex", wire = "PolicyIndex", type = "uint64", evidence = "fixint 8" },
+  { name = "StatusIndex", wire = "StatusIndex", type = "uint64", evidence = "fixint 8" },
+]
+
+# ---------------------------------------------------------------- snapshot records outside agent/structs
+# Not 2.1.1 changes: record values whose v1.16.1 types live outside the extracted
+# directory. Names are the v1.16.1 / dependency Go names (not wire-visible).
+
+[types.IndexEntry]
+evidence = "snapshot 16 (23 records): {Key: table name, Value: Raft index}; v1.16.1 agent/consul/state/schema.go IndexEntry"
+fields = [
+  { name = "Key", wire = "Key", type = "string" },
+  { name = "Value", wire = "Value", type = "uint64" },
+]
+
+[types.ChunkingState]
+evidence = "snapshot 29: {ChunkMap: {}}; go-raftchunking v0.7.0 State (the module version of both v1.16.1 go.mod and the 2.1.1 binary build info)"
+fields = [{ name = "ChunkMap", wire = "ChunkMap", type = "map[uint64][]*ChunkInfo" }]
+
+[types.ChunkInfo]
+evidence = "go-raftchunking v0.7.0 ChunkInfo; not observed (ChunkMap empty in the capture)"
+fields = [
+  { name = "OpNum", wire = "OpNum", type = "uint64" },
+  { name = "SequenceNum", wire = "SequenceNum", type = "uint32" },
+  { name = "NumChunks", wire = "NumChunks", type = "uint32" },
+  { name = "Term", wire = "Term", type = "uint64" },
+  { name = "Data", wire = "Data", type = "[]byte" },
+]
