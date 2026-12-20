@@ -13,16 +13,22 @@ publish = false
 
 [workspace.dependencies]
 # shared crates (kiyome-crates), pinned by tag
+kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.1.5" }
+kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.1.5" }
+kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.1.5" }
 kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.1.5" }
 
 # runtime
 anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
+indexmap = { version = "2.14.2", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
 
 # test
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
 tempfile = "3.27.0"
+toml = "1.1.8"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

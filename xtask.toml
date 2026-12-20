@@ -6,3 +6,11 @@ sources = ["crates", "xtask"]
 
 [fixtures]
 index_header = "x-consul-index"
+
+# Wire schema, generated types and captured wire corpus (ADR-0014, docs/protocol/schema/).
+[schema]
+base = "docs/protocol/schema/consul-1.16.1.toml"
+overlay = "docs/protocol/schema/consul-2.1.1.toml"
+output = "crates/unsu-structs/src/generated.rs"
+title = "Consul wire types"
+wire_corpus = "fixtures/wire/rpc"
