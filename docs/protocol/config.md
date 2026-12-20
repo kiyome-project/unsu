@@ -1,6 +1,6 @@
 # Agent configuration
 
-Status: Phase 0 draft. Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
+Status: Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
 
 ## 1. Sources (CR-1)
 
@@ -146,7 +146,8 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `recursor_strategy` | string `sequential`/`random` | `sequential` |
 | `recursor_timeout` | duration | `2s` |
 | `disable_compression` | bool | not stated |
-| `a_record_limit` (`udp_answer_limit` deprecated) | int | no limit |
+| `udp_answer_limit` | int | not stated; deprecated since 1.0.7 in favour of `a_record_limit`; caps answer-section records of UDP responses to queries under 512 bytes only |
+| `a_record_limit` | int | no limit; caps A, AAAA and ANY answers on both UDP and TCP, shuffled first; does not apply to SRV |
 | `enable_additional_node_meta_txt` | bool | `true` |
 | `soa.expire` / `refresh` / `retry` / `min_ttl` | int seconds | 86400 / 3600 / 600 / 0 |
 | `use_cache`, `cache_max_age` | bool, duration | not stated |

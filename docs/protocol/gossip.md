@@ -1,12 +1,12 @@
 # Consul gossip delta (Serf over memberlist)
 
-Status: Phase 0 draft, 2026-12-20. This is a **delta** to ronin's `docs/protocol/gossip.md` (Nomad 2.0.7). Anything not listed here is the same as there: memberlist message types, msgpack encoding, encryption framing, compression, push/pull, packet framing, Serf tag encoding. Gaps are marked *open*.
+Status: Phase 0 draft, 2026-12-20. This is a **delta** to ronin's `docs/protocol/gossip.md` at commit fc89c6f (Nomad 2.0.7); "ronin" below always means that commit. Anything not listed here is the same as there: memberlist message types, msgpack encoding, encryption framing, compression, push/pull, packet framing, Serf tag encoding. Gaps are marked *open*.
 
 ## Sources (CR-1)
 
 | Source | Licence | Used for |
 |---|---|---|
-| ronin `docs/protocol/gossip.md` (`git show origin/main:docs/protocol/gossip.md`) | project document | Base this document differs from |
+| ronin `docs/protocol/gossip.md` at commit fc89c6f (`git -C ../ronin show fc89c6f:docs/protocol/gossip.md`) | project document | Base this document differs from |
 | `/bin/consul` of `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`, build info only (`go version -m`, method as in `rpc.md` section 3; Go go1.26.11) | observed | Module versions, section 1 |
 | Private cluster of that image on a podman network (one dc1 server, one dc2 server joined over WAN, one dc1 client; no published ports): `consul members [-wan] -detailed`, `/v1/agent/members[?wan=1]`, `/v1/agent/self`, `/v1/coordinate/nodes`, `/v1/coordinate/datacenters`, `consul keyring`, `consul event`, `/v1/event/list`, `consul info`, `consul rtt`, agent logs. A second cluster with `-encrypt` and a plaintext client | observed | Sections 2 to 7; `fixtures/wire/gossip/consul-2.1.1-*.json` (recorded twice, normalised copies identical) |
 | `hashicorp/consul` at tag v1.16.1 (MPL-2.0 per `docs/protocol/licenses.md`): `agent/consul/server_serf.go`, `agent/consul/client_serf.go`, `agent/consul/merge.go`, `agent/consul/merge_oss.go`, `agent/consul/segment_oss.go`, `agent/consul/config.go`, `agent/consul/server.go` (constants), `agent/metadata/server.go`, `agent/metadata/build.go`, `agent/keyring.go`, `agent/user_event.go`, `lib/serf/serf.go` | MPL-2.0 | Tag names and conditions, merge rules, user-event name prefix, keyring file names, Serf/memberlist settings. A base only: 2.1.1 behaviour was checked against the observations, and differences are listed |
@@ -27,7 +27,7 @@ Observed from listening sockets and `/v1/agent/self`:
 | LAN | agent bind address | **8301** | TCP and UDP | servers and clients |
 | WAN | agent bind address | **8302** | TCP and UDP | servers only (a client has no 8302 listener) |
 
-Differences from Nomad: Consul runs **two** Serf pools in a server (LAN and WAN) on separate ports, Nomad one port. The server's RPC port (8300) is not gossip. v1.16.1 also lists RPC byte `0x06` for WAN gossip over a multiplexed RPC stream (mesh-gateway federation); not observed (*open*).
+Differences from Nomad: Consul runs **two** Serf pools in a server (LAN and WAN) on separate ports, Nomad one port. The server's RPC port (8300) is not gossip. As in `rpc.md` section 1: byte `0x06` is a stream-level marker inside a yamux session (WAN gossip over RPC, mesh-gateway federation). v1.16.1 hands such streams to enterprise code and CE closes them with an unrecognised-byte log. The key `connect.enable_mesh_gateway_wan_federation` exists in CE. Not observed (*open*).
 
 - **Node names.** LAN: the node name (`gs1`). WAN: `<node>.<datacenter>` (`gs1.dc1`), as Nomad uses `<name>.<region>`.
 - **Join.** WAN join (`-retry-join-wan`) targets a server's 8302. A LAN member advertises its WAN port in the tag `wan_join_port` (section 4).
@@ -116,3 +116,15 @@ Same AES-GCM scheme as ronin section 3. Observed:
 - WAN gossip over RPC byte `0x06` / mesh gateways.
 - Leave and force-leave intent messages, reaping timings, flood of WAN joins (`SerfFloodInterval` 60 s in v1.16.1: servers join the other servers of their datacenter into the WAN pool).
 - Pcap-level verification of message bytes (the Serf wire is assumed identical to Nomad's because the library versions match).
+
+## 9. How to reproduce the tag fixtures
+
+*Reconstructed* from the task report and the flags named above; the original shell history was not kept, so each step marked (r) is rebuilt, not copied. Image: `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`.
+
+1. `podman network create unsu-gossip` (private; publish no ports, leave `reference` and ports 8500/8600 alone).
+2. dc1 server: `podman run -d --network unsu-gossip --name server1 <image> agent -server -bootstrap-expect=1 -node=server1 -datacenter=dc1 -client=0.0.0.0` (r). `-bootstrap-expect=1` yields tag `bootstrap=1` and no `expect` tag.
+3. dc2 server `server2` (`-datacenter=dc2`, same flags), then `consul join -wan server1` from it (r). dc1 client: `agent -retry-join=server1 -node=client1` (r).
+4. Wait until `consul members` shows all members alive and the WAN pool holds both servers (r).
+5. Record: `podman exec server1 curl -s localhost:8500/v1/agent/members` (LAN), the same with `?wan=1` for the WAN member; keep the member object per fixture name (`lan-server`, `lan-client`, `wan-server`) (r).
+6. Normalise: mask the `id` tag as `<node-id>`, mask node ids and addresses; sort keys (r). Repeat on a second fresh cluster and require identical files.
+7. `podman rm -f` the containers and `podman network rm unsu-gossip`.
