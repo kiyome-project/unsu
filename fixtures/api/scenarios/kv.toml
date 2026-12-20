@@ -1,0 +1,298 @@
+# KV store: put, get, raw, recurse, keys (separator), cas, flags, delete, acquire/release, blocking reads.
+# Routes: https://developer.hashicorp.com/consul/api-docs/kv and
+# https://developer.hashicorp.com/consul/api-docs/session (sessions for acquire/release), Consul v2.1.x
+# Indexes are ranks, session IDs are numbered by first appearance. `cas` uses the ModifyIndex
+# captured from the body (the recorder captures JSON pointers only), and blocking reads use
+# captured indexes.
+name = "kv"
+description = "kv put, get, raw, recurse, keys, cas, flags, delete, acquire/release with a session, blocking reads, errors"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex", "LockIndex", "x-consul-index"]
+headers = ["content-type", "x-consul-index", "x-consul-knownleader", "x-consul-effective-consistency", "x-consul-query-backend", "x-consul-default-acl-policy"]
+# Errors from a forwarded RPC repeat "rpc error making call: " once or twice, depending on how many
+# servers the request passed through (the client agent's server, then the leader).
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "get-missing"
+path = "/v1/kv/app/a"
+expect_status = 404
+
+[[step]]
+name = "put-a"
+method = "PUT"
+path = "/v1/kv/app/a?flags=42"
+body = "alpha"
+expect_status = 200
+
+[[step]]
+name = "put-b"
+method = "PUT"
+path = "/v1/kv/app/b"
+body = "beta"
+expect_status = 200
+
+[[step]]
+name = "put-sub"
+method = "PUT"
+path = "/v1/kv/app/sub/c"
+body = "gamma"
+expect_status = 200
+
+[[step]]
+name = "put-empty"
+method = "PUT"
+path = "/v1/kv/app/empty"
+expect_status = 200
+
+[[step]]
+name = "get-a"
+path = "/v1/kv/app/a"
+expect_status = 200
+capture = { idx = "/0/ModifyIndex" }
+
+[[step]]
+name = "get-raw"
+path = "/v1/kv/app/a?raw"
+raw = true
+expect_status = 200
+
+[[step]]
+name = "get-empty"
+path = "/v1/kv/app/empty"
+expect_status = 200
+
+[[step]]
+name = "get-recurse"
+path = "/v1/kv/app/?recurse"
+expect_status = 200
+
+[[step]]
+name = "get-keys"
+path = "/v1/kv/app/?keys"
+expect_status = 200
+
+[[step]]
+name = "get-keys-separator"
+path = "/v1/kv/app/?keys&separator=/"
+expect_status = 200
+
+[[step]]
+name = "get-keys-missing"
+path = "/v1/kv/nothing/?keys"
+expect_status = 404
+
+[[step]]
+name = "get-recurse-missing"
+path = "/v1/kv/nothing/?recurse"
+expect_status = 404
+
+[[step]]
+name = "cas-stale"
+method = "PUT"
+path = "/v1/kv/app/a?cas=1"
+body = "stale"
+expect_status = 200
+
+[[step]]
+name = "cas-ok"
+method = "PUT"
+path = "/v1/kv/app/a?cas=${idx}&flags=7"
+body = "alpha2"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "cas-create-only"
+method = "PUT"
+path = "/v1/kv/app/new?cas=0"
+body = "fresh"
+expect_status = 200
+
+[[step]]
+name = "cas-create-only-again"
+method = "PUT"
+path = "/v1/kv/app/new?cas=0"
+body = "again"
+expect_status = 200
+
+[[step]]
+name = "get-after-cas"
+path = "/v1/kv/app/a"
+expect_status = 200
+capture = { idx2 = "/0/ModifyIndex" }
+
+# Blocking read with an index in the past: answers immediately.
+[[step]]
+name = "blocking-past"
+path = "/v1/kv/app/a?index=1&wait=2s"
+expect_status = 200
+
+# Blocking read at the current index: nothing changes, so it waits for `wait` and answers unchanged.
+[[step]]
+name = "blocking-current"
+path = "/v1/kv/app/a?index=${idx2}&wait=1s"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "blocking-recurse-current"
+path = "/v1/kv/app/?recurse&index=${idx2}&wait=1s"
+path_template = true
+expect_status = 200
+
+# Session for acquire/release.
+[[step]]
+name = "session-create"
+method = "PUT"
+path = "/v1/session/create"
+body = '{"Name": "kv-lock", "Behavior": "release", "LockDelay": "0s"}'
+expect_status = 200
+capture = { sid = "/ID" }
+
+[[step]]
+name = "acquire"
+method = "PUT"
+path = "/v1/kv/lock/x?acquire=${sid}"
+body = "held"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "get-locked"
+path = "/v1/kv/lock/x"
+expect_status = 200
+
+[[step]]
+name = "acquire-again-same-session"
+method = "PUT"
+path = "/v1/kv/lock/x?acquire=${sid}"
+body = "held2"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "session-create-other"
+method = "PUT"
+path = "/v1/session/create"
+body = '{"Name": "kv-lock-2", "LockDelay": "0s"}'
+expect_status = 200
+capture = { sid2 = "/ID" }
+
+[[step]]
+name = "acquire-other-session"
+method = "PUT"
+path = "/v1/kv/lock/x?acquire=${sid2}"
+body = "steal"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "release-wrong-session"
+method = "PUT"
+path = "/v1/kv/lock/x?release=${sid2}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "release"
+method = "PUT"
+path = "/v1/kv/lock/x?release=${sid}"
+body = "free"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "get-released"
+path = "/v1/kv/lock/x"
+expect_status = 200
+
+[[step]]
+name = "acquire-unknown-session"
+method = "PUT"
+path = "/v1/kv/lock/y?acquire=00000000-0000-4000-8000-0000000000ff"
+body = "x"
+expect_status = 500
+
+# Deleting a session that holds a lock with behavior=release keeps the key and clears the Session field.
+[[step]]
+name = "acquire-before-destroy"
+method = "PUT"
+path = "/v1/kv/lock/x?acquire=${sid}"
+body = "again"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "session-destroy"
+method = "PUT"
+path = "/v1/session/destroy/${sid}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "get-after-destroy"
+path = "/v1/kv/lock/x"
+expect_status = 200
+
+[[step]]
+name = "delete-cas-wrong"
+method = "DELETE"
+path = "/v1/kv/app/a?cas=1"
+expect_status = 200
+
+[[step]]
+name = "delete-a"
+method = "DELETE"
+path = "/v1/kv/app/a"
+expect_status = 200
+
+[[step]]
+name = "delete-missing"
+method = "DELETE"
+path = "/v1/kv/app/never-existed"
+expect_status = 200
+
+[[step]]
+name = "get-deleted"
+path = "/v1/kv/app/a"
+expect_status = 404
+
+[[step]]
+name = "delete-recurse"
+method = "DELETE"
+path = "/v1/kv/app/?recurse"
+expect_status = 200
+
+[[step]]
+name = "get-recurse-after"
+path = "/v1/kv/app/?recurse"
+expect_status = 404
+
+[[step]]
+name = "put-bad-flags"
+method = "PUT"
+path = "/v1/kv/app/z?flags=abc"
+body = "x"
+expect_status = 500
+
+[[step]]
+name = "put-bad-cas"
+method = "PUT"
+path = "/v1/kv/app/z?cas=abc"
+body = "x"
+expect_status = 500
+
+[[step]]
+name = "put-no-key"
+method = "PUT"
+path = "/v1/kv/"
+body = "x"
+expect_status = 400
+
+[[step]]
+name = "post-not-allowed"
+method = "POST"
+path = "/v1/kv/app/a"
+expect_status = 405

@@ -1,0 +1,919 @@
+{
+  "scenario": "txn",
+  "steps": [
+    {
+      "name": "set-and-get",
+      "request": {
+        "body": [
+          {
+            "KV": {
+              "Flags": 5,
+              "Key": "t/a",
+              "Value": "YWxwaGE=",
+              "Verb": "set"
+            }
+          },
+          {
+            "KV": {
+              "Key": "t/b",
+              "Value": "YmV0YQ==",
+              "Verb": "set"
+            }
+          },
+          {
+            "KV": {
+              "Key": "t/a",
+              "Verb": "get"
+            }
+          },
+          {
+            "KV": {
+              "Key": "t/",
+              "Verb": "get-tree"
+            }
+          },
+          {
+            "KV": {
+              "Key": "t/none",
+              "Verb": "check-not-exists"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": null,
+          "Results": [
+            {
+              "KV": {
+                "CreateIndex": "<index:2>",
+                "Flags": 5,
+                "Key": "t/a",
+                "LockIndex": 0,
+                "ModifyIndex": "<index:2>",
+                "Value": null
+              }
+            },
+            {
+              "KV": {
+                "CreateIndex": "<index:2>",
+                "Flags": 0,
+                "Key": "t/b",
+                "LockIndex": 0,
+                "ModifyIndex": "<index:2>",
+                "Value": null
+              }
+            },
+            {
+              "KV": {
+                "CreateIndex": "<index:2>",
+                "Flags": 5,
+                "Key": "t/a",
+                "LockIndex": 0,
+                "ModifyIndex": "<index:2>",
+                "Value": "YWxwaGE="
+              }
+            },
+            {
+              "KV": {
+                "CreateIndex": "<index:2>",
+                "Flags": 5,
+                "Key": "t/a",
+                "LockIndex": 0,
+                "ModifyIndex": "<index:2>",
+                "Value": "YWxwaGE="
+              }
+            },
+            {
+              "KV": {
+                "CreateIndex": "<index:2>",
+                "Flags": 0,
+                "Key": "t/b",
+                "LockIndex": 0,
+                "ModifyIndex": "<index:2>",
+                "Value": "YmV0YQ=="
+              }
+            }
+          ]
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "read-index",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/t/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 5,
+            "Key": "t/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "YWxwaGE="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "cas-and-check-index",
+      "request": {
+        "body": [
+          {
+            "KV": {
+              "Index": "<volatile>",
+              "Key": "t/a",
+              "Verb": "check-index"
+            }
+          },
+          {
+            "KV": {
+              "Index": "<volatile>",
+              "Key": "t/a",
+              "Value": "YWxwaGEy",
+              "Verb": "cas"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": null,
+          "Results": [
+            {
+              "KV": {
+                "CreateIndex": "<index:2>",
+                "Flags": 5,
+                "Key": "t/a",
+                "LockIndex": 0,
+                "ModifyIndex": "<index:2>",
+                "Value": null
+              }
+            },
+            {
+              "KV": {
+                "CreateIndex": "<index:2>",
+                "Flags": 0,
+                "Key": "t/a",
+                "LockIndex": 0,
+                "ModifyIndex": "<index:3>",
+                "Value": null
+              }
+            }
+          ]
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "rollback",
+      "request": {
+        "body": [
+          {
+            "KV": {
+              "Key": "t/c",
+              "Value": "Yw==",
+              "Verb": "set"
+            }
+          },
+          {
+            "KV": {
+              "Index": "<volatile>",
+              "Key": "t/a",
+              "Value": "eA==",
+              "Verb": "cas"
+            }
+          },
+          {
+            "KV": {
+              "Key": "t/b",
+              "Verb": "check-not-exists"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": [
+            {
+              "OpIndex": 1,
+              "What": "failed to set key \"t/a\", index is stale"
+            },
+            {
+              "OpIndex": 2,
+              "What": "key \"t/b\" exists"
+            }
+          ],
+          "Results": null
+        },
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 409
+      }
+    },
+    {
+      "name": "get-c-after-rollback",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/t/c"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "get-missing-key-in-txn",
+      "request": {
+        "body": [
+          {
+            "KV": {
+              "Key": "t/none",
+              "Verb": "get"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "",
+          "Errors": [
+            {
+              "OpIndex": 0,
+              "What": "key \"t/none\" doesn't exist"
+            }
+          ],
+          "Index": "<volatile>",
+          "KnownLeader": true,
+          "LastContact": 0,
+          "NotModified": false,
+          "Results": null,
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true"
+        },
+        "status": 409
+      }
+    },
+    {
+      "name": "session-create",
+      "request": {
+        "body": {
+          "LockDelay": "0s",
+          "Name": "txn-lock"
+        },
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:1>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "lock-unlock",
+      "request": {
+        "body": [
+          {
+            "KV": {
+              "Key": "t/lock",
+              "Session": "<uuid:1>",
+              "Value": "bG9jaw==",
+              "Verb": "lock"
+            }
+          },
+          {
+            "KV": {
+              "Key": "t/lock",
+              "Session": "<uuid:1>",
+              "Value": "ZnJlZQ==",
+              "Verb": "unlock"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": null,
+          "Results": [
+            {
+              "KV": {
+                "CreateIndex": "<index:4>",
+                "Flags": 0,
+                "Key": "t/lock",
+                "LockIndex": "<index:1>",
+                "ModifyIndex": "<index:4>",
+                "Session": "<uuid:1>",
+                "Value": null
+              }
+            },
+            {
+              "KV": {
+                "CreateIndex": "<index:4>",
+                "Flags": 0,
+                "Key": "t/lock",
+                "LockIndex": "<index:1>",
+                "ModifyIndex": "<index:4>",
+                "Value": null
+              }
+            }
+          ]
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "delete-ops",
+      "request": {
+        "body": [
+          {
+            "KV": {
+              "Key": "t/b",
+              "Verb": "delete"
+            }
+          },
+          {
+            "KV": {
+              "Key": "t/lock",
+              "Verb": "delete-tree"
+            }
+          },
+          {
+            "KV": {
+              "Index": "<volatile>",
+              "Key": "t/a",
+              "Verb": "delete-cas"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": [
+            {
+              "OpIndex": 2,
+              "What": "failed to delete key \"t/a\", index is stale"
+            }
+          ],
+          "Results": null
+        },
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 409
+      }
+    },
+    {
+      "name": "delete-ops-ok",
+      "request": {
+        "body": [
+          {
+            "KV": {
+              "Key": "t/b",
+              "Verb": "delete"
+            }
+          },
+          {
+            "KV": {
+              "Key": "t/lock",
+              "Verb": "delete-tree"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": null,
+          "Results": []
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-needs-committed-service",
+      "request": {
+        "body": [
+          {
+            "Node": {
+              "Node": {
+                "Address": "192.0.2.70",
+                "Node": "txn-node"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Service": {
+              "Node": "txn-node",
+              "Service": {
+                "ID": "svc1",
+                "Port": 80,
+                "Service": "txn-svc"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Check": {
+              "Check": {
+                "CheckID": "chk1",
+                "Name": "c",
+                "Node": "txn-node",
+                "ServiceID": "svc1",
+                "Status": "passing"
+              },
+              "Verb": "set"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": [
+            {
+              "OpIndex": 2,
+              "What": "unknown service ID \"svc1\" for check ID \"chk1\""
+            }
+          ],
+          "Results": null
+        },
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 409
+      }
+    },
+    {
+      "name": "node-service",
+      "request": {
+        "body": [
+          {
+            "Node": {
+              "Node": {
+                "Address": "192.0.2.70",
+                "Node": "txn-node"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Service": {
+              "Node": "txn-node",
+              "Service": {
+                "ID": "svc1",
+                "Port": 80,
+                "Service": "txn-svc"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Node": {
+              "Node": {
+                "Node": "txn-node"
+              },
+              "Verb": "get"
+            }
+          },
+          {
+            "Service": {
+              "Node": "txn-node",
+              "Service": {
+                "ID": "svc1"
+              },
+              "Verb": "get"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": null,
+          "Results": [
+            {
+              "Node": {
+                "Address": "192.0.2.70",
+                "CreateIndex": "<index:5>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": null,
+                "ModifyIndex": "<index:5>",
+                "Node": "txn-node",
+                "TaggedAddresses": null
+              }
+            },
+            {
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:5>",
+                "EnableTagOverride": false,
+                "ID": "svc1",
+                "Meta": null,
+                "ModifyIndex": "<index:5>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "txn-svc",
+                "Tags": null,
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Node": {
+                "Address": "192.0.2.70",
+                "CreateIndex": "<index:5>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": null,
+                "ModifyIndex": "<index:5>",
+                "Node": "txn-node",
+                "TaggedAddresses": null
+              }
+            },
+            {
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:5>",
+                "EnableTagOverride": false,
+                "ID": "svc1",
+                "Meta": null,
+                "ModifyIndex": "<index:5>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "txn-svc",
+                "Tags": null,
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ]
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check",
+      "request": {
+        "body": [
+          {
+            "Check": {
+              "Check": {
+                "CheckID": "chk1",
+                "Name": "c",
+                "Node": "txn-node",
+                "ServiceID": "svc1",
+                "Status": "passing"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Check": {
+              "Check": {
+                "CheckID": "chk1",
+                "Node": "txn-node"
+              },
+              "Verb": "get"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": null,
+          "Results": [
+            {
+              "Check": {
+                "CheckID": "chk1",
+                "CreateIndex": "<index:6>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "c",
+                "Node": "txn-node",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "svc1",
+                "ServiceName": "txn-svc",
+                "ServiceTags": null,
+                "Status": "passing",
+                "Timeout": "",
+                "Type": ""
+              }
+            },
+            {
+              "Check": {
+                "CheckID": "chk1",
+                "CreateIndex": "<index:6>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "c",
+                "Node": "txn-node",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "svc1",
+                "ServiceName": "txn-svc",
+                "ServiceTags": null,
+                "Status": "passing",
+                "Timeout": "",
+                "Type": ""
+              }
+            }
+          ]
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-service-check-delete",
+      "request": {
+        "body": [
+          {
+            "Check": {
+              "Check": {
+                "CheckID": "chk1",
+                "Node": "txn-node"
+              },
+              "Verb": "delete"
+            }
+          },
+          {
+            "Service": {
+              "Node": "txn-node",
+              "Service": {
+                "ID": "svc1",
+                "Service": "txn-svc"
+              },
+              "Verb": "delete"
+            }
+          },
+          {
+            "Node": {
+              "Node": {
+                "Node": "txn-node"
+              },
+              "Verb": "delete"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": null,
+          "Results": []
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "empty",
+      "request": {
+        "body": [],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "",
+          "Errors": null,
+          "Index": "<volatile>",
+          "KnownLeader": true,
+          "LastContact": 0,
+          "NotModified": false,
+          "Results": [],
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "unknown-verb",
+      "request": {
+        "body": [
+          {
+            "KV": {
+              "Key": "t/x",
+              "Verb": "frobnicate"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "",
+          "Errors": [
+            {
+              "OpIndex": 0,
+              "What": "unknown KV operation: frobnicate"
+            }
+          ],
+          "Index": "<volatile>",
+          "KnownLeader": false,
+          "LastContact": 0,
+          "NotModified": false,
+          "Results": null,
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "false"
+        },
+        "status": 409
+      }
+    },
+    {
+      "name": "malformed",
+      "request": {
+        "body": {
+          "text": "{bad"
+        },
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "text": "Failed to parse body: invalid character 'b' looking for beginning of object key string"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "not-a-list",
+      "request": {
+        "body": {
+          "KV": {}
+        },
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "text": "Failed to parse body: json: cannot unmarshal object into Go value of type api.TxnOps"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "bad-base64",
+      "request": {
+        "body": [
+          {
+            "KV": {
+              "Key": "t/x",
+              "Value": "***",
+              "Verb": "set"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "text": "Failed to parse body: illegal base64 data at input byte 0"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "get-not-allowed",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "text": "method GET not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    }
+  ]
+}

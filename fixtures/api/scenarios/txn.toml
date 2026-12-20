@@ -1,0 +1,190 @@
+# Transactions: PUT /v1/txn with KV, node, service and check operations.
+# Routes: https://developer.hashicorp.com/consul/api-docs/txn (Consul v2.1.x)
+# Values are base64. Indexes are ranks; a failed transaction answers 409 with the failing
+# operation's index and reason, and applies nothing.
+name = "txn"
+description = "txn KV set/get/cas/check-index/delete/lock/unlock, get-tree, node/service/check ops, rollback, errors"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex", "LockIndex", "x-consul-index"]
+headers = ["content-type", "x-consul-index", "x-consul-knownleader", "x-consul-default-acl-policy"]
+# Index (the request's check-index/cas/delete-cas values, captured from an earlier read, and the
+# answer's own Index) is an absolute Raft index that differs between runs.
+volatile_keys = ["Index"]
+
+[[step]]
+name = "set-and-get"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"KV": {"Verb": "set", "Key": "t/a", "Value": "YWxwaGE=", "Flags": 5}},
+ {"KV": {"Verb": "set", "Key": "t/b", "Value": "YmV0YQ=="}},
+ {"KV": {"Verb": "get", "Key": "t/a"}},
+ {"KV": {"Verb": "get-tree", "Key": "t/"}},
+ {"KV": {"Verb": "check-not-exists", "Key": "t/none"}}]
+'''
+expect_status = 200
+
+[[step]]
+name = "read-index"
+path = "/v1/kv/t/a"
+expect_status = 200
+capture = { idx = "/0/ModifyIndex" }
+
+[[step]]
+name = "cas-and-check-index"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"KV": {"Verb": "check-index", "Key": "t/a", "Index": ${idx}}},
+ {"KV": {"Verb": "cas", "Key": "t/a", "Value": "YWxwaGEy", "Index": ${idx}}}]
+'''
+expect_status = 200
+
+[[step]]
+name = "rollback"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"KV": {"Verb": "set", "Key": "t/c", "Value": "Yw=="}},
+ {"KV": {"Verb": "cas", "Key": "t/a", "Value": "eA==", "Index": 1}},
+ {"KV": {"Verb": "check-not-exists", "Key": "t/b"}}]
+'''
+expect_status = 409
+
+[[step]]
+name = "get-c-after-rollback"
+path = "/v1/kv/t/c"
+expect_status = 404
+
+[[step]]
+name = "get-missing-key-in-txn"
+method = "PUT"
+path = "/v1/txn"
+body = '[{"KV": {"Verb": "get", "Key": "t/none"}}]'
+expect_status = 409
+
+[[step]]
+name = "session-create"
+method = "PUT"
+path = "/v1/session/create"
+body = '{"Name": "txn-lock", "LockDelay": "0s"}'
+expect_status = 200
+capture = { sid = "/ID" }
+
+[[step]]
+name = "lock-unlock"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"KV": {"Verb": "lock", "Key": "t/lock", "Value": "bG9jaw==", "Session": "${sid}"}},
+ {"KV": {"Verb": "unlock", "Key": "t/lock", "Value": "ZnJlZQ==", "Session": "${sid}"}}]
+'''
+expect_status = 200
+
+[[step]]
+name = "delete-ops"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"KV": {"Verb": "delete", "Key": "t/b"}},
+ {"KV": {"Verb": "delete-tree", "Key": "t/lock"}},
+ {"KV": {"Verb": "delete-cas", "Key": "t/a", "Index": ${idx}}}]
+'''
+expect_status = 409
+
+[[step]]
+name = "delete-ops-ok"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"KV": {"Verb": "delete", "Key": "t/b"}},
+ {"KV": {"Verb": "delete-tree", "Key": "t/lock"}}]
+'''
+expect_status = 200
+
+# A check that names a service registered earlier in the same transaction is refused: the
+# service is not visible yet.
+[[step]]
+name = "check-needs-committed-service"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"Node": {"Verb": "set", "Node": {"Node": "txn-node", "Address": "192.0.2.70"}}},
+ {"Service": {"Verb": "set", "Node": "txn-node", "Service": {"ID": "svc1", "Service": "txn-svc", "Port": 80}}},
+ {"Check": {"Verb": "set", "Check": {"Node": "txn-node", "CheckID": "chk1", "Name": "c", "Status": "passing", "ServiceID": "svc1"}}}]
+'''
+expect_status = 409
+
+[[step]]
+name = "node-service"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"Node": {"Verb": "set", "Node": {"Node": "txn-node", "Address": "192.0.2.70"}}},
+ {"Service": {"Verb": "set", "Node": "txn-node", "Service": {"ID": "svc1", "Service": "txn-svc", "Port": 80}}},
+ {"Node": {"Verb": "get", "Node": {"Node": "txn-node"}}},
+ {"Service": {"Verb": "get", "Node": "txn-node", "Service": {"ID": "svc1"}}}]
+'''
+expect_status = 200
+
+[[step]]
+name = "check"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"Check": {"Verb": "set", "Check": {"Node": "txn-node", "CheckID": "chk1", "Name": "c", "Status": "passing", "ServiceID": "svc1"}}},
+ {"Check": {"Verb": "get", "Check": {"Node": "txn-node", "CheckID": "chk1"}}}]
+'''
+expect_status = 200
+
+[[step]]
+name = "node-service-check-delete"
+method = "PUT"
+path = "/v1/txn"
+body = '''
+[{"Check": {"Verb": "delete", "Check": {"Node": "txn-node", "CheckID": "chk1"}}},
+ {"Service": {"Verb": "delete", "Node": "txn-node", "Service": {"ID": "svc1", "Service": "txn-svc"}}},
+ {"Node": {"Verb": "delete", "Node": {"Node": "txn-node"}}}]
+'''
+expect_status = 200
+
+[[step]]
+name = "empty"
+method = "PUT"
+path = "/v1/txn"
+body = '[]'
+expect_status = 200
+
+[[step]]
+name = "unknown-verb"
+method = "PUT"
+path = "/v1/txn"
+body = '[{"KV": {"Verb": "frobnicate", "Key": "t/x"}}]'
+expect_status = 409
+
+[[step]]
+name = "malformed"
+method = "PUT"
+path = "/v1/txn"
+body = '{bad'
+expect_status = 400
+
+[[step]]
+name = "not-a-list"
+method = "PUT"
+path = "/v1/txn"
+body = '{"KV": {}}'
+expect_status = 400
+
+[[step]]
+name = "bad-base64"
+method = "PUT"
+path = "/v1/txn"
+body = '[{"KV": {"Verb": "set", "Key": "t/x", "Value": "***"}}]'
+expect_status = 400
+
+[[step]]
+name = "get-not-allowed"
+path = "/v1/txn"
+expect_status = 405

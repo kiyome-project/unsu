@@ -1,0 +1,970 @@
+{
+  "scenario": "kv",
+  "steps": [
+    {
+      "name": "get-missing",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/a"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "put-a",
+      "request": {
+        "body": {
+          "text": "alpha"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/app/a?flags=42"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put-b",
+      "request": {
+        "body": {
+          "text": "beta"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/app/b"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put-sub",
+      "request": {
+        "body": {
+          "text": "gamma"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/app/sub/c"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put-empty",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/kv/app/empty"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:3>",
+            "Flags": 42,
+            "Key": "app/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:3>",
+            "Value": "YWxwaGE="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-raw",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/a?raw"
+      },
+      "response": {
+        "body": {
+          "raw": "alpha"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-empty",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/empty"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:6>",
+            "Flags": 0,
+            "Key": "app/empty",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:6>",
+            "Value": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-recurse",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:3>",
+            "Flags": 42,
+            "Key": "app/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:3>",
+            "Value": "YWxwaGE="
+          },
+          {
+            "CreateIndex": "<index:4>",
+            "Flags": 0,
+            "Key": "app/b",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:4>",
+            "Value": "YmV0YQ=="
+          },
+          {
+            "CreateIndex": "<index:6>",
+            "Flags": 0,
+            "Key": "app/empty",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:6>",
+            "Value": null
+          },
+          {
+            "CreateIndex": "<index:5>",
+            "Flags": 0,
+            "Key": "app/sub/c",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:5>",
+            "Value": "Z2FtbWE="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-keys",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/?keys"
+      },
+      "response": {
+        "body": [
+          "app/a",
+          "app/b",
+          "app/empty",
+          "app/sub/c"
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-keys-separator",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/?keys&separator=/"
+      },
+      "response": {
+        "body": [
+          "app/a",
+          "app/b",
+          "app/empty",
+          "app/sub/"
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-keys-missing",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/nothing/?keys"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "get-recurse-missing",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/nothing/?recurse"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "cas-stale",
+      "request": {
+        "body": {
+          "text": "stale"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/app/a?cas=1"
+      },
+      "response": {
+        "body": false,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "cas-ok",
+      "request": {
+        "body": {
+          "text": "alpha2"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/app/a?cas=${idx}&flags=7"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "cas-create-only",
+      "request": {
+        "body": {
+          "text": "fresh"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/app/new?cas=0"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "cas-create-only-again",
+      "request": {
+        "body": {
+          "text": "again"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/app/new?cas=0"
+      },
+      "response": {
+        "body": false,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-after-cas",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:3>",
+            "Flags": 7,
+            "Key": "app/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "YWxwaGEy"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "blocking-past",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/a?index=1&wait=2s"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:3>",
+            "Flags": 7,
+            "Key": "app/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "YWxwaGEy"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "blocking-current",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/a?index=${idx2}&wait=1s"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:3>",
+            "Flags": 7,
+            "Key": "app/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "YWxwaGEy"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "blocking-recurse-current",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/?recurse&index=${idx2}&wait=1s"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:3>",
+            "Flags": 7,
+            "Key": "app/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "YWxwaGEy"
+          },
+          {
+            "CreateIndex": "<index:4>",
+            "Flags": 0,
+            "Key": "app/b",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:4>",
+            "Value": "YmV0YQ=="
+          },
+          {
+            "CreateIndex": "<index:6>",
+            "Flags": 0,
+            "Key": "app/empty",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:6>",
+            "Value": null
+          },
+          {
+            "CreateIndex": "<index:8>",
+            "Flags": 0,
+            "Key": "app/new",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:8>",
+            "Value": "ZnJlc2g="
+          },
+          {
+            "CreateIndex": "<index:5>",
+            "Flags": 0,
+            "Key": "app/sub/c",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:5>",
+            "Value": "Z2FtbWE="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:8>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-create",
+      "request": {
+        "body": {
+          "Behavior": "release",
+          "LockDelay": "0s",
+          "Name": "kv-lock"
+        },
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:1>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "acquire",
+      "request": {
+        "body": {
+          "text": "held"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/lock/x?acquire=${sid}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-locked",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/lock/x"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:9>",
+            "Flags": 0,
+            "Key": "lock/x",
+            "LockIndex": "<index:1>",
+            "ModifyIndex": "<index:9>",
+            "Session": "<uuid:1>",
+            "Value": "aGVsZA=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:9>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "acquire-again-same-session",
+      "request": {
+        "body": {
+          "text": "held2"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/lock/x?acquire=${sid}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-create-other",
+      "request": {
+        "body": {
+          "LockDelay": "0s",
+          "Name": "kv-lock-2"
+        },
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:2>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "acquire-other-session",
+      "request": {
+        "body": {
+          "text": "steal"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/lock/x?acquire=${sid2}"
+      },
+      "response": {
+        "body": false,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "release-wrong-session",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/kv/lock/x?release=${sid2}"
+      },
+      "response": {
+        "body": false,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "release",
+      "request": {
+        "body": {
+          "text": "free"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/lock/x?release=${sid}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-released",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/lock/x"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:9>",
+            "Flags": 0,
+            "Key": "lock/x",
+            "LockIndex": "<index:1>",
+            "ModifyIndex": "<index:10>",
+            "Value": "ZnJlZQ=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:10>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "acquire-unknown-session",
+      "request": {
+        "body": {
+          "text": "x"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/lock/y?acquire=<uuid:3>"
+      },
+      "response": {
+        "body": {
+          "text": "<volatile>raft apply failed: invalid session \"<uuid:3>\""
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "acquire-before-destroy",
+      "request": {
+        "body": {
+          "text": "again"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/lock/x?acquire=${sid}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/destroy/${sid}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-after-destroy",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/lock/x"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:9>",
+            "Flags": 0,
+            "Key": "lock/x",
+            "LockIndex": "<index:2>",
+            "ModifyIndex": "<index:11>",
+            "Value": "YWdhaW4="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:11>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "delete-cas-wrong",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/kv/app/a?cas=1"
+      },
+      "response": {
+        "body": false,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "delete-a",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/kv/app/a"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "delete-missing",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/kv/app/never-existed"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-deleted",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/a"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "delete-recurse",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/kv/app/?recurse"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-recurse-after",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/app/?recurse"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:13>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "put-bad-flags",
+      "request": {
+        "body": {
+          "text": "x"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/app/z?flags=abc"
+      },
+      "response": {
+        "body": {
+          "text": "strconv.ParseUint: parsing \"abc\": invalid syntax"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "put-bad-cas",
+      "request": {
+        "body": {
+          "text": "x"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/app/z?cas=abc"
+      },
+      "response": {
+        "body": {
+          "text": "strconv.ParseUint: parsing \"abc\": invalid syntax"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "put-no-key",
+      "request": {
+        "body": {
+          "text": "x"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/"
+      },
+      "response": {
+        "body": {
+          "text": "Missing key name"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "post-not-allowed",
+      "request": {
+        "body": null,
+        "method": "POST",
+        "path": "/v1/kv/app/a"
+      },
+      "response": {
+        "body": {
+          "text": "method POST not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    }
+  ]
+}

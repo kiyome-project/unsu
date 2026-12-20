@@ -1,0 +1,244 @@
+# Agent-local services, checks and maintenance mode (the agent is the client, client-1).
+# Routes: https://developer.hashicorp.com/consul/api-docs/agent/service,
+# https://developer.hashicorp.com/consul/api-docs/agent/check,
+# https://developer.hashicorp.com/consul/api-docs/agent (maintenance)
+name = "agent"
+description = "agent service register/list/get/health/maintenance/deregister, checks, node maintenance, errors"
+
+[normalize]
+headers = ["content-type", "x-consul-default-acl-policy", "x-consul-contenthash", "x-consul-reason"]
+
+[[step]]
+name = "services-empty"
+path = "/v1/agent/services"
+expect_status = 200
+
+[[step]]
+name = "checks-empty"
+path = "/v1/agent/checks"
+expect_status = 200
+
+[[step]]
+name = "register"
+method = "PUT"
+path = "/v1/agent/service/register"
+body = '''
+{"ID": "web1", "Name": "web", "Tags": ["a", "b"], "Port": 8080, "Meta": {"v": "1"},
+ "Check": {"CheckID": "web1-ttl", "Name": "web ttl", "TTL": "30s"}}
+'''
+expect_status = 200
+
+[[step]]
+name = "register-second"
+method = "PUT"
+path = "/v1/agent/service/register"
+body = '{"Name": "db", "Address": "192.0.2.10", "Port": 5432, "Weights": {"Passing": 5, "Warning": 2}, "EnableTagOverride": true}'
+expect_status = 200
+
+[[step]]
+name = "services"
+path = "/v1/agent/services"
+expect_status = 200
+
+[[step]]
+name = "services-filter"
+path = "/v1/agent/services?filter=Service%20%3D%3D%20%22db%22"
+expect_status = 200
+
+[[step]]
+name = "service-one"
+path = "/v1/agent/service/web1"
+expect_status = 200
+
+[[step]]
+name = "checks-critical"
+path = "/v1/agent/checks"
+expect_status = 200
+
+[[step]]
+name = "check-pass"
+method = "PUT"
+path = "/v1/agent/check/pass/web1-ttl?note=ok"
+expect_status = 200
+
+[[step]]
+name = "check-warn"
+method = "PUT"
+path = "/v1/agent/check/warn/web1-ttl?note=slow"
+expect_status = 200
+
+[[step]]
+name = "check-update"
+method = "PUT"
+path = "/v1/agent/check/update/web1-ttl"
+body = '{"Status": "passing", "Output": "updated"}'
+expect_status = 200
+
+# The order of a service's checks in the aggregated health answers varies between runs, so these
+# steps keep a single check (the maintenance step answers in text form).
+[[step]]
+name = "health-passing"
+path = "/v1/agent/health/service/id/web1"
+expect_status = 200
+
+[[step]]
+name = "check-fail"
+method = "PUT"
+path = "/v1/agent/check/fail/web1-ttl?note=down"
+expect_status = 200
+
+[[step]]
+name = "health-by-id"
+path = "/v1/agent/health/service/id/web1"
+expect_status = 503
+
+[[step]]
+name = "health-by-name"
+path = "/v1/agent/health/service/name/web"
+expect_status = 503
+
+[[step]]
+name = "health-by-name-text"
+path = "/v1/agent/health/service/name/web?format=text"
+raw = true
+expect_status = 503
+
+[[step]]
+name = "health-unknown-id"
+path = "/v1/agent/health/service/id/nope"
+expect_status = 404
+
+[[step]]
+name = "health-unknown-name"
+path = "/v1/agent/health/service/name/nope"
+expect_status = 404
+
+[[step]]
+name = "check-pass-again"
+method = "PUT"
+path = "/v1/agent/check/pass/web1-ttl"
+expect_status = 200
+
+[[step]]
+name = "service-maintenance-on"
+method = "PUT"
+path = "/v1/agent/service/maintenance/web1?enable=true&reason=planned"
+expect_status = 200
+
+[[step]]
+name = "health-in-maintenance"
+path = "/v1/agent/health/service/id/web1?format=text"
+raw = true
+expect_status = 503
+
+[[step]]
+name = "check-register"
+method = "PUT"
+path = "/v1/agent/check/register"
+body = '{"ID": "node-ttl", "Name": "node ttl", "TTL": "1h", "Notes": "standalone"}'
+expect_status = 200
+
+[[step]]
+name = "checks"
+path = "/v1/agent/checks"
+expect_status = 200
+
+[[step]]
+name = "node-maintenance-on"
+method = "PUT"
+path = "/v1/agent/maintenance?enable=true"
+expect_status = 200
+
+[[step]]
+name = "checks-in-maintenance"
+path = "/v1/agent/checks"
+expect_status = 200
+
+[[step]]
+name = "node-maintenance-off"
+method = "PUT"
+path = "/v1/agent/maintenance?enable=false"
+expect_status = 200
+
+[[step]]
+name = "service-maintenance-off"
+method = "PUT"
+path = "/v1/agent/service/maintenance/web1?enable=false"
+expect_status = 200
+
+[[step]]
+name = "service-maintenance-no-enable"
+method = "PUT"
+path = "/v1/agent/service/maintenance/web1"
+expect_status = 400
+
+[[step]]
+name = "service-maintenance-unknown"
+method = "PUT"
+path = "/v1/agent/service/maintenance/nope?enable=true"
+expect_status = 404
+
+[[step]]
+name = "check-deregister"
+method = "PUT"
+path = "/v1/agent/check/deregister/node-ttl"
+expect_status = 200
+
+[[step]]
+name = "check-deregister-unknown"
+method = "PUT"
+path = "/v1/agent/check/deregister/nope"
+expect_status = 404
+
+[[step]]
+name = "check-pass-unknown"
+method = "PUT"
+path = "/v1/agent/check/pass/nope"
+expect_status = 404
+
+[[step]]
+name = "deregister-web"
+method = "PUT"
+path = "/v1/agent/service/deregister/web1"
+expect_status = 200
+
+[[step]]
+name = "deregister-db"
+method = "PUT"
+path = "/v1/agent/service/deregister/db"
+expect_status = 200
+
+[[step]]
+name = "deregister-unknown"
+method = "PUT"
+path = "/v1/agent/service/deregister/nope"
+expect_status = 404
+
+[[step]]
+name = "service-unknown"
+path = "/v1/agent/service/nope"
+expect_status = 404
+
+[[step]]
+name = "register-malformed"
+method = "PUT"
+path = "/v1/agent/service/register"
+body = '{bad'
+expect_status = 400
+
+[[step]]
+name = "register-no-name"
+method = "PUT"
+path = "/v1/agent/service/register"
+body = '{}'
+expect_status = 400
+
+[[step]]
+name = "register-get"
+path = "/v1/agent/service/register"
+expect_status = 405
+
+[[step]]
+name = "services-after"
+path = "/v1/agent/services"
+expect_status = 200

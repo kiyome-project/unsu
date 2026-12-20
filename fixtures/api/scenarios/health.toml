@@ -1,0 +1,118 @@
+# Health routes: node, checks, service, state.
+# Routes: https://developer.hashicorp.com/consul/api-docs/health (Consul v2.1.x)
+# The data comes from external nodes registered through the catalog (see `catalog`); lists
+# are filtered to them so the cluster's own nodes stay out of the recording.
+name = "health"
+description = "health node, checks, service (passing, tag, filter), state (any, passing, warning, critical)"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex", "x-consul-index"]
+headers = ["content-type", "x-consul-index", "x-consul-knownleader", "x-consul-effective-consistency", "x-consul-query-backend", "x-consul-default-acl-policy"]
+
+[[step]]
+name = "register-ext1"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-1", "Address": "192.0.2.51",
+ "Service": {"ID": "web1", "Service": "web", "Tags": ["v1"], "Port": 8080},
+ "Checks": [
+   {"CheckID": "web1-ok", "Name": "web ok", "Status": "passing", "Output": "fine", "ServiceID": "web1"},
+   {"CheckID": "node-warn", "Name": "node warn", "Status": "warning", "Output": "slow"}]}
+'''
+expect_status = 200
+
+[[step]]
+name = "register-ext2"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-2", "Address": "192.0.2.52",
+ "Service": {"ID": "web2", "Service": "web", "Tags": ["v2"], "Port": 8081},
+ "Check": {"CheckID": "web2-bad", "Name": "web bad", "Status": "critical", "Output": "down", "ServiceID": "web2"}}
+'''
+expect_status = 200
+
+[[step]]
+name = "node-ext1"
+path = "/v1/health/node/ext-1"
+expect_status = 200
+
+[[step]]
+name = "node-unknown"
+path = "/v1/health/node/nope"
+expect_status = 200
+
+[[step]]
+name = "checks-web"
+path = "/v1/health/checks/web"
+expect_status = 200
+
+[[step]]
+name = "checks-unknown"
+path = "/v1/health/checks/nope"
+expect_status = 200
+
+[[step]]
+name = "service-web"
+path = "/v1/health/service/web"
+expect_status = 200
+
+[[step]]
+name = "service-web-passing"
+path = "/v1/health/service/web?passing"
+expect_status = 200
+
+[[step]]
+name = "service-web-tag"
+path = "/v1/health/service/web?tag=v2"
+expect_status = 200
+
+[[step]]
+name = "service-web-filter"
+path = "/v1/health/service/web?filter=Service.Port%20%3D%3D%208080"
+expect_status = 200
+
+[[step]]
+name = "service-unknown"
+path = "/v1/health/service/nope"
+expect_status = 200
+
+[[step]]
+name = "state-any"
+path = "/v1/health/state/any?filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "state-passing"
+path = "/v1/health/state/passing?filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "state-warning"
+path = "/v1/health/state/warning?filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "state-critical"
+path = "/v1/health/state/critical?filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "state-unknown-name"
+path = "/v1/health/state/bogus"
+expect_status = 200
+
+[[step]]
+name = "cleanup-ext1"
+method = "PUT"
+path = "/v1/catalog/deregister"
+body = '{"Node": "ext-1"}'
+expect_status = 200
+
+[[step]]
+name = "cleanup-ext2"
+method = "PUT"
+path = "/v1/catalog/deregister"
+body = '{"Node": "ext-2"}'
+expect_status = 200

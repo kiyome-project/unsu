@@ -6,7 +6,7 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 
 | Path | Contents |
 |---|---|
-| `api/scenarios/*.toml` | Request sequences with capture and normalisation rules (`status`, `kv-smoke`) |
+| `api/scenarios/*.toml` | Request sequences with capture and normalisation rules: `status`, `kv-smoke` (M3), `agent-node`, `agent`, `catalog`, `health`, `kv`, `session`, `txn`, `conventions` (M4, `docs/protocol/http-api.md`) |
 | `api/recorded/*.json` | Normalised recordings from the reference cluster |
 | `api/record.sh` | Records scenarios, each against a fresh reference cluster |
 | `wire/gossip/consul-2.1.1-{lan-server,lan-client,wan-server}-tags.json` | Serf tag sets and protocol numbers of a LAN server, LAN client and WAN server member from `/v1/agent/members` (ids masked; recorded twice on private clusters, see `docs/protocol/gossip.md`) |
@@ -15,7 +15,7 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
 | `dns/recorded/queries.jsonl`, `dns/recorded/ordering.jsonl` | Raw request/response hex plus decoded form per query; orderings seen over repeats |
 
-The two API scenarios and the one capture prove the tools work; the corpus itself comes in M4.
+`status`, `kv-smoke` and the capture proved the tools in M3. The HTTP API core scenarios (M4 Task 7) are described in `docs/protocol/http-api.md`; the rest of the corpus follows in M4.
 
 ## The reference environment
 
@@ -23,7 +23,7 @@ The two API scenarios and the one capture prove the tools work; the corpus itsel
 `devenv/compose.yaml`) as datacenter `unsu-ref`: three servers and one client agent, with pinned
 node IDs so the catalog order is stable. No ACLs, TLS or gossip encryption. The client publishes
 HTTP 8500, DNS 8600 and gRPC 8502 on 127.0.0.1 only. `devenv/reference/ready.sh [--timeout N]`
-waits until there is a leader, four members are alive and the datacenter is `unsu-ref`
+waits until there is a leader, four members are alive, four `serfHealth` checks pass and the datacenter is `unsu-ref`
 (`devenv/reference/ready_test.sh` tests its parsers).
 
 ## Recording
@@ -63,6 +63,18 @@ this repository does not copy them. unsu's scenarios use these `[normalize]` set
 - `volatile_keys`: members' `Name`, `Addr`, `Tags`, `Meta` and `TaggedAddresses` in `status`;
   `/v1/agent/members` lists members in an order that varies between runs, so what identifies a member is
   masked and the shape stays.
+
+The M4 scenarios add these settings (reasons are in the scenario comments and in
+`docs/protocol/http-api.md` section 2):
+
+- `volatile_patterns = ['(rpc error making call: )+']` (`catalog`, `kv`, `session`): a forwarded RPC error
+  repeats that prefix once or twice, depending on the server the client agent picked.
+- `volatile_keys = ["Index"]` (`txn`): the request's `Index` values are captured Raft indexes and the
+  answer's own `Index` differs between runs.
+- `volatile_keys = ["x-consul-lastcontact"]` (`conventions`): the header is the contact age in milliseconds.
+- `agent-node` masks `DebugConfig`, `Coord` and `Stats` as well as the member identity keys.
+- Node lists are filtered (`?filter=Node matches "ext-.*"`) to the scenario's own nodes, so that the
+  cluster's startup indexes never enter a recording.
 
 The recorder captures JSON pointers only (`capture = { idx = "/0/ModifyIndex" }`), so a blocking
 read takes its index from the body (`kv-smoke`). Each scenario cites the public API page of its
@@ -112,5 +124,6 @@ All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c80
 |---|---|
 | `api/recorded/status.json` | `api/scenarios/status.toml` against the `reference` profile; routes from the public status, catalog and agent API docs |
 | `api/recorded/kv-smoke.json` | `api/scenarios/kv-smoke.toml` against the `reference` profile; routes from the public KV API docs |
+| `api/recorded/{agent-node,agent,catalog,health,kv,session,txn,conventions}.json` | the scenario of the same name, recorded on 2026-12-20, twice, and equal under `fixtures diff`; routes from the public API docs named in each scenario |
 | `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy), the `kiyome-xtask` tag and podman version |
 | `dns/recorded/` | `dns/record.sh` against the `reference` profile (twice, asserting agreement); client image `docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d`; see `docs/protocol/dns.md` ; `dns/normalise.py` masks `10.89.0.0/16` as the compose network, an assumption: the compose file does not pin the subnet |
