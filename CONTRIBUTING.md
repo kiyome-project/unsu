@@ -47,7 +47,7 @@ A PR passes all of these (the `ci` workflow runs them in the pinned image):
 
 1. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`
 2. `cargo nextest run --workspace`
-3. `cargo xtask layers`, `cargo xtask exemptions --check`
+3. `cargo xtask layers`, `cargo xtask exemptions --check`, `cargo xtask schema-check`, `cargo xtask structs-gen --check`
 4. `cargo deny check` (advisories, bans, licenses, sources), `cargo audit --deny warnings`, `cargo machete`, `typos`, `shellcheck`
 5. Coverage (`./dev cov`): >= 90 % line / 80 % branch per crate, >= 95 % / 90 % for the COV-3 crates, no drop against `coverage-baseline.json`, patch coverage >= 90 %
 6. `cargo xtask trace`: every touched requirement is referenced by a test (`// req: XXX-nnn`)

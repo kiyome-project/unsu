@@ -58,6 +58,8 @@ jobs:
       - run: typos
       - run: cargo xtask layers
       - run: cargo xtask exemptions --check
+      - run: cargo xtask schema-check
+      - run: cargo xtask structs-gen --check
       - run: shellcheck dev devenv/scripts/*.sh devenv/reference/*.sh fixtures/*/*.sh fixtures/wire/capture/*.sh
       - run: sh devenv/reference/ready_test.sh
       - run: sh fixtures/wire/swap_test.sh
