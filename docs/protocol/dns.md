@@ -96,7 +96,8 @@ Results for the names above, default configuration; "empty" is NOERROR with no a
 
 SOA and NS are answered for any name under the domain, also names that otherwise do not exist:
 `nosuch.service.consul SOA` is NOERROR with the SOA and the NS set in authority (the A query for the
-same name is NXDOMAIN), and `web-1.node.consul NS` returns the NS set. The SOA answer for node and service names carries the NS set in the authority section (and the servers' A records in additional). The values are:
+same name is NXDOMAIN), and `web-1.node.consul NS` returns the NS set. The SOA answer for node and service names carries the NS set in the authority
+section (and the servers' A records in additional). The values are:
 
 | Record | Contents |
 |---|---|
@@ -123,9 +124,10 @@ same name is NXDOMAIN), and `web-1.node.consul NS` returns the NS set. The SOA a
 | `big.service.consul SRV` | 3 records with 3 additional A records | all 20 SRV plus 20 A and OPT | all 20 SRV and 20 A |
 | `big.service.consul ANY` | 3 records | not tried | not tried |
 
-So without EDNS, answers are cut to 3 records and TC stays 0. The public DNS overview
-(<https://developer.hashicorp.com/consul/docs/services/discovery/dns-overview>) says UDP answers are
-truncated without setting TC and TCP answers are not; the 3-record cut looks like a record-count limit, not a
+So without EDNS, answers are cut to 3 records and TC stays 0. The public static-lookups page
+(<https://developer.hashicorp.com/consul/docs/services/discovery/dns-static-lookups>) says that over UDP
+Consul truncates the results without setting the truncate bit, that TCP results are not truncated, and that
+for services with more than 500 instances the complete list may not be retrievable; the 3-record cut looks like a record-count limit, not a
 byte-size limit (the cause of the number 3 is *open*). That the 3 records are a random subset of the 20 was
 seen during development but is *not recorded*: the fixtures keep only counts for these queries (*open*). Smaller answers
 (`web`, 3 instances) are returned whole in every transport.
