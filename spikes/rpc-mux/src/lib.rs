@@ -105,6 +105,8 @@ pub enum Closed {
     Handshake(String),
     /// Native TLS without an ALPN name.
     NoAlpn,
+    /// Native TLS with a negotiated name that has no handler.
+    UnknownAlpn(String),
     /// The handler failed.
     Handler(String),
 }
@@ -131,6 +133,7 @@ impl fmt::Display for Closed {
             Self::TlsInTls(b) => write!(f, "TLS-in-TLS refused (inner byte {b:#04x})"),
             Self::Handshake(e) => write!(f, "TLS handshake failed: {e}"),
             Self::NoAlpn => write!(f, "native TLS without an ALPN protocol name"),
+            Self::UnknownAlpn(name) => write!(f, "native TLS with unserved ALPN name {name:?}"),
             Self::Handler(e) => write!(f, "handler error: {e}"),
         }
     }
@@ -272,8 +275,15 @@ async fn route(
             Some(b"consul/rpc-multi") => Kind::Rpc,
             Some(b"consul/rpc-snapshot") => Kind::Snapshot,
             Some(b"consul/rpc-grpc") => Kind::Grpc,
-            // rustls negotiates only names in ALPN; what is left is Raft or Raft forwarding.
-            Some(name) => return Err(Closed::GoRaft(String::from_utf8_lossy(name).into_owned())),
+            Some(name @ (b"consul/raft" | b"consul/raft-forwarding")) => {
+                return Err(Closed::GoRaft(String::from_utf8_lossy(name).into_owned()));
+            }
+            // Unreachable while ALPN lists only the names above (rustls negotiates nothing else).
+            Some(name) => {
+                return Err(Closed::UnknownAlpn(
+                    String::from_utf8_lossy(name).into_owned(),
+                ));
+            }
         };
         return Ok((kind, Box::new(tls)));
     }

@@ -48,15 +48,22 @@ native TLS (rpc.md §8.4).
   (native TLS is recognised by it). Bytes `0x80` and up are avoided as well: they are where SSLv2-style
   hellos and msgpack maps and arrays of other protocols start.
 - **Away from the edge of Consul's range.** `0x0a`–`0x13` would sit next to Consul's bytes; `0x55` (ASCII
-  `U`) is easy to spot in a capture and is not the first byte of an HTTP/1 method, the HTTP/2 preface
+  `U`) is easy to spot in a capture and is not the first byte of an RFC 9110 method, the HTTP/2 preface
   (`P`) or an SSH banner.
-- **What a Go Consul server does with it** (the reverse direction of WIRE-005), from rpc.md §8.1 and §8.4:
-  without TLS, `0x55` is an unknown type byte and the connection is closed at once, as observed for `0x02`
-  and for `0x16` on a server without TLS (`unrecognized RPC byte: byte=2`, `byte=22`). A mutual-TLS-capable server reads any byte above
-  `0x09` as native TLS; `0x55` is not a TLS record type, so the handshake fails and the connection is
-  closed (the exact log line is not observed). Inside `0x03` the Go server dispatches on the inner byte;
-  only `0x01` and the ALPN name `consul/raft` reach its Raft handler (rpc.md §1, §8.4), so `0x55` cannot.
-  Go client agents only dial servers and never see the byte.
+- **What a Go Consul server does with it** (the reverse direction of WIRE-005).
+  - *From rpc.md:* a Go server reaches its Raft handler only through type byte `0x01` or the ALPN name
+    `consul/raft` (§1, §8.4). An unknown type byte, and an empty or unknown negotiated ALPN name, is
+    offered to an enterprise hook, and Consul CE closes the connection (§8.1, §8.4). Observed on CE for
+    `0x02` and for `0x16` on a server without TLS: closed at once, `unrecognized RPC byte: byte=2`,
+    `byte=22` (§8.1, `rpc-port` `workload.log`). By that rule a CE server without TLS closes a plain `0x55`
+    the same way (not observed for `0x55` itself).
+  - *Reasoning, not observed:* a mutual-TLS-capable server reads any first byte above `0x09` as native TLS
+    (§8.1); `0x55` is not a TLS record type, so the handshake fails and the connection is closed. Inside
+    `0x03` the Go server dispatches on the inner byte, but whether its native-TLS peek applies there is not
+    documented, so whether an inner `0x55` is handled as TLS-in-TLS or as an unknown byte is open. Either
+    way, by the §1/§8.4 map, `0x55` cannot reach the Raft handler. What an Enterprise hook does with `0x55`
+    is unknown.
+  - Go client agents only dial servers and never see the byte.
 
 ### Difference to Consul
 
@@ -66,7 +73,7 @@ sees a difference; the log names the byte instead of a TLS error.
 
 ## Evidence
 
-Spike: [`spikes/rpc-mux`](../../spikes/rpc-mux/README.md), commit `4e9c757`, `yamux` 0.14.1, `tonic` 0.14.11,
+Spike: [`spikes/rpc-mux`](../../spikes/rpc-mux/README.md), `yamux` 0.14.1, `tonic` 0.14.11,
 `hyper` 1.13.1, `rustls` 0.23.49 with aws-lc-rs, `tokio-rustls` 0.26.6, `rcgen` 0.14.12 (test CA generated
 at run time, no keys committed), `kiyome-codec`/`kiyome-testkit` v0.1.5. Tests: `spikes/rpc-mux/tests/mux.rs`,
 8 tests plus 2 unit tests of the frame counters, all passing; output in `spikes/rpc-mux/evidence.txt`
@@ -108,8 +115,12 @@ at run time, no keys committed), `kiyome-codec`/`kiyome-testkit` v0.1.5. Tests: 
 - `0x55` is unsu's Raft type byte on the wire, fixed from Phase 1 on; changing it needs a new ADR and
   breaks mixed-version unsu clusters.
 - WIRE-005 holds on both sides by construction: unsu closes `0x01`, `0x09`, `consul/raft` and
-  `consul/raft-forwarding` with a clear reason; a Go server cannot reach its Raft handler with `0x55`. The
-  exact Go log line for `0x55` (with and without TLS) is not observed yet: an item for the protocol team.
+  `consul/raft-forwarding` with a clear reason; a Go server cannot reach its Raft handler with `0x55`.
+  Open item for the protocol team: observe what a Go server does with `0x55` in three cases, plain, as
+  first byte on a mutual-TLS-capable server, and as inner byte after `0x03` (TLS-in-TLS or unknown byte,
+  and the log lines), and whether an Enterprise server's hook treats `0x55` differently from CE.
+- The accept loop must survive accept errors (for example `EMFILE`): log, back off and keep listening.
+  The spike's `serve` returns on the first accept error, which is acceptable only in a spike.
 - One deadline covers the type byte, the handshake and the inner byte. Idle timeouts after dispatch
   (yamux keepalive, HTTP/2 pings) belong to the handlers and are not covered by the spike.
 - `0x07`, `0x00` and the gossip and `rpc-single` ALPN names stay closed until a feature needs them;
@@ -127,4 +138,6 @@ at run time, no keys committed), `kiyome-codec`/`kiyome-testkit` v0.1.5. Tests: 
   Consul's range.
 - **Native TLS with an unsu ALPN name for Raft:** native TLS is used only through mesh gateways between
   datacenters (rpc.md §8.4); Raft stays inside a datacenter, where `0x03` is the norm.
-- **Hand every byte above `0x09` to rustls, like Consul:** same outcome for every client, worse logs.
+- **Hand every byte above `0x09` to rustls, like Consul:** incompatible with a plain `0x55` unless `0x55`
+  is checked first, so the rule would no longer be "above `0x09`" anyway; beyond that, the same outcome
+  for every client and worse logs.
