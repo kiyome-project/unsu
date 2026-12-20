@@ -9,7 +9,7 @@ ADRs live in `docs/adr/NNNN-title.md` (MADR format). Several ADRs adopt a ronin 
 | 0001 | Clean-room two-team process for Consul (D-05) | Accepted (counsel sign-off 2026-12-20, OQ-01) |
 | 0002 | openraft for consensus; no mixed Go/Rust server Raft groups (D-03; adopts ronin ADR-0002) | Proposed |
 | 0003 | redb for Raft log and agent local state (adopts ronin ADR-0003) | Proposed |
-| 0004 | Serf/memberlist: the shared in-house implementation (adopts ronin ADR-0004) | Spike (Consul tag set, WAN pool) |
+| 0004 | Serf/memberlist: the shared in-house implementation (adopts ronin ADR-0004) | Accepted (LAN pool proven; WAN, keyring, coordinates pending) |
 | 0005 | Server-rendered UI: askama + htmx 4 + Tabler, no SPA (D-10; adopts ronin ADR-0005) | Proposed |
 | 0006 | Code shared with ronin: which crates, where they live, how they are versioned (D-13) | Accepted (OQ-05, 2026-12-20) |
 | 0007 | Envoy API types (generated from `data-plane-api` vs an existing crate) and the ADS server | Spike |
