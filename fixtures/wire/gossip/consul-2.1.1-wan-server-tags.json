@@ -1,0 +1,32 @@
+{
+  "member": {
+    "DelegateCur": 4,
+    "DelegateMax": 5,
+    "DelegateMin": 2,
+    "Name": "server1.dc1",
+    "Port": 8302,
+    "ProtocolCur": 2,
+    "ProtocolMax": 5,
+    "ProtocolMin": 1,
+    "Status": 1,
+    "Tags": {
+      "acls": "0",
+      "bootstrap": "1",
+      "build": "2.1.1:294ca169",
+      "dc": "dc1",
+      "ft_fs": "1",
+      "ft_si": "1",
+      "grpc_tls_port": "8503",
+      "id": "<node-id>",
+      "port": "8300",
+      "raft_vsn": "3",
+      "role": "consul",
+      "segment": "",
+      "vsn": "2",
+      "vsn_max": "3",
+      "vsn_min": "2"
+    }
+  },
+  "normalised": "node id masked, node name replaced, no addresses",
+  "source": "Consul 2.1.1 (docker.io/hashicorp/consul@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04), GET /v1/agent/members?wan=1 on a dc1 server, WAN pool member gs1.dc1; masked: id, node name (server1.dc1)"
+}
