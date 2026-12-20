@@ -15,7 +15,7 @@ ADRs live in `docs/adr/NNNN-title.md` (MADR format). Several ADRs adopt a ronin 
 | 0007 | Envoy API types (generated from `data-plane-api` vs an existing crate) and the ADS server | Accepted (`envoy-types`) |
 | 0008 | Coverage gates and tooling (D-09; adopts ronin ADR-0008) | Proposed |
 | 0009 | Binary name `unsu`, `CONSUL_*` env compatibility (D-07) | Proposed |
-| 0010 | DNS server on `hickory-proto` with an in-house answer builder | Accepted (spike: 107/107 recorded queries, 2026-12-20) |
+| 0010 | DNS server on `hickory-proto` with an in-house answer builder | Accepted (spike: 107/107 built-form queries normalised-equal (PTR not built), 102/104 byte-equal, 2026-12-20) |
 | 0011 | Transparent-proxy traffic redirection: iptables rules as Consul writes them vs native nftables | Proposed (Phase 4) |
 | 0012 | Podman dev container is the required toolchain (D-12; adopts ronin ADR-0011) | Proposed |
 | 0013 | msgpack codec: the shared go-msgpack codec with a Consul option (adopts ronin ADR-0013) | Accepted (Phase 0 spike: 88 of 88 captured objects byte-identical) |

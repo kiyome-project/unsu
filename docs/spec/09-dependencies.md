@@ -25,9 +25,9 @@ Policy (D-11):
 | HTTP server | axum / tower / tower-http / hyper / hyper-util / http | 0.8.9 / 0.5.3 / 0.7.1 / 1.12.0 / 0.1.21 / 1.5.0 |
 | HTTP client | reqwest | 0.13.5 |
 | gRPC (xDS, dataplane, peering, health checks) | tonic / prost | 0.14.6 / 0.14.4 |
-| Envoy API types | generated from `envoyproxy/data-plane-api` or an existing crate (**new**, ADR-0007) | pinned in Phase 0 |
+| Envoy API types | `envoy-types` (Apache-2.0, **new**, ADR-0007); generation with tonic-prost-build kept as fallback | 0.8.0 |
 | HTTP/2 ping checks | h2 | **new** (already transitive via hyper) |
-| DNS | hickory-proto (**new**, same release line as hickory-resolver) / hickory-resolver | 0.26.x / 0.26.3 |
+| DNS | hickory-proto (**new**, same release line as hickory-resolver) / hickory-resolver | 0.26.4 / 0.26.3; a final binary needs `critical-section` with the `std` feature (ADR-0010, spike README) |
 | TLS / crypto | rustls / tokio-rustls / aws-lc-rs / rcgen / x509-parser / sha2 / blake3 | 0.23.46 / 0.26.6 / 1.18.2 / 0.14.10 / 0.18.1 / 0.11.1 / 1.8.7 |
 | JWT (auth methods, auto-config, intentions JWT) | jsonwebtoken | 11.1.0 |
 | Raft | openraft (via shared raft crate) | 0.9.25 |
