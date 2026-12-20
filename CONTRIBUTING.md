@@ -12,6 +12,7 @@ Two teams work on each epic and never switch within it (CR-3).
 - **Sources (CR-1).** Every protocol doc cites its sources: a doc URL, a capture file, or an MPL-licensed file with commit.
 - **Fixtures (CR-2)** are recorded outputs of the reference binary with non-deterministic fields normalised.
 - **AI tooling (CR-4).** Prompt assistants only with material from `docs/`. Never paste Consul source into a prompt. CI runs a similarity scanner (`cargo xtask similarity`, token-level winnowing) against the Consul 2.1.1 tree in an isolated job and fails on matches of 30 tokens or more. Its output is a pointer, never source text. Use Rust identifiers and unsu's own domain model; wire-visible names (JSON keys, msgpack fields, DNS labels, xDS resource names, CLI flags, config keys) are the exception.
+- **Black-box suites (CR-5).** Black-box test suites may run against unsu as long as they are not distributed with it: the Go `api` package tests, the Terraform provider, consul-template and the consul-k8s acceptance tests. Their licences are still to be confirmed per OQ-02; counsel's confirmation is recorded under OQ-01.
 - **Shared code (CR-7).** Changes to `kiyome-crates` follow the rules of every product that uses it.
 - **No BUSL code, no HashiCorp branding (CR-6).** Everything here is Apache-2.0.
 
