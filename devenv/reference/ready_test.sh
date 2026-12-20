@@ -15,4 +15,10 @@ m='{"Name":"a","Tags":{"Status":"1"},"Status":1,"X":1}'
 eq alive_all "$(printf '[%s,%s,%s,%s]' "$m" "$m" "$m" "$m" | alive_count)" 4
 d='{"Name":"d","Tags":{},"Status":3,"X":1}'
 eq alive_some "$(printf '[%s,%s,%s,%s]' "$m" "$m" "$m" "$d" | alive_count)" 3
+c='{"Node":"n","CheckID":"serfHealth","Status":"passing"}'
+o='{"Node":"n","CheckID":"web","Status":"passing"}'
+eq serf_three "$(printf '[%s,%s,%s,%s]' "$c" "$c" "$c" "$o" | serf_count)" 3
+eq serf_four "$(printf '[%s,%s,%s,%s,%s]' "$c" "$c" "$c" "$c" "$o" | serf_count)" 4
+cs='{"Node": "n", "CheckID": "serfHealth", "Status": "passing"}'
+eq serf_spaced "$(printf '[%s,%s,%s,%s]' "$cs" "$c" "$cs" "$c" | serf_count)" 4
 exit $fail

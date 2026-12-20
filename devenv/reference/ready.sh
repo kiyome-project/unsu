@@ -17,6 +17,11 @@ alive_count() {
     grep -o '}, *"Status": *1[,}]' | wc -l
 }
 
+# Number of serfHealth checks in /v1/health/state/passing (stdin).
+serf_count() {
+    grep -o '"CheckID": *"serfHealth"' | wc -l
+}
+
 check() {
     reason="no agent on localhost:8500"
     leader=$(curl -sf --max-time 3 "$BASE/v1/status/leader") || return 1
@@ -38,7 +43,7 @@ check() {
     fi
     # A session needs the node's serfHealth registration ("Missing check 'serfHealth' registration").
     serf=$(curl -sf --max-time 3 "$BASE/v1/health/state/passing") || return 1
-    registered=$(printf '%s' "$serf" | grep -o '"CheckID": *"serfHealth"' | wc -l)
+    registered=$(printf '%s' "$serf" | serf_count)
     if [ "$registered" -lt 4 ]; then
         reason="$registered of 4 serfHealth checks passing"
         return 1
