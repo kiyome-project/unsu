@@ -12,7 +12,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
 - **Status: exit criteria met (2026-12-20).** Evidence:
   - ADRs 0001–0010 and 0012–0015 accepted ([12](12-decisions.md)). The RPC-port spike added ADR-0015.
   - Fresh-machine check (DEV-011) in ADR-0012: an empty Podman store, a fresh clone of `main`, `./dev test` 9/9 green in 91 s.
-  - CI: every `ci` job green on the M6 pull request (run 50690753427). The post-merge `ci` run on `main` and the first `nightly` run on `main` are recorded below once they have run.
+  - CI: every `ci` job green on the M6 pull request's final head (run 50691953269) and on `main` after the merge (run 50692302511, `main` c70c1e1). The first `nightly` run on `main` (run 50692311982: image, reference-smoke, mutants) is green.
   - Codec: `unsu-structs` `tests/corpus.rs` round-trips all 88 objects of the M3 corpus `fixtures/wire/rpc/` byte-identically: 43 RPC bodies, 42 snapshot records and 3 headers (ADR-0013, ADR-0014). The M6 captures in `fixtures/wire/rpc-port/` are frame-counted, and their client-to-server msgpack-RPC values decode as generic values in `spikes/rpc-mux` (`replays_rpc_port_captures`); typed decoding of them is Phase 1 work.
   - Traceability: `cargo xtask trace` reports 221 requirements, 3 covered by tests so far.
   - Open questions: all Phase 0 questions (OQ-01, 02, 04, 05, 07, 08, 12) are resolved.
