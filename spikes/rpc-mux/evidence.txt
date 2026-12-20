@@ -1,0 +1,91 @@
+
+running 2 tests
+test frames::tests::grpc_message_across_padded_data_frames ... ok
+test frames::tests::split_feeds_count_like_one_feed ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 8 tests
+test m3_session_inside_both_tls_forms ... rpc-mux: 127.0.0.1:50226: served Some(Rpc) via Some(Upgrade)
+rpc-mux: 127.0.0.1:50232: served Some(Rpc) via Some(Native)
+rpc-mux: 127.0.0.1:50234: served Some(Snapshot) via Some(Native)
+ok
+test plain_failures_close_with_a_reason ... rpc-mux: 127.0.0.1:48462: closed: Raft from a Consul (Go) server (type byte 0x01): unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)
+[01, 00, 82]: Raft from a Consul (Go) server (type byte 0x01): unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)
+[09]: Raft from a Consul (Go) server (type byte 0x09): unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)
+rpc-mux: 127.0.0.1:48468: closed: Raft from a Consul (Go) server (type byte 0x09): unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)
+[02, 00, 00]: unrecognized RPC byte 0x02 (muxado, no longer supported)
+rpc-mux: 127.0.0.1:48470: closed: unrecognized RPC byte 0x02 (muxado, no longer supported)
+[00]: unrecognized RPC byte 0x00 (plain msgpack-RPC, not served by the spike)
+rpc-mux: 127.0.0.1:48480: closed: unrecognized RPC byte 0x00 (plain msgpack-RPC, not served by the spike)
+rpc-mux: 127.0.0.1:48494: closed: unrecognized RPC byte 0x06 (gossip is a stream type, not a connection type)
+[06]: unrecognized RPC byte 0x06 (gossip is a stream type, not a connection type)
+rpc-mux: 127.0.0.1:48504: closed: unrecognized RPC byte 0x0a
+[0a]: unrecognized RPC byte 0x0a
+rpc-mux: 127.0.0.1:48518: closed: unrecognized RPC byte 0xff
+[ff]: unrecognized RPC byte 0xff
+rpc-mux: 127.0.0.1:48528: closed: connection closed before the type byte
+[]: connection closed before the type byte
+rpc-mux: 127.0.0.1:48530: closed: TLS connection (byte 0x16) but TLS is not configured
+[16, 03, 01]: TLS connection (byte 0x16) but TLS is not configured
+rpc-mux: 127.0.0.1:48532: closed: no type byte or TLS handshake within 300ms
+rpc-mux: 127.0.0.1:51870: closed: non-TLS connection (type byte 0x04) refused: verify_incoming is set
+ok
+test replays_m3_connections ... rpc-mux: 127.0.0.1:32952: served Some(Rpc) via Some(Plain)
+conns/000: 24 yamux frames c2s through the mux, 23 s2c offline; 22 requests, 43 bodies
+rpc-mux: 127.0.0.1:32960: served Some(Snapshot) via Some(Plain)
+ok
+test replays_rpc_port_captures ... rpc-mux: 127.0.0.1:42924: served Some(Rpc) via Some(Plain)
+plain/client-to-server-2/001: 10 calls: ["Catalog.Register", "Catalog.Register", "Health.ServiceNodes", "Catalog.Deregister", "Catalog.NodeServiceList", "Health.NodeChecks", "Catalog.NodeServiceList", "Health.NodeChecks", "Operator.FeatureGateGet", "Operator.FeatureGateGet"]
+rpc-mux: 127.0.0.1:42940: served Some(Rpc) via Some(Plain)
+plain/server-1-to-server-2/002: 6 calls: ["Status.RaftStats", "Status.RaftStats", "Status.RaftStats", "Status.RaftStats", "Status.RaftStats", "Status.RaftStats"]
+rpc-mux: 127.0.0.1:42952: served Some(Rpc) via Some(Plain)
+plain/server-2-to-server-1/000: 17 calls: ["Catalog.NodeServiceList", "Catalog.Register", "ConnectCA.Roots", "ConnectCA.Roots", "ConnectCA.Sign", "Catalog.Register", "Catalog.Register", "Health.ServiceNodes", "Catalog.Deregister", "KVS.Apply", "Operator.RaftGetConfiguration", "Status.RaftStats", "Status.RaftStats", "Status.RaftStats", "Status.RaftStats", "Status.RaftStats", "Status.RaftStats"]
+rpc-mux: 127.0.0.1:42958: served Some(Grpc) via Some(Plain)
+rpc-mux: 127.0.0.1:42962: served Some(Grpc) via Some(Plain)
+rpc-mux: 127.0.0.1:42976: closed: Raft from a Consul (Go) server (type byte 0x01): unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)
+rpc-mux: 127.0.0.1:42992: closed: Raft from a Consul (Go) server (type byte 0x01): unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)
+rpc-port plain: yamux 74 frames, HTTP/2 35 frames, gRPC 6 messages; 2 Raft closed
+ok
+test replays_rpc_port_tls_captures ... rpc-mux: 127.0.0.1:44298: closed: TLS handshake failed: cannot decrypt peer's message
+rpc-mux: 127.0.0.1:44304: closed: TLS handshake failed: cannot decrypt peer's message
+rpc-port tls: 44 TLS records c2s, 42 s2c
+ok
+test tls_failures_close_with_a_reason ... rpc-mux: 127.0.0.1:37532: closed: TLS handshake failed: invalid peer certificate: BadSignature
+untrusted client cert (Some(3)): TLS handshake failed: invalid peer certificate: BadSignature
+rpc-mux: 127.0.0.1:37546: closed: TLS handshake failed: invalid peer certificate: BadSignature
+untrusted client cert (None): TLS handshake failed: invalid peer certificate: BadSignature
+rpc-mux: 127.0.0.1:37558: closed: native TLS without an ALPN protocol name
+rpc-mux: 127.0.0.1:37570: closed: TLS handshake failed: peer doesn't support any known protocol
+ALPN foo/bar: TLS handshake failed: peer doesn't support any known protocol
+rpc-mux: 127.0.0.1:37586: closed: Raft from a Consul (Go) server (consul/raft): unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)
+rpc-mux: 127.0.0.1:37592: closed: TLS-in-TLS refused (inner byte 0x03)
+rpc-mux: 127.0.0.1:37606: closed: Raft from a Consul (Go) server (type byte 0x01): unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)
+rpc-mux: 127.0.0.1:37610: closed: no type byte or TLS handshake within 300ms
+rpc-mux: 127.0.0.1:34974: closed: no type byte or TLS handshake within 300ms
+ok
+test tonic_client_through_0x08_and_both_tls_forms ... rpc-mux: 127.0.0.1:44156: served Some(Grpc) via Some(Plain)
+rpc-mux: 127.0.0.1:44170: served Some(Grpc) via Some(Upgrade)
+rpc-mux: 127.0.0.1:44176: served Some(Grpc) via Some(Native)
+ok
+test unsu_raft_byte_reaches_the_stub ... rpc-mux: 127.0.0.1:35064: served Some(Raft) via Some(Plain)
+rpc-mux: 127.0.0.1:35068: served Some(Raft) via Some(Upgrade)
+ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.17s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+2000 connections each, loopback, one thread; median / p99
+plain 0x55: dispatch 466ns / 821ns; whole connection 15.906µs / 33.913µs
+0x03 TLS + 0x55: dispatch 803.843µs / 1.050935ms; whole connection 898.26µs / 1.194024ms
+native TLS (ALPN consul/rpc-multi): dispatch 816.88µs / 984.358µs; whole connection 914.753µs / 1.113073ms
