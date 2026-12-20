@@ -1,0 +1,21 @@
+# Option 1 of ADR-0007 measured: generate the types ourselves with
+# tonic-prost-build from the data-plane-api protos (here the copy vendored in
+# the envoy-types 0.8.0 package, which is a snapshot of data-plane-api and its
+# dependencies). Only the messages the spike needs plus their transitive imports.
+[package]
+name = "spike-envoy-gen-compare"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+prost = "0.14"
+prost-types = "0.14"
+tonic = { version = "0.14.11", features = ["codegen"] }
+tonic-prost = "0.14"
+
+[build-dependencies]
+tonic-prost-build = "0.14"

@@ -1,0 +1,17 @@
+# Phase 0 spike (ADR-0007): tonic ADS server for a real Envoy.
+# Outside the product workspace; runs with: spikes/envoy-ads/run.sh
+[package]
+name = "spike-envoy-ads"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+envoy-types = "=0.8.0"
+tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio-stream = "0.1.17"
+tonic = "0.14.11"
+prost = "0.14"

@@ -1,0 +1,6 @@
+[2026-12-20 21:00:32.483][1][info][upstream] [source/common/upstream/cds_api_helper.cc:31] cds: response indicates 1 added/updated cluster(s), 1 removed cluster(s); applying changes
+[2026-12-20 21:00:32.483][1][info][upstream] [source/common/upstream/cds_api_helper.cc:91] cds: added/updated 1 cluster(s) (skipped 0 unmodified cluster(s)); removed 0 cluster(s)
+[2026-12-20 21:00:32.486][1][info][upstream] [source/common/listener_manager/lds_api.cc:110] lds: add/update listener 'ingress'
+[2026-12-20 21:00:33.490][1][info][upstream] [source/common/upstream/cds_api_helper.cc:31] cds: response indicates 1 added/updated cluster(s), 1 removed cluster(s); applying changes
+[2026-12-20 21:00:33.492][1][info][upstream] [source/common/upstream/cds_api_helper.cc:91] cds: added/updated 1 cluster(s) (skipped 0 unmodified cluster(s)); removed 0 cluster(s)
+[2026-12-20 21:00:34.496][1][warning][config] [source/extensions/config_subscription/grpc/grpc_subscription_impl.cc:160] gRPC config for type.googleapis.com/envoy.config.listener.v3.Listener rejected: goo.gle/debugproto  
