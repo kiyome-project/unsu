@@ -18,6 +18,7 @@ Machine-readable facts about Consul's wire types: type names, field names as the
 | `hashicorp/consul` v1.16.1 `agent/consul/fsm/snapshot.go`, `snapshot_oss.go` | MPL-2.0 | Go type of each snapshot record value (roots, `IndexEntry`, `ChunkingState`) |
 | `hashicorp/consul` v1.16.1 `agent/consul/state/schema.go` (`IndexEntry`), `acl/enterprisemeta_oss.go`, `types/checks.go`, `types/node_id.go`, `api/txn.go` | MPL-2.0 | `IndexEntry`; the types outside `agent/structs` in section 3 |
 | `hashicorp/consul` v1.16.1 `agent/structs` struct tags (`json`, `codec`), counted with a scratch script | MPL-2.0 | Tag facts in section 4 |
+| `hashicorp/consul` v1.16.1 `go.mod` (`require` line of `github.com/hashicorp/go-raftchunking`) | MPL-2.0 | go-raftchunking v0.7.0 in v1.16.1 (`ChunkingState` evidence) |
 | `hashicorp/go-raftchunking` v0.7.0 `chunking.go` (`LICENSE` opened: MPL-2.0) | MPL-2.0 | `ChunkingState`, `ChunkInfo` |
 | `hashicorp/consul` v2.1.1 `api/` (own `LICENSE` blob `7c5baa4`, MPL-2.0, `../licenses.md`): `agent.go`, `health.go`, `operator_feature_gate.go` | MPL-2.0 | Go types of overlay fields the capture shows nil or zero; `FeatureGate` |
 | Build info of `/bin/consul` in the pinned 2.1.1 image (`go version -m`, as in `../rpc.md`) | observed | go-raftchunking v0.7.0 in 2.1.1 |
@@ -28,12 +29,18 @@ Nothing at v2.1.1 outside `api/`, the capture and the binary's build info was re
 
 ## 1. Extraction
 
-Run from the repository root with the extractor copied out of kiyome-crates v0.1.4 (`devenv/schema-extract/{extract.sh,main.go,go.mod}`; not committed here):
+The extractor comes from kiyome-crates v0.1.4 (`devenv/schema-extract/{extract.sh,main.go,go.mod}`) and is not committed here. Its directory must sit inside the worktree, because `./dev` mounts only the worktree. Run from the repository root (`<kiyome-crates>` is a checkout of kiyome-crates):
 
 ```sh
-./dev sh -c '<extractor dir>/extract.sh --repo hashicorp/consul --tag v1.16.1 \
+mkdir .t4-extract
+for f in extract.sh main.go go.mod; do
+    git -C <kiyome-crates> show v0.1.4:devenv/schema-extract/$f > .t4-extract/$f
+done
+chmod +x .t4-extract/extract.sh
+./dev sh -c '.t4-extract/extract.sh --repo hashicorp/consul --tag v1.16.1 \
     --dir agent/structs --roots docs/protocol/schema/roots.txt \
     --out docs/protocol/schema/consul-1.16.1.toml'
+rm -rf .t4-extract
 ```
 
 The script downloads the tag tarball, checks that the nearest `LICENSE` above `agent/structs` is MPL-2.0, and writes the closure of the 24 roots: 99 types (72 structs, 27 named non-struct types). The capture reaches 43 of the structs with a value; 4 more (`QueryOptions`, `QueryMeta`, `WriteRequest`, `RaftIndex`) are only embedded and checked through their parents.
