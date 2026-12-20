@@ -73,6 +73,8 @@ IN
     podman exec unsu-delta-plain sh -c 'curl -sf http://127.0.0.1:8500/v1/operator/features | jq -r ".[] | \"\(.Name) \(.Stage)\""'
     echo "## plain dev agent: GET /v1/operator/usage, ConnectServiceInstances keys"
     podman exec unsu-delta-plain sh -c 'curl -sf http://127.0.0.1:8500/v1/operator/usage | jq -c ".Usage[].ConnectServiceInstances | keys"'
+    echo "## plain dev agent: GET /v1/agent/self, DebugConfig HTTP timeouts"
+    podman exec unsu-delta-plain sh -c 'curl -sf http://127.0.0.1:8500/v1/agent/self | jq -c ".DebugConfig | {HTTPReadTimeout, HTTPReadHeaderTimeout, HTTPWriteTimeout, HTTPIdleTimeout}"'
     echo "## ACL dev agent: auth method types"
     podman exec -i -e T="$TOKEN" unsu-delta-acl sh -s <<IN
 $http

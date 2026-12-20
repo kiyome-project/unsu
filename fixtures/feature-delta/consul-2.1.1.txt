@@ -61,9 +61,9 @@ $ consul agent -h (non-voting, read-replica, experiments)
 GET /api/ -> 404 404 page not found 
 GET /api/catalog/v2beta1/Service -> 404 404 page not found 
 GET /v1/operator/features -> 200 [     {         "Name": "api-gateway-upstream-routing",         "Stage": "experimental",         "MinVersion": "2.1.0",         "DefaultEnabled": false,         "BeforeMinimumVersion": "disabled",    
-GET /v1/internal/rpc/methods -> 200 [     "ConfigEntry.ListAll",     "Catalog.Deregister",     "Catalog.NodeServices",     "FederationState.Delete",     "Operator.AutopilotGetConfiguration",     "ACL.AuthMethodList",     "ACL.RoleList",
+GET /v1/internal/rpc/methods -> 200 [     "Operator.AutopilotSetConfiguration",     "ACL.BindingRuleSet",     "Health.ServiceNodes",     "Txn.Read",     "ACL.Authorize",     "ACL.PolicySet",     "ACL.RoleList",     "Catalog.Deregister",
 GET /v1/connect/intentions -> 200 []
-POST /v1/connect/intentions -> 200 {     "ID": "2f1790af-8aa7-ff62-b487-6367daf32c11" }
+POST /v1/connect/intentions -> 200 {     "ID": "1ac533d3-b63f-c047-db4d-552741899cc8" }
 PUT /v1/connect/intentions/exact?source=c&destination=d -> 200 true
 PUT /v1/config -> 500 sameness-groups are an enterprise-only feature
 GET /v1/health/service/consul?sg=x -> 500 sameness groups are not supported in consul CE
@@ -202,6 +202,8 @@ api-gateway-upstream-routing experimental
 localized-dns experimental
 ## plain dev agent: GET /v1/operator/usage, ConnectServiceInstances keys
 ["api-gateway","connect-native","connect-proxy","inference-gateway","ingress-gateway","mesh-gateway","terminating-gateway"]
+## plain dev agent: GET /v1/agent/self, DebugConfig HTTP timeouts
+{"HTTPReadTimeout":"15m0s","HTTPReadHeaderTimeout":"10s","HTTPWriteTimeout":"15m0s","HTTPIdleTimeout":"2m0s"}
 ## ACL dev agent: auth method types
 PUT /v1/acl/auth-method -> 500 Invalid Auth Method: Type should be one of: [aws-iam jwt kubernetes]
 PUT /v1/acl/auth-method -> 500 Invalid Auth Method: error parsing public key JWTValidationPubKeys[0]: data does not contain any valid RSA, ECDSA, or ED25519 public keys
