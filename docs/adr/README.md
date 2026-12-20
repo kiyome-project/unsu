@@ -18,3 +18,4 @@ MADR format. Index and status: [spec 12](../spec/12-decisions.md). ADRs that ado
 | [0012](0012-podman-dev-container.md) | Podman dev container is the required toolchain | Proposed |
 | [0013](0013-msgpack-codec.md) | msgpack codec | Accepted |
 | [0014](0014-domain-model-generation.md) | Domain types generated from the wire schema | Accepted |
+| [0015](0015-rpc-port-multiplexing.md) | Server RPC port multiplexing | Accepted (Phase 0 spike, Raft byte 0x55) |
