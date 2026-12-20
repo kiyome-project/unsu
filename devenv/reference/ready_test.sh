@@ -1,0 +1,18 @@
+#!/bin/sh
+# Tests the ready.sh parsers on canned bodies. Run: ./dev sh devenv/reference/ready_test.sh
+set -u
+# shellcheck disable=SC1091 # path is computed at run time
+READY_LIB=1 . "$(dirname "$0")/ready.sh"
+fail=0
+eq() { [ "$2" = "$3" ] || { echo "FAIL $1: got '$2', want '$3'"; fail=1; }; }
+
+eq dc_ok "$(printf '{"Config":{"Datacenter":"unsu-ref","NodeName":"a"},"DebugConfig":{"Datacenter":"other"}}' | config_dc)" unsu-ref
+eq dc_reverse "$(printf '{"Config":{"Datacenter":"dc1","NodeName":"a"},"DebugConfig":{"Datacenter":"unsu-ref"}}' | config_dc)" dc1
+eq dc_spaced "$(printf '{"Config": {"Datacenter": "unsu-ref"}, "DebugConfig": {"Datacenter": "x"}}' | config_dc)" unsu-ref
+
+eq dc_nested "$(printf '{"Config":{"Datacenter":"unsu-ref"},"DebugConfig":{"X":{"Config":{"Datacenter":"other"}}}}' | config_dc)" unsu-ref
+m='{"Name":"a","Tags":{"Status":"1"},"Status":1,"X":1}'
+eq alive_all "$(printf '[%s,%s,%s,%s]' "$m" "$m" "$m" "$m" | alive_count)" 4
+d='{"Name":"d","Tags":{},"Status":3,"X":1}'
+eq alive_some "$(printf '[%s,%s,%s,%s]' "$m" "$m" "$m" "$d" | alive_count)" 3
+exit $fail
