@@ -1,0 +1,8 @@
+{
+  "ID": "web-1",
+  "Name": "web",
+  "Tags": ["v1"],
+  "Port": 8080,
+  "Meta": {"capture": "yes"},
+  "Check": {"TTL": "60s", "Status": "passing"}
+}
