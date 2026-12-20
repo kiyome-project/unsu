@@ -1,0 +1,41 @@
+# Smoke scenario: KV writes and reads, so the recording carries causally ordered
+# indexes and the x-consul-index header (the recorder captures JSON pointers only,
+# so the blocking read takes ModifyIndex from the body).
+# Routes: https://developer.hashicorp.com/consul/api-docs/kv
+name = "kv-smoke"
+description = "KV put, get, update, get and a blocking read"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex", "x-consul-index"]
+headers = ["content-type", "x-consul-index", "x-consul-knownleader"]
+
+[[step]]
+name = "put-one"
+method = "PUT"
+path = "/v1/kv/smoke/a"
+body = "one"
+expect_status = 200
+
+[[step]]
+name = "get-one"
+path = "/v1/kv/smoke/a"
+expect_status = 200
+
+[[step]]
+name = "put-two"
+method = "PUT"
+path = "/v1/kv/smoke/a"
+body = "two"
+expect_status = 200
+
+[[step]]
+name = "get-two"
+path = "/v1/kv/smoke/a"
+expect_status = 200
+capture = { idx = "/0/ModifyIndex" }
+
+[[step]]
+name = "blocking-read"
+path = "/v1/kv/smoke/a?index=${idx}&wait=1s"
+path_template = true
+expect_status = 200

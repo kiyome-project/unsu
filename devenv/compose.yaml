@@ -15,6 +15,7 @@ name: unsu
 x-podman:
   in_pod: false
 
+# The -node-id values are pinned so recordings keep a stable catalog order.
 services:
   consul-server-1:
     profiles: ["reference"]
