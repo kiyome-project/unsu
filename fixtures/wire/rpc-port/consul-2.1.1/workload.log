@@ -1,0 +1,58 @@
+## plain: client-1
+$ curl -sf -X PUT -d {"ID":"web-1","Name":"web","Port":8080,"Check":{"TTL":"60s","Status":"passing"}} http://127.0.0.1:8500/v1/agent/service/register
+
+$ curl http://127.0.0.1:8500/v1/health/service/web
+X-Consul-Query-Backend: blocking-query
+$ curl http://127.0.0.1:8500/v1/health/service/web?index=1&wait=2s
+X-Consul-Query-Backend: streaming
+$ curl http://127.0.0.1:8500/v1/health/service/web?cached
+X-Consul-Query-Backend: streaming
+$ curl -sf -X PUT http://127.0.0.1:8500/v1/agent/service/deregister/web-1
+
+## plain: server-2 (follower)
+$ consul kv put rpcport/forwarded yes
+Success! Data written to: rpcport/forwarded
+
+$ consul operator raft list-peers
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.232.11:8300  leader    true   3             33            -
+server-2  00000000-0000-4000-8000-000000000002  10.89.232.12:8300  follower  false  3             33            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.232.13:8300  follower  false  3             33            0 commits
+
+$ consul peering generate-token -name=rpcport
+(token generated, not logged)
+## plain: probes against server-1 (unrecorded)
+no byte: connection ended after 5 s (exit 0; 143 = probe gave up at 20 s)
+first byte 0x02: connection ended after 0 s (exit 0; 143 = probe gave up at 20 s)
+first byte 0x16 (a TLS record) on a server without TLS: connection ended after 0 s (exit 0; 143 = probe gave up at 20 s)
+<time> [ERROR] agent.server.rpc: failed to read byte: conn=from=10.89.232.2:40861 error="read tcp 10.89.232.11:8300->10.89.232.2:40861: i/o timeout"
+<time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=2 conn=from=10.89.232.2:42571
+<time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=22 conn=from=10.89.232.2:42865
+## tls: client-1
+$ consul kv put rpcport/tls yes
+Success! Data written to: rpcport/tls
+
+$ curl http://127.0.0.1:8500/v1/health/service/consul?index=1&wait=2s
+X-Consul-Query-Backend: streaming
+## tls: probes against the server (unrecorded; openssl from the Consul image)
+no byte: connection ended after 5 s (exit 0; 143 = probe gave up at 20 s)
+first byte 0x04 without TLS, verify_incoming set: connection ended after 0 s (exit 0; 143 = probe gave up at 20 s)
+native TLS, client cert, ALPN consul/rpc-single: ALPN protocol: consul/rpc-single
+native TLS, client cert, ALPN consul/raft: ALPN protocol: consul/raft
+native TLS, client cert, ALPN consul/rpc-multi: ALPN protocol: consul/rpc-multi
+native TLS, client cert, ALPN consul/rpc-snapshot: ALPN protocol: consul/rpc-snapshot
+native TLS, client cert, ALPN consul/rpc-gossip: ALPN protocol: consul/rpc-gossip
+native TLS, client cert, ALPN consul/rpc-grpc: ALPN protocol: consul/rpc-grpc
+native TLS, client cert, ALPN consul/raft-forwarding: ALPN protocol: consul/raft-forwarding
+native TLS, client cert, ALPN consul/wan-gossip/packet: ALPN protocol: consul/wan-gossip/packet
+native TLS, client cert, ALPN consul/wan-gossip/stream: ALPN protocol: consul/wan-gossip/stream
+native TLS, client cert, ALPN h2: 288BBD58EC7F0000:error:0A000460:SSL routines:ssl3_read_bytes:tlsv1 alert no application protocol:ssl/record/rec_layer_s3.c:918:SSL alert number 120
+native TLS, no client cert, ALPN consul/rpc-multi: ALPN protocol: consul/rpc-multi 282B5FA6277F0000:error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:ssl/record/rec_layer_s3.c:918:SSL alert number 116 
+<time> [ERROR] agent.server.rpc: failed to read first byte: conn=from=10.89.232.3:34405 error="read tcp 10.89.232.41:8300->10.89.232.3:34405: i/o timeout"
+<time> [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.232.3:44761
+<time> [WARN]  agent.server.rpc: AuthorizeServerConn failed certificate validation for certificate with a SAN.DNSName of server.unsu-ref.consul: 1 error occurred:
+<time> [ERROR] agent.server.rpc: Snapshot RPC error: conn=from=10.89.232.3:52704 error="failed to decode request: EOF"
+<time> [ERROR] agent.server.rpc: discarding RPC for unknown negotiated protocol: failed to ingest RPC=protocol consul/rpc-gossip=conn EXTRA_VALUE_AT_END=from=10.89.232.3:52716
+<time> [WARN]  agent.server.rpc: AuthorizeServerConn failed certificate validation for certificate with a SAN.DNSName of server.unsu-ref.consul: 1 error occurred:
+<time> [ERROR] agent.server.rpc: TLS handshake failed: conn=from=10.89.232.3:52736 error="tls: client requested unsupported application protocols ([\"h2\"])"
+<time> [ERROR] agent.server.rpc: TLS handshake failed: conn=from=10.89.232.3:52748 error="tls: client didn't provide a certificate"

@@ -1,0 +1,244 @@
+# Written by fixtures/feature-delta/probe.sh; image docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+## plain dev agent: CLI
+$ consul --help
+Available commands are:
+    acl             Interact with Consul's ACLs
+    agent           Runs a Consul agent
+    catalog         Interact with the catalog
+    config          Interact with Consul's Centralized Configurations
+    connect         Interact with Consul Connect
+    debug           Records a debugging archive for operators
+    event           Fire a new event
+    exec            Executes a command on Consul nodes
+    force-leave     Forces a member of the cluster to enter the "left" state
+    info            Provides debugging information for operators.
+    intention       Interact with Connect service intentions
+    join            Tell Consul agent to join cluster
+    keygen          Generates a new encryption key
+    keyring         Manages gossip layer encryption keys
+    kv              Interact with the key-value store
+    leave           Gracefully leaves the Consul cluster and shuts down
+    lock            Execute a command holding a lock
+    login           Login to Consul using an auth method
+    logout          Destroy a Consul token created with login
+    maint           Controls node or service maintenance mode
+    members         Lists the members of a Consul cluster
+    monitor         Stream logs from a Consul agent
+    operator        Provides cluster-level tools for Consul operators
+    peering         Create and manage peering connections between Consul clusters
+    reload          Triggers the agent to reload configuration files
+    resource        Interact with Consul's resources
+    rtt             Estimates network round trip time between nodes
+    services        Interact with services
+    snapshot        Saves, restores and inspects snapshots of Consul server state
+    tls             Builtin helpers for creating CAs and certificates
+    troubleshoot    CLI tools for troubleshooting Consul service mesh
+    validate        Validate config files/directories
+    version         Prints the Consul version
+    watch           Watch for changes in Consul
+
+$ consul connect --help
+Subcommands:
+    ca                  Interact with the Consul Connect Certificate Authority (CA)
+    envoy               Runs or Configures Envoy as a Connect proxy
+    expose              Expose a Connect-enabled service through an Ingress gateway
+    proxy               Runs a Consul Connect proxy
+    redirect-traffic    Applies nftables rules for traffic redirection
+$ consul operator --help
+Subcommands:
+    autopilot      Provides tools for modifying Autopilot configuration
+    feature        Inspect and update cluster feature gates
+    raft           Provides cluster-level tools for Consul operators
+    usage          Provides cluster-level usage information
+    utilization    Generate a Consul utilization bundle for license reporting
+$ consul agent -h (non-voting, read-replica, experiments)
+  -non-voting-server
+     (Enterprise-only) DEPRECATED: -read-replica should be used instead
+--
+  -read-replica
+     (Enterprise-only) This flag is used to make the server not
+$ command -v nft iptables ip6tables
+/usr/sbin/nft
+## plain dev agent: HTTP
+GET /api/ -> 404 404 page not found 
+GET /api/catalog/v2beta1/Service -> 404 404 page not found 
+GET /v1/operator/features -> 200 [     {         "Name": "api-gateway-upstream-routing",         "Stage": "experimental",         "MinVersion": "2.1.0",         "DefaultEnabled": false,         "BeforeMinimumVersion": "disabled",    
+GET /v1/internal/rpc/methods -> 200 [     "ACL.AuthMethodDelete",     "Health.ChecksInState",     "Intention.Check",     "Internal.IntentionUpstreamsDestination",     "Operator.RaftGetConfiguration",     "ACL.BindingRuleDelete",     "Co
+GET /v1/connect/intentions -> 200 []
+POST /v1/connect/intentions -> 200 {     "ID": "4be1062c-1a21-8602-e051-bc7d996d5d8a" }
+PUT /v1/connect/intentions/exact?source=c&destination=d -> 200 true
+PUT /v1/config -> 500 sameness-groups are an enterprise-only feature
+GET /v1/health/service/consul?sg=x -> 500 sameness groups are not supported in consul CE
+PUT /v1/config -> 400 Request decoding failed: invalid config entry kind: rate-limit
+GET /v1/namespaces -> 404 Invalid URL path: not a recognized HTTP API endpoint 
+GET /v1/partitions -> 404 Invalid URL path: not a recognized HTTP API endpoint 
+GET /v1/operator/license -> 404 Invalid URL path: not a recognized HTTP API endpoint 
+GET /v1/operator/usage -> 200 {     "Usage": {         "dc1": {             "Services": 1,             "ServiceInstances": 1,             "ConnectServiceInstances": {                 "api-gateway": 0,                 "connect-nati
+PUT /v1/config -> 500 inference-gateway is a consul enterprise feature
+PUT /v1/agent/service/register -> 400 Validation failed: 1 error occurred: 	* One of the Ports must be marked as Default  
+PUT /v1/agent/service/register -> 200 
+GET /v1/agent/service/mp -> 200 {     "ID": "mp",     "Service": "mp",     "Tags": [],     "Meta": {},     "Port": 8080,     "Ports": [         {             "Name": "http",             "Port": 8080,             "Default": true     
+PUT /v1/agent/service/register -> 400 Validation failed: 1 error occurred: 	* ai is ent only feature  
+GET /v1/agent/service/ai1 -> 404 unknown service ID: ai1
+PUT /v1/config -> 400 Request decoding failed: invalid character 'a' looking for beginning of value
+PUT /v1/config -> 413 Request body too large, max size: 524288 bytes
+## plain dev agent: GET /v1/internal/rpc/methods, sorted
+ACL.AuthMethodDelete
+ACL.AuthMethodList
+ACL.AuthMethodRead
+ACL.AuthMethodSet
+ACL.Authorize
+ACL.BindingRuleDelete
+ACL.BindingRuleList
+ACL.BindingRuleRead
+ACL.BindingRuleSet
+ACL.BootstrapTokens
+ACL.Login
+ACL.Logout
+ACL.PolicyBatchRead
+ACL.PolicyDelete
+ACL.PolicyList
+ACL.PolicyRead
+ACL.PolicyResolve
+ACL.PolicySet
+ACL.ReplicationStatus
+ACL.RoleBatchRead
+ACL.RoleDelete
+ACL.RoleList
+ACL.RoleRead
+ACL.RoleResolve
+ACL.RoleSet
+ACL.TokenBatchRead
+ACL.TokenClone
+ACL.TokenDelete
+ACL.TokenList
+ACL.TokenRead
+ACL.TokenSet
+AutoConfig.InitialConfiguration
+AutoEncrypt.Sign
+Catalog.Deregister
+Catalog.GatewayServices
+Catalog.ListDatacenters
+Catalog.ListNodes
+Catalog.ListServices
+Catalog.NodeServiceList
+Catalog.NodeServices
+Catalog.Register
+Catalog.ServiceList
+Catalog.ServiceNodes
+Catalog.VirtualIPForService
+ConfigEntry.Apply
+ConfigEntry.Delete
+ConfigEntry.Get
+ConfigEntry.List
+ConfigEntry.ListAll
+ConfigEntry.ResolveServiceConfig
+ConnectCA.ConfigurationGet
+ConnectCA.ConfigurationSet
+ConnectCA.Roots
+ConnectCA.Sign
+ConnectCA.SignIntermediate
+Coordinate.ListDatacenters
+Coordinate.ListNodes
+Coordinate.Node
+Coordinate.Update
+DiscoveryChain.Get
+FederationState.Apply
+FederationState.Delete
+FederationState.Get
+FederationState.List
+FederationState.ListMeshGateways
+Health.ChecksInState
+Health.NodeChecks
+Health.ServiceChecks
+Health.ServiceNodes
+Intention.Apply
+Intention.Check
+Intention.Get
+Intention.List
+Intention.Match
+Internal.CatalogOverview
+Internal.EventFire
+Internal.ExportedPeeredServices
+Internal.ExportedServicesForPeer
+Internal.GatewayIntentions
+Internal.GatewayServiceDump
+Internal.IntentionUpstreams
+Internal.IntentionUpstreamsDestination
+Internal.KeyringOperation
+Internal.NodeDump
+Internal.NodeInfo
+Internal.PeeredUpstreams
+Internal.ServiceDump
+Internal.ServiceGateways
+Internal.ServiceTopology
+KVS.Apply
+KVS.Get
+KVS.List
+KVS.ListKeys
+Namespace.Delete
+Namespace.List
+Namespace.Read
+Namespace.Write
+Operator.AutopilotGetConfiguration
+Operator.AutopilotSetConfiguration
+Operator.AutopilotState
+Operator.FeatureGateGet
+Operator.FeatureGateSet
+Operator.RaftGetConfiguration
+Operator.RaftRemovePeerByAddress
+Operator.RaftRemovePeerByID
+Operator.ServerHealth
+PreparedQuery.Apply
+PreparedQuery.Execute
+PreparedQuery.ExecuteRemote
+PreparedQuery.Explain
+PreparedQuery.Get
+PreparedQuery.List
+Session.Apply
+Session.Check
+Session.Get
+Session.List
+Session.NodeSessions
+Session.Renew
+Status.Leader
+Status.Peers
+Status.Ping
+Status.RaftStats
+Txn.Apply
+Txn.Read
+## plain dev agent: GET /v1/operator/features, name, stage, default and effective state
+api-gateway-upstream-routing experimental DefaultEnabled=false EffectiveEnabled=false
+localized-dns experimental DefaultEnabled=false EffectiveEnabled=false
+## plain dev agent: GET /v1/operator/usage, ConnectServiceInstances keys
+["api-gateway","connect-native","connect-proxy","inference-gateway","ingress-gateway","mesh-gateway","terminating-gateway"]
+## plain dev agent: GET /v1/agent/self, DebugConfig HTTP timeouts
+{"HTTPReadTimeout":"15m0s","HTTPReadHeaderTimeout":"10s","HTTPWriteTimeout":"15m0s","HTTPIdleTimeout":"2m0s"}
+## ACL dev agent: auth method types
+PUT /v1/acl/auth-method -> 500 Invalid Auth Method: Type should be one of: [aws-iam jwt kubernetes]
+PUT /v1/acl/auth-method -> 500 Invalid Auth Method: error parsing public key JWTValidationPubKeys[0]: data does not contain any valid RSA, ECDSA, or ED25519 public keys
+## experiments = ["resource-apis"]: registered resource endpoints
+/api/demo/v1/album
+/api/demo/v1/artist
+/api/demo/v1/concept
+/api/demo/v1/executive
+/api/demo/v1/recordlabel
+/api/demo/v2/album
+/api/demo/v2/artist
+/api/demo/v2/festival
+/api/internal/v1/tombstone
+/api/multicluster/v2/computedexportedservices
+/api/multicluster/v2/exportedservices
+/api/multicluster/v2/namespaceexportedservices
+/api/multicluster/v2/partitionexportedservices
+GET /api/demo/v2/artist -> 200 {   "resources": [] }
+GET /api/catalog/v2beta1/Service -> 404 404 page not found 
+## -non-voting-server: warnings
+<time> [WARN]  agent: "read_replica (or the deprecated non_voting_server)" is a Consul Enterprise configuration and will have no effect
+<time> [WARN]  agent.auto_config: "read_replica (or the deprecated non_voting_server)" is a Consul Enterprise configuration and will have no effect
+## limits.request_limits.mode = enforcing: warnings and errors at start-up
+(none)
+## plain dev agent: resource controllers seen in the log
+managed_type=demo.v2.Artist
+managed_type=internal.v1.Tombstone
+managed_type=multicluster.v2.ComputedExportedServices

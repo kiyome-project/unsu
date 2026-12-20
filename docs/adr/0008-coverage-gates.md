@@ -1,6 +1,6 @@
 # ADR-0008: Coverage gates and tooling
 
-- Status: Proposed
+- Status: Accepted (adopts ronin ADR-0008, 2026-12-20)
 - Date: 2026-12-20
 - Spec: [08-testing.md](../spec/08-testing.md) §3, [12-decisions.md](../spec/12-decisions.md)
 
@@ -18,6 +18,14 @@ Critical crates for unsu: `unsu-fsm`, `unsu-state`, `unsu-acl`, `unsu-connect`, 
 
 - Coverage from E2E and system runs is merged into the gate (COV-7).
 - Skeleton crates pass as 'no code' until they contain code.
+
+## Evidence
+
+- ronin ADR: `docs/adr/0008-coverage-gates.md`; Status became Accepted on ronin main in `c6018de` (docs(adr): add ADRs 0001-0011).
+- CI: job `coverage` in `.github/workflows/ci.yml`, step "Coverage gates (COV-2, COV-3, COV-5)" (`devenv/scripts/coverage.sh`), plus "Patch coverage (COV-4)" on pull requests.
+- `coverage.toml`: default 90 line / 80 branch; 95 / 90 for the COV-3 crates `unsu-fsm`, `unsu-state`, `unsu-acl`, `unsu-connect`, `unsu-discochain`, `unsu-xds`, `unsu-dns`.
+- Exemptions: `docs/coverage-exemptions.md`.
+- Latest `ci` run on unsu main when this ADR was accepted: run 50688041714, conclusion success, head `bdbf40b`.
 
 ## Alternatives considered
 

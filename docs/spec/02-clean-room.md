@@ -14,7 +14,7 @@ Wire compatibility (D-02) needs precise knowledge of message formats that the do
 
 | Role | May access | May not access | Output |
 |---|---|---|---|
-| **Protocol team** ("dirty") | Public docs, reference binaries, packet captures, API/DNS responses, Envoy `config_dump` output, public SDK *usage*. MPL-2.0 Consul source (only tags and directories whose `LICENSE` is MPL-2.0) and MPL/MIT/BSD/Apache dependencies (hashicorp/raft, memberlist, serf, yamux, go-msgpack, net-rpc-msgpackrpc, go-bexpr, go-discover; Envoy's `data-plane-api`) MAY be read with attribution. | Writing unsu code. | Protocol specs in `docs/protocol/` (prose, tables, captured fixtures). No code is copied. |
+| **Protocol team** ("dirty") | Public docs (product documentation and reference pages; release notes and changelogs are not public docs, project decision 2026-12-20), reference binaries, packet captures, API/DNS responses, Envoy `config_dump` output, public SDK *usage*. MPL-2.0 Consul source (only tags and directories whose `LICENSE` is MPL-2.0) and MPL/MIT/BSD/Apache dependencies (hashicorp/raft, memberlist, serf, yamux, go-msgpack, net-rpc-msgpackrpc, go-bexpr, go-discover; Envoy's `data-plane-api`) MAY be read with attribution. | Writing unsu code. | Protocol specs in `docs/protocol/` (prose, tables, captured fixtures). No code is copied. |
 | **Implementation team** ("clean") | Everything in `docs/`, public docs, fixtures, ronin's `docs/` and code. | Consul source of any version or directory under BUSL. | unsu code + tests. |
 | **Reviewer** | Both | — | Signs off each protocol doc for "facts not expression". |
 

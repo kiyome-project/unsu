@@ -1,6 +1,6 @@
 # ADR-0005: Server-rendered UI with askama, htmx 4 and Tabler
 
-- Status: Proposed
+- Status: Accepted (adopts ronin ADR-0005, 2026-12-20)
 - Date: 2026-12-20
 - Spec: [07-ui.md](../spec/07-ui.md), [12-decisions.md](../spec/12-decisions.md)
 
@@ -17,6 +17,11 @@ Render HTML on the server with askama templates; use htmx 4 for partial updates 
 - UI handlers share the service layer and ACL checks with `/v1`; the UI does not use `/v1/internal/ui/*`.
 - Discovery-chain and topology views are server-rendered SVG.
 - Strict CSP and no Node in the product build; Node is used only for Playwright tests.
+
+## Evidence
+
+- ronin ADR: `docs/adr/0005-server-rendered-ui.md`; Status became Accepted on ronin main in `c6018de` (docs(adr): add ADRs 0001-0011).
+- ronin's adopted patterns live in `crates/ronin-ui` (`src/security.rs` CSP, nonce and CSRF; `src/assets.rs`; `templates/base.html`; `tests/router.rs` with snapshots). The evidence is ronin's: unsu has no UI code yet (`crates/unsu-ui/src/lib.rs` is a stub; the UI is Phase 3).
 
 ## Alternatives considered
 
