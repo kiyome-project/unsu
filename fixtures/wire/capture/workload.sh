@@ -20,6 +20,7 @@ run curl -sf "$API/v1/health/service/web?passing=true"
 body='{"Name":"capture","TTL":"30s"}'
 printf '$ curl -sf -X PUT -d '\''%s'\'' %s/v1/session/create\n' "$body" "$API"
 session=$(curl -sf -X PUT -d "$body" "$API/v1/session/create" | sed -n 's/.*"ID": *"\([^"]*\)".*/\1/p')
+[ -n "$session" ] || { echo "session create failed" >&2; exit 1; }
 echo "session: $session"
 run consul kv put -acquire -session="$session" capture/lock held
 run consul kv get -detailed capture/lock
