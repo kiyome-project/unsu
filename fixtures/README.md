@@ -1,14 +1,78 @@
 # Fixtures
 
-## RPC capture
+Recorded black-box behaviour of the reference Consul 2.1.1 binary. These are facts captured by the
+protocol team under the clean-room rules (`docs/spec/02-clean-room.md`, CR-2); they contain no
+Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
+
+| Path | Contents |
+|---|---|
+| `api/scenarios/*.toml` | Request sequences with capture and normalisation rules (`status`, `kv-smoke`) |
+| `api/recorded/*.json` | Normalised recordings from the reference cluster |
+| `api/record.sh` | Records scenarios, each against a fresh reference cluster |
+| `wire/rpc/consul-2.1.1/` | Raw client to server RPC recording (`conns/NNN.c2s`, `.s2c`), a snapshot (`snapshot.snap`), the workload log and `PROVENANCE` |
+| `wire/capture.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
+
+The two API scenarios and the one capture prove the tools work; the corpus itself comes in M4.
+
+## The reference environment
+
+`./dev compose --profile reference up -d` starts Consul 2.1.1 (image pinned by digest in
+`devenv/compose.yaml`) as datacenter `unsu-ref`: three servers and one client agent, with pinned
+node IDs so the catalog order is stable. No ACLs, TLS or gossip encryption. The client publishes
+HTTP 8500, DNS 8600 and gRPC 8502 on 127.0.0.1 only. `devenv/reference/ready.sh [--timeout N]`
+waits until there is a leader, four members are alive and the datacenter is `unsu-ref`
+(`devenv/reference/ready_test.sh` tests its parsers).
+
+## Recording
+
+```sh
+fixtures/api/record.sh                                  # all scenarios, each on a fresh cluster
+fixtures/api/record.sh /cache/target/rec status.toml    # one scenario into another directory
+fixtures/wire/capture.sh                                # the RPC capture
+```
+
+`record.sh` takes the cluster down (`-v`) and up again before each scenario, because state left
+by one scenario changes later responses, and waits with `ready.sh`. Ports are loopback-only, so
+the recorder joins the compose network (`NETWORK=unsu_default`) and targets
+`http://consul-client:8500`. The underlying command is:
+
+```sh
+NETWORK=unsu_default ./dev cargo xtask fixtures record --target http://consul-client:8500 \
+    --out <dir> fixtures/api/scenarios/<name>.toml
+```
+
+Record twice and diff the results to check that the normalisation rules make a recording
+deterministic: `./dev cargo xtask fixtures diff <first>.json <second>.json`.
+
+## Scenario format
+
+The format and the normalisation rules are documented in the module docs of `kiyome-xtask`
+(<https://github.com/kiyome-project/kiyome-crates/blob/v0.1.3/crates/kiyome-xtask/src/fixtures.rs>);
+this repository does not copy them. unsu's scenarios use these `[normalize]` settings:
+
+- `headers`: response headers to keep, always `content-type` and `x-consul-knownleader`
+  (and `x-consul-index` where it is deterministic, `kv-smoke`).
+- `index_keys`: `CreateIndex`, `ModifyIndex`, `x-consul-index`, replaced by their ascending rank.
+  Where Raft indexes depend on registration order (`status`) they are `volatile_keys` instead.
+- `addresses = true` and `volatile_patterns = ['\d+\.\d+\.\d+\.\d+']` for the compose network's
+  addresses.
+- `volatile_keys`: members' `Name`, `Addr`, `Tags`, `Meta` and `TaggedAddresses` in `status`;
+  `/v1/agent/members` lists in Go map order, so what identifies a member is masked and the shape
+  stays.
+
+The recorder captures JSON pointers only (`capture = { idx = "/0/ModifyIndex" }`), so a blocking
+read takes its index from the body (`kv-smoke`). Each scenario cites the public API page of its
+routes in its header comment (CR-1).
+
+## RPC capture (Q1)
 
 `fixtures/wire/capture.sh` records the server RPC traffic (TCP 8300) of one Consul 2.1.1 client
 agent into `fixtures/wire/rpc/consul-2.1.1/`. Client agents take no server RPC address from
 their configuration: they learn it from LAN gossip. The public agent configuration reference
 documents no key that advertises the RPC address apart from the gossip address
 (<https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/address>,
-checked for v2.1.x and the v1.12.x to v1.20.x archives; `advertise_addrs` is not documented,
-so it is not used).
+checked on 2026-12-20 for v2.1.x and the v1.12.x, v1.14.x, v1.16.x and v1.20.x archives, and for no
+other versions; `advertise_addrs` is not documented, so it is not used).
 
 Mechanism: before the client agent starts, `fixtures/wire/capture/rpc.nft` is loaded into the
 client container's network namespace. It rewrites the destination of the client's TCP
@@ -19,8 +83,7 @@ behaviour beyond "clients dial the server's advertised address on port 8300" is 
 
 Provenance: each run writes `fixtures/wire/rpc/consul-2.1.1/PROVENANCE`, which records the capture
 date, the Consul image digest and `consul version`, the dev image digest (the proxy) and the podman
-version. The documentation check above was done on 2026-12-20 against the v2.1.x (latest) pages and
-the v1.12.x, v1.14.x, v1.16.x and v1.20.x archives of the agent configuration reference.
+version.
 
 The capture holds the client agent's own background RPC interleaved with
 the workload in `workload.log`, and bytes, sizes and indexes differ between runs. Consumers must
@@ -29,3 +92,14 @@ not expect byte-identical captures; decode them, do not compare them.
 Also tested and rejected: setting the server's `advertise_addr` (same docs page) to the proxy,
 with the proxy forwarding gossip (TCP and UDP 8301) unrecorded. It works, but the server then
 dials its own advertised address, so its own connections are recorded among the client's.
+
+## Provenance of the committed recordings
+
+All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`
+(`Consul v2.1.1`), recorded on 2026-12-20 with podman 5.4.2.
+
+| Recording | Source |
+|---|---|
+| `api/recorded/status.json` | `api/scenarios/status.toml` against the `reference` profile; routes from the public status, catalog and agent API docs |
+| `api/recorded/kv-smoke.json` | `api/scenarios/kv-smoke.toml` against the `reference` profile; routes from the public KV API docs |
+| `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy) and podman version |
