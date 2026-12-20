@@ -12,7 +12,7 @@ ADRs live in `docs/adr/NNNN-title.md` (MADR format). Several ADRs adopt a ronin 
 | 0004 | Serf/memberlist: the shared in-house implementation (adopts ronin ADR-0004) | Spike (Consul tag set, WAN pool) |
 | 0005 | Server-rendered UI: askama + htmx 4 + Tabler, no SPA (D-10; adopts ronin ADR-0005) | Proposed |
 | 0006 | Code shared with ronin: which crates, where they live, how they are versioned (D-13) | Accepted (OQ-05, 2026-12-20) |
-| 0007 | Envoy API types (generated from `data-plane-api` vs an existing crate) and the ADS server | Spike |
+| 0007 | Envoy API types (generated from `data-plane-api` vs an existing crate) and the ADS server | Accepted (`envoy-types`) |
 | 0008 | Coverage gates and tooling (D-09; adopts ronin ADR-0008) | Proposed |
 | 0009 | Binary name `unsu`, `CONSUL_*` env compatibility (D-07) | Proposed |
 | 0010 | DNS server on `hickory-proto` with an in-house answer builder | Spike |
