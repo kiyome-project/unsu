@@ -29,6 +29,10 @@ unsu-ui = 5
 unsu-cli = 5
 unsu = 6
 
+# NOT enforced yet: spec 03 section 2 also forbids tokio and I/O crates in the unsu-xds
+# resource generator. A forbid on unsu-xds would be wrong while the same crate hosts the
+# tonic ADS server. Once the generator has its own crate or unsu-xds is split (Phase 4,
+# ADR-0007), add it to the forbid blocks below.
 [[forbid]]
 crate = "unsu-connect"
 packages = ["tokio", "mio", "hyper", "reqwest", "axum", "tonic", "redb", "openraft"]
