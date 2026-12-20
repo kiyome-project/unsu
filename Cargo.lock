@@ -477,8 +477,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-codec"
-version = "0.1.4"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.4#129bd0a9ae632f73f62d1daf474130f8ab67be7d"
+version = "0.1.5"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.5#053b7c4b2a042987c30e30b20aaea0aff143ab08"
 dependencies = [
  "serde",
  "thiserror",
@@ -486,8 +486,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-core"
-version = "0.1.4"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.4#129bd0a9ae632f73f62d1daf474130f8ab67be7d"
+version = "0.1.5"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.5#053b7c4b2a042987c30e30b20aaea0aff143ab08"
 dependencies = [
  "getrandom",
  "jiff",
@@ -499,8 +499,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-gotypes"
-version = "0.1.4"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.4#129bd0a9ae632f73f62d1daf474130f8ab67be7d"
+version = "0.1.5"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.5#053b7c4b2a042987c30e30b20aaea0aff143ab08"
 dependencies = [
  "base64 0.22.1",
  "indexmap",
@@ -511,8 +511,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-testkit"
-version = "0.1.4"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.4#129bd0a9ae632f73f62d1daf474130f8ab67be7d"
+version = "0.1.5"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.5#053b7c4b2a042987c30e30b20aaea0aff143ab08"
 dependencies = [
  "flate2",
  "jiff",
@@ -525,8 +525,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-xtask"
-version = "0.1.4"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.4#129bd0a9ae632f73f62d1daf474130f8ab67be7d"
+version = "0.1.5"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.1.5#053b7c4b2a042987c30e30b20aaea0aff143ab08"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1068,6 +1068,14 @@ version = "0.1.0"
 [[package]]
 name = "unsu-structs"
 version = "0.1.0"
+dependencies = [
+ "indexmap",
+ "kiyome-codec",
+ "kiyome-gotypes",
+ "kiyome-testkit",
+ "serde",
+ "toml",
+]
 
 [[package]]
 name = "unsu-sys"

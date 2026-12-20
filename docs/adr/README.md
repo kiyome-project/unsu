@@ -16,5 +16,5 @@ MADR format. Index and status: [spec 12](../spec/12-decisions.md). ADRs that ado
 | [0010](0010-dns-server.md) | DNS server on hickory-proto | Spike |
 | [0011](0011-transparent-proxy-redirect.md) | Transparent-proxy traffic redirection | Proposed (Phase 4) |
 | [0012](0012-podman-dev-container.md) | Podman dev container is the required toolchain | Proposed |
-| [0013](0013-msgpack-codec.md) | msgpack codec | Spike |
-| [0014](0014-domain-model-generation.md) | Domain types generated from the wire schema | Proposed |
+| [0013](0013-msgpack-codec.md) | msgpack codec | Accepted |
+| [0014](0014-domain-model-generation.md) | Domain types generated from the wire schema | Accepted |
