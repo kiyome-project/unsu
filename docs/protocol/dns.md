@@ -68,8 +68,11 @@ Behaviour details seen in the fixtures:
   (or the `addr` name when the service address differs from the node address, or the hostname for a
   hostname address). The additional section holds the A or AAAA record of each target, and for node targets
   also the node's meta as TXT records (`key=value`, one string per record).
-- A and AAAA answers to a node/service A query carry the node meta as TXT records in the additional section
-  (`rack=r1`, `zone=a`; the client node has `consul-network-segment=` and `consul-version=2.1.1`).
+- Node A and AAAA queries (`web-1.node`) carry the node meta as TXT records in the additional section
+  (`rack=r1`, `zone=a`; the client node has `consul-network-segment=` and `consul-version=2.1.1`). Service
+  and prepared-query A answers (`web.service`, `v1.web`, `web-pq`, `_web._tcp`) have an empty additional
+  section apart from OPT; for services the TXT meta appears only in the SRV additional section, and only
+  for nodes that have meta.
 - A service with tagged addresses (`dual`, lan `10.9.0.9`, wan `203.0.113.9`): A answers the lan address.
 - A service on a node with a hostname address (`cn`): A answers a CNAME to the hostname; SRV targets the
   hostname directly. No A record is added for the external hostname.
@@ -93,7 +96,7 @@ Results for the names above, default configuration; "empty" is NOERROR with no a
 
 SOA and NS are answered for any name under the domain, also names that otherwise do not exist:
 `nosuch.service.consul SOA` is NOERROR with the SOA and the NS set in authority (the A query for the
-same name is NXDOMAIN), and `web-1.node.consul NS` returns the NS set. The values are:
+same name is NXDOMAIN), and `web-1.node.consul NS` returns the NS set. The SOA answer for node and service names carries the NS set in the authority section (and the servers' A records in additional). The values are:
 
 | Record | Contents |
 |---|---|
@@ -120,19 +123,22 @@ same name is NXDOMAIN), and `web-1.node.consul NS` returns the NS set. The value
 | `big.service.consul SRV` | 3 records with 3 additional A records | all 20 SRV plus 20 A and OPT | all 20 SRV and 20 A |
 | `big.service.consul ANY` | 3 records | not tried | not tried |
 
-So without EDNS, answers are cut to 3 records and TC stays 0 (the default `udp_answer_limit` for non-EDNS
-queries applies, apparently; not verified against docs: *open*). The 3 records are a random subset of the 20
-(two repeats gave different sets); the fixtures keep only counts for these queries. Smaller answers
+So without EDNS, answers are cut to 3 records and TC stays 0. The public DNS overview
+(<https://developer.hashicorp.com/consul/docs/services/discovery/dns-overview>) says UDP answers are
+truncated without setting TC and TCP answers are not; the 3-record cut looks like a record-count limit, not a
+byte-size limit (the cause of the number 3 is *open*). That the 3 records are a random subset of the 20 was
+seen during development but is *not recorded*: the fixtures keep only counts for these queries (*open*). Smaller answers
 (`web`, 3 instances) are returned whole in every transport.
 
 ## 8. Ordering and shuffling
 
 Answers are shuffled per query, not rotated: 60 repeats of each query (`fixtures/dns/recorded/ordering.jsonl`)
 produced all 6 orderings of the 3 `web` instances (A, SRV, ANY, over UDP and TCP), both orderings of the two
-instances of `v1.web` and `web-pq`, and all orderings of the three NS records. For `big`, 60 repeats gave
-60 different orders. The additional section of an SRV answer varies in order too (the A and TXT records are
-interleaved per target in the order of the shuffled answers), and the TXT meta records of one node also come in varying order
-(`web-1.node.consul TXT` showed both orderings). Clients and tests must compare answers as sets (DNS-004).
+instances of `v1.web` and `web-pq`, and all orderings of the three NS records. For `big` over TCP (20
+records), `ordering.jsonl` records only that the order varied; the number of distinct orders is *open*. The
+additional section of the `web.service` and `web-pq` SRV answers also varied in order, and the TXT answers of
+`web-1.node.consul TXT` showed both orderings of its two records. How the additional records relate to the
+answer order is not recorded (*open*). Clients and tests must compare answers as sets (DNS-004).
 
 ## 9. Recordings and normalisation
 
@@ -140,7 +146,7 @@ interleaved per target in the order of the shuffled answers), and the TXT meta r
 `query.py` for `queries.txt` once and `shuffle.txt` 60 times, normalises, and does this twice, failing when the
 two recordings differ. Outputs (`fixtures/dns/recorded/`):
 
-- `queries.jsonl`: one record per query: `query` (name, type, `udp`/`tcp`, flags `edns`, `rd0`, `subset`),
+- `queries.jsonl`: one record per query: `query` (one line string such as `"web.service.consul A udp edns"`: name, type, `udp`/`tcp`, optional flags `edns`, `rd0`, `subset`),
   `request_hex`, `response_hex` (raw bytes of the first run), `decoded` (header flags, question, answer,
   authority, additional).
 - `ordering.jsonl`: the orderings seen (section 8).
@@ -151,7 +157,7 @@ Normalisation rules (applied to `decoded`; `normalise.py`):
 |---|---|
 | Transaction ID | not normalised: the client always sends ID `0x1234` and the response echoes it |
 | SOA serial | clock based, replaced by `<serial>` (the raw hex still holds the run's value) |
-| Compose network addresses (`10.89.0.0/16`: NS glue A records, the client node `client-1`) | replaced by `<compose-ip>` |
+| Compose network addresses (`10.89.0.0/16`: NS glue A records, the client node `client-1`) | replaced by `<compose-ip>`. Assumption: `devenv/compose.yaml` does not pin the subnet; podman gave `10.89.x.x` here. On another subnet the masking rule in `normalise.py` must change |
 | Record order within a section | sorted (the server shuffles) |
 | Queries flagged `subset` (UDP answer cut to a random subset) | only the record counts of answer and additional are kept |
 | `response_hex` | not compared between runs: record order and SOA serial change the bytes. Of 112 queries, 42 were byte-identical across the two runs |
@@ -167,6 +173,7 @@ Example, raw response for `web-1.node.consul A` (UDP, ID `0x1234`): the header i
 
 ## 10. *Open*
 
+- *open* The `.dc` form (`<node>.node.<dc>.dc.consul`) was not queried.
 - *open* DNS-003: every `dns_config` key (TTLs, `udp_answer_limit`, `a_record_limit`, `enable_truncate`,
   `only_passing`, recursors, `soa`, `alt_domain`, compression) was left at default; no recording varies them.
 - *open* Lookup forms not recorded: `ingress`, `virtual` with a virtual IP, peer lookups (`.peer`),

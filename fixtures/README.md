@@ -112,4 +112,4 @@ All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c80
 | `api/recorded/status.json` | `api/scenarios/status.toml` against the `reference` profile; routes from the public status, catalog and agent API docs |
 | `api/recorded/kv-smoke.json` | `api/scenarios/kv-smoke.toml` against the `reference` profile; routes from the public KV API docs |
 | `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy), the `kiyome-xtask` tag and podman version |
-| `dns/recorded/` | `dns/record.sh` against the `reference` profile (twice, asserting agreement); client image `docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d`; see `docs/protocol/dns.md` |
+| `dns/recorded/` | `dns/record.sh` against the `reference` profile (twice, asserting agreement); client image `docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d`; see `docs/protocol/dns.md` ; `dns/normalise.py` masks `10.89.0.0/16` as the compose network, an assumption: the compose file does not pin the subnet |

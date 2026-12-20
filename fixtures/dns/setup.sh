@@ -22,7 +22,7 @@ reg '{"Node":"dual-1","Address":"10.9.0.9",
  "Service":{"ID":"dual","Service":"dual","Port":7100,"TaggedAddresses":{"lan":{"Address":"10.9.0.9","Port":7100},"wan":{"Address":"203.0.113.9","Port":7101}}}}'
 reg '{"Node":"nat-1","Address":"10.9.0.7",
  "Service":{"ID":"nat","Service":"nat","Port":7200,"Connect":{"Native":true}}}'
-# 20 instances: the answer set exceeds what fits into a 512-byte UDP response
+# 20 instances: more than the 3 records a UDP answer without EDNS keeps (a record-count cut, see dns.md section 7)
 i=1
 while [ $i -le 20 ]; do
     reg "{\"Node\":\"big-$i\",\"Address\":\"10.9.2.$i\",\"Service\":{\"ID\":\"big-$i\",\"Service\":\"big\",\"Port\":$((6000 + i))}}"
