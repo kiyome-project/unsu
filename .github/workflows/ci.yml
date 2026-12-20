@@ -58,7 +58,8 @@ jobs:
       - run: typos
       - run: cargo xtask layers
       - run: cargo xtask exemptions --check
-      - run: shellcheck dev devenv/scripts/*.sh
+      - run: shellcheck dev devenv/scripts/*.sh devenv/reference/*.sh fixtures/**/*.sh
+      - run: sh devenv/reference/ready_test.sh
 
   test:
     needs: image
