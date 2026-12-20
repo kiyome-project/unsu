@@ -129,13 +129,21 @@ pub fn canon(m: &Message, counts_only: bool) -> Vec<String> {
     v
 }
 
+/// Result of the byte comparison.
+pub enum Bytes {
+    Equal,
+    Differ(String),
+    /// `subset` queries (random subset, counts only) and queries that already differ normalised.
+    NotCompared,
+}
+
 pub struct Outcome {
     pub query: String,
     pub form: &'static str,
     /// `None` when equal after normalisation; otherwise the differing lines.
     pub semantic: Option<String>,
     /// byte comparison after ordering my sections like the recording; `None` = identical.
-    pub bytes: Option<String>,
+    pub bytes: Bytes,
 }
 
 pub fn config(serial: u32) -> Config {
@@ -192,27 +200,29 @@ pub fn run_one(r: &Rec, rng: &mut Rng) -> Outcome {
         d
     });
     let bytes = if subset || semantic.is_some() {
-        None
+        Bytes::NotCompared
     } else {
         reorder(&mut mine.answers, &rec_msg.answers);
         reorder(&mut mine.authorities, &rec_msg.authorities);
         reorder(&mut mine.additionals, &rec_msg.additionals);
         let out = mine.to_vec().expect("encodes");
-        (out != r.resp).then(|| {
+        if out == r.resp {
+            Bytes::Equal
+        } else {
             let at = out
                 .iter()
                 .zip(&r.resp)
                 .position(|(x, y)| x != y)
                 .unwrap_or(out.len().min(r.resp.len()));
             let w = |v: &[u8]| hex::encode(&v[at.saturating_sub(4)..(at + 12).min(v.len())]);
-            format!(
+            Bytes::Differ(format!(
                 "len mine {} recorded {}, first diff at byte {at}: mine ..{} recorded ..{}",
                 out.len(),
                 r.resp.len(),
                 w(&out),
                 w(&r.resp)
-            )
-        })
+            ))
+        }
     };
     Outcome {
         query: r.query.clone(),
