@@ -1,6 +1,6 @@
 # 13 — Development Environment (Podman)
 
-unsu uses ronin's development environment (ronin spec 13) unchanged in principle: all tooling runs inside a **pinned Podman image**, the host needs only Podman (D-12), and CI runs the same image. Since OQ-05/OQ-12, the image, the `./dev` wrapper and their tests live in the shared kiyome repository (`ghcr.io/kiyome-project/kiyome-dev`), and every kiyome project pins the same digest. This document lists the requirements again with the Consul-specific parts.
+unsu uses ronin's development environment (ronin spec 13) unchanged in principle: all tooling runs inside a **pinned Podman image**, the host needs only Podman (D-12), and CI runs the same image. Since OQ-05/OQ-12, the image, the `./dev` wrapper and their tests live in the shared repository `kiyome-project/kiyome-crates` (image `ghcr.io/kiyome-project/kiyome-dev`), and every kiyome project pins the same digest. This document lists the requirements again with the Consul-specific parts.
 
 ## 1. Requirements
 
@@ -15,7 +15,7 @@ unsu uses ronin's development environment (ronin spec 13) unchanged in principle
 | DEV-007 | **Privileged tests:** transparent proxy (iptables in network namespaces), OS service checks (systemd) and Docker checks run via `./dev --privileged …` on Linux hosts, the rootful `podman machine` VM on macOS, or CI VM runners. Unprivileged unit and integration tests MUST NOT need privileges. |
 | DEV-008 | **No host-native builds** for development. Exception: macOS and Windows release binaries (Phase 5) on CI runners with the same pins. |
 | DEV-009 | **CI parity:** every CI job that compiles or tests runs in the dev image by digest. CI fails if a job's image digest differs from `devenv/image.lock`. |
-| DEV-010 | **The dev environment is code and is tested:** `hadolint`, `shellcheck` + `bats` suite for `./dev`, image smoke test (tool versions match `tools.toml`). The wrapper and image tests live in the shared kiyome repository; each project's CI runs the image smoke test against its pinned digest. |
+| DEV-010 | **The dev environment is code and is tested:** `hadolint`, `shellcheck` + `bats` suite for `./dev`, image smoke test (tool versions match `tools.toml`). The wrapper and image tests live in `kiyome-project/kiyome-crates`; each project's CI runs the image smoke test against its pinned digest. |
 | DEV-011 | **Onboarding:** a fresh machine with only Podman runs `git clone … && ./dev test` successfully without further setup. This is the Phase 0 exit criterion. |
 
 ## 2. Layout

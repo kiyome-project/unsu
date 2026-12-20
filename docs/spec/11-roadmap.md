@@ -4,7 +4,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
 
 ## Phase 0 — Foundations
 - Legal review of the clean-room process for Consul (OQ-01, signed off 2026-12-20) and the per-directory license inventory of the Consul repository (OQ-02). Team assignment (OQ-04).
-- Create the shared kiyome repository (OQ-05, ADR-0006) and move the shared crates, `xtask`, the `./dev` wrapper and the dev image from ronin there, renamed to `kiyome-*`; ronin keeps passing all its gates after the move.
+- Create the shared repository `kiyome-project/kiyome-crates` (OQ-05, ADR-0006) and move the shared crates, `xtask`, the `./dev` wrapper and the dev image from ronin there, renamed to `kiyome-*`; ronin keeps passing all its gates after the move.
 - Repo bootstrap: workspace, toolchain pin, lints, CI with all gates live from day one (coverage gate active on empty crates), `./dev`, devcontainer, compose profiles (`reference` = Consul 2.1.1 servers + agent).
 - Protocol team: `protocol/http-api.md` + fixtures for catalog/health/kv/session/agent/status, `dns.md`, `rpc.md` (delta to ronin), `gossip.md` (delta to ronin), `snapshot.md`, `config.md`.
 - Spikes (each ends with an ADR): shared codec decodes Consul RPC captures and snapshot records; shared gossip joins a Consul 2.1.1 LAN pool with Consul's tags; DNS server on `hickory-proto`; Envoy protos and an ADS server that a real Envoy accepts; Consul RPC preamble/gRPC-on-RPC-port.

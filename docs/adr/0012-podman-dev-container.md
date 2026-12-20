@@ -10,7 +10,7 @@ Reproducible builds and CI parity need identical toolchains on every machine (D-
 
 ## Decision
 
-All dev tools run in a pinned Podman image used by `./dev`, the devcontainer and CI. The host needs only Podman. The image is the shared kiyome dev image `ghcr.io/kiyome-project/kiyome-dev`, built in the shared kiyome repository (OQ-05, OQ-12, ADR-0006).
+All dev tools run in a pinned Podman image used by `./dev`, the devcontainer and CI. The host needs only Podman. The image is the shared kiyome dev image `ghcr.io/kiyome-project/kiyome-dev`, built in `kiyome-project/kiyome-crates` (OQ-05, OQ-12, ADR-0006).
 
 ## Consequences
 

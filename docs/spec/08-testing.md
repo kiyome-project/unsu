@@ -69,4 +69,4 @@ Scenarios: leader kill, partition (majority/minority), clock skew, disk-full, sl
   - Nightly: full compat suites, mixed clusters, system VMs (privileged: iptables, Envoy, Docker, Vault, kind), mutation testing, fuzz (1 h/target, corpus persisted), chaos, benchmarks.
 - Required checks block merge. Flaky tests are quarantined only with an issue and a 14-day expiry. `nextest` retries are not allowed for gating.
 - Supply chain: `cargo-deny` (licenses: Apache-2.0/MIT/BSD/ISC/Unicode/Zlib/MPL-2.0 for deps; ban BUSL), `cargo-audit`, SBOM (CycloneDX), reproducible release builds, Sigstore signing.
-- A change to a shared crate runs both ronin's and unsu's PR suites before it is released in the shared repository (ADR-0006).
+- A change to a shared crate runs both ronin's and unsu's PR suites before it is released in `kiyome-project/kiyome-crates` (ADR-0006).

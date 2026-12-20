@@ -12,11 +12,11 @@ Consul and Nomad share most of their foundations: go-msgpack on the wire, net/rp
 
 Protocol-neutral code is shared, not forked (D-13): core (clock, RNG, IDs, supervisor), codec, gossip, RPC framing, raft, the state-store engine, the bexpr filter, the test kit, `xtask` and the dev image.
 
-Mechanism: a separate shared repository under `kiyome-project` with product-neutral crate names (`kiyome-core`, `kiyome-codec`, …). Both products pin a version; a change runs both products' suites before it is released. The dev image (`ghcr.io/kiyome-project/kiyome-dev`), the `./dev` wrapper and `xtask` live there too (OQ-12).
+Mechanism: a separate shared repository, `kiyome-project/kiyome-crates`, with product-neutral crate names (`kiyome-core`, `kiyome-codec`, …). Both products pin a version; a change runs both products' suites before it is released. The dev image (`ghcr.io/kiyome-project/kiyome-dev`), the `./dev` wrapper and `xtask` live there too (OQ-12).
 
 ## Consequences
 
-- ronin's crates move to the shared repository and are renamed; ronin keeps passing all its gates after the move (Phase 0).
+- ronin's crates move to `kiyome-crates` and are renamed; ronin keeps passing all its gates after the move (Phase 0).
 - unsu does not start crates that duplicate the shared list.
 - Shared code follows the clean-room rules of every product that uses it (CR-7); protocol facts cite the product's protocol doc.
 - Shared crates keep ronin's coverage thresholds.
