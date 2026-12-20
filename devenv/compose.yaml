@@ -1,0 +1,63 @@
+# Multi-service environments for compatibility and system tests (DEV-006).
+# Usage: ./dev compose --profile <profile> up -d
+#
+# Images are black-box references only (docs/spec/02-clean-room.md, CR-2):
+# they are run to observe behaviour and record fixtures; their source is never consulted.
+#
+# Profiles:
+#   reference   Consul 2.1.1, datacenter unsu-ref: 3 servers + 1 client.
+#               The client publishes HTTP :8500, DNS :8600 and gRPC :8502. No ACLs, TLS or gossip encryption.
+#               Wait for it with devenv/reference/ready.sh.
+
+name: unsu
+
+# Plain containers instead of a pod, so each agent has its own network identity.
+x-podman:
+  in_pod: false
+
+services:
+  consul-server-1:
+    profiles: ["reference"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: server-1
+    command: ["agent", "-node=server-1", "-config-file=/consul/config/server.hcl"]
+    volumes:
+      - ./reference/server.hcl:/consul/config/server.hcl:ro,Z
+      - consul-server-1-data:/consul/data
+
+  consul-server-2:
+    profiles: ["reference"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: server-2
+    command: ["agent", "-node=server-2", "-config-file=/consul/config/server.hcl"]
+    volumes:
+      - ./reference/server.hcl:/consul/config/server.hcl:ro,Z
+      - consul-server-2-data:/consul/data
+
+  consul-server-3:
+    profiles: ["reference"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: server-3
+    command: ["agent", "-node=server-3", "-config-file=/consul/config/server.hcl"]
+    volumes:
+      - ./reference/server.hcl:/consul/config/server.hcl:ro,Z
+      - consul-server-3-data:/consul/data
+
+  consul-client:
+    profiles: ["reference"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: client-1
+    command: ["agent", "-node=client-1", "-config-file=/consul/config/client.hcl"]
+    volumes:
+      - ./reference/client.hcl:/consul/config/client.hcl:ro,Z
+      - consul-client-data:/consul/data
+    ports:
+      - "8500:8500"
+      - "8600:8600/tcp"
+      - "8600:8600/udp"
+      - "8502:8502"
+volumes:
+  consul-server-1-data:
+  consul-server-2-data:
+  consul-server-3-data:
+  consul-client-data:
