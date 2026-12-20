@@ -1,0 +1,19 @@
+# Phase 0 spike (ADR-0004): can unsu join a Consul 2.1.1 gossip pool?
+# Outside the product workspace; runs with: spikes/gossip/run.sh
+[package]
+name = "spike-gossip"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+# Copy of ronin's in-house memberlist/Serf prototype (spikes/gossip-memberlist at fc89c6f).
+aes-gcm = "0.11.1"
+base64 = "0.22.1"
+crc32fast = "1.5.2"
+getrandom = "0.4.3"
+tokio = { version = "1.53.3", features = ["full"] }
+weezl = "0.2.1"
