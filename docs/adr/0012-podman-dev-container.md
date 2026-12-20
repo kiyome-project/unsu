@@ -1,6 +1,6 @@
 # ADR-0012: Podman dev container is the required toolchain
 
-- Status: Proposed
+- Status: Accepted (adopts ronin ADR-0011, 2026-12-20)
 - Date: 2026-12-20
 - Spec: [13-dev-environment.md](../spec/13-dev-environment.md), [12-decisions.md](../spec/12-decisions.md)
 
@@ -17,6 +17,13 @@ All dev tools run in a pinned Podman image used by `./dev`, the devcontainer and
 - `devenv/image.lock` pins the image by digest; Renovate updates tools and digest together.
 - Host-native builds are unsupported except macOS/Windows release builds in CI.
 - unsu adds compose profiles for Consul, Envoy, Vault, mixed clusters, federation and kind.
+
+## Evidence
+
+- ronin ADR: `docs/adr/0011-podman-dev-container.md`; Status became Accepted on ronin main in `c6018de` (docs(adr): add ADRs 0001-0011).
+- `devenv/image.lock` pins `ghcr.io/kiyome-project/kiyome-dev` at digest `sha256:d2da16552f10151efc6a8905cdc4d5c03a46aeaa99055229733d2a21afb441dc`.
+- The `./dev` wrapper at the repository root; CI job `dev-sync` (`.github/workflows/ci.yml`) checks the pinned tools against kiyome-crates.
+- Fresh-machine check (DEV-011): <<FRESH-MACHINE>>
 
 ## Alternatives considered
 
