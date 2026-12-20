@@ -11,6 +11,8 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `api/record.sh` | Records scenarios, each against a fresh reference cluster |
 | `wire/rpc/consul-2.1.1/` | Raw client to server RPC recording (`conns/NNN.c2s`, `.s2c`), a snapshot (`snapshot.snap`), the workload log and `PROVENANCE` |
 | `wire/capture.sh`, `wire/swap.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
+| `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
+| `dns/recorded/queries.jsonl`, `dns/recorded/ordering.jsonl` | Raw request/response hex plus decoded form per query; orderings seen over repeats |
 
 The two API scenarios and the one capture prove the tools work; the corpus itself comes in M4.
 
@@ -110,3 +112,4 @@ All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c80
 | `api/recorded/status.json` | `api/scenarios/status.toml` against the `reference` profile; routes from the public status, catalog and agent API docs |
 | `api/recorded/kv-smoke.json` | `api/scenarios/kv-smoke.toml` against the `reference` profile; routes from the public KV API docs |
 | `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy), the `kiyome-xtask` tag and podman version |
+| `dns/recorded/` | `dns/record.sh` against the `reference` profile (twice, asserting agreement); client image `docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d`; see `docs/protocol/dns.md` |
