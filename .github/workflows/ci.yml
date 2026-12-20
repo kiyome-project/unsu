@@ -1,0 +1,159 @@
+# Pull request and main-branch CI. Every compile/test job runs in the dev image
+# pinned by devenv/image.lock (DEV-009).
+name: ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  image:
+    name: dev image
+    runs-on: ubuntu-24.04
+    outputs:
+      ref: ${{ steps.lock.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - id: lock
+        name: Resolve pinned image (DEV-009)
+        run: |
+          image=$(sed -n 's/^image = "\(.*\)"$/\1/p' devenv/image.lock)
+          digest=$(sed -n 's/^digest = "\(.*\)"$/\1/p' devenv/image.lock)
+          if [ "$image" != "ghcr.io/kiyome-project/kiyome-dev" ]; then
+            echo "::error file=devenv/image.lock::image.lock must pin ghcr.io/kiyome-project/kiyome-dev (run the dev-image workflow and merge its pin PR)"
+            exit 1
+          fi
+          echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
+
+  lint:
+    needs: image
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo deny check
+      # --db: the default location under /opt/cargo is read-only for the dev user.
+      - run: cargo audit --deny warnings --db /opt/cargo/advisory-dbs/audit
+      - run: cargo machete
+      - run: typos
+      - run: cargo xtask layers
+      - run: cargo xtask exemptions --check
+      - run: shellcheck dev devenv/scripts/*.sh
+
+  test:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: cargo nextest run --workspace --locked
+
+  coverage:
+    needs: image
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Coverage gates (COV-2, COV-3, COV-5)
+        run: devenv/scripts/coverage.sh
+      - name: Patch coverage (COV-4)
+        if: github.event_name == 'pull_request'
+        run: diff-cover lcov.info --compare-branch "origin/${{ github.base_ref }}" --fail-under 90
+      - name: Traceability report
+        run: cargo xtask trace
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-and-trace
+          path: |
+            lcov.info
+            target/trace/
+
+  # Isolated job (CR-4, CR-7): the only place the BUSL reference tree is fetched.
+  # No secrets beyond the read-only token, nothing is uploaded, and the scanner prints
+  # file:line pointers only, never corpus text.
+  similarity:
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      CONSUL_TAG: v2.1.1 # unsu's compatibility target
+    steps:
+      # The scanner is built from the base ref, never from the PR: a PR must not be able to
+      # change the scanner while the BUSL tree is on disk (print corpus text, always pass).
+      # The PR's sources are only data for it.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: pr
+          persist-credentials: false
+      - run: git config --global --add safe.directory '*'
+      - name: Build the scanner from the base ref
+        working-directory: base
+        run: cargo build --locked --package xtask --target-dir "$RUNNER_TEMP/scanner-target"
+      - name: Fetch the Consul tree
+        run: |
+          git clone --quiet --depth 1 --branch "$CONSUL_TAG" https://github.com/hashicorp/consul.git "$RUNNER_TEMP/consul"
+      - name: Similarity scan against Consul (CR-4)
+        env:
+          CONSUL_CORPUS_DIR: ${{ runner.temp }}/consul
+        run: |
+          "$RUNNER_TEMP/scanner-target/debug/xtask" --root "$GITHUB_WORKSPACE/pr" similarity
+
+  # dev and devenv/tools.toml are shared: they must equal kiyome-crates at the tag that
+  # Cargo.toml pins for kiyome-xtask (spec 13, DEV-004).
+  dev-sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Compare with kiyome-crates at the pinned tag
+        run: |
+          tag=$(sed -n 's/^kiyome-xtask = .*tag = "\(v[^"]*\)".*/\1/p' Cargo.toml)
+          [ -n "$tag" ] || { echo "::error file=Cargo.toml::no kiyome-xtask tag found"; exit 1; }
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/kiyome-project/kiyome-crates.git "$RUNNER_TEMP/kiyome-crates"
+          for f in dev devenv/tools.toml; do
+            cmp "$f" "$RUNNER_TEMP/kiyome-crates/$f" || { echo "::error file=$f::differs from kiyome-crates $tag"; exit 1; }
+          done

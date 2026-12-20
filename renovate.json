@@ -1,0 +1,51 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates per DEP-2.",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "timezone": "Europe/Zurich",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "Patch and minor updates merge automatically once all gates pass.",
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
+      "automerge": true
+    },
+    {
+      "description": "Cargo dependencies are grouped into one weekly PR.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "groupName": "cargo dependencies"
+    },
+    {
+      "description": "kiyome-crates tags move dev and devenv/tools.toml too (dev-sync), so a person reviews them.",
+      "matchPackageNames": [
+        "kiyome-xtask"
+      ],
+      "groupName": "kiyome-crates",
+      "automerge": false
+    },
+    {
+      "description": "GitHub Actions in one PR.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "github actions",
+      "automerge": false
+    }
+  ]
+}
