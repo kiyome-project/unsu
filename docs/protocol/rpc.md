@@ -1,6 +1,6 @@
 # Consul RPC wire protocol
 
-Status: Phase 0 draft, 2026-12-20. Covers connection types, yamux multiplexing, msgpack-RPC framing, codec settings, the methods seen in one client agent to server capture, and the snapshot stream connection. Per-method schemas beyond the observed field names, blocking-query behaviour, forwarding, TLS and the Raft/gossip/gRPC connection types are *open* (marked below).
+Status: Phase 0 draft, 2026-12-20. Covers connection types, yamux multiplexing, msgpack-RPC framing, codec settings, the methods seen in one client agent to server capture, the snapshot stream connection, and (section 8, M6) what else arrives on the server RPC port: internal gRPC (`0x08`), server-to-server connections, `0x03` TLS and native TLS with ALPN. Per-method schemas beyond the observed field names, blocking-query behaviour, the Raft transport framing and the gossip stream type are *open* (marked below).
 
 ## Sources (CR-1)
 
@@ -11,28 +11,31 @@ Status: Phase 0 draft, 2026-12-20. Covers connection types, yamux multiplexing, 
 | `hashicorp/yamux` `spec.md` | MPL-2.0 | Frame header layout in section 2, cross-checked against the capture |
 | `hashicorp/consul` at tag v1.16.1 (MPL-2.0 per `docs/protocol/licenses.md`): `agent/pool/conn.go`, `agent/pool/pool.go`, `agent/consul/rpc.go`, `agent/consul/snapshot_endpoint.go`, `agent/structs/snapshot.go`, `agent/structs/structs.go`, `agent/structs/txn.go`, `agent/consul/catalog_endpoint.go`, `agent/consul/health_endpoint.go`, `agent/consul/kvs_endpoint.go`, `agent/consul/session_endpoint.go`, `agent/consul/txn_endpoint.go`, `go.mod` | MPL-2.0 | Connection type bytes, dispatch rules, yamux use, codec handle, snapshot connection flow, endpoint method signatures, struct names and field lists |
 | `hashicorp/consul-net-rpc` at `156cfab66a69` (the module version `go.mod` of v1.16.1 requires), `net-rpc-msgpackrpc/codec.go`. Nearest `LICENSE`: `net-rpc-msgpackrpc/LICENSE.md` (opened: MIT, "Copyright (c) 2013 HashiCorp, Inc."). Repo root `LICENSE` (opened): MPL-2.0. The vendored `go-msgpack/LICENSE` (opened, header and clauses): BSD-3-Clause, "Copyright (c) 2012, 2013 Ugorji Nwoke"; no file under `go-msgpack/` was read | MIT | Request/response framing: header then body, buffered writes |
+| Recording of the server RPC port of a three-server cluster with one client agent and of a TLS cluster, `fixtures/wire/rpc-port/consul-2.1.1/` (`plain/*/NNN.*`, `tls/*/NNN.*`, `workload.log` with the probe results and server log lines, `PROVENANCE`; same image) | observed | Every fact marked "observed (`rpc-port`)" in section 8 |
+| `hashicorp/consul` at tag v1.16.1 (MPL-2.0): `agent/pool/peek.go`, `agent/consul/raft_rpc.go`, `agent/consul/server.go` (internal gRPC registration, `newGRPCHandlerFromConfig`), `agent/grpc-internal/client.go`, `agent/grpc-internal/handler.go`, `tlsutil/config.go`, `agent/rpcclient/health/health.go` (each opened file carries `SPDX-License-Identifier: MPL-2.0`) | MPL-2.0 | Section 8: dispatch order, TLS and ALPN rules, gRPC dialer, which side writes which byte |
+| Public agent configuration reference, <https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/general> (v2.1.x, read 2026-12-20): `use_streaming_backend`, `rpc.enable_streaming`, `limits.rpc_handshake_timeout` | public docs | Section 8: when a client agent uses gRPC; the first-byte timeout |
 | ronin `docs/protocol/rpc.md` at commit fc89c6f (Nomad 2.0.7 capture, Phase 0 codec spike; `git -C ../ronin show fc89c6f:docs/protocol/rpc.md`) | project document | Structural model; the codec comparison in section 4 |
 
-Nothing at v2.1.1 outside the capture and the binary's build info was read. The v1.16.1 structs are a base: the 2.1.1 wire shape was checked against the capture, and every difference is listed in section 5.
+Nothing at v2.1.1 outside the captures and the binary's build info was read. The v1.16.1 structs are a base: the 2.1.1 wire shape was checked against the capture, and every difference is listed in section 5.
 
 ## 1. Connection types by first byte
 
-A client opens a TCP connection to the server RPC port (8300 in the reference cluster) and sends one type byte. The values come from v1.16.1; 2.1.1 observed only `0x04` and `0x05`.
+A client opens a TCP connection to the server RPC port (8300 in the reference cluster) and sends one type byte. The values come from v1.16.1; 2.1.1 observed `0x01`, `0x02` (rejected), `0x03`, `0x04`, `0x05` and `0x08`, and native TLS (section 8).
 
 | Byte | Name | Meaning | Status |
 |---|---|---|---|
 | `0x00` | RPCConsul | Plain msgpack-RPC on the raw connection | from v1.16.1; not observed |
-| `0x01` | RPCRaft | Raft transport | from v1.16.1; not observed |
-| `0x02` | RPCMultiplex | Old muxado multiplexing, no longer supported | from v1.16.1 |
-| `0x03` | RPCTLS | TLS upgrade, then another type byte inside TLS | from v1.16.1; not observed (*open*) |
+| `0x01` | RPCRaft | Raft transport | **observed** between servers (`rpc-port`, section 8.3); framing after the byte *open* |
+| `0x02` | RPCMultiplex | Old muxado multiplexing, no longer supported | from v1.16.1; **observed** rejected: closed at once, "unrecognized RPC byte" (section 8.1) |
+| `0x03` | RPCTLS | TLS upgrade, then another type byte inside TLS | **observed** from a client agent (`rpc-port` `tls/`); inner byte from v1.16.1 (section 8.4) |
 | `0x04` | RPCMultiplexV2 | yamux session carrying msgpack-RPC streams | **observed** (`conns/000`) |
 | `0x05` | RPCSnapshot | One snapshot save or restore per connection | **observed** (`conns/001`) |
-| `0x06` | RPCGossip | Stream-level only: not a connection type. Inside a `0x04` session a stream starting with `0x06` is routed to a gossip handler; in v1.16.1 that handler is enterprise code and CE closes the stream and logs an unrecognised RPC byte. How CE federation works instead (native TLS/ALPN, section 1) is *open*. The config key `connect.enable_mesh_gateway_wan_federation` exists in CE (`config.md`) | from v1.16.1 (`agent/consul/rpc.go`); not observed |
+| `0x06` | RPCGossip | Stream-level only: not a connection type. Inside a `0x04` session a stream starting with `0x06` is routed to a gossip handler; in v1.16.1 that handler is enterprise code and CE closes the stream and logs an unrecognised RPC byte. Its native-TLS counterpart `consul/rpc-gossip` is negotiated by 2.1.1 CE and then discarded (observed, section 8.4). The config key `connect.enable_mesh_gateway_wan_federation` exists in CE (`config.md`) | from v1.16.1 (`agent/consul/rpc.go`); not observed |
 | `0x07` | RPCTLSInsecure | Like `0x03` but incoming-verify is disabled for that call (used by auto-encrypt sign only) | from v1.16.1; not observed |
-| `0x08` | RPCGRPC | Internal gRPC | from v1.16.1; not observed (*open*) |
-| `0x09` | RPCRaftForwarding | Raft forwarding | from v1.16.1; not observed |
+| `0x08` | RPCGRPC | Internal gRPC: HTTP/2 with prior knowledge, cleartext after the byte | **observed** client agent to server and server to server (section 8.2) |
+| `0x09` | RPCRaftForwarding | Raft forwarding | from v1.16.1; not observed (its ALPN name is negotiated, section 8.4) |
 
-Values 0 to 9 are reserved so that they never collide with the first byte of a TLS record; a server with mutual-TLS capability peeks the first byte to tell native TLS from a type byte (v1.16.1). Native TLS with ALPN names also exists (*open*).
+Values 0 to 9 are reserved so that they never collide with the first byte of a TLS record; a server with mutual-TLS capability peeks the first byte to tell native TLS from a type byte (v1.16.1). Native TLS with ALPN names: section 8.4.
 
 Inside a `0x04` session the server peeks the first byte of every accepted stream. A first byte of `0x06` routes the stream to gossip; anything else is treated as plain msgpack-RPC (v1.16.1). Consequently a msgpack-RPC stream carries **no type byte**: observed, the first payload byte of both streams is `0x82`, the start of the request header map.
 
@@ -135,11 +138,79 @@ From v1.16.1 (not observed): the server may forward the request to the leader (u
 
 ## 7. Open items
 
-- Native TLS, ALPN protocol names, mutual TLS, `RPCTLS`/`RPCTLSInsecure` flow (WIRE-006).
-- Types `0x00`, `0x01`, `0x06`, `0x08`, `0x09` on 2.1.1; gossip and Raft transports; server-to-server forwarding.
+- Inner type byte of a `0x03` connection and the `0x07` flow on 2.1.1 (encrypted; v1.16.1 only, section 8.4). Native TLS from a real Consul dialer (only probes were observed; v1.16.1 uses it for WAN federation through mesh gateways).
+- Types `0x00`, `0x06`, `0x09` on 2.1.1; the Raft transport framing after `0x01`; gossip transports.
+- Why a nft rule in the dialling client agent's namespace (`fixtures/wire/capture.sh`) does not redirect the client's `0x08` connection (section 8.6).
 - Server-opened streams to client agents.
 - Error responses (`Error` non-empty and what the body is), blocking-query wake-ups, `NotModified` replies.
 - Negative integers and floats in Consul 2.1.1 (`time.Time` is settled: `snapshot.md` section 6).
 - The unsigned-forms difference to ronin: cause (codec fork or handle).
 - `Operator.FeatureGateGet` and other 2.x-only methods: struct names and schemas.
 - Per-method schemas beyond those listed: see `schema/` (`schema/README.md`).
+
+## 8. The server RPC port (M6)
+
+Section 1 lists the type bytes; this section is what a first-byte multiplexer on port 8300 needs. Captures: `fixtures/wire/rpc-port/consul-2.1.1/` ("observed (`rpc-port`)"), recorded by `fixtures/wire/capture-rpc-port.sh` on the accepting server (fixtures/README.md, "RPC port capture"). Connection files are named `<link>/NNN.c2s` (bytes from the dialling agent) and `NNN.s2c`.
+
+### 8.1 Dispatch on the first byte
+
+| Rule | Source |
+|---|---|
+| The server waits at most `limits.rpc_handshake_timeout` (default 5 s, public config docs) for the first byte. Observed: a connection that sends nothing is closed after 5 s, logged `failed to read byte ... i/o timeout` (no TLS configured) or `failed to read first byte` (TLS configured) | observed (`rpc-port` `workload.log`); v1.16.1 `agent/consul/rpc.go` (`handleConn` sets a read deadline, cleared after the byte) |
+| If the server has a CA and a certificate for internal RPC ("mutual-TLS capable"), a first byte above `0x09` means native TLS (section 8.4); otherwise the byte is a type byte | v1.16.1 `agent/consul/rpc.go`, `agent/pool/peek.go`, `tlsutil/config.go` (`MutualTLSCapable`) |
+| Without TLS configured, `0x16` (a TLS handshake record) is just an unknown type byte: closed at once, `unrecognized RPC byte: byte=22` | observed (`rpc-port` `workload.log`) |
+| Unknown type byte (`0x02` probed): the connection is closed at once and logged `unrecognized RPC byte: byte=2`. v1.16.1 first offers the byte to an enterprise hook; CE closes | observed (`rpc-port` `workload.log`); v1.16.1 `agent/consul/rpc.go` |
+| With `verify_incoming` set, a type byte other than `0x03`/`0x07` on a non-TLS connection is refused: `0x04` was closed at once with `[WARN] Non-TLS connection attempted with VerifyIncoming set` | observed (`rpc-port` `workload.log`); v1.16.1 `agent/consul/rpc.go` |
+| The server writes nothing before the client's first byte, and nothing in answer to the type byte itself: the first server bytes are yamux frames (`0x04`), HTTP/2 SETTINGS (`0x08`), a msgpack value (`0x01`, `0x05`) or a TLS ServerHello (`0x03`) | observed (`rpc-port`, all `.s2c` files; `conns/001` of `wire/rpc`) |
+
+### 8.2 Internal gRPC (`0x08`)
+
+- **Bytes after the type byte:** the HTTP/2 client connection preface `PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n` follows `0x08` directly, then HTTP/2 frames: HTTP/2 with prior knowledge over cleartext (no HTTP/1.1 upgrade, no TLS when TLS is off). The server answers with HTTP/2 frames, starting with SETTINGS. Observed (`rpc-port` `plain/client-to-server-2/000`, `plain/server-2-to-server-1/001`). In v1.16.1 the gRPC client uses insecure transport credentials and a custom dialer that writes `0x08` (after `0x03` and a TLS handshake when TLS is on); the server hands the connection to a gRPC server (`agent/grpc-internal/client.go`, `handler.go`).
+- **Content type:** `application/grpc`; standard gRPC length-prefixed messages (1-byte flag, 4-byte big-endian length) in DATA frames. Header blocks fit in one HEADERS frame each (no CONTINUATION observed). Observed.
+- **Client agent to server:** one `0x08` connection, accepted before the client's `0x04` connection. It carried one call, `/subscribe.StateChangeSubscription/Subscribe` (server streaming, one request message), while the workload made two HTTP health queries that the agent answered from streaming, `?index=1&wait=2s` and `?cached`. The HTTP answers of both carry `X-Consul-Query-Backend: streaming`; the same query without `?index`/`?cached` answers `blocking-query` and is the msgpack-RPC `Health.ServiceNodes` on the `0x04` connection. Observed (`rpc-port` `plain/client-to-server-2/`, `workload.log`). Defaults that make this happen: `use_streaming_backend` and `rpc.enable_streaming` both default to true (public config docs); v1.16.1 uses streaming for `ServiceNodes` when the request uses the cache or has a `MinQueryIndex` (`agent/rpcclient/health/health.go`).
+- **Server to server:** a follower forwarded `consul peering generate-token` to the leader as `/hashicorp.consul.internal.peering.PeeringService/GenerateToken` on a new `0x08` connection; the reply ends with trailers `grpc-status: 0`. Observed (`rpc-port` `plain/server-2-to-server-1/001`).
+- **Services the internal handler registers** (v1.16.1 `agent/consul/server.go`, `newGRPCHandlerFromConfig`; not all observed): subscribe (only if `rpc.enable_streaming`), peering, operator, enterprise services, and, for forwarding between servers, peer stream, ACL and connect CA.
+- Message schemas (protobuf) are not in scope here; the method paths above are wire names (CR-4).
+
+### 8.3 Server-to-server connections
+
+Observed between server-1 (leader, bootstrapped) and server-2 (follower) of a three-server cluster (`rpc-port` `plain/server-1-to-server-2/`, `plain/server-2-to-server-1/`); the `server-3` links and each server's connections to itself were not recorded.
+
+| Direction | Connections | First byte and content |
+|---|---|---|
+| Leader to follower | 3 | Two Raft connections, `0x01`: the next byte is `0x00`, then a msgpack map whose keys start `Addr`, `Entries`, ...; the follower's answer starts with `a0` (msgpack empty string) and a map with keys such as `Addr`, `ID`, `LastLog`, `NoRetryBackoff`, `ProtocolVersion`, `Success`, `Term`. The Raft framing beyond this is *open*. One `0x04` yamux connection carrying 6 `Status.RaftStats` calls |
+| Follower to leader | 2 | One `0x04` yamux connection with forwarded calls (`KVS.Apply`, `Operator.RaftGetConfiguration`, `Catalog.Register` ×3, `Catalog.Deregister`, `Catalog.NodeServiceList`, `Health.ServiceNodes`, `ConnectCA.Roots` ×2, `ConnectCA.Sign`, `Status.RaftStats` ×6; method names counted with `strings`); one `0x08` gRPC connection (section 8.2) |
+
+Not observed: `0x05`, `0x09` and `0x03` between servers. From v1.16.1 only: with TLS on, the Raft dialer writes `0x03`, does the TLS handshake and then writes `0x01` inside TLS (`agent/consul/raft_rpc.go`); a Raft or Raft-forwarding connection over TLS must present a certificate valid for `server.<dc>.<domain>` with client-auth usage when `verify_incoming` and `verify_server_hostname` are on (`tlsutil/config.go`, `AuthorizeServerConn`; observed as `[WARN] AuthorizeServerConn failed` when a client certificate negotiated `consul/raft`, section 8.4).
+
+### 8.4 TLS: `0x03` and native TLS with ALPN
+
+Observed on a one-server cluster with `tls.defaults` `verify_incoming` and `verify_outgoing` true and `tls.internal_rpc.verify_server_hostname` true, certificates from `consul tls ca create` / `consul tls cert create` generated at run time (`rpc-port` `tls/`, `workload.log`).
+
+- **`0x03` (client agent):** both connections of the client agent start with `0x03` followed directly by a TLS ClientHello record (`16 03 01 ...`). The ClientHello carries SNI `server.unsu-ref.consul` and **no ALPN extension**. The server answers with a ServerHello; everything after is encrypted. Observed. The inner type byte (`0x04` for RPC, `0x08` for gRPC) is written as the first application data after the handshake (v1.16.1 `agent/pool/pool.go` `dial`, `agent/grpc-internal/client.go`); it is not visible in the capture. The server re-dispatches on that inner byte and refuses `0x03`/`0x07` inside TLS ("TLS-in-TLS") (v1.16.1 `agent/consul/rpc.go`).
+- **`0x07`** (from v1.16.1 only): the client writes `0x07`, completes TLS without the server verifying a client certificate, and sends msgpack-RPC directly, with no inner type byte; used only for `AutoEncrypt.Sign` (`agent/pool/pool.go` `rpcInsecure`, `agent/consul/rpc.go` `handleInsecureConn`).
+- **Native TLS:** a mutual-TLS-capable 2.1.1 server accepts a TLS ClientHello as the first bytes on port 8300 and negotiates these ALPN protocol names (each observed with `openssl s_client -alpn <name>` and a client certificate): `consul/rpc-single`, `consul/raft`, `consul/rpc-multi`, `consul/rpc-snapshot`, `consul/rpc-gossip`, `consul/rpc-grpc`, `consul/raft-forwarding`, `consul/wan-gossip/packet`, `consul/wan-gossip/stream`. The negotiated name replaces the type byte: no type byte follows inside TLS. Mapping from v1.16.1 (`agent/pool/conn.go`): `consul/rpc-single` = `0x00`, `consul/raft` = `0x01`, `consul/rpc-multi` = `0x04`, `consul/rpc-snapshot` = `0x05`, `consul/rpc-gossip` = `0x06`, `consul/rpc-grpc` = `0x08`, `consul/raft-forwarding` = `0x09`; the two `wan-gossip` names carry WAN gossip packets and streams; `0x02`, `0x03` and `0x07` have no ALPN name.
+- Native TLS failures, observed: ALPN `h2` only: handshake fails with alert 120 (no application protocol), log `client requested unsupported application protocols`. No client certificate: alert 116 (certificate required), log `client didn't provide a certificate` (v1.16.1 forces mutual TLS on this path, `tlsutil/config.go` `IncomingALPNRPCConfig`). `consul/rpc-gossip` is negotiated and then discarded by CE (`discarding RPC for unknown negotiated protocol`). `consul/rpc-snapshot` with no request logs `Snapshot RPC error ... EOF`.
+- Who dials native TLS (from v1.16.1 only, not observed): a server dialing a server in another datacenter through a mesh gateway (WAN federation), with SNI `<node>.server.<dc>.<domain>` and exactly one ALPN name (`agent/pool/pool.go` `DialRPCViaMeshGateway`, `tlsutil/config.go` `wrapALPNTLSClient`). Same-datacenter agents use `0x03`.
+
+### 8.5 Counts for replay tests
+
+Exact for the committed capture; a new run differs (PROVENANCE). yamux counts follow section 2; HTTP/2 frames are 9-byte-header frames after the preface; gRPC messages are complete length-prefixed messages per stream; every file ends on a frame boundary (no trailing bytes).
+
+| Connection | Type | Bytes c2s / s2c | c2s | s2c |
+|---|---|---|---|---|
+| `plain/client-to-server-2/000` | `0x08` | 283 / 695 | preface + 10 HTTP/2 frames (SETTINGS 2, WINDOW_UPDATE 2, PING 3, HEADERS 1, DATA 1, GOAWAY 1); 1 gRPC message, stream 1 | 10 frames (SETTINGS 2, WINDOW_UPDATE 1, PING 3, HEADERS 1, DATA 3); 3 gRPC messages, stream 1; no trailers (stream open when the agent left) |
+| `plain/client-to-server-2/001` | `0x04` | 4501 / 5608 | 11 yamux frames (1 window update SYN, 10 data), stream 1 | 10 (1 window update ACK, 9 data) |
+| `plain/server-1-to-server-2/000` | `0x01` | 39126 / 23064 | Raft, not decoded | |
+| `plain/server-1-to-server-2/001` | `0x01` | 2891 / 2108 | Raft, not decoded | |
+| `plain/server-1-to-server-2/002` | `0x04` | 313 / 624 | 7 yamux frames (1 SYN, 6 data), stream 1 | 7 (1 ACK, 6 data) |
+| `plain/server-2-to-server-1/000` | `0x04` | 5473 / 7436 | 20 yamux frames (3 SYN, 17 data), streams 1, 3, 5 | 19 (3 ACK, 16 data) |
+| `plain/server-2-to-server-1/001` | `0x08` | 214 / 1700 | preface + 7 frames (SETTINGS 2, WINDOW_UPDATE 1, PING 2, HEADERS 1, DATA 1); 1 gRPC message | 8 frames (SETTINGS 2, WINDOW_UPDATE 1, PING 2, HEADERS 2, DATA 1); 1 gRPC message; trailers `grpc-status: 0` |
+| `tls/client-to-server/000` | `0x03` | 2928 / 3747 | TLS records: 1 handshake, 1 change-cipher-spec, 14 application data | 1, 1, 13 |
+| `tls/client-to-server/001` | `0x03` | 5633 / 6178 | 1, 1, 26 | 1, 1, 25 |
+
+Totals: 9 connections. yamux: 3 connections, 38 frames c2s and 36 s2c (74). HTTP/2: 2 connections, 17 frames c2s and 18 s2c (35), 2 gRPC messages c2s and 4 s2c (6). Raft: 2 connections. TLS (`0x03`): 2 connections. No connection in the capture starts with `0x00`, `0x02`, `0x05`, `0x06`, `0x07`, `0x09` or native TLS (those were probed, not recorded).
+
+### 8.6 Capture caveat
+
+In a development run of `capture-rpc-port.sh` (not committed; log in the M6 Task 1 report), a DNAT rule in the dialling client agent's namespace (the M3 method, `fixtures/wire/capture.sh`) redirected the client agent's `0x04` connection but not its `0x08` connection: the client's conntrack table listed that connection with the server as originator, and the proxy never saw it. The cause is *open*. `fixtures/wire/rpc/consul-2.1.1/` (M3) therefore holds the client's msgpack-RPC and snapshot connections but not its gRPC connection. The rpc-port capture redirects on the accepting server instead, which recorded both.
