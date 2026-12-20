@@ -9,6 +9,13 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
 - Protocol team: `protocol/http-api.md` + fixtures for catalog/health/kv/session/agent/status, `dns.md`, `rpc.md` (delta to ronin), `gossip.md` (delta to ronin), `snapshot.md`, `config.md`.
 - Spikes (each ends with an ADR): shared codec decodes Consul RPC captures and snapshot records, and the types generated from the wire schema round-trip them (ADR-0014); shared gossip joins a Consul 2.1.1 LAN pool with Consul's tags; DNS server on `hickory-proto`; Envoy protos and an ADS server that a real Envoy accepts; Consul RPC preamble/gRPC-on-RPC-port.
 - **Exit:** ADRs 0002–0010, 0012, 0013 and 0014 accepted (0001 already is). A fresh machine with only Podman runs `./dev test` green. CI green with gates. Codec decodes 100 % of captured Consul RPC and snapshot fixtures.
+- **Status: exit criteria met (2026-12-20).** Evidence:
+  - ADRs 0001–0010 and 0012–0015 accepted ([12](12-decisions.md)). The RPC-port spike added ADR-0015.
+  - Fresh-machine check (DEV-011) in ADR-0012: an empty Podman store, a fresh clone of `main`, `./dev test` 9/9 green in 91 s.
+  - CI: every `ci` job green on the M6 pull request and on `main` after it; `nightly` green.
+  - Codec: `unsu-structs` `tests/corpus.rs` round-trips all 88 captured objects byte-identically: 43 RPC bodies, 42 snapshot records and 3 headers (ADR-0013, ADR-0014).
+  - Traceability: `cargo xtask trace` reports 221 requirements, 3 covered by tests so far.
+  - Open questions: all Phase 0 questions (OQ-01, 02, 04, 05, 07, 08, 12) are resolved.
 
 ## Phase 1 — Single-datacenter control plane
 - structs, state, FSM, openraft cluster, autopilot, catalog, health, KV, sessions, txn, coordinates, prepared queries (single DC), status/operator APIs, blocking queries and consistency modes, snapshot save/restore, DNS core (node/service/query/PTR), CLI core (`members`, `catalog`, `services`, `kv`, `lock`, `operator raft|autopilot`, `snapshot`, `info`, `version`, `validate`).
