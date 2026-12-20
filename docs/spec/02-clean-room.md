@@ -1,6 +1,6 @@
 # 02 — Clean-Room Process
 
-> ⚠️ **Not legal advice.** This process mirrors ronin's, which counsel signed off for Nomad on 2026-10-15. It needs its own sign-off for Consul before Phase 1 (OQ-01).
+> ⚠️ **Not legal advice.** Counsel signed off this process for Consul on 2026-12-20 (OQ-01), as for Nomad in ronin on 2026-10-15.
 
 ## 1. Background
 
@@ -26,7 +26,7 @@ Rules:
    - prompts reference only `docs/` material;
    - CI runs the **similarity scanner** from ronin (`cargo xtask similarity`, token-level winnowing) against the BUSL Consul tree. It fails on any match ≥ 30 tokens that is not in an allow-list of trivial idioms. The scanner runs in an isolated CI job that holds the Consul source. Its output is a pass/fail plus a pointer, never source text;
    - identifiers in unsu follow Rust conventions and unsu's own domain model. Wire-visible names are the exception (JSON keys, msgpack field names, DNS labels, xDS resource names, CLI flags, config keys), because they are interface facts.
-5. **CR-5** Black-box test suites MAY run against unsu as long as they are not distributed with it: the Go `api` package tests (MPL-2.0, to be confirmed per OQ-02), the Terraform provider (MPL-2.0), consul-template, consul-k8s acceptance tests (license to be confirmed). Needs counsel confirmation (OQ-01).
+5. **CR-5** Black-box test suites MAY run against unsu as long as they are not distributed with it: the Go `api` package tests (MPL-2.0, to be confirmed per OQ-02), the Terraform provider (MPL-2.0), consul-template, consul-k8s acceptance tests (license to be confirmed). Confirmed by counsel (OQ-01).
 6. **CR-6** No HashiCorp logos, icons, color palettes or UI copy. The UI is designed from scratch on Tabler.
 7. **CR-7 (shared code).** Crates shared with ronin (D-13) stay clean for both products: a change to a shared crate follows the clean-room rules of every product that uses it, and its protocol facts cite the protocol doc of the product they come from.
 

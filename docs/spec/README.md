@@ -44,7 +44,7 @@
 | D-10 | **UI:** Tabler 1.6 + htmx 4.0, server-rendered, keeping the Consul UI's `/ui/*` URL structure. |
 | D-11 | **Dependencies:** Use the latest stable versions. Pre-release crates are allowed only with an ADR. Versions move in step with ronin where both use a crate. |
 | D-12 | **Dev tooling:** All dev tools run in a pinned Podman image (used by `./dev`, devcontainer and CI). The host needs only Podman. |
-| D-13 | **Shared code with ronin:** Protocol-neutral crates (injected clock/RNG/IDs and supervisor, go-msgpack codec, Serf/memberlist, yamux RPC framing, openraft + redb glue, MVCC state-store engine, bexpr filter, test kit, `xtask` gates, dev image) are shared with ronin, not forked. The mechanism is OQ-05. |
+| D-13 | **Shared code with ronin:** Protocol-neutral crates (injected clock/RNG/IDs and supervisor, go-msgpack codec, Serf/memberlist, yamux RPC framing, openraft + redb glue, MVCC state-store engine, bexpr filter, test kit, `xtask` gates, dev image) are shared with ronin, not forked. They live in a separate `kiyome-project` repository with neutral `kiyome-*` crate names; both products pin a version (OQ-05, ADR-0006). |
 
 ## Conventions in this spec
 

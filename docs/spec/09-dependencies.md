@@ -64,7 +64,7 @@ Identical to ronin spec 09 (cargo-nextest, cargo-llvm-cov, cargo-mutants, cargo-
 
 ## Dev image (see [13](13-dev-environment.md))
 
-Same base and tool versions as ronin's dev image: Debian 13 slim by digest, Node 24 LTS, protoc, bats/shellcheck/hadolint, diff-cover. Whether unsu uses ronin's image as is or a derived image is part of OQ-05.
+Same base and tool versions as ronin's dev image: Debian 13 slim by digest, Node 24 LTS, protoc, bats/shellcheck/hadolint, diff-cover. It is one shared kiyome dev image for all projects (OQ-05, OQ-12).
 
 ## Front-end (vendored)
 

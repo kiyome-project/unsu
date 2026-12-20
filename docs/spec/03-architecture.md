@@ -71,7 +71,7 @@ unsu/
 | `*-testkit`, `xtask`, dev image | fake clock, in-memory network, turmoil harness, quality gates |
 | `ronin-consul` (inverse direction) | ronin's Consul client is tested against unsu as one more consumer (G-1) |
 
-Where the shared code sits and how it is versioned is OQ-05. Until it is resolved, unsu does not start crates that duplicate the table above.
+The shared crates live in a separate `kiyome-project` repository with product-neutral names (`kiyome-core`, `kiyome-codec`, …); ronin and unsu each pin a version (OQ-05, ADR-0006). unsu does not start crates that duplicate the table above.
 
 Dependency direction: `{shared core, codec, filter}` ← `structs` ← `{state, acl, connect, discochain, dns(answer builder)}` ← `{fsm, rpc, raft, xds}` ← `{server, agent, checks, grpc, peering, ca}` ← `{http, ui}` ← `unsu`. `unsu-connect`, `unsu-discochain`, `unsu-acl` and the `unsu-xds` resource generator MUST NOT depend on tokio or any I/O crate. CI enforces this with `cargo xtask layers` (map in `xtask/layers.toml`).
 
