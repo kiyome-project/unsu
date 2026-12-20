@@ -24,7 +24,7 @@ A gzip-compressed tar archive with three members (all mode 0600, owner 0/0), in 
 
 ## 2. `meta.json`
 
-One JSON object, no trailing newline in the capture:
+One JSON object, ending in `}` plus a newline (the 253 bytes include the newline):
 
 ```json
 {"Version":1,"ID":"2-30-1797794284728","Index":30,"Term":2,
@@ -53,8 +53,8 @@ record*  : [type u8][msgpack value]
 
 - `LastIndex` equals `Index` in `meta.json`.
 - The type byte is a raw byte, not part of a msgpack value. The value that follows is one msgpack value; maps are keyed by Go field name (see `rpc.md` for the msgpack rules).
-- The capture parses to exactly the end of file with this framing (41 records after the header).
-- Record order in the capture: Register records (type 0), KVS, Tombstone, Autopilot, ConnectCA root, ConnectCA provider state, ConnectCA config, FederationState, SystemMetadata, then Index records (type 16), then ChunkingState (type 29) last.
+- The capture parses to exactly the end of file with this framing (42 records after the header).
+- Record order in the capture: 0 x5, 2, 5, 5, 9, 31 (first SystemMetadata, `feature-gates-state`), 13, 14, 15, 30, 31 x4, 16 x23, 29.
 - Type 0 appears once per node/service/check: the capture holds 5 records for 2 nodes (a node-only record, a record carrying one check in `Check`, and for the server also a record carrying the `consul` service in `Service`). Each record is a registration request shape (section 6).
 
 ## 5. Type ID table
@@ -75,7 +75,7 @@ Names are the v1.16.1 message-type constants. "Count" is the number of records o
 | 30 | FederationStateRequestType | 1 | Federation state request wrapper |
 | 31 | SystemMetadataRequestType | 5 | System metadata `{Key, Value, CreateIndex, ModifyIndex}` |
 
-IDs 1, 3, 4, 6 to 8, 10 to 12, 17 to 28, 32 to 43 are named in v1.16.1 but absent from this capture (no sessions, ACLs, config entries, intentions, peerings, prepared queries, coordinates, ...). The snapshot writer in v1.16.1 emits only a subset of these IDs; the rest are command-only (log) types.
+IDs 1, 3, 4, 6 to 8, 10 to 12, 17 to 28, 32 to 43 are named in v1.16.1 but absent from this capture (no sessions, ACLs, config entries, intentions, peerings, prepared queries, coordinates, ...). Of these, the v1.16.1 snapshot writer emits 32, 33, 35, 38, 40 and 42 among others, but none is present in this capture.
 
 Every observed ID has a v1.16.1 name; no *open (2.x addition)* ID occurs in this capture. v1.16.1 defines IDs up to 43; whether 2.1.1 defines higher IDs is *open*.
 
@@ -97,6 +97,7 @@ Facts from the capture (key order as stored: alphabetical).
 ## 7. *Open*
 
 - Record shapes of types absent here (sessions, ACL tokens/policies/roles, config entries, prepared queries, peerings, coordinates, intentions, resource operations 42) are not observed; need a richer capture.
+- Record shapes of IDs 32, 33, 35, 38, 40, 42 (virtual IPs, peerings, trust bundles, peering secrets, resource operations) are covered above only as part of this list; not observed.
 - Whether 2.1.1 adds type IDs above 43, and whether restore tolerates unknown IDs.
 - The exact binary time encoding in types 13 and 30 (only the leading 0x01 observed).
 - The set of system-metadata keys written by 2.x beyond the five observed, and their JSON schema.
