@@ -12,7 +12,8 @@ volatile_patterns = ['\d+\.\d+\.\d+\.\d+']   # bare IPs of the compose network
 # Raft indexes of node registration depend on which agent registers first, and
 # x-consul-index with them (so it is not recorded). Meta and TaggedAddresses are
 # filled in by anti-entropy after a node first appears. /v1/agent/members lists
-# in Go map order, so what identifies a member is masked and the shape stays.
+# members in an order that varies between runs, so what identifies a member is
+# masked and the shape stays.
 volatile_keys = [
   "CreateIndex", "ModifyIndex", "Meta", "TaggedAddresses",
   "Name", "Addr", "Tags",

@@ -47,6 +47,9 @@ jobs:
   reference-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # The runner also has Docker's compose plugin, which podman would pick and which needs a daemon.
+      PODMAN_COMPOSE_PROVIDER: podman-compose
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Install podman-compose
