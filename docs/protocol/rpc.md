@@ -27,7 +27,7 @@ A client opens a TCP connection to the server RPC port (8300 in the reference cl
 | `0x03` | RPCTLS | TLS upgrade, then another type byte inside TLS | from v1.16.1; not observed (*open*) |
 | `0x04` | RPCMultiplexV2 | yamux session carrying msgpack-RPC streams | **observed** (`conns/000`) |
 | `0x05` | RPCSnapshot | One snapshot save or restore per connection | **observed** (`conns/001`) |
-| `0x06` | RPCGossip | Stream-level only: not a connection type. Inside a `0x04` session a stream starting with `0x06` is WAN gossip over RPC (mesh-gateway federation); in v1.16.1 the handler is enterprise code and CE closes the stream and logs an unrecognised RPC byte. The config key `connect.enable_mesh_gateway_wan_federation` exists in CE (`config.md`) | from v1.16.1 (`agent/consul/rpc.go`); not observed |
+| `0x06` | RPCGossip | Stream-level only: not a connection type. Inside a `0x04` session a stream starting with `0x06` is routed to a gossip handler; in v1.16.1 that handler is enterprise code and CE closes the stream and logs an unrecognised RPC byte. How CE federation works instead (native TLS/ALPN, section 1) is *open*. The config key `connect.enable_mesh_gateway_wan_federation` exists in CE (`config.md`) | from v1.16.1 (`agent/consul/rpc.go`); not observed |
 | `0x07` | RPCTLSInsecure | Like `0x03` but incoming-verify is disabled for that call (used by auto-encrypt sign only) | from v1.16.1; not observed |
 | `0x08` | RPCGRPC | Internal gRPC | from v1.16.1; not observed (*open*) |
 | `0x09` | RPCRaftForwarding | Raft forwarding | from v1.16.1; not observed |
