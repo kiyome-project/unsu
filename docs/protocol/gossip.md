@@ -27,7 +27,7 @@ Observed from listening sockets and `/v1/agent/self`:
 | LAN | agent bind address | **8301** | TCP and UDP | servers and clients |
 | WAN | agent bind address | **8302** | TCP and UDP | servers only (a client has no 8302 listener) |
 
-Differences from Nomad: Consul runs **two** Serf pools in a server (LAN and WAN) on separate ports, Nomad one port. The server's RPC port (8300) is not gossip. As in `rpc.md` section 1: byte `0x06` is a stream-level marker inside a yamux session (WAN gossip over RPC, mesh-gateway federation). v1.16.1 hands such streams to enterprise code and CE closes them with an unrecognised-byte log. The key `connect.enable_mesh_gateway_wan_federation` exists in CE. Not observed (*open*).
+Differences from Nomad: Consul runs **two** Serf pools in a server (LAN and WAN) on separate ports, Nomad one port. The server's RPC port (8300) is not gossip. As in `rpc.md` section 1: byte `0x06` is a stream-level marker inside a yamux session (routed to a gossip handler). v1.16.1 hands such streams to enterprise code and CE closes them with an unrecognised-byte log. The key `connect.enable_mesh_gateway_wan_federation` exists in CE. Not observed; the CE federation path (native TLS/ALPN, `rpc.md` section 1) is *open*.
 
 - **Node names.** LAN: the node name (`gs1`). WAN: `<node>.<datacenter>` (`gs1.dc1`), as Nomad uses `<name>.<region>`.
 - **Join.** WAN join (`-retry-join-wan`) targets a server's 8302. A LAN member advertises its WAN port in the tag `wan_join_port` (section 4).
@@ -113,7 +113,7 @@ Same AES-GCM scheme as ronin section 3. Observed:
 - Segments, partitions: CE rejection in 2.1.1.
 - Exact required tag subset for a server to be accepted into the LAN and WAN pools.
 - The `consul:event:` prefix and the filter encoding on the wire, `_rexec` payload.
-- WAN gossip over RPC byte `0x06` / mesh gateways.
+- WAN gossip over RPC byte `0x06`; the CE federation path (native TLS/ALPN).
 - Leave and force-leave intent messages, reaping timings, flood of WAN joins (`SerfFloodInterval` 60 s in v1.16.1: servers join the other servers of their datacenter into the WAN pool).
 - Pcap-level verification of message bytes (the Serf wire is assumed identical to Nomad's because the library versions match).
 
@@ -123,8 +123,8 @@ Same AES-GCM scheme as ronin section 3. Observed:
 
 1. `podman network create unsu-gossip` (private; publish no ports, leave `reference` and ports 8500/8600 alone).
 2. dc1 server: `podman run -d --network unsu-gossip --name server1 <image> agent -server -bootstrap-expect=1 -node=server1 -datacenter=dc1 -client=0.0.0.0` (r). `-bootstrap-expect=1` yields tag `bootstrap=1` and no `expect` tag.
-3. dc2 server `server2` (`-datacenter=dc2`, same flags), then `consul join -wan server1` from it (r). dc1 client: `agent -retry-join=server1 -node=client1` (r).
+3. dc2 server `server2` (`-datacenter=dc2`, same flags), then, once server2 answers (poll `consul members` in a short loop), `consul join -wan server1` from it (r). dc1 client: `agent -retry-join=server1 -node=client1` (r).
 4. Wait until `consul members` shows all members alive and the WAN pool holds both servers (r).
 5. Record: `podman exec server1 curl -s localhost:8500/v1/agent/members` (LAN), the same with `?wan=1` for the WAN member; keep the member object per fixture name (`lan-server`, `lan-client`, `wan-server`) (r).
-6. Normalise: mask the `id` tag as `<node-id>`, mask node ids and addresses; sort keys (r). Repeat on a second fresh cluster and require identical files.
+6. Normalise: each fixture is a wrapper with `member` (the member object from `/v1/agent/members`: `Name` kept, `Addr` dropped, the `id` tag masked as `<node-id>`), `normalised` (a note on what was changed) and `source` (image and request) (r). Repeat on a second fresh cluster and require identical files.
 7. `podman rm -f` the containers and `podman network rm unsu-gossip`.

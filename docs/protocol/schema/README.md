@@ -72,7 +72,7 @@ The extractor follows only types declared in `agent/structs`. These referenced t
 | `types.NodeID`, `types.CheckID` | `string` | String |
 | `api.KVOp`, `api.SessionOp`, `api.NodeOp`, `api.ServiceOp`, `api.CheckOp` | `string` (`api/txn.go`) | String (`Verb` in the `Txn.Apply` capture) |
 | `time.Duration` | int64 nanoseconds | Integer (`../rpc.md` section 4) |
-| `time.Time` (`CARoot.NotBefore`, `NotAfter`, `RotatedOutAt`; `FederationState.UpdatedAt`; `Intention.CreatedAt`, `UpdatedAt`; `*time.Time` in `SourceIntention`) | Go `time.Time` | Raw string of binary time bytes (`../snapshot.md` section 6; layout observed: 15 bytes, version `01`, seconds, nanoseconds, offset; zero time `af 01` + 14 zero-ish bytes ending `ffff`) |
+| `time.Time` (`CARoot.NotBefore`, `NotAfter`, `RotatedOutAt`; `FederationState.UpdatedAt`; `Intention.CreatedAt`, `UpdatedAt`; `*time.Time` in `SourceIntention`) | Go `time.Time` | Raw string of binary time bytes (`../snapshot.md` section 6; layout observed: 15 bytes, version `01`, seconds, nanoseconds, offset; zero time `af 01`, 12 zero bytes, then `ff ff`) |
 
 Snapshot record values of types 16 and 29 are not in `agent/structs`; the overlay defines them (`IndexEntry`, `ChunkingState`, `ChunkInfo`).
 
