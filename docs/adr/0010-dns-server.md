@@ -22,10 +22,10 @@ Use `hickory-proto` for message parsing and encoding only. The listeners (UDP an
 Spike: [`spikes/dns`](../../spikes/dns/README.md), `hickory-proto` 0.26.4 (MIT OR Apache-2.0), a pure answer
 builder over a fixed catalog snapshot of `fixtures/dns/setup.sh`, compared with `fixtures/dns/recorded/queries.jsonl`.
 
-- 107 of 107 recorded queries for the built forms (node, service, RFC 2782, prepared query, connect, `addr`,
+- 107 of 107 recorded queries (3 of them, the `big.service` UDP `subset` queries, are checked by record count only: the server returns a random subset, see dns.md section 9) for the built forms (node, service, RFC 2782, prepared query, connect, `addr`,
   SOA/NS, NXDOMAIN/NODATA with SOA, apex, REFUSED) equal the recorded responses after the documented normalisation.
   PTR (5 queries) was not built.
-- Byte for byte, with records in the recorded order: 105 of 107. The two others (`big.service` SRV, 20 instances,
+- Byte for byte, with records in the recorded order: 102 of the 104 byte-compared queries; the 3 `subset` queries are not byte-compared. The two others (`big.service` SRV, 20 instances,
   TCP and UDP+EDNS) have the same records but 26 and 28 more bytes, because hickory's encoder keeps at most
   64 compression candidates and Consul points later additional owners at the full SRV target.
 - Throughput of the builder plus encoding on one core (release, 107-query mix): about 240,000 answers/s. Sockets,

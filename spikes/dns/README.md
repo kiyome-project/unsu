@@ -27,10 +27,10 @@ Run from the repository root: `./dev cargo test --manifest-path spikes/dns/Cargo
 
 ## Results (112 recorded queries)
 
-| Form | Queries | Normalised equal | Bytes equal |
+| Form | Queries | Normalised equal | Bytes equal (of those byte-compared) |
 |---|---|---|---|
 | node | 18 | 18 | 18 |
-| service | 39 | 39 | 37 |
+| service | 39 | 39 | 34 of 36 (3 `big` subset queries: counts only, not byte-compared) |
 | service (RFC 2782 tag label) | 9 | 9 | 9 |
 | prepared query (`web-pq`) | 5 | 5 | 5 |
 | connect | 4 | 4 | 4 |
@@ -39,7 +39,7 @@ Run from the repository root: `./dev cargo test --manifest-path spikes/dns/Cargo
 | apex / other (NXDOMAIN, virtual, ...) | 13 | 13 | 13 |
 | outside domain (REFUSED) | 2 | 2 | 2 |
 | PTR (not built) | 5 | 0 | 0 |
-| **built forms** | **107** | **107** | **105** |
+| **built forms** | **107** | **107** (3 by record count only, as dns.md section 9 prescribes for `subset`) | **102 of 104** (3 not byte-compared) |
 
 Mismatches:
 
