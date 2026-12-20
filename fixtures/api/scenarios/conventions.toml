@@ -1,0 +1,285 @@
+# Conventions every route shares: response headers, consistency modes (?stale, ?consistent,
+# ?cached), blocking queries (index, wait), pretty, compression, token inputs, refused
+# methods, unknown paths, Enterprise-only parameters and error bodies, recorded verbatim.
+# Sources: the public HTTP API overview https://developer.hashicorp.com/consul/api-docs/api-structure
+# (blocking queries, consistency modes, tokens, pretty), the KV page
+# https://developer.hashicorp.com/consul/api-docs/kv and the status page
+# https://developer.hashicorp.com/consul/api-docs/status (Consul v2.1.x); the details below
+# are what the 2.1.1 reference answers.
+# The routes used are KV (its table starts empty on a fresh cluster, so its indexes are ranks)
+# and status (no index). x-consul-lastcontact is recorded only where it is deterministic
+# (leader reads: 0); on stale and cached reads it is the age of the serving server's contact
+# with the leader in milliseconds and is masked.
+name = "conventions"
+description = "headers, consistency modes, blocking queries, pretty, gzip, tokens, refused methods, unknown paths, Enterprise parameters, error bodies"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex", "x-consul-index"]
+headers = [
+  "content-type", "content-encoding", "vary", "allow", "age", "x-cache",
+  "x-consul-index", "x-consul-knownleader", "x-consul-lastcontact",
+  "x-consul-effective-consistency", "x-consul-query-backend", "x-consul-default-acl-policy",
+]
+addresses = true
+volatile_keys = ["x-consul-lastcontact"]
+
+# The catalog entry that ?cached reads.
+[[step]]
+name = "register"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '{"Node": "conv-node", "Address": "192.0.2.80", "Service": {"ID": "web1", "Service": "web", "Port": 80}}'
+expect_status = 200
+
+[[step]]
+name = "put"
+method = "PUT"
+path = "/v1/kv/conv/k"
+body = "v"
+expect_status = 200
+
+[[step]]
+name = "get"
+path = "/v1/kv/conv/k"
+expect_status = 200
+capture = { idx = "/0/ModifyIndex" }
+
+[[step]]
+name = "get-missing"
+path = "/v1/kv/conv/missing"
+expect_status = 404
+
+# --- consistency modes ---
+# A stale read may reach a server that has not yet applied the write (404), so the first two
+# repeat until the value is there and record the last answer.
+[[step]]
+name = "stale"
+path = "/v1/kv/conv/k?stale"
+expect_status = 200
+wait = { pointer = "/0/Value", equals = "dg==" }
+
+[[step]]
+name = "stale-max-stale"
+path = "/v1/kv/conv/k?stale&max_stale=10s"
+expect_status = 200
+wait = { pointer = "/0/Value", equals = "dg==" }
+
+[[step]]
+name = "consistent"
+path = "/v1/kv/conv/k?consistent"
+expect_status = 200
+
+[[step]]
+name = "stale-and-consistent"
+path = "/v1/kv/conv/k?stale&consistent"
+expect_status = 400
+
+# KV is not served from the agent cache (no X-Cache header), so ?cached uses a catalog read.
+[[step]]
+name = "cached-miss"
+path = "/v1/catalog/service/web?cached"
+expect_status = 200
+
+[[step]]
+name = "cached-hit"
+path = "/v1/catalog/service/web?cached"
+expect_status = 200
+
+[[step]]
+name = "cached-max-age"
+path = "/v1/catalog/service/web?cached"
+headers = { "Cache-Control" = "max-age=60" }
+expect_status = 200
+
+[[step]]
+name = "kv-cached"
+path = "/v1/kv/conv/k?cached"
+expect_status = 200
+
+[[step]]
+name = "cached-and-consistent"
+path = "/v1/catalog/service/web?cached&consistent"
+expect_status = 400
+
+# --- blocking queries ---
+[[step]]
+name = "index-zero"
+path = "/v1/kv/conv/k?index=0"
+expect_status = 200
+
+[[step]]
+name = "index-past"
+path = "/v1/kv/conv/k?index=1&wait=2s"
+expect_status = 200
+
+[[step]]
+name = "index-current-wait"
+path = "/v1/kv/conv/k?index=${idx}&wait=1s"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "index-current-wait-ms"
+path = "/v1/kv/conv/k?index=${idx}&wait=300ms"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "index-current-wait-stale"
+path = "/v1/kv/conv/k?index=${idx}&wait=1s&stale"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "index-missing-key"
+path = "/v1/kv/conv/missing?index=0"
+expect_status = 404
+
+[[step]]
+name = "index-invalid"
+path = "/v1/kv/conv/k?index=abc"
+expect_status = 400
+
+[[step]]
+name = "wait-invalid"
+path = "/v1/kv/conv/k?index=${idx}&wait=abc"
+path_template = true
+expect_status = 400
+
+# --- pretty and compression ---
+[[step]]
+name = "pretty"
+path = "/v1/catalog/datacenters?pretty"
+raw = true
+expect_status = 200
+
+[[step]]
+name = "gzip"
+path = "/v1/kv/conv/k"
+headers = { "Accept-Encoding" = "gzip" }
+expect_status = 200
+
+[[step]]
+name = "gzip-error"
+path = "/v1/kv/conv/k?index=abc"
+headers = { "Accept-Encoding" = "gzip" }
+raw = true
+expect_status = 400
+
+# --- tokens (no ACLs: any token is accepted) ---
+[[step]]
+name = "token-header"
+path = "/v1/status/leader"
+headers = { "X-Consul-Token" = "anything" }
+expect_status = 200
+
+[[step]]
+name = "token-bearer"
+path = "/v1/status/leader"
+headers = { "Authorization" = "Bearer anything" }
+expect_status = 200
+
+[[step]]
+name = "token-query"
+path = "/v1/status/leader?token=anything"
+expect_status = 200
+
+# --- datacenter, Enterprise parameters ---
+[[step]]
+name = "dc-own"
+path = "/v1/kv/conv/k?dc=unsu-ref"
+expect_status = 200
+
+[[step]]
+name = "dc-unknown"
+path = "/v1/kv/conv/k?dc=nope"
+expect_status = 500
+
+[[step]]
+name = "ns-param"
+path = "/v1/kv/conv/k?ns=default"
+expect_status = 400
+
+[[step]]
+name = "partition-param"
+path = "/v1/kv/conv/k?partition=default"
+expect_status = 400
+
+[[step]]
+name = "peer-param"
+path = "/v1/kv/conv/k?peer=other"
+expect_status = 200
+
+# --- methods and paths ---
+[[step]]
+name = "method-put-on-get-route"
+method = "PUT"
+path = "/v1/status/leader"
+expect_status = 405
+
+[[step]]
+name = "method-post-on-kv"
+method = "POST"
+path = "/v1/kv/conv/k"
+expect_status = 405
+
+[[step]]
+name = "method-head"
+method = "HEAD"
+path = "/v1/status/leader"
+expect_status = 405
+
+[[step]]
+name = "method-options"
+method = "OPTIONS"
+path = "/v1/status/leader"
+expect_status = 200
+
+[[step]]
+name = "unknown-path"
+path = "/v1/nope"
+raw = true
+expect_status = 404
+
+[[step]]
+name = "trailing-slash"
+path = "/v1/status/leader/"
+raw = true
+expect_status = 404
+
+[[step]]
+name = "v1-root"
+path = "/v1/"
+raw = true
+expect_status = 404
+
+[[step]]
+name = "root"
+path = "/"
+raw = true
+expect_status = 200
+
+[[step]]
+name = "unknown-version"
+path = "/v2/status/leader"
+raw = true
+expect_status = 404
+
+# --- error bodies ---
+[[step]]
+name = "filter-selector-invalid"
+path = "/v1/agent/services?filter=Nope%20%3D%3D%201"
+expect_status = 500
+
+[[step]]
+name = "filter-syntax-invalid"
+path = "/v1/agent/services?filter=%3D%3D%3D"
+expect_status = 500
+
+[[step]]
+name = "json-malformed-body"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '{bad'
+raw = true
+expect_status = 400

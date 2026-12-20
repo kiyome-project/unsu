@@ -3,7 +3,7 @@
 # https://developer.hashicorp.com/consul/api-docs/catalog,
 # https://developer.hashicorp.com/consul/api-docs/agent
 name = "status"
-description = "leader, peers, catalog nodes and agent members"
+description = "leader, peers (own and unknown datacenter, wrong method), catalog nodes and agent members"
 
 [normalize]
 headers = ["content-type", "x-consul-knownleader"]
@@ -38,3 +38,19 @@ expect_status = 200
 name = "members"
 path = "/v1/agent/members"
 expect_status = 200
+
+[[step]]
+name = "leader-own-dc"
+path = "/v1/status/leader?dc=unsu-ref"
+expect_status = 200
+
+[[step]]
+name = "leader-unknown-dc"
+path = "/v1/status/leader?dc=nope"
+expect_status = 500
+
+[[step]]
+name = "leader-put"
+method = "PUT"
+path = "/v1/status/leader"
+expect_status = 405

@@ -1,0 +1,150 @@
+# Sessions: create, info, list, node, renew, destroy.
+# Routes: https://developer.hashicorp.com/consul/api-docs/session (Consul v2.1.x)
+# Several sessions list in the order of their random IDs, so lists are recorded with one session alive.
+# Session IDs are numbered by first appearance; TTLs are long enough that no session expires
+# during a recording.
+name = "session"
+description = "session create (defaults, TTL, node, behavior), info, list, node, renew, destroy, errors"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex", "x-consul-index"]
+headers = ["content-type", "x-consul-index", "x-consul-knownleader", "x-consul-effective-consistency", "x-consul-query-backend", "x-consul-default-acl-policy"]
+# Errors from a forwarded RPC repeat "rpc error making call: " once or twice, depending on how many
+# servers the request passed through (the client agent's server, then the leader).
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "list-empty"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "create-defaults"
+method = "PUT"
+path = "/v1/session/create"
+expect_status = 200
+capture = { s1 = "/ID" }
+
+[[step]]
+name = "info-defaults"
+path = "/v1/session/info/${s1}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "list"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "node"
+path = "/v1/session/node/client-1"
+expect_status = 200
+
+[[step]]
+name = "renew-no-ttl"
+method = "PUT"
+path = "/v1/session/renew/${s1}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "destroy"
+method = "PUT"
+path = "/v1/session/destroy/${s1}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "destroy-again"
+method = "PUT"
+path = "/v1/session/destroy/${s1}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "create-full"
+method = "PUT"
+path = "/v1/session/create"
+body = '{"Name": "full", "Node": "client-1", "Behavior": "delete", "TTL": "60s", "LockDelay": "5s", "Checks": ["serfHealth"]}'
+expect_status = 200
+capture = { s2 = "/ID" }
+
+[[step]]
+name = "info-full"
+path = "/v1/session/info/${s2}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "info-unknown"
+path = "/v1/session/info/00000000-0000-4000-8000-0000000000ff"
+expect_status = 200
+
+[[step]]
+name = "list-full"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "node-full"
+path = "/v1/session/node/client-1"
+expect_status = 200
+
+[[step]]
+name = "node-unknown"
+path = "/v1/session/node/nope"
+expect_status = 200
+
+[[step]]
+name = "renew-ttl"
+method = "PUT"
+path = "/v1/session/renew/${s2}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "renew-unknown"
+method = "PUT"
+path = "/v1/session/renew/00000000-0000-4000-8000-0000000000ff"
+expect_status = 404
+
+[[step]]
+name = "create-ttl-too-short"
+method = "PUT"
+path = "/v1/session/create"
+body = '{"TTL": "1s"}'
+expect_status = 500
+
+[[step]]
+name = "create-bad-behavior"
+method = "PUT"
+path = "/v1/session/create"
+body = '{"Behavior": "explode"}'
+expect_status = 500
+
+[[step]]
+name = "create-unknown-node"
+method = "PUT"
+path = "/v1/session/create"
+body = '{"Node": "nope"}'
+expect_status = 500
+
+[[step]]
+name = "create-malformed"
+method = "PUT"
+path = "/v1/session/create"
+body = '{bad'
+expect_status = 400
+
+[[step]]
+name = "create-get"
+path = "/v1/session/create"
+expect_status = 405
+
+[[step]]
+name = "destroy-last"
+method = "PUT"
+path = "/v1/session/destroy/${s2}"
+path_template = true
+expect_status = 200

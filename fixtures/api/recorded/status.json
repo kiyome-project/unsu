@@ -159,6 +159,55 @@
         },
         "status": 200
       }
+    },
+    {
+      "name": "leader-own-dc",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/leader?dc=unsu-ref"
+      },
+      "response": {
+        "body": "<addr>",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "leader-unknown-dc",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/leader?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "rpc error making call: No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "leader-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/status/leader"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "status": 405
+      }
     }
   ]
 }

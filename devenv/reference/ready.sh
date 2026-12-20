@@ -1,5 +1,5 @@
 #!/bin/sh
-# Waits until the unsu reference cluster is up: a leader, 4 alive members, datacenter unsu-ref.
+# Waits until the unsu reference cluster is up: a leader, 4 alive members, 4 passing serfHealth checks, datacenter unsu-ref.
 # Usage: ready.sh [--timeout SECONDS]   (default 60). Exit 0 when ready, else 1 with "ready: <reason>".
 # Sourced with READY_LIB=1 it only defines the parsers (used by ready_test.sh).
 set -u
@@ -34,6 +34,13 @@ check() {
     alive=$(printf '%s' "$members" | alive_count)
     if [ "$alive" -ne 4 ]; then
         reason="$alive of 4 members alive"
+        return 1
+    fi
+    # A session needs the node's serfHealth registration ("Missing check 'serfHealth' registration").
+    serf=$(curl -sf --max-time 3 "$BASE/v1/health/state/passing") || return 1
+    registered=$(printf '%s' "$serf" | grep -o '"CheckID": *"serfHealth"' | wc -l)
+    if [ "$registered" -lt 4 ]; then
+        reason="$registered of 4 serfHealth checks passing"
         return 1
     fi
     return 0

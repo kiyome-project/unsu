@@ -1,0 +1,1140 @@
+{
+  "scenario": "agent",
+  "steps": [
+    {
+      "name": "services-empty",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/services"
+      },
+      "response": {
+        "body": {},
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "checks-empty",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/checks"
+      },
+      "response": {
+        "body": {},
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "register",
+      "request": {
+        "body": {
+          "Check": {
+            "CheckID": "web1-ttl",
+            "Name": "web ttl",
+            "TTL": "30s"
+          },
+          "ID": "web1",
+          "Meta": {
+            "v": "1"
+          },
+          "Name": "web",
+          "Port": 8080,
+          "Tags": [
+            "a",
+            "b"
+          ]
+        },
+        "method": "PUT",
+        "path": "/v1/agent/service/register"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "register-second",
+      "request": {
+        "body": {
+          "Address": "192.0.2.10",
+          "EnableTagOverride": true,
+          "Name": "db",
+          "Port": 5432,
+          "Weights": {
+            "Passing": 5,
+            "Warning": 2
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/agent/service/register"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "services",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/services"
+      },
+      "response": {
+        "body": {
+          "db": {
+            "Address": "192.0.2.10",
+            "Datacenter": "unsu-ref",
+            "EnableTagOverride": true,
+            "ID": "db",
+            "Meta": {},
+            "Port": 5432,
+            "Service": "db",
+            "TaggedAddresses": {
+              "lan_ipv4": {
+                "Address": "192.0.2.10",
+                "Port": 5432
+              },
+              "wan_ipv4": {
+                "Address": "192.0.2.10",
+                "Port": 5432
+              }
+            },
+            "Tags": [],
+            "Weights": {
+              "Passing": 5,
+              "Warning": 2
+            }
+          },
+          "web1": {
+            "Address": "",
+            "Datacenter": "unsu-ref",
+            "EnableTagOverride": false,
+            "ID": "web1",
+            "Meta": {
+              "v": "1"
+            },
+            "Port": 8080,
+            "Service": "web",
+            "Tags": [
+              "a",
+              "b"
+            ],
+            "Weights": {
+              "Passing": 1,
+              "Warning": 1
+            }
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "services-filter",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/services?filter=Service%20%3D%3D%20%22db%22"
+      },
+      "response": {
+        "body": {
+          "db": {
+            "Address": "192.0.2.10",
+            "Datacenter": "unsu-ref",
+            "EnableTagOverride": true,
+            "ID": "db",
+            "Meta": {},
+            "Port": 5432,
+            "Service": "db",
+            "TaggedAddresses": {
+              "lan_ipv4": {
+                "Address": "192.0.2.10",
+                "Port": 5432
+              },
+              "wan_ipv4": {
+                "Address": "192.0.2.10",
+                "Port": 5432
+              }
+            },
+            "Tags": [],
+            "Weights": {
+              "Passing": 5,
+              "Warning": 2
+            }
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-one",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/service/web1"
+      },
+      "response": {
+        "body": {
+          "Address": "",
+          "ContentHash": "d05fa7a7af8fd423",
+          "Datacenter": "unsu-ref",
+          "EnableTagOverride": false,
+          "ID": "web1",
+          "Meta": {
+            "v": "1"
+          },
+          "Port": 8080,
+          "Service": "web",
+          "Tags": [
+            "a",
+            "b"
+          ],
+          "Weights": {
+            "Passing": 1,
+            "Warning": 1
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-contenthash": "d05fa7a7af8fd423",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "checks-critical",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/checks"
+      },
+      "response": {
+        "body": {
+          "web1-ttl": {
+            "CheckID": "web1-ttl",
+            "CreateIndex": 0,
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": 0,
+            "Name": "web ttl",
+            "Node": "client-1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "web1",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "a",
+              "b"
+            ],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": "ttl"
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-pass",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/check/pass/web1-ttl?note=ok"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-warn",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/check/warn/web1-ttl?note=slow"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-update",
+      "request": {
+        "body": {
+          "Output": "updated",
+          "Status": "passing"
+        },
+        "method": "PUT",
+        "path": "/v1/agent/check/update/web1-ttl"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "health-passing",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/health/service/id/web1"
+      },
+      "response": {
+        "body": {
+          "AggregatedStatus": "passing",
+          "Checks": [
+            {
+              "CheckID": "web1-ttl",
+              "CreateIndex": 0,
+              "Definition": {
+                "Body": "",
+                "DeregisterCriticalServiceAfter": "0s",
+                "GRPC": "",
+                "GRPCUseTLS": false,
+                "HTTP": "",
+                "Header": null,
+                "Interval": "0s",
+                "Method": "",
+                "OSService": "",
+                "TCP": "",
+                "TCPUseTLS": false,
+                "TLSServerName": "",
+                "TLSSkipVerify": false,
+                "Timeout": "0s",
+                "UDP": ""
+              },
+              "ExposedPort": 0,
+              "ModifyIndex": 0,
+              "Name": "web ttl",
+              "Node": "client-1",
+              "Notes": "",
+              "Output": "updated",
+              "ServiceID": "web1",
+              "ServiceName": "web",
+              "ServiceTags": [
+                "a",
+                "b"
+              ],
+              "Status": "passing",
+              "Type": ""
+            }
+          ],
+          "Service": {
+            "Address": "",
+            "Datacenter": "unsu-ref",
+            "EnableTagOverride": false,
+            "ID": "web1",
+            "Meta": {
+              "v": "1"
+            },
+            "Port": 8080,
+            "Service": "web",
+            "Tags": [
+              "a",
+              "b"
+            ],
+            "Weights": {
+              "Passing": 1,
+              "Warning": 1
+            }
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-reason": "passing"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-fail",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/check/fail/web1-ttl?note=down"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "health-by-id",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/health/service/id/web1"
+      },
+      "response": {
+        "body": {
+          "AggregatedStatus": "critical",
+          "Checks": [
+            {
+              "CheckID": "web1-ttl",
+              "CreateIndex": 0,
+              "Definition": {
+                "Body": "",
+                "DeregisterCriticalServiceAfter": "0s",
+                "GRPC": "",
+                "GRPCUseTLS": false,
+                "HTTP": "",
+                "Header": null,
+                "Interval": "0s",
+                "Method": "",
+                "OSService": "",
+                "TCP": "",
+                "TCPUseTLS": false,
+                "TLSServerName": "",
+                "TLSSkipVerify": false,
+                "Timeout": "0s",
+                "UDP": ""
+              },
+              "ExposedPort": 0,
+              "ModifyIndex": 0,
+              "Name": "web ttl",
+              "Node": "client-1",
+              "Notes": "",
+              "Output": "down",
+              "ServiceID": "web1",
+              "ServiceName": "web",
+              "ServiceTags": [
+                "a",
+                "b"
+              ],
+              "Status": "critical",
+              "Type": ""
+            }
+          ],
+          "Service": {
+            "Address": "",
+            "Datacenter": "unsu-ref",
+            "EnableTagOverride": false,
+            "ID": "web1",
+            "Meta": {
+              "v": "1"
+            },
+            "Port": 8080,
+            "Service": "web",
+            "Tags": [
+              "a",
+              "b"
+            ],
+            "Weights": {
+              "Passing": 1,
+              "Warning": 1
+            }
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-reason": "critical"
+        },
+        "status": 503
+      }
+    },
+    {
+      "name": "health-by-name",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/health/service/name/web"
+      },
+      "response": {
+        "body": [
+          {
+            "AggregatedStatus": "critical",
+            "Checks": [
+              {
+                "CheckID": "web1-ttl",
+                "CreateIndex": 0,
+                "Definition": {
+                  "Body": "",
+                  "DeregisterCriticalServiceAfter": "0s",
+                  "GRPC": "",
+                  "GRPCUseTLS": false,
+                  "HTTP": "",
+                  "Header": null,
+                  "Interval": "0s",
+                  "Method": "",
+                  "OSService": "",
+                  "TCP": "",
+                  "TCPUseTLS": false,
+                  "TLSServerName": "",
+                  "TLSSkipVerify": false,
+                  "Timeout": "0s",
+                  "UDP": ""
+                },
+                "ExposedPort": 0,
+                "ModifyIndex": 0,
+                "Name": "web ttl",
+                "Node": "client-1",
+                "Notes": "",
+                "Output": "down",
+                "ServiceID": "web1",
+                "ServiceName": "web",
+                "ServiceTags": [
+                  "a",
+                  "b"
+                ],
+                "Status": "critical",
+                "Type": ""
+              }
+            ],
+            "Service": {
+              "Address": "",
+              "Datacenter": "unsu-ref",
+              "EnableTagOverride": false,
+              "ID": "web1",
+              "Meta": {
+                "v": "1"
+              },
+              "Port": 8080,
+              "Service": "web",
+              "Tags": [
+                "a",
+                "b"
+              ],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-reason": "critical"
+        },
+        "status": 503
+      }
+    },
+    {
+      "name": "health-by-name-text",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/health/service/name/web?format=text"
+      },
+      "response": {
+        "body": {
+          "raw": "critical"
+        },
+        "headers": {
+          "content-type": "text/plain",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-reason": "critical"
+        },
+        "status": 503
+      }
+    },
+    {
+      "name": "health-unknown-id",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/health/service/id/nope"
+      },
+      "response": {
+        "body": {
+          "AggregatedStatus": "critical",
+          "Checks": null,
+          "Service": null
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-reason": "ServiceId nope not found"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "health-unknown-name",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/health/service/name/nope"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-reason": "ServiceName nope Not Found"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "check-pass-again",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/check/pass/web1-ttl"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-maintenance-on",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/service/maintenance/web1?enable=true&reason=planned"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "health-in-maintenance",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/health/service/id/web1?format=text"
+      },
+      "response": {
+        "body": {
+          "raw": "maintenance"
+        },
+        "headers": {
+          "content-type": "text/plain",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-reason": "maintenance"
+        },
+        "status": 503
+      }
+    },
+    {
+      "name": "check-register",
+      "request": {
+        "body": {
+          "ID": "node-ttl",
+          "Name": "node ttl",
+          "Notes": "standalone",
+          "TTL": "1h"
+        },
+        "method": "PUT",
+        "path": "/v1/agent/check/register"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/checks"
+      },
+      "response": {
+        "body": {
+          "_service_maintenance:web1": {
+            "CheckID": "_service_maintenance:web1",
+            "CreateIndex": 0,
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": 0,
+            "Name": "Service Maintenance Mode",
+            "Node": "client-1",
+            "Notes": "planned",
+            "Output": "",
+            "ServiceID": "web1",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "a",
+              "b"
+            ],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": "maintenance"
+          },
+          "node-ttl": {
+            "CheckID": "node-ttl",
+            "CreateIndex": 0,
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "0s",
+            "ModifyIndex": 0,
+            "Name": "node ttl",
+            "Node": "client-1",
+            "Notes": "standalone",
+            "Output": "",
+            "ServiceID": "",
+            "ServiceName": "",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "0s",
+            "Type": "ttl"
+          },
+          "web1-ttl": {
+            "CheckID": "web1-ttl",
+            "CreateIndex": 0,
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": 0,
+            "Name": "web ttl",
+            "Node": "client-1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "web1",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "a",
+              "b"
+            ],
+            "Status": "passing",
+            "Timeout": "",
+            "Type": "ttl"
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-maintenance-on",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/maintenance?enable=true"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "checks-in-maintenance",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/checks"
+      },
+      "response": {
+        "body": {
+          "_node_maintenance": {
+            "CheckID": "_node_maintenance",
+            "CreateIndex": 0,
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": 0,
+            "Name": "Node Maintenance Mode",
+            "Node": "client-1",
+            "Notes": "Maintenance mode is enabled for this node, but no reason was provided. This is a default message.",
+            "Output": "",
+            "ServiceID": "",
+            "ServiceName": "",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": "maintenance"
+          },
+          "_service_maintenance:web1": {
+            "CheckID": "_service_maintenance:web1",
+            "CreateIndex": 0,
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": 0,
+            "Name": "Service Maintenance Mode",
+            "Node": "client-1",
+            "Notes": "planned",
+            "Output": "",
+            "ServiceID": "web1",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "a",
+              "b"
+            ],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": "maintenance"
+          },
+          "node-ttl": {
+            "CheckID": "node-ttl",
+            "CreateIndex": 0,
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "0s",
+            "ModifyIndex": 0,
+            "Name": "node ttl",
+            "Node": "client-1",
+            "Notes": "standalone",
+            "Output": "",
+            "ServiceID": "",
+            "ServiceName": "",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "0s",
+            "Type": "ttl"
+          },
+          "web1-ttl": {
+            "CheckID": "web1-ttl",
+            "CreateIndex": 0,
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": 0,
+            "Name": "web ttl",
+            "Node": "client-1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "web1",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "a",
+              "b"
+            ],
+            "Status": "passing",
+            "Timeout": "",
+            "Type": "ttl"
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-maintenance-off",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/maintenance?enable=false"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-maintenance-off",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/service/maintenance/web1?enable=false"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-maintenance-no-enable",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/service/maintenance/web1"
+      },
+      "response": {
+        "body": {
+          "text": "Missing value for enable"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "service-maintenance-unknown",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/service/maintenance/nope?enable=true"
+      },
+      "response": {
+        "body": {
+          "text": "Unknown service ID \"nope\". Ensure that the service ID is passed, not the service name."
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "check-deregister",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/check/deregister/node-ttl"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-deregister-unknown",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/check/deregister/nope"
+      },
+      "response": {
+        "body": {
+          "text": "Unknown check ID \"nope\". Ensure that the check ID is passed, not the check name."
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "check-pass-unknown",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/check/pass/nope"
+      },
+      "response": {
+        "body": {
+          "text": "Unknown check ID \"nope\". Ensure that the check ID is passed, not the check name."
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "deregister-web",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/service/deregister/web1"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-db",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/service/deregister/db"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-unknown",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/service/deregister/nope"
+      },
+      "response": {
+        "body": {
+          "text": "Unknown service ID \"nope\". Ensure that the service ID is passed, not the service name."
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "service-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/service/nope"
+      },
+      "response": {
+        "body": {
+          "text": "unknown service ID: nope"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "register-malformed",
+      "request": {
+        "body": {
+          "text": "{bad"
+        },
+        "method": "PUT",
+        "path": "/v1/agent/service/register"
+      },
+      "response": {
+        "body": {
+          "text": "Request decode failed: invalid character 'b' looking for beginning of object key string"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "register-no-name",
+      "request": {
+        "body": {},
+        "method": "PUT",
+        "path": "/v1/agent/service/register"
+      },
+      "response": {
+        "body": {
+          "text": "Missing service name"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "register-get",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/service/register"
+      },
+      "response": {
+        "body": {
+          "text": "method GET not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "services-after",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/services"
+      },
+      "response": {
+        "body": {},
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    }
+  ]
+}

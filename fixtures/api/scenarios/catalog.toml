@@ -1,0 +1,182 @@
+# Catalog routes: register, deregister, nodes, services, service, node, node-services, datacenters.
+# Routes: https://developer.hashicorp.com/consul/api-docs/catalog (Consul v2.1.x)
+# Only external nodes (ext-1, ext-2) are registered and listed (lists are filtered to them),
+# so the startup indexes of the cluster's own nodes never enter a recording; the remaining
+# indexes become ranks.
+name = "catalog"
+description = "catalog register (node, service, check), nodes, services, service, node, node-services, datacenters, deregister, errors"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex", "x-consul-index"]
+headers = ["content-type", "x-consul-index", "x-consul-knownleader", "x-consul-effective-consistency", "x-consul-query-backend", "x-consul-default-acl-policy"]
+# Errors from a forwarded RPC repeat "rpc error making call: " once or twice, depending on how many
+# servers the request passed through (the client agent's server, then the leader).
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "register-ext1"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-1", "ID": "11111111-1111-4111-8111-111111111111", "Address": "192.0.2.51",
+ "Datacenter": "unsu-ref", "NodeMeta": {"rack": "r1"},
+ "TaggedAddresses": {"lan": "192.0.2.51", "wan": "198.51.100.51"},
+ "Service": {"ID": "web1", "Service": "web", "Tags": ["v1", "primary"], "Port": 8080,
+             "Meta": {"env": "test"}, "Address": "192.0.2.61"},
+ "Check": {"CheckID": "web1-check", "Name": "web check", "Status": "passing", "Output": "ok",
+           "ServiceID": "web1", "Notes": "n"}}
+'''
+expect_status = 200
+
+[[step]]
+name = "register-ext1-second-service"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '{"Node": "ext-1", "Address": "192.0.2.51", "Service": {"ID": "api1", "Service": "api", "Port": 9090}}'
+expect_status = 200
+
+[[step]]
+name = "register-ext2"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-2", "ID": "22222222-2222-4222-8222-222222222222", "Address": "192.0.2.52",
+ "NodeMeta": {"rack": "r2"},
+ "Service": {"ID": "web2", "Service": "web", "Tags": ["v2"], "Port": 8081}}
+'''
+expect_status = 200
+
+[[step]]
+name = "nodes"
+path = "/v1/catalog/nodes?filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "nodes-node-meta"
+path = "/v1/catalog/nodes?node-meta=rack:r1&filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+# ext-1 was registered a second time without NodeMeta: the node's fields were replaced, so rack:r1 no longer matches.
+[[step]]
+name = "nodes-node-meta-r2"
+path = "/v1/catalog/nodes?node-meta=rack:r2&filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "services"
+path = "/v1/catalog/services"
+expect_status = 200
+
+[[step]]
+name = "services-node-meta"
+path = "/v1/catalog/services?node-meta=rack:r2"
+expect_status = 200
+
+[[step]]
+name = "service-web"
+path = "/v1/catalog/service/web"
+expect_status = 200
+
+[[step]]
+name = "service-web-tag"
+path = "/v1/catalog/service/web?tag=v2"
+expect_status = 200
+
+[[step]]
+name = "service-web-filter"
+path = "/v1/catalog/service/web?filter=ServicePort%20%3D%3D%208080"
+expect_status = 200
+
+[[step]]
+name = "service-unknown"
+path = "/v1/catalog/service/nope"
+expect_status = 200
+
+[[step]]
+name = "node-ext1"
+path = "/v1/catalog/node/ext-1"
+expect_status = 200
+
+[[step]]
+name = "node-unknown"
+path = "/v1/catalog/node/nope"
+expect_status = 200
+
+[[step]]
+name = "node-services-ext1"
+path = "/v1/catalog/node-services/ext-1"
+expect_status = 200
+
+[[step]]
+name = "datacenters"
+path = "/v1/catalog/datacenters"
+expect_status = 200
+
+[[step]]
+name = "deregister-check"
+method = "PUT"
+path = "/v1/catalog/deregister"
+body = '{"Node": "ext-1", "CheckID": "web1-check"}'
+expect_status = 200
+
+[[step]]
+name = "deregister-service"
+method = "PUT"
+path = "/v1/catalog/deregister"
+body = '{"Node": "ext-1", "ServiceID": "api1"}'
+expect_status = 200
+
+[[step]]
+name = "node-after-deregister"
+path = "/v1/catalog/node/ext-1"
+expect_status = 200
+
+[[step]]
+name = "deregister-node"
+method = "PUT"
+path = "/v1/catalog/deregister"
+body = '{"Node": "ext-2"}'
+expect_status = 200
+
+[[step]]
+name = "nodes-after"
+path = "/v1/catalog/nodes?filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "register-no-node"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '{"Address": "192.0.2.53"}'
+expect_status = 500
+
+[[step]]
+name = "register-no-address"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '{"Node": "ext-3"}'
+expect_status = 500
+
+[[step]]
+name = "register-malformed"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '{bad'
+expect_status = 400
+
+[[step]]
+name = "register-get"
+path = "/v1/catalog/register"
+expect_status = 405
+
+[[step]]
+name = "deregister-no-node"
+method = "PUT"
+path = "/v1/catalog/deregister"
+body = '{}'
+expect_status = 500
+
+[[step]]
+name = "nodes-bad-filter"
+path = "/v1/catalog/nodes?filter=Nope%20%3D%3D%201"
+expect_status = 500
