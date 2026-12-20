@@ -10,12 +10,16 @@ OUT=${1:-fixtures/api/recorded}
 [ $# -gt 0 ] && shift
 [ $# -gt 0 ] || set -- "$ROOT"/fixtures/api/scenarios/*.toml
 down() { "$ROOT/dev" compose --profile reference down -v >/dev/null 2>&1 || true; }
+trap down EXIT
+trap 'exit 130' INT TERM
+# Compose project `unsu` (name: in devenv/compose.yaml) names the network unsu_default.
+NET=$(sed -n 's/^name: *//p' "$ROOT/devenv/compose.yaml")_default
 for scenario in "$@"; do
     file="fixtures/api/scenarios/$(basename "$scenario")"
     down
     "$ROOT/dev" compose --profile reference up -d >/dev/null
-    sh "$ROOT/devenv/reference/ready.sh" || { down; exit 1; }
-    NETWORK=unsu_default "$ROOT/dev" cargo xtask fixtures record --target http://consul-client:8500 \
-        --out "$OUT" "$file" || { down; exit 1; }
+    sh "$ROOT/devenv/reference/ready.sh"
+    NETWORK=$NET "$ROOT/dev" cargo xtask fixtures record --target http://consul-client:8500 \
+        --out "$OUT" "$file"
     down
 done
