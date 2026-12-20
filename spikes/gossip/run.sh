@@ -25,7 +25,15 @@ fail=0
 check() { # name status
   if [ "$2" = 0 ]; then printf 'PASS  %s\n' "$1"; else fail=1; printf 'FAIL  %s\n' "$1"; fi
 }
-alive() { api /v1/agent/members | jq -e '[.[] | select(.Name == "client1" and .Status == 1)] | length == 1' >/dev/null; }
+FIXTURE=fixtures/wire/gossip/consul-2.1.1-lan-client-tags.json
+# Alive, and the tags equal the fixture's; only `id` is per node (a generated UUID, masked in the
+# fixture: docs/protocol/gossip.md section 4).
+alive() {
+  api /v1/agent/members | jq -e --slurpfile fx "$FIXTURE" '
+    [.[] | select(.Name == "client1" and .Status == 1
+      and (.Tags.id | test("^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$"))
+      and (.Tags | del(.id)) == ($fx[0].member.Tags | del(.id)))] | length == 1' >/dev/null
+}
 
 round() { # label [key]
   local label=$1 key=${2:-}
