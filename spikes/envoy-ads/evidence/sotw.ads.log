@@ -1,0 +1,11 @@
+event=listening addr=0.0.0.0:18000 upstream=upstream:8000
+event=subscribe mode=sotw type=Cluster version= nonce= error=""
+event=push mode=sotw type=Cluster version=1 nonce=0 error=""
+event=ACK mode=sotw type=Cluster version=1 nonce=0 error=""
+event=subscribe mode=sotw type=Listener version= nonce= error=""
+event=push mode=sotw type=Listener version=1 nonce=1 error=""
+event=ACK mode=sotw type=Listener version=1 nonce=1 error=""
+event=push mode=sotw type=Cluster version=2 nonce=2 error=""
+event=push mode=sotw type=Listener version=3 nonce=3 error=""
+event=ACK mode=sotw type=Cluster version=2 nonce=2 error=""
+event=NACK mode=sotw type=Listener version=1 nonce=3 error="goo.gle/debugproto  \nname: \"ingress\"\naddress {\n  socket_address {\n    address: \"0.0.0.0\"\n    port_value: 70000\n  }\n}\nfilter_chains {\n  filters {\n    name: \"envoy.filters.network.http_connection_manager\"\n    typed_config {\n      [type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager] {\n        stat_prefix: \"ingress\"\n        route_config {\n          name: \"local\"\n          virtual_hosts {\n            name: \"all\"\n            domains: \"*\"\n            routes {\n              match {\n                prefix: \"/\"\n              }\n              route {\n                cluster: \"backend\"\n              }\n            }\n          }\n        }\n        http_filters {\n          name: \"envoy.filters.http.router\"\n          typed_config {\n            [type.googleapis.com/envoy.extensions.filters.http.router.v3.Router] {\n            }\n          }\n        }\n      }\n    }\n  }\n}\n: Proto constraint validation failed (ListenerValidationError.Address: embedded message failed validation | caused by AddressValidationError.SocketAddress: embedded message failed validation | caused by SocketAddressValidationError.PortValue: value must be less than or equal to 65535)"
