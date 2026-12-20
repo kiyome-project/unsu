@@ -22,7 +22,7 @@ No Consul source was read. Types marked "(inferred)" are not stated by the docs.
 - HCL and JSON. The agent decides by extension: `.hcl` or `.json`.
 - JSON is a single object with the same keys as HCL. HCL blocks such as `ports { }` are JSON objects.
 - Durations are strings with a unit (`"10s"`). A bad duration fails at startup (docs).
-- Keys are snake_case. Observed: `retry-join` is rejected as "invalid config key"; the unknown-key error names the key. Observed: a mixed-case key (`DataCenter`) was not rejected, so key matching is case-insensitive (*open*: whether it is applied).
+- Keys are snake_case. Observed: `retry-join` is rejected as "invalid config key"; the unknown-key error names the key. Observed: a mixed-case key (`DataCenter`) was not rejected (one test; *open*: whether it is applied).
 - Observed: a value of the wrong type fails with a decode error naming the path (`'ports.dns' expected type 'int', got unconvertible type 'string'`).
 - Observed: an unknown key fails validation (tested with one unknown key per file; multi-key reporting *open*).
 - Observed: `consul validate` reports "Configuration is valid!" on stdout and warnings on following lines (for example `bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance`).
@@ -60,7 +60,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `bind_addr` | address or go-sockaddr template | `0.0.0.0` | not stated | Internal cluster traffic, TCP and UDP. Template must resolve to a single address. |
 | `client_addr` | address or template | `127.0.0.1` | not stated | HTTP and DNS (and gRPC) interfaces. Used: `0.0.0.0`. |
 | `retry_join` | list of string | none | not stated | IPv4, IPv6 or DNS names, or go-discover strings. Tried in order until one succeeds. |
-| `log_level` | string | `info` | yes (docs: "can be changed during a config reload") | `trace`, `debug`, `info`, `warn`, `error`. Used: `"INFO"` upper case (accepted by the reference agent; case handling *open*). |
+| `log_level` | string | `info` | yes (docs: "can be changed during a config reload") | `trace`, `debug`, `info`, `warn`, `error`. Used: `"INFO"` upper case. Observed: `consul validate` accepts `"INFO"` and also `"bogus"`, so validate does not check the value; case handling at agent start is *open* (the configs are used by the reference cluster, not verified here). |
 | `enable_script_checks` | bool | `false` | not stated | Remote-execution risk. Used: `false`. |
 | `enable_local_script_checks` | bool | not stated | not stated | Allows script checks only from config files. Used: `false`. |
 | `ports.grpc` | int | `-1` (disabled); 8502 in `-dev` | not stated | Used: 8502 in `reference/client.hcl`. |
@@ -208,10 +208,31 @@ RPC rate limits are reloadable (docs); the rest *open*.
 - Check fields (docs): `id`, `name`, `ttl`, `http`, `tcp`, `grpc`, `args` (needs script checks), `interval`, `timeout` (30s script; 10s HTTP/TCP/UDP/gRPC/H2ping), `status` (default `critical`), `notes`, `service_id`. `deregister_critical_service_after`, `success_before_passing`, `failures_before_critical`, `method`, `header`, `tls_skip_verify` and the remaining fields: *open* (formal page https://developer.hashicorp.com/consul/docs/reference/service/health-check not fetched).
 - `watches` (docs): list; each has `type` (`key`, `keyprefix`, `services`, `nodes`, `service`, `checks`, `event`), `args`, `handler_type` (`script`/`http`), `handler` (deprecated), `datacenter`, `token`, type fields (`key`; `prefix`; `service` plus `tag`, `passingonly`; `service` or `state`; `name`), `http_handler_config.{path,method(POST),header,timeout,tls_skip_verify}`. Reloadable (docs).
 
-## 7. Open items
+## 7. How to reproduce the observed rows
+
+Each file is written into a directory `<dir>` and run as `podman run --rm -v <dir>:/cfg:ro,Z docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 validate /cfg/<file>` (a directory path or `-config-format=hcl` is added where noted).
+
+| File (contents) | Command tail | Result |
+|---|---|---|
+| `a.hcl`: `datacenter="a"`, `data_dir="/tmp/x"`, `retry_join=["x"]`, `ports { grpc = 1 }`, and a line `tags=["p"]` | `validate /cfg/a.hcl` | `invalid config key tags` |
+| `b.json`: `{"datacenter":"b","retry_join":["y"],"ports":{"dns":2},"bogus_key":1}` | `validate /cfg/b.json` | `invalid config key bogus_key` |
+| `bad.hcl`: `ports { dns = "x" }` | `validate /cfg/bad.hcl` | decode error for `ports.dns` |
+| `e.json`: `{"server":true,"bootstrap_expect":2}` | `validate /cfg/e.json` | `data_dir cannot be empty` |
+| `g/a.hcl` (a.hcl without the `tags` line), `g/b.json`: `{"datacenter":"b","ports":{"dns":2},"retry_join":["y"]}`, `g/note.txt`: `x` | `validate /cfg/g` | valid; `.txt` skipped message |
+| `noext` (copy of a.hcl without `tags`) | `validate /cfg/noext`; then `validate -config-format=hcl /cfg/noext` | unknown-extension error; then valid |
+| `bad2.hcl`: `datacenter = ` | `validate /cfg/bad2.hcl` | `data_dir cannot be empty` |
+| `dup.hcl`: `server=true`, `bootstrap_expect=3`, `data_dir="/x"`, `bootstrap_expect=1` (one per line) | `validate /cfg/dup.hcl` | valid; warning `BootstrapExpect is set to 1` |
+| `s.json`: `{"data_dir":"/x","services":[{"name":"a","check":{"ttl":"10s"}}],"service":{"name":"b"}}` | `validate /cfg/s.json` | valid |
+| `be.json`: `{"data_dir":"/x","server":true,"bootstrap_expect":2,"retry_join":["a"]}` | `validate /cfg/be.json` | valid; no-failure-tolerance warning |
+| `bb.json`: `{"data_dir":"/x","server":true,"bootstrap":true,"bootstrap_expect":3}` | `validate /cfg/bb.json` | mutual-exclusion error |
+| `cc.json`: `{"data_dir":"/x","DataCenter":"q","retry-join":["a"]}` | `validate /cfg/cc.json` | `invalid config key retry-join` only |
+| `ll.json`: `{"data_dir":"/x","log_level":"INFO"}` and `llb.json` with `"bogus"` | `validate /cfg/ll.json` | both valid |
+
+## 8. Open items
 
 - Per-key reloadability beyond the docs list in section 3.
 - The merged-result semantics for lists and maps across several files (needs a live agent or a dump command).
 - Unknown-key behaviour in `-hcl` fragments and in nested blocks; whether warnings versus errors differ by key (observed only: top-level unknown key is an error).
+- Enterprise-only keys, including `acl.tokens.managed_service_provider`, `autopilot.redundancy_zone_tag`, `autopilot.disable_upgrade_migration`, `autopilot.upgrade_version_tag`, `audit.*`, `locality.*`, `prefer_namespace`.
 - xDS, gossip, raft, serf, global-registry parameter pages (not read), `config_entries`, `enable_central_service_config`, and all Enterprise-only keys.
 - go-sockaddr template functions and the in-house evaluator specification.
