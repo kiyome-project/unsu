@@ -20,10 +20,13 @@ SUBNET=10.89.231
 SERVER=unsu-capture-server
 PROXY=unsu-capture-proxy
 CLIENT=unsu-capture-client
+NFT=unsu-capture-nft
+TMP=
 
 cleanup() {
-    podman rm -f -t 0 "$SERVER" "$PROXY" "$CLIENT" >/dev/null 2>&1 || true
+    podman rm -f -t 0 "$SERVER" "$PROXY" "$CLIENT" "$NFT" >/dev/null 2>&1 || true
     podman network rm -f "$NET" >/dev/null 2>&1 || true
+    if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -31,22 +34,23 @@ cleanup
 
 # ./dev builds into the unsu-target volume (product name from devenv/dev.conf).
 "$ROOT/dev" cargo build -q -p xtask
-rm -rf "$OUT"
-mkdir -p "$OUT"
+# Record into a temp dir on the same filesystem; the committed output is replaced only on success.
+mkdir -p "$(dirname "$OUT")"
+TMP=$(mktemp -d "$(dirname "$OUT")/.capture.XXXXXX")
 
 podman network create --subnet "$SUBNET.0/24" "$NET" >/dev/null
 podman run -d --name "$SERVER" --network "$NET" --ip "$SUBNET.10" -v "$HERE:/capture:ro,z" \
     "$CONSUL_IMAGE" agent -node=server-1 -node-id=00000000-0000-4000-8000-000000000001 \
     -config-file=/capture/server.hcl >/dev/null
 podman run -d --init --name "$PROXY" --network "$NET" --ip "$SUBNET.20" \
-    -v unsu-target:/cache/target -v "$OUT:/out:z" --entrypoint /cache/target/debug/xtask "$DEV_IMAGE" \
+    -v unsu-target:/cache/target -v "$TMP:/out:z" --entrypoint /cache/target/debug/xtask "$DEV_IMAGE" \
     wire-capture 0.0.0.0:8300 "$SUBNET.10:8300" /out/conns >/dev/null
 # The rule must be in place before the agent's first RPC, so load it between init and start.
-podman create --name "$CLIENT" --network "$NET" --ip "$SUBNET.30" -v "$HERE:/capture:ro,z" -v "$OUT:/out:z" \
+podman create --name "$CLIENT" --network "$NET" --ip "$SUBNET.30" -v "$HERE:/capture:ro,z" -v "$TMP:/out:z" \
     "$CONSUL_IMAGE" agent -node=client-1 -node-id=00000000-0000-4000-8000-000000000004 \
     -config-file=/capture/client.hcl >/dev/null
 podman init "$CLIENT" >/dev/null
-podman run --rm --network "container:$CLIENT" --cap-add NET_ADMIN -v "$HERE:/capture:ro,z" \
+podman run --rm --name "$NFT" --network "container:$CLIENT" --cap-add NET_ADMIN -v "$HERE:/capture:ro,z" \
     --entrypoint nft "$CONSUL_IMAGE" -f /capture/rpc.nft
 podman start "$CLIENT" >/dev/null
 
@@ -66,11 +70,29 @@ wait_for() { # description, command...
 wait_for "leader" sh -c "podman exec $SERVER consul operator raft list-peers | grep -q leader"
 wait_for "client sees the server" sh -c "podman exec $CLIENT consul members | grep -q 'server-1 .* alive'"
 
-podman exec "$CLIENT" sh /capture/workload.sh 2>&1 | tee "$OUT/workload.log"
+podman exec "$CLIENT" sh /capture/workload.sh 2>&1 | tee "$TMP/workload.log"
 # A graceful leave closes the agent's connections, so the proxy finishes every file.
 podman stop -t 10 "$CLIENT" >/dev/null
 sleep 2
+podman stop -t 10 "$PROXY" >/dev/null
 
-ls -la "$OUT" "$OUT/conns"
-[ "$(head -c 2 "$OUT/snapshot.snap" | od -An -tx1 | tr -d ' \n')" = 1f8b ] || { echo "snapshot.snap is not gzip" >&2; exit 1; }
-[ -s "$OUT/conns/000.c2s" ] && [ -s "$OUT/conns/000.s2c" ] || { echo "no RPC traffic recorded" >&2; exit 1; }
+ls -la "$TMP" "$TMP/conns"
+[ "$(head -c 2 "$TMP/snapshot.snap" | od -An -tx1 | tr -d ' \n')" = 1f8b ] || { echo "snapshot.snap is not gzip" >&2; exit 1; }
+[ -s "$TMP/conns/000.c2s" ] && [ -s "$TMP/conns/000.s2c" ] || { echo "no RPC traffic recorded" >&2; exit 1; }
+for f in "$TMP"/conns/*.c2s "$TMP"/conns/*.s2c; do
+    [ -f "${f%.*}.c2s" ] && [ -f "${f%.*}.s2c" ] || { echo "unpaired connection file: $f" >&2; exit 1; }
+done
+
+cat >"$TMP/PROVENANCE" <<EOF
+# Facts of this capture run (CR-1, CR-2), written by fixtures/wire/capture.sh.
+# The capture includes the client agent's own background RPC and differs between runs.
+captured = "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+consul_image = "$CONSUL_IMAGE"
+consul_version = "$(podman run --rm "$CONSUL_IMAGE" version | head -n 1)"
+dev_image = "$DEV_IMAGE"
+podman = "$(podman version --format '{{.Client.Version}}')"
+EOF
+rm -rf "$OUT"
+mv "$TMP" "$OUT"
+chmod 755 "$OUT" # mktemp -d creates it 0700
+TMP=
