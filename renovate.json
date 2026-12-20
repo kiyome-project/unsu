@@ -34,10 +34,17 @@
     {
       "description": "kiyome-crates tags move dev and devenv/tools.toml too (dev-sync), so a person reviews them.",
       "matchPackageNames": [
-        "kiyome-xtask"
+        "kiyome-*"
       ],
       "groupName": "kiyome-crates",
       "automerge": false
+    },
+    {
+      "description": "Spikes are throwaway; do not bump their manifests (matchFileNames keeps the default ignorePaths).",
+      "matchFileNames": [
+        "spikes/**"
+      ],
+      "enabled": false
     },
     {
       "description": "GitHub Actions in one PR.",

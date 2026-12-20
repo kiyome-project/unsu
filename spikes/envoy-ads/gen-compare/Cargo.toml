@@ -17,5 +17,9 @@ prost-types = "0.14"
 tonic = { version = "0.14.11", features = ["codegen"] }
 tonic-prost = "0.14"
 
+[package.metadata.cargo-machete]
+# used only through include! of the OUT_DIR generated code, which machete cannot see
+ignored = ["prost", "prost-types", "tonic", "tonic-prost"]
+
 [build-dependencies]
 tonic-prost-build = "0.14"

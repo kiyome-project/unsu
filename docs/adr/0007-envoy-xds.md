@@ -1,6 +1,6 @@
 # ADR-0007: Envoy API types and the ADS server
 
-- Status: Accepted
+- Status: Accepted (2026-12-20)
 - Date: 2026-12-20
 - Spec: [04-compatibility.md](../spec/04-compatibility.md) §6 (XDS-001…005), [06-agent.md](../spec/06-agent.md) §6, [12-decisions.md](../spec/12-decisions.md)
 

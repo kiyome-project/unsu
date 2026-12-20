@@ -11,4 +11,8 @@ hex = "0.4"
 # hickory-proto 0.26.4 enables once_cell/critical-section unconditionally; the binary must supply the impl
 critical-section = { version = "1", features = ["std"] }
 
+[package.metadata.cargo-machete]
+# needed only at link time (hickory-proto forces once_cell/critical-section), never named in code
+ignored = ["critical-section"]
+
 [workspace]
