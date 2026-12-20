@@ -1,0 +1,12 @@
+# repeated queries for the ordering observation
+web.service.consul A udp
+web.service.consul SRV udp
+web.service.consul ANY udp
+web.service.consul A tcp
+v1.web.service.consul A udp
+web-pq.query.consul A udp
+web-pq.query.consul SRV udp
+consul NS udp
+big.service.consul A udp subset
+big.service.consul A tcp
+web-1.node.consul TXT udp

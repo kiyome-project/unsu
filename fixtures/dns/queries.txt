@@ -1,0 +1,122 @@
+# name type proto [edns] [rd0]
+# nodes
+web-1.node.consul A udp
+web-1.node.unsu-ref.consul A udp
+web-1.node.unsu-ref.consul A tcp
+web-1.node.consul AAAA udp
+v6-1.node.consul AAAA udp
+v6-1.node.consul A udp
+v6-1.node.consul ANY udp
+web-1.node.consul TXT udp
+web-1.node.consul ANY udp
+web-1.node.consul SRV udp
+web-1.node.consul NS udp
+web-1.node.consul SOA udp
+cname-1.node.consul A udp
+cname-1.node.consul ANY udp
+client-1.node.consul A udp
+nosuch.node.consul A udp
+nosuch.node.consul ANY udp
+WEB-1.NODE.CONSUL A udp
+web-1.node.otherdc.consul A udp
+# services
+web.service.consul A udp
+web.service.consul A tcp
+web.service.consul AAAA udp
+web.service.consul SRV udp
+web.service.consul SRV tcp
+web.service.consul TXT udp
+web.service.consul ANY udp
+web.service.consul ANY tcp
+web.service.consul SOA udp
+web.service.consul NS udp
+web.service.unsu-ref.consul A udp
+primary.web.service.consul A udp
+primary.web.service.consul SRV udp
+v1.web.service.consul A udp
+v1.web.service.consul SRV udp
+nosuchtag.web.service.consul A udp
+nosuchtag.web.service.consul SRV udp
+_web._tcp.service.consul SRV udp
+_web._tcp.service.consul A udp
+_web._primary._tcp.service.consul SRV udp
+_web._nosuchtag._tcp.service.consul SRV udp
+_web._udp.service.consul SRV udp
+v6svc.service.consul AAAA udp
+v6svc.service.consul A udp
+v6svc.service.consul SRV udp
+cn.service.consul A udp
+cn.service.consul SRV udp
+cn.service.consul ANY udp
+dual.service.consul A udp
+dual.service.consul SRV udp
+dual.service.consul.  A udp
+dual.service.dc1.consul A udp
+nosuch.service.consul A udp
+nosuch.service.consul SRV udp
+nosuch.service.consul ANY udp
+nosuch.service.consul SOA udp
+# prepared query
+web-pq.query.consul A udp
+web-pq.query.consul SRV udp
+web-pq.query.consul SRV tcp
+web-pq.query.consul TXT udp
+nosuchpq.query.consul A udp
+# addr
+0a090001.addr.consul A udp
+0a090001.addr.consul ANY udp
+0a090001.addr.consul AAAA udp
+0a090001.addr.consul SRV udp
+fd000000000000000000000000000005.addr.consul AAAA udp
+fd000000000000000000000000000005.addr.consul A udp
+nothex.addr.consul A udp
+0a09.addr.consul A udp
+# PTR
+1.0.9.10.in-addr.arpa PTR udp
+2.0.9.10.in-addr.arpa PTR tcp
+3.1.9.10.in-addr.arpa PTR udp
+9.9.9.10.in-addr.arpa PTR udp
+5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.d.f.ip6.arpa PTR udp
+# apex and other domains
+consul SOA udp
+consul NS udp
+consul A udp
+consul ANY udp
+consul TXT udp
+consul SRV udp
+unsu-ref.consul SOA udp
+node.consul A udp
+service.consul A udp
+query.consul A udp
+addr.consul A udp
+web.node.consul A udp
+example.com A udp
+example.com ANY tcp
+web.service.consul A udp edns
+web.service.consul SRV udp edns
+web.service.consul A udp rd0
+web.service.consul NS tcp
+unknown.consul A udp
+x.unknown.consul A udp
+web.consul A udp
+# truncation
+big.service.consul A udp subset
+big.service.consul A tcp
+big.service.consul A udp edns
+big.service.consul SRV udp subset
+big.service.consul SRV tcp
+big.service.consul SRV udp edns
+big.service.consul ANY udp subset
+# connect
+nat.connect.consul A udp
+nat.connect.consul SRV udp
+nat.connect.unsu-ref.consul A udp
+nat.service.consul A udp
+web.connect.consul A udp
+web.ingress.consul A udp
+web.virtual.consul A udp
+# RFC 2782 with the tag as the protocol label
+_web._primary.service.consul SRV udp
+_web._v1.service.consul SRV udp
+_web._nosuchtag.service.consul SRV udp
+_web._primary.service.consul A udp
