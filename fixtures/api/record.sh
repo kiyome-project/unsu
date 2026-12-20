@@ -1,0 +1,21 @@
+#!/bin/sh
+# Records API scenarios against a fresh Consul 2.1.1 reference cluster each, so
+# that no state from an earlier scenario leaks into a recording.
+#   fixtures/api/record.sh [OUTDIR] [SCENARIO.toml ...]
+# OUTDIR defaults to fixtures/api/recorded; scenarios default to all.
+# The recorder joins the compose network: the cluster publishes ports on loopback only.
+set -eu
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+OUT=${1:-fixtures/api/recorded}
+[ $# -gt 0 ] && shift
+[ $# -gt 0 ] || set -- "$ROOT"/fixtures/api/scenarios/*.toml
+down() { "$ROOT/dev" compose --profile reference down -v >/dev/null 2>&1 || true; }
+for scenario in "$@"; do
+    file="fixtures/api/scenarios/$(basename "$scenario")"
+    down
+    "$ROOT/dev" compose --profile reference up -d >/dev/null
+    sh "$ROOT/devenv/reference/ready.sh" || { down; exit 1; }
+    NETWORK=unsu_default "$ROOT/dev" cargo xtask fixtures record --target http://consul-client:8500 \
+        --out "$OUT" "$file" || { down; exit 1; }
+    down
+done

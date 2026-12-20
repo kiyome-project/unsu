@@ -1,0 +1,39 @@
+# Smoke scenario: status, catalog and agent membership of the reference cluster.
+# Routes: https://developer.hashicorp.com/consul/api-docs/status,
+# https://developer.hashicorp.com/consul/api-docs/catalog,
+# https://developer.hashicorp.com/consul/api-docs/agent
+name = "status"
+description = "leader, peers, catalog nodes and agent members"
+
+[normalize]
+headers = ["content-type", "x-consul-knownleader"]
+addresses = true
+volatile_patterns = ['\d+\.\d+\.\d+\.\d+']   # bare IPs of the compose network
+# Raft indexes of node registration depend on which agent registers first, and
+# x-consul-index with them (so it is not recorded). Meta and TaggedAddresses are
+# filled in by anti-entropy after a node first appears. /v1/agent/members lists
+# in Go map order, so what identifies a member is masked and the shape stays.
+volatile_keys = [
+  "CreateIndex", "ModifyIndex", "Meta", "TaggedAddresses",
+  "Name", "Addr", "Tags",
+]
+
+[[step]]
+name = "leader"
+path = "/v1/status/leader"
+expect_status = 200
+
+[[step]]
+name = "peers"
+path = "/v1/status/peers"
+expect_status = 200
+
+[[step]]
+name = "catalog-nodes"
+path = "/v1/catalog/nodes"
+expect_status = 200
+
+[[step]]
+name = "members"
+path = "/v1/agent/members"
+expect_status = 200

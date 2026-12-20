@@ -20,7 +20,7 @@ services:
     profiles: ["reference"]
     image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
     hostname: server-1
-    command: ["agent", "-node=server-1", "-config-file=/consul/config/server.hcl"]
+    command: ["agent", "-node=server-1", "-node-id=00000000-0000-4000-8000-000000000001", "-config-file=/consul/config/server.hcl"]
     volumes:
       - ./reference/server.hcl:/consul/config/server.hcl:ro,Z
       - consul-server-1-data:/consul/data
@@ -29,7 +29,7 @@ services:
     profiles: ["reference"]
     image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
     hostname: server-2
-    command: ["agent", "-node=server-2", "-config-file=/consul/config/server.hcl"]
+    command: ["agent", "-node=server-2", "-node-id=00000000-0000-4000-8000-000000000002", "-config-file=/consul/config/server.hcl"]
     volumes:
       - ./reference/server.hcl:/consul/config/server.hcl:ro,Z
       - consul-server-2-data:/consul/data
@@ -38,7 +38,7 @@ services:
     profiles: ["reference"]
     image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
     hostname: server-3
-    command: ["agent", "-node=server-3", "-config-file=/consul/config/server.hcl"]
+    command: ["agent", "-node=server-3", "-node-id=00000000-0000-4000-8000-000000000003", "-config-file=/consul/config/server.hcl"]
     volumes:
       - ./reference/server.hcl:/consul/config/server.hcl:ro,Z
       - consul-server-3-data:/consul/data
@@ -47,7 +47,7 @@ services:
     profiles: ["reference"]
     image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
     hostname: client-1
-    command: ["agent", "-node=client-1", "-config-file=/consul/config/client.hcl"]
+    command: ["agent", "-node=client-1", "-node-id=00000000-0000-4000-8000-000000000004", "-config-file=/consul/config/client.hcl"]
     volumes:
       - ./reference/client.hcl:/consul/config/client.hcl:ro,Z
       - consul-client-data:/consul/data
