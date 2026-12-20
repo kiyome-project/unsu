@@ -1,6 +1,6 @@
 # ADR-0010: DNS server on hickory-proto
 
-- Status: Spike
+- Status: Accepted (2026-12-20, spike result)
 - Date: 2026-12-20
 - Spec: [04-compatibility.md](../spec/04-compatibility.md) §2 (DNS-001…006), [06-agent.md](../spec/06-agent.md) §4, [12-decisions.md](../spec/12-decisions.md)
 
@@ -17,9 +17,28 @@ Use `hickory-proto` for message parsing and encoding only. The listeners (UDP an
 - Encode responses that match recorded Consul answers byte for byte after normalisation (compression, record order, EDNS OPT record, truncation flag).
 - Throughput against NFR-4 on one agent.
 
+## Evidence
+
+Spike: [`spikes/dns`](../../spikes/dns/README.md), `hickory-proto` 0.26.4 (MIT OR Apache-2.0), a pure answer
+builder over a fixed catalog snapshot of `fixtures/dns/setup.sh`, compared with `fixtures/dns/recorded/queries.jsonl`.
+
+- 107 of 107 recorded queries for the built forms (node, service, RFC 2782, prepared query, connect, `addr`,
+  SOA/NS, NXDOMAIN/NODATA with SOA, apex, REFUSED) equal the recorded responses after the documented normalisation.
+  PTR (5 queries) was not built.
+- Byte for byte, with records in the recorded order: 105 of 107. The two others (`big.service` SRV, 20 instances,
+  TCP and UDP+EDNS) have the same records but 26 and 28 more bytes, because hickory's encoder keeps at most
+  64 compression candidates and Consul points later additional owners at the full SRV target.
+- Throughput of the builder plus encoding on one core (release, 107-query mix): about 240,000 answers/s. Sockets,
+  tokio and the catalog read are not included; NFR-4 against Go Consul still needs `bench/dns`.
+- `hickory-proto` 0.26.4 needs `critical-section` with the `std` feature in the final binary.
+
 ## Consequences
 
 - One DNS library family (hickory) for parsing, encoding and recursion.
+- Answers are byte-identical to Consul's except for the compression of answers with more than about 16 distinct
+  names; accept it (valid DNS, order is random anyway) or write that encoder path by hand.
+- PTR, health filtering, prepared-query lookup and tagged addresses are not covered by the spike and go to
+  the production `unsu-dns` crate.
 - Fuzz targets cover the lookup-form parser and the hickory parsing path (DNSS-004).
 
 ## Alternatives considered
