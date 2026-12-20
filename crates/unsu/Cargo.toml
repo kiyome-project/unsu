@@ -1,0 +1,15 @@
+[package]
+name = "unsu"
+description = "unsu: the single binary (argument dispatch only)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+
+[lints]
+workspace = true

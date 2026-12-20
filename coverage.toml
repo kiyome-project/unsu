@@ -1,0 +1,34 @@
+# Coverage gates. Checked by `cargo xtask coverage-gate`.
+[default]
+line = 90.0
+branch = 80.0
+
+# Critical crates (COV-3)
+
+[crates.unsu-fsm]
+line = 95.0
+branch = 90.0
+
+[crates.unsu-state]
+line = 95.0
+branch = 90.0
+
+[crates.unsu-acl]
+line = 95.0
+branch = 90.0
+
+[crates.unsu-connect]
+line = 95.0
+branch = 90.0
+
+[crates.unsu-discochain]
+line = 95.0
+branch = 90.0
+
+[crates.unsu-xds]
+line = 95.0
+branch = 90.0
+
+[crates.unsu-dns]
+line = 95.0
+branch = 90.0

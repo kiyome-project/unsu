@@ -1,0 +1,42 @@
+# Crate dependency layers (spec 03 section 2).
+# A crate may depend only on workspace crates in a strictly lower layer.
+exempt = ["xtask"]
+
+[layers]
+unsu-structs = 1
+unsu-sys = 1
+unsu-telemetry = 1
+unsu-testkit = 1
+unsu-state = 2
+unsu-acl = 2
+unsu-connect = 2
+unsu-discochain = 2
+unsu-config = 2
+unsu-api = 2
+unsu-fsm = 3
+unsu-rpc = 3
+unsu-xds = 3
+unsu-dns = 3
+unsu-discover = 3
+unsu-server = 4
+unsu-agent = 4
+unsu-checks = 4
+unsu-grpc = 4
+unsu-peering = 4
+unsu-ca = 4
+unsu-http = 5
+unsu-ui = 5
+unsu-cli = 5
+unsu = 6
+
+[[forbid]]
+crate = "unsu-connect"
+packages = ["tokio", "mio", "hyper", "reqwest", "axum", "tonic", "redb", "openraft"]
+
+[[forbid]]
+crate = "unsu-discochain"
+packages = ["tokio", "mio", "hyper", "reqwest", "axum", "tonic", "redb", "openraft"]
+
+[[forbid]]
+crate = "unsu-acl"
+packages = ["tokio", "mio", "hyper", "reqwest", "axum", "tonic", "redb", "openraft"]

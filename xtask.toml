@@ -1,0 +1,8 @@
+product = "unsu"
+
+[similarity]
+corpus_envs = ["CONSUL_CORPUS_DIR"]
+sources = ["crates", "xtask"]
+
+[fixtures]
+index_header = "x-consul-index"

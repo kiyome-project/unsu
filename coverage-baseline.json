@@ -1,0 +1,108 @@
+{
+  "crates": {
+    "unsu": {
+      "line": 100.0,
+      "branch": null
+    },
+    "unsu-acl": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-agent": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-api": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-ca": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-checks": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-cli": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-config": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-connect": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-discochain": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-discover": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-dns": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-fsm": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-grpc": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-http": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-peering": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-rpc": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-server": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-state": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-structs": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-sys": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-telemetry": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-testkit": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-ui": {
+      "line": null,
+      "branch": null
+    },
+    "unsu-xds": {
+      "line": null,
+      "branch": null
+    },
+    "xtask": {
+      "line": 100.0,
+      "branch": null
+    }
+  }
+}
