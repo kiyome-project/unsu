@@ -9,6 +9,7 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `api/scenarios/*.toml` | Request sequences with capture and normalisation rules (`status`, `kv-smoke`) |
 | `api/recorded/*.json` | Normalised recordings from the reference cluster |
 | `api/record.sh` | Records scenarios, each against a fresh reference cluster |
+| `wire/gossip/consul-2.1.1-{lan-server,lan-client,wan-server}-tags.json` | Serf tag sets and protocol numbers of a LAN server, LAN client and WAN server member from `/v1/agent/members` (ids masked; recorded twice on private clusters, see `docs/protocol/gossip.md`) |
 | `wire/rpc/consul-2.1.1/` | Raw client to server RPC recording (`conns/NNN.c2s`, `.s2c`), a snapshot (`snapshot.snap`), the workload log and `PROVENANCE` |
 | `wire/capture.sh`, `wire/swap.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
 | `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
