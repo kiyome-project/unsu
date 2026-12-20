@@ -12,7 +12,7 @@ publish = false
 
 [workspace.dependencies]
 # shared crates (kiyome-crates), pinned by tag
-kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.1.3" }
+kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.1.4" }
 
 # runtime
 anyhow = "1.0.104"

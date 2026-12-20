@@ -47,7 +47,7 @@ deterministic: `./dev cargo xtask fixtures diff <first>.json <second>.json`.
 ## Scenario format
 
 The format and the normalisation rules are documented in the module docs of `kiyome-xtask`
-(<https://github.com/kiyome-project/kiyome-crates/blob/v0.1.3/crates/kiyome-xtask/src/fixtures.rs>);
+(<https://github.com/kiyome-project/kiyome-crates/blob/v0.1.4/crates/kiyome-xtask/src/fixtures.rs>);
 this repository does not copy them. unsu's scenarios use these `[normalize]` settings:
 
 - `headers`: response headers to keep, always `content-type` and `x-consul-knownleader`
@@ -58,8 +58,8 @@ this repository does not copy them. unsu's scenarios use these `[normalize]` set
 - `addresses = true` and `volatile_patterns = ['\d+\.\d+\.\d+\.\d+']` (`status` only) for the
   compose network's addresses.
 - `volatile_keys`: members' `Name`, `Addr`, `Tags`, `Meta` and `TaggedAddresses` in `status`;
-  `/v1/agent/members` lists in Go map order, so what identifies a member is masked and the shape
-  stays.
+  `/v1/agent/members` lists members in an order that varies between runs, so what identifies a member is
+  masked and the shape stays.
 
 The recorder captures JSON pointers only (`capture = { idx = "/0/ModifyIndex" }`), so a blocking
 read takes its index from the body (`kv-smoke`). Each scenario cites the public API page of its
@@ -83,8 +83,14 @@ learns and uses the server's real address. The rule is plain Linux netfilter; no
 behaviour beyond "clients dial the server's advertised address on port 8300" is assumed.
 
 Provenance: each run writes `fixtures/wire/rpc/consul-2.1.1/PROVENANCE`, which records the capture
-date, the Consul image digest and `consul version`, the dev image digest (the proxy) and the podman
-version.
+date, the Consul image digest and `consul version`, the dev image digest (the proxy), the
+`kiyome-xtask` tag that built the proxy (read from `Cargo.toml`) and the podman version.
+
+Connection types: the first byte of every connection is its type. `conns/000` starts with `0x04`:
+multiplexed RPC, yamux after that byte. `conns/001` starts with `0x05`: a snapshot stream, a
+msgpack request, a response header, then the snapshot archive; `001.s2c` ends with the bytes of
+`snapshot.snap`. `kiyome_testkit::wire::corpus_in` assumes yamux after the first byte, so it cannot
+read `0x05` connections; reading them is handled in M5.
 
 The capture holds the client agent's own background RPC interleaved with
 the workload in `workload.log`, and bytes, sizes and indexes differ between runs. Consumers must
@@ -103,4 +109,4 @@ All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c80
 |---|---|
 | `api/recorded/status.json` | `api/scenarios/status.toml` against the `reference` profile; routes from the public status, catalog and agent API docs |
 | `api/recorded/kv-smoke.json` | `api/scenarios/kv-smoke.toml` against the `reference` profile; routes from the public KV API docs |
-| `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy) and podman version |
+| `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy), the `kiyome-xtask` tag and podman version |

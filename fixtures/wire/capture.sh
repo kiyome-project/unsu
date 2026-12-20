@@ -91,7 +91,8 @@ done
 captured=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 consul_version=$(podman run --rm "$CONSUL_IMAGE" version | head -n 1)
 podman_version=$(podman version --format '{{.Client.Version}}')
-for v in CONSUL_IMAGE DEV_IMAGE captured consul_version podman_version; do
+kiyome_xtask=$(sed -n 's/^kiyome-xtask = .*tag = "\(v[^"]*\)".*/\1/p' Cargo.toml)
+for v in CONSUL_IMAGE DEV_IMAGE captured consul_version podman_version kiyome_xtask; do
     [ -n "${!v}" ] || { echo "empty provenance field: $v" >&2; exit 1; }
 done
 cat >"$TMP/PROVENANCE" <<EOF
@@ -101,6 +102,7 @@ captured = "$captured"
 consul_image = "$CONSUL_IMAGE"
 consul_version = "$consul_version"
 dev_image = "$DEV_IMAGE"
+kiyome_xtask = "$kiyome_xtask"
 podman = "$podman_version"
 EOF
 chmod 755 "$TMP" # mktemp -d creates it 0700
