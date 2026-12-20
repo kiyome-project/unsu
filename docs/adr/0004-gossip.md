@@ -1,6 +1,6 @@
 # ADR-0004: Serf/memberlist: the shared implementation
 
-- Status: Spike (Consul tag set, WAN pool)
+- Status: Accepted (LAN pool, plaintext and encrypted); WAN pool, keyring and coordinates still to prove
 - Date: 2026-12-20
 - Spec: [04-compatibility.md](../spec/04-compatibility.md) (WIRE-003, WIRE-006, WIRE-008), [12-decisions.md](../spec/12-decisions.md)
 
@@ -19,8 +19,21 @@ Use the shared in-house gossip crate (ADR-0006). unsu adds the Consul layer on t
 - Encrypted pools, keyring rotation via queries.
 - Network coordinates match Go's within tolerance for the same RTT samples.
 
+## Evidence for Consul (2026-12-20)
+
+`spikes/gossip/run.sh`: ronin's prototype, unchanged except for Consul's client tag set, joined a Consul 2.1.1 server (pinned image, private podman network) on the LAN port 8301.
+
+| Check | Plaintext | Encrypted (`consul keygen` key) |
+|---|---|---|
+| Server's `/v1/agent/members` lists the Rust member alive, tags identical to `consul-2.1.1-lan-client-tags.json` | pass | pass |
+| `/v1/catalog/nodes` lists it | pass | pass |
+| Alive after 35 s of probing | pass | pass |
+
+The catalog entry appeared with no RPC from the Rust node: the server registers a joined LAN member itself. Details in `spikes/gossip/README.md`.
+
 ## Consequences
 
+- The prototype is wire-compatible with Consul 2.1.1 on the LAN pool; the shared crate can start from it.
 - Gossip fixes land in the shared crate and benefit ronin.
 - The Consul tag set and the `build` value (OQ-03) are part of WIRE-008.
 
