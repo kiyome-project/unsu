@@ -121,7 +121,7 @@ Differences between v1.16.1 field lists and the 2.1.1 capture:
 | `ServiceSpecificRequest` (`Health.ServiceNodes`) | `APIGateway`, `HealthFilterType` (value 2 for `passing=true`), `PortName`, `SamenessGroup` |
 | `Operator.FeatureGateGet` reply | whole method new (`Uninitialized` is not in v1.16.1 `QueryMeta`) |
 
-Every other request and reply field set matched v1.16.1 exactly (checked by name for all structs in the table above, including `DirEntry`, `Session`, `TxnOp`, `TxnResult`, `TxnKVOp`). Embedded and nested payloads (`Service`, `HealthCheck`, `CheckDefinition`, `NodeService`) have their own field lists in `conns/000`; they are the input to the schema work, not repeated here (*open*).
+Every other request and reply field set matched v1.16.1 exactly (checked by name for all structs in the table above, including `DirEntry`, `Session`, `TxnOp`, `TxnResult`, `TxnKVOp`). Embedded and nested payloads (`Service`, `HealthCheck`, `CheckDefinition`, `NodeService`) have their own field lists in `conns/000`; they are the input to the schema work, not repeated here. The schema (`schema/consul-2.1.1.toml`) compares them with v1.16.1. It records 2.1.1 additions in the nested types: `QuerySource.DisableNode`, `NodeService.AI` and `Ports`, `HealthCheckDefinition.SessionName` and `TCPUseTLS`, and `ConnectProxyConfig.LocalServicePorts`.
 
 ## 6. Snapshot connection (type 0x05)
 

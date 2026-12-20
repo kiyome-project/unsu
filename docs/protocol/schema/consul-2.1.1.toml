@@ -19,12 +19,12 @@
 # ---------------------------------------------------------------- added fields
 
 [types.ConnectProxyConfig]
-add = [{ name = "LocalServicePorts", wire = "LocalServicePorts", type = "interface{}", evidence = "Catalog.Register request.Service.Proxy and snapshot 0.Service.Proxy: nil; api v2.1.1 AgentServiceConnectProxyConfig.LocalServicePorts is ServicePorts (list of {Name string, Port int, Default bool})" }]
+add = [{ name = "LocalServicePorts", wire = "LocalServicePorts", type = "interface{}", evidence = "Catalog.Register request, Health.ServiceNodes response and snapshot 0 .Service.Proxy: nil; api v2.1.1 AgentServiceConnectProxyConfig.LocalServicePorts is ServicePorts (list of {Name string, Port int, Default bool})" }]
 
 [types.HealthCheckDefinition]
 add = [
-  { name = "SessionName", wire = "SessionName", type = "string", evidence = "Catalog.Register request.Check.Definition, Health.NodeChecks response: string \"\"; api v2.1.1 HealthCheckDefinition.SessionName string" },
-  { name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool", evidence = "Catalog.Register request.Check.Definition, Health.NodeChecks response: false; api v2.1.1 HealthCheckDefinition.TCPUseTLS bool" },
+  { name = "SessionName", wire = "SessionName", type = "string", evidence = "Catalog.Register request.Check, Health.NodeChecks response, Health.ServiceNodes response, snapshot 0.Check .Definition: string \"\"; api v2.1.1 HealthCheckDefinition.SessionName string" },
+  { name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool", evidence = "Catalog.Register request.Check, Health.NodeChecks response, Health.ServiceNodes response, snapshot 0.Check .Definition: false; api v2.1.1 HealthCheckDefinition.TCPUseTLS bool" },
 ]
 
 [types.NodeService]
