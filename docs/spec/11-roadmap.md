@@ -1,0 +1,38 @@
+# 11 — Roadmap
+
+Each phase ends with exit criteria verified by CI and by traceability reports. Phases overlap. The protocol team runs ahead. Work that ronin already did (shared crates, gates, dev image, fixture recorder) is reused, so unsu's Phase 0 is shorter than ronin's.
+
+## Phase 0 — Foundations
+- Legal review of the clean-room process for Consul (OQ-01) and the per-directory license inventory of the Consul repository (OQ-02). Team assignment (OQ-04).
+- Decide the sharing mechanism with ronin (OQ-05) and move the shared crates there; ronin keeps passing all its gates after the move.
+- Repo bootstrap: workspace, toolchain pin, lints, CI with all gates live from day one (coverage gate active on empty crates), `./dev`, devcontainer, compose profiles (`reference` = Consul 2.1.1 servers + agent).
+- Protocol team: `protocol/http-api.md` + fixtures for catalog/health/kv/session/agent/status, `dns.md`, `rpc.md` (delta to ronin), `gossip.md` (delta to ronin), `snapshot.md`, `config.md`.
+- Spikes (each ends with an ADR): shared codec decodes Consul RPC captures and snapshot records; shared gossip joins a Consul 2.1.1 LAN pool with Consul's tags; DNS server on `hickory-proto`; Envoy protos and an ADS server that a real Envoy accepts; Consul RPC preamble/gRPC-on-RPC-port.
+- **Exit:** ADRs 0001–0010, 0012 and 0013 accepted. A fresh machine with only Podman runs `./dev test` green. CI green with gates. Codec decodes 100 % of captured Consul RPC and snapshot fixtures.
+
+## Phase 1 — Single-datacenter control plane
+- structs, state, FSM, openraft cluster, autopilot, catalog, health, KV, sessions, txn, coordinates, prepared queries (single DC), status/operator APIs, blocking queries and consistency modes, snapshot save/restore, DNS core (node/service/query/PTR), CLI core (`members`, `catalog`, `services`, `kv`, `lock`, `operator raft|autopilot`, `snapshot`, `info`, `version`, `validate`).
+- **Exit:** `compat-api` ≥ 80 % of scenarios pass for covered routes. `compat-dns` ≥ 90 % for covered lookup forms. SNAP-001 passes. Coverage gates hold.
+
+## Phase 2 — Agents + mixed clusters
+- Client agent: local state, anti-entropy, all check types, agent cache, streaming backend, DNS on agents, events, watches, `exec`, `maint`, `reload`, cloud auto-join (aws, azure, gce, k8s), gossip keyring.
+- Wire compatibility: Go agents → unsu servers and unsu agents → Go servers (WIRE-001/002).
+- **Exit:** mixed-cluster suite green. Crash-restart suite green. Go `api` SDK suite ≥ 70 % pass. consul-template and envconsul suites green for KV and catalog.
+
+## Phase 3 — ACL, UI, TLS automation
+- Full ACL incl. roles, identities, templated policies, auth methods (kubernetes, jwt, aws-iam), token replication preparation, `login`/`logout`, auto-encrypt, auto-config, `tls` helper commands.
+- Web UI (all routes in 07 except mesh-specific views) + Playwright/axe suites.
+- **Exit:** ACL matrix 100 % (HTTP, DNS, RPC). UI E2E green with zero axe violations. Terraform provider suite green for non-mesh resources.
+
+## Phase 4 — Service mesh, multi-datacenter, ecosystem
+- Connect CA (built-in, Vault, AWS PCA), leaf certificates, intentions, all OSS config entries, discovery chain, proxycfg, xDS for sidecars and all gateway kinds, Envoy extensions, `connect envoy`, transparent proxy, consul-dataplane gRPC services.
+- WAN federation (Serf WAN and via mesh gateways), ACL/config-entry/CA replication, cluster peering, prepared-query failover across DCs and peers.
+- Mesh UI views (intentions, routing, topology, peers).
+- **Exit:** all compat suites ≥ 98 %, `compat-xds` traffic suite 100 %. Terraform provider, consul-template, consul-k8s (kind), Nomad and ronin Connect suites green. Migration playbook (04 §8) validated end-to-end, including a mixed Go/unsu multi-DC setup.
+
+## Phase 5 — Hardening & GA
+- Performance NFRs, chaos/linearizability suites, security review/pentest, fuzzing campaign, docs site, packaging. Windows and macOS client agents (no transparent proxy).
+- **Exit (1.0 GA):** 100 % of MUST requirements traced to passing tests. NFR-1…8 met. No open P0/P1 issues. External security audit closed.
+
+## Tracking the baseline
+After GA, every Consul 2.1.x fix release is triaged within 2 weeks. The protocol team records behavioural deltas in fixtures, and the implementation follows. A new minor baseline (e.g. 2.2) is a new mini-phase with its own ADR. Supported Envoy versions follow Consul's matrix for the baseline.
