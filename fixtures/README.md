@@ -50,7 +50,7 @@ deterministic: `./dev cargo xtask fixtures diff <first>.json <second>.json`.
 ## Scenario format
 
 The format and the normalisation rules are documented in the module docs of `kiyome-xtask`
-(<https://github.com/kiyome-project/kiyome-crates/blob/v0.1.4/crates/kiyome-xtask/src/fixtures.rs>);
+(<https://github.com/kiyome-project/kiyome-crates/blob/v0.1.5/crates/kiyome-xtask/src/fixtures.rs>);
 this repository does not copy them. unsu's scenarios use these `[normalize]` settings:
 
 - `headers`: response headers to keep, always `content-type` and `x-consul-knownleader`
