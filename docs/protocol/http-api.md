@@ -6,7 +6,8 @@ Status: Phase 0 draft, 2026-12-20. Covers the status, agent, catalog, health, KV
 
 | Source | Licence | Used for |
 |---|---|---|
-| Consul HTTP API documentation, v2.1.x: <https://developer.hashicorp.com/consul/api-docs/status>, `/agent`, `/agent/service`, `/agent/check`, `/catalog`, `/health`, `/kv`, `/session`, `/txn`, `/api-structure` | public docs | Route paths, methods and parameters. Each scenario cites its pages in its header comment. The pages were not re-fetched while the scenarios were written (the recordings were made first), so a route that the recordings do not exercise is not claimed here. |
+| Consul HTTP API documentation, v2.1.x: <https://developer.hashicorp.com/consul/api-docs/status>, `/agent`, `/agent/service`, `/agent/check`, `/catalog`, `/health`, `/kv`, `/session`, `/txn` | public docs | Route paths, methods and parameters. Each scenario cites its pages in its header comment. The scenarios were written before the pages were read; on 2026-12-20 the Reviewer checked the session, kv, txn, agent/service, health and api-structure pages against them. The other pages (status, agent, agent/check, catalog) were not re-checked. |
+| Consul HTTP API overview, <https://developer.hashicorp.com/consul/api-docs/api-structure> | public docs | Only `?pretty` and the ACL headers. Consistency modes, blocking queries, gzip and the `X-Consul-*` response headers are **not** taken from it: they rest on the recordings (and curl sessions) alone. |
 | Recordings of the Consul 2.1.1 reference cluster: `fixtures/api/recorded/*.json`, made by `fixtures/api/record.sh` from `fixtures/api/scenarios/*.toml` (image pinned by digest in `devenv/compose.yaml`) | observed | Everything under "Observed" below |
 | curl sessions against the same cluster on 2026-12-20 (blocking wake-ups, content hash, `X-Consul-LastContact`) | observed | Section 3.4 and the *open* items; these are not fixtures |
 
@@ -15,7 +16,7 @@ No Consul source was read for this document: not the MPL `api/` package at v2.1.
 ## 2. Recording procedure
 
 - `fixtures/api/record.sh [OUTDIR] [SCENARIO.toml ...]` takes the `reference` profile down (`-v`) and up before **each** scenario, waits with `devenv/reference/ready.sh` and records through the compose network (`http://consul-client:8500`). The datacenter is `unsu-ref`: three servers (`server-1` to `server-3`) and the client agent `client-1`, which every request goes through. No ACLs, TLS or gossip encryption.
-- `ready.sh` now also waits for four passing `serfHealth` checks. Without that, a session created in the first seconds fails with `Missing check 'serfHealth' registration` (500).
+- `ready.sh` now also waits for four passing `serfHealth` checks. Without that, a session created in the first seconds failed with `Missing check 'serfHealth' registration` (500); seen during recording runs, not held by any recording.
 - Every scenario was recorded twice (second run into `/cache/target/rec2`) and compared with `./dev cargo xtask fixtures diff`: all ten are equal.
 - Normalisation, per scenario (reasons in the scenario comments):
 
@@ -25,7 +26,7 @@ No Consul source was read for this document: not the MPL `api/` package at v2.1.
 | UUIDs become `<uuid:N>` by first appearance | all | Session IDs, node IDs |
 | `volatile_patterns = ['(rpc error making call: )+']` | `catalog`, `kv`, `session` | A forwarded RPC error is prefixed once or twice, depending on the server the client agent picked (`rpc error making call: Must provide node` or the same with the prefix doubled). |
 | `volatile_keys = ["Index"]` | `txn` | The request carries a captured index in `check-index`, `cas` and `delete-cas`, and the answer's own `Index` differs. |
-| `volatile_keys = ["x-consul-lastcontact"]` | `conventions` | Milliseconds since the serving server last heard from the leader; 0 on leader reads (curl), 17 to 50 on stale and cached ones. |
+| `volatile_keys = ["x-consul-lastcontact"]` | `conventions` | Milliseconds since the serving server last heard from the leader; 0 on leader reads and 17 to 50 on stale and cached ones (seen with curl, not in the fixture, which masks it). |
 | `volatile_keys` `DebugConfig`, `Coord`, `Stats` and the member identity keys | `agent-node` | The resolved configuration is machine specific (config is `docs/protocol/config.md`'s subject), coordinates and statistics are measured values. |
 | `addresses`, `volatile_patterns` for bare IPs | `status`, `agent-node`, `conventions` | Compose network addresses |
 
@@ -49,8 +50,8 @@ No Consul source was read for this document: not the MPL `api/` package at v2.1.
 | Request | Observed |
 |---|---|
 | default | `X-Consul-Effective-Consistency: leader` |
-| `?stale` | `X-Consul-Effective-Consistency: stale`, `X-Consul-LastContact` is the contact age (17 to 50 ms observed). A stale read right after a write can miss it (404) because it may be answered by a server that has not applied the entry. `?max_stale=10s` is accepted. |
-| `?consistent` | `X-Consul-Effective-Consistency: consistent`, `X-Consul-LastContact: 0` |
+| `?stale` | `X-Consul-Effective-Consistency: stale`, `X-Consul-LastContact` is the contact age (17 to 50 ms seen with curl, not in the fixture). A stale read right after a write can miss it (404) because it may be answered by a server that has not applied the entry. `?max_stale=10s` is accepted. |
+| `?consistent` | `X-Consul-Effective-Consistency: consistent`, `X-Consul-LastContact: 0` (seen with curl, not in the fixture) |
 | `?cached` | Only on routes served by the agent cache (catalog and health reads; KV is not cached and sends no `X-Cache`). First request `X-Cache: MISS`, then `X-Cache: HIT` with an `Age` header (`0`). `Cache-Control: max-age=60` on the request also gives a HIT. `X-Consul-Effective-Consistency` stays `leader`. |
 | `?stale&consistent` | 400 `Cannot specify ?stale with ?consistent, conflicting semantics.` |
 | `?cached&consistent` | 400 `Cannot specify ?cached with ?consistent, conflicting semantics.` |
@@ -168,7 +169,7 @@ Field sets are in the recordings; only behaviour is listed.
 
 ### 4.7 Transaction (`txn`)
 
-- `PUT /v1/txn` takes a list of `{"KV": {...}}`, `{"Node": {...}}`, `{"Service": {...}}` and `{"Check": {...}}` operations (the operation limit per request was not probed, *open*). KV verbs recorded: `set`, `get`, `get-tree`, `cas`, `check-index`, `check-not-exists`, `delete`, `delete-tree`, `delete-cas`, `lock`, `unlock`. Node, service and check: `set`, `get`, `delete`.
+- `PUT /v1/txn` takes a list of `{"KV": {...}}`, `{"Node": {...}}`, `{"Service": {...}}` and `{"Check": {...}}` operations (the public txn page documents a limit of 64 operations per request; not probed against the reference, *open*). KV verbs recorded: `set`, `get`, `get-tree`, `cas`, `check-index`, `check-not-exists`, `delete`, `delete-tree`, `delete-cas`, `lock`, `unlock`. Node, service and check: `set`, `get`, `delete`.
 - Success: 200 `{"Results": [...], "Errors": null}`. A `set` result returns the entry with `Value: null`; `get` returns it with the value. `Results` of a delete-only transaction is `[]`.
 - Failure: 409 `{"Results": null, "Errors": [{"OpIndex": n, "What": "..."}]}`; **nothing is applied** (a `set` earlier in the failing list left no key). Messages include `failed to set key "t/a", index is stale`, `failed to delete key "t/a", index is stale`, `failed index check for key "t/b", current modify index N != M`.
 - Service delete needs the service name as well (`Must provide service name (Service.Service) when service ID is provided`, 409 `OpIndex 1`).
