@@ -1,6 +1,6 @@
 # unsu
 
-A clean-room reimplementation of the Consul service-networking platform in Rust. The goal is compatibility with Consul 1.2x at the HTTP API, DNS, CLI, gRPC/xDS and server↔agent wire level, with a server-rendered web UI built on Tabler and htmx 4.
+A clean-room reimplementation of the Consul service-networking platform in Rust. The goal is compatibility with Consul 2.1.x (baseline 2.1.1) at the HTTP API, DNS, CLI, gRPC/xDS and server↔agent wire level, with a server-rendered web UI built on Tabler and htmx 4.
 
 > **Status: Phase 0 (foundations).** The repository contains the dev environment, workspace skeleton, quality gates and tooling. No Consul-compatible functionality exists yet.
 

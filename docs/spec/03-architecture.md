@@ -59,19 +59,17 @@ unsu/
 
 ### 2.1 Shared crates (D-13, ARC-8)
 
-| Shared crate (today in ronin) | Used by unsu for |
+| Shared crate (kiyome-crates) | Used by unsu for |
 |---|---|
-| `*-core` | `Clock`/`Rng`/`IdGen`, task supervisor |
-| `*-codec` | go-msgpack encoding for RPC bodies, Raft log entries, snapshots (Consul's settings are diffed in `protocol/rpc.md`) |
-| `*-gossip` | memberlist + Serf (LAN and WAN), encryption, keyring, events, queries |
-| `*-rpc` (framing part) | preamble dispatch, yamux, TLS upgrade, msgpack-RPC client/server |
-| `*-raft` | openraft + redb log store + stream transport |
-| `*-state` (engine part) | MVCC tables on `imbl`, watch sets, snapshot isolation |
-| `*-structs::filter` | go-bexpr filter grammar and evaluation |
-| `*-testkit`, `xtask`, dev image | fake clock, in-memory network, turmoil harness, quality gates |
+| `kiyome-core` | `Clock`/`Rng`/`IdGen`, task supervisor |
+| `kiyome-codec` | go-msgpack encoding for RPC bodies, Raft log entries, snapshots (Consul's settings are diffed in `protocol/rpc.md`) |
+| `kiyome-raft` | openraft + redb log store + stream transport |
+| `kiyome-gotypes`, `kiyome-bexpr` | Go-compatible value types; go-bexpr filter grammar and evaluation |
+| `kiyome-testkit`, `kiyome-xtask`, dev image | fake clock, in-memory network, turmoil harness, quality gates |
+| gossip (memberlist + Serf), rpc (framing: preamble dispatch, yamux, TLS upgrade, msgpack-RPC), state (MVCC engine on `imbl`, watch sets) | future shared crates: today in ronin, not yet in kiyome-crates |
 | `ronin-consul` (inverse direction) | ronin's Consul client is tested against unsu as one more consumer (G-1) |
 
-The shared crates live in the separate repository `kiyome-project/kiyome-crates` with product-neutral names (`kiyome-core`, `kiyome-codec`, …); ronin and unsu each pin a version (OQ-05, ADR-0006). unsu does not start crates that duplicate the table above.
+The shared crates live in the separate repository `kiyome-project/kiyome-crates` with product-neutral names; ronin and unsu each pin a version (OQ-05, ADR-0006). unsu does not start crates that duplicate the table above, including the future ones.
 
 Dependency direction: `{shared core, codec, filter}` ← `structs` ← `{state, acl, connect, discochain, dns(answer builder)}` ← `{fsm, rpc, raft, xds}` ← `{server, agent, checks, grpc, peering, ca}` ← `{http, ui}` ← `unsu`. `unsu-connect`, `unsu-discochain`, `unsu-acl` and the `unsu-xds` resource generator MUST NOT depend on tokio or any I/O crate. CI enforces this with `cargo xtask layers` (map in `xtask/layers.toml`).
 
