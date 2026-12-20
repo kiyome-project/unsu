@@ -1,0 +1,25 @@
+# ADR-0012: Podman dev container is the required toolchain
+
+- Status: Proposed
+- Date: 2026-12-20
+- Spec: [13-dev-environment.md](../spec/13-dev-environment.md), [12-decisions.md](../spec/12-decisions.md)
+
+## Context
+
+Reproducible builds and CI parity need identical toolchains on every machine (D-12). ronin requires a pinned Podman image (ronin ADR-0011) and has the image, the `./dev` wrapper, the devcontainer and their tests in place.
+
+## Decision
+
+All dev tools run in a pinned Podman image used by `./dev`, the devcontainer and CI. The host needs only Podman. The image is the shared kiyome dev image `ghcr.io/kiyome-project/kiyome-dev`, built in the shared kiyome repository (OQ-05, OQ-12, ADR-0006).
+
+## Consequences
+
+- `devenv/image.lock` pins the image by digest; Renovate updates tools and digest together.
+- Host-native builds are unsupported except macOS/Windows release builds in CI.
+- unsu adds compose profiles for Consul, Envoy, Vault, mixed clusters, federation and kind.
+
+## Alternatives considered
+
+- Native toolchains via `rust-toolchain.toml` only.
+- Nix flake.
+- A separate image per project: several images with the same tools to maintain.
