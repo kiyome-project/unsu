@@ -10,7 +10,7 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `api/recorded/*.json` | Normalised recordings from the reference cluster |
 | `api/record.sh` | Records scenarios, each against a fresh reference cluster |
 | `wire/rpc/consul-2.1.1/` | Raw client to server RPC recording (`conns/NNN.c2s`, `.s2c`), a snapshot (`snapshot.snap`), the workload log and `PROVENANCE` |
-| `wire/capture.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
+| `wire/capture.sh`, `wire/swap.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
 
 The two API scenarios and the one capture prove the tools work; the corpus itself comes in M4.
 
@@ -52,10 +52,11 @@ this repository does not copy them. unsu's scenarios use these `[normalize]` set
 
 - `headers`: response headers to keep, always `content-type` and `x-consul-knownleader`
   (and `x-consul-index` where it is deterministic, `kv-smoke`).
-- `index_keys`: `CreateIndex`, `ModifyIndex`, `x-consul-index`, replaced by their ascending rank.
-  Where Raft indexes depend on registration order (`status`) they are `volatile_keys` instead.
-- `addresses = true` and `volatile_patterns = ['\d+\.\d+\.\d+\.\d+']` for the compose network's
-  addresses.
+- `index_keys` (`kv-smoke` only): `CreateIndex`, `ModifyIndex` and the `x-consul-index` header,
+  replaced by their ascending rank. In `status`, where Raft indexes depend on registration order,
+  they are `volatile_keys` instead and `x-consul-index` is not recorded.
+- `addresses = true` and `volatile_patterns = ['\d+\.\d+\.\d+\.\d+']` (`status` only) for the
+  compose network's addresses.
 - `volatile_keys`: members' `Name`, `Addr`, `Tags`, `Meta` and `TaggedAddresses` in `status`;
   `/v1/agent/members` lists in Go map order, so what identifies a member is masked and the shape
   stays.
