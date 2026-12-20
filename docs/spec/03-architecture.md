@@ -23,7 +23,7 @@ unsu/
 ├─ crates/
 │  ├─ unsu/                        # bin: argument dispatch only
 │  ├─ unsu-structs/                # domain model: Node, Service, Check, KV entry, Session, ACL objects,
-│  │                               #   config entries, CA roots, intentions; serde for JSON (API) + msgpack (wire)
+│  │                               #   config entries, CA roots, intentions; generated from docs/protocol/schema (ADR-0014)
 │  ├─ unsu-rpc/                    # Consul RPC port: preamble, mux/TLS, msgpack-RPC endpoints, forwarding (on shared framing)
 │  ├─ unsu-fsm/                    # Raft log apply: message types → state mutations; snapshot encode/decode (Consul-compatible)
 │  ├─ unsu-state/                  # Consul tables and indexes on the shared MVCC engine; watch sets; tombstones

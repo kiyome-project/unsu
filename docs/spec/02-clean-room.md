@@ -41,6 +41,7 @@ Rules:
 | `protocol/grpc.md` | Public gRPC services on ports 8502/8503 (dataplane, server discovery, ACL, Connect CA, peering, streaming `Subscribe`), written as fresh `.proto` files from observation and MPL sources where allowed. |
 | `protocol/xds.md` + `fixtures/xds/**` | For each proxy kind and config-entry combination: the Envoy listeners, clusters, routes, endpoints and secrets Consul emits (names, filter chains, TLS contexts, metadata), recorded via Envoy `config_dump`. Bootstrap JSON from `consul connect envoy -bootstrap`. Supported Envoy versions. |
 | `protocol/connect.md` | CA behaviour, leaf certificate profile (SAN URI, key types, TTLs), SPIFFE ID formats, trust-domain rules, cross-signing, intention precedence and evaluation. |
+| `protocol/schema/` | Machine-readable wire schema: a base extracted from MPL-2.0 Consul v1.16.1 `agent/structs` and an overlay of 2.1.1 changes with evidence per entry (ADR-0014). |
 | `protocol/snapshot.md` | `consul snapshot save` archive layout, metadata, FSM message type IDs and payload structs, checksums. |
 | `protocol/acl.md` | Rules language grammar and semantics, precedence of exact vs prefix rules, templated policies, binding rule selectors. |
 | `protocol/config.md` | Agent configuration schema: every key, type, default, reloadability, deprecations, merge rules. |

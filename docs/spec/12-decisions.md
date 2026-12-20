@@ -19,6 +19,7 @@ ADRs live in `docs/adr/NNNN-title.md` (MADR format). Several ADRs adopt a ronin 
 | 0011 | Transparent-proxy traffic redirection: iptables rules as Consul writes them vs native nftables | Proposed (Phase 4) |
 | 0012 | Podman dev container is the required toolchain (D-12; adopts ronin ADR-0011) | Proposed |
 | 0013 | msgpack codec: the shared go-msgpack codec (adopts ronin ADR-0013) | Spike (Consul captures) |
+| 0014 | Domain types generated from the wire schema (MPL v1.16.1 base + 2.1.1 overlay; adopts ronin ADR-0014) | Proposed |
 
 ## Open questions
 
