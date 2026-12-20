@@ -1,9 +1,9 @@
 # ADR-0014: Domain types generated from the wire schema
 
-- Status: Proposed (confirm with the Phase 0 codec spike, ADR-0013)
+- Status: Accepted (Phase 0 spike with ADR-0013, 2026-12-20)
 - Date: 2026-12-20
 - Spec: [02-clean-room.md](../spec/02-clean-room.md), [03-architecture.md](../spec/03-architecture.md) §2, [04-compatibility.md](../spec/04-compatibility.md) (API-002, WIRE-007, SNAP-001), [12-decisions.md](../spec/12-decisions.md)
-- Protocol: `docs/protocol/schema/` (to be created)
+- Protocol: `docs/protocol/schema/`
 
 ## Context
 
@@ -36,9 +36,19 @@ Adopt ronin's approach and its tools from `kiyome-crates` (ADR-0006): the extrac
 - Write the 2.1.1 overlay from the captures and the `api` package.
 - Every captured msgpack sample decodes into the generated types and re-encodes byte-identically; `schema-check` is clean on all captures and API recordings.
 
+## Evidence
+
+- **Schema:** `consul-1.16.1.toml` base plus the `consul-2.1.1.toml` overlay, configured in `xtask.toml` `[schema]`: 105 types. `cargo xtask structs-gen` writes `crates/unsu-structs/src/generated.rs`: 78 structs, 27 type aliases, 4 552 lines. Build of `unsu-structs` alone (dependencies cached, 14 cores, dev image): 2.5 to 5.7 s dev, 10.2 s release.
+- **`schema-check` is clean** on every msgpack sample: 43 RPC bodies, 42 snapshot records; `samples.toml` maps each label (24 RPC labels, 11 snapshot record types). It names 3 external types the schema leaves undefined (`api.KVOp`, `types.CheckID`, `types.NodeID`; strings per `schema/README.md` §3); the generator keeps them as lossless opaque values.
+- **Round trip, byte-identical** (`crates/unsu-structs/tests/corpus.rs`, Consul codec option of ADR-0013): every RPC body and snapshot record, the 2 snapshot-connection headers and the `state.bin` header, 88 objects. 28 schema types are roots of a sample: 34 RPC bodies, all 42 records and the 2 connection headers decode into them; 6 scalar replies decode as `bool`/`String`; 3 are `"-"` (Go `struct{}`, the empty map), counted and asserted by name, and round-trip as generic values. The `state.bin` header (`{LastIndex}`, snapshot.md §4) is not in the schema (Consul's snapshot writer defines it, not `agent/structs`); the test types it locally.
+- **Go map order:** 0 cases compared order-insensitively (`IndexMap`, ADR-0013).
+- **`time.Time`:** the generated `GoTime` fields follow snapshot.md §6 (15-byte raw string, zero time `01`, 12 zero bytes, `ff ff`), checked on `CARoot`.
+- **Not covered:** the 156 HTTP API recordings are all `"-"` in `samples.toml` (`[json]`). The extractor records no `json` tags (`schema/README.md` §4), so the JSON shapes are open; `schema-check` is clean on the API recordings only because none is typed. 25 of the 72 base struct types are never reached with a value (`schema/README.md` §6).
+
 ## Consequences
 
-- Changing a type means changing the schema (with evidence), then regenerating; hand edits to `generated.rs` fail CI.
+- Changing a type means changing the schema (with evidence), then regenerating; hand edits to `generated.rs` fail CI (`cargo xtask structs-gen --check` and `schema-check` run in the `lint` job).
+- JSON typing of the API recordings waits for JSON facts: `json`-tag support in the kiyome-crates extractor, or overlay entries per field. Until then each new recording must be added to `samples.toml` (`schema-check` fails on an unmapped one).
 - Behaviour goes in hand-written code next to the generated types, not in the generator.
 - A baseline bump (2.1.x, 2.2) is a new overlay file plus captures.
 - `generated.rs` is exempt from line coverage (COV-6 register); its gate is the corpus round trip plus the generator's tests in `kiyome-crates`.
