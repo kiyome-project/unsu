@@ -27,7 +27,7 @@ Observed from listening sockets and `/v1/agent/self`:
 | LAN | agent bind address | **8301** | TCP and UDP | servers and clients |
 | WAN | agent bind address | **8302** | TCP and UDP | servers only (a client has no 8302 listener) |
 
-Differences from Nomad: Consul runs **two** Serf pools in a server (LAN and WAN) on separate ports, Nomad one port. The server's RPC port (8300) is not gossip. As in `rpc.md` section 1: byte `0x06` is a stream-level marker inside a yamux session (routed to a gossip handler). v1.16.1 hands such streams to enterprise code and CE closes them with an unrecognised-byte log. The key `connect.enable_mesh_gateway_wan_federation` exists in CE. Not observed; the CE federation path (native TLS/ALPN, `rpc.md` section 1) is *open*.
+Differences from Nomad: Consul runs **two** Serf pools in a server (LAN and WAN) on separate ports, Nomad one port. The server's RPC port (8300) is not gossip. As in `rpc.md` section 1: byte `0x06` is a stream-level marker inside a yamux session (routed to a gossip handler). v1.16.1 hands such streams to enterprise code and CE closes them with an unrecognised-byte log. The key `connect.enable_mesh_gateway_wan_federation` exists in CE. Not observed. The native-TLS ALPN names on the RPC port, including `consul/wan-gossip/packet` and `consul/wan-gossip/stream`, are in `rpc.md` section 8.4 (negotiation observed with probes; a federation dialer not observed).
 
 - **Node names.** LAN: the node name (`gs1`). WAN: `<node>.<datacenter>` (`gs1.dc1`), as Nomad uses `<name>.<region>`.
 - **Join.** WAN join (`-retry-join-wan`) targets a server's 8302. A LAN member advertises its WAN port in the tag `wan_join_port` (section 4).

@@ -1,0 +1,37 @@
+Development observations behind docs/protocol/rpc.md sections 8.4 and 8.6 (M6 Task 1, 2026-12-20).
+They were made with throwaway scripts on private podman networks; no capture files from them are
+committed, so these notes are the record. Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+
+1. Client-side DNAT misses the client agent's 0x08 connection (rpc.md 8.6)
+
+Setup: one server (10.89.233.11, -bootstrap-expect=1) and one client agent (10.89.233.31,
+-retry-join=10.89.233.11) on network unsu-rpcport-x. Before the client started, this rule was
+loaded into its namespace (the method of fixtures/wire/capture.sh), with `xtask wire-capture`
+on 10.89.233.21 forwarding to 10.89.233.11:8300:
+  table ip capture { chain out { type nat hook output priority dstnat; ip daddr 10.89.233.11 tcp dport 8300 dnat to 10.89.233.21; }; }
+Then: `curl 'http://127.0.0.1:8500/v1/health/service/consul?index=1&wait=2s'` in the client
+(answered with X-Consul-Query-Backend: streaming).
+Result:
+- `netstat -tn` in the client: two ESTABLISHED connections to 10.89.233.11:8300.
+- The proxy recorded one connection, 000, first byte 0x04 (yamux).
+- /proc/net/nf_conntrack in the client listed the second connection with the server as originator:
+    src=10.89.233.11 dst=10.89.233.31 sport=8300 dport=55100 ... [ASSURED]
+  and the server's `netstat -tn` showed it arriving directly from 10.89.233.31.
+The same setup with an nft `prerouting` `redirect` rule in the server's namespace instead (the
+method of fixtures/wire/capture-rpc-port.sh) recorded two connections: 000 first byte 0x08
+(followed by the HTTP/2 preface), 001 first byte 0x04. The cause was not investigated.
+
+2. Native TLS without ALPN and with an unlisted ALPN name (rpc.md 8.4)
+
+Setup: one server (10.89.234.11, private network unsu-noalpn) with the TLS configuration of
+capture-rpc-port.sh (verify_incoming, verify_outgoing, verify_server_hostname; CA and
+certificates from `consul tls` at run time, deleted afterwards). Probes from a container of the
+same image, with the client certificate:
+  openssl s_client -connect <server>:8300 -servername server.unsu-ref.consul \
+      -CAfile ca.pem -cert client.pem -key client-key.pem [ -alpn foo/bar ]
+Results:
+- No -alpn: handshake completes ("No ALPN negotiated", "Verify return code: 0 (ok)"); the
+  server logs `[ERROR] agent.server.rpc: discarding RPC for unknown negotiated protocol` with an
+  empty protocol and closes the connection.
+- -alpn foo/bar: handshake fails with alert 120 (no application protocol); the server logs
+  `TLS handshake failed ... tls: client requested unsupported application protocols (["foo/bar"])`.
