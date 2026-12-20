@@ -14,6 +14,7 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `wire/capture.sh`, `wire/swap.sh`, `wire/swap_test.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
 | `wire/rpc-port/consul-2.1.1/` | Raw server RPC port recordings other than the M3 capture: internal gRPC (`0x08`), server to server (`0x01`, `0x04`, `0x08`), `0x03` TLS; `workload.log` (workload, probe results, server log lines) and `PROVENANCE` |
 | `wire/capture-rpc-port.sh` | Records `wire/rpc-port/consul-2.1.1/` (see "RPC port capture") |
+| `feature-delta/probe.sh`, `feature-delta/consul-2.1.1.txt` | CE edition and surface probe of dev-mode agents (CLI command lists, edition errors, start-up warnings, the RPC method list) for `docs/protocol/feature-delta.md` (OQ-07); no network, containers removed on exit |
 | `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
 | `dns/recorded/queries.jsonl`, `dns/recorded/ordering.jsonl` | Raw request/response hex plus decoded form per query; orderings seen over repeats |
 
@@ -163,4 +164,5 @@ All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c80
 | `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy), the `kiyome-xtask` tag and podman version |
 | `wire/rpc-port/consul-2.1.1/` | `wire/capture-rpc-port.sh`; its `PROVENANCE` file holds the same fields as the M3 capture's |
 | `wire/gossip/consul-2.1.1-{lan-server,lan-client,wan-server}-tags.json` | `/v1/agent/members` (and `?wan=1`) of a private cluster of the image above on the podman network `unsu-gossip` (no published ports; one dc1 server with `-bootstrap-expect=1`, one dc2 server joined over WAN, one dc1 client), recorded on 2026-12-20, twice on separate clusters, normalised copies identical; each file wraps `member`, `normalised` and `source`; `Name` is kept, `Addr` is dropped, the `id` tag is masked (`<node-id>`); steps in `docs/protocol/gossip.md` section 9 |
+| `feature-delta/consul-2.1.1.txt` | `feature-delta/probe.sh`, recorded on 2026-12-20; intention IDs in it are random per run |
 | `dns/recorded/` | `dns/record.sh` against the `reference` profile (twice, asserting agreement); client image `docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d`; see `docs/protocol/dns.md` ; `dns/normalise.py` masks `10.89.0.0/16` as the compose network, an assumption: the compose file does not pin the subnet |
