@@ -1,0 +1,7 @@
+# Only the paths that change what CI trusts or what is copied from kiyome-crates.
+/.github/ @resmo
+/xtask.toml @resmo
+/deny.toml @resmo
+/devenv/ @resmo
+/dev @resmo
+/docs/spec/02-clean-room.md @resmo

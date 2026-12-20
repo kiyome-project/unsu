@@ -154,8 +154,8 @@ jobs:
         run: |
           "$RUNNER_TEMP/scanner-target/debug/xtask" --root "$GITHUB_WORKSPACE/pr" similarity
 
-  # dev and devenv/tools.toml are shared: they must equal kiyome-crates at the tag that
-  # Cargo.toml pins for kiyome-xtask (spec 13, DEV-004).
+  # The files unsu copies verbatim must equal kiyome-crates at the tag that Cargo.toml pins
+  # (spec 13, DEV-004; list in CONTRIBUTING.md).
   dev-sync:
     runs-on: ubuntu-24.04
     steps:
@@ -164,9 +164,35 @@ jobs:
           persist-credentials: false
       - name: Compare with kiyome-crates at the pinned tag
         run: |
-          tag=$(sed -n 's/^kiyome-xtask = .*tag = "\(v[^"]*\)".*/\1/p' Cargo.toml)
-          [ -n "$tag" ] || { echo "::error file=Cargo.toml::no kiyome-xtask tag found"; exit 1; }
+          # One tag for every kiyome-* dependency (they are released together).
+          tags=$(sed -n 's/^kiyome-[a-z-]* = .*tag = "\(v[^"]*\)".*/\1/p' Cargo.toml | sort -u)
+          [ -n "$tags" ] || { echo "::error file=Cargo.toml::no kiyome-* tag found"; exit 1; }
+          [ "$(echo "$tags" | wc -l)" -eq 1 ] || { echo "::error file=Cargo.toml::kiyome-* dependencies use different tags: $tags"; exit 1; }
+          tag=$tags
           git clone --quiet --depth 1 --branch "$tag" https://github.com/kiyome-project/kiyome-crates.git "$RUNNER_TEMP/kiyome-crates"
-          for f in dev devenv/tools.toml; do
+          for f in dev devenv/tools.toml devenv/image.lock devenv/scripts/coverage.sh devenv/scripts/mutants.sh; do
             cmp "$f" "$RUNNER_TEMP/kiyome-crates/$f" || { echo "::error file=$f::differs from kiyome-crates $tag"; exit 1; }
           done
+
+  # DEV-010: the pinned image provides the tools that devenv/tools.toml names.
+  image-smoke:
+    needs: image
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the pinned tag's smoke test against devenv/tools.toml
+        run: |
+          # One tag for every kiyome-* dependency (they are released together).
+          tags=$(sed -n 's/^kiyome-[a-z-]* = .*tag = "\(v[^"]*\)".*/\1/p' Cargo.toml | sort -u)
+          [ -n "$tags" ] || { echo "::error file=Cargo.toml::no kiyome-* tag found"; exit 1; }
+          [ "$(echo "$tags" | wc -l)" -eq 1 ] || { echo "::error file=Cargo.toml::kiyome-* dependencies use different tags: $tags"; exit 1; }
+          tag=$tags
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/kiyome-project/kiyome-crates.git "$RUNNER_TEMP/kiyome-crates"
+          sh "$RUNNER_TEMP/kiyome-crates/devenv/tests/smoke.sh" devenv/tools.toml

@@ -8,7 +8,7 @@ crates=""
 # shellcheck disable=SC2013 # crate names have no whitespace
 for crate in $(sed -n 's/^\[crates\.\(.*\)\]$/\1/p' coverage.toml); do
     # Skeleton crates hold only `//!` docs; mutating them would find nothing.
-    if grep -rvE '^[[:space:]]*(//.*)?$' "crates/$crate/src" 2>/dev/null | grep -q .; then
+    if grep -rvE '^[[:space:]]*(//.*|#!?\[.*)?$' "crates/$crate/src" 2>/dev/null | grep -q .; then
         crates="$crates $crate"
     fi
 done

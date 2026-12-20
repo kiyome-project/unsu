@@ -11,8 +11,8 @@
     "source=kiyome-cargo-registry,target=/opt/cargo/registry,type=volume",
     "source=kiyome-cargo-git,target=/opt/cargo/git,type=volume",
     "source=kiyome-cargo-advisory-dbs,target=/opt/cargo/advisory-dbs,type=volume",
-    "source=kiyome-crates-target,target=/cache/target,type=volume",
-    "source=kiyome-crates-playwright,target=/cache/playwright,type=volume"
+    "source=unsu-target,target=/cache/target,type=volume",
+    "source=unsu-playwright,target=/cache/playwright,type=volume"
   ],
   "containerEnv": { "HOME": "/home/dev" },
   "customizations": {

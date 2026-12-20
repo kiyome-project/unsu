@@ -33,7 +33,13 @@ Everything runs in the pinned Podman image (`devenv/image.lock`, [spec 13](docs/
 ./dev cargo xtask trace            # requirement traceability report
 ```
 
-`dev` and `devenv/tools.toml` are shared with the other kiyome repositories. Do not edit them here; change them in `kiyome-crates` and bump the `kiyome-xtask` tag in `Cargo.toml` (the `dev-sync` job checks this).
+These files are shared with the other kiyome repositories and copied verbatim from `kiyome-crates` at the pinned tag. Do not edit them here; change them in `kiyome-crates` and bump the `kiyome-*` tag in `Cargo.toml` (the `dev-sync` job checks this):
+
+- `dev`
+- `devenv/tools.toml`
+- `devenv/image.lock`
+- `devenv/scripts/coverage.sh`
+- `devenv/scripts/mutants.sh`
 
 ## Gates
 
@@ -46,7 +52,7 @@ A PR passes all of these (the `ci` workflow runs them in the pinned image):
 5. Coverage (`./dev cov`): >= 90 % line / 80 % branch per crate, >= 95 % / 90 % for the COV-3 crates, no drop against `coverage-baseline.json`, patch coverage >= 90 %
 6. `cargo xtask trace`: every touched requirement is referenced by a test (`// req: XXX-nnn`)
 7. `cargo xtask similarity` against the Consul corpus (CR-4)
-8. `dev-sync`: `dev` and `devenv/tools.toml` equal `kiyome-crates` at the pinned tag
+8. `dev-sync`: the files above equal `kiyome-crates` at the pinned tag, all `kiyome-*` dependencies use that one tag, and the tag's image smoke test passes
 9. Nightly: `cargo-mutants` on the COV-3 crates, score >= 85 %
 
 Also required per spec 08 §1: tests for every new or changed function including error paths, updated fixtures when a wire or API surface changes, and an updated spec or ADR when a decision changes.
