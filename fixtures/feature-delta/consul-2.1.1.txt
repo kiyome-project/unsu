@@ -57,13 +57,15 @@ $ consul agent -h (non-voting, read-replica, experiments)
 --
   -read-replica
      (Enterprise-only) This flag is used to make the server not
+$ command -v nft iptables ip6tables
+/usr/sbin/nft
 ## plain dev agent: HTTP
 GET /api/ -> 404 404 page not found 
 GET /api/catalog/v2beta1/Service -> 404 404 page not found 
 GET /v1/operator/features -> 200 [     {         "Name": "api-gateway-upstream-routing",         "Stage": "experimental",         "MinVersion": "2.1.0",         "DefaultEnabled": false,         "BeforeMinimumVersion": "disabled",    
-GET /v1/internal/rpc/methods -> 200 [     "Operator.AutopilotSetConfiguration",     "ACL.BindingRuleSet",     "Health.ServiceNodes",     "Txn.Read",     "ACL.Authorize",     "ACL.PolicySet",     "ACL.RoleList",     "Catalog.Deregister",
+GET /v1/internal/rpc/methods -> 200 [     "ACL.AuthMethodDelete",     "Health.ChecksInState",     "Intention.Check",     "Internal.IntentionUpstreamsDestination",     "Operator.RaftGetConfiguration",     "ACL.BindingRuleDelete",     "Co
 GET /v1/connect/intentions -> 200 []
-POST /v1/connect/intentions -> 200 {     "ID": "1ac533d3-b63f-c047-db4d-552741899cc8" }
+POST /v1/connect/intentions -> 200 {     "ID": "4be1062c-1a21-8602-e051-bc7d996d5d8a" }
 PUT /v1/connect/intentions/exact?source=c&destination=d -> 200 true
 PUT /v1/config -> 500 sameness-groups are an enterprise-only feature
 GET /v1/health/service/consul?sg=x -> 500 sameness groups are not supported in consul CE
@@ -72,6 +74,14 @@ GET /v1/namespaces -> 404 Invalid URL path: not a recognized HTTP API endpoint
 GET /v1/partitions -> 404 Invalid URL path: not a recognized HTTP API endpoint 
 GET /v1/operator/license -> 404 Invalid URL path: not a recognized HTTP API endpoint 
 GET /v1/operator/usage -> 200 {     "Usage": {         "dc1": {             "Services": 1,             "ServiceInstances": 1,             "ConnectServiceInstances": {                 "api-gateway": 0,                 "connect-nati
+PUT /v1/config -> 500 inference-gateway is a consul enterprise feature
+PUT /v1/agent/service/register -> 400 Validation failed: 1 error occurred: 	* One of the Ports must be marked as Default  
+PUT /v1/agent/service/register -> 200 
+GET /v1/agent/service/mp -> 200 {     "ID": "mp",     "Service": "mp",     "Tags": [],     "Meta": {},     "Port": 8080,     "Ports": [         {             "Name": "http",             "Port": 8080,             "Default": true     
+PUT /v1/agent/service/register -> 400 Validation failed: 1 error occurred: 	* ai is ent only feature  
+GET /v1/agent/service/ai1 -> 404 unknown service ID: ai1
+PUT /v1/config -> 400 Request decoding failed: invalid character 'a' looking for beginning of value
+PUT /v1/config -> 413 Request body too large, max size: 524288 bytes
 ## plain dev agent: GET /v1/internal/rpc/methods, sorted
 ACL.AuthMethodDelete
 ACL.AuthMethodList
@@ -197,9 +207,9 @@ Status.Ping
 Status.RaftStats
 Txn.Apply
 Txn.Read
-## plain dev agent: GET /v1/operator/features, name and stage
-api-gateway-upstream-routing experimental
-localized-dns experimental
+## plain dev agent: GET /v1/operator/features, name, stage, default and effective state
+api-gateway-upstream-routing experimental DefaultEnabled=false EffectiveEnabled=false
+localized-dns experimental DefaultEnabled=false EffectiveEnabled=false
 ## plain dev agent: GET /v1/operator/usage, ConnectServiceInstances keys
 ["api-gateway","connect-native","connect-proxy","inference-gateway","ingress-gateway","mesh-gateway","terminating-gateway"]
 ## plain dev agent: GET /v1/agent/self, DebugConfig HTTP timeouts

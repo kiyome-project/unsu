@@ -54,6 +54,7 @@ echo '$ consul --help'; consul --help 2>&1 | sed -n '/Available commands/,$p'
 echo '$ consul connect --help'; consul connect --help 2>&1 | sed -n '/Subcommands/,$p'
 echo '$ consul operator --help'; consul operator --help 2>&1 | sed -n '/Subcommands/,$p'
 echo '$ consul agent -h (non-voting, read-replica, experiments)'; consul agent -h 2>&1 | grep -A1 -E '^ *-(non-voting-server|read-replica|experiments?)( |$)' || true
+echo '$ command -v nft iptables ip6tables'; command -v nft iptables ip6tables || true
 IN
     echo "## plain dev agent: HTTP"
     podman exec -i unsu-delta-plain sh -s <<IN
@@ -72,11 +73,22 @@ h GET /v1/namespaces
 h GET /v1/partitions
 h GET /v1/operator/license
 h GET /v1/operator/usage
+h PUT /v1/config '{"Kind":"inference-gateway","Name":"ig"}'
+h PUT /v1/agent/service/register '{"Name":"mp","Ports":[{"Name":"http","Port":8080},{"Name":"admin","Port":8081}]}'
+h PUT /v1/agent/service/register '{"Name":"mp","Ports":[{"Name":"http","Port":8080,"Default":true},{"Name":"admin","Port":8081}]}'
+h GET /v1/agent/service/mp
+h PUT /v1/agent/service/register '{"Name":"ai1","Port":8082,"AI":{"Role":"mcp-server"}}'
+h GET /v1/agent/service/ai1
+# Request body size: invalid JSON bodies of 400 KiB and 600 KiB.
+head -c 409600 /dev/zero | tr '\000' a >/tmp/big400
+head -c 614400 /dev/zero | tr '\000' a >/tmp/big600
+h PUT /v1/config @/tmp/big400
+h PUT /v1/config @/tmp/big600
 IN
     echo "## plain dev agent: GET /v1/internal/rpc/methods, sorted"
     podman exec unsu-delta-plain sh -c 'curl -sf http://127.0.0.1:8500/v1/internal/rpc/methods | jq -r ".[]" | sort'
-    echo "## plain dev agent: GET /v1/operator/features, name and stage"
-    podman exec unsu-delta-plain sh -c 'curl -sf http://127.0.0.1:8500/v1/operator/features | jq -r ".[] | \"\(.Name) \(.Stage)\""'
+    echo "## plain dev agent: GET /v1/operator/features, name, stage, default and effective state"
+    podman exec unsu-delta-plain sh -c 'curl -sf http://127.0.0.1:8500/v1/operator/features | jq -r ".[] | \"\(.Name) \(.Stage) DefaultEnabled=\(.DefaultEnabled) EffectiveEnabled=\(.EffectiveEnabled)\""'
     echo "## plain dev agent: GET /v1/operator/usage, ConnectServiceInstances keys"
     podman exec unsu-delta-plain sh -c 'curl -sf http://127.0.0.1:8500/v1/operator/usage | jq -c ".Usage[].ConnectServiceInstances | keys"'
     echo "## plain dev agent: GET /v1/agent/self, DebugConfig HTTP timeouts"
