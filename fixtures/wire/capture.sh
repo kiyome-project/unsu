@@ -22,13 +22,16 @@ PROXY=unsu-capture-proxy
 CLIENT=unsu-capture-client
 NFT=unsu-capture-nft
 TMP=
+# shellcheck disable=SC2034 # read by swap_restore
+SWAPPED=
+# shellcheck disable=SC1091 # path is computed at run time
+. "$HERE/../swap.sh"
 
 cleanup() {
     podman rm -f -t 0 "$SERVER" "$PROXY" "$CLIENT" "$NFT" >/dev/null 2>&1 || true
     podman network rm -f "$NET" >/dev/null 2>&1 || true
     if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
-    # An interrupted swap (below) leaves the previous capture as $OUT.old: put it back.
-    if [ -d "$OUT.old" ]; then rm -rf "$OUT" && mv "$OUT.old" "$OUT"; fi
+    swap_restore
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -102,7 +105,4 @@ podman = "$podman_version"
 EOF
 chmod 755 "$TMP" # mktemp -d creates it 0700
 # Swap, not delete-then-move: a signal in between leaves $OUT.old, which cleanup restores.
-if [ -d "$OUT" ]; then mv "$OUT" "$OUT.old"; fi
-mv "$TMP" "$OUT"
-TMP=
-rm -rf "$OUT.old"
+swap_in

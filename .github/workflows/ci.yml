@@ -60,6 +60,7 @@ jobs:
       - run: cargo xtask exemptions --check
       - run: shellcheck dev devenv/scripts/*.sh devenv/reference/*.sh fixtures/*/*.sh fixtures/wire/capture/*.sh
       - run: sh devenv/reference/ready_test.sh
+      - run: sh fixtures/wire/swap_test.sh
 
   test:
     needs: image
