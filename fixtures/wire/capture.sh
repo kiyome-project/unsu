@@ -27,6 +27,8 @@ cleanup() {
     podman rm -f -t 0 "$SERVER" "$PROXY" "$CLIENT" "$NFT" >/dev/null 2>&1 || true
     podman network rm -f "$NET" >/dev/null 2>&1 || true
     if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
+    # An interrupted swap (below) leaves the previous capture as $OUT.old: put it back.
+    if [ -d "$OUT.old" ]; then rm -rf "$OUT" && mv "$OUT.old" "$OUT"; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -83,16 +85,24 @@ for f in "$TMP"/conns/*.c2s "$TMP"/conns/*.s2c; do
     [ -f "${f%.*}.c2s" ] && [ -f "${f%.*}.s2c" ] || { echo "unpaired connection file: $f" >&2; exit 1; }
 done
 
+captured=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+consul_version=$(podman run --rm "$CONSUL_IMAGE" version | head -n 1)
+podman_version=$(podman version --format '{{.Client.Version}}')
+for v in CONSUL_IMAGE DEV_IMAGE captured consul_version podman_version; do
+    [ -n "${!v}" ] || { echo "empty provenance field: $v" >&2; exit 1; }
+done
 cat >"$TMP/PROVENANCE" <<EOF
 # Facts of this capture run (CR-1, CR-2), written by fixtures/wire/capture.sh.
 # The capture includes the client agent's own background RPC and differs between runs.
-captured = "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+captured = "$captured"
 consul_image = "$CONSUL_IMAGE"
-consul_version = "$(podman run --rm "$CONSUL_IMAGE" version | head -n 1)"
+consul_version = "$consul_version"
 dev_image = "$DEV_IMAGE"
-podman = "$(podman version --format '{{.Client.Version}}')"
+podman = "$podman_version"
 EOF
-rm -rf "$OUT"
+chmod 755 "$TMP" # mktemp -d creates it 0700
+# Swap, not delete-then-move: a signal in between leaves $OUT.old, which cleanup restores.
+if [ -d "$OUT" ]; then mv "$OUT" "$OUT.old"; fi
 mv "$TMP" "$OUT"
-chmod 755 "$OUT" # mktemp -d creates it 0700
 TMP=
+rm -rf "$OUT.old"

@@ -3,3 +3,5 @@
 /mutants.out*
 /target
 lcov.info
+fixtures/wire/rpc/.capture.*/
+fixtures/wire/rpc/*.old/
