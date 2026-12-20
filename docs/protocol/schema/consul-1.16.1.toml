@@ -1,0 +1,2103 @@
+# Wire schema facts extracted by devenv/schema-extract from hashicorp/consul v1.16.1 agent/structs (MPL-2.0).
+# Generated; do not edit. Deltas for later versions live in separate overlay files.
+source = "hashicorp/consul v1.16.1 agent/structs"
+roots = ["NodeSpecificRequest", "IndexedNodeServiceList", "IndexedHealthChecks", "RegisterRequest", "DeregisterRequest", "DCSpecificRequest", "IndexedServices", "ServiceSpecificRequest", "IndexedCheckServiceNodes", "KVSRequest", "KeyRequest", "IndexedDirEntries", "SessionRequest", "TxnRequest", "TxnResponse", "SnapshotRequest", "SnapshotResponse", "DirEntry", "AutopilotConfig", "CARoot", "CAConsulProviderState", "CAConfiguration", "FederationStateRequest", "SystemMetadataEntry"]
+
+[types.AccessLogsConfig]
+file = "connect_proxy_config.go"
+[[types.AccessLogsConfig.fields]]
+name = "Enabled"
+wire = "Enabled"
+type = "bool"
+[[types.AccessLogsConfig.fields]]
+name = "DisableListenerLogs"
+wire = "DisableListenerLogs"
+type = "bool"
+[[types.AccessLogsConfig.fields]]
+name = "Type"
+wire = "Type"
+type = "LogSinkType"
+[[types.AccessLogsConfig.fields]]
+name = "Path"
+wire = "Path"
+type = "string"
+[[types.AccessLogsConfig.fields]]
+name = "JSONFormat"
+wire = "JSONFormat"
+type = "string"
+[[types.AccessLogsConfig.fields]]
+name = "TextFormat"
+wire = "TextFormat"
+type = "string"
+
+[types.AutopilotConfig]
+file = "autopilot.go"
+[[types.AutopilotConfig.fields]]
+name = "CleanupDeadServers"
+wire = "CleanupDeadServers"
+type = "bool"
+[[types.AutopilotConfig.fields]]
+name = "LastContactThreshold"
+wire = "LastContactThreshold"
+type = "time.Duration"
+[[types.AutopilotConfig.fields]]
+name = "MaxTrailingLogs"
+wire = "MaxTrailingLogs"
+type = "uint64"
+[[types.AutopilotConfig.fields]]
+name = "MinQuorum"
+wire = "MinQuorum"
+type = "uint"
+[[types.AutopilotConfig.fields]]
+name = "ServerStabilizationTime"
+wire = "ServerStabilizationTime"
+type = "time.Duration"
+[[types.AutopilotConfig.fields]]
+name = "RedundancyZoneTag"
+wire = "RedundancyZoneTag"
+type = "string"
+[[types.AutopilotConfig.fields]]
+name = "DisableUpgradeMigration"
+wire = "DisableUpgradeMigration"
+type = "bool"
+[[types.AutopilotConfig.fields]]
+name = "UpgradeVersionTag"
+wire = "UpgradeVersionTag"
+type = "string"
+[[types.AutopilotConfig.fields]]
+name = "CreateIndex"
+wire = "CreateIndex"
+type = "uint64"
+[[types.AutopilotConfig.fields]]
+name = "ModifyIndex"
+wire = "ModifyIndex"
+type = "uint64"
+
+[types.CAConfiguration]
+file = "connect_ca.go"
+[[types.CAConfiguration.fields]]
+name = "ClusterID"
+wire = "ClusterID"
+type = "string"
+[[types.CAConfiguration.fields]]
+name = "Provider"
+wire = "Provider"
+type = "string"
+[[types.CAConfiguration.fields]]
+name = "Config"
+wire = "Config"
+type = "map[string]interface{}"
+[[types.CAConfiguration.fields]]
+name = "State"
+wire = "State"
+type = "map[string]string"
+[[types.CAConfiguration.fields]]
+name = "ForceWithoutCrossSigning"
+wire = "ForceWithoutCrossSigning"
+type = "bool"
+[[types.CAConfiguration.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.CAConsulProviderState]
+file = "connect_ca.go"
+[[types.CAConsulProviderState.fields]]
+name = "ID"
+wire = "ID"
+type = "string"
+[[types.CAConsulProviderState.fields]]
+name = "PrivateKey"
+wire = "PrivateKey"
+type = "string"
+[[types.CAConsulProviderState.fields]]
+name = "RootCert"
+wire = "RootCert"
+type = "string"
+[[types.CAConsulProviderState.fields]]
+name = "IntermediateCert"
+wire = "IntermediateCert"
+type = "string"
+[[types.CAConsulProviderState.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.CARoot]
+file = "connect_ca.go"
+[[types.CARoot.fields]]
+name = "ID"
+wire = "ID"
+type = "string"
+[[types.CARoot.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.CARoot.fields]]
+name = "SerialNumber"
+wire = "SerialNumber"
+type = "uint64"
+[[types.CARoot.fields]]
+name = "SigningKeyID"
+wire = "SigningKeyID"
+type = "string"
+[[types.CARoot.fields]]
+name = "ExternalTrustDomain"
+wire = "ExternalTrustDomain"
+type = "string"
+[[types.CARoot.fields]]
+name = "NotBefore"
+wire = "NotBefore"
+type = "time.Time"
+[[types.CARoot.fields]]
+name = "NotAfter"
+wire = "NotAfter"
+type = "time.Time"
+[[types.CARoot.fields]]
+name = "RootCert"
+wire = "RootCert"
+type = "string"
+[[types.CARoot.fields]]
+name = "IntermediateCerts"
+wire = "IntermediateCerts"
+type = "[]string"
+[[types.CARoot.fields]]
+name = "SigningCert"
+wire = "SigningCert"
+type = "string"
+[[types.CARoot.fields]]
+name = "SigningKey"
+wire = "SigningKey"
+type = "string"
+[[types.CARoot.fields]]
+name = "Active"
+wire = "Active"
+type = "bool"
+[[types.CARoot.fields]]
+name = "RotatedOutAt"
+wire = "RotatedOutAt"
+type = "time.Time"
+[[types.CARoot.fields]]
+name = "PrivateKeyType"
+wire = "PrivateKeyType"
+type = "string"
+[[types.CARoot.fields]]
+name = "PrivateKeyBits"
+wire = "PrivateKeyBits"
+type = "int"
+[[types.CARoot.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.CheckServiceNode]
+file = "structs.go"
+[[types.CheckServiceNode.fields]]
+name = "Node"
+wire = "Node"
+type = "*Node"
+[[types.CheckServiceNode.fields]]
+name = "Service"
+wire = "Service"
+type = "*NodeService"
+[[types.CheckServiceNode.fields]]
+name = "Checks"
+wire = "Checks"
+type = "HealthChecks"
+
+[types.CheckServiceNodes]
+file = "structs.go"
+underlying = "[]CheckServiceNode"
+
+[types.CheckType]
+file = "check_type.go"
+[[types.CheckType.fields]]
+name = "CheckID"
+wire = "CheckID"
+type = "types.CheckID"
+[[types.CheckType.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.CheckType.fields]]
+name = "Status"
+wire = "Status"
+type = "string"
+[[types.CheckType.fields]]
+name = "Notes"
+wire = "Notes"
+type = "string"
+[[types.CheckType.fields]]
+name = "ScriptArgs"
+wire = "ScriptArgs"
+type = "[]string"
+[[types.CheckType.fields]]
+name = "HTTP"
+wire = "HTTP"
+type = "string"
+[[types.CheckType.fields]]
+name = "H2PING"
+wire = "H2PING"
+type = "string"
+[[types.CheckType.fields]]
+name = "H2PingUseTLS"
+wire = "H2PingUseTLS"
+type = "bool"
+[[types.CheckType.fields]]
+name = "Header"
+wire = "Header"
+type = "map[string][]string"
+[[types.CheckType.fields]]
+name = "Method"
+wire = "Method"
+type = "string"
+[[types.CheckType.fields]]
+name = "Body"
+wire = "Body"
+type = "string"
+[[types.CheckType.fields]]
+name = "DisableRedirects"
+wire = "DisableRedirects"
+type = "bool"
+[[types.CheckType.fields]]
+name = "TCP"
+wire = "TCP"
+type = "string"
+[[types.CheckType.fields]]
+name = "UDP"
+wire = "UDP"
+type = "string"
+[[types.CheckType.fields]]
+name = "Interval"
+wire = "Interval"
+type = "time.Duration"
+[[types.CheckType.fields]]
+name = "AliasNode"
+wire = "AliasNode"
+type = "string"
+[[types.CheckType.fields]]
+name = "AliasService"
+wire = "AliasService"
+type = "string"
+[[types.CheckType.fields]]
+name = "DockerContainerID"
+wire = "DockerContainerID"
+type = "string"
+[[types.CheckType.fields]]
+name = "Shell"
+wire = "Shell"
+type = "string"
+[[types.CheckType.fields]]
+name = "GRPC"
+wire = "GRPC"
+type = "string"
+[[types.CheckType.fields]]
+name = "GRPCUseTLS"
+wire = "GRPCUseTLS"
+type = "bool"
+[[types.CheckType.fields]]
+name = "OSService"
+wire = "OSService"
+type = "string"
+[[types.CheckType.fields]]
+name = "TLSServerName"
+wire = "TLSServerName"
+type = "string"
+[[types.CheckType.fields]]
+name = "TLSSkipVerify"
+wire = "TLSSkipVerify"
+type = "bool"
+[[types.CheckType.fields]]
+name = "Timeout"
+wire = "Timeout"
+type = "time.Duration"
+[[types.CheckType.fields]]
+name = "TTL"
+wire = "TTL"
+type = "time.Duration"
+[[types.CheckType.fields]]
+name = "SuccessBeforePassing"
+wire = "SuccessBeforePassing"
+type = "int"
+[[types.CheckType.fields]]
+name = "FailuresBeforeWarning"
+wire = "FailuresBeforeWarning"
+type = "int"
+[[types.CheckType.fields]]
+name = "FailuresBeforeCritical"
+wire = "FailuresBeforeCritical"
+type = "int"
+[[types.CheckType.fields]]
+name = "ProxyHTTP"
+wire = "ProxyHTTP"
+type = "string"
+[[types.CheckType.fields]]
+name = "ProxyGRPC"
+wire = "ProxyGRPC"
+type = "string"
+[[types.CheckType.fields]]
+name = "DeregisterCriticalServiceAfter"
+wire = "DeregisterCriticalServiceAfter"
+type = "time.Duration"
+[[types.CheckType.fields]]
+name = "OutputMaxSize"
+wire = "OutputMaxSize"
+type = "int"
+
+[types.CheckTypes]
+file = "check_type.go"
+underlying = "[]*CheckType"
+
+[types.ConnectProxyConfig]
+file = "connect_proxy_config.go"
+[[types.ConnectProxyConfig.fields]]
+name = "EnvoyExtensions"
+wire = "EnvoyExtensions"
+type = "[]EnvoyExtension"
+[[types.ConnectProxyConfig.fields]]
+name = "DestinationServiceName"
+wire = "DestinationServiceName"
+type = "string"
+[[types.ConnectProxyConfig.fields]]
+name = "DestinationServiceID"
+wire = "DestinationServiceID"
+type = "string"
+[[types.ConnectProxyConfig.fields]]
+name = "LocalServiceAddress"
+wire = "LocalServiceAddress"
+type = "string"
+[[types.ConnectProxyConfig.fields]]
+name = "LocalServicePort"
+wire = "LocalServicePort"
+type = "int"
+[[types.ConnectProxyConfig.fields]]
+name = "LocalServiceSocketPath"
+wire = "LocalServiceSocketPath"
+type = "string"
+[[types.ConnectProxyConfig.fields]]
+name = "Mode"
+wire = "Mode"
+type = "ProxyMode"
+[[types.ConnectProxyConfig.fields]]
+name = "Config"
+wire = "Config"
+type = "map[string]interface{}"
+[[types.ConnectProxyConfig.fields]]
+name = "Upstreams"
+wire = "Upstreams"
+type = "Upstreams"
+[[types.ConnectProxyConfig.fields]]
+name = "MeshGateway"
+wire = "MeshGateway"
+type = "MeshGatewayConfig"
+[[types.ConnectProxyConfig.fields]]
+name = "Expose"
+wire = "Expose"
+type = "ExposeConfig"
+[[types.ConnectProxyConfig.fields]]
+name = "TransparentProxy"
+wire = "TransparentProxy"
+type = "TransparentProxyConfig"
+[[types.ConnectProxyConfig.fields]]
+name = "MutualTLSMode"
+wire = "MutualTLSMode"
+type = "MutualTLSMode"
+[[types.ConnectProxyConfig.fields]]
+name = "AccessLogs"
+wire = "AccessLogs"
+type = "AccessLogsConfig"
+
+[types.DCSpecificRequest]
+file = "structs.go"
+[[types.DCSpecificRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.DCSpecificRequest.fields]]
+name = "NodeMetaFilters"
+wire = "NodeMetaFilters"
+type = "map[string]string"
+[[types.DCSpecificRequest.fields]]
+name = "Source"
+wire = "Source"
+type = "QuerySource"
+[[types.DCSpecificRequest.fields]]
+name = "PeerName"
+wire = "PeerName"
+type = "string"
+[[types.DCSpecificRequest.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.DCSpecificRequest.fields]]
+embedded = true
+type = "QueryOptions"
+
+[types.DeregisterRequest]
+file = "structs.go"
+[[types.DeregisterRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.DeregisterRequest.fields]]
+name = "Node"
+wire = "Node"
+type = "string"
+[[types.DeregisterRequest.fields]]
+name = "ServiceID"
+wire = "ServiceID"
+type = "string"
+[[types.DeregisterRequest.fields]]
+name = "CheckID"
+wire = "CheckID"
+type = "types.CheckID"
+[[types.DeregisterRequest.fields]]
+name = "PeerName"
+wire = "PeerName"
+type = "string"
+[[types.DeregisterRequest.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.DeregisterRequest.fields]]
+embedded = true
+type = "WriteRequest"
+
+[types.DirEntries]
+file = "structs.go"
+underlying = "[]*DirEntry"
+
+[types.DirEntry]
+file = "structs.go"
+[[types.DirEntry.fields]]
+name = "LockIndex"
+wire = "LockIndex"
+type = "uint64"
+[[types.DirEntry.fields]]
+name = "Key"
+wire = "Key"
+type = "string"
+[[types.DirEntry.fields]]
+name = "Flags"
+wire = "Flags"
+type = "uint64"
+[[types.DirEntry.fields]]
+name = "Value"
+wire = "Value"
+type = "[]byte"
+[[types.DirEntry.fields]]
+name = "Session"
+wire = "Session"
+type = "string"
+[[types.DirEntry.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.DirEntry.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.EnvoyExtension]
+file = "envoy_extension.go"
+[[types.EnvoyExtension.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.EnvoyExtension.fields]]
+name = "Required"
+wire = "Required"
+type = "bool"
+[[types.EnvoyExtension.fields]]
+name = "Arguments"
+wire = "Arguments"
+type = "map[string]interface{}"
+[[types.EnvoyExtension.fields]]
+name = "ConsulVersion"
+wire = "ConsulVersion"
+type = "string"
+[[types.EnvoyExtension.fields]]
+name = "EnvoyVersion"
+wire = "EnvoyVersion"
+type = "string"
+
+[types.ExposeConfig]
+file = "connect_proxy_config.go"
+[[types.ExposeConfig.fields]]
+name = "Checks"
+wire = "Checks"
+type = "bool"
+[[types.ExposeConfig.fields]]
+name = "Paths"
+wire = "Paths"
+type = "[]ExposePath"
+
+[types.ExposePath]
+file = "connect_proxy_config.go"
+[[types.ExposePath.fields]]
+name = "ListenerPort"
+wire = "ListenerPort"
+type = "int"
+[[types.ExposePath.fields]]
+name = "Path"
+wire = "Path"
+type = "string"
+[[types.ExposePath.fields]]
+name = "LocalPathPort"
+wire = "LocalPathPort"
+type = "int"
+[[types.ExposePath.fields]]
+name = "Protocol"
+wire = "Protocol"
+type = "string"
+[[types.ExposePath.fields]]
+name = "ParsedFromCheck"
+wire = "ParsedFromCheck"
+type = "bool"
+
+[types.FederationState]
+file = "federation_state.go"
+[[types.FederationState.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.FederationState.fields]]
+name = "MeshGateways"
+wire = "MeshGateways"
+type = "CheckServiceNodes"
+[[types.FederationState.fields]]
+name = "UpdatedAt"
+wire = "UpdatedAt"
+type = "time.Time"
+[[types.FederationState.fields]]
+name = "PrimaryModifyIndex"
+wire = "PrimaryModifyIndex"
+type = "uint64"
+[[types.FederationState.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.FederationStateOp]
+file = "federation_state.go"
+underlying = "string"
+
+[types.FederationStateRequest]
+file = "federation_state.go"
+[[types.FederationStateRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.FederationStateRequest.fields]]
+name = "Op"
+wire = "Op"
+type = "FederationStateOp"
+[[types.FederationStateRequest.fields]]
+name = "State"
+wire = "State"
+type = "*FederationState"
+[[types.FederationStateRequest.fields]]
+embedded = true
+type = "WriteRequest"
+
+[types.HealthCheck]
+file = "structs.go"
+[[types.HealthCheck.fields]]
+name = "Node"
+wire = "Node"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "CheckID"
+wire = "CheckID"
+type = "types.CheckID"
+[[types.HealthCheck.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "Status"
+wire = "Status"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "Notes"
+wire = "Notes"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "Output"
+wire = "Output"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "ServiceID"
+wire = "ServiceID"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "ServiceName"
+wire = "ServiceName"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "ServiceTags"
+wire = "ServiceTags"
+type = "[]string"
+[[types.HealthCheck.fields]]
+name = "Type"
+wire = "Type"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "Interval"
+wire = "Interval"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "Timeout"
+wire = "Timeout"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "ExposedPort"
+wire = "ExposedPort"
+type = "int"
+[[types.HealthCheck.fields]]
+name = "PeerName"
+wire = "PeerName"
+type = "string"
+[[types.HealthCheck.fields]]
+name = "Definition"
+wire = "Definition"
+type = "HealthCheckDefinition"
+[[types.HealthCheck.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.HealthCheck.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.HealthCheckDefinition]
+file = "structs.go"
+[[types.HealthCheckDefinition.fields]]
+name = "HTTP"
+wire = "HTTP"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "TLSServerName"
+wire = "TLSServerName"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "TLSSkipVerify"
+wire = "TLSSkipVerify"
+type = "bool"
+[[types.HealthCheckDefinition.fields]]
+name = "Header"
+wire = "Header"
+type = "map[string][]string"
+[[types.HealthCheckDefinition.fields]]
+name = "Method"
+wire = "Method"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "Body"
+wire = "Body"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "DisableRedirects"
+wire = "DisableRedirects"
+type = "bool"
+[[types.HealthCheckDefinition.fields]]
+name = "TCP"
+wire = "TCP"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "UDP"
+wire = "UDP"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "H2PING"
+wire = "H2PING"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "OSService"
+wire = "OSService"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "H2PingUseTLS"
+wire = "H2PingUseTLS"
+type = "bool"
+[[types.HealthCheckDefinition.fields]]
+name = "Interval"
+wire = "Interval"
+type = "time.Duration"
+[[types.HealthCheckDefinition.fields]]
+name = "OutputMaxSize"
+wire = "OutputMaxSize"
+type = "uint"
+[[types.HealthCheckDefinition.fields]]
+name = "Timeout"
+wire = "Timeout"
+type = "time.Duration"
+[[types.HealthCheckDefinition.fields]]
+name = "DeregisterCriticalServiceAfter"
+wire = "DeregisterCriticalServiceAfter"
+type = "time.Duration"
+[[types.HealthCheckDefinition.fields]]
+name = "ScriptArgs"
+wire = "ScriptArgs"
+type = "[]string"
+[[types.HealthCheckDefinition.fields]]
+name = "DockerContainerID"
+wire = "DockerContainerID"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "Shell"
+wire = "Shell"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "GRPC"
+wire = "GRPC"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "GRPCUseTLS"
+wire = "GRPCUseTLS"
+type = "bool"
+[[types.HealthCheckDefinition.fields]]
+name = "AliasNode"
+wire = "AliasNode"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "AliasService"
+wire = "AliasService"
+type = "string"
+[[types.HealthCheckDefinition.fields]]
+name = "TTL"
+wire = "TTL"
+type = "time.Duration"
+
+[types.HealthChecks]
+file = "structs.go"
+underlying = "[]*HealthCheck"
+
+[types.IndexedCheckServiceNodes]
+file = "structs.go"
+[[types.IndexedCheckServiceNodes.fields]]
+name = "Nodes"
+wire = "Nodes"
+type = "CheckServiceNodes"
+[[types.IndexedCheckServiceNodes.fields]]
+embedded = true
+type = "QueryMeta"
+
+[types.IndexedDirEntries]
+file = "structs.go"
+[[types.IndexedDirEntries.fields]]
+name = "Entries"
+wire = "Entries"
+type = "DirEntries"
+[[types.IndexedDirEntries.fields]]
+embedded = true
+type = "QueryMeta"
+
+[types.IndexedHealthChecks]
+file = "structs.go"
+[[types.IndexedHealthChecks.fields]]
+name = "HealthChecks"
+wire = "HealthChecks"
+type = "HealthChecks"
+[[types.IndexedHealthChecks.fields]]
+embedded = true
+type = "QueryMeta"
+
+[types.IndexedNodeServiceList]
+file = "structs.go"
+[[types.IndexedNodeServiceList.fields]]
+name = "NodeServices"
+wire = "NodeServices"
+type = "NodeServiceList"
+[[types.IndexedNodeServiceList.fields]]
+embedded = true
+type = "QueryMeta"
+
+[types.IndexedServices]
+file = "structs.go"
+[[types.IndexedServices.fields]]
+name = "Services"
+wire = "Services"
+type = "Services"
+[[types.IndexedServices.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.IndexedServices.fields]]
+embedded = true
+type = "QueryMeta"
+
+[types.Intention]
+file = "intention.go"
+[[types.Intention.fields]]
+name = "ID"
+wire = "ID"
+type = "string"
+[[types.Intention.fields]]
+name = "Description"
+wire = "Description"
+type = "string"
+[[types.Intention.fields]]
+name = "SourceNS"
+wire = "SourceNS"
+type = "string"
+[[types.Intention.fields]]
+name = "SourceName"
+wire = "SourceName"
+type = "string"
+[[types.Intention.fields]]
+name = "DestinationNS"
+wire = "DestinationNS"
+type = "string"
+[[types.Intention.fields]]
+name = "DestinationName"
+wire = "DestinationName"
+type = "string"
+[[types.Intention.fields]]
+name = "SourcePartition"
+wire = "SourcePartition"
+type = "string"
+[[types.Intention.fields]]
+name = "DestinationPartition"
+wire = "DestinationPartition"
+type = "string"
+[[types.Intention.fields]]
+name = "SourcePeer"
+wire = "SourcePeer"
+type = "string"
+[[types.Intention.fields]]
+name = "SourceSamenessGroup"
+wire = "SourceSamenessGroup"
+type = "string"
+[[types.Intention.fields]]
+name = "SourceType"
+wire = "SourceType"
+type = "IntentionSourceType"
+[[types.Intention.fields]]
+name = "Action"
+wire = "Action"
+type = "IntentionAction"
+[[types.Intention.fields]]
+name = "Permissions"
+wire = "Permissions"
+type = "[]*IntentionPermission"
+[[types.Intention.fields]]
+name = "JWT"
+wire = "JWT"
+type = "*IntentionJWTRequirement"
+[[types.Intention.fields]]
+name = "DefaultAddr"
+wire = "DefaultAddr"
+type = "string"
+omitempty = true
+[[types.Intention.fields]]
+name = "DefaultPort"
+wire = "DefaultPort"
+type = "int"
+omitempty = true
+[[types.Intention.fields]]
+name = "Meta"
+wire = "Meta"
+type = "map[string]string"
+[[types.Intention.fields]]
+name = "Precedence"
+wire = "Precedence"
+type = "int"
+[[types.Intention.fields]]
+name = "CreatedAt"
+wire = "CreatedAt"
+type = "time.Time"
+[[types.Intention.fields]]
+name = "UpdatedAt"
+wire = "UpdatedAt"
+type = "time.Time"
+[[types.Intention.fields]]
+name = "Hash"
+wire = "Hash"
+type = "[]byte"
+[[types.Intention.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.IntentionAction]
+file = "intention.go"
+underlying = "string"
+
+[types.IntentionHTTPHeaderPermission]
+file = "config_entry_intentions.go"
+[[types.IntentionHTTPHeaderPermission.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.IntentionHTTPHeaderPermission.fields]]
+name = "Present"
+wire = "Present"
+type = "bool"
+[[types.IntentionHTTPHeaderPermission.fields]]
+name = "Exact"
+wire = "Exact"
+type = "string"
+[[types.IntentionHTTPHeaderPermission.fields]]
+name = "Prefix"
+wire = "Prefix"
+type = "string"
+[[types.IntentionHTTPHeaderPermission.fields]]
+name = "Suffix"
+wire = "Suffix"
+type = "string"
+[[types.IntentionHTTPHeaderPermission.fields]]
+name = "Regex"
+wire = "Regex"
+type = "string"
+[[types.IntentionHTTPHeaderPermission.fields]]
+name = "Invert"
+wire = "Invert"
+type = "bool"
+
+[types.IntentionHTTPPermission]
+file = "config_entry_intentions.go"
+[[types.IntentionHTTPPermission.fields]]
+name = "PathExact"
+wire = "PathExact"
+type = "string"
+[[types.IntentionHTTPPermission.fields]]
+name = "PathPrefix"
+wire = "PathPrefix"
+type = "string"
+[[types.IntentionHTTPPermission.fields]]
+name = "PathRegex"
+wire = "PathRegex"
+type = "string"
+[[types.IntentionHTTPPermission.fields]]
+name = "Header"
+wire = "Header"
+type = "[]IntentionHTTPHeaderPermission"
+[[types.IntentionHTTPPermission.fields]]
+name = "Methods"
+wire = "Methods"
+type = "[]string"
+
+[types.IntentionJWTClaimVerification]
+file = "config_entry_intentions.go"
+[[types.IntentionJWTClaimVerification.fields]]
+name = "Path"
+wire = "Path"
+type = "[]string"
+[[types.IntentionJWTClaimVerification.fields]]
+name = "Value"
+wire = "Value"
+type = "string"
+
+[types.IntentionJWTProvider]
+file = "config_entry_intentions.go"
+[[types.IntentionJWTProvider.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.IntentionJWTProvider.fields]]
+name = "VerifyClaims"
+wire = "VerifyClaims"
+type = "[]*IntentionJWTClaimVerification"
+
+[types.IntentionJWTRequirement]
+file = "config_entry_intentions.go"
+[[types.IntentionJWTRequirement.fields]]
+name = "Providers"
+wire = "Providers"
+type = "[]*IntentionJWTProvider"
+
+[types.IntentionMutation]
+file = "intention.go"
+[[types.IntentionMutation.fields]]
+name = "ID"
+wire = "ID"
+type = "string"
+[[types.IntentionMutation.fields]]
+name = "Destination"
+wire = "Destination"
+type = "ServiceName"
+[[types.IntentionMutation.fields]]
+name = "Source"
+wire = "Source"
+type = "ServiceName"
+[[types.IntentionMutation.fields]]
+name = "Value"
+wire = "Value"
+type = "*SourceIntention"
+
+[types.IntentionOp]
+file = "intention.go"
+underlying = "string"
+
+[types.IntentionPermission]
+file = "config_entry_intentions.go"
+[[types.IntentionPermission.fields]]
+name = "Action"
+wire = "Action"
+type = "IntentionAction"
+[[types.IntentionPermission.fields]]
+name = "HTTP"
+wire = "HTTP"
+type = "*IntentionHTTPPermission"
+[[types.IntentionPermission.fields]]
+name = "JWT"
+wire = "JWT"
+type = "*IntentionJWTRequirement"
+
+[types.IntentionRequest]
+file = "intention.go"
+[[types.IntentionRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.IntentionRequest.fields]]
+name = "Op"
+wire = "Op"
+type = "IntentionOp"
+[[types.IntentionRequest.fields]]
+name = "Intention"
+wire = "Intention"
+type = "*Intention"
+[[types.IntentionRequest.fields]]
+name = "Mutation"
+wire = "Mutation"
+type = "*IntentionMutation"
+[[types.IntentionRequest.fields]]
+embedded = true
+type = "WriteRequest"
+
+[types.IntentionSourceType]
+file = "intention.go"
+underlying = "string"
+
+[types.KVSRequest]
+file = "structs.go"
+[[types.KVSRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.KVSRequest.fields]]
+name = "Op"
+wire = "Op"
+type = "api.KVOp"
+[[types.KVSRequest.fields]]
+name = "DirEnt"
+wire = "DirEnt"
+type = "DirEntry"
+[[types.KVSRequest.fields]]
+embedded = true
+type = "WriteRequest"
+
+[types.KeyRequest]
+file = "structs.go"
+[[types.KeyRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.KeyRequest.fields]]
+name = "Key"
+wire = "Key"
+type = "string"
+[[types.KeyRequest.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.KeyRequest.fields]]
+embedded = true
+type = "QueryOptions"
+
+[types.Locality]
+file = "structs.go"
+[[types.Locality.fields]]
+name = "Region"
+wire = "Region"
+type = "string"
+[[types.Locality.fields]]
+name = "Zone"
+wire = "Zone"
+type = "string"
+
+[types.LogSinkType]
+file = "connect_proxy_config.go"
+underlying = "string"
+
+[types.MeshGatewayConfig]
+file = "connect_proxy_config.go"
+[[types.MeshGatewayConfig.fields]]
+name = "Mode"
+wire = "Mode"
+type = "MeshGatewayMode"
+
+[types.MeshGatewayMode]
+file = "connect_proxy_config.go"
+underlying = "string"
+
+[types.MutualTLSMode]
+file = "config_entry.go"
+underlying = "string"
+
+[types.Node]
+file = "structs.go"
+[[types.Node.fields]]
+name = "ID"
+wire = "ID"
+type = "types.NodeID"
+[[types.Node.fields]]
+name = "Node"
+wire = "Node"
+type = "string"
+[[types.Node.fields]]
+name = "Address"
+wire = "Address"
+type = "string"
+[[types.Node.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.Node.fields]]
+name = "Partition"
+wire = "Partition"
+type = "string"
+[[types.Node.fields]]
+name = "PeerName"
+wire = "PeerName"
+type = "string"
+[[types.Node.fields]]
+name = "TaggedAddresses"
+wire = "TaggedAddresses"
+type = "map[string]string"
+[[types.Node.fields]]
+name = "Meta"
+wire = "Meta"
+type = "map[string]string"
+[[types.Node.fields]]
+name = "Locality"
+wire = "Locality"
+type = "*Locality"
+[[types.Node.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.NodeService]
+file = "structs.go"
+[[types.NodeService.fields]]
+name = "Kind"
+wire = "Kind"
+type = "ServiceKind"
+[[types.NodeService.fields]]
+name = "ID"
+wire = "ID"
+type = "string"
+[[types.NodeService.fields]]
+name = "Service"
+wire = "Service"
+type = "string"
+[[types.NodeService.fields]]
+name = "Tags"
+wire = "Tags"
+type = "[]string"
+[[types.NodeService.fields]]
+name = "Address"
+wire = "Address"
+type = "string"
+[[types.NodeService.fields]]
+name = "TaggedAddresses"
+wire = "TaggedAddresses"
+type = "map[string]ServiceAddress"
+[[types.NodeService.fields]]
+name = "Meta"
+wire = "Meta"
+type = "map[string]string"
+[[types.NodeService.fields]]
+name = "Port"
+wire = "Port"
+type = "int"
+[[types.NodeService.fields]]
+name = "SocketPath"
+wire = "SocketPath"
+type = "string"
+[[types.NodeService.fields]]
+name = "Weights"
+wire = "Weights"
+type = "*Weights"
+[[types.NodeService.fields]]
+name = "EnableTagOverride"
+wire = "EnableTagOverride"
+type = "bool"
+[[types.NodeService.fields]]
+name = "Locality"
+wire = "Locality"
+type = "*Locality"
+[[types.NodeService.fields]]
+name = "Proxy"
+wire = "Proxy"
+type = "ConnectProxyConfig"
+[[types.NodeService.fields]]
+name = "Connect"
+wire = "Connect"
+type = "ServiceConnect"
+[[types.NodeService.fields]]
+name = "LocallyRegisteredAsSidecar"
+wire = "LocallyRegisteredAsSidecar"
+type = "bool"
+[[types.NodeService.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.NodeService.fields]]
+name = "PeerName"
+wire = "PeerName"
+type = "string"
+[[types.NodeService.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.NodeServiceList]
+file = "structs.go"
+[[types.NodeServiceList.fields]]
+name = "Node"
+wire = "Node"
+type = "*Node"
+[[types.NodeServiceList.fields]]
+name = "Services"
+wire = "Services"
+type = "[]*NodeService"
+
+[types.NodeSpecificRequest]
+file = "structs.go"
+[[types.NodeSpecificRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.NodeSpecificRequest.fields]]
+name = "Node"
+wire = "Node"
+type = "string"
+[[types.NodeSpecificRequest.fields]]
+name = "PeerName"
+wire = "PeerName"
+type = "string"
+[[types.NodeSpecificRequest.fields]]
+name = "MergeCentralConfig"
+wire = "MergeCentralConfig"
+type = "bool"
+[[types.NodeSpecificRequest.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.NodeSpecificRequest.fields]]
+embedded = true
+type = "QueryOptions"
+
+[types.PeeringServiceMeta]
+file = "structs.go"
+[[types.PeeringServiceMeta.fields]]
+name = "SNI"
+wire = "SNI"
+type = "[]string"
+[[types.PeeringServiceMeta.fields]]
+name = "SpiffeID"
+wire = "SpiffeID"
+type = "[]string"
+[[types.PeeringServiceMeta.fields]]
+name = "Protocol"
+wire = "Protocol"
+type = "string"
+
+[types.ProxyMode]
+file = "connect_proxy_config.go"
+underlying = "string"
+
+[types.QueryBackend]
+file = "structs.go"
+underlying = "int"
+
+[types.QueryMeta]
+file = "structs.go"
+[[types.QueryMeta.fields]]
+name = "Index"
+wire = "Index"
+type = "uint64"
+[[types.QueryMeta.fields]]
+name = "LastContact"
+wire = "LastContact"
+type = "time.Duration"
+[[types.QueryMeta.fields]]
+name = "KnownLeader"
+wire = "KnownLeader"
+type = "bool"
+[[types.QueryMeta.fields]]
+name = "ConsistencyLevel"
+wire = "ConsistencyLevel"
+type = "string"
+[[types.QueryMeta.fields]]
+name = "NotModified"
+wire = "NotModified"
+type = "bool"
+[[types.QueryMeta.fields]]
+name = "Backend"
+wire = "Backend"
+type = "QueryBackend"
+[[types.QueryMeta.fields]]
+name = "ResultsFilteredByACLs"
+wire = "ResultsFilteredByACLs"
+type = "bool"
+
+[types.QueryOptions]
+file = "structs.go"
+[[types.QueryOptions.fields]]
+name = "Token"
+wire = "Token"
+type = "string"
+[[types.QueryOptions.fields]]
+name = "MinQueryIndex"
+wire = "MinQueryIndex"
+type = "uint64"
+[[types.QueryOptions.fields]]
+name = "MaxQueryTime"
+wire = "MaxQueryTime"
+type = "time.Duration"
+[[types.QueryOptions.fields]]
+name = "AllowStale"
+wire = "AllowStale"
+type = "bool"
+[[types.QueryOptions.fields]]
+name = "RequireConsistent"
+wire = "RequireConsistent"
+type = "bool"
+[[types.QueryOptions.fields]]
+name = "UseCache"
+wire = "UseCache"
+type = "bool"
+[[types.QueryOptions.fields]]
+name = "MaxStaleDuration"
+wire = "MaxStaleDuration"
+type = "time.Duration"
+[[types.QueryOptions.fields]]
+name = "MaxAge"
+wire = "MaxAge"
+type = "time.Duration"
+[[types.QueryOptions.fields]]
+name = "MustRevalidate"
+wire = "MustRevalidate"
+type = "bool"
+[[types.QueryOptions.fields]]
+name = "StaleIfError"
+wire = "StaleIfError"
+type = "time.Duration"
+[[types.QueryOptions.fields]]
+name = "Filter"
+wire = "Filter"
+type = "string"
+[[types.QueryOptions.fields]]
+name = "AllowNotModifiedResponse"
+wire = "AllowNotModifiedResponse"
+type = "bool"
+
+[types.QuerySource]
+file = "structs.go"
+[[types.QuerySource.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.QuerySource.fields]]
+name = "Segment"
+wire = "Segment"
+type = "string"
+[[types.QuerySource.fields]]
+name = "Node"
+wire = "Node"
+type = "string"
+[[types.QuerySource.fields]]
+name = "NodePartition"
+wire = "NodePartition"
+type = "string"
+[[types.QuerySource.fields]]
+name = "Ip"
+wire = "Ip"
+type = "string"
+
+[types.RaftIndex]
+file = "structs.go"
+[[types.RaftIndex.fields]]
+name = "CreateIndex"
+wire = "CreateIndex"
+type = "uint64"
+[[types.RaftIndex.fields]]
+name = "ModifyIndex"
+wire = "ModifyIndex"
+type = "uint64"
+
+[types.RegisterRequest]
+file = "structs.go"
+[[types.RegisterRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.RegisterRequest.fields]]
+name = "ID"
+wire = "ID"
+type = "types.NodeID"
+[[types.RegisterRequest.fields]]
+name = "Node"
+wire = "Node"
+type = "string"
+[[types.RegisterRequest.fields]]
+name = "Address"
+wire = "Address"
+type = "string"
+[[types.RegisterRequest.fields]]
+name = "TaggedAddresses"
+wire = "TaggedAddresses"
+type = "map[string]string"
+[[types.RegisterRequest.fields]]
+name = "NodeMeta"
+wire = "NodeMeta"
+type = "map[string]string"
+[[types.RegisterRequest.fields]]
+name = "Service"
+wire = "Service"
+type = "*NodeService"
+[[types.RegisterRequest.fields]]
+name = "Check"
+wire = "Check"
+type = "*HealthCheck"
+[[types.RegisterRequest.fields]]
+name = "Checks"
+wire = "Checks"
+type = "HealthChecks"
+[[types.RegisterRequest.fields]]
+name = "Locality"
+wire = "Locality"
+type = "*Locality"
+[[types.RegisterRequest.fields]]
+name = "SkipNodeUpdate"
+wire = "SkipNodeUpdate"
+type = "bool"
+[[types.RegisterRequest.fields]]
+name = "PeerName"
+wire = "PeerName"
+type = "string"
+[[types.RegisterRequest.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.RegisterRequest.fields]]
+embedded = true
+type = "WriteRequest"
+[[types.RegisterRequest.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.ServiceAddress]
+file = "structs.go"
+[[types.ServiceAddress.fields]]
+name = "Address"
+wire = "Address"
+type = "string"
+[[types.ServiceAddress.fields]]
+name = "Port"
+wire = "Port"
+type = "int"
+
+[types.ServiceCheck]
+file = "structs.go"
+[[types.ServiceCheck.fields]]
+name = "ID"
+wire = "ID"
+type = "string"
+[[types.ServiceCheck.fields]]
+name = "Namespace"
+wire = "Namespace"
+type = "string"
+
+[types.ServiceConnect]
+file = "structs.go"
+[[types.ServiceConnect.fields]]
+name = "Native"
+wire = "Native"
+type = "bool"
+[[types.ServiceConnect.fields]]
+name = "SidecarService"
+wire = "SidecarService"
+type = "*ServiceDefinition"
+[[types.ServiceConnect.fields]]
+name = "PeerMeta"
+wire = "PeerMeta"
+type = "*PeeringServiceMeta"
+
+[types.ServiceDefinition]
+file = "service_definition.go"
+[[types.ServiceDefinition.fields]]
+name = "Kind"
+wire = "Kind"
+type = "ServiceKind"
+[[types.ServiceDefinition.fields]]
+name = "ID"
+wire = "ID"
+type = "string"
+[[types.ServiceDefinition.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.ServiceDefinition.fields]]
+name = "Tags"
+wire = "Tags"
+type = "[]string"
+[[types.ServiceDefinition.fields]]
+name = "Address"
+wire = "Address"
+type = "string"
+[[types.ServiceDefinition.fields]]
+name = "TaggedAddresses"
+wire = "TaggedAddresses"
+type = "map[string]ServiceAddress"
+[[types.ServiceDefinition.fields]]
+name = "Meta"
+wire = "Meta"
+type = "map[string]string"
+[[types.ServiceDefinition.fields]]
+name = "Port"
+wire = "Port"
+type = "int"
+[[types.ServiceDefinition.fields]]
+name = "SocketPath"
+wire = "SocketPath"
+type = "string"
+[[types.ServiceDefinition.fields]]
+name = "Check"
+wire = "Check"
+type = "CheckType"
+[[types.ServiceDefinition.fields]]
+name = "Checks"
+wire = "Checks"
+type = "CheckTypes"
+[[types.ServiceDefinition.fields]]
+name = "Weights"
+wire = "Weights"
+type = "*Weights"
+[[types.ServiceDefinition.fields]]
+name = "Token"
+wire = "Token"
+type = "string"
+[[types.ServiceDefinition.fields]]
+name = "EnableTagOverride"
+wire = "EnableTagOverride"
+type = "bool"
+[[types.ServiceDefinition.fields]]
+name = "Locality"
+wire = "Locality"
+type = "*Locality"
+[[types.ServiceDefinition.fields]]
+name = "Proxy"
+wire = "Proxy"
+type = "*ConnectProxyConfig"
+[[types.ServiceDefinition.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.ServiceDefinition.fields]]
+name = "Connect"
+wire = "Connect"
+type = "*ServiceConnect"
+
+[types.ServiceKind]
+file = "structs.go"
+underlying = "string"
+
+[types.ServiceName]
+file = "structs.go"
+[[types.ServiceName.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.ServiceName.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+
+[types.ServiceSpecificRequest]
+file = "structs.go"
+[[types.ServiceSpecificRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.ServiceSpecificRequest.fields]]
+name = "PeerName"
+wire = "PeerName"
+type = "string"
+[[types.ServiceSpecificRequest.fields]]
+name = "NodeMetaFilters"
+wire = "NodeMetaFilters"
+type = "map[string]string"
+[[types.ServiceSpecificRequest.fields]]
+name = "ServiceName"
+wire = "ServiceName"
+type = "string"
+[[types.ServiceSpecificRequest.fields]]
+name = "ServiceKind"
+wire = "ServiceKind"
+type = "ServiceKind"
+[[types.ServiceSpecificRequest.fields]]
+name = "ServiceTag"
+wire = "ServiceTag"
+type = "string"
+[[types.ServiceSpecificRequest.fields]]
+name = "ServiceTags"
+wire = "ServiceTags"
+type = "[]string"
+[[types.ServiceSpecificRequest.fields]]
+name = "ServiceAddress"
+wire = "ServiceAddress"
+type = "string"
+[[types.ServiceSpecificRequest.fields]]
+name = "TagFilter"
+wire = "TagFilter"
+type = "bool"
+[[types.ServiceSpecificRequest.fields]]
+name = "Source"
+wire = "Source"
+type = "QuerySource"
+[[types.ServiceSpecificRequest.fields]]
+name = "Connect"
+wire = "Connect"
+type = "bool"
+[[types.ServiceSpecificRequest.fields]]
+name = "Ingress"
+wire = "Ingress"
+type = "bool"
+[[types.ServiceSpecificRequest.fields]]
+name = "MergeCentralConfig"
+wire = "MergeCentralConfig"
+type = "bool"
+[[types.ServiceSpecificRequest.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.ServiceSpecificRequest.fields]]
+embedded = true
+type = "QueryOptions"
+
+[types.Services]
+file = "structs.go"
+underlying = "map[string][]string"
+
+[types.Session]
+file = "structs.go"
+[[types.Session.fields]]
+name = "ID"
+wire = "ID"
+type = "string"
+[[types.Session.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.Session.fields]]
+name = "Node"
+wire = "Node"
+type = "string"
+[[types.Session.fields]]
+name = "LockDelay"
+wire = "LockDelay"
+type = "time.Duration"
+[[types.Session.fields]]
+name = "Behavior"
+wire = "Behavior"
+type = "SessionBehavior"
+[[types.Session.fields]]
+name = "TTL"
+wire = "TTL"
+type = "string"
+[[types.Session.fields]]
+name = "NodeChecks"
+wire = "NodeChecks"
+type = "[]string"
+[[types.Session.fields]]
+name = "ServiceChecks"
+wire = "ServiceChecks"
+type = "[]ServiceCheck"
+[[types.Session.fields]]
+name = "Checks"
+wire = "Checks"
+type = "[]types.CheckID"
+[[types.Session.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.Session.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.SessionBehavior]
+file = "structs.go"
+underlying = "string"
+
+[types.SessionOp]
+file = "structs.go"
+underlying = "string"
+
+[types.SessionRequest]
+file = "structs.go"
+[[types.SessionRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.SessionRequest.fields]]
+name = "Op"
+wire = "Op"
+type = "SessionOp"
+[[types.SessionRequest.fields]]
+name = "Session"
+wire = "Session"
+type = "Session"
+[[types.SessionRequest.fields]]
+embedded = true
+type = "WriteRequest"
+
+[types.SnapshotOp]
+file = "snapshot.go"
+underlying = "int"
+
+[types.SnapshotRequest]
+file = "snapshot.go"
+[[types.SnapshotRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.SnapshotRequest.fields]]
+name = "Token"
+wire = "Token"
+type = "string"
+[[types.SnapshotRequest.fields]]
+name = "AllowStale"
+wire = "AllowStale"
+type = "bool"
+[[types.SnapshotRequest.fields]]
+name = "Op"
+wire = "Op"
+type = "SnapshotOp"
+
+[types.SnapshotResponse]
+file = "snapshot.go"
+[[types.SnapshotResponse.fields]]
+name = "Error"
+wire = "Error"
+type = "string"
+[[types.SnapshotResponse.fields]]
+embedded = true
+type = "QueryMeta"
+
+[types.SourceIntention]
+file = "config_entry_intentions.go"
+[[types.SourceIntention.fields]]
+name = "Name"
+wire = "Name"
+type = "string"
+[[types.SourceIntention.fields]]
+name = "Action"
+wire = "Action"
+type = "IntentionAction"
+[[types.SourceIntention.fields]]
+name = "Permissions"
+wire = "Permissions"
+type = "[]*IntentionPermission"
+[[types.SourceIntention.fields]]
+name = "Precedence"
+wire = "Precedence"
+type = "int"
+[[types.SourceIntention.fields]]
+name = "LegacyID"
+wire = "LegacyID"
+type = "string"
+[[types.SourceIntention.fields]]
+name = "Type"
+wire = "Type"
+type = "IntentionSourceType"
+[[types.SourceIntention.fields]]
+name = "Description"
+wire = "Description"
+type = "string"
+[[types.SourceIntention.fields]]
+name = "LegacyMeta"
+wire = "LegacyMeta"
+type = "map[string]string"
+[[types.SourceIntention.fields]]
+name = "LegacyCreateTime"
+wire = "LegacyCreateTime"
+type = "*time.Time"
+[[types.SourceIntention.fields]]
+name = "LegacyUpdateTime"
+wire = "LegacyUpdateTime"
+type = "*time.Time"
+[[types.SourceIntention.fields]]
+embedded = true
+type = "acl.EnterpriseMeta"
+[[types.SourceIntention.fields]]
+name = "Peer"
+wire = "Peer"
+type = "string"
+[[types.SourceIntention.fields]]
+name = "SamenessGroup"
+wire = "SamenessGroup"
+type = "string"
+
+[types.SystemMetadataEntry]
+file = "system_metadata.go"
+[[types.SystemMetadataEntry.fields]]
+name = "Key"
+wire = "Key"
+type = "string"
+[[types.SystemMetadataEntry.fields]]
+name = "Value"
+wire = "Value"
+type = "string"
+[[types.SystemMetadataEntry.fields]]
+embedded = true
+type = "RaftIndex"
+
+[types.TransparentProxyConfig]
+file = "connect_proxy_config.go"
+[[types.TransparentProxyConfig.fields]]
+name = "OutboundListenerPort"
+wire = "OutboundListenerPort"
+type = "int"
+[[types.TransparentProxyConfig.fields]]
+name = "DialedDirectly"
+wire = "DialedDirectly"
+type = "bool"
+
+[types.TxnCheckOp]
+file = "txn.go"
+[[types.TxnCheckOp.fields]]
+name = "Verb"
+wire = "Verb"
+type = "api.CheckOp"
+[[types.TxnCheckOp.fields]]
+name = "Check"
+wire = "Check"
+type = "HealthCheck"
+
+[types.TxnCheckResult]
+file = "txn.go"
+underlying = "*HealthCheck"
+
+[types.TxnError]
+file = "txn.go"
+[[types.TxnError.fields]]
+name = "OpIndex"
+wire = "OpIndex"
+type = "int"
+[[types.TxnError.fields]]
+name = "What"
+wire = "What"
+type = "string"
+
+[types.TxnErrors]
+file = "txn.go"
+underlying = "[]*TxnError"
+
+[types.TxnIntentionOp]
+file = "txn.go"
+underlying = "IntentionRequest"
+
+[types.TxnKVOp]
+file = "txn.go"
+[[types.TxnKVOp.fields]]
+name = "Verb"
+wire = "Verb"
+type = "api.KVOp"
+[[types.TxnKVOp.fields]]
+name = "DirEnt"
+wire = "DirEnt"
+type = "DirEntry"
+
+[types.TxnKVResult]
+file = "txn.go"
+underlying = "*DirEntry"
+
+[types.TxnNodeOp]
+file = "txn.go"
+[[types.TxnNodeOp.fields]]
+name = "Verb"
+wire = "Verb"
+type = "api.NodeOp"
+[[types.TxnNodeOp.fields]]
+name = "Node"
+wire = "Node"
+type = "Node"
+
+[types.TxnNodeResult]
+file = "txn.go"
+underlying = "*Node"
+
+[types.TxnOp]
+file = "txn.go"
+[[types.TxnOp.fields]]
+name = "KV"
+wire = "KV"
+type = "*TxnKVOp"
+[[types.TxnOp.fields]]
+name = "Node"
+wire = "Node"
+type = "*TxnNodeOp"
+[[types.TxnOp.fields]]
+name = "Service"
+wire = "Service"
+type = "*TxnServiceOp"
+[[types.TxnOp.fields]]
+name = "Check"
+wire = "Check"
+type = "*TxnCheckOp"
+[[types.TxnOp.fields]]
+name = "Session"
+wire = "Session"
+type = "*TxnSessionOp"
+[[types.TxnOp.fields]]
+name = "Intention"
+wire = "Intention"
+type = "*TxnIntentionOp"
+
+[types.TxnOps]
+file = "txn.go"
+underlying = "[]*TxnOp"
+
+[types.TxnRequest]
+file = "txn.go"
+[[types.TxnRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.TxnRequest.fields]]
+name = "Ops"
+wire = "Ops"
+type = "TxnOps"
+[[types.TxnRequest.fields]]
+embedded = true
+type = "WriteRequest"
+
+[types.TxnResponse]
+file = "txn.go"
+[[types.TxnResponse.fields]]
+name = "Results"
+wire = "Results"
+type = "TxnResults"
+[[types.TxnResponse.fields]]
+name = "Errors"
+wire = "Errors"
+type = "TxnErrors"
+
+[types.TxnResult]
+file = "txn.go"
+[[types.TxnResult.fields]]
+name = "KV"
+wire = "KV"
+type = "TxnKVResult"
+[[types.TxnResult.fields]]
+name = "Node"
+wire = "Node"
+type = "TxnNodeResult"
+[[types.TxnResult.fields]]
+name = "Service"
+wire = "Service"
+type = "TxnServiceResult"
+[[types.TxnResult.fields]]
+name = "Check"
+wire = "Check"
+type = "TxnCheckResult"
+
+[types.TxnResults]
+file = "txn.go"
+underlying = "[]*TxnResult"
+
+[types.TxnServiceOp]
+file = "txn.go"
+[[types.TxnServiceOp.fields]]
+name = "Verb"
+wire = "Verb"
+type = "api.ServiceOp"
+[[types.TxnServiceOp.fields]]
+name = "Node"
+wire = "Node"
+type = "string"
+[[types.TxnServiceOp.fields]]
+name = "Service"
+wire = "Service"
+type = "NodeService"
+
+[types.TxnServiceResult]
+file = "txn.go"
+underlying = "*NodeService"
+
+[types.TxnSessionOp]
+file = "txn.go"
+[[types.TxnSessionOp.fields]]
+name = "Verb"
+wire = "Verb"
+type = "api.SessionOp"
+[[types.TxnSessionOp.fields]]
+name = "Session"
+wire = "Session"
+type = "Session"
+
+[types.Upstream]
+file = "connect_proxy_config.go"
+[[types.Upstream.fields]]
+name = "DestinationType"
+wire = "DestinationType"
+type = "string"
+[[types.Upstream.fields]]
+name = "DestinationNamespace"
+wire = "DestinationNamespace"
+type = "string"
+[[types.Upstream.fields]]
+name = "DestinationPartition"
+wire = "DestinationPartition"
+type = "string"
+[[types.Upstream.fields]]
+name = "DestinationPeer"
+wire = "DestinationPeer"
+type = "string"
+[[types.Upstream.fields]]
+name = "DestinationName"
+wire = "DestinationName"
+type = "string"
+[[types.Upstream.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.Upstream.fields]]
+name = "LocalBindAddress"
+wire = "LocalBindAddress"
+type = "string"
+[[types.Upstream.fields]]
+name = "LocalBindPort"
+wire = "LocalBindPort"
+type = "int"
+[[types.Upstream.fields]]
+name = "LocalBindSocketPath"
+wire = "LocalBindSocketPath"
+type = "string"
+[[types.Upstream.fields]]
+name = "LocalBindSocketMode"
+wire = "LocalBindSocketMode"
+type = "string"
+[[types.Upstream.fields]]
+name = "Config"
+wire = "Config"
+type = "map[string]interface{}"
+[[types.Upstream.fields]]
+name = "MeshGateway"
+wire = "MeshGateway"
+type = "MeshGatewayConfig"
+[[types.Upstream.fields]]
+name = "IngressHosts"
+wire = "IngressHosts"
+type = "[]string"
+[[types.Upstream.fields]]
+name = "CentrallyConfigured"
+wire = "CentrallyConfigured"
+type = "bool"
+
+[types.Upstreams]
+file = "connect_proxy_config.go"
+underlying = "[]Upstream"
+
+[types.Weights]
+file = "structs.go"
+[[types.Weights.fields]]
+name = "Passing"
+wire = "Passing"
+type = "int"
+[[types.Weights.fields]]
+name = "Warning"
+wire = "Warning"
+type = "int"
+
+[types.WriteRequest]
+file = "structs.go"
+[[types.WriteRequest.fields]]
+name = "Token"
+wire = "Token"
+type = "string"

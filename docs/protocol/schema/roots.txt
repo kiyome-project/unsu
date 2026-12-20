@@ -1,0 +1,30 @@
+# Root types of the extraction: the request and reply structs of the RPC
+# methods in ../rpc.md section 5 and the snapshot record values present in
+# ../snapshot.md section 5. Names are v1.16.1 agent/structs declarations.
+# RPC (rpc.md section 5)
+NodeSpecificRequest
+IndexedNodeServiceList
+IndexedHealthChecks
+RegisterRequest
+DeregisterRequest
+DCSpecificRequest
+IndexedServices
+ServiceSpecificRequest
+IndexedCheckServiceNodes
+KVSRequest
+KeyRequest
+IndexedDirEntries
+SessionRequest
+TxnRequest
+TxnResponse
+# Snapshot connection (rpc.md section 6)
+SnapshotRequest
+SnapshotResponse
+# Snapshot records (snapshot.md section 5); type 0 is RegisterRequest above
+DirEntry
+AutopilotConfig
+CARoot
+CAConsulProviderState
+CAConfiguration
+FederationStateRequest
+SystemMetadataEntry
