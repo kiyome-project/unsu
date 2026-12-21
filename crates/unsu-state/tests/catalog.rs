@@ -1,0 +1,736 @@
+//! Catalog tables: Consul's register and deregister semantics, the reported
+//! index per route and the secondary indexes (`http-api.md` §3.4.2, §4.3, §4.4).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::unnecessary_wraps
+)] // test-only
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use indexmap::IndexMap;
+use kiyome_state::WatchSet;
+use proptest::prelude::*;
+use serde_json::Value;
+use unsu_state::{Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write};
+use unsu_structs::{DeregisterRequest, HealthCheck, IndexEntry, NodeService, RegisterRequest};
+
+fn root() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+}
+
+/// Applies `f` in one write at `index` and commits it.
+fn apply(
+    store: &mut Store,
+    index: u64,
+    f: impl FnOnce(&mut Write<'_>) -> Result<(), StateError>,
+) -> Result<Snapshot, StateError> {
+    let mut w = write(store, index).unwrap();
+    f(&mut w)?;
+    Ok(w.commit())
+}
+
+fn register(store: &mut Store, index: u64, req: &RegisterRequest) -> Snapshot {
+    apply(store, index, |w| w.ensure_registration(req)).unwrap()
+}
+
+fn map(pairs: &[(&str, &str)]) -> Option<IndexMap<String, String>> {
+    Some(
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+    )
+}
+
+fn service(id: &str, name: &str, tags: &[&str]) -> Option<Box<NodeService>> {
+    Some(Box::new(NodeService {
+        id: id.into(),
+        service: name.into(),
+        tags: Some(tags.iter().map(|t| (*t).to_owned()).collect()),
+        port: 8080,
+        ..NodeService::default()
+    }))
+}
+
+fn check(id: &str, service_id: &str, status: &str) -> HealthCheck {
+    HealthCheck {
+        check_id: id.into(),
+        name: id.into(),
+        service_id: service_id.into(),
+        status: status.into(),
+        ..HealthCheck::default()
+    }
+}
+
+fn node_req(node: &str) -> RegisterRequest {
+    RegisterRequest {
+        node: node.into(),
+        address: "192.0.2.51".into(),
+        ..RegisterRequest::default()
+    }
+}
+
+fn ids<'a, T: 'a>(
+    items: impl Iterator<Item = &'a std::sync::Arc<T>>,
+    f: fn(&T) -> &str,
+) -> Vec<String> {
+    items.map(|i| f(i).to_owned()).collect()
+}
+
+// req: CAT-001, STS-2
+#[test]
+fn register_node_service_and_check() {
+    let mut store = Store::new();
+    let req = RegisterRequest {
+        id: "a1b2".into(),
+        datacenter: "unsu-ref".into(),
+        node_meta: map(&[("rack", "r1")]),
+        tagged_addresses: map(&[("lan", "192.0.2.51")]),
+        service: service("web1", "web", &["v1", "primary"]),
+        check: Some(Box::new(check("web1-check", "web1", "passing"))),
+        checks: Some(vec![check("disk", "", "warning")]),
+        ..node_req("ext-1")
+    };
+    let snap = register(&mut store, 7, &req);
+
+    let node = snap.node("ext-1").unwrap();
+    assert_eq!(node.address, "192.0.2.51");
+    assert_eq!(node.id, "a1b2");
+    assert_eq!(node.datacenter, "unsu-ref");
+    assert_eq!(node.meta, map(&[("rack", "r1")]));
+    assert_eq!((node.create_index, node.modify_index), (7, 7));
+    assert_eq!(ids(snap.nodes(), |n| &n.node), ["ext-1"]);
+
+    let (n, s) = snap.service_nodes("web").next().unwrap();
+    assert_eq!((n.node.as_str(), s.id.as_str()), ("ext-1", "web1"));
+    assert_eq!((s.create_index, s.modify_index), (7, 7));
+    assert_eq!(ids(snap.node_services("ext-1"), |s| &s.id), ["web1"]);
+    let services = snap.services();
+    assert_eq!(services.len(), 1);
+    assert_eq!(services["web"], ["primary", "v1"]);
+
+    // The bound check carries the service's name and tags; the node check none.
+    let checks: Vec<_> = snap.node_checks("ext-1").collect();
+    assert_eq!(
+        ids(checks.iter().copied(), |c| &c.check_id),
+        ["disk", "web1-check"]
+    );
+    let bound = checks[1];
+    assert_eq!(bound.node, "ext-1");
+    assert_eq!(bound.service_name, "web");
+    assert_eq!(
+        bound.service_tags,
+        Some(vec!["v1".into(), "primary".into()])
+    );
+    assert_eq!((bound.create_index, bound.modify_index), (7, 7));
+    assert_eq!(checks[0].service_name, "");
+    assert_eq!(
+        ids(snap.service_checks("web"), |c| &c.check_id),
+        ["web1-check"]
+    );
+    assert_eq!(
+        ids(snap.checks_in_state("passing"), |c| &c.check_id),
+        ["web1-check"]
+    );
+    assert_eq!(
+        ids(snap.checks_in_state("warning"), |c| &c.check_id),
+        ["disk"]
+    );
+    assert_eq!(snap.checks_in_state("any").count(), 2);
+    assert_eq!(snap.checks_in_state("bogus").count(), 0);
+
+    for t in [Table::Nodes, Table::Services, Table::Checks] {
+        assert_eq!(snap.table_index(t), 7, "{t:?}");
+    }
+    assert_eq!(snap.table_index_for(&[Table::Kvs, Table::Sessions]), 0);
+
+    // The same registration again changes nothing: no index moves.
+    let again = register(&mut store, 8, &req);
+    assert_eq!(
+        again.table_index_for(&[Table::Nodes, Table::Services, Table::Checks]),
+        7
+    );
+    assert_eq!(again.node("ext-1").unwrap().modify_index, 7);
+}
+
+// req: CAT-001
+#[test]
+fn reregister_replaces_node_fields() {
+    let mut store = Store::new();
+    let first = RegisterRequest {
+        id: "a1b2".into(),
+        node_meta: map(&[("rack", "r1")]),
+        tagged_addresses: map(&[("lan", "192.0.2.51"), ("wan", "198.51.100.51")]),
+        service: service("web1", "web", &[]),
+        ..node_req("ext-1")
+    };
+    register(&mut store, 1, &first);
+    let second = RegisterRequest {
+        service: service("api1", "api", &[]),
+        ..node_req("ext-1")
+    };
+    let snap = register(&mut store, 2, &second);
+
+    let node = snap.node("ext-1").unwrap();
+    assert_eq!(node.id, "");
+    assert_eq!(node.meta, None);
+    assert_eq!(node.tagged_addresses, None);
+    assert_eq!((node.create_index, node.modify_index), (1, 2));
+    assert_eq!(
+        ids(snap.node_services("ext-1"), |s| &s.id),
+        ["api1", "web1"]
+    );
+    assert_eq!(snap.table_index(Table::Nodes), 2);
+
+    // A service re-registered under its ID replaces the old one and moves
+    // it to its new name.
+    let renamed = RegisterRequest {
+        service: service("api1", "api2", &["x"]),
+        ..node_req("ext-1")
+    };
+    let snap = register(&mut store, 3, &renamed);
+    assert_eq!(snap.service_nodes("api").count(), 0);
+    let (_, s) = snap.service_nodes("api2").next().unwrap();
+    assert_eq!((s.create_index, s.modify_index), (2, 3));
+    assert_eq!(snap.table_index(Table::Nodes), 2);
+
+    // An empty service ID takes the service name.
+    let unnamed = RegisterRequest {
+        service: service("", "db", &[]),
+        ..node_req("ext-1")
+    };
+    let snap = register(&mut store, 4, &unnamed);
+    assert_eq!(snap.service_nodes("db").next().unwrap().1.id, "db");
+}
+
+// req: CAT-001
+#[test]
+fn skip_node_update_keeps_node() {
+    let mut store = Store::new();
+    let first = RegisterRequest {
+        node_meta: map(&[("rack", "r1")]),
+        ..node_req("ext-1")
+    };
+    register(&mut store, 1, &first);
+    // The agent's sync: no address, only a service.
+    let sync = RegisterRequest {
+        node: "ext-1".into(),
+        skip_node_update: true,
+        service: service("web1", "web", &[]),
+        ..RegisterRequest::default()
+    };
+    let snap = register(&mut store, 2, &sync);
+    let node = snap.node("ext-1").unwrap();
+    assert_eq!(node.address, "192.0.2.51");
+    assert_eq!(node.meta, map(&[("rack", "r1")]));
+    assert_eq!(node.modify_index, 1);
+    assert_eq!(snap.table_index(Table::Nodes), 1);
+    assert_eq!(snap.table_index(Table::Services), 2);
+
+    // SkipNodeUpdate for a node that does not exist yet creates it.
+    let new = RegisterRequest {
+        skip_node_update: true,
+        ..node_req("ext-2")
+    };
+    let snap = register(&mut store, 3, &new);
+    assert_eq!(snap.node("ext-2").unwrap().create_index, 3);
+}
+
+// req: CAT-001
+#[test]
+fn check_for_unknown_service_is_rejected() {
+    let mut store = Store::new();
+    let req = RegisterRequest {
+        check: Some(Box::new(check("c1", "nope", "passing"))),
+        ..node_req("ext-1")
+    };
+    let err = apply(&mut store, 1, |w| w.ensure_registration(&req)).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        r#"unknown service ID "nope" for check ID "c1""#
+    );
+    // Nothing of the failed registration was written.
+    let mut w = write(&mut store, 1).unwrap();
+    assert_eq!(w.ensure_registration(&req), Err(err));
+    let snap = w.commit();
+    assert!(snap.node("ext-1").is_none());
+    assert_eq!(snap.table_index(Table::Nodes), 0);
+
+    // A service on another node does not count.
+    register(
+        &mut store,
+        2,
+        &RegisterRequest {
+            service: service("web1", "web", &[]),
+            ..node_req("ext-2")
+        },
+    );
+    let req = RegisterRequest {
+        check: Some(Box::new(check("c1", "web1", "passing"))),
+        ..node_req("ext-1")
+    };
+    let err = apply(&mut store, 3, |w| w.ensure_registration(&req)).unwrap_err();
+    assert_eq!(
+        err,
+        StateError::UnknownServiceForCheck {
+            service: "web1".into(),
+            check: "c1".into()
+        }
+    );
+
+    // The other recorded validation texts (http-api.md §3.7, §4.7).
+    let cases = [
+        (
+            RegisterRequest {
+                address: "192.0.2.53".into(),
+                ..RegisterRequest::default()
+            },
+            "Must provide node",
+        ),
+        (
+            RegisterRequest {
+                node: "ext-3".into(),
+                ..RegisterRequest::default()
+            },
+            "Must provide address if SkipNodeUpdate is not set",
+        ),
+        (
+            RegisterRequest {
+                service: service("s1", "", &[]),
+                ..node_req("ext-3")
+            },
+            "Must provide service name (Service.Service) when service ID is provided",
+        ),
+    ];
+    for (req, text) in cases {
+        let err = apply(&mut store, 4, |w| w.ensure_registration(&req)).unwrap_err();
+        assert_eq!(err.to_string(), text);
+    }
+
+    // The single writes check the same bindings.
+    let mut w = write(&mut store, 4).unwrap();
+    let orphan = HealthCheck {
+        node: "nobody".into(),
+        ..check("c", "", "passing")
+    };
+    assert_eq!(
+        w.ensure_check(orphan).unwrap_err().to_string(),
+        "Missing node registration"
+    );
+    let svc = *service("s", "s", &[]).unwrap();
+    assert_eq!(
+        w.ensure_service("nobody", svc).unwrap_err().to_string(),
+        "Missing node registration"
+    );
+    let unnamed = unsu_structs::Node::default();
+    assert_eq!(
+        w.ensure_node(unnamed).unwrap_err().to_string(),
+        "Must provide node"
+    );
+    let unbound = HealthCheck {
+        node: "ext-2".into(),
+        ..check("c", "nope", "passing")
+    };
+    assert!(matches!(
+        w.ensure_check(unbound),
+        Err(StateError::UnknownServiceForCheck { .. })
+    ));
+}
+
+// req: CAT-001
+#[test]
+fn deregister_node_removes_services_and_checks() {
+    let mut store = Store::new();
+    let req = RegisterRequest {
+        service: service("web1", "web", &[]),
+        checks: Some(vec![
+            check("web1-check", "web1", "passing"),
+            check("disk", "", "passing"),
+        ]),
+        ..node_req("ext-1")
+    };
+    register(&mut store, 1, &req);
+    register(
+        &mut store,
+        2,
+        &RegisterRequest {
+            service: service("web2", "web", &[]),
+            ..node_req("ext-2")
+        },
+    );
+
+    let dereg = |node: &str, service: &str, check: &str| DeregisterRequest {
+        node: node.into(),
+        service_id: service.into(),
+        check_id: check.into(),
+        ..DeregisterRequest::default()
+    };
+
+    // One check.
+    let snap = apply(&mut store, 3, |w| w.deregister(&dereg("ext-1", "", "disk"))).unwrap();
+    assert_eq!(
+        ids(snap.node_checks("ext-1"), |c| &c.check_id),
+        ["web1-check"]
+    );
+    assert_eq!(snap.table_index(Table::Checks), 3);
+    assert_eq!(snap.table_index(Table::Services), 2);
+
+    // A service takes its checks with it.
+    register(
+        &mut store,
+        4,
+        &RegisterRequest {
+            checks: Some(vec![check("disk", "", "passing")]),
+            ..node_req("ext-1")
+        },
+    );
+    let snap = apply(&mut store, 5, |w| w.deregister(&dereg("ext-1", "web1", ""))).unwrap();
+    assert_eq!(snap.node_services("ext-1").count(), 0);
+    assert_eq!(ids(snap.node_checks("ext-1"), |c| &c.check_id), ["disk"]);
+    assert_eq!(
+        ids(snap.service_nodes("web").map(|(_, s)| s), |s| &s.id),
+        ["web2"]
+    );
+    assert_eq!(snap.table_index_for(&[Table::Services, Table::Checks]), 5);
+    assert_eq!(snap.table_index(Table::Nodes), 2);
+
+    // The node takes everything with it.
+    register(
+        &mut store,
+        6,
+        &RegisterRequest {
+            service: service("web1", "web", &[]),
+            ..node_req("ext-1")
+        },
+    );
+    let snap = apply(&mut store, 7, |w| w.deregister(&dereg("ext-1", "", ""))).unwrap();
+    assert!(snap.node("ext-1").is_none());
+    assert_eq!(snap.node_services("ext-1").count(), 0);
+    assert_eq!(snap.node_checks("ext-1").count(), 0);
+    assert_eq!(snap.checks_in_state("any").count(), 0);
+    assert_eq!(snap.services().len(), 1);
+    for t in [Table::Nodes, Table::Services, Table::Checks] {
+        assert_eq!(snap.table_index(t), 7, "{t:?}");
+    }
+
+    // Deregistering what is not there is no error and moves nothing.
+    let snap = apply(&mut store, 8, |w| {
+        w.deregister(&dereg("ext-1", "", ""))?;
+        w.deregister(&dereg("ext-2", "nope", "nope"))
+    })
+    .unwrap();
+    assert_eq!(
+        snap.table_index_for(&[Table::Nodes, Table::Services, Table::Checks]),
+        7
+    );
+
+    let err = apply(&mut store, 9, |w| {
+        w.deregister(&DeregisterRequest::default())
+    })
+    .unwrap_err();
+    assert_eq!(err.to_string(), "Must provide node");
+}
+
+// req: STS-3, BQ-1
+#[test]
+fn blocked_reads_wake_per_the_wake_table() {
+    let mut store = Store::new();
+    register(&mut store, 1, &node_req("n1"));
+    let before = store.snapshot();
+    let mut nodes = WatchSet::new();
+    nodes.table(Table::Nodes);
+    let mut by_name = WatchSet::new();
+    by_name.key(&WatchKey::ServiceName("web".into()));
+    let mut node_services = WatchSet::new();
+    node_services.key(&WatchKey::NodeServices("n1".into()));
+
+    // A service register wakes its name and node, not the nodes table (W3).
+    let snap = register(
+        &mut store,
+        2,
+        &RegisterRequest {
+            service: service("web1", "web", &[]),
+            ..node_req("n1")
+        },
+    );
+    assert!(!nodes.changed_after(&snap, before.index()));
+    assert!(by_name.changed_after(&snap, before.index()));
+    assert!(node_services.changed_after(&snap, before.index()));
+
+    // A check wakes the node's and the service's check keys.
+    let snap = register(
+        &mut store,
+        3,
+        &RegisterRequest {
+            check: Some(Box::new(check("c", "web1", "passing"))),
+            ..node_req("n1")
+        },
+    );
+    let mut checks = WatchSet::new();
+    checks
+        .key(&WatchKey::NodeChecks("n1".into()))
+        .key(&WatchKey::ServiceChecks("web".into()));
+    assert!(checks.changed_after(&snap, 2));
+    let mut node = WatchSet::new();
+    node.key(&WatchKey::Node("n1".into()));
+    assert!(!node.changed_after(&snap, 1));
+
+    // A node deregister wakes the node and everything that went with it.
+    let snap = apply(&mut store, 4, |w| {
+        w.deregister(&DeregisterRequest {
+            node: "n1".into(),
+            ..DeregisterRequest::default()
+        })
+    })
+    .unwrap();
+    for set in [&nodes, &by_name, &node_services, &checks, &node] {
+        assert!(set.changed_after(&snap, 3));
+    }
+}
+
+/// The tables whose maximum each catalog and health route of `http-api.md`
+/// §3.4.2 reports, by path prefix.
+const ROUTES: [(&str, &[Table]); 4] = [
+    ("/v1/catalog/nodes", &[Table::Nodes, Table::Services]),
+    (
+        "/v1/catalog/service/",
+        &[Table::NodeRegistrations, Table::Services, Table::Checks],
+    ),
+    (
+        "/v1/health/service/",
+        &[Table::NodeRegistrations, Table::Services, Table::Checks],
+    ),
+    ("/v1/health/state/", &[Table::Checks]),
+];
+
+// req: BQ-2, CAT-001
+#[test]
+fn indexes_follow_the_reported_index_table() {
+    let text =
+        std::fs::read_to_string(root().join("fixtures/api/recorded/index-tables.json")).unwrap();
+    let rec: Value = serde_json::from_str(&text).unwrap();
+    let mut store = Store::new();
+    let mut index = 0;
+    // (recorded rank, our index, step) of every catalog read.
+    let mut reads: Vec<(u64, u64, String)> = Vec::new();
+    for step in rec["steps"].as_array().unwrap() {
+        let req = &step["request"];
+        let path = req["path"].as_str().unwrap();
+        if req["method"] == "GET" {
+            let Some((_, tables)) = ROUTES.iter().find(|(p, _)| path.starts_with(p)) else {
+                continue;
+            };
+            let header = step["response"]["headers"]["x-consul-index"]
+                .as_str()
+                .unwrap();
+            let rank = header
+                .trim_start_matches("<index:")
+                .trim_end_matches('>')
+                .parse()
+                .unwrap();
+            let ours = store.snapshot().table_index_for(tables);
+            reads.push((rank, ours, step["name"].as_str().unwrap().to_owned()));
+            continue;
+        }
+        index += 1;
+        let body = req["body"].clone();
+        // KV, session and query writes stand in as writes to other tables.
+        apply(&mut store, index, |w| match path {
+            "/v1/catalog/register" => w.ensure_registration(&serde_json::from_value(body).unwrap()),
+            "/v1/catalog/deregister" => w.deregister(&serde_json::from_value(body).unwrap()),
+            _ => Ok(()),
+        })
+        .unwrap();
+    }
+    assert_eq!(reads.len(), 17 * 4);
+    for (rank_a, ours_a, a) in &reads {
+        for (rank_b, ours_b, b) in &reads {
+            assert_eq!(
+                rank_a.cmp(rank_b),
+                ours_a.cmp(ours_b),
+                "{a} ({rank_a}, ours {ours_a}) vs {b} ({rank_b}, ours {ours_b})"
+            );
+        }
+    }
+}
+
+// req: SNAP-001, STS-2
+#[test]
+fn table_names_are_the_snapshot_index_keys() {
+    let archive =
+        std::fs::read(root().join("fixtures/snapshot/consul-2.1.1/snapshot.snap")).unwrap();
+    let keys: BTreeSet<String> = kiyome_testkit::wire::snapshot_records(&archive, "phase1")
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.label == "snapshot 16")
+        .map(|m| {
+            kiyome_codec::from_slice::<IndexEntry>(&m.bytes)
+                .unwrap()
+                .key
+        })
+        .collect();
+    assert_eq!(keys.len(), 31);
+    for t in Table::ALL {
+        assert!(keys.contains(t.name()), "{t:?}");
+        assert_eq!(Table::from_name(t.name()), Some(t));
+    }
+    assert_eq!(Table::from_name("connect-intentions"), None);
+    // The node part of service reads has no index record.
+    assert!(!keys.contains(Table::NodeRegistrations.name()));
+    assert_eq!(Table::from_name(Table::NodeRegistrations.name()), None);
+}
+
+#[derive(Debug, Clone)]
+enum Op {
+    Register {
+        node: u8,
+        service: Option<(u8, u8)>,
+        check: Option<(u8, Option<u8>, u8)>,
+    },
+    DeregisterNode(u8),
+    DeregisterService(u8, u8),
+    DeregisterCheck(u8, u8),
+}
+
+const STATUSES: [&str; 3] = ["passing", "warning", "critical"];
+
+fn op() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        (
+            0..3u8,
+            proptest::option::of((0..3u8, 0..2u8)),
+            proptest::option::of((0..3u8, proptest::option::of(0..3u8), 0..3u8))
+        )
+            .prop_map(|(node, service, check)| Op::Register {
+                node,
+                service,
+                check
+            }),
+        (0..3u8).prop_map(Op::DeregisterNode),
+        (0..3u8, 0..3u8).prop_map(|(n, s)| Op::DeregisterService(n, s)),
+        (0..3u8, 0..3u8).prop_map(|(n, c)| Op::DeregisterCheck(n, c)),
+    ]
+}
+
+fn run(w: &mut Write<'_>, op: &Op) -> Result<(), StateError> {
+    match op {
+        Op::Register {
+            node,
+            service: svc,
+            check: chk,
+        } => w.ensure_registration(&RegisterRequest {
+            service: svc.and_then(|(id, name)| {
+                service(
+                    &format!("s{id}"),
+                    &format!("name{name}"),
+                    &[&format!("t{id}")],
+                )
+            }),
+            check: chk.map(|(id, sid, st)| {
+                Box::new(check(
+                    &format!("c{id}"),
+                    &sid.map(|s| format!("s{s}")).unwrap_or_default(),
+                    STATUSES[usize::from(st)],
+                ))
+            }),
+            ..node_req(&format!("n{node}"))
+        }),
+        Op::DeregisterNode(n) => w.deregister(&DeregisterRequest {
+            node: format!("n{n}"),
+            ..DeregisterRequest::default()
+        }),
+        Op::DeregisterService(n, s) => w.deregister(&DeregisterRequest {
+            node: format!("n{n}"),
+            service_id: format!("s{s}"),
+            ..DeregisterRequest::default()
+        }),
+        Op::DeregisterCheck(n, c) => w.deregister(&DeregisterRequest {
+            node: format!("n{n}"),
+            check_id: format!("c{c}"),
+            ..DeregisterRequest::default()
+        }),
+    }
+}
+
+/// Every index read agrees with a scan of the primary tables.
+fn check_indexes(snap: &Snapshot) {
+    let mut services = Vec::new();
+    let mut checks = Vec::new();
+    for node in snap.nodes() {
+        services.extend(
+            snap.node_services(&node.node)
+                .map(|s| (node.node.clone(), s.clone())),
+        );
+        checks.extend(snap.node_checks(&node.node).cloned());
+    }
+    for name in snap.services().keys() {
+        let got: Vec<_> = snap
+            .service_nodes(name)
+            .map(|(n, s)| (n.node.clone(), s.id.clone()))
+            .collect();
+        let want: Vec<_> = services
+            .iter()
+            .filter(|(_, s)| s.service == *name)
+            .map(|(n, s)| (n.clone(), s.id.clone()))
+            .collect();
+        assert_eq!(got, want, "service_nodes({name})");
+        let got: BTreeSet<_> = snap
+            .service_checks(name)
+            .map(|c| (c.node.clone(), c.check_id.clone()))
+            .collect();
+        let want: BTreeSet<_> = checks
+            .iter()
+            .filter(|c| {
+                services
+                    .iter()
+                    .any(|(n, s)| *n == c.node && s.id == c.service_id && s.service == *name)
+            })
+            .map(|c| (c.node.clone(), c.check_id.clone()))
+            .collect();
+        assert_eq!(got, want, "service_checks({name})");
+    }
+    let names: BTreeSet<_> = services.iter().map(|(_, s)| s.service.as_str()).collect();
+    assert_eq!(names, snap.services().keys().copied().collect());
+    for status in STATUSES {
+        let got: Vec<_> = snap
+            .checks_in_state(status)
+            .map(|c| (c.node.clone(), c.check_id.clone()))
+            .collect();
+        let want: Vec<_> = checks
+            .iter()
+            .filter(|c| c.status == status)
+            .map(|c| (c.node.clone(), c.check_id.clone()))
+            .collect();
+        assert_eq!(got, want, "checks_in_state({status})");
+    }
+    assert_eq!(snap.checks_in_state("any").count(), checks.len());
+    for c in &checks {
+        assert!(
+            c.service_id.is_empty()
+                || services
+                    .iter()
+                    .any(|(n, s)| *n == c.node && s.id == c.service_id),
+            "dangling {c:?}"
+        );
+    }
+}
+
+proptest! {
+    // req: STS-2, CAT-001
+    #[test]
+    fn secondary_indexes_agree_with_primary(ops in proptest::collection::vec(op(), 1..40)) {
+        let mut store = Store::new();
+        for (i, op) in ops.iter().enumerate() {
+            let mut w = write(&mut store, i as u64 + 1).unwrap();
+            // A rejected registration is dropped, as the FSM does.
+            if run(&mut w, op).is_ok() {
+                check_indexes(&w.commit());
+            }
+        }
+    }
+}

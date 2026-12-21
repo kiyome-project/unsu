@@ -1,0 +1,450 @@
+//! The catalog: nodes, services and checks (CAT-001; `http-api.md` §4.3, §4.4).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use unsu_structs::{DeregisterRequest, HealthCheck, Node, NodeService, RegisterRequest};
+
+use crate::data::{Data, Index, Key, Write};
+use crate::error::StateError;
+use crate::table::Table;
+use crate::watch::WatchKey;
+
+/// Primary keys filed under `group` in `index`, in key order.
+fn members<'a>(index: &'a Index, group: &'a str) -> impl Iterator<Item = &'a Key> + 'a {
+    index
+        .range((group.to_owned(), Key::default())..)
+        .take_while(move |(g, _)| g == group)
+        .map(|(_, k)| k)
+}
+
+/// Values of a `(node, ID)` map for one node, by ID.
+fn of_node<'a, V>(map: &'a imbl::OrdMap<Key, V>, node: &'a str) -> impl Iterator<Item = &'a V> + 'a
+where
+    V: Clone,
+{
+    map.range((node.to_owned(), String::new())..)
+        .take_while(move |((n, _), _)| n == node)
+        .map(|(_, v)| v)
+}
+
+fn key(node: &str, id: &str) -> Key {
+    (node.to_owned(), id.to_owned())
+}
+
+/// The ID a service is stored under.
+// ruling: an empty service ID takes the service name — the simplest reading that gives every
+// instance a key; `docs/protocol/` records no registration without an ID.
+fn service_id(service: &NodeService) -> &str {
+    if service.id.is_empty() {
+        &service.service
+    } else {
+        &service.id
+    }
+}
+
+/// The objects that carry `CreateIndex` and `ModifyIndex`.
+trait Indexed: PartialEq {
+    fn indexes(&self) -> (u64, u64);
+    fn set_indexes(&mut self, create: u64, modify: u64);
+}
+
+macro_rules! indexed {
+    ($($t:ty),*) => {$(
+        impl Indexed for $t {
+            fn indexes(&self) -> (u64, u64) {
+                (self.create_index, self.modify_index)
+            }
+            fn set_indexes(&mut self, create: u64, modify: u64) {
+                self.create_index = create;
+                self.modify_index = modify;
+            }
+        }
+    )*};
+}
+indexed!(Node, NodeService, HealthCheck);
+
+/// Sets `new`'s indexes for a write at `index` that replaces `old`. False if
+/// `new` equals `old`: an identical write changes nothing and moves no index
+/// (`http-api.md` §3.4.2, "the same register sent again moved nothing").
+fn stamp<T: Indexed>(new: &mut T, old: Option<&T>, index: u64) -> bool {
+    let (create, modify) = old.map_or((index, index), Indexed::indexes);
+    new.set_indexes(create, modify);
+    if old == Some(&*new) {
+        return false;
+    }
+    new.set_indexes(create, index);
+    true
+}
+
+impl Data {
+    /// The node with this name.
+    #[must_use]
+    pub fn node(&self, name: &str) -> Option<&Arc<Node>> {
+        self.nodes.get(name)
+    }
+
+    /// All nodes, by name.
+    pub fn nodes(&self) -> impl Iterator<Item = &Arc<Node>> {
+        self.nodes.values()
+    }
+
+    /// Every service name with the union of its instances' tags, sorted.
+    #[must_use]
+    pub fn services(&self) -> BTreeMap<&str, Vec<&str>> {
+        let mut out: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for s in self.services.values() {
+            let tags = out.entry(s.service.as_str()).or_default();
+            tags.extend(s.tags.iter().flatten().map(String::as_str));
+        }
+        for tags in out.values_mut() {
+            tags.sort_unstable();
+            tags.dedup();
+        }
+        out
+    }
+
+    /// The instances of the service `name`, each with its node, by node then
+    /// service ID.
+    pub fn service_nodes<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> impl Iterator<Item = (&'a Arc<Node>, &'a Arc<NodeService>)> + 'a {
+        members(&self.services_by_name, name)
+            .filter_map(|k| Some((self.nodes.get(&k.0)?, self.services.get(k)?)))
+    }
+
+    /// The services of `node`, by service ID.
+    pub fn node_services<'a>(
+        &'a self,
+        node: &'a str,
+    ) -> impl Iterator<Item = &'a Arc<NodeService>> {
+        of_node(&self.services, node)
+    }
+
+    /// The checks of `node` (its node checks and its services' checks), by
+    /// check ID.
+    pub fn node_checks<'a>(&'a self, node: &'a str) -> impl Iterator<Item = &'a Arc<HealthCheck>> {
+        of_node(&self.checks, node)
+    }
+
+    /// The checks of the instances of the service `name`, by node, service
+    /// ID, then check ID. Node checks are not included.
+    pub fn service_checks<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a Arc<HealthCheck>> + 'a {
+        members(&self.services_by_name, name).flat_map(move |(node, sid)| {
+            self.checks_by_service
+                .range((node.clone(), sid.clone(), String::new())..)
+                .take_while(move |(n, s, _)| n == node && s == sid)
+                .filter_map(move |(n, _, c)| self.checks.get(&key(n, c)))
+        })
+    }
+
+    /// The checks with `status`, by node then check ID; `any` is every check
+    /// (`http-api.md` §4.4).
+    pub fn checks_in_state<'a>(
+        &'a self,
+        status: &'a str,
+    ) -> Box<dyn Iterator<Item = &'a Arc<HealthCheck>> + 'a> {
+        if status == "any" {
+            return Box::new(self.checks.values());
+        }
+        Box::new(members(&self.checks_by_status, status).filter_map(|k| self.checks.get(k)))
+    }
+}
+
+impl Write<'_> {
+    /// Applies a `Catalog.Register` (`http-api.md` §4.3, `rpc.md` §5.1): the
+    /// node, then `Service`, then `Check` and `Checks`. All or nothing: a
+    /// rejected registration writes nothing.
+    ///
+    /// The node is replaced by the request's node fields (a field the
+    /// request leaves out is cleared), unless `SkipNodeUpdate` is set and
+    /// the node exists.
+    ///
+    /// # Errors
+    /// [`StateError::MissingNode`], [`StateError::MissingAddress`],
+    /// [`StateError::MissingServiceName`], or
+    /// [`StateError::UnknownServiceForCheck`] for a check whose `ServiceID`
+    /// is neither the request's service nor one on the node.
+    pub fn ensure_registration(&mut self, req: &RegisterRequest) -> Result<(), StateError> {
+        if req.node.is_empty() {
+            return Err(StateError::MissingNode);
+        }
+        if req.address.is_empty() && !req.skip_node_update {
+            return Err(StateError::MissingAddress);
+        }
+        let service = req.service.as_deref();
+        if service.is_some_and(|s| s.service.is_empty()) {
+            return Err(StateError::MissingServiceName);
+        }
+        let checks: Vec<&HealthCheck> = req
+            .check
+            .as_deref()
+            .into_iter()
+            .chain(req.checks.iter().flatten())
+            .collect();
+        for c in &checks {
+            let sid = c.service_id.as_str();
+            if !sid.is_empty()
+                && service.map(service_id) != Some(sid)
+                && !self.data().services.contains_key(&key(&req.node, sid))
+            {
+                return Err(StateError::UnknownServiceForCheck {
+                    service: sid.to_owned(),
+                    check: c.check_id.clone(),
+                });
+            }
+        }
+
+        // ruling: SkipNodeUpdate for a node that does not exist yet still creates it — the
+        // services and checks need their node; no recording covers the case.
+        if !req.skip_node_update || self.data().node(&req.node).is_none() {
+            self.ensure_node(Node {
+                id: req.id.clone(),
+                node: req.node.clone(),
+                address: req.address.clone(),
+                datacenter: req.datacenter.clone(),
+                tagged_addresses: req.tagged_addresses.clone(),
+                meta: req.node_meta.clone(),
+                locality: req.locality.clone(),
+                peer_name: req.peer_name.clone(),
+                ..Node::default()
+            })?;
+        }
+        if let Some(s) = service {
+            self.ensure_service(&req.node, s.clone())?;
+        }
+        for c in checks {
+            // ruling: a check belongs to the request's node, whatever its own `Node` says.
+            self.ensure_check(HealthCheck {
+                node: req.node.clone(),
+                ..c.clone()
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Applies a `Catalog.Deregister` (`http-api.md` §4.3): `ServiceID`
+    /// removes that service and its checks, `CheckID` that check, and
+    /// neither the node with everything on it. Removing what does not exist
+    /// is no error.
+    ///
+    /// # Errors
+    /// [`StateError::MissingNode`].
+    // ruling: a request with both ServiceID and CheckID removes both — the recordings send one.
+    pub fn deregister(&mut self, req: &DeregisterRequest) -> Result<(), StateError> {
+        if req.node.is_empty() {
+            return Err(StateError::MissingNode);
+        }
+        if req.service_id.is_empty() && req.check_id.is_empty() {
+            self.delete_node(&req.node);
+        }
+        if !req.service_id.is_empty() {
+            self.delete_service(&req.node, &req.service_id);
+        }
+        if !req.check_id.is_empty() {
+            self.delete_check(&req.node, &req.check_id);
+        }
+        Ok(())
+    }
+
+    /// Writes `node` whole, keeping its `CreateIndex` if it exists. An
+    /// identical node is not written.
+    ///
+    /// # Errors
+    /// [`StateError::MissingNode`] for a node without a name.
+    pub fn ensure_node(&mut self, mut node: Node) -> Result<(), StateError> {
+        if node.node.is_empty() {
+            return Err(StateError::MissingNode);
+        }
+        let old = self.data().nodes.get(&node.node).cloned();
+        if !stamp(&mut node, old.as_deref(), self.index()) {
+            return Ok(());
+        }
+        self.touch(Table::Nodes, &[WatchKey::Node(node.node.clone())]);
+        self.touch(Table::NodeRegistrations, &[]);
+        self.data_mut()
+            .nodes
+            .insert(node.node.clone(), Arc::new(node));
+        Ok(())
+    }
+
+    /// Writes `service` on `node` under its ID (the service name if the ID
+    /// is empty), replacing the service with that ID. An identical service
+    /// is not written.
+    ///
+    /// # Errors
+    /// [`StateError::MissingServiceName`], or
+    /// [`StateError::MissingNodeRegistration`] if `node` does not exist.
+    pub fn ensure_service(
+        &mut self,
+        node: &str,
+        mut service: NodeService,
+    ) -> Result<(), StateError> {
+        if service.service.is_empty() {
+            return Err(StateError::MissingServiceName);
+        }
+        if self.data().node(node).is_none() {
+            return Err(StateError::MissingNodeRegistration);
+        }
+        if service.id.is_empty() {
+            service.id.clone_from(&service.service);
+        }
+        let k = key(node, &service.id);
+        let old = self.data().services.get(&k).cloned();
+        if !stamp(&mut service, old.as_deref(), self.index()) {
+            return Ok(());
+        }
+        let mut keys = vec![
+            WatchKey::ServiceName(service.service.clone()),
+            WatchKey::NodeServices(node.to_owned()),
+        ];
+        let data = self.data_mut();
+        if let Some(old) = old {
+            data.services_by_name
+                .remove(&(old.service.clone(), k.clone()));
+            keys.push(WatchKey::ServiceName(old.service.clone()));
+        }
+        data.services_by_name
+            .insert((service.service.clone(), k.clone()));
+        data.services.insert(k, Arc::new(service));
+        self.touch(Table::Services, &keys);
+        Ok(())
+    }
+
+    /// Writes `check` on its node, bound to the node's service `ServiceID`
+    /// if that is set: the check takes the service's name and tags. An
+    /// identical check is not written.
+    ///
+    /// # Errors
+    /// [`StateError::MissingNodeRegistration`] if the node does not exist,
+    /// [`StateError::UnknownServiceForCheck`] if the service does not.
+    // ruling: a check keeps the ServiceName and ServiceTags it was written with when its service
+    // later changes — no recording shows a bound check after a service update.
+    pub fn ensure_check(&mut self, mut check: HealthCheck) -> Result<(), StateError> {
+        if self.data().node(&check.node).is_none() {
+            return Err(StateError::MissingNodeRegistration);
+        }
+        if !check.service_id.is_empty() {
+            let Some(service) = self
+                .data()
+                .services
+                .get(&key(&check.node, &check.service_id))
+            else {
+                return Err(StateError::UnknownServiceForCheck {
+                    service: check.service_id,
+                    check: check.check_id,
+                });
+            };
+            check.service_name.clone_from(&service.service);
+            check.service_tags.clone_from(&service.tags);
+        }
+        let k = key(&check.node, &check.check_id);
+        let old = self.data().checks.get(&k).cloned();
+        if !stamp(&mut check, old.as_deref(), self.index()) {
+            return Ok(());
+        }
+        let mut keys = vec![
+            WatchKey::NodeChecks(check.node.clone()),
+            WatchKey::ServiceChecks(check.service_name.clone()),
+        ];
+        if let Some(old) = old {
+            keys.push(WatchKey::ServiceChecks(old.service_name.clone()));
+            self.unindex_check(&old);
+        }
+        let data = self.data_mut();
+        data.checks_by_status
+            .insert((check.status.clone(), k.clone()));
+        data.checks_by_service.insert((
+            check.node.clone(),
+            check.service_id.clone(),
+            check.check_id.clone(),
+        ));
+        data.checks.insert(k, Arc::new(check));
+        self.touch(Table::Checks, &keys);
+        Ok(())
+    }
+
+    /// Removes the node `name` with its services and checks.
+    pub fn delete_node(&mut self, name: &str) {
+        if self.data_mut().nodes.remove(name).is_none() {
+            return;
+        }
+        self.touch(Table::Nodes, &[WatchKey::Node(name.to_owned())]);
+        let services: Vec<String> = self
+            .data()
+            .node_services(name)
+            .map(|s| s.id.clone())
+            .collect();
+        for id in services {
+            self.delete_service(name, &id);
+        }
+        let checks: Vec<String> = self
+            .data()
+            .node_checks(name)
+            .map(|c| c.check_id.clone())
+            .collect();
+        for id in checks {
+            self.delete_check(name, &id);
+        }
+    }
+
+    /// Removes the service `id` of `node` with its checks.
+    // ruling: a service delete moves the checks table even when the service had no check — run DR
+    // (`http-api.md` §3.4.2) saw `health/state/any` move on such a delete.
+    pub fn delete_service(&mut self, node: &str, id: &str) {
+        let k = key(node, id);
+        let data = self.data_mut();
+        let Some(old) = data.services.remove(&k) else {
+            return;
+        };
+        data.services_by_name.remove(&(old.service.clone(), k));
+        let checks: Vec<String> = data
+            .checks_by_service
+            .range((node.to_owned(), id.to_owned(), String::new())..)
+            .take_while(|(n, s, _)| n == node && s == id)
+            .map(|(_, _, c)| c.clone())
+            .collect();
+        for c in checks {
+            self.delete_check(node, &c);
+        }
+        self.touch(
+            Table::Services,
+            &[
+                WatchKey::ServiceName(old.service.clone()),
+                WatchKey::NodeServices(node.to_owned()),
+            ],
+        );
+        self.touch(Table::Checks, &[]);
+    }
+
+    /// Removes the check `id` of `node`.
+    pub fn delete_check(&mut self, node: &str, id: &str) {
+        let Some(old) = self.data_mut().checks.remove(&key(node, id)) else {
+            return;
+        };
+        self.unindex_check(&old);
+        self.touch(
+            Table::Checks,
+            &[
+                WatchKey::NodeChecks(node.to_owned()),
+                WatchKey::ServiceChecks(old.service_name.clone()),
+            ],
+        );
+    }
+
+    /// Removes `check` from the check indexes.
+    fn unindex_check(&mut self, check: &HealthCheck) {
+        let data = self.data_mut();
+        data.checks_by_status
+            .remove(&(check.status.clone(), key(&check.node, &check.check_id)));
+        data.checks_by_service.remove(&(
+            check.node.clone(),
+            check.service_id.clone(),
+            check.check_id.clone(),
+        ));
+    }
+}
