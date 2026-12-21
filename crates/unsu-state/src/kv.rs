@@ -13,7 +13,7 @@ use crate::table::Table;
 use crate::watch::WatchKey;
 
 /// The entries of `map` whose key starts with `prefix`, in key order.
-fn under<'a, V: Clone>(
+pub(crate) fn under<'a, V: Clone>(
     map: &'a OrdMap<String, V>,
     prefix: &'a str,
 ) -> impl Iterator<Item = (&'a String, &'a V)> + 'a {

@@ -24,6 +24,7 @@ mod metadata;
 mod query;
 mod session;
 mod table;
+mod txn;
 mod watch;
 
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};

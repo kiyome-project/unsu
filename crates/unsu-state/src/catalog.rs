@@ -34,7 +34,7 @@ where
 /// The check status that invalidates the sessions using the check.
 pub(crate) const CRITICAL: &str = "critical";
 
-fn key(node: &str, id: &str) -> Key {
+pub(crate) fn key(node: &str, id: &str) -> Key {
     (node.to_owned(), id.to_owned())
 }
 
