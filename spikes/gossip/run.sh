@@ -15,7 +15,7 @@ DEV=$(sed -n 's/^image = "\(.*\)"/\1/p' devenv/image.lock)@$(sed -n 's/^digest =
 cleanup() { podman rm -f "$SERVER" "$NODE" >/dev/null 2>&1 || true; podman network rm "$NET" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 cleanup
-podman network create "$NET" >/dev/null
+podman network create --internal "$NET" >/dev/null
 
 ./dev env CARGO_TARGET_DIR=/cache/target/spike-gossip cargo build --quiet --manifest-path spikes/gossip/Cargo.toml
 ./dev env CARGO_TARGET_DIR=/cache/target/spike-gossip cargo test --quiet --manifest-path spikes/gossip/Cargo.toml
