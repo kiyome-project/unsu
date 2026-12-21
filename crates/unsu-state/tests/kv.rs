@@ -470,7 +470,7 @@ fn lock_delay_blocks_reacquire() {
     .unwrap();
     assert!(!snap.kv_lock_delayed("lock/z", t));
 
-    // An acquire once the delay is over clears it.
+    // apply does not check the delay (the leader does); an acquire clears it.
     session(&mut store, 10, "s3", 0);
     let (ok, snap) = kv(&mut store, 11, &lock("lock", "lock/x", "next", "s3"));
     assert!(ok);

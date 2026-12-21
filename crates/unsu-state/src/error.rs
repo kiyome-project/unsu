@@ -28,6 +28,8 @@ pub enum StateError {
         /// The check's `CheckID`.
         check: String,
     },
+    // ruling: the session text is unrecorded — `http-api.md` §4.7 records only the KV form for
+    // txn, and unsu reuses it with `session` for `Session.Apply`.
     /// A KV or session request with an operation unsu does not know (the
     /// KV text as `http-api.md` §4.7 records it for txn).
     #[error("unknown {kind} operation: {op}")]
@@ -49,6 +51,8 @@ pub enum StateError {
     /// A session TTL outside 10 s to 24 h, in nanoseconds.
     #[error("Invalid Session TTL '{0}', must be between [10s=24h0m0s]")]
     InvalidSessionTtl(i64),
+    // ruling: the text is Go's `time.ParseDuration` error, as `parse_go_signed` produces it; no
+    // recording shows it for a session TTL (§4.6 records only the range text).
     /// A session TTL that is not a Go duration: Go's parse error text.
     #[error("{0}")]
     InvalidDuration(String),
