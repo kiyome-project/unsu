@@ -284,7 +284,10 @@ No release notes or changelogs were read. Where docs and observation differ, bot
 | `rejoin_after_leave` (flag `-rejoin`) | bool | `false` | `false` | | not stated |
 | `retry_join`, `retry_interval`, `retry_max` and the `_wan` forms | list, duration, int | none, `30s`, `0` (infinite) | `RetryJoinLAN` `[]`, `30s`, 0 | `-retry-max=2` with an unreachable address: three joining attempts, then `Retry join failed: error="agent: max join LAN retry exhausted, exiting"`, exit code 1 (`fail-retry-max`) | not stated |
 | `bootstrap`, `bootstrap_expect` | bool, int | none | `false`, 0 | `bootstrap_expect cannot be -1. Must be greater than or equal to zero`; on a client: `'bootstrap_expect > 0' requires 'server = true'` and `'bootstrap = true' requires 'server = true'`; both: mutually exclusive (section 3); with `-dev`: `'bootstrap_expect > 0' not allowed in dev mode` | not stated |
-| `node_id` | string | generated and persisted | `DisableHostNodeID` `true` | `abc` validates (no format check by `validate`) | not stated |
+| `node_id` | string | generated and persisted | generated (see note) | `abc` validates (no format check by `validate`) | not stated |
+
+Note on `node_id`: `DisableHostNodeID` is `true` in `DebugConfig` of a server (docs default `false`), so an unset ID is random, not host-derived.
+
 | `node_name` | string | hostname | | a name with a space or a dot validates with a warning that it "will not be discoverable via DNS due to invalid characters" | not stated |
 | `datacenter` | string | `dc1` | | `datacenter cannot be empty`; `a b`: `datacenter can only contain lowercase alphanumeric, - or _ characters. received: "a b"` | not stated |
 | `encrypt` | base64 string | none | `EncryptKey` `"hidden"` | not base64: `encrypt has invalid key: illegal base64 data at input byte 0` (validate and start); 16 bytes validates; start with a 4-byte key: `Failed to configure keyring: Invalid key: key size must be 16, 24 or 32 bytes` | not stated |
@@ -346,7 +349,7 @@ Fields that differ because of `-dev`, with the server value:
 | `GossipLANGossipInterval`, `...ProbeInterval`, `...ProbeTimeout`, `...SuspicionMult` | `100ms`, `100ms`, `100ms`, 3 | `200ms`, `1s`, `500ms`, 4 |
 | `GossipWANGossipInterval`, `...ProbeInterval`, `...ProbeTimeout`, `...SuspicionMult` | `100ms`, `100ms`, `100ms`, 3 | `500ms`, `5s`, `3s`, 6 |
 
-All other `DebugConfig` fields are equal (the golden diff lists the 42 keys that differ; the rest of them differ by the flags and files alone: node, datacenter, `RetryJoinLAN`, `BootstrapExpect`, the address-derived ports and listener lists, `TaggedAddresses`, `PrimaryDatacenter`). `Bootstrap` is `false` in both; the dev agent still elects itself (ad hoc run, not in a golden file: log lines `initial configuration: index=1 servers="[{Suffrage:Voter ID:<node-id> Address:127.0.0.1:8300}]"`, `entering follower state`, `heartbeat timeout reached, starting election`).
+All other `DebugConfig` fields are equal (42 top-level `DebugConfig` keys differ between `dev.json` and `server.json`; the rest of them differ by the flags and files alone: node, datacenter, `RetryJoinLAN`, `BootstrapExpect`, the address-derived ports and listener lists, `TaggedAddresses`, `PrimaryDatacenter`). `Bootstrap` is `false` in both; the dev agent still elects itself (ad hoc run, not in a golden file: log lines `initial configuration: index=1 servers="[{Suffrage:Voter ID:<node-id> Address:127.0.0.1:8300}]"`, `entering follower state`, `heartbeat timeout reached, starting election`).
 
 `-dev` refusals: `-bootstrap-expect=3`: `'bootstrap_expect > 0' not allowed in dev mode`; `-server=false`: `Failed to start Consul client: Config must provide a DataDir`, exit 1. `-dev -data-dir=/tmp/dd` shows `DataDir` `/tmp/dd` with `DevMode` `true` (ad hoc run, not in a golden file; whether it then writes there is *open*). `-dev` with `-datacenter=x`, `-node`, `-client`, `-bind` takes them (ad hoc).
 
@@ -405,3 +408,8 @@ Operator-facing lines seen in the logs of the reference servers (`[WARN]`, `[INF
 - Which interface `advertise_addr` takes when `bind_addr` is `0.0.0.0` and the host has several; `addresses.*` and `client_addr` templates.
 - Reloadability beyond the docs list for every key in section 9.2 marked "not stated".
 - `-segment`, `-read-replica`, `-non-voting-server` are Enterprise-only per the help text and were not run.
+- Unrecorded observations (ad hoc runs, no golden file):
+  - Session TTL range: on the reference cluster `PUT /v1/session/create` refused TTLs of `1s`, `9s` and `25h` with `Invalid Session TTL '<ns>', must be between [10s=24h0m0s]` and accepted `10s` and `24h`.
+  - `-ui`: `GET /ui/` on a server started with `-ui` answered 200.
+  - `-dev -data-dir=/tmp/dd`: `DataDir` showed `/tmp/dd` with `DevMode` true; whether it writes there is untested.
+  - `DisableHostNodeID` is `true` on the reference client agent.

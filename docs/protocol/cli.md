@@ -130,7 +130,7 @@ Notes:
 - Leaf commands of `acl`, `config`, `connect`, `intention`, `peering`, `resource`, `tls`, `troubleshoot`, `operator feature`, `usage`, `utilization`, `services export` and the other agent commands are outside this task; only the group-level `-h` text is recorded.
 - Subcommand lists were read from the group `-h` text; `keyring` takes its action from flags, so it has no subcommand list.
 
-## 5.1 `consul agent` flags, server subset (M4a task 2)
+### 5.1 `consul agent` flags, server subset (M4a task 2)
 
 Sources: `consul agent -h` of the pinned image (`help-agent.stdout`; a fresh run is byte-identical), the public page <https://developer.hashicorp.com/consul/commands/agent> (read 2026-12-21 through a summarising fetch tool), and runs recorded in `fixtures/config/golden/` (`docs/protocol/config.md` section 9, recorded by `fixtures/config/record.sh`). No source was read. The page has no sentence on precedence over files; that rule comes from the config docs (`config.md` section 3) and the observations below.
 

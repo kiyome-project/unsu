@@ -17,7 +17,7 @@ cleanup() { podman rm -f -t 0 cfgrec >/dev/null 2>&1; podman network rm -f $NET 
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 mkdir -p "$OUT"
-find "$OUT" -maxdepth 1 -type f -delete
+find "$OUT" -maxdepth 1 -type f \( -name "*.cmd" -o -name "*.json" -o -name "*.fields" -o -name "*.code" -o -name "*.log" -o -name "*.stdout" -o -name "*.stderr" -o -name keyring.txt \) -delete
 podman network rm -f $NET >/dev/null 2>&1
 podman network create --internal --subnet 10.89.241.0/24 $NET >/dev/null || exit 1
 
