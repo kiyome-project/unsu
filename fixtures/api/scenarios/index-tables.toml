@@ -1,0 +1,903 @@
+# Per-table index after a write to each Phase 1 table, read through blocking-capable routes.
+# After every write the same reads run, so the recording shows which reads move: catalog nodes
+# (filtered to the scenario's node), catalog service and health service (ixs), health checks
+# (filtered), session list, prepared query list, and three KV reads (ix/ prefix, ix/a, ix/b).
+# A first write to nodes, services and checks (node ix0) puts those three tables at one index, so the
+# cluster's startup indexes, which differ between runs, never enter a recording.
+# Indexes become ranks by first appearance, so equal ranks mean equal indexes. Coordinates are
+# not written here (the agent batches them on a timer, see http-api.md 3.4).
+# The session lives on client-1 (the only node with serfHealth); nothing else uses that node.
+# Routes: https://developer.hashicorp.com/consul/api-docs/catalog, /health, /kv, /session, /query
+name = "index-tables"
+description = "per-table X-Consul-Index after writes to nodes, services, checks, KV (put, same value, delete), sessions and prepared queries"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex", "x-consul-index"]
+headers = ["content-type", "x-consul-index", "x-consul-knownleader", "x-consul-effective-consistency", "x-consul-query-backend", "x-consul-default-acl-policy"]
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "warm-up"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''{"Node":"ix0","Address":"192.0.2.70","Service":{"ID":"ixw1","Service":"ixw"},"Check":{"CheckID":"ixwc","Name":"ixwc","ServiceID":"ixw1","Status":"passing"}}'''
+expect_status = 200
+
+[[step]]
+name = "base-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "base-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "base-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "base-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "base-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "base-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "base-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 404
+
+[[step]]
+name = "base-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 404
+
+[[step]]
+name = "base-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-node"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''{"Node":"ix1","Address":"192.0.2.71"}'''
+expect_status = 200
+
+[[step]]
+name = "node-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "node-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "node-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "node-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "node-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "node-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "node-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 404
+
+[[step]]
+name = "node-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 404
+
+[[step]]
+name = "node-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-service"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''{"Node":"ix1","Address":"192.0.2.71","Service":{"ID":"ixs1","Service":"ixs","Port":80}}'''
+expect_status = 200
+
+[[step]]
+name = "service-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "service-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "service-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "service-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "service-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "service-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "service-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 404
+
+[[step]]
+name = "service-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 404
+
+[[step]]
+name = "service-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-check-passing"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''{"Node":"ix1","Address":"192.0.2.71","Check":{"CheckID":"ixc","Name":"ixc","ServiceID":"ixs1","Status":"passing"}}'''
+expect_status = 200
+
+[[step]]
+name = "check-passing-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "check-passing-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "check-passing-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "check-passing-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "check-passing-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "check-passing-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "check-passing-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 404
+
+[[step]]
+name = "check-passing-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 404
+
+[[step]]
+name = "check-passing-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-check-critical"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''{"Node":"ix1","Address":"192.0.2.71","Check":{"CheckID":"ixc","Name":"ixc","ServiceID":"ixs1","Status":"critical"}}'''
+expect_status = 200
+
+[[step]]
+name = "check-critical-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "check-critical-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "check-critical-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "check-critical-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "check-critical-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "check-critical-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "check-critical-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 404
+
+[[step]]
+name = "check-critical-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 404
+
+[[step]]
+name = "check-critical-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-check-critical-again"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''{"Node":"ix1","Address":"192.0.2.71","Check":{"CheckID":"ixc","Name":"ixc","ServiceID":"ixs1","Status":"critical"}}'''
+expect_status = 200
+
+[[step]]
+name = "check-critical-again-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "check-critical-again-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "check-critical-again-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "check-critical-again-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "check-critical-again-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "check-critical-again-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "check-critical-again-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 404
+
+[[step]]
+name = "check-critical-again-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 404
+
+[[step]]
+name = "check-critical-again-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-kv-put-a"
+method = "PUT"
+path = "/v1/kv/ix/a"
+body = '''one'''
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-kv-put-a-same"
+method = "PUT"
+path = "/v1/kv/ix/a"
+body = '''one'''
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-same-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-same-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-same-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-same-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-same-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-same-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-same-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-same-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "kv-put-a-same-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-kv-put-b"
+method = "PUT"
+path = "/v1/kv/ix/b"
+body = '''two'''
+expect_status = 200
+
+[[step]]
+name = "kv-put-b-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-put-b-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-put-b-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-put-b-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-put-b-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "kv-put-b-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "kv-put-b-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "kv-put-b-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "kv-put-b-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 200
+
+[[step]]
+name = "w-kv-delete-b"
+method = "DELETE"
+path = "/v1/kv/ix/b"
+expect_status = 200
+
+[[step]]
+name = "kv-delete-b-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-delete-b-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-delete-b-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-delete-b-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-delete-b-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "kv-delete-b-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "kv-delete-b-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "kv-delete-b-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "kv-delete-b-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "session-create"
+method = "PUT"
+path = "/v1/session/create"
+body = '''{"Node":"client-1"}'''
+expect_status = 200
+capture = { sx = "/ID" }
+
+[[step]]
+name = "w-session-create-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "w-session-create-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "w-session-create-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "w-session-create-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "w-session-create-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "w-session-create-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "w-session-create-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "w-session-create-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "w-session-create-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-kv-acquire-a"
+method = "PUT"
+path = "/v1/kv/ix/a?acquire=${sx}"
+path_template = true
+body = '''three'''
+expect_status = 200
+
+[[step]]
+name = "kv-acquire-a-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-acquire-a-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-acquire-a-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "kv-acquire-a-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "kv-acquire-a-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "kv-acquire-a-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "kv-acquire-a-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "kv-acquire-a-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "kv-acquire-a-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-session-destroy"
+method = "PUT"
+path = "/v1/session/destroy/${sx}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "session-destroy-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "session-destroy-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "session-destroy-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "session-destroy-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "session-destroy-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "session-destroy-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "session-destroy-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "session-destroy-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "session-destroy-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-query-create"
+method = "POST"
+path = "/v1/query"
+body = '''{"Name":"ixq","Service":{"Service":"ixs"}}'''
+expect_status = 200
+capture = { qx = "/ID" }
+
+[[step]]
+name = "query-create-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "query-create-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "query-create-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "query-create-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "query-create-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "query-create-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "query-create-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "query-create-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "query-create-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-query-delete"
+method = "DELETE"
+path = "/v1/query/${qx}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "query-delete-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "query-delete-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "query-delete-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "query-delete-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "query-delete-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "query-delete-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "query-delete-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "query-delete-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "query-delete-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-deregister-service"
+method = "PUT"
+path = "/v1/catalog/deregister"
+body = '''{"Node":"ix1","ServiceID":"ixs1"}'''
+expect_status = 200
+
+[[step]]
+name = "deregister-service-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "deregister-service-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "deregister-service-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "deregister-service-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "deregister-service-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "deregister-service-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "deregister-service-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "deregister-service-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "deregister-service-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404
+
+[[step]]
+name = "w-deregister-node"
+method = "PUT"
+path = "/v1/catalog/deregister"
+body = '''{"Node":"ix1"}'''
+expect_status = 200
+
+[[step]]
+name = "deregister-node-nodes"
+path = "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "deregister-node-service"
+path = "/v1/catalog/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "deregister-node-health-service"
+path = "/v1/health/service/ixs"
+expect_status = 200
+
+[[step]]
+name = "deregister-node-checks"
+path = "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+expect_status = 200
+
+[[step]]
+name = "deregister-node-sessions"
+path = "/v1/session/list"
+expect_status = 200
+
+[[step]]
+name = "deregister-node-queries"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "deregister-node-kv-prefix"
+path = "/v1/kv/ix/?recurse"
+expect_status = 200
+
+[[step]]
+name = "deregister-node-kv-a"
+path = "/v1/kv/ix/a"
+expect_status = 200
+
+[[step]]
+name = "deregister-node-kv-b"
+path = "/v1/kv/ix/b"
+expect_status = 404

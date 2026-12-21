@@ -6,7 +6,7 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 
 | Path | Contents |
 |---|---|
-| `api/scenarios/*.toml` | Request sequences with capture and normalisation rules: `status`, `kv-smoke` (M3), `agent-node`, `agent`, `catalog`, `health`, `kv`, `session`, `txn`, `conventions` (M4) and `agent-self`, `coordinate`, `coordinate-cluster`, `near-node-meta`, `operator-autopilot`, `operator-autopilot-health`, `operator-raft`, `query`, `snapshot` (Phase 1 M2) (`docs/protocol/http-api.md`) |
+| `api/scenarios/*.toml` | Request sequences with capture and normalisation rules: `status`, `kv-smoke` (M3), `agent-node`, `agent`, `catalog`, `health`, `kv`, `session`, `txn`, `conventions` (M4) and `agent-self`, `coordinate`, `coordinate-cluster`, `near-node-meta`, `operator-autopilot`, `operator-autopilot-health`, `operator-raft`, `query`, `snapshot` (Phase 1 M2) and `index-tables` (Phase 1 M2 task 2) (`docs/protocol/http-api.md`) |
 | `api/recorded/*.json` | Normalised recordings from the reference cluster |
 | `api/record.sh` | Records scenarios, each against a fresh reference cluster |
 | `wire/gossip/consul-2.1.1-{lan-server,lan-client,wan-server}-tags.json` | Serf tag sets and protocol numbers of a LAN server, LAN client and WAN server member from `/v1/agent/members` (ids masked; recorded twice on private clusters, see `docs/protocol/gossip.md`) |
@@ -96,6 +96,7 @@ The Phase 1 scenarios add these settings (reasons are in the scenario comments a
 - `path_template = true` with `capture` (`query`, `operator-autopilot`): a random query ID or a captured index in a path.
 - `volatile_keys` leaf by leaf (`agent-self`: the measured leaves of `Stats`; `operator-autopilot`: `LastContact`, `LastIndex`, ...) so a
   structure keeps its shape; whole-list masking (`Servers` in `operator-raft`, `operator-autopilot-health`) where the order of a list is a Go map order.
+- `index-tables` keeps `x-consul-index` as ranks and starts with a write to nodes, services and checks of its own node, so the three catalog tables share one index and the startup indexes do not enter the recording (the rank order is then the same on every run). It leaves coordinates out.
 - `x-consul-index` is left out of `coordinate`, `coordinate-cluster`, `near-node-meta` and `snapshot`: coordinate batches and background writes move the index between runs (`near-node-meta` records the ranks of `CreateIndex` and `ModifyIndex` only).
 
 The recorder captures JSON pointers only (`capture = { idx = "/0/ModifyIndex" }`), so a blocking
@@ -181,6 +182,7 @@ All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c80
 | `api/recorded/status.json` | `api/scenarios/status.toml` against the `reference` profile; routes from the public status, catalog and agent API docs |
 | `api/recorded/kv-smoke.json` | `api/scenarios/kv-smoke.toml` against the `reference` profile; routes from the public KV API docs |
 | `api/recorded/{agent-node,agent,catalog,health,kv,session,txn,conventions}.json` | the scenario of the same name, recorded on 2026-12-20, twice, and equal under `fixtures diff`; routes from the public API docs named in each scenario |
+| `api/recorded/index-tables.json` | the scenario of the same name, recorded on 2026-12-21 with podman 5.4.2 on the `reference` profile, twice, and equal under `fixtures diff` (`cmp` also identical) |
 | `api/recorded/{agent-self,coordinate,coordinate-cluster,near-node-meta,operator-autopilot,operator-autopilot-health,operator-raft,query,snapshot}.json` | the scenario of the same name, recorded on 2026-12-21 with podman 5.4.2 on the `reference` profile, twice, and equal under `fixtures diff`; routes from the public API docs named in each scenario; `snapshot` restores `wire/rpc/consul-2.1.1/snapshot.snap` |
 | `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy), the `kiyome-xtask` tag and podman version |
 | `wire/rpc-port/consul-2.1.1/` | `wire/capture-rpc-port.sh`; its `PROVENANCE` file holds the same fields as the M3 capture's |

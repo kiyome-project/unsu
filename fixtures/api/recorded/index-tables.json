@@ -1,0 +1,5115 @@
+{
+  "scenario": "index-tables",
+  "steps": [
+    {
+      "name": "warm-up",
+      "request": {
+        "body": {
+          "Address": "192.0.2.70",
+          "Check": {
+            "CheckID": "ixwc",
+            "Name": "ixwc",
+            "ServiceID": "ixw1",
+            "Status": "passing"
+          },
+          "Node": "ix0",
+          "Service": {
+            "ID": "ixw1",
+            "Service": "ixw"
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "base-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "base-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "base-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "base-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "base-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "base-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "base-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "base-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "base-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-node",
+      "request": {
+        "body": {
+          "Address": "192.0.2.71",
+          "Node": "ix1"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "node-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "node-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-service",
+      "request": {
+        "body": {
+          "Address": "192.0.2.71",
+          "Node": "ix1",
+          "Service": {
+            "ID": "ixs1",
+            "Port": 80,
+            "Service": "ixs"
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "service-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "service-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-check-passing",
+      "request": {
+        "body": {
+          "Address": "192.0.2.71",
+          "Check": {
+            "CheckID": "ixc",
+            "Name": "ixc",
+            "ServiceID": "ixs1",
+            "Status": "passing"
+          },
+          "Node": "ix1"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-passing-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-passing-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:5>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-passing-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:5>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "passing",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:5>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-passing-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:5>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "passing",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:5>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-passing-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-passing-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-passing-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "check-passing-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "check-passing-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-check-critical",
+      "request": {
+        "body": {
+          "Address": "192.0.2.71",
+          "Check": {
+            "CheckID": "ixc",
+            "Name": "ixc",
+            "ServiceID": "ixs1",
+            "Status": "critical"
+          },
+          "Node": "ix1"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "check-critical-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "check-critical-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-check-critical-again",
+      "request": {
+        "body": {
+          "Address": "192.0.2.71",
+          "Check": {
+            "CheckID": "ixc",
+            "Name": "ixc",
+            "ServiceID": "ixs1",
+            "Status": "critical"
+          },
+          "Node": "ix1"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-again-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-again-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-again-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-again-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-again-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-again-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-critical-again-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "check-critical-again-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "check-critical-again-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-kv-put-a",
+      "request": {
+        "body": {
+          "text": "one"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-kv-put-a-same",
+      "request": {
+        "body": {
+          "text": "one"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-same-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-same-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-same-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-same-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-same-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-same-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-same-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-same-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-a-same-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-kv-put-b",
+      "request": {
+        "body": {
+          "text": "two"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-b-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-b-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-b-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-b-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-b-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-b-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-b-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          },
+          {
+            "CreateIndex": "<index:8>",
+            "Flags": 0,
+            "Key": "ix/b",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:8>",
+            "Value": "dHdv"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:8>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-b-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-put-b-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:8>",
+            "Flags": 0,
+            "Key": "ix/b",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:8>",
+            "Value": "dHdv"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:8>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-kv-delete-b",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-delete-b-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-delete-b-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-delete-b-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-delete-b-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-delete-b-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-delete-b-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-delete-b-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:9>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-delete-b-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-delete-b-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:9>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "session-create",
+      "request": {
+        "body": {
+          "Node": "client-1"
+        },
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:1>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-session-create-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-session-create-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-session-create-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-session-create-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-session-create-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [
+          {
+            "Behavior": "release",
+            "CreateIndex": "<index:10>",
+            "ID": "<uuid:1>",
+            "LockDelay": 15000000000,
+            "ModifyIndex": "<index:10>",
+            "Name": "",
+            "Node": "client-1",
+            "NodeChecks": [
+              "serfHealth"
+            ],
+            "ServiceChecks": null,
+            "TTL": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:10>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-session-create-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-session-create-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:9>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-session-create-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:7>",
+            "Value": "b25l"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "w-session-create-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:9>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-kv-acquire-a",
+      "request": {
+        "body": {
+          "text": "three"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/ix/a?acquire=${sx}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-acquire-a-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-acquire-a-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-acquire-a-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-acquire-a-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-acquire-a-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [
+          {
+            "Behavior": "release",
+            "CreateIndex": "<index:10>",
+            "ID": "<uuid:1>",
+            "LockDelay": 15000000000,
+            "ModifyIndex": "<index:10>",
+            "Name": "",
+            "Node": "client-1",
+            "NodeChecks": [
+              "serfHealth"
+            ],
+            "ServiceChecks": null,
+            "TTL": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:10>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-acquire-a-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-acquire-a-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:11>",
+            "Session": "<uuid:1>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:11>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-acquire-a-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:11>",
+            "Session": "<uuid:1>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:11>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-acquire-a-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:11>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-session-destroy",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/destroy/${sx}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "session-destroy-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-query-create",
+      "request": {
+        "body": {
+          "Name": "ixq",
+          "Service": {
+            "Service": "ixs"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:2>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-create-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-create-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-create-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-create-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-create-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-create-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:13>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:2>",
+            "ModifyIndex": "<index:13>",
+            "Name": "ixq",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "ixs",
+              "ServiceMeta": null,
+              "Tags": null
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "",
+              "RemoveEmptyTags": false,
+              "Type": ""
+            },
+            "Token": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:13>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-create-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-create-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-create-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-query-delete",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/query/${qx}"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-delete-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:4>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-delete-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:4>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:4>",
+            "Node": "ix1",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "ixs1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "ixs",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-delete-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "ixc",
+                "CreateIndex": "<index:5>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:6>",
+                "Name": "ixc",
+                "Node": "ix1",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "ixs1",
+                "ServiceName": "ixs",
+                "ServiceTags": [],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.71",
+              "CreateIndex": "<index:3>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:3>",
+              "Node": "ix1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:4>",
+              "EnableTagOverride": false,
+              "ID": "ixs1",
+              "Meta": null,
+              "ModifyIndex": "<index:4>",
+              "PeerName": "",
+              "Port": 80,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "ixs",
+              "Tags": [],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-delete-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "ixc",
+            "CreateIndex": "<index:5>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:6>",
+            "Name": "ixc",
+            "Node": "ix1",
+            "Notes": "",
+            "Output": "",
+            "ServiceID": "ixs1",
+            "ServiceName": "ixs",
+            "ServiceTags": [],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-delete-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-delete-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:14>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-delete-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-delete-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "query-delete-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-deregister-service",
+      "request": {
+        "body": {
+          "Node": "ix1",
+          "ServiceID": "ixs1"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/deregister"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-service-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.71",
+            "CreateIndex": "<index:3>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:3>",
+            "Node": "ix1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:15>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-service-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:15>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-service-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:15>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-service-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:15>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-service-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-service-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:14>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-service-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-service-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-service-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "w-deregister-node",
+      "request": {
+        "body": {
+          "Node": "ix1"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/deregister"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-node-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:16>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-node-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/ixs"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:15>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-node-health-service",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/ixs"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:15>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-node-checks",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%3D%3D%22ix1%22"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:15>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-node-sessions",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-node-queries",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:14>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-node-kv-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/?recurse"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-node-kv-a",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/a"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:7>",
+            "Flags": 0,
+            "Key": "ix/a",
+            "LockIndex": 1,
+            "ModifyIndex": "<index:12>",
+            "Value": "dGhyZWU="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "deregister-node-kv-b",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/ix/b"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:12>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    }
+  ]
+}

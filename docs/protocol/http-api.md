@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: Phase 1 M2, 2026-12-21 (sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -14,6 +14,8 @@ Status: Phase 1 M2, 2026-12-21 (sections 6 and 7 and the Phase 1 rows of section
 | Consul HTTP API documentation, v2.1.x: `/agent` (self, members, host), `/catalog`, `/health` (the `near` and `node-meta` parameters) | public docs | Parameter names for `agent-self` and `near-node-meta`. The `/agent` page was cited by the M4 scenario of the same route group; for Phase 1 it was not re-read beyond the `members` and `host` entries. |
 | Recordings of the same cluster made on 2026-12-21: `fixtures/api/recorded/{agent-self,coordinate,coordinate-cluster,near-node-meta,operator-autopilot,operator-autopilot-health,operator-raft,query,snapshot}.json` | observed | Everything in sections 7.1 to 7.7 marked "recorded" |
 | curl sessions against the same cluster on 2026-12-21 (`curl` on 127.0.0.1:8500 through `reference-ports`) | observed | Everything in sections 7 marked "curl": shapes that a recording masks (Raft configuration entries, autopilot health entries, WAN coordinates, host keys), leader transfers, peer removal of a follower, the crash in 7.1, ordering behaviour. Not fixtures. |
+| curl sessions against the same cluster on 2026-12-21 (M2 task 2; runs I, I2, W to W5, D, J1 to J3, L, C, C2, R, R2, T of sections 3.2 and 3.4) | observed | Section 3.2 and 3.4 facts marked with a run name. Wall-clock times from `date` and curl `time_total`; a Python 3 socket client for run T. Not fixtures. |
+| Recording of 2026-12-21: `fixtures/api/recorded/index-tables.json`, from `fixtures/api/scenarios/index-tables.toml` (recorded twice, equal under `fixtures diff`) | observed | The rank table of 3.4.2 |
 | `fixtures/wire/rpc/consul-2.1.1/snapshot.snap` | observed (project fixture, reference binary) | Input of the restore step in `snapshot` |
 
 No Consul source was read for this document, in Phase 0 or in Phase 1 M2: not the MPL `api/` package at v2.1.1, not v1.16.1 `agent/structs`, and nothing else. `docs/protocol/licenses.md` lists what is allowed. Field sets, names and values are in the recordings; they are the reference for `compat-api` (spec 04 section 1, API-001 to API-004, API-006, BQ-1, BQ-2). This document records the conventions they share and the behaviour that is easy to get wrong.
@@ -52,14 +54,21 @@ No Consul source was read for this document, in Phase 0 or in Phase 1 M2: not th
 
 ### 3.2 Consistency modes
 
+Recorded (scenario `conventions`) and, where marked, seen in curl sessions (2026-12-21, run **C**: each read below sent once to the client agent, 7 routes x 6 modes, headers only; run **C2**: repeats of the `?cached` health read).
+
 | Request | Observed |
 |---|---|
-| default | `X-Consul-Effective-Consistency: leader` |
-| `?stale` | `X-Consul-Effective-Consistency: stale`, `X-Consul-LastContact` is the contact age (17 to 50 ms seen with curl, not in the fixture). A stale read right after a write can miss it (404) because it may be answered by a server that has not applied the entry. `?max_stale=10s` is accepted. |
-| `?consistent` | `X-Consul-Effective-Consistency: consistent`, `X-Consul-LastContact: 0` (seen with curl, not in the fixture) |
-| `?cached` | Only on routes served by the agent cache (catalog and health reads; KV is not cached and sends no `X-Cache`). First request `X-Cache: MISS`, then `X-Cache: HIT` with an `Age` header (`0`). `Cache-Control: max-age=60` on the request also gives a HIT. `X-Consul-Effective-Consistency` stays `leader`. |
+| default | `X-Consul-Effective-Consistency: leader` on catalog, health and prepared query reads (KV, session and coordinate reads do not send it). `X-Consul-KnownLeader: true`, `X-Consul-LastContact: 0`. |
+| `?stale` | `X-Consul-Effective-Consistency: stale`, `X-Consul-LastContact` is the contact age in milliseconds. Run C saw 1 to 73 ms on the 7 routes (one sample each, the value varies with the server the agent picked; 0 when the read was served by the leader). A stale read right after a write can miss it (404) because it may be answered by a server that has not applied the entry. |
+| `?stale&max_stale=10s` | Accepted; as `?stale`. |
+| `?stale&max_stale=1ns` | A bound the contact age cannot meet makes the read fall back to the leader: on `/v1/catalog/nodes`, `/v1/catalog/services` and `/v1/query` run C answered `X-Consul-Effective-Consistency: leader` and `LastContact: 0`. `/v1/health/service/consul` answered `stale` with `LastContact: 0` in the same run (the sample was probably served by the leader itself; the cause was not isolated). *Open:* the exact rule (strict comparison, the retry), and the effect on KV, session and coordinate reads, which send no `Effective-Consistency` (their `LastContact` stayed non-zero: 22, 45, 9 ms, so the bound did not make them leave the stale path, or the fallback is invisible there). |
+| `?consistent` | `X-Consul-Effective-Consistency: consistent` (catalog, health, query) and `X-Consul-LastContact: 0` on every route of run C. |
+| `?cached` | Only on routes served by the agent cache (catalog and health reads; KV, session, coordinate and query reads are not cached and send no `X-Cache`). First request `X-Cache: MISS`, then `X-Cache: HIT` with an `Age` header (`0`). `Cache-Control: max-age=60` on the request also gives a HIT. `X-Consul-Effective-Consistency` stays `leader` (`stale` with `?cached&stale`). Run C: `/v1/catalog/nodes?cached` sent no `X-Cache` at all (the first request of the series, a plain 200 with `blocking-query`), `/v1/catalog/services?cached` a MISS. *Open:* which cached reads send `X-Cache`. |
+| `?cached` on `/v1/health/service/:service` | **Streaming backend, BQ-4** (run C2): `X-Consul-Query-Backend: streaming`, `X-Consul-KnownLeader: false` (even though a leader exists), `X-Cache: MISS` on the first and `HIT` after, `Age: 0`, `LastContact: 0`. The same read without `?cached` answers `X-Consul-KnownLeader: true` and `blocking-query`. See 3.4 for the same backend on a blocking read. |
 | `?stale&consistent` | 400 `Cannot specify ?stale with ?consistent, conflicting semantics.` |
 | `?cached&consistent` | 400 `Cannot specify ?cached with ?consistent, conflicting semantics.` |
+
+Header summary for a server-routed read (catalog, health): `X-Consul-Index`, `X-Consul-KnownLeader`, `X-Consul-LastContact` (integer milliseconds, `0` when the leader answered), `X-Consul-Query-Backend`, and `X-Consul-Effective-Consistency` as in the table. Which routes send which of them is in 3.1.
 
 ### 3.3 Query parameters on every read
 
@@ -68,22 +77,112 @@ No Consul source was read for this document, in Phase 0 or in Phase 1 M2: not th
 - Tokens: `X-Consul-Token`, `Authorization: Bearer` and `?token=` are all accepted with ACLs off (any value).
 - `?filter=` (go-bexpr): an unknown selector is **500** `Failed to create boolean expression evaluator: Selector "Nope" is not valid`; a syntax error is 500 with the parser's position text (`1:1 (0): no match found, expected: "(", ...`). Both were recorded on `/v1/agent/services` (agent-local, no RPC prefix) and, for the selector, `/v1/catalog/nodes` (with the doubled or single `rpc error making call: ` prefix).
 
-### 3.4 Blocking queries (BQ-1, BQ-2)
+### 3.4 Blocking queries (BQ-1, BQ-2, BQ-3, BQ-4)
 
-Recorded (scenario `conventions`, `kv`):
+Recorded (scenario `conventions`, `kv`, `index-tables`):
 
 - `?index=0` returns at once with the current index. An index in the past returns at once. A current index with `wait=1s` (or `300ms`) returns after the wait with the same body and index. Units of `wait` are Go duration strings.
 - `?index=abc` is 400 `Invalid index`; `?wait=abc` is 400 `Invalid wait time` (plain text, with the `Vary` and ACL headers).
 - Indexes are per table, per prefix: a read of `app/a` answers `X-Consul-Index` equal to that key's `ModifyIndex`, a recursive or `keys` read answers the highest index of the prefix, and a missing key or prefix answers the table's index (also for a deleted key, so a delete is observable).
 
-Observed in curl sessions (2026-12-20, wall-clock times, one run each):
+Runs below are curl sessions of 2026-12-21 against one reference cluster brought up that morning (runs I, I2, W, W2, W3, W5, J1 to J3, L, C, C2, R, R2; scripts and raw output were scratch, not fixtures), wall-clock seconds from `date` or curl's `time_total`. Run T (3.4.5) used a second cluster brought up after the first was torn down. Raft indexes are shared by all tables, so a table's index jumps by more than one: other writes (agent anti-entropy, coordinate batches) take indexes in between. Only the order and the equalities are facts; the absolute values are not.
 
-- A write to a **different** key does not wake a blocking read of `app/a`: it returned after the full `wait=3s` (3.07 s) with the unchanged index. A write to the **same** key woke it after 0.53 s with the new index.
-- A KV write does not wake a blocking read of `/v1/catalog/services` (full `wait=2s`, unchanged index).
-- An index **ahead** of the current one (`index=current+1000`, `wait=2s`) blocks for the wait and returns the current index (not the one asked for).
-- A table never written answers index `1` (`/v1/session/list` on a fresh cluster; `/v1/kv/<missing>` before the first write).
-- Hash-based blocking (BQ-3): `GET /v1/agent/service/:id` answers `X-Consul-ContentHash` and the same value as `ContentHash` in the body (16 hex digits). `?hash=<value>&wait=2s` blocks for the wait while the service is unchanged (2.07 s) and returns after a re-registration with a changed definition in 0.54 s, with the new hash (`2cf7b5d20cb2d8a6` for the service `{ID: h1, Name: h}`; `d41dc4cd11932a65` after setting `Port: 9`).
-- *Open:* the default wait (5 minutes), the maximum (10 minutes) and the jitter (`wait/16`) were not measured; the 3.07 s against a 3 s wait is consistent with a small positive jitter. Index going backwards after a snapshot restore (BQ-2) needs a restore scenario. `X-Consul-Query-Backend: streaming` (BQ-4) was **not** seen: `GET /v1/health/service/consul` and its `?stale` variant on the client agent answer `blocking-query`.
+#### 3.4.1 Timing: default wait, maximum wait and jitter
+
+| Run | What was sent | Measured |
+|---|---|---|
+| **J1** (40 runs, about 09:30 UTC, while the four long runs of L were waiting) | `GET /v1/kv/<missing>?index=<current>&wait=1s`, one after the other | min 1.004 s, median 1.044, p90 1.062, max 1.065, mean 1.038. All between `wait` and `wait` + 1/16 `wait` (1.0625) plus about 3 ms of transport. |
+| **J2** (12 runs, same cluster) | same with `wait=5s` | min 5.031 s, median 5.194, p90 5.287, max 5.313, mean 5.172. Upper bound `wait` + `wait`/16 = 5.3125. |
+| **L-default** (one run, started 09:29:50 UTC) | `?index=<current>` without `wait` | returned after **316.10 s** = 300 s + 16.10 s; 16.10 is below 300/16 = 18.75. So the default wait is **5 minutes**. |
+| **L-10m** | `wait=10m` | 612.19 s = 600 + 12.19 (bound 37.5) |
+| **L-11m** | `wait=11m` | 627.15 s = 600 + 27.15 (bound 37.5): the wait **is clamped to 10 minutes**; an unclamped 11 min would be 660 s or more. |
+| **L-20m** | `wait=20m` | 636.09 s = 600 + 36.09 (bound 37.5): clamped to 10 minutes |
+
+The jitter is therefore a random addition between 0 and `wait`/16 to the (clamped) wait. Each long run is one sample: they show that the default and the maximum are as stated and that the extra time is within the bound, not the distribution (J1 and J2 show that; the 1 s runs lie between 1.004 and 1.065 s).
+
+Other `wait` values (run **J3**, 2026-12-21, `GET /v1/kv/<missing>?index=<current>&wait=...`, curl timeout 3 s unless noted): `wait=60` (no unit) is 400 `Invalid wait time` in 2 ms; `500ms` returns after 0.52 s and `1.5s` after 1.57 s (404, KV missing key); `wait=0`, `wait=0s` and `wait=1h` were still blocked at the 3 s timeout, and `wait=0` was still blocked at 20 s, so `0` is **not** "return at once" (it takes the default wait; 20 s is all that was observed). *Open:* a `wait=0` run to the end (5 minutes).
+
+#### 3.4.2 What wakes what (per-table index)
+
+Run **I** (curl, after each write the index of every table was read; table below shows the movement seen). Run **W** (and W2, W3, W5: the same helper with other writes; curl): a read blocked with `wait=6s` and one write sent 1 s later; "woke" means the read returned after about 1.0 s with a higher index, "no" means it ran the full 6 s (6.0 to 6.4 s) and returned its starting index. The recorded scenario `index-tables` shows the same movements as ranks (170 steps, reads after each write): the two are consistent.
+
+| Table (read) | Wakes a blocked read | Does **not** wake it |
+|---|---|---|
+| nodes (`/v1/catalog/nodes`) | new node (1.03 s), node deregister (1.04 s) | service register on an existing node and service deregister (6.2 to 6.4 s), KV, session (but see the second bullet below: the index a fresh read reports does rise) |
+| services (`/v1/catalog/services`, `/v1/catalog/service/:name`, `/v1/health/service/:name`) | new service, tag change, port change, service deregister (all about 1.04 s, `/v1/catalog/services`); for `/v1/health/service/:name` also check register, status change, output change and a node check (1.09 to 1.16 s) and a second instance (1.11 s) | an identical re-register, a new node without service (`/v1/catalog/services`), a service of another name (`/v1/catalog/service/w`, `/v1/health/service/w`), a status write that changes nothing, KV |
+| checks (`/v1/health/state/:s`, `/v1/health/node/:n`, `/v1/health/checks/:s`) | check register and status change (`health/state/any` 1.04 s, `health/state/passing` 1.04 s, `health/node` 1.03 s) | an identical re-register, KV |
+| sessions (`/v1/session/list`, `info`, `node`: one index) | session create (1.05 s); destroy and TTL expiry move the index (3.4.2 bullets) | KV writes, a renew |
+| coordinates (`/v1/coordinate/nodes`) | a coordinate update once the batch is applied (2.65 s after the PUT, once); deregister of a node that had a coordinate moves the index | catalog and KV writes |
+| prepared queries (`/v1/query`) | create (POST), update, delete | everything else |
+| KV | a put of a changed value, a delete (1.04 s), a put of a missing key (1.03 s), a session destroy that releases a lock (1.03 s) | a put of the same value (6.36 s); for a key or a prefix with entries, a write to another key or prefix |
+
+Facts behind the table:
+
+- **Catalog, run I and W.** Registering a node alone moved `catalog/nodes` (31 after 30) and `catalog/service/web`; adding a service moved the services index (17 to 32) and the node index; adding a node check moved the checks index (19 to 33) and `health/service/web` (it carries node checks) but not `catalog/services`; a status change moved checks and `health/service`; the same register sent again moved nothing (no new index on any table, and no wake). A service deregister raised the **reported** index of every catalog read at once (34 to 45 on nodes, services, checks, health-by-name, run I; run D: `deregister ds` on a node with no check moved `health/state/any` from 135 to 140), but whether a blocked checks read wakes on it was not tested. Run W (6 s waits): a new service woke `catalog/services` in 1.04 s; tag change 1.03 s; port change 1.03 s; identical re-register no; a new node without service no (6.34 s, `catalog/services`); a check added to a service woke `health/service/w` (1.11 s), `critical` 1.12 s, `critical` again no (6.01 s), an output-only change woke it (1.09 s), a node check woke it (1.16 s), another service name (`other`) did not wake `health/service/w` or `catalog/service/w` (6.02, 6.30 s), a KV write did not (6.02 s).
+- **A catalog read's index can be higher than the index that wakes it** (run W3, run D). The non-blocking reads of `/v1/catalog/nodes` rose from 157 to 158 when a service was added to a node (the node's `ModifyIndex` stayed 157); a read of `/v1/catalog/nodes?index=157&wait=6s` that was already blocked did **not** wake at that write (6.1 to 6.3 s, runs W3 on three nodes), and returned the old index at the end of the wait, while a read started afterwards with `index=157` returned at once with 158. So a blocked read wakes on the nodes-table change only, but the index a fresh read reports is the maximum over the tables the route reads. An implementation that wants byte-compatible indexes should keep this, or accept that clients see an index move without a wake.
+- **KV, run I.** The first put of a never-written table moved the index from 1 to 36; a second put of the **same value** changed neither the table nor the key index and woke nothing (6.36 s on `pp/a`; in run I the next put took 38, index 37 was not seen on any KV read and may be that put or another write); a put of another key moved the prefix index and the new key's index but not the other key's. A read of a **missing** key answers the table's index and a prefix with no key answers the table's index too, so a prefix read **with no entries** is woken by any KV write (run W: `/v1/kv/p1/?recurse` with nothing under `p1/` woke on a write to `p2/x`, 1.03 s) while a prefix with entries is not (run W2: `/v1/kv/pp/?recurse`, a put to `qq/b`, 6.28 s). Writing the key a blocked read follows wakes it (1.04 s), the delete wakes it (1.04 s) and a put of a missing key wakes the read of that missing key (1.03 s).
+- **Tombstones.** Delete of the highest key `kc` of a prefix (run I2) moved the recursive prefix index from 52 to 53 (the delete's index), `kc`'s own read to 53 (a missing key answers the table index), and `ka`, `kb` stayed 50 and 51. So the index of a prefix does **not** go down after a delete: a tombstone keeps the delete's index, which is why a recursive read still moves. After the key is put again the index is 54. In scenario `index-tables` the delete of `ix/b` moves the prefix and `ix/b` reads to the delete's rank and leaves `ix/a` alone. *Open:* when the tombstone is reaped (the reference's default is documented as 15 minutes; this was not measured, 15 min plus a write would be needed) and whether the prefix index then goes down.
+- **Sessions, run I2 and I.** Create 55 (list, `info/<id>` and `node/<node>` share that one index), a KV acquire moved only KV (57), a renew moved nothing, a destroy of the holder moved the session index and the KV index to the same value (58): destroy and the release of its locks are one write. A session with `TTL: 10s` was created at 59 and the index read 25 s later was 63: the expiry is a write that moves the session index (the delay to the expiry was not measured; held keys were not tried). A session on a node that has no `serfHealth` check is refused (`n1` in run I, a catalog-only node); sessions in the recordings use `client-1`.
+- **Coordinates, run I and W.** The update is applied in the agent's batch: the index moved from 1 to 41 at the first read made 6 s after the PUT (run I); a read blocked on `/v1/coordinate/nodes` woke after 2.65 s (run W, update sent at 1 s, so 1.65 s after the PUT) and, in run W2, a node-deregister of a node with no coordinate woke it after 4.01 s (probably another node's batch: the table moves on the batch timer, not on a write). Deregistering a node that had a coordinate moved the coordinate index (41 to 46 in run I). The batch delay is *open* (at most 6 s; no distribution measured).
+- **Prepared queries, run W (second pass).** POST create woke `/v1/query` in 1.03 s (105 to 107), PUT update 1.02 s (to 108), DELETE 1.04 s (to 109). The first W pass sent `PUT /v1/query` by mistake: a 405, so no write and no wake; it is not evidence.
+- **A catalog write never wakes KV, session or query reads and vice versa** (run W: session create did not wake `/v1/kv/?recurse`, 6.07 s; KV put did not wake `health/service/w`). Writes to one table woke no read of another in any pair tried.
+- **Anti-entropy.** Services and checks registered through the catalog on `client-1` (a real agent's node) were gone a little later: `/v1/health/service/w` was `[]` after the W runs. The cause is probably the agent's anti-entropy removing what is not in its local state (not isolated). Runs W and I used `client-1` for some rows; a wake could come from that sync, a missing wake could not, so the "no wake" rows hold. Scenario `index-tables` uses its own nodes for catalog writes and `client-1` only for the session.
+
+Recorded as ranks in `index-tables` (index of the read after each write; rows are writes, equal numbers are equal indexes, rank order follows value; "kv" is the `ix/` prefix read):
+
+| after | nodes | service | health service | checks | sessions | queries | kv prefix | kv `ix/a` | kv `ix/b` |
+|---|---|---|---|---|---|---|---|---|---|
+| (warm-up write of node ix0 with service and check; tables at one index) | 2 | 2 | 2 | 2 | 1 | 1 | 1 | 1 | 1 |
+| node `ix1`, no service | 3 | 3 | 3 | 2 | 1 | 1 | 1 | 1 | 1 |
+| service `ixs` on `ix1` | 4 | 4 | 4 | 2 | 1 | 1 | 1 | 1 | 1 |
+| check passing on that service | 4 | 5 | 5 | 5 | 1 | 1 | 1 | 1 | 1 |
+| check critical | 4 | 6 | 6 | 6 | 1 | 1 | 1 | 1 | 1 |
+| the same check again | 4 | 6 | 6 | 6 | 1 | 1 | 1 | 1 | 1 |
+| KV put `ix/a` | 4 | 6 | 6 | 6 | 1 | 1 | 7 | 7 | 7 |
+| KV put `ix/a` again, same value | 4 | 6 | 6 | 6 | 1 | 1 | 7 | 7 | 7 |
+| KV put `ix/b` | 4 | 6 | 6 | 6 | 1 | 1 | 8 | 7 | 8 |
+| KV delete `ix/b` | 4 | 6 | 6 | 6 | 1 | 1 | 9 | 7 | 9 |
+| session create (`client-1`) | 4 | 6 | 6 | 6 | 10 | 1 | 9 | 7 | 9 |
+| KV acquire `ix/a` | 4 | 6 | 6 | 6 | 10 | 1 | 11 | 11 | 11 |
+| session destroy | 4 | 6 | 6 | 6 | 12 | 1 | 12 | 12 | 12 |
+| query create | 4 | 6 | 6 | 6 | 12 | 13 | 12 | 12 | 12 |
+| query delete | 4 | 6 | 6 | 6 | 12 | 14 | 12 | 12 | 12 |
+| deregister service | 15 | 15 | 15 | 15 | 12 | 14 | 12 | 12 | 12 |
+| deregister node | 16 | 15 | 15 | 15 | 12 | 14 | 12 | 12 | 12 |
+
+Reading the table: the service-by-name and health-by-name indexes follow nodes, services and checks together (rows 2 to 4); a service register moved the nodes read too (the effect named above); KV index 7 is shared by prefix and key, and a missing key (`ix/b` before its put) answers the table index (7); a session destroy and the lock release it causes are one index (12). A fresh cluster shows `1` for tables never written (sessions, queries, KV before the first put).
+
+#### 3.4.3 Index after a snapshot restore (BQ-2)
+
+Run **R** (2026-12-21, curl; the snapshot taken from the same cluster with `GET /v1/snapshot` (5 212 bytes) and restored with `PUT /v1/snapshot`, status 200). Before the snapshot the KV prefix index was 291, the catalog nodes index 223. Six more writes raised KV to 296 and nodes to 297. After the restore every table showed its snapshot value again (KV 291, nodes 223, services 223, sessions 128, queries 109, checks 225, coordinates 290): **indexes go backwards**, and the six later keys and node were gone. The next write after the restore (a KV put) took index **302**, which is above every earlier one: the Raft log index keeps rising, only the tables' view goes back.
+
+- Two blocked reads (`/v1/kv/r/?recurse&index=296` and `/v1/catalog/nodes?index=297`, both `wait=30s`) returned **when the restore started** (2.05 s after they began, restore sent at 2 s) with their **old** body and **old** index (296 and 297; 6 keys): the restore wakes every blocked query, and the answer is computed before the state swap.
+- A second restore (run **R2**): the KV index before it was 307; just after it, 291. A read with `?index=307` (above the new value) blocked for the full `wait` (1.07 s for `1s`, 5.25 s for `5s`) and answered `X-Consul-Index: 291`, **lower than the index asked for**; `?index=304&wait=3s` did the same (3.07 s, 291). So a client must reset its index to 0 when the index it receives is lower than the one it sent. The server does not.
+- *Open:* whether any route clamps the index; every route read (KV, catalog, session, query, checks, coordinates) showed the snapshot's value, but only KV was read with a higher index after the restore.
+
+#### 3.4.4 Hash-based blocking (BQ-3) and the streaming backend (BQ-4)
+
+- `GET /v1/agent/service/:id` answers `X-Consul-ContentHash` and the same value as `ContentHash` in the body (16 hex digits). `?hash=<value>&wait=2s` blocks for the wait while the service is unchanged (2.07 s) and returns after a re-registration with a changed definition in 0.54 s, with the new hash (`2cf7b5d20cb2d8a6` for the service `{ID: h1, Name: h}`; `d41dc4cd11932a65` after setting `Port: 9`). (2026-12-20 curl session.)
+- **Streaming backend (run C2, W5).** A blocking read (`index` above 0, run W5 used `index=1`, and also the index of the plain read) of `/v1/health/service/:service` on the client agent answers `X-Consul-Query-Backend: streaming`; the same read without `index` answers `blocking-query`. Other routes (`/v1/catalog/service/:name`, `/v1/health/checks/:name`, `/v1/health/state/any`, `/v1/health/node/:n`) answered `blocking-query` with `index=1`. Wakes through the streaming read work like the others: `?stale` and plain blocked reads of `/v1/health/service/sw` woke on a check status change (1.10 s, 1.11 s), on a service port change (1.08 s) and not on a write of another service (6.02 s); a `?cached` read woke on a check change (1.08 s).
+- **The streaming index is not the plain read's index.** A plain `GET /v1/health/service/sw` answered `X-Consul-Index: 216`; `?index=1` answered 214 (streaming) for the same data. For a service with no instance the plain read answered 164 and the streaming read 130. A client that takes the index of a plain read and sends it back is therefore answered with a **lower** index and the first blocked read returns at once or after the wait with that lower value (run W5, one case: `index=164` on an empty result returned 130 after the wait). Implementations keep the two backends' index rules; the rule behind 214 and 130 is *open* (the index of the last event of the service topic, not shown by a recording).
+- `?cached` reads on that route use the streaming backend even without `index` (3.2).
+
+#### 3.4.5 HTTP timeouts (run T)
+Run **T** (2026-12-21, about 09:46 to 10:02 UTC, second cluster): a Python 3 socket client on the host connected to `127.0.0.1:8500` (the `reference-ports` socat forwarder, which has no timeout of its own and closes both sides when one closes) to the client agent, started four connections at once and logged when the server closed each (limit 960 s, 1 s polling).
+
+| Case | What was sent | Server closed the connection after |
+|---|---|---|
+| A, silent | nothing | **10.0 s**, no bytes |
+| B, partial header | `GET /v1/status/leader HTTP/1.1` and `Host: x`, no blank line | **10.0 s**, no bytes (so no 408 or other answer) |
+| C, idle after a response | a complete `GET /v1/status/leader` (keep-alive), the 186-byte answer read, then silence | **120.0 s** after the request (the answer came at once) |
+| D, short body | `PUT /v1/kv/slowbody` with `Content-Length: 10` and 3 body bytes, then silence | **900.0 s** (15 minutes), no bytes: the connection was dropped without an answer |
+
+So: a **10 s header timeout** and a **2 minute idle timeout** hold on this agent, and a request body that stops arriving is abandoned after **15 minutes** (the read timeout). The documented figure of 30 seconds is not what the reference does for any of these. Each case was run once (the client polled once a second, the close was timed to 0.1 s): these are single samples that agree with the three figures, not a distribution.
+*Open:* the **15 minute write timeout** has no run. The method: send a request whose answer the client does not read (a large KV range, or a `/v1/agent/monitor` stream) and time the server's close; a blocking query cannot be used because it ends at most 10 minutes 37.5 s after it begins. The same four cases were not run against a server agent (port 8500 of `server-1` is not published; inside the network it would need a client container) and not against HTTPS. The earlier attempt with `nc` inside the container was discarded: `nc` here did not return when the server closed the connection (checked: it waited for its own stdin), so it could not time a close.
+
+#### 3.4.6 What is still not measured
+
+See section 5: the distribution of the long waits (one sample each), the tombstone reaping time, `wait=0` to the end, the exact `max_stale` fallback rule, the coordinate batch delay, the streaming index rule, whether a restore clamps any route and the 15-minute read and write timeouts.
 
 ### 3.5 Methods
 
@@ -183,8 +282,8 @@ Field sets are in the recordings; only behaviour is listed.
 ## 5. Open items
 
 - *open:* `agent/self` `DebugConfig` (masked in `agent-node` and `agent-self`; config is `config.md`'s area); `agent/metrics`, `agent/monitor`, `agent/reload`, `agent/join`/`leave`/`force-leave`, `agent/token/*` and the `agent/connect/*` routes.
-- *open:* Blocking-query defaults (wait 5 min, max 10 min, jitter), hash blocking on health-by-service and index regression after a snapshot restore (BQ-2, BQ-3 beyond `agent/service`); streaming backend (BQ-4), which the client agent did not use.
-- *open:* A woken blocking query as a fixture. The recorder is sequential; a concurrent writer step in `kiyome-xtask` would be needed.
+- *open:* Blocking queries (3.4): the distribution of the long waits (one sample each of the default, 10 m, 11 m and 20 m), `wait=0` run to its end, the tombstone reaping time and the prefix index after it, the `max_stale` fallback rule, the coordinate batch delay, why the streaming read's index (214, 130) is lower than the plain read's (216, 164), hash blocking on health-by-service (BQ-3 beyond `agent/service`), whether a restore clamps any route, and the 15-minute write timeout (3.4.5).
+- *open:* A woken blocking query as a fixture. The recorder is sequential; a concurrent writer step in `kiyome-xtask` would be needed. The woken-query facts of 3.4 are from curl sessions; `index-tables` records the per-table indexes without waking anything.
 - *open:* `X-Consul-Results-Filtered-By-ACLs`, `X-Consul-Default-ACL-Policy` with `acl.default_policy = deny`, and every ACL-gated response: the reference has no ACLs.
 - *open:* Warning (429) status of agent health, gzip q-values and deflate, `Content-Length` versus chunked encoding (the recordings do not keep it).
 - *open:* `?dc=` against a second datacenter, `connect` and `ingress` health routes, `/v1/catalog/gateway-services` and the `catalog` Connect variants. (`?near=` and `?node-meta=` on catalog and health: section 7.7.)
