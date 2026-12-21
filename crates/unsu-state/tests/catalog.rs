@@ -16,7 +16,9 @@ use indexmap::IndexMap;
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde_json::Value;
-use unsu_state::{Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write};
+use unsu_state::{
+    IndexKey, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write,
+};
 use unsu_structs::{DeregisterRequest, HealthCheck, IndexEntry, NodeService, RegisterRequest};
 
 fn root() -> &'static Path {
@@ -148,6 +150,11 @@ fn register_node_service_and_check() {
         assert_eq!(snap.table_index(t), 7, "{t:?}");
     }
     assert_eq!(snap.table_index_for(&[Table::Kvs, Table::Sessions]), 0);
+    assert_eq!(snap.index_entry(&IndexKey::Node("ext-1".into())), 7);
+    assert_eq!(snap.service_index("web"), 7);
+    assert_eq!(snap.index_entry(&IndexKey::ServiceKind), 7);
+    // A name without instances reports the service kind entry.
+    assert_eq!(snap.service_index("nope"), 7);
 
     // The same registration again changes nothing: no index moves.
     let again = register(&mut store, 8, &req);
@@ -434,6 +441,24 @@ fn deregister_node_removes_services_and_checks() {
     })
     .unwrap_err();
     assert_eq!(err.to_string(), "Must provide node");
+
+    // The named entries: the node's went with it; the last instance of a
+    // name takes its entry and moves the last extinction.
+    assert_eq!(snap.index_entry(&IndexKey::Node("ext-1".into())), 0);
+    assert_eq!(snap.index_entry(&IndexKey::Service("web".into())), 7);
+    let snap = apply(&mut store, 9, |w| w.deregister(&dereg("ext-2", "web2", ""))).unwrap();
+    assert_eq!(snap.index_entry(&IndexKey::Service("web".into())), 0);
+    assert_eq!(snap.index_entry(&IndexKey::ServiceLastExtinction), 9);
+    assert_eq!(snap.service_index("web"), 9);
+    let entries: Vec<_> = snap.index_entries().map(|(k, i)| (k.name(), i)).collect();
+    assert_eq!(
+        entries,
+        [
+            ("peer.~:node.ext-2".to_owned(), 9),
+            ("peer.~:service_kind.typical".to_owned(), 9),
+            ("peer.~:service_last_extinction".to_owned(), 9),
+        ]
+    );
 }
 
 // req: STS-3, BQ-1
@@ -493,20 +518,18 @@ fn blocked_reads_wake_per_the_wake_table() {
     }
 }
 
-/// The tables whose maximum each catalog and health route of `http-api.md`
-/// §3.4.2 reports, by path prefix.
-const ROUTES: [(&str, &[Table]); 4] = [
-    ("/v1/catalog/nodes", &[Table::Nodes, Table::Services]),
-    (
-        "/v1/catalog/service/",
-        &[Table::NodeRegistrations, Table::Services, Table::Checks],
-    ),
-    (
-        "/v1/health/service/",
-        &[Table::NodeRegistrations, Table::Services, Table::Checks],
-    ),
-    ("/v1/health/state/", &[Table::Checks]),
-];
+/// The index a catalog or health route of `http-api.md` §3.4.2 reports, by
+/// path; `None` for other routes.
+fn reported(snap: &Snapshot, path: &str) -> Option<u64> {
+    let name = |prefix: &str| path.strip_prefix(prefix).map(|n| snap.service_index(n));
+    if path.starts_with("/v1/catalog/nodes") {
+        return Some(snap.table_index_for(&[Table::Nodes, Table::Services]));
+    }
+    if path.starts_with("/v1/health/state/") {
+        return Some(snap.table_index_for(&[Table::Checks]));
+    }
+    name("/v1/catalog/service/").or_else(|| name("/v1/health/service/"))
+}
 
 // req: BQ-2, CAT-001
 #[test]
@@ -522,7 +545,7 @@ fn indexes_follow_the_reported_index_table() {
         let req = &step["request"];
         let path = req["path"].as_str().unwrap();
         if req["method"] == "GET" {
-            let Some((_, tables)) = ROUTES.iter().find(|(p, _)| path.starts_with(p)) else {
+            let Some(ours) = reported(&store.snapshot(), path) else {
                 continue;
             };
             let header = step["response"]["headers"]["x-consul-index"]
@@ -533,7 +556,6 @@ fn indexes_follow_the_reported_index_table() {
                 .trim_end_matches('>')
                 .parse()
                 .unwrap();
-            let ours = store.snapshot().table_index_for(tables);
             reads.push((rank, ours, step["name"].as_str().unwrap().to_owned()));
             continue;
         }
@@ -580,9 +602,19 @@ fn table_names_are_the_snapshot_index_keys() {
         assert_eq!(Table::from_name(t.name()), Some(t));
     }
     assert_eq!(Table::from_name("connect-intentions"), None);
-    // The node part of service reads has no index record.
-    assert!(!keys.contains(Table::NodeRegistrations.name()));
-    assert_eq!(Table::from_name(Table::NodeRegistrations.name()), None);
+    // Named entries map one to one to their keys; the rest are kept as is.
+    let mut named = 0;
+    for k in &keys {
+        if let Some(entry) = IndexKey::from_name(k) {
+            assert_eq!(&entry.name(), k);
+            named += 1;
+        }
+    }
+    // 6 nodes, 4 services and the service kind (no service went extinct).
+    assert_eq!(named, 11);
+    assert_eq!(IndexKey::from_name("peer.~:services"), None);
+    assert_eq!(IndexKey::from_name("kind_service_names.typical"), None);
+    assert_eq!(Store::new().snapshot().other_index_entries().count(), 0);
 }
 
 #[derive(Debug, Clone)]
@@ -696,6 +728,18 @@ fn check_indexes(snap: &Snapshot) {
     }
     let names: BTreeSet<_> = services.iter().map(|(_, s)| s.service.as_str()).collect();
     assert_eq!(names, snap.services().keys().copied().collect());
+    // Named entries exist exactly for the live service names and nodes.
+    let mut entry_services = BTreeSet::new();
+    let mut entry_nodes = BTreeSet::new();
+    for (k, _) in snap.index_entries() {
+        match k {
+            IndexKey::Service(s) => entry_services.insert(s.as_str()),
+            IndexKey::Node(n) => entry_nodes.insert(n.as_str()),
+            _ => false,
+        };
+    }
+    assert_eq!(entry_services, names);
+    assert_eq!(entry_nodes, snap.nodes().map(|n| n.node.as_str()).collect());
     for status in STATUSES {
         let got: Vec<_> = snap
             .checks_in_state(status)

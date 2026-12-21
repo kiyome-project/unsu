@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc d0aa107814b52f3bd3093e079bc03ff42e818451832c5fca426c0851efb73c98 # shrinks to ops = [Register { node: 0, service: Some((0, 0)), check: Some((0, Some(0), 0)) }, Register { node: 0, service: Some((0, 1)), check: None }, DeregisterNode(0)]
