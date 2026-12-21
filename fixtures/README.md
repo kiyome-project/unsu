@@ -11,6 +11,7 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `api/record.sh` | Records scenarios, each against a fresh reference cluster |
 | `wire/gossip/consul-2.1.1-{lan-server,lan-client,wan-server}-tags.json` | Serf tag sets and protocol numbers of a LAN server, LAN client and WAN server member from `/v1/agent/members` (ids masked; recorded twice on private clusters, see `docs/protocol/gossip.md`) |
 | `wire/rpc/consul-2.1.1/` | Raw client to server RPC recording (`conns/NNN.c2s`, `.s2c`), a snapshot (`snapshot.snap`), the workload log and `PROVENANCE` |
+| `snapshot/consul-2.1.1/` | Phase 1 snapshot of a fully populated reference cluster (`snapshot.snap`), the HTTP state recorded right before the save (`oracle.raw.json`, and `oracle.json` normalised so runs compare equal), `snapshot inspect` output (`inspect.txt`, `inspect.json`), `populate.sh` and `PROVENANCE` (`docs/protocol/snapshot.md` sections 8 and 9). Run `populate.sh [OUTDIR]` on a fresh `reference` cluster (`down -v`, `up -d`, `ready.sh`) |
 | `wire/capture.sh`, `wire/swap.sh`, `wire/swap_test.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
 | `wire/rpc-port/consul-2.1.1/` | Raw server RPC port recordings other than the M3 capture: internal gRPC (`0x08`), server to server (`0x01`, `0x04`, `0x08`), `0x03` TLS; `workload.log` (workload, probe results, server log lines) and `PROVENANCE` |
 | `wire/capture-rpc-port.sh` | Records `wire/rpc-port/consul-2.1.1/` (see "RPC port capture") |
