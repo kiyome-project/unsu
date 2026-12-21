@@ -225,7 +225,10 @@ fn kv_error_texts() {
     assert_eq!(w[3], (3, "failed to delete key \"t/b\", index is stale"));
     assert_eq!(w[4], (4, "unknown KV operation: frobnicate"));
     assert_eq!(w[5], (5, "invalid session \"\""));
-    assert!(w[6].1.starts_with("failed to unlock key \"t/b\""));
+    assert!(
+        w[6].1
+            .starts_with("unlock of key \"t/b\" failed: not held by session")
+    );
 }
 
 // req: TXN-001
@@ -372,7 +375,7 @@ fn other_verbs_and_ops() {
     assert_eq!(w[5].1, "check \"c\" on node \"ghost\" doesn't exist");
     assert_eq!(w[6].1, "unknown Check operation: frob");
     assert_eq!(w[7].1, "intention operations are not supported");
-    assert_eq!(w[8].1, "unknown session operation: get");
+    assert_eq!(w[8].1, "unknown Session operation: get");
 
     // An empty request is an empty success.
     let mut w = write(&mut store, 2).unwrap();
@@ -421,7 +424,11 @@ fn locks_and_sessions_in_a_txn() {
     )
     .unwrap();
     let err = run(&mut store, 5, vec![lock("lock", "s1")]).unwrap_err();
-    assert!(err[0].what.starts_with("failed to lock key \"t/lock\""));
+    assert!(
+        err[0]
+            .what
+            .starts_with("lock of key \"t/lock\" failed: session \"s1\" cannot")
+    );
     let (_, snap) = run(&mut store, 6, vec![session("s2", "delete")]).unwrap();
     assert!(snap.session("s2").is_none());
     assert_eq!(snap.kv_get("t/lock").0.unwrap().session, "");

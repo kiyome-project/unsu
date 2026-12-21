@@ -89,8 +89,10 @@ impl Write<'_> {
     // ruling: no text is recorded for a `get` of a missing node, service or check; unsu's is
     // `node "x" doesn't exist` and likewise.
     // ruling: a lock verb that finds the key held by another session, or an unlock by a session
-    // that does not hold it, fails with unsu's text; none is recorded. An unlock answers the entry
+    // that does not hold it, fails with unsu's own text (`lock of key ... failed`); none is recorded. An unlock answers the entry
     // as it was before it, still holding the session, as the `lock-unlock` recording shows.
+    // ruling: the "unknown Session/Node/Service/Check operation" texts are unsu's own, modelled on
+    // the recorded "unknown KV operation: <verb>" (`txn.json`); none of the others is recorded.
     // ruling: intention ops are not Phase 1 and fail; session ops are not reachable over HTTP
     // (`rpc.md` lists them for `Txn.Apply`): `set` is a create and `delete` a destroy, `get` fails.
     pub fn txn(&mut self, req: &TxnRequest) -> Result<TxnResults, TxnErrors> {
@@ -133,7 +135,7 @@ impl Write<'_> {
             let name = match op.verb.as_str() {
                 "set" => "create",
                 "delete" => "destroy",
-                v => return Err(format!("unknown session operation: {v}")),
+                v => return Err(format!("unknown Session operation: {v}")),
             };
             let req = SessionRequest {
                 op: name.to_owned(),
@@ -162,9 +164,13 @@ impl Write<'_> {
             return Err(match op.verb.as_str() {
                 "cas" => format!("failed to set key {quoted}, index is stale"),
                 "delete-cas" => format!("failed to delete key {quoted}, index is stale"),
-                "lock" => format!("failed to lock key {quoted}, lock is held by another session"),
+                "lock" => format!(
+                    "lock of key {quoted} failed: session {} cannot acquire it",
+                    unsu_structs::go::quote(&op.dir_ent.session)
+                ),
                 _ => format!(
-                    "failed to unlock key {quoted}, lock isn't held, or is held by another session"
+                    "unlock of key {quoted} failed: not held by session {}",
+                    unsu_structs::go::quote(&op.dir_ent.session)
                 ),
             });
         }
