@@ -254,7 +254,7 @@ fn query_validation_texts() {
             "create",
             template(query(1, "bad", "web"), ")")
         ),
-        "failed compiling template: Bad Regexp: error parsing regexp: unexpected ): `)`"
+        "failed compiling template: Bad Regexp: error parsing regexp: unopened group: `)`"
     );
     let e = err(
         &mut store,

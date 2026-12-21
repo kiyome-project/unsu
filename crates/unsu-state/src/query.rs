@@ -74,15 +74,12 @@ impl Data {
 }
 
 /// Go's text for the regexp errors a template can hit.
-// ruling: only the two recorded or obvious kinds carry Go's text ("missing closing )" is
-// recorded; "unexpected )" is the same parser's text for a stray paren); any other syntax error
-// says "error parsing regexp: " and the Rust parser's own description, not Go's.
+// ruling: only "missing closing )" carries Go's text (recorded in `query.json`); any other syntax
+// error says "error parsing regexp: " and the Rust parser's own description, not Go's.
 fn go_regexp_error(re: &str, err: &regex::Error) -> String {
     let text = err.to_string();
     let why = if text.contains("unclosed group") {
         format!("missing closing ): `{re}`")
-    } else if text.contains("unopened group") {
-        format!("unexpected ): `{re}`")
     } else {
         let last = text.lines().last().unwrap_or_default();
         format!("{}: `{re}`", last.trim_start_matches("error: "))

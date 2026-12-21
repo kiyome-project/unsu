@@ -17,7 +17,7 @@ type State = kiyome_state::State<Data, Table>;
 /// An index record's name and where its value comes from.
 type Mirror = (&'static str, fn(&State) -> u64);
 
-/// Index records Consul keeps equal to another index, and where each one's
+/// Index records that the 2.1.1 snapshots show equal to another index, and where each one's
 /// value comes from: a save derives them, a restore drops them.
 // ruling: in all three 2.1.1 snapshots `peer.~:nodes`, `peer.~:services` and `peer.~:checks`
 // equal the `nodes`, `services` and `checks` records, and `service_kind.typical` equals
