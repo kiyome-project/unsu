@@ -1,0 +1,4 @@
+s1:  Name:old-1 LTime:2 Name:old-2 LTime:3
+c3 (new member, retry-join, started after the events):  
+c4 (new member, no retry-join, joined by consul join):  
+c5 (new member, -join):  

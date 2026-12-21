@@ -1,0 +1,92 @@
+2026-12-21T17:48:02.927Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: server1.dc1 10.89.248.10
+2026-12-21T17:48:02.927Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: server1 10.89.248.10
+2026-12-21T17:48:02.928Z [INFO]  agent.server: Handled event for server in area: event=member-join server=server1.dc1 area=wan
+2026-12-21T17:48:07.177Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.248.11:40380
+2026-12-21T17:48:07.177Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: client1 10.89.248.11
+2026-12-21T17:48:07.377Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client1
+2026-12-21T17:48:07.406Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.248.12:58600
+2026-12-21T17:48:07.407Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: client2 10.89.248.12
+2026-12-21T17:48:07.577Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client1
+2026-12-21T17:48:07.605Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client2
+2026-12-21T17:48:07.777Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client1
+2026-12-21T17:48:07.777Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client2
+2026-12-21T17:48:07.806Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client2
+2026-12-21T17:48:07.929Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client2
+2026-12-21T17:48:07.976Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client2
+2026-12-21T17:48:08.376Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:48:08.406Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:48:10.884Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.248.20:49796
+2026-12-21T17:48:10.886Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: probe 10.89.248.20
+2026-12-21T17:48:13.822Z [DEBUG] agent.server.cert-manager: got cache update event: correlationID=leaf error=<nil>
+2026-12-21T17:48:13.872Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+2026-12-21T17:48:15.568Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+2026-12-21T17:48:15.964Z [DEBUG] agent.server: User event: event=probe-ev
+2026-12-21T17:48:15.964Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/event/fire/probe-ev from=[::1]:39578 latency="375.648µs"
+2026-12-21T17:48:15.964Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/fire/probe-ev
+2026-12-21T17:48:15.964Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/fire/probe-ev
+2026-12-21T17:48:15.964Z [DEBUG] agent: new event: event_name=probe-ev event_id=3ea67945-2e92-836e-5980-d1de0b83f35e
+2026-12-21T17:48:16.176Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:probe-ev
+2026-12-21T17:48:16.205Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:probe-ev
+2026-12-21T17:48:19.216Z [DEBUG] agent.http: Request finished: method=PUT url="/v1/event/fire/probe-filt?node=client1&service=web&tag=v1" from=[::1]:39594 latency="614.156µs"
+2026-12-21T17:48:19.216Z [DEBUG] agent.server: User event: event=probe-filt
+2026-12-21T17:48:19.216Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/fire/probe-filt
+2026-12-21T17:48:19.216Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/fire/probe-filt
+2026-12-21T17:48:19.376Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:probe-filt
+2026-12-21T17:48:19.406Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:probe-filt
+2026-12-21T17:48:19.406Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:probe-filt
+2026-12-21T17:48:22.398Z [INFO]  agent.server.serf.wan: serf: Received list-keys query
+2026-12-21T17:48:22.399Z [DEBUG] agent.server.serf.wan: serf: messageQueryResponseType: server1.dc1
+2026-12-21T17:48:22.399Z [INFO]  agent.server.serf.lan: serf: Received list-keys query
+2026-12-21T17:48:22.399Z [DEBUG] agent.server.serf.lan: serf: messageQueryResponseType: server1
+2026-12-21T17:48:22.407Z [DEBUG] agent.server.serf.lan: serf: messageQueryResponseType: client2
+2026-12-21T17:48:22.530Z [DEBUG] agent.server.serf.lan: serf: messageQueryResponseType: client1
+2026-12-21T17:48:22.576Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_list-keys
+2026-12-21T17:48:22.606Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_list-keys
+2026-12-21T17:48:28.946Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:29.176Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:29.206Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:29.406Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:30.450Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:30.530Z [DEBUG] agent.server.serf.lan: serf: Relaying response to addr: 10.89.248.20:8301
+2026-12-21T17:48:30.576Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:30.606Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:30.805Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:31.954Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:32.130Z [DEBUG] agent.server.serf.lan: serf: Relaying response to addr: 10.89.248.20:8301
+2026-12-21T17:48:32.176Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:32.176Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:32.206Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:33.457Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:33.530Z [DEBUG] agent.server.serf.lan: serf: Relaying response to addr: 10.89.248.20:8301
+2026-12-21T17:48:33.530Z [DEBUG] agent.server.serf.lan: serf: Relaying response to addr: 10.89.248.20:8301
+2026-12-21T17:48:33.576Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:33.606Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_ping
+2026-12-21T17:48:34.960Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_list-keys
+2026-12-21T17:48:34.960Z [INFO]  agent.server.serf.lan: serf: Received list-keys query
+2026-12-21T17:48:35.176Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_list-keys
+2026-12-21T17:48:35.206Z [DEBUG] agent.server.serf.lan: serf: messageQueryType: _serf_list-keys
+2026-12-21T17:48:40.951Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:53492 latency="70.063µs"
+2026-12-21T17:48:40.951Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:48:40.951Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:48:41.262Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.248.14:46276
+2026-12-21T17:48:41.263Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: client4 10.89.248.14
+2026-12-21T17:48:41.462Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client4
+2026-12-21T17:48:41.605Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client4
+2026-12-21T17:48:41.806Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client4
+2026-12-21T17:48:47.777Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: client4
+2026-12-21T17:48:47.929Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: client4
+2026-12-21T17:48:48.061Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: client4 10.89.248.14
+2026-12-21T17:48:57.110Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: client2 10.89.248.12:8301
+2026-12-21T17:49:00.429Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: client2 (timeout reached)
+2026-12-21T17:49:00.928Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect client2 has failed, no acks received
+2026-12-21T17:49:05.429Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: client2 (timeout reached)
+2026-12-21T17:49:05.929Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect client2 has failed, no acks received
+2026-12-21T17:49:07.428Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: client2 (timeout reached)
+2026-12-21T17:49:08.928Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect client2 has failed, no acks received
+2026-12-21T17:49:10.559Z [INFO]  agent.server.memberlist.lan: memberlist: Marking client2 as failed, suspect timeout reached (1 peer confirmations)
+2026-12-21T17:49:10.559Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: client2 10.89.248.12
+2026-12-21T17:49:17.603Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.248.11:35116
+2026-12-21T17:49:22.428Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: probe (timeout reached)
+2026-12-21T17:49:22.928Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect probe has failed, no acks received
+2026-12-21T17:49:24.428Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: probe (timeout reached)
+2026-12-21T17:49:24.928Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect probe has failed, no acks received

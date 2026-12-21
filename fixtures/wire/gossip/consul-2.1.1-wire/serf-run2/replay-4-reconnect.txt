@@ -1,0 +1,5 @@
+d1:  Name:rc-1 LTime:2
+d2 (before the kill):  Name:rc-1 LTime:2
+d1:  Name:rc-1 LTime:2 Name:rc-2 LTime:3
+d2 (fresh agent, same name and address, no join; contacted only by d1's reconnect):  Name:rc-1 LTime:2 Name:rc-2 LTime:3
+d1 members: Name:d1 Status:1 Name:d2 Status:1

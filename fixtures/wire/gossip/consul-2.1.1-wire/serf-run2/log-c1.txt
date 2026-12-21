@@ -1,0 +1,43 @@
+2026-12-21T17:49:34.342Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c1 10.89.248.31
+2026-12-21T17:49:34.346Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: s1 10.89.248.30
+2026-12-21T17:49:36.744Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c2 10.89.248.32
+2026-12-21T17:49:38.943Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:49:38.998Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:49:39.144Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:49:39.144Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-1
+2026-12-21T17:49:39.144Z [DEBUG] agent.client: user event: name=old-1
+2026-12-21T17:49:39.144Z [DEBUG] agent: new event: event_name=old-1 event_id=bbbd6d54-be21-6c61-d56c-7abdeff4cd7d
+2026-12-21T17:49:39.199Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:49:39.199Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-1
+2026-12-21T17:49:39.344Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-1
+2026-12-21T17:49:39.345Z [DEBUG] agent.proxycfg: feature-gate store updated, refreshing catalog API Gateway snapshots
+2026-12-21T17:49:39.399Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-1
+2026-12-21T17:49:40.343Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-2
+2026-12-21T17:49:40.343Z [DEBUG] agent.client: user event: name=old-2
+2026-12-21T17:49:40.343Z [DEBUG] agent: new event: event_name=old-2 event_id=4a1d30a6-df4e-4b16-9a5e-c35d3c7d2045
+2026-12-21T17:49:40.398Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-2
+2026-12-21T17:49:40.543Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-2
+2026-12-21T17:49:44.571Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:48572 latency="250.103µs"
+2026-12-21T17:49:44.571Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:49:44.571Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:49:45.144Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c3 10.89.248.33
+2026-12-21T17:49:55.944Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c4 10.89.248.34
+2026-12-21T17:49:56.343Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c5 10.89.248.35
+2026-12-21T17:50:05.019Z [INFO]  agent.client.serf.lan: serf: EventMemberLeave: c4 10.89.248.34
+2026-12-21T17:50:05.028Z [INFO]  agent.client.serf.lan: serf: EventMemberLeave: c5 10.89.248.35
+2026-12-21T17:50:16.258Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c1 10.89.248.31
+2026-12-21T17:50:16.259Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-4
+2026-12-21T17:50:16.259Z [DEBUG] agent.client: user event: name=old-4
+2026-12-21T17:50:16.259Z [DEBUG] agent: new event: event_name=old-4 event_id=9106a33d-9317-af2f-defd-14b047521c6f
+2026-12-21T17:50:16.259Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: s1 10.89.248.30
+2026-12-21T17:50:16.259Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c3 10.89.248.33
+2026-12-21T17:50:16.259Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c2 10.89.248.32
+2026-12-21T17:50:21.260Z [DEBUG] agent.proxycfg: feature-gate store updated, refreshing catalog API Gateway snapshots
+2026-12-21T17:50:29.743Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-5
+2026-12-21T17:50:29.743Z [DEBUG] agent.client: user event: name=old-5
+2026-12-21T17:50:29.743Z [DEBUG] agent: new event: event_name=old-5 event_id=0bba29db-9e4d-6169-85c4-96fd15287138
+2026-12-21T17:50:29.819Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:event:old-5
+2026-12-21T17:50:32.112Z [INFO]  agent.client.serf.lan: serf: EventMemberUpdate: c2
+2026-12-21T17:50:42.295Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:37980 latency="157.018µs"
+2026-12-21T17:50:42.295Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:50:42.295Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
