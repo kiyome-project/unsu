@@ -567,7 +567,7 @@
 # recorder summary of the archive
 "snapshot/save-stale" = "-"
 "snapshot/nodes-before-restore" = "Nodes"
-# empty body (Content-Length 0, content-type with charset)
+# empty body (Content-Length 0, application/octet-stream)
 "snapshot/restore" = "-"
 "snapshot/nodes-after-restore" = "Nodes"
 "status/peers" = "[]string"
