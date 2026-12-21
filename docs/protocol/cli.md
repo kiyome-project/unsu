@@ -328,7 +328,7 @@ Only parse and decode errors are recorded. Semantic validation errors (the agent
 
 | Rule | Applies to | Why |
 |---|---|---|
-| `rpc error making call: ` repeated, collapsed to one | all | the prefix repeats once or twice, by the server the agent forwarded to |
+| `rpc error making call: ` repeated, collapsed to one | all | the prefix repeats once or twice, by the server the agent forwarded to (a follower server adds one, `rpc.md` 9.4) |
 | `CreateIndex` and `ModifyIndex` values become `<index>` | `kv get -detailed` | Raft indexes depend on background writes |
 | `to index N` becomes `to index <index>` | `snapshot save` | same |
 | rows after the header sorted | `members*`, `catalog nodes*`, `catalog services*` | gossip and catalog order varies between runs (`-near` is by round trip time) |

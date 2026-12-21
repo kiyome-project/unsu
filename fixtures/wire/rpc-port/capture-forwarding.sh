@@ -12,8 +12,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
 OUT=${1:-$HERE/consul-2.1.1/forwarding}
 CONSUL_IMAGE=$(sed -n 's/^ *image: \(docker.io\/hashicorp\/consul:[^ ]*\).*$/\1/p' "$ROOT/devenv/compose.yaml" | head -n 1)
-# PROBE_IMAGE defaults to a local-only image (built by ./dev image build); any image with python3 works.
-PROBE_IMAGE=${PROBE_IMAGE:-localhost/kiyome-dev:1.99.0-local}
+# PROBE_IMAGE defaults to the python image pinned by digest in fixtures/dns/record.sh; any image with python3 works.
+PROBE_IMAGE=${PROBE_IMAGE:-docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d}
 NET=${NET:-unsu-m4t4b}
 P=${P:-10.89.237}
 PFX=${PFX:-m4t4b}

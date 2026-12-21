@@ -153,7 +153,7 @@ Timings: client `podman stop` to deregistered 0.66 s (E2c); `consul force-leave`
 
 ### 6.1 Create, validation and renew
 
-`Session.Apply` (v1.16.1) validates in this order; the first failure is the answer. Errors are plain `500` texts. An error that comes from the Raft apply carries the prefix `apply failed: ` (obs S3); a request that a follower forwarded to the leader carries `rpc error making call: ` in front (obs S1, second run).
+`Session.Apply` (v1.16.1) validates in this order; the first failure is the answer. Errors are plain `500` texts. An error that comes from the Raft apply carries the prefix `apply failed: ` (obs S3); a request that a follower forwarded to the leader carries `rpc error making call: ` in front (obs S1, second run); the follower adds it to the msgpack-RPC `Error` itself, the leader's own reply is bare (`rpc.md` 9.4, `I3-follower-error-prefix.txt`).
 
 | Check | Text |
 |---|---|
