@@ -1,0 +1,1 @@
+{"datacenter":"filedc","node_name":"filenode","retry_join":["10.0.0.1"],"bootstrap_expect":1,"ports":{"server":9300,"dns":9600},"node_meta":{"a":"1"},"leave_on_terminate":true,"session_ttl_min":"11s"}

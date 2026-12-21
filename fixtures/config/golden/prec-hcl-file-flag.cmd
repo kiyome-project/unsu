@@ -1,0 +1,1 @@
+consul agent -server -bootstrap -bind=127.0.0.1 -data-dir=/tmp/d -node=n1 -node-id=00000000-0000-4000-8000-0000000000a1 -config-file=/cfg/p1.json -hcl=node_name=\"hclnode\" -node=flagnode -node-meta=z:1

@@ -39,7 +39,7 @@ CLI flags: `-config-file=<path>` (repeatable; JSON or HCL by extension), `-confi
 | Directory, observed | observed | `consul validate <dir>` read both `.hcl` and `.json` files and printed `skipping file <path>, extension must be .hcl or .json, or config format must be set` for a `.txt` file; the run succeeded. |
 | Extension-less file | observed | `consul validate noext` fails: `file <path> has unknown extension; must be .hcl or .json, or config format must be set`. With `-config-format=hcl` it is valid. |
 | Duplicate scalar | observed | Within one HCL file `bootstrap_expect = 3` then `bootstrap_expect = 1` is accepted and the later value is used (warning text shows `BootstrapExpect is set to 1`). |
-| Multiple files | observed | A directory with `a.hcl` (`retry_join`, `ports { grpc }`) and `b.json` (`retry_join`, `ports { dns }`, different `datacenter`) validates. The merged result is not shown by `validate` (*open*: list append vs replace, and the nested `ports` merge; needs `consul config`-style dump or a live agent). |
+| Multiple files | observed | A directory with `a.hcl` (`retry_join`, `ports { grpc }`) and `b.json` (`retry_join`, `ports { dns }`, different `datacenter`) validates. The merged result is not shown by `validate`; a live agent shows it in `/v1/agent/self` `DebugConfig`: scalars take the later value, lists append, maps and the nested `ports` merge key by key (section 9.4). |
 | Required | observed | `data_dir` empty fails: `data_dir cannot be empty` (also reported for an HCL file with a syntax error such as `datacenter = ` with no value, i.e. parse failures can surface as this error; *open*). |
 | Exclusion | observed | `bootstrap = true` with `bootstrap_expect > 0` fails: `'bootstrap_expect > 0' and 'bootstrap = true' are mutually exclusive`. |
 | Warnings | observed | `bootstrap_expect = 1` warns "same as Bootstrap mode"; `bootstrap_expect = 2` warns about no failure tolerance. |
@@ -91,7 +91,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `autopilot.max_trailing_logs` | int | `250` | not stated | |
 | `autopilot.min_quorum` | int | none | not stated | |
 | `autopilot.server_stabilization_time` | duration | `10s` | not stated | |
-| `encrypt` | string (base64, 32 bytes) | none | not stated | Persisted after first start; later values ignored. |
+| `encrypt` | string (base64, 32 bytes per docs; 16, 24 or 32 observed) | none | not stated | Persisted after first start; later values ignored. Where and how: section 9.6. |
 | `encrypt_verify_incoming`, `encrypt_verify_outgoing` | bool | `true` | not stated | |
 | `log_file`, `log_rotate_duration` (`24h`), `log_rotate_bytes`, `log_rotate_max_files` (`0`), `log_json` (`false`), `enable_syslog`, `syslog_facility` (`LOCAL0`) | mixed | as noted | not stated | |
 | `disable_update_check` | bool | not stated | not stated | |
@@ -109,7 +109,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `ports.grpc_tls` | int | 8503 on servers; clients not stated | not stated |
 | `ports.serf_lan` | int | 8301 | not stated |
 | `ports.serf_wan` | int | 8302 | not stated |
-| `ports.server` | int | 8300 | not stated |
+| `ports.server` | int | 8300 (observed `ServerPort`); must be greater than zero on a server (section 9.2) | not stated |
 | `ports.sidecar_min_port` / `sidecar_max_port` | int | 21000 / 21255 | not stated |
 | `ports.expose_min_port` / `expose_max_port` | int | 21500 / 21755 | not stated |
 | `addresses.dns`, `.http`, `.https`, `.grpc`, `.grpc_tls` | address list or template | `client_addr` | not stated |
@@ -195,7 +195,7 @@ Reloadable: not stated for any (*open*).
 | `limits.request_limits.mode` / `read_rate` / `write_rate` | string / int / int | `disabled` / -1 / -1 |
 | `limits.kv_max_value_size`, `limits.txn_max_req_len` | int bytes | 512 KB |
 | `performance.leave_drain_time` | duration | 5s |
-| `performance.raft_multiplier` | int 0 to 10 | behaves as 5 |
+| `performance.raft_multiplier` | int 1 to 10 (observed; docs say 0 selects the default) | behaves as 5; timings in section 9.7 |
 | `performance.rpc_hold_timeout` | duration | 7s |
 | `performance.grpc_keepalive_interval` / `_timeout` | duration | 30s / 20s |
 | `performance.enable_xds_load_balancing` | bool | `false` |
@@ -232,8 +232,176 @@ Each file is written into a directory `<dir>` and run as `podman run --rm -v <di
 ## 8. Open items
 
 - Per-key reloadability beyond the docs list in section 3.
-- The merged-result semantics for lists and maps across several files (needs a live agent or a dump command).
+- Merge semantics across files are answered for the keys tested in section 9.4; the remaining keys are *open*.
 - Unknown-key behaviour in `-hcl` fragments and in nested blocks; whether warnings versus errors differ by key (observed only: top-level unknown key is an error).
 - Enterprise-only keys, including `acl.tokens.managed_service_provider`, `autopilot.redundancy_zone_tag`, `autopilot.disable_upgrade_migration`, `autopilot.upgrade_version_tag`, `audit.*`, `locality.*`, `prefer_namespace`.
-- xDS, gossip, raft, serf, global-registry parameter pages (not read), `config_entries`, `enable_central_service_config`, and all Enterprise-only keys.
+- xDS and global-registry parameter pages (not read), `config_entries`, `enable_central_service_config`, and all Enterprise-only keys. The gossip, raft, serf and encryption pages were read for the server subset (section 9); the gossip tuning keys (`gossip_lan.*`, `gossip_wan.*`) are only compared with `DebugConfig` there.
 - go-sockaddr template functions and the in-house evaluator specification.
+
+## 9. Server agent subset (M4a task 2)
+
+Everything here is docs plus the black-box image of section 1; each row says which. Recorded by `fixtures/config/record.sh` into `fixtures/config/golden/` (section 10). "DebugConfig" is `DebugConfig` of `GET /v1/agent/self`, whose secrets are `"hidden"`; the golden files hold the raw JSON (`dev.json`, `server.json`) or chosen fields (`CASE.fields`).
+
+### 9.1 Sources added for this section
+
+| Source | Licence | Used for |
+|---|---|---|
+| https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/{raft,general,encryption,address,bootstrap,join,node,serf,gossip,dns} and https://developer.hashicorp.com/consul/commands/agent, read 2026-12-21 (v2.1.x). The pages were read through a summarising fetch tool; wording below is paraphrase except where quoted | public documentation | documented defaults, constraints and reloadability |
+| `consul agent -h` of the pinned image (`fixtures/cli/golden/help-agent.stdout`, identical to a fresh run) | black box (CR-2) | flag names and help text |
+| `consul validate` and `consul agent` runs of the pinned image in `--network none` containers, and one server on a private `--internal` network, as `fixtures/config/record.sh` | black box (CR-2) | validation texts, `DebugConfig`, files in the data directory |
+| `docs/protocol/licenses.md` | project | Licence rules; no 2.x source and no 1.16.1 source was opened for this section |
+
+No release notes or changelogs were read. Where docs and observation differ, both are listed (section 9.3); the observation is what the pinned image does.
+
+### 9.2 Keys
+
+"Observed default" is the `DebugConfig` field of a server started without the key (`golden/leave-defaults.fields`, `server.json`). "Validation" gives the exact text of `consul validate` (`golden/validate-NAME.stdout`) or of the failing start (`golden/CASE.log`).
+
+| Key | Type | Docs default | Observed default | Validation (observed) | Reloadable |
+|---|---|---|---|---|---|
+| `raft_protocol` (flag `-raft-protocol`) | int | not stated; "Equivalent to the `-raft-protocol` command-line flag" | `RaftProtocol` 3 | 3 valid, also on a client; 2 and 4: `raft_protocol version N is not supported by this version of Consul` (validate `rp2`, `rp4`; start `raft-protocol-bad`); string: decode error `'raft_protocol' expected type 'int'` | not stated |
+| `raft_snapshot_threshold` | int | 16384 | `RaftSnapshotThreshold` 16384 | string: decode error `expected type 'int'` | yes, `consul reload` or SIGHUP (docs) |
+| `raft_snapshot_interval` | duration | `30s` | `RaftSnapshotInterval` `30s` | | yes (docs) |
+| `raft_trailing_logs` | int | 10000 | `RaftTrailingLogs` **10240** | | yes (docs) |
+| `raft_logstore.backend` | string `boltdb` or `wal` | `wal` | `RaftLogStoreConfig.Backend` `"default"`; a fresh server has `raft/wal/` (section 9.3) | `raft_logstore.backend must be one of 'boltdb' or 'wal'` | not stated |
+| `raft_logstore.disable_log_cache` | bool | not stated (docs: for performance tests) | `false` | | not stated |
+| `raft_logstore.verification.enabled`, `.interval` | bool, duration | no default for `interval`; docs: leader only, recommend 30s to 5m | `false`, `0s`; `enabled = true` without `interval` validates | | not stated |
+| `raft_logstore.boltdb.no_freelist_sync` | bool | not stated | `false` | | not stated |
+| `raft_logstore.wal.segment_size_mb` | int MB | 64 | `WAL.SegmentSize` 67108864 bytes; `8` gives 8388608 (`raft-set`) | | not stated |
+| `raft_logstore.<other>` | | | | `invalid config key raft_logstore.zzz` | |
+| `session_ttl_min` | duration | `10s` | `SessionTTLMin` `0s` | `session_ttl_min: invalid duration: "abc": time: invalid duration "abc"`; `-5s` validates | not stated |
+| `reconnect_timeout`, `reconnect_timeout_wan` | duration | 72h; docs minimum 8h | `ReconnectTimeoutLAN`, `...WAN` `0s` | `1h` validates and the agent starts (`reconnect-1h`: `1h0m0s`); `8h` and `9h` show as `8h0m0s`, `9h0m0s` | not stated |
+| `bind_addr` | address | `0.0.0.0` | | several addresses: `bind_addr cannot contain multiple addresses. Use 'addresses.{dns,http,https}' instead.`; `999.1.1.1`: `bind_addr: invalid ip address: 999.1.1.1` (start `fail-bad-bind`) | not stated |
+| `serf_lan`, `serf_wan` (bind addresses; flags `-serf-lan-bind`, `-serf-wan-bind`) | address | follows `bind_addr` | `SerfBindAddrLAN` `tcp://<bind>:8301`, `SerfBindAddrWAN` `tcp://<bind>:8302` | `serf_lan: invalid ip address: nothost.invalid` | not stated |
+| `serf_lan_allowed_cidrs`, `serf_wan_allowed_cidrs` | list of CIDR | no default | `[]` | not tested | not stated |
+| `advertise_addr`, `advertise_addr_wan` | address or template | the bind address; WAN: `advertise_addr` | with `bind_addr` `0.0.0.0` and one interface: that interface's address (`addr-default`: `127.0.0.1`; reference server: its 10.89.240.x address) | `0.0.0.0`: `Advertise address cannot be 0.0.0.0, :: or [::]` | not stated |
+| `ports.server` (`-server-port`), `ports.serf_lan` (`-serf-lan-port`), `ports.serf_wan` (`-serf-wan-port`) | int | 8300, 8301, 8302 | `ServerPort` 8300, `SerfPortLAN` 8301, `SerfPortWAN` 8302 | `ports.server = -1`: `server-port must be greater than zero` | not stated |
+| `leave_on_terminate` | bool | server `false` | `LeaveOnTerm` `false` (client: `true`, `golden/client-defaults.fields`) | string: `'leave_on_terminate' expected type 'bool'` | not stated |
+| `skip_leave_on_interrupt` | bool | server `true` | `SkipLeaveOnInt` `true` (client: `false`) | | not stated |
+| `performance.raft_multiplier` | int | 5 when omitted or 0 | election and heartbeat 5s (section 9.7) | 0, -1, 11: `performance.raft_multiplier cannot be N. Must be between 1 and 10`; 1 to 10 valid | not stated |
+| `performance.leave_drain_time` | duration | `5s` | `LeaveDrainTime` `5s` | | not stated |
+| `server_rejoin_age_max` | duration | `168h`, minimum `6h` | `ServerRejoinAgeMax` `168h0m0s` | not tested | not stated |
+| `rejoin_after_leave` (flag `-rejoin`) | bool | `false` | `false` | | not stated |
+| `retry_join`, `retry_interval`, `retry_max` and the `_wan` forms | list, duration, int | none, `30s`, `0` (infinite) | `RetryJoinLAN` `[]`, `30s`, 0 | `-retry-max=2` with an unreachable address: three joining attempts, then `Retry join failed: error="agent: max join LAN retry exhausted, exiting"`, exit code 1 (`fail-retry-max`) | not stated |
+| `bootstrap`, `bootstrap_expect` | bool, int | none | `false`, 0 | `bootstrap_expect cannot be -1. Must be greater than or equal to zero`; on a client: `'bootstrap_expect > 0' requires 'server = true'` and `'bootstrap = true' requires 'server = true'`; both: mutually exclusive (section 3); with `-dev`: `'bootstrap_expect > 0' not allowed in dev mode` | not stated |
+| `node_id` | string | generated and persisted | `DisableHostNodeID` `true` | `abc` validates (no format check by `validate`) | not stated |
+| `node_name` | string | hostname | | a name with a space or a dot validates with a warning that it "will not be discoverable via DNS due to invalid characters" | not stated |
+| `datacenter` | string | `dc1` | | `datacenter cannot be empty`; `a b`: `datacenter can only contain lowercase alphanumeric, - or _ characters. received: "a b"` | not stated |
+| `encrypt` | base64 string | none | `EncryptKey` `"hidden"` | not base64: `encrypt has invalid key: illegal base64 data at input byte 0` (validate and start); 16 bytes validates; start with a 4-byte key: `Failed to configure keyring: Invalid key: key size must be 16, 24 or 32 bytes` | not stated |
+| `disable_keyring_file` (flag `-disable-keyring-file`) | bool | `false`; installed keys lost on shutdown | `false` | | not stated |
+| `tombstone_gc` | none | | | `invalid config key tombstone_gc`; also `tombstone_ttl` and `kv_tombstone_gc` | |
+
+**Tombstone GC period.** No docs page read names a key for it, and the three names tried above are unknown keys in the pinned image. `DebugConfig` has no tombstone field either. So spec 05 section 3's `tombstone_gc` is not a Consul config key. Whether another name exists cannot be proved by trying names; the period itself is a behaviour for the task 3 facts (*open* here).
+
+### 9.3 Docs and observation differ
+
+| Item | Docs | Observed |
+|---|---|---|
+| `raft_trailing_logs` default | 10000 | `RaftTrailingLogs` 10240 |
+| `raft_logstore.backend` default | `wal` | `DebugConfig` says `"default"`; the data directory of a server with no setting holds `raft/wal/` (`wal-meta.db` and a `.wal` segment) and no `raft.db` |
+| `session_ttl_min` default | `10s` | `DebugConfig` `0s`; the HTTP API refuses a TTL below 10s or above 24h, `Invalid Session TTL '9000000000', must be between [10s=24h0m0s]`, and accepts `10s` and `24h` (reference cluster, `PUT /v1/session/create`; not in a golden file). With `session_ttl_min = "11s"` set, `DebugConfig` shows `11s`; the effect on the accepted range was not tested |
+| `reconnect_timeout` | default 72h, at least 8h | `DebugConfig` `0s` unset; `1h` is accepted by `validate` and at start |
+| `raft_multiplier` 0 | "default 5 when omitted or 0" | an explicit 0 is refused by `validate` and at start |
+| `encrypt` length | 32 bytes | 16, 24 or 32 bytes are accepted at start |
+| WAN `gossip_nodes` default | 4 | `GossipWANGossipNodes` 3 on a server (`server.json`) |
+| `disable_host_node_id` default | `false` | `DisableHostNodeID` `true` on a server and on the reference client (the client was read ad hoc) |
+
+### 9.4 Merge and precedence (observed)
+
+`golden/prec-*.fields`. Files `cfg/p1.json` (`-config-file`) and `cfg/dir/` (`-config-dir`: `a.json`, `b.json`, `c.hcl`, `d.txt`) differ in `datacenter`, `ports.server`, `retry_join` and `node_meta`.
+
+| Rule | Evidence |
+|---|---|
+| Files and directories are applied in the order given on the command line; inside a directory, in file-name order; a `.txt` file is skipped with a warning. For a scalar the later value wins | `prec-dir-last`: `datacenter` `hclfile` (from `c.hcl`, after `p1.json`, `a.json`, `b.json`), `ports.server` 9301; `prec-file-last`: `filedc`, 9300 |
+| Lists append in load order | `RetryJoinLAN` `[10.0.0.1, 10.0.0.2, 10.0.0.3]` with `p1.json` first, `[10.0.0.2, 10.0.0.3, 10.0.0.1]` with it last |
+| Maps and nested blocks merge key by key | `NodeMeta` `{a: 1, b: 2}` from two files; `ports` keys from three sources |
+| A command-line flag beats every file, whatever its position on the command line | `prec-all`, `prec-flag-before-file`: `Datacenter` `clidc`, `NodeName` `clinode` |
+| A flag list is prepended to the file lists | `RetryJoinLAN` `[10.0.0.9, 10.0.0.1, ...]` |
+| Flags that name a map merge with files | `-node-meta=z:1` plus `node_meta` of the file: `{a: 1, z: 1}` |
+| `-hcl` beats a flag and a file, whatever the order | `prec-hcl-flag`, `prec-flag-hcl`, `prec-hcl-before-flag`: `hcldc`; `prec-hcl-file-flag`: `NodeName` `hclnode` against flag `flagnode` and file `filenode` |
+| The reference compose files list `retry_join` twice | The image's wrapper script adds `-config-dir=/consul/config` (visible in `ps`), which holds `server.hcl`, and the compose command also passes `-config-file=` for the same file, so `RetryJoinLAN` has six entries on the reference servers. `fixtures/config/record.sh` runs with `--entrypoint consul` to avoid it |
+
+The docs state only "Command-line arguments take precedence over configuration files" (section 3) and that `-hcl` is "appended to the configuration". The `-hcl` over flag rule is observation only.
+
+### 9.5 What `-dev` sets
+
+`golden/dev.json` (agent `consul agent -dev -node=n1 -node-id=...`, no network) against `golden/server.json` (a server with the reference `server.hcl`, `-data-dir=/tmp/d`, on an internal network at 10.89.241.11). Docs: "Enable development server mode"; "does not write any data to disk".
+
+Fields that differ because of `-dev`, with the server value:
+
+| `DebugConfig` field | `-dev` | Server |
+|---|---|---|
+| `DevMode` | `true` | `false` |
+| `ServerMode` | `true` (no `-server` flag) | `true` |
+| `DataDir` | `""` (memory only) | the `-data-dir` |
+| `BindAddr`, `AdvertiseAddrLAN`, `AdvertiseAddrWAN`, `ClientAddrs` | `127.0.0.1` | bind and client addresses of the config |
+| `GRPCPort` | 8502 (`GRPCAddrs` `tcp://127.0.0.1:8502`) | -1 (`GRPCTLSPort` 8503 in both) |
+| `UIConfig.Enabled` | `true` | `false` (`-ui` sets it, `golden/ui-flag.fields`) |
+| `EnableDebug` | `true` | `false` |
+| `DisableKeyringFile` | `true` | `false` |
+| `DisableAnonymousSignature` | `true` | `false` |
+| `Logging.LogLevel` | `DEBUG` | `INFO` (config value) |
+| `ConsulRaftElectionTimeout`, `...HeartbeatTimeout`, `...LeaderLeaseTimeout` | `52ms`, `35ms`, `20ms` | 5s, 5s, 2.5s (multiplier 5) |
+| `ConsulServerHealthInterval`, `ConsulCoordinateUpdatePeriod` | `10ms`, `100ms` | `2s`, `5s` |
+| `GossipLANGossipInterval`, `...ProbeInterval`, `...ProbeTimeout`, `...SuspicionMult` | `100ms`, `100ms`, `100ms`, 3 | `200ms`, `1s`, `500ms`, 4 |
+| `GossipWANGossipInterval`, `...ProbeInterval`, `...ProbeTimeout`, `...SuspicionMult` | `100ms`, `100ms`, `100ms`, 3 | `500ms`, `5s`, `3s`, 6 |
+
+All other `DebugConfig` fields are equal (the golden diff lists the 42 keys that differ; the rest of them differ by the flags and files alone: node, datacenter, `RetryJoinLAN`, `BootstrapExpect`, the address-derived ports and listener lists, `TaggedAddresses`, `PrimaryDatacenter`). `Bootstrap` is `false` in both; the dev agent still elects itself (ad hoc run, not in a golden file: log lines `initial configuration: index=1 servers="[{Suffrage:Voter ID:<node-id> Address:127.0.0.1:8300}]"`, `entering follower state`, `heartbeat timeout reached, starting election`).
+
+`-dev` refusals: `-bootstrap-expect=3`: `'bootstrap_expect > 0' not allowed in dev mode`; `-server=false`: `Failed to start Consul client: Config must provide a DataDir`, exit 1. `-dev -data-dir=/tmp/dd` shows `DataDir` `/tmp/dd` with `DevMode` `true` (ad hoc run, not in a golden file; whether it then writes there is *open*). `-dev` with `-datacenter=x`, `-node`, `-client`, `-bind` takes them (ad hoc).
+
+### 9.6 `encrypt` and the keyring files
+
+`golden/keyring.txt` (test keys made from the fixed text `unsu-test-key-not-a-secret-0000N`).
+
+- First start with `-encrypt=K1` writes `<data_dir>/serf/local.keyring` (LAN) and `<data_dir>/serf/remote.keyring` (WAN). Each is a JSON array of the base64 keys, no trailing newline, mode 600; the `serf` directory is mode 700 (`local.snapshot` and `remote.snapshot` are 644).
+- A later start with `-encrypt=K2`: warning `keyring doesn't include key provided with -encrypt, using keyring` once for `keyring=LAN` and once for `keyring=WAN`; the files and `consul keyring -list` still show only K1. The start banner prints `Gossip Encryption: true`.
+- A later start with no `-encrypt`: the keyring is still loaded (`consul keyring -list` shows K1 for LAN and WAN) although the banner prints `Gossip Encryption: false`. Whether the node then encrypts its gossip is *open* (needs two gossiping nodes; gossip.md section 5 is the place).
+- `-disable-keyring-file` with `-encrypt`: no keyring files are written; the key is in use for that run (`keyring -list` shows it; the banner says true) and gone on the next start (docs: "Any installed keys will be lost on shutdown").
+- `encrypt_verify_incoming` and `encrypt_verify_outgoing` default to `true` (docs, and `StaticRuntimeConfig` in `dev.json`).
+- Keys never appear in `/v1/agent/self`: `EncryptKey` is `"hidden"`.
+
+### 9.7 `performance.raft_multiplier`
+
+`golden/mult-N.fields`, server with `bootstrap`. Observed: `ConsulRaftElectionTimeout` and `ConsulRaftHeartbeatTimeout` equal N seconds; `ConsulRaftLeaderLeaseTimeout` is N x 500ms; `ConsulServerHealthInterval` stays `2s` and `ConsulCoordinateUpdatePeriod` `5s`.
+
+| `raft_multiplier` | Election and heartbeat timeout | Leader lease timeout |
+|---|---|---|
+| 1 | 1s | 500ms |
+| 2 | 2s | 1s |
+| 5 (unset) | 5s | 2.5s |
+| 10 | 10s | 5s |
+
+Docs: 1 is the highest-performance mode, maximum 10.
+
+### 9.8 Start-up failures and log lines
+
+Exit code 1 in every row (`golden/fail-*.{code,log}`, timestamps removed).
+
+| Start | Message |
+|---|---|
+| `-server` without data dir | `==> data_dir cannot be empty` |
+| `-bootstrap-expect=3` without `-server` | `==> 'bootstrap_expect > 0' requires 'server = true'` |
+| `-bootstrap` and `-bootstrap-expect=3` | `==> 'bootstrap_expect > 0' and 'bootstrap = true' are mutually exclusive` |
+| `-encrypt=bad` | `==> encrypt has invalid key: illegal base64 data at input byte 0` |
+| `-encrypt` of 4 bytes | `[ERROR] agent: Error starting agent: error="Failed to configure keyring: Invalid key: key size must be 16, 24 or 32 bytes"`, then `Exit code: code=1` |
+| `-bind=999.1.1.1` | `bind_addr: invalid ip address: 999.1.1.1` |
+| `-raft-protocol=2` | `==> raft_protocol version 2 is not supported by this version of Consul` |
+
+Operator-facing lines seen in the logs of the reference servers (`[WARN]`, `[INFO]`; text only, timing and addresses vary): `agent: bootstrap_expect > 0: expecting 3 servers` (WARN, also `bootstrap = true: do not enable unless necessary`); `agent: Joining cluster...: cluster=LAN`; `agent: (LAN) joining: lan_addresses=[...]`; `agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=N`; `agent.server: Found expected number of peers, attempting bootstrap: peers="a:8300,b:8300,c:8300"`; `agent.server.raft: entering leader state`; `agent.server: cluster leadership acquired`; `agent.server: New leader elected: payload=<node>`; `agent: Consul agent running!`; and the start banner block (`Version`, `Node ID`, `Node name`, `Datacenter`, `Server: true (Bootstrap: false)`, `Client Addr`, `Cluster Addr: <ip> (LAN: 8301, WAN: 8302)`, `Gossip Encryption`, `ACL Enabled`, TLS lines). Not required for compatibility; unsu writes its own (CLI-004).
+
+## 10. How to reproduce section 9
+
+`fixtures/config/record.sh [OUTDIR]` (needs podman and python3) writes, per case: `NAME.cmd` (arguments after `consul`), and `NAME.json` (whole `DebugConfig`, `dev` and `server`), `NAME.fields` (chosen fields) or `NAME.{code,log}` (a start that exits), plus `validate-NAME.{cmd,stdout,stderr,code}` for each file in `fixtures/config/cfg/validate/` and `keyring.txt`. Recorded twice from scratch (`diff -r` empty; three earlier runs, made before four cases were added, were also identical). `validate` and the agents run in `--network none` containers; only the `server` case uses the `--internal` network `unsu_cfgrec` (10.89.241.0/24), which has no route out. A `.log` file holds only the filtered lines of section 9.8.
+
+`cfg/validate/` holds one file per case; the `-hcl` fragments are in the `.cmd` files.
+
+## 11. Open items (server subset)
+
+- Tombstone GC period: value and trigger (task 3). No config key found (section 9.2).
+- Effects not exercised: `reconnect_timeout` on a failed member, `leave_on_terminate` and `skip_leave_on_interrupt` on SIGTERM and SIGINT, `session_ttl_min` on the accepted TTL range.
+- Whether the gossip keyring loaded without `-encrypt` encrypts traffic (section 9.6).
+- The reference cluster logs `raft log verifier` lines (routine started on the leader, `verification checksum OK` on all servers) although `RaftLogStoreConfig.Verification.Enabled` is `false`.
+- Which interface `advertise_addr` takes when `bind_addr` is `0.0.0.0` and the host has several; `addresses.*` and `client_addr` templates.
+- Reloadability beyond the docs list for every key in section 9.2 marked "not stated".
+- `-segment`, `-read-replica`, `-non-voting-server` are Enterprise-only per the help text and were not run.

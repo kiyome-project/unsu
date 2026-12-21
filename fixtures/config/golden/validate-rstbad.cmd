@@ -1,0 +1,1 @@
+validate /c/rstbad.json

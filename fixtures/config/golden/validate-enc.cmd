@@ -1,0 +1,1 @@
+validate /c/enc.json

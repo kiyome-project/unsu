@@ -1,0 +1,1 @@
+{"datacenter":"dirdc","retry_join":["10.0.0.2"],"ports":{"http":8500},"node_meta":{"b":"2"}}

@@ -1,0 +1,4 @@
+[WARN]  agent: bootstrap = true: do not enable unless necessary
+[WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+[ERROR] agent: Error starting agent: error="Failed to configure keyring: Invalid key: key size must be 16, 24 or 32 bytes"
+[INFO]  agent: Exit code: code=1

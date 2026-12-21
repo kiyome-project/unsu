@@ -1,0 +1,3 @@
+LeaveOnTerm = true
+SkipLeaveOnInt = false
+SessionTTLMin = "11s"

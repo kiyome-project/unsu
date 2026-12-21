@@ -1,0 +1,4 @@
+Config validation failed: 1 error occurred:
+	* session_ttl_min: invalid duration: "abc": time: invalid duration "abc"
+
+

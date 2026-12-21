@@ -1,0 +1,1 @@
+RaftLogStoreConfig = {"Backend": "boltdb", "BoltDB": {"NoFreelistSync": true}, "DisableLogCache": true, "Verification": {"Enabled": false, "Interval": "0s"}, "WAL": {"SegmentSize": 67108864}}

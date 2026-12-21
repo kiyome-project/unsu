@@ -1,0 +1,4 @@
+LeaveOnTerm = true
+SkipLeaveOnInt = false
+ServerMode = false
+SessionTTLMin = "0s"

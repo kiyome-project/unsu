@@ -1,0 +1,10 @@
+BindAddr = "127.0.0.1"
+AdvertiseAddrLAN = "10.1.1.1"
+AdvertiseAddrWAN = "10.2.2.2"
+RPCBindAddr = "tcp://127.0.0.1:9300"
+RPCAdvertiseAddr = "tcp://10.1.1.1:9300"
+SerfBindAddrLAN = "tcp://127.0.0.2:9301"
+SerfBindAddrWAN = "tcp://127.0.0.3:9302"
+SerfAdvertiseAddrLAN = "tcp://10.1.1.1:9301"
+SerfAdvertiseAddrWAN = "tcp://10.2.2.2:9302"
+TaggedAddresses = {"lan": "10.1.1.1", "lan_ipv4": "10.1.1.1", "wan": "10.2.2.2", "wan_ipv4": "10.2.2.2"}

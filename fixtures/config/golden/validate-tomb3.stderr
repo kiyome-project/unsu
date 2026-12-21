@@ -1,0 +1,4 @@
+Config validation failed: failed to parse /c/tomb3.json: 1 error occurred:
+	* invalid config key kv_tombstone_gc
+
+

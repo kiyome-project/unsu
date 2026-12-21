@@ -1,0 +1,2 @@
+[ERROR] agent: Error starting agent: error="Failed to start Consul client: Config must provide a DataDir"
+[INFO]  agent: Exit code: code=1

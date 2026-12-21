@@ -1,0 +1,1 @@
+validate /c/ui.json

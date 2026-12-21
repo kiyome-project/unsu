@@ -1,0 +1,7 @@
+LeaveOnTerm = false
+SkipLeaveOnInt = true
+LeaveDrainTime = "5s"
+SessionTTLMin = "0s"
+ReconnectTimeoutLAN = "0s"
+ServerRejoinAgeMax = "168h0m0s"
+RejoinAfterLeave = false

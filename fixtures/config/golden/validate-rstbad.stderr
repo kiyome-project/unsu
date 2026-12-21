@@ -1,0 +1,3 @@
+Config validation failed: failed to parse /c/rstbad.json: decoding failed due to the following error(s):
+
+'raft_snapshot_threshold' expected type 'int', got unconvertible type 'string'

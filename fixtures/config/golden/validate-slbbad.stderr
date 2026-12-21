@@ -1,0 +1,4 @@
+Config validation failed: 1 error occurred:
+	* serf_lan: invalid ip address: nothost.invalid
+
+

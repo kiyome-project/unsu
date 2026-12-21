@@ -1,0 +1,11 @@
+Datacenter = "clidc"
+NodeName = "clinode"
+RetryJoinLAN = ["10.0.0.9", "10.0.0.1", "10.0.0.2", "10.0.0.3"]
+ServerPort = 9301
+DNSPort = 9600
+SerfPortLAN = 9400
+NodeMeta = {"a": "1", "b": "2"}
+LeaveOnTerm = true
+SessionTTLMin = "11s"
+RetryJoinIntervalLAN = "7s"
+RetryJoinMaxAttemptsLAN = 3

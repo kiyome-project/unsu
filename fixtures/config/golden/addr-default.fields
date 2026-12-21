@@ -1,0 +1,7 @@
+BindAddr = "0.0.0.0"
+AdvertiseAddrLAN = "127.0.0.1"
+AdvertiseAddrWAN = "127.0.0.1"
+RPCBindAddr = "tcp://0.0.0.0:8300"
+RPCAdvertiseAddr = "tcp://127.0.0.1:8300"
+SerfBindAddrLAN = "tcp://0.0.0.0:8301"
+SerfAdvertiseAddrLAN = "tcp://127.0.0.1:8301"

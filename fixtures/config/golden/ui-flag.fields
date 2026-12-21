@@ -1,0 +1,1 @@
+UIConfig = {"ContentPath": "/ui/", "DashboardURLTemplates": {}, "Dir": "", "Enabled": true, "MetricsProvider": "", "MetricsProviderFiles": [], "MetricsProviderOptionsJSON": "", "MetricsProxy": {"AddHeaders": [], "BaseURL": "", "PathAllowlist": []}}
