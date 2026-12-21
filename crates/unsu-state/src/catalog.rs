@@ -7,7 +7,7 @@ use unsu_structs::{DeregisterRequest, HealthCheck, Node, NodeService, RegisterRe
 
 use crate::data::{Data, Index, Key, Write};
 use crate::error::StateError;
-use crate::table::Table;
+use crate::table::{IndexKey, Table};
 use crate::watch::WatchKey;
 
 /// Primary keys filed under `group` in `index`, in key order.
@@ -112,6 +112,25 @@ impl Data {
     ) -> impl Iterator<Item = (&'a Arc<Node>, &'a Arc<NodeService>)> + 'a {
         members(&self.services_by_name, name)
             .filter_map(|k| Some((self.nodes.get(&k.0)?, self.services.get(k)?)))
+    }
+
+    /// The index a read of the service `name` reports
+    /// (`catalog/service/:name`, `health/service/:name`): its
+    /// [`IndexKey::Service`] entry, or for a name without instances the
+    /// later of [`IndexKey::ServiceKind`] and
+    /// [`IndexKey::ServiceLastExtinction`].
+    // ruling: this reproduces every service-read rank of `index-tables.json` with named entries
+    // alone — row 2 (a bare node add moves `ServiceKind`) and row 17 (a node delete moves neither
+    // entry) included; no table index is needed.
+    #[must_use]
+    pub fn service_index(&self, name: &str) -> u64 {
+        self.index_entries
+            .get(&IndexKey::Service(name.to_owned()))
+            .copied()
+            .unwrap_or_else(|| {
+                self.index_entry(&IndexKey::ServiceKind)
+                    .max(self.index_entry(&IndexKey::ServiceLastExtinction))
+            })
     }
 
     /// The services of `node`, by service ID.
@@ -265,7 +284,19 @@ impl Write<'_> {
             return Ok(());
         }
         self.touch(Table::Nodes, &[WatchKey::Node(node.node.clone())]);
-        self.touch(Table::NodeRegistrations, &[]);
+        // ruling: a node update moves the entries of the services on it — the Phase 1 snapshot has
+        // `peer.~:service.web` at 22 and `.consul` at 54, the ModifyIndex of a node hosting them
+        // and of no instance.
+        let names: Vec<String> = self
+            .data()
+            .node_services(&node.node)
+            .map(|s| s.service.clone())
+            .collect();
+        for name in names {
+            self.set_entry(IndexKey::Service(name));
+        }
+        self.set_entry(IndexKey::Node(node.node.clone()));
+        self.set_entry(IndexKey::ServiceKind);
         self.data_mut()
             .nodes
             .insert(node.node.clone(), Arc::new(node));
@@ -302,16 +333,22 @@ impl Write<'_> {
             WatchKey::ServiceName(service.service.clone()),
             WatchKey::NodeServices(node.to_owned()),
         ];
+        let name = service.service.clone();
         let data = self.data_mut();
-        if let Some(old) = old {
+        if let Some(old) = &old {
             data.services_by_name
                 .remove(&(old.service.clone(), k.clone()));
             keys.push(WatchKey::ServiceName(old.service.clone()));
         }
-        data.services_by_name
-            .insert((service.service.clone(), k.clone()));
+        data.services_by_name.insert((name.clone(), k.clone()));
         data.services.insert(k, Arc::new(service));
         self.touch(Table::Services, &keys);
+        if let Some(old) = old {
+            self.move_service_entry(&old.service);
+        }
+        self.move_service_entry(&name);
+        self.set_entry(IndexKey::Node(node.to_owned()));
+        self.set_entry(IndexKey::ServiceKind);
         Ok(())
     }
 
@@ -354,7 +391,9 @@ impl Write<'_> {
         if let Some(old) = old {
             keys.push(WatchKey::ServiceChecks(old.service_name.clone()));
             self.unindex_check(&old);
+            self.move_check_entries(&old);
         }
+        self.move_check_entries(&check);
         let data = self.data_mut();
         data.checks_by_status
             .insert((check.status.clone(), k.clone()));
@@ -370,10 +409,9 @@ impl Write<'_> {
 
     /// Removes the node `name` with its services and checks.
     pub fn delete_node(&mut self, name: &str) {
-        if self.data_mut().nodes.remove(name).is_none() {
+        if self.data().node(name).is_none() {
             return;
         }
-        self.touch(Table::Nodes, &[WatchKey::Node(name.to_owned())]);
         let services: Vec<String> = self
             .data()
             .node_services(name)
@@ -390,6 +428,10 @@ impl Write<'_> {
         for id in checks {
             self.delete_check(name, &id);
         }
+        let data = self.data_mut();
+        data.nodes.remove(name);
+        data.index_entries.remove(&IndexKey::Node(name.to_owned()));
+        self.touch(Table::Nodes, &[WatchKey::Node(name.to_owned())]);
     }
 
     /// Removes the service `id` of `node` with its checks.
@@ -419,6 +461,9 @@ impl Write<'_> {
             ],
         );
         self.touch(Table::Checks, &[]);
+        self.move_service_entry(&old.service);
+        self.set_entry(IndexKey::Node(node.to_owned()));
+        self.set_entry(IndexKey::ServiceKind);
     }
 
     /// Removes the check `id` of `node`.
@@ -427,6 +472,7 @@ impl Write<'_> {
             return;
         };
         self.unindex_check(&old);
+        self.move_check_entries(&old);
         self.touch(
             Table::Checks,
             &[
@@ -434,6 +480,47 @@ impl Write<'_> {
                 WatchKey::ServiceChecks(old.service_name.clone()),
             ],
         );
+    }
+
+    /// Moves the entry of the service `name`, or, if it has no instance
+    /// left, removes it and moves [`IndexKey::ServiceLastExtinction`].
+    fn move_service_entry(&mut self, name: &str) {
+        if members(&self.data().services_by_name, name)
+            .next()
+            .is_some()
+        {
+            self.set_entry(IndexKey::Service(name.to_owned()));
+        } else {
+            self.data_mut()
+                .index_entries
+                .remove(&IndexKey::Service(name.to_owned()));
+            self.set_entry(IndexKey::ServiceLastExtinction);
+        }
+    }
+
+    /// Moves the entries a check write or delete moves: its node's, and its
+    /// service's or, for a node check, those of every service on its node
+    /// (`health/service/:name` carries node checks, `http-api.md` §3.4.2).
+    fn move_check_entries(&mut self, check: &HealthCheck) {
+        let names: Vec<String> = if check.service_id.is_empty() {
+            self.data()
+                .node_services(&check.node)
+                .map(|s| s.service.clone())
+                .collect()
+        } else {
+            // The service as it is now: a check's ServiceName can be stale, and a service being
+            // deleted moves its own entry.
+            self.data()
+                .services
+                .get(&key(&check.node, &check.service_id))
+                .map(|s| s.service.clone())
+                .into_iter()
+                .collect()
+        };
+        for name in names {
+            self.set_entry(IndexKey::Service(name));
+        }
+        self.set_entry(IndexKey::Node(check.node.clone()));
     }
 
     /// Removes `check` from the check indexes.

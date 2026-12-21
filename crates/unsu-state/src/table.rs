@@ -25,14 +25,6 @@ pub enum Table {
     PreparedQueries,
     /// System metadata.
     SystemMetadata,
-    /// Node inserts and updates, not deletes: the node part of what a
-    /// service read reports. Not a Consul table, so not in [`Table::ALL`]
-    /// and without an index record.
-    // ruling: a service read (`catalog/service/:name`, `health/service/:name`) reports
-    // max(NodeRegistrations, Services, Checks), not max(Nodes, Services, Checks) as http-api.md
-    // §3.4.2 summarises — index-tables row 2 (a bare node add moved it) and row 17 (deleting a
-    // node without services did not) fit no other table set.
-    NodeRegistrations,
 }
 
 impl Table {
@@ -63,7 +55,6 @@ impl Table {
             Self::Coordinates => "coordinates",
             Self::PreparedQueries => "prepared-queries",
             Self::SystemMetadata => "system-metadata",
-            Self::NodeRegistrations => "node-registrations",
         }
     }
 
@@ -71,5 +62,66 @@ impl Table {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.name() == name)
+    }
+}
+
+/// A named index entry: a type-16 index record that is not a table's,
+/// kept per node or per service name or for one service kind
+/// (`snapshot.md` §6, §8.2). [`name`](IndexKey::name) is the record's key.
+///
+/// What moves them (`catalog.rs`):
+/// - `Node(n)`: any write of the node `n`, its services or its checks; it
+///   goes with the node;
+/// - `Service(s)`: a write of an instance of `s`, of a check bound to one,
+///   of a node check or a node update on a node with one; it goes with the
+///   last instance, which sets `ServiceLastExtinction`;
+/// - `ServiceKind`: node inserts and updates and service writes and
+///   deletes, not node deletes.
+// ruling: `Node(n)` moves on writes of the node's services and checks too — `http-api.md` §4.3
+// says `catalog/node/:node` answers "an index of the node's entries"; the snapshot's
+// `peer.~:node.*` values (node ModifyIndex) do not contradict it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum IndexKey {
+    /// `peer.~:node.<name>`
+    Node(String),
+    /// `peer.~:service.<name>`
+    Service(String),
+    /// `peer.~:service_kind.typical`
+    ServiceKind,
+    /// `peer.~:service_last_extinction`
+    ServiceLastExtinction,
+}
+
+const NODE: &str = "peer.~:node.";
+const SERVICE: &str = "peer.~:service.";
+const SERVICE_KIND: &str = "peer.~:service_kind.typical";
+const SERVICE_LAST_EXTINCTION: &str = "peer.~:service_last_extinction";
+
+impl IndexKey {
+    /// The entry's key in snapshot index records.
+    #[must_use]
+    pub fn name(&self) -> String {
+        match self {
+            Self::Node(n) => format!("{NODE}{n}"),
+            Self::Service(s) => format!("{SERVICE}{s}"),
+            Self::ServiceKind => SERVICE_KIND.to_owned(),
+            Self::ServiceLastExtinction => SERVICE_LAST_EXTINCTION.to_owned(),
+        }
+    }
+
+    /// The entry with this index-record key, if unsu models it.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            SERVICE_KIND => Some(Self::ServiceKind),
+            SERVICE_LAST_EXTINCTION => Some(Self::ServiceLastExtinction),
+            _ => name
+                .strip_prefix(NODE)
+                .map(|n| Self::Node(n.to_owned()))
+                .or_else(|| {
+                    name.strip_prefix(SERVICE)
+                        .map(|s| Self::Service(s.to_owned()))
+                }),
+        }
     }
 }

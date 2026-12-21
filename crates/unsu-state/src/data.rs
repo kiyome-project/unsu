@@ -5,7 +5,7 @@ use std::sync::Arc;
 use imbl::{OrdMap, OrdSet};
 use unsu_structs::{HealthCheck, Node, NodeService};
 
-use crate::table::Table;
+use crate::table::{IndexKey, Table};
 use crate::watch::WatchKey;
 
 /// A `(node, ID)` key: services by service ID, checks by check ID.
@@ -33,6 +33,29 @@ pub struct Data {
     pub(crate) checks_by_service: OrdSet<(String, String, String)>,
     /// Check keys by status.
     pub(crate) checks_by_status: Index,
+    /// Named index entries unsu models.
+    pub(crate) index_entries: OrdMap<IndexKey, u64>,
+    /// Index records unsu does not model, by key, kept for the next
+    /// snapshot (filled by a restore).
+    pub(crate) other_index: OrdMap<String, u64>,
+}
+
+impl Data {
+    /// The index of a named entry (0 if it has none).
+    #[must_use]
+    pub fn index_entry(&self, key: &IndexKey) -> u64 {
+        self.index_entries.get(key).copied().unwrap_or(0)
+    }
+
+    /// Every named entry with its index, in key order.
+    pub fn index_entries(&self) -> impl Iterator<Item = (&IndexKey, u64)> {
+        self.index_entries.iter().map(|(k, i)| (k, *i))
+    }
+
+    /// Index records unsu does not model, by key.
+    pub fn other_index_entries(&self) -> impl Iterator<Item = (&str, u64)> {
+        self.other_index.iter().map(|(k, i)| (k.as_str(), *i))
+    }
 }
 
 /// unsu's state store: one writer, any number of readers.
@@ -42,7 +65,9 @@ pub type Snapshot = kiyome_state::Snapshot<Data, Table>;
 /// A cloneable read handle on a [`Store`].
 pub type Reader = kiyome_state::Reader<Data, Table>;
 
-/// The index a read over some tables reports (`http-api.md` §3.4.2).
+/// The index a read over some tables reports (`http-api.md` §3.4.2): the
+/// highest of their indexes. Implemented for the state a [`Snapshot`]
+/// derefs to; import the trait to call it on one.
 pub trait TableIndexFor {
     /// The highest index of `tables` (0 if none was written).
     fn table_index_for(&self, tables: &[Table]) -> u64;
@@ -98,6 +123,12 @@ impl Write<'_> {
 
     pub(crate) fn data_mut(&mut self) -> &mut Data {
         self.txn.data_mut()
+    }
+
+    /// Moves the named entry `key` to this write's index.
+    pub(crate) fn set_entry(&mut self, key: IndexKey) {
+        let index = self.index();
+        self.data_mut().index_entries.insert(key, index);
     }
 
     /// Moves `table`'s index and each key's to this write's index.

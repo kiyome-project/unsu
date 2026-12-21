@@ -6,8 +6,9 @@
 //! - [`Write`] applies one Raft entry with Consul's write semantics, sets
 //!   `CreateIndex`/`ModifyIndex`, and marks the [`Table`]s and [`WatchKey`]s
 //!   it changed (STS-3). Dropping it discards the entry.
-//! - [`TableIndexFor::table_index_for`] is the index a read over some tables
-//!   reports (`http-api.md` §3.4.2).
+//! - A read reports the index of the tables it reads
+//!   ([`TableIndexFor::table_index_for`]) or of a named [`IndexKey`] entry
+//!   ([`Data::service_index`]), as `http-api.md` §3.4.2 records per route.
 //!
 //! Stored objects are the `unsu-structs` wire types, kept as `Arc`s and
 //! replaced whole on write.
@@ -20,5 +21,5 @@ mod watch;
 
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
 pub use error::StateError;
-pub use table::Table;
+pub use table::{IndexKey, Table};
 pub use watch::WatchKey;
