@@ -221,7 +221,7 @@ pub enum ApplyError {
 /// The replicated state machine: the store plus the apply.
 #[derive(Default)]
 pub struct Fsm {
-    store: Store,
+    pub(crate) store: Store,
 }
 
 fn decode<T: DeserializeOwned>(kind: MessageType, body: &[u8]) -> Result<T, ApplyError> {

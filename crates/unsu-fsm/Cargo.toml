@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 kiyome-codec.workspace = true
+kiyome-snapshot.workspace = true
 kiyome-state.workspace = true
 serde.workspace = true
 thiserror.workspace = true
@@ -18,6 +19,8 @@ unsu-structs.workspace = true
 
 [dev-dependencies]
 kiyome-testkit.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

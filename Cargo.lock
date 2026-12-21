@@ -625,6 +625,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiyome-snapshot"
+version = "0.3.1"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.3.1#30ade5c46c2238a8c36d3ad805a81ee4ed6e54da"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "kiyome-codec",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "thiserror",
+]
+
+[[package]]
 name = "kiyome-state"
 version = "0.3.1"
 source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.3.1#30ade5c46c2238a8c36d3ad805a81ee4ed6e54da"
@@ -1281,9 +1296,12 @@ name = "unsu-fsm"
 version = "0.1.0"
 dependencies = [
  "kiyome-codec",
+ "kiyome-snapshot",
  "kiyome-state",
  "kiyome-testkit",
+ "proptest",
  "serde",
+ "serde_json",
  "thiserror",
  "unsu-state",
  "unsu-structs",

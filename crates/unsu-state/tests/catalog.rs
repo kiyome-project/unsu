@@ -168,6 +168,9 @@ fn register_node_service_and_check() {
     };
     let snap = register(&mut store, 8, &other);
     assert_eq!(snap.services()["web"], ["v1", "primary", "v2"]);
+    // A second instance of a name moves the name's entry, not the kind's names.
+    assert_eq!(snap.service_index("web"), 8);
+    assert_eq!(snap.index_entry(&IndexKey::KindServiceNames), 7);
 
     // The same registration again changes nothing: no index moves.
     let again = register(&mut store, 9, &req);
@@ -470,6 +473,7 @@ fn deregister_node_removes_services_and_checks() {
             ("peer.~:node.ext-2".to_owned(), 9),
             ("peer.~:service_kind.typical".to_owned(), 9),
             ("peer.~:service_last_extinction".to_owned(), 9),
+            ("kind_service_names.typical".to_owned(), 9),
         ]
     );
 }
@@ -740,10 +744,14 @@ fn table_names_are_the_snapshot_index_keys() {
             named += 1;
         }
     }
-    // 6 nodes, 4 services and the service kind (no service went extinct).
-    assert_eq!(named, 11);
+    // 6 nodes, 4 services, the service kind and the kind's names (no service
+    // went extinct).
+    assert_eq!(named, 12);
     assert_eq!(IndexKey::from_name("peer.~:services"), None);
-    assert_eq!(IndexKey::from_name("kind_service_names.typical"), None);
+    assert_eq!(
+        IndexKey::from_name("kind_service_names.typical"),
+        Some(IndexKey::KindServiceNames)
+    );
     assert_eq!(Store::new().snapshot().other_index_entries().count(), 0);
 }
 

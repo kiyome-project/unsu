@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use imbl::{OrdMap, OrdSet};
+use imbl::{OrdMap, OrdSet, Vector};
 use unsu_structs::{
     AutopilotConfig, Coordinate, DirEntry, HealthCheck, Node, NodeService, PreparedQuery, Session,
     SystemMetadataEntry,
@@ -21,6 +21,9 @@ pub(crate) type Index = OrdSet<(String, Key)>;
 ///
 /// Every table is a persistent map, so a clone is cheap and shares structure
 /// with the original. Read it through a [`Snapshot`] (it derefs to `Data`).
+///
+/// Two `Data` are equal when their replicated state is: the lock delays,
+/// which are local to a replica, are left out.
 #[derive(Debug, Clone, Default)]
 pub struct Data {
     /// Nodes by name.
@@ -69,6 +72,59 @@ pub struct Data {
     /// Index records unsu does not model, by key, kept for the next
     /// snapshot (filled by a restore).
     pub(crate) other_index: OrdMap<String, u64>,
+    /// Snapshot records of types unsu does not model, `(type, msgpack
+    /// value)` in the order restored, written back unchanged on save
+    /// (FSM-3, ruling R12).
+    pub(crate) opaque: Vector<(u8, Arc<[u8]>)>,
+}
+
+impl PartialEq for Data {
+    fn eq(&self, other: &Self) -> bool {
+        // Destructured so that a new field cannot be left out by accident.
+        let Self {
+            nodes,
+            services,
+            services_by_name,
+            checks,
+            checks_by_service,
+            checks_by_status,
+            kvs,
+            kvs_by_session,
+            tombstones,
+            lock_delays: _,
+            sessions,
+            sessions_by_node,
+            coordinates,
+            queries,
+            queries_by_name,
+            queries_by_session,
+            metadata,
+            autopilot,
+            index_entries,
+            other_index,
+            opaque,
+        } = self;
+        *nodes == other.nodes
+            && *services == other.services
+            && *services_by_name == other.services_by_name
+            && *checks == other.checks
+            && *checks_by_service == other.checks_by_service
+            && *checks_by_status == other.checks_by_status
+            && *kvs == other.kvs
+            && *kvs_by_session == other.kvs_by_session
+            && *tombstones == other.tombstones
+            && *sessions == other.sessions
+            && *sessions_by_node == other.sessions_by_node
+            && *coordinates == other.coordinates
+            && *queries == other.queries
+            && *queries_by_name == other.queries_by_name
+            && *queries_by_session == other.queries_by_session
+            && *metadata == other.metadata
+            && *autopilot == other.autopilot
+            && *index_entries == other.index_entries
+            && *other_index == other.other_index
+            && *opaque == other.opaque
+    }
 }
 
 impl Data {
@@ -86,6 +142,12 @@ impl Data {
     /// Index records unsu does not model, by key.
     pub fn other_index_entries(&self) -> impl Iterator<Item = (&str, u64)> {
         self.other_index.iter().map(|(k, i)| (k.as_str(), *i))
+    }
+
+    /// Snapshot records of types unsu does not model, `(type, msgpack
+    /// value)`, in the order they were restored.
+    pub fn opaque_records(&self) -> impl Iterator<Item = (u8, &[u8])> {
+        self.opaque.iter().map(|(k, raw)| (*k, &**raw))
     }
 }
 

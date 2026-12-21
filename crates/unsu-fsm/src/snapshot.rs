@@ -1,0 +1,228 @@
+//! Consul snapshots: saving the state as an archive and restoring one
+//! (FSM-3, SNAP-001, SNAP-002; `docs/protocol/snapshot.md` §4 to §6).
+//!
+//! `state.bin` is the header `{LastIndex}` and then `[type][msgpack value]`
+//! records. Restore decodes every record into a [`Restore`] off the store
+//! and installs it only when all of them decoded, so a failed restore leaves
+//! the store, its index and its watches as they were. Records of types unsu
+//! does not model are kept as they are and written back on save (ruling
+//! R12). Values are encoded with `Options::consul()`, under which each
+//! modelled record of a Go snapshot re-encodes byte for byte, except a
+//! Register record that repeats its node with the node's maps in another
+//! Go map order (`rpc.md` §4): unsu keeps one node, the first record's.
+
+use std::io::{Read, Write};
+
+use MessageType as M;
+use kiyome_codec::Options;
+use kiyome_snapshot::{ArchiveError, SnapshotMeta, StateBin, StateBinError};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use unsu_state::{KvRead, Restore, index_records};
+use unsu_structs::{Coordinates, IndexEntry};
+
+use crate::apply::{Fsm, MessageType};
+
+/// Opaque record types by their place in the persist order (§5): before the
+/// catalog (virtual IPs), after sessions (ACLs), after autopilot (legacy
+/// intentions, CA, config entries, federation states), and after the index
+/// records (peering, resources). Chunking state (29) comes last.
+// ruling: these are the IDs §5 lists as persisted that unsu does not model. A listed ID the
+// v1.16.1 writer never persists (1, 4, 8, 10, 11, 18, ...) has no restore handler in Consul, so
+// it fails the restore as an unknown one does (spec 05 FSM-3: "as Go Consul's does").
+const BEFORE_CATALOG: [u8; 2] = [32, 33];
+const AFTER_SESSIONS: [u8; 5] = [17, 19, 23, 25, 27];
+const AFTER_AUTOPILOT: [u8; 6] = [12, 13, 14, 15, 22, 30];
+const AFTER_INDEX: [u8; 4] = [35, 38, 40, 42];
+const CHUNKING: u8 = 29;
+
+/// The chunking state with no chunk in flight, as every 2.1.1 snapshot has
+/// it: `{ChunkMap: {}}`. Consul always writes one, so a save writes it when
+/// no other was restored, and a restore does not keep it.
+const EMPTY_CHUNKING_STATE: &[u8] = b"\x81\xa8ChunkMap\x80";
+
+/// The system metadata entry 2.1.1 writes ahead of the CA records (§5).
+const FEATURE_GATES_STATE: &str = "feature-gates-state";
+
+/// The first record type of Consul Enterprise (§5.1).
+const ENTERPRISE: u8 = 64;
+
+/// A snapshot that cannot be saved or restored. After a failed restore the
+/// store is unchanged.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum SnapshotError {
+    /// The archive is not valid, or writing it failed.
+    #[error(transparent)]
+    Archive(#[from] ArchiveError),
+    /// `state.bin` has no `{LastIndex}` header or a cut record.
+    #[error(transparent)]
+    StateBin(#[from] StateBinError),
+    /// A record type the snapshot format does not persist (§5.1).
+    #[error("unrecognized snapshot record type {0}")]
+    UnknownRecord(u8),
+    /// A record type of 64 or more: Consul Enterprise's (§5.1).
+    #[error("snapshot record type {0} is an Enterprise record that unsu cannot restore")]
+    Enterprise(u8),
+    /// A record that does not decode as its type.
+    #[error("snapshot record type {kind}: {source}")]
+    Decode {
+        /// The record type.
+        kind: u8,
+        /// The codec's error.
+        source: kiyome_codec::Error,
+    },
+    /// A stored object that does not encode.
+    #[error("encoding a snapshot record: {0}")]
+    Encode(kiyome_codec::Error),
+    /// The restored state cannot be installed (index 0).
+    #[error(transparent)]
+    Install(#[from] kiyome_state::Error),
+}
+
+fn decode<T: DeserializeOwned>(kind: u8, raw: &[u8]) -> Result<T, SnapshotError> {
+    kiyome_codec::from_slice(raw).map_err(|source| SnapshotError::Decode { kind, source })
+}
+
+/// Files one record into `r`.
+fn restore_record(r: &mut Restore, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
+    if kind >= ENTERPRISE {
+        return Err(SnapshotError::Enterprise(kind));
+    }
+    match MessageType::from_id(kind) {
+        Some(M::Register) => r.register(decode(kind, raw)?),
+        Some(M::Kvs) => r.kv(decode(kind, raw)?),
+        Some(M::Session) => r.session(decode(kind, raw)?),
+        Some(M::Tombstone) => r.tombstone(decode(kind, raw)?),
+        Some(M::CoordinateBatchUpdate) => {
+            r.coordinates(decode::<Coordinates>(kind, raw)?.unwrap_or_default());
+        }
+        Some(M::PreparedQuery) => r.prepared_query(decode(kind, raw)?),
+        Some(M::Autopilot) => r.autopilot(decode(kind, raw)?),
+        Some(M::SystemMetadata) => r.system_metadata(decode(kind, raw)?),
+        Some(M::Index) => r.index(decode(kind, raw)?),
+        // The save writes it when there is none.
+        _ if kind == CHUNKING && raw == EMPTY_CHUNKING_STATE => {}
+        _ if [
+            &BEFORE_CATALOG[..],
+            &AFTER_SESSIONS,
+            &AFTER_AUTOPILOT,
+            &AFTER_INDEX,
+            &[CHUNKING],
+        ]
+        .iter()
+        .any(|group| group.contains(&kind)) =>
+        {
+            r.opaque(kind, raw);
+        }
+        _ => return Err(SnapshotError::UnknownRecord(kind)),
+    }
+    Ok(())
+}
+
+/// Appends one record of `kind` holding `value`.
+fn put<T: Serialize>(bin: &mut Vec<u8>, kind: MessageType, value: &T) -> Result<(), SnapshotError> {
+    let raw = kiyome_codec::to_vec_with(value, Options::consul()).map_err(SnapshotError::Encode)?;
+    StateBin::write_record(bin, kind.id(), &raw);
+    Ok(())
+}
+
+impl Fsm {
+    /// Writes the current state as a snapshot archive to `out` and returns
+    /// `out`. `meta` is the Raft metadata (its `Size` is filled in and its
+    /// `Index` is the header's `LastIndex`); `mtime` is the tar entries'
+    /// time in Unix seconds.
+    ///
+    /// Records follow the persist order of `snapshot.md` §5: Register records
+    /// per node (node, services, checks), coordinates, sessions, KV,
+    /// tombstones, queries, autopilot (if set), system metadata, index
+    /// records by name, and chunking state last; opaque records sit at their
+    /// type's place in that order, in the order they were restored.
+    ///
+    /// # Errors
+    /// [`SnapshotError::Archive`] if writing fails, [`SnapshotError::Encode`]
+    /// if an object does not encode.
+    // ruling: the save reproduces the one 2.1.1 order exception (§5): `feature-gates-state` goes
+    // after autopilot and before the CA records, the other system metadata after the federation
+    // states; so a restored Go snapshot saves back byte-identical. Restore takes any order.
+    pub fn save<W: Write>(
+        &self,
+        out: W,
+        meta: &SnapshotMeta,
+        mtime: u64,
+    ) -> Result<W, SnapshotError> {
+        let snap = self.snapshot();
+        let mut bin = Vec::new();
+        StateBin::write_header(&mut bin, meta.index).map_err(SnapshotError::Encode)?;
+        let opaque = |bin: &mut Vec<u8>, kinds: &[u8]| {
+            for &kind in kinds {
+                for (_, raw) in snap.opaque_records().filter(|(k, _)| *k == kind) {
+                    StateBin::write_record(bin, kind, raw);
+                }
+            }
+        };
+        opaque(&mut bin, &BEFORE_CATALOG);
+        for r in snap.register_records() {
+            put(&mut bin, M::Register, &r)?;
+        }
+        for c in snap.coordinates() {
+            put(&mut bin, M::CoordinateBatchUpdate, &[&**c])?;
+        }
+        for s in snap.sessions() {
+            put(&mut bin, M::Session, &**s)?;
+        }
+        opaque(&mut bin, &AFTER_SESSIONS);
+        for e in snap.kv_list("").0 {
+            put(&mut bin, M::Kvs, &*e)?;
+        }
+        for t in snap.tombstones() {
+            put(&mut bin, M::Tombstone, &**t)?;
+        }
+        for q in snap.prepared_queries() {
+            put(&mut bin, M::PreparedQuery, &**q)?;
+        }
+        if let Some(a) = snap.autopilot_config() {
+            put(&mut bin, M::Autopilot, &**a)?;
+        }
+        let (early, metadata): (Vec<_>, Vec<_>) = snap
+            .system_metadata_entries()
+            .partition(|e| e.key == FEATURE_GATES_STATE);
+        for e in early {
+            put(&mut bin, M::SystemMetadata, &**e)?;
+        }
+        opaque(&mut bin, &AFTER_AUTOPILOT);
+        for e in metadata {
+            put(&mut bin, M::SystemMetadata, &**e)?;
+        }
+        for e in index_records(&snap) {
+            put::<IndexEntry>(&mut bin, M::Index, &e)?;
+        }
+        opaque(&mut bin, &AFTER_INDEX);
+        if snap.opaque_records().any(|(k, _)| k == CHUNKING) {
+            opaque(&mut bin, &[CHUNKING]);
+        } else {
+            StateBin::write_record(&mut bin, CHUNKING, EMPTY_CHUNKING_STATE);
+        }
+        Ok(kiyome_snapshot::write_archive(out, meta, &bin, mtime)?)
+    }
+
+    /// Replaces the state with a snapshot archive's, at the archive's
+    /// `meta.json` index, and returns that metadata. The index may move
+    /// backwards; every watch wakes (BQ-2).
+    ///
+    /// # Errors
+    /// [`SnapshotError`] for an invalid archive, a record type that is not
+    /// persisted (§5.1), a record that does not decode, or index 0. The
+    /// store is then unchanged.
+    pub fn restore<R: Read>(&mut self, input: R) -> Result<SnapshotMeta, SnapshotError> {
+        let archive = kiyome_snapshot::read_archive(input)?;
+        let (_, records) = StateBin::parse(&archive.state_bin)?;
+        let mut r = Restore::new();
+        for rec in records {
+            let rec = rec?;
+            restore_record(&mut r, rec.kind, rec.raw)?;
+        }
+        r.install(&mut self.store, archive.meta.index)?;
+        Ok(archive.meta)
+    }
+}
