@@ -1,0 +1,51 @@
+2026-12-21T15:50:59.707Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: f2.m4t3f 10.89.245.12
+2026-12-21T15:50:59.708Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f2 10.89.245.12
+2026-12-21T15:50:59.708Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:50:59.709Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T15:50:59.709Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T15:50:59.710Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f1 10.89.245.11
+2026-12-21T15:50:59.711Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: f1.m4t3f 10.89.245.11
+2026-12-21T15:50:59.912Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f3 10.89.245.13
+2026-12-21T15:50:59.913Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: f3.m4t3f 10.89.245.13
+2026-12-21T15:51:00.122Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f4 10.89.245.14
+2026-12-21T15:51:00.124Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: f4.m4t3f 10.89.245.14
+2026-12-21T15:51:00.357Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f5 10.89.245.15
+2026-12-21T15:51:00.379Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: f5.m4t3f 10.89.245.15
+2026-12-21T15:51:06.261Z [INFO]  agent.server.autopilot: reconciliation now enabled
+2026-12-21T15:51:38.495Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: f4 10.89.245.14
+2026-12-21T15:51:39.709Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-0000000000f4 name=f4 address=10.89.245.14:8300
+2026-12-21T15:51:39.710Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): f4 10.89.245.14
+2026-12-21T15:51:39.710Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-0000000000f4
+2026-12-21T15:51:39.710Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-0000000000f4 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.89.245.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.89.245.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.89.245.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f5 Address:10.89.245.15:8300}]"
+2026-12-21T15:51:39.718Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-0000000000f4
+2026-12-21T15:51:42.496Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: f5 10.89.245.15
+2026-12-21T15:51:49.709Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-0000000000f5 name=f5 address=10.89.245.15:8300
+2026-12-21T15:51:49.709Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): f5 10.89.245.15
+2026-12-21T15:51:49.709Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-0000000000f5
+2026-12-21T15:51:49.709Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-0000000000f5 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.89.245.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.89.245.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.89.245.13:8300}]"
+2026-12-21T15:51:49.717Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-0000000000f5
+2026-12-21T15:52:09.708Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: f5.m4t3f 10.89.245.15
+2026-12-21T15:52:12.972Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f4 10.89.245.14
+2026-12-21T15:52:12.972Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-0000000000f4 server-addr=10.89.245.14:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.89.245.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.89.245.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.89.245.13:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-0000000000f4 Address:10.89.245.14:8300}]"
+2026-12-21T15:52:12.972Z [INFO]  agent.server.serf.wan: serf: EventMemberUpdate: f4.m4t3f
+2026-12-21T15:52:13.060Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f5 10.89.245.15
+2026-12-21T15:52:13.061Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-0000000000f5 server-addr=10.89.245.15:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.89.245.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.89.245.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.89.245.13:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-0000000000f4 Address:10.89.245.14:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-0000000000f5 Address:10.89.245.15:8300}]"
+2026-12-21T15:52:13.062Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: f5.m4t3f 10.89.245.15
+2026-12-21T15:52:29.709Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-0000000000f4 address=10.89.245.14:8300 name=f4
+2026-12-21T15:52:29.709Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-0000000000f4 server-addr=10.89.245.14:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.89.245.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.89.245.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.89.245.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f4 Address:10.89.245.14:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-0000000000f5 Address:10.89.245.15:8300}]"
+2026-12-21T15:52:29.718Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-0000000000f5 address=10.89.245.15:8300 name=f5
+2026-12-21T15:52:29.718Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-0000000000f5 server-addr=10.89.245.15:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.89.245.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.89.245.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.89.245.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f4 Address:10.89.245.14:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f5 Address:10.89.245.15:8300}]"
+2026-12-21T15:53:07.996Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: f4 10.89.245.14
+2026-12-21T15:53:07.996Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: f5 10.89.245.15
+2026-12-21T15:53:09.709Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-0000000000f4 name=f4 address=10.89.245.14:8300
+2026-12-21T15:53:09.709Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-0000000000f5 name=f5 address=10.89.245.15:8300
+2026-12-21T15:53:09.709Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): f5 10.89.245.15
+2026-12-21T15:53:09.709Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): f4 10.89.245.14
+2026-12-21T15:53:09.709Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-0000000000f5
+2026-12-21T15:53:09.709Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-0000000000f5 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.89.245.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.89.245.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.89.245.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f4 Address:10.89.245.14:8300}]"
+2026-12-21T15:53:09.717Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-0000000000f5
+2026-12-21T15:53:09.724Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-0000000000f4
+2026-12-21T15:53:09.724Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-0000000000f4 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f2 Address:10.89.245.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f1 Address:10.89.245.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000f3 Address:10.89.245.13:8300}]"
+2026-12-21T15:53:09.730Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-0000000000f4
+2026-12-21T15:53:39.709Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: f4.m4t3f 10.89.245.14
+2026-12-21T15:53:55.408Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: f5.m4t3f 10.89.245.15

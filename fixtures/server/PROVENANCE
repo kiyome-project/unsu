@@ -6,6 +6,7 @@ Client image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfdd
 Networks: podman --internal with static IPs, no published ports, no agent and no client on a network with egress.
   unsu_m4t3  10.89.243.0/24  cluster M (s1-s3, c1; later s4, s5), clusters D (d1-d4) and E (e1, e2); client container at .50
   unsu_m4t3b 10.89.244.0/24  cluster A (ta), cluster B (b1-b3, bc); the same client container at .50
+  unsu_m4t3c 10.89.245.0/24  cluster F (f1-f5), clean rerun of AP6; client container at .50
 Clocks: host clock, shared by all containers. Every line is UTC.
 
 conf/       agent configurations (one file mounted at /consul/config/a.hcl, `consul agent -node=<name> -config-file=...`).
@@ -18,15 +19,22 @@ scripts/    the experiment drivers (names as in the "Run" table of docs/protocol
 logs/       raw output of the drivers, one file per run, exactly as printed.
             The *-first-run.txt files, members-tags.txt and bs-a-terminal.txt are transcribed from the terminal: no raw file was kept.
             s1.log, s2.log are second runs; the first runs (same drivers) are quoted in docs/protocol/server.md sections 6.1 to 6.3.
-agent-logs/ the agent logs of the final containers, filtered to the lines about bootstrap, autopilot, reconcile, leader election,
+agent-logs/ the agent logs of the final containers (filtered, not raw) to the lines about bootstrap, autopilot, reconcile, leader election,
             tombstone/coordinate warnings and reaping (grep, no other change). d1-d3 hold only the second incarnation (after BS-A).
             The HTTP request and lock-delay rejection lines were dropped; the full logs are 10k lines and carry nothing else of use.
 
 Known defects of the runs:
-- Cluster M carries a node-ID collision (s4 and c1 share ...0004). The runs after 15:30 that read the catalog (r1.py at 15:34, the
-  `consul` service list) are not used; the Raft and autopilot readings are. A rerun of s5.py and r2.py at that time was discarded and
+- Cluster M carries a node-ID collision (s4 and c1 share ...0004), in force 15:10:50-15:12:19, 15:13:09-15:13:39 and from 15:30:36 on.
+  Runs inside: AP5, AP6, AP7 (Raft and autopilot state only), and r1.py at 15:34 (discarded). AP6 was rerun on clean cluster F
+  (f1-f5, unique IDs, network unsu_m4t3c, logs/ap6b.log, agent-logs/f2.txt, conf/f?.hcl). S1, S2 and TX ran after 15:30 but only
+  on server node s2 (sessions, KV), so they do not depend on the collision. A rerun of s5.py and r2.py at that time was discarded and
   replaced by the earlier clean outputs (logs/s5-first-run.txt, r2-first-run.txt).
 - Run S2 (second run) and S1 (second run) were made through s1 while another server led: errors carry the "rpc error making call: " prefix.
 - Session polls are 50 ms (S1), 20 ms (S3b) and 100 ms (lock delay); times in the document are rounded accordingly.
+- agent-logs/ are filtered (grep), not raw.
+- Run RP (reap) has one sample.
 
-Reproduction: see docs/protocol/server.md section 12. Remove every container (m4t3-*) and both networks afterwards.
+Teardown: sh fixtures/server/teardown.sh removes the containers m4t3-* (tools, s1-s5, c1, ta, b1-b3, bc, d1-d4, e1, e2, f1-f5) and the
+networks unsu_m4t3, unsu_m4t3b, unsu_m4t3c. Done at the end of each round.
+
+Reproduction: see docs/protocol/server.md section 12.
