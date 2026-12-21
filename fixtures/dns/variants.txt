@@ -1,0 +1,44 @@
+# name type proto [edns] [rd0] [subset]; run against every dns_config variant client (variants/*.hcl)
+# answer limits: 20 instances, 3 instances, a node, and the other types
+big.service.consul A udp subset
+big.service.consul A tcp subset
+big.service.consul A udp edns subset
+big.service.consul SRV udp subset
+big.service.consul SRV tcp subset
+big.service.consul SRV udp edns subset
+big.service.consul ANY udp subset
+big.service.consul ANY tcp subset
+big.service.consul AAAA udp
+big.service.consul TXT udp subset
+web.service.consul A udp
+web.service.consul A tcp
+web.service.consul SRV udp
+web.service.consul ANY udp
+web-pq.query.consul A udp
+web-pq.query.consul SRV udp
+ttl-pq.query.consul A udp
+# health
+hc.service.consul A udp
+hc.service.consul SRV udp
+hc.service.consul ANY tcp
+hc.node.consul A udp
+hc-1.node.consul A udp
+hc-2.node.consul A udp
+hc-3.node.consul A udp
+hc-4.node.consul A udp
+hc-pq.query.consul A udp
+allcrit.service.consul A udp
+allcrit.service.consul SRV udp
+allcrit-pq.query.consul A udp
+svc-hc.query.consul A udp
+# TTLs, SOA, meta TXT
+web-1.node.consul A udp
+web-1.node.consul TXT udp
+web.service.consul SRV tcp
+v6svc.service.consul AAAA udp
+cn.service.consul A udp
+nosuch.service.consul A udp
+nosuch.node.consul A udp
+consul SOA udp
+consul NS udp
+web.service.consul SOA udp

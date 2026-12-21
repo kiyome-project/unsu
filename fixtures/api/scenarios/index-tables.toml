@@ -7,6 +7,7 @@
 # Indexes become ranks by first appearance, so equal ranks mean equal indexes. Coordinates are
 # not written here (the agent batches them on a timer, see http-api.md 3.4).
 # The session lives on client-1 (the only node with serfHealth); nothing else uses that node.
+# The recording assumes a settled cluster: record.sh waits for devenv/reference/ready.sh before the first step.
 # Routes: https://developer.hashicorp.com/consul/api-docs/catalog, /health, /kv, /session, /query
 name = "index-tables"
 description = "per-table X-Consul-Index after writes to nodes, services, checks, KV (put, same value, delete), sessions and prepared queries"

@@ -28,5 +28,32 @@ while [ $i -le 20 ]; do
     reg "{\"Node\":\"big-$i\",\"Address\":\"10.9.2.$i\",\"Service\":{\"ID\":\"big-$i\",\"Service\":\"big\",\"Port\":$((6000 + i))}}"
     i=$((i + 1))
 done
-curl -sf -X POST --data '{"Name":"web-pq","Service":{"Service":"web","Tags":["v1"]}}' "$BASE/v1/query" >/dev/null \
-    || { echo "setup: query create failed" >&2; exit 1; }
+# health: hc has a passing, a warning and a critical instance, hcn one instance on a node with a critical node check,
+# allcrit only critical instances
+reg '{"Node":"hc-1","Address":"10.9.3.1","Service":{"ID":"hc","Service":"hc","Port":7300},
+ "Checks":[{"CheckID":"c1","Name":"c1","Status":"passing","ServiceID":"hc"}]}'
+reg '{"Node":"hc-2","Address":"10.9.3.2","Service":{"ID":"hc","Service":"hc","Port":7300},
+ "Checks":[{"CheckID":"c1","Name":"c1","Status":"warning","ServiceID":"hc"}]}'
+reg '{"Node":"hc-3","Address":"10.9.3.3","Service":{"ID":"hc","Service":"hc","Port":7300},
+ "Checks":[{"CheckID":"c1","Name":"c1","Status":"critical","ServiceID":"hc"}]}'
+reg '{"Node":"hc-4","Address":"10.9.3.4","Service":{"ID":"hc","Service":"hc","Port":7300},
+ "Checks":[{"CheckID":"n1","Name":"n1","Status":"critical"}]}'
+reg '{"Node":"allcrit-1","Address":"10.9.3.5","Service":{"ID":"allcrit","Service":"allcrit","Port":7400},
+ "Checks":[{"CheckID":"c1","Name":"c1","Status":"critical","ServiceID":"allcrit"}]}'
+# a service address that is IPv6, for the PTR of a service address
+reg '{"Node":"v6-2","Address":"10.9.0.6",
+ "Service":{"ID":"v6addr","Service":"v6addr","Port":9100,"Address":"fd00::6"}}'
+
+pq() { curl -sf -X POST --data "$1" "$BASE/v1/query" >/dev/null || { echo "setup: query create failed: $1" >&2; exit 1; }; }
+pq '{"Name":"web-pq","Service":{"Service":"web","Tags":["v1"]}}'
+# the same query with a DNS TTL of its own
+pq '{"Name":"ttl-pq","Service":{"Service":"web"},"DNS":{"TTL":"7s"}}'
+# a query over a service that has no healthy instance
+pq '{"Name":"allcrit-pq","Service":{"Service":"allcrit"}}'
+# a query that only takes passing instances even when the agent does not
+pq '{"Name":"hc-pq","Service":{"Service":"hc","OnlyPassing":true}}'
+# templates: a prefix match with the matched part used as the service, one with ${name.suffix} as the tag
+pq '{"Name":"svc-","Template":{"Type":"name_prefix_match","Regexp":"^svc-(.*)$"},"Service":{"Service":"${match(1)}"}}'
+pq '{"Name":"tag-","Template":{"Type":"name_prefix_match"},"Service":{"Service":"web","Tags":["${name.suffix}"]}}'
+# the empty name is the catch-all template
+pq '{"Name":"","Template":{"Type":"name_prefix_match"},"Service":{"Service":"${name.full}"}}'

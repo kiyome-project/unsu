@@ -96,7 +96,7 @@ The Phase 1 scenarios add these settings (reasons are in the scenario comments a
 - `path_template = true` with `capture` (`query`, `operator-autopilot`): a random query ID or a captured index in a path.
 - `volatile_keys` leaf by leaf (`agent-self`: the measured leaves of `Stats`; `operator-autopilot`: `LastContact`, `LastIndex`, ...) so a
   structure keeps its shape; whole-list masking (`Servers` in `operator-raft`, `operator-autopilot-health`) where the order of a list is a Go map order.
-- `index-tables` keeps `x-consul-index` as ranks and starts with a write to nodes, services and checks of its own node, so the three catalog tables share one index and the startup indexes do not enter the recording (the rank order is then the same on every run). It leaves coordinates out.
+- `index-tables` assumes a settled cluster (`devenv/reference/ready.sh`, which `record.sh` runs first), keeps `x-consul-index` as ranks and starts with a write to nodes, services and checks of its own node, so the three catalog tables share one index and the startup indexes do not enter the recording (the rank order is then the same on every run). It leaves coordinates out.
 - `x-consul-index` is left out of `coordinate`, `coordinate-cluster`, `near-node-meta` and `snapshot`: coordinate batches and background writes move the index between runs (`near-node-meta` records the ranks of `CreateIndex` and `ModifyIndex` only).
 
 The recorder captures JSON pointers only (`capture = { idx = "/0/ModifyIndex" }`), so a blocking
