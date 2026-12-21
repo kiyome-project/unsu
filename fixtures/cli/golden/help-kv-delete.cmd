@@ -1,0 +1,1 @@
+consul kv delete -h

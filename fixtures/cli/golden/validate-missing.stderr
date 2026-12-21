@@ -1,0 +1,1 @@
+Config validation failed: config: Open failed on /c/nonexistent.hcl. open /c/nonexistent.hcl: no such file or directory

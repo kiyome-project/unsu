@@ -1,0 +1,112 @@
+Usage: consul catalog nodes [options]
+
+  Retrieves the list nodes registered in a given datacenter. By default, the
+  datacenter of the local agent is queried.
+
+  To retrieve the list of nodes:
+
+      $ consul catalog nodes
+
+  To print detailed information including full node IDs, tagged addresses, and
+  metadata information:
+
+      $ consul catalog nodes -detailed
+
+  To list nodes which are running a particular service:
+
+      $ consul catalog nodes -service=web
+
+  To filter by node metadata:
+
+      $ consul catalog nodes -node-meta="foo=bar"
+
+  To sort nodes by estimated round-trip time from node-web:
+
+      $ consul catalog nodes -near=node-web
+
+  For a full list of options and examples, please see the Consul documentation.
+
+HTTP API Options
+
+  -ca-file=<value>
+     Path to a CA file to use for TLS when communicating with Consul.
+     This can also be specified via the CONSUL_CACERT environment
+     variable.
+
+  -ca-path=<value>
+     Path to a directory of CA certificates to use for TLS when
+     communicating with Consul. This can also be specified via the
+     CONSUL_CAPATH environment variable.
+
+  -client-cert=<value>
+     Path to a client cert file to use for TLS when 'verify_incoming'
+     is enabled. This can also be specified via the CONSUL_CLIENT_CERT
+     environment variable.
+
+  -client-key=<value>
+     Path to a client key file to use for TLS when 'verify_incoming'
+     is enabled. This can also be specified via the CONSUL_CLIENT_KEY
+     environment variable.
+
+  -datacenter=<value>
+     Name of the datacenter to query. If unspecified, this will default
+     to the datacenter of the queried agent.
+
+  -http-addr=<address>
+     The `address` and port of the Consul HTTP agent. The value can be
+     an IP address or DNS address, but it must also include the port.
+     This can also be specified via the CONSUL_HTTP_ADDR environment
+     variable. The default value is http://localhost:8500. The scheme
+     can also be set to HTTPS by setting the environment variable
+     CONSUL_HTTP_SSL=true.
+
+  -stale
+     Permit any Consul server (non-leader) to respond to this request.
+     This allows for lower latency and higher throughput, but can result
+     in stale data. This option has no effect on non-read operations.
+     The default value is false.
+
+  -tls-server-name=<value>
+     The server name to use as the SNI host when connecting via
+     TLS. This can also be specified via the CONSUL_TLS_SERVER_NAME
+     environment variable.
+
+  -token=<value>
+     ACL token to use in the request. This can also be specified via the
+     CONSUL_HTTP_TOKEN environment variable. If unspecified, the query
+     will default to the token of the Consul agent at the HTTP address.
+
+  -token-file=<value>
+     File containing the ACL token to use in the request instead of one
+     specified via the -token argument or CONSUL_HTTP_TOKEN environment
+     variable. This can also be specified via the CONSUL_HTTP_TOKEN_FILE
+     environment variable.
+
+Command Options
+
+  -detailed
+     Output detailed information about the nodes including their
+     addresses and metadata.
+
+  -filter=<string>
+     Filter to use with the request
+
+  -near=<string>
+     Node name to sort the node list in ascending order based on
+     estimated round-trip time from that node. Passing "_agent" will use
+     this agent's node for sorting.
+
+  -node-meta=<key=value>
+     Metadata to filter nodes with the given `key=value` pairs. This
+     flag may be specified multiple times to filter on multiple sources
+     of metadata.
+
+  -partition=<default>
+     Specifies the admin partition to query. If not provided, the admin
+     partition will be inferred from the request's ACL token, or will
+     default to the `default` admin partition. Admin Partitions are a
+     Consul Enterprise feature.
+
+  -service=<id or name>
+     Service `id or name` to filter nodes. Only nodes which are
+     providing the given service will be returned.

@@ -1,0 +1,188 @@
+# The `near` and `node-meta` parameters on catalog and health reads.
+# Routes: https://developer.hashicorp.com/consul/api-docs/catalog and /health (Consul v2.1.x)
+# Three external nodes get coordinates on a line (ext-2 at 0, ext-1 at 1, ext-3 at 10), so that sorting by distance
+# from ext-3 (ext-3, ext-1, ext-2) and from ext-2 (ext-2, ext-1, ext-3) differs from the name order. Coordinates are
+# written in batches: the scenario waits for all three before it reads. Lists are filtered to the scenario's own nodes
+# and checks (`ext-` nodes, `k` checks), as in `catalog` and `health`, so the cluster's own indexes stay out.
+name = "near-node-meta"
+description = "near (node name) and node-meta on catalog nodes/service and health node/service/checks/state"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex"]
+headers = ["content-type", "x-consul-knownleader", "x-consul-effective-consistency", "x-consul-query-backend", "x-consul-default-acl-policy"]
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "register-ext1"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-1", "ID": "11111111-1111-4111-8111-111111111111", "Address": "192.0.2.51", "NodeMeta": {"rack": "r1"},
+ "Service": {"ID": "web1", "Service": "web", "Port": 80},
+ "Check": {"CheckID": "k1", "Name": "k1", "Status": "passing", "ServiceID": "web1"}}
+'''
+expect_status = 200
+
+[[step]]
+name = "register-ext2"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-2", "ID": "22222222-2222-4222-8222-222222222222", "Address": "192.0.2.52", "NodeMeta": {"rack": "r2"},
+ "Service": {"ID": "web2", "Service": "web", "Port": 81},
+ "Check": {"CheckID": "k2", "Name": "k2", "Status": "critical", "ServiceID": "web2"}}
+'''
+expect_status = 200
+
+[[step]]
+name = "register-ext3"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-3", "ID": "33333333-3333-4333-8333-333333333333", "Address": "192.0.2.53", "NodeMeta": {"rack": "r1", "zone": "z"},
+ "Service": {"ID": "web3", "Service": "web", "Port": 82},
+ "Check": {"CheckID": "k3", "Name": "k3", "Status": "passing", "ServiceID": "web3"}}
+'''
+expect_status = 200
+
+[[step]]
+name = "coord-ext1"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-1", "Coord": {"Vec": [1, 0, 0, 0, 0, 0, 0, 0], "Error": 1.5, "Adjustment": 0, "Height": 0.0001}}'
+expect_status = 200
+
+[[step]]
+name = "coord-ext2"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-2", "Coord": {"Vec": [0, 0, 0, 0, 0, 0, 0, 0], "Error": 1.5, "Adjustment": 0, "Height": 0.0001}}'
+expect_status = 200
+
+[[step]]
+name = "coord-ext3"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-3", "Coord": {"Vec": [10, 0, 0, 0, 0, 0, 0, 0], "Error": 1.5, "Adjustment": 0, "Height": 0.0001}}'
+expect_status = 200
+
+[[step]]
+name = "coord-wait-ext1"
+path = "/v1/coordinate/node/ext-1"
+wait = { pointer = "/0/Node", equals = "ext-1" }
+expect_status = 200
+
+[[step]]
+name = "coord-wait-ext2"
+path = "/v1/coordinate/node/ext-2"
+wait = { pointer = "/0/Node", equals = "ext-2" }
+expect_status = 200
+
+[[step]]
+name = "coord-wait-ext3"
+path = "/v1/coordinate/node/ext-3"
+wait = { pointer = "/0/Node", equals = "ext-3" }
+expect_status = 200
+
+# --- near ---
+# `near` with an unknown node name (or `_agent`, whose coordinate varies) gives an order that varies between
+# runs (seen: the order of the first run and a different one in the second), so it is not recorded.
+
+[[step]]
+name = "nodes-near-ext3"
+path = "/v1/catalog/nodes?near=ext-3&filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "nodes-near-ext2"
+path = "/v1/catalog/nodes?near=ext-2&filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "service-near-ext3"
+path = "/v1/catalog/service/web?near=ext-3"
+expect_status = 200
+
+[[step]]
+name = "service-near-ext2"
+path = "/v1/catalog/service/web?near=ext-2"
+expect_status = 200
+
+[[step]]
+name = "health-service-near-ext3"
+path = "/v1/health/service/web?near=ext-3"
+expect_status = 200
+
+[[step]]
+name = "health-checks-near-ext3"
+path = "/v1/health/checks/web?near=ext-3"
+expect_status = 200
+
+[[step]]
+name = "health-state-near-ext3"
+path = "/v1/health/state/any?near=ext-3&filter=CheckID%20matches%20%22k.%22"
+expect_status = 200
+
+[[step]]
+name = "health-service-near-ext3-passing"
+path = "/v1/health/service/web?near=ext-3&passing"
+expect_status = 200
+
+# Sorting is by distance whatever the consistency mode.
+[[step]]
+name = "service-near-ext3-stale"
+path = "/v1/catalog/service/web?near=ext-3&stale"
+expect_status = 200
+
+[[step]]
+name = "health-node-near"
+path = "/v1/health/node/ext-1?near=ext-3"
+expect_status = 200
+
+# --- node-meta ---
+
+[[step]]
+name = "health-service-node-meta-r1"
+path = "/v1/health/service/web?node-meta=rack:r1"
+expect_status = 200
+
+[[step]]
+name = "health-service-node-meta-two"
+path = "/v1/health/service/web?node-meta=rack:r1&node-meta=zone:z"
+expect_status = 200
+
+[[step]]
+name = "health-service-node-meta-none"
+path = "/v1/health/service/web?node-meta=rack:r9"
+expect_status = 200
+
+[[step]]
+name = "health-service-node-meta-malformed"
+path = "/v1/health/service/web?node-meta=bad"
+expect_status = 200
+
+[[step]]
+name = "health-checks-node-meta-r2"
+path = "/v1/health/checks/web?node-meta=rack:r2"
+expect_status = 200
+
+[[step]]
+name = "health-state-node-meta-r2"
+path = "/v1/health/state/any?node-meta=rack:r2&filter=CheckID%20matches%20%22k.%22"
+expect_status = 200
+
+# The node route takes no node-meta: the filter is ignored.
+[[step]]
+name = "health-node-node-meta-ignored"
+path = "/v1/health/node/ext-1?node-meta=rack:r2"
+expect_status = 200
+
+[[step]]
+name = "service-node-meta-near"
+path = "/v1/catalog/service/web?node-meta=rack:r1&near=ext-3"
+expect_status = 200
+
+[[step]]
+name = "nodes-node-meta-malformed"
+path = "/v1/catalog/nodes?node-meta=bad&filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200

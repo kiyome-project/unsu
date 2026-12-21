@@ -1,0 +1,5 @@
+Setting up lock at path: locks/ok/.lock
+Attempting lock acquisition
+Starting handler
+Child terminated, releasing lock
+Cleanup succeeded

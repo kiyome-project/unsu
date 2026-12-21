@@ -1,0 +1,24 @@
+ ID           2-55-1797848504396
+ Size         22490
+ Index        55
+ Term         2
+ Version      1
+
+ Type                        Count      Size
+ ----                        ----       ----
+ Register                    21         14.3KB
+ ConnectCA                   1          1.2KB
+ ConnectCAProviderState      1          1.1KB
+ CoordinateBatchUpdate       6          1KB
+ Index                       31         925B
+ SystemMetadata              5          823B
+ KVS                         8          775B
+ PreparedQuery               2          678B
+ Session                     2          376B
+ Tombstone                   3          216B
+ Autopilot                   1          207B
+ ConnectCAConfig             1          195B
+ FederationState             1          144B
+ ChunkingState               1          12B
+ ----                        ----       ----
+ Total                                  22KB

@@ -1,0 +1,5 @@
+Setting up semaphore (limit 2) at prefix: locks/sem
+Attempting lock acquisition
+Starting handler
+Child terminated, releasing lock
+Cleanup succeeded

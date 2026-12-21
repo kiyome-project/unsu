@@ -1,0 +1,5 @@
+Setting up lock at path: locks/named/.lock
+Attempting lock acquisition
+Starting handler
+Child terminated, releasing lock
+Cleanup succeeded

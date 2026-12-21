@@ -6,20 +6,24 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 
 | Path | Contents |
 |---|---|
-| `api/scenarios/*.toml` | Request sequences with capture and normalisation rules: `status`, `kv-smoke` (M3), `agent-node`, `agent`, `catalog`, `health`, `kv`, `session`, `txn`, `conventions` (M4, `docs/protocol/http-api.md`) |
+| `api/scenarios/*.toml` | Request sequences with capture and normalisation rules: `status`, `kv-smoke` (M3), `agent-node`, `agent`, `catalog`, `health`, `kv`, `session`, `txn`, `conventions` (M4) and `agent-self`, `coordinate`, `coordinate-cluster`, `near-node-meta`, `operator-autopilot`, `operator-autopilot-health`, `operator-raft`, `query`, `snapshot` (Phase 1 M2) and `index-tables` (Phase 1 M2 task 2) (`docs/protocol/http-api.md`) |
 | `api/recorded/*.json` | Normalised recordings from the reference cluster |
 | `api/record.sh` | Records scenarios, each against a fresh reference cluster |
 | `wire/gossip/consul-2.1.1-{lan-server,lan-client,wan-server}-tags.json` | Serf tag sets and protocol numbers of a LAN server, LAN client and WAN server member from `/v1/agent/members` (ids masked; recorded twice on private clusters, see `docs/protocol/gossip.md`) |
 | `wire/rpc/consul-2.1.1/` | Raw client to server RPC recording (`conns/NNN.c2s`, `.s2c`), a snapshot (`snapshot.snap`), the workload log and `PROVENANCE` |
-| `wire/capture.sh`, `wire/swap.sh`, `wire/swap_test.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
+| `snapshot/consul-2.1.1/` | Phase 1 snapshot of a fully populated reference cluster (`snapshot.snap`), the HTTP state recorded right before the save (`oracle.raw.json`, and `oracle.json` normalised so runs compare equal), `snapshot inspect` output (`inspect.txt`, `inspect.json`), `populate.sh` and `PROVENANCE` (`docs/protocol/snapshot.md` sections 8 and 9). Run `populate.sh [OUTDIR]` on a fresh `reference` cluster (`down -v`, `up -d`, `ready.sh`) |
+| `wire/rpc/consul-2.1.1-phase1/` | Client agent to server recording of a workload that sends one HTTP request per Phase 1 route (`conns/` msgpack-RPC, snapshot save and restore; `direct/` the internal gRPC connection), `snapshot.snap`, `workload.log` and `PROVENANCE` |
+| `wire/capture.sh`, `wire/swap.sh`, `wire/swap_test.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/`, and with `phase1` `wire/rpc/consul-2.1.1-phase1/` (see "RPC capture") |
 | `wire/rpc-port/consul-2.1.1/` | Raw server RPC port recordings other than the M3 capture: internal gRPC (`0x08`), server to server (`0x01`, `0x04`, `0x08`), `0x03` TLS; `workload.log` (workload, probe results, server log lines) and `PROVENANCE` |
-| `wire/capture-rpc-port.sh` | Records `wire/rpc-port/consul-2.1.1/` (see "RPC port capture") |
+| `wire/capture-rpc-port.sh`, `wire/probe-0x55.py` | Records `wire/rpc-port/consul-2.1.1/` and, with `probe55`, its `probe-0x55.log` (see "RPC port capture") |
 | `wire/rpc-port/EVIDENCE.txt` | Development observations without committed captures (client-side DNAT gap, native TLS without ALPN) |
 | `feature-delta/probe.sh`, `feature-delta/consul-2.1.1.txt` | CE edition and surface probe of dev-mode agents (CLI command lists, edition errors, start-up warnings, the RPC method list) for `docs/protocol/feature-delta.md` (OQ-07); no network, containers removed on exit |
-| `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
-| `dns/recorded/queries.jsonl`, `dns/recorded/ordering.jsonl` | Raw request/response hex plus decoded form per query; orderings seen over repeats |
+| `cli/record.sh`, `cli/normalise.py`, `cli/config/`, `cli/golden/` | Golden output of the CLI core (Phase 1 M2 task 4, `docs/protocol/cli.md`): per case `NAME.{cmd,stdout,stderr,code}` (+ `.stdin`), normalised. `record.sh [OUTDIR]` recreates the `reference` cluster, runs the `consul` binary of the client agent's container (`validate` in a `--network none` container on `cli/config/`) and tears the cluster down. Record twice into two directories and `diff -r` them |
+| `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/variants.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data and prepared queries, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
+| `dns/variants/*.hcl` | `dns_config` variants: each file configures one extra client agent (static IP on `unsu_ref`, no ports) that `dns/record.sh` starts and removes |
+| `dns/recorded/queries.jsonl`, `dns/recorded/ordering.jsonl`, `dns/recorded/variant-*.jsonl` | Raw request/response hex plus decoded form per query; orderings seen over repeats |
 
-`status`, `kv-smoke` and the capture proved the tools in M3. The HTTP API core scenarios (M4 Task 7) are described in `docs/protocol/http-api.md`; the remaining route groups follow after M4 (Phase 1).
+`status`, `kv-smoke` and the capture proved the tools in M3. The HTTP API core scenarios (M4 Task 7) and the Phase 1 groups (coordinate, prepared queries, operator raft and autopilot, snapshot, agent self/members/host, `near` and `node-meta`) are described in `docs/protocol/http-api.md`; section 6 there lists the covered routes. The remaining groups (ACL, config entries, connect, event, peering, ...) are not recorded yet.
 
 ## The reference environment
 
@@ -36,17 +40,26 @@ waits until there is a leader, four members are alive, four `serfHealth` checks 
 fixtures/api/record.sh                                  # all scenarios, each on a fresh cluster
 fixtures/api/record.sh /cache/target/rec status.toml    # one scenario into another directory
 fixtures/wire/capture.sh                                # the RPC capture
+fixtures/wire/capture.sh phase1                         # the Phase 1 RPC capture
+fixtures/wire/capture-rpc-port.sh probe55               # the 0x55 probes
 ```
 
 `record.sh` takes the cluster down (`-v`) and up again before each scenario, because state left
-by one scenario changes later responses, and waits with `ready.sh`. Ports are loopback-only, so
-the recorder joins the compose network (`NETWORK=unsu_default`) and targets
-`http://consul-client:8500`. The underlying command is:
+by one scenario changes later responses, and waits with `ready.sh`. The cluster's ports are loopback-only
+and no agent has a route out (the `reference` profile's network `ref`, named `unsu_ref` by the compose project, is
+`internal`; `reference-ports` is a socat forwarder, not an agent), so the recorder joins that network
+(`NETWORK=unsu_ref`) and targets the client agent by its static address, `http://10.89.240.31:8500`; no name is resolved.
+The output directory is relative to the repository root, which the dev container mounts at `/work`: a path outside the
+repository is written inside the container and lost. The underlying command is:
 
 ```sh
-NETWORK=unsu_default ./dev cargo xtask fixtures record --target http://consul-client:8500 \
+NETWORK=unsu_ref ./dev cargo xtask fixtures record --target http://10.89.240.31:8500 \
     --out <dir> fixtures/api/scenarios/<name>.toml
 ```
+
+For a look at the running cluster, `curl http://127.0.0.1:8500/...` on the host works (through `reference-ports`), and so does
+`podman exec unsu_consul-client_1 consul ...`. Do not run a recorder while you probe by hand: both talk to the same cluster.
+Take the cluster down with `./dev compose --profile reference down -v` when you are done.
 
 Record twice and diff the results to check that the normalisation rules make a recording
 deterministic: `./dev cargo xtask fixtures diff <first>.json <second>.json`.
@@ -54,7 +67,7 @@ deterministic: `./dev cargo xtask fixtures diff <first>.json <second>.json`.
 ## Scenario format
 
 The format and the normalisation rules are documented in the module docs of `kiyome-xtask`
-(<https://github.com/kiyome-project/kiyome-crates/blob/v0.1.5/crates/kiyome-xtask/src/fixtures.rs>);
+(<https://github.com/kiyome-project/kiyome-crates/blob/v0.2.0/crates/kiyome-xtask/src/fixtures.rs>);
 this repository does not copy them. unsu's scenarios use these `[normalize]` settings:
 
 - `headers`: response headers to keep, always `content-type` and `x-consul-knownleader`
@@ -79,6 +92,18 @@ The M4 scenarios add these settings (reasons are in the scenario comments and in
 - `agent-node` masks `DebugConfig`, `Coord` and `Stats` as well as the member identity keys.
 - Node lists are filtered (`?filter=Node matches "ext-.*"`) to the scenario's own nodes, so that the
   cluster's startup indexes never enter a recording.
+
+The Phase 1 scenarios add these settings (reasons are in the scenario comments and in `docs/protocol/http-api.md` section 7):
+
+- `wait = { pointer = ..., equals = ... }`: repeat a read until a value appears (a coordinate update is applied in a batch a few
+  seconds later; `/v1/operator/autopilot/health` answers 429 until the servers have a log index).
+- `archive = true` (`snapshot`): the snapshot answer is recorded as its shape (files, `meta.json` keys, version, sums), not its bytes;
+  `body_file` sends the archive `wire/rpc/consul-2.1.1/snapshot.snap` for the restore.
+- `path_template = true` with `capture` (`query`, `operator-autopilot`): a random query ID or a captured index in a path.
+- `volatile_keys` leaf by leaf (`agent-self`: the measured leaves of `Stats`; `operator-autopilot`: `LastContact`, `LastIndex`, ...) so a
+  structure keeps its shape; whole-list masking (`Servers` in `operator-raft`, `operator-autopilot-health`) where the order of a list is a Go map order.
+- `index-tables` assumes a settled cluster (`devenv/reference/ready.sh`, which `record.sh` runs first), keeps `x-consul-index` as ranks and starts with a write to nodes, services and checks of its own node, so the three catalog tables share one index and the startup indexes do not enter the recording (the rank order is then the same on every run). It leaves coordinates out.
+- `x-consul-index` is left out of `coordinate`, `coordinate-cluster`, `near-node-meta` and `snapshot`: coordinate batches and background writes move the index between runs (`near-node-meta` records the ranks of `CreateIndex` and `ModifyIndex` only).
 
 The recorder captures JSON pointers only (`capture = { idx = "/0/ModifyIndex" }`), so a blocking
 read takes its index from the body (`kv-smoke`). Each scenario cites the public API page of its
@@ -124,6 +149,18 @@ Also tested and rejected: setting the server's `advertise_addr` (same docs page)
 with the proxy forwarding gossip (TCP and UDP 8301) unrecorded. It works, but the server then
 dials its own advertised address, so its own connections are recorded among the client's.
 
+### Phase 1 workload (M2 task 7)
+
+`fixtures/wire/capture.sh phase1` runs the same set-up with `fixtures/wire/capture/workload-phase1.sh`
+and records into `fixtures/wire/rpc/consul-2.1.1-phase1/`. The workload sends one HTTP request per
+route of `docs/protocol/http-api.md` section 6 to the client agent, so the recording holds the RPC
+method behind each (`docs/protocol/rpc.md` section 5.1). The client agent's gRPC connection
+(`0x08`, used by `transfer-leader`) escapes the client-side rule, so in this mode the server's
+network namespace also redirects TCP 8300 connections coming directly from the client to a second
+recording proxy (`direct/`), the method of the RPC port capture. The snapshot is saved and restored
+through the agent (`conns/001`, `conns/002`). Decode with a scratch tool; the number of agent
+background calls varies between runs, the sequence of the workload's own calls does not.
+
 ## RPC port capture (M6)
 
 `fixtures/wire/capture-rpc-port.sh` records `fixtures/wire/rpc-port/consul-2.1.1/` for
@@ -153,6 +190,11 @@ Directory layout: `<cluster>/<link>/NNN.c2s` and `NNN.s2c` as in the M3 capture.
 `kiyome-testkit` assumes yamux after the first byte, so it must not be pointed at this directory.
 Per-connection counts are in `docs/protocol/rpc.md` section 8.5.
 
+`capture-rpc-port.sh probe55` starts no capture. It starts three single servers on `unsu-rpcport` (no TLS;
+TLS with `verify_incoming`; TLS without it), probes each with the first byte `0x55` (`wire/probe-0x55.py`,
+run from the dev image) and writes `rpc-port/consul-2.1.1/probe-0x55.log`: per probe the close timing and
+bytes received, and the server's `agent.server.rpc` log lines. Results: `docs/protocol/rpc.md` section 8.7.
+
 ## Provenance of the committed recordings
 
 All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`
@@ -163,8 +205,12 @@ All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c80
 | `api/recorded/status.json` | `api/scenarios/status.toml` against the `reference` profile; routes from the public status, catalog and agent API docs |
 | `api/recorded/kv-smoke.json` | `api/scenarios/kv-smoke.toml` against the `reference` profile; routes from the public KV API docs |
 | `api/recorded/{agent-node,agent,catalog,health,kv,session,txn,conventions}.json` | the scenario of the same name, recorded on 2026-12-20, twice, and equal under `fixtures diff`; routes from the public API docs named in each scenario |
+| `api/recorded/index-tables.json` | the scenario of the same name, recorded on 2026-12-21 with podman 5.4.2 on the `reference` profile, twice, and equal under `fixtures diff` (`cmp` also identical) |
+| `api/recorded/{agent-self,coordinate,coordinate-cluster,near-node-meta,operator-autopilot,operator-autopilot-health,operator-raft,query,snapshot}.json` | the scenario of the same name, recorded on 2026-12-21 with podman 5.4.2 on the `reference` profile, twice, and equal under `fixtures diff`; routes from the public API docs named in each scenario; `snapshot` restores `wire/rpc/consul-2.1.1/snapshot.snap` |
 | `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy), the `kiyome-xtask` tag and podman version |
-| `wire/rpc-port/consul-2.1.1/` | `wire/capture-rpc-port.sh`; its `PROVENANCE` file holds the same fields as the M3 capture's |
+| `wire/rpc-port/consul-2.1.1/` | `wire/capture-rpc-port.sh`; its `PROVENANCE` file holds the same fields as the M3 capture's; `probe-0x55.log` is from `probe55` and carries its image digests in its first line |
+| `wire/rpc/consul-2.1.1-phase1/` | `wire/capture.sh phase1`; `PROVENANCE` as for the M3 capture |
 | `wire/gossip/consul-2.1.1-{lan-server,lan-client,wan-server}-tags.json` | `/v1/agent/members` (and `?wan=1`) of a private cluster of the image above on the podman network `unsu-gossip` (no published ports; one dc1 server with `-bootstrap-expect=1`, one dc2 server joined over WAN, one dc1 client), recorded on 2026-12-20, twice on separate clusters, normalised copies identical; each file wraps `member`, `normalised` and `source`; `Name` is kept, `Addr` is dropped, the `id` tag is masked (`<node-id>`); steps in `docs/protocol/gossip.md` section 9 |
+| `cli/golden/` | `cli/record.sh` on the `reference` profile, recorded on 2026-12-21 with podman 5.4.2, twice from fresh clusters, `diff -r` empty; `info` and `version` differ by design (OQ-03) |
 | `feature-delta/consul-2.1.1.txt` | `feature-delta/probe.sh`, recorded on 2026-12-20; intention IDs in it are random per run |
 | `dns/recorded/` | `dns/record.sh` against the `reference` profile (twice, asserting agreement); client image `docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d`; see `docs/protocol/dns.md` ; `dns/normalise.py` masks `10.89.0.0/16` as the compose network, an assumption: the compose file does not pin the subnet |

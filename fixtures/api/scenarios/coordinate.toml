@@ -1,0 +1,145 @@
+# Coordinate routes on one registered node: update, node, errors, methods.
+# Routes: https://developer.hashicorp.com/consul/api-docs/coordinate (Consul v2.1.x)
+# The cluster's own nodes publish coordinates of their own that vary between runs, so this scenario
+# reads only its own nodes (ext-1, ext-2, ghost); `coordinate-cluster` covers the lists with the values masked.
+# Updates are applied in batches (the written coordinate shows up after a few seconds), so reads wait for
+# the value they expect. `X-Consul-Index` of coordinate reads depends on those batches, so it is not recorded.
+# An update with a `Node` but no `Coord` kills the server process that handles it (observed, see
+# docs/protocol/http-api.md section 7.1, which lists the answer as an *open* item); it is not exercised here.
+name = "coordinate"
+description = "coordinate update (batched), node read, update errors, methods"
+
+[normalize]
+headers = ["content-type", "x-consul-knownleader", "x-consul-query-backend", "x-consul-default-acl-policy"]
+# Errors from a forwarded RPC repeat "rpc error making call: " once or twice.
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "register-ext1"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '{"Node": "ext-1", "Address": "192.0.2.51"}'
+expect_status = 200
+
+[[step]]
+name = "node-before-update"
+path = "/v1/coordinate/node/ext-1"
+expect_status = 404
+
+[[step]]
+name = "update-ext1"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-1", "Segment": "", "Coord": {"Vec": [0.5, 0, 0, 0, 0, 0, 0, 0], "Error": 1.5, "Adjustment": 0, "Height": 0.0001}}'
+expect_status = 200
+
+[[step]]
+name = "node-ext1"
+path = "/v1/coordinate/node/ext-1"
+expect_status = 200
+wait = { pointer = "/0/Node", equals = "ext-1" }
+
+# An update for a node that is not in the catalog is accepted (200) but never stored: the node is
+# unknown after the batch that applied the next update of ext-1.
+[[step]]
+name = "update-ghost"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ghost", "Coord": {"Vec": [1, 0, 0, 0, 0, 0, 0, 0], "Error": 1.5, "Adjustment": 0, "Height": 0.0001}}'
+expect_status = 200
+
+# A second update replaces the first (one coordinate per node and segment); Segment may be left out.
+[[step]]
+name = "update-ext1-again"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-1", "Coord": {"Vec": [1, 2, 0, 0, 0, 0, 0, 0], "Error": 2.5, "Adjustment": 0.25, "Height": 0.001}}'
+expect_status = 200
+
+[[step]]
+name = "node-ext1-replaced"
+path = "/v1/coordinate/node/ext-1"
+expect_status = 200
+wait = { pointer = "/0/Coord/Error", equals = 2.5 }
+
+[[step]]
+name = "node-ext1-stale"
+path = "/v1/coordinate/node/ext-1?stale"
+expect_status = 200
+# A follower may not have applied the second update yet: wait for it.
+wait = { pointer = "/0/Coord/Error", equals = 2.5 }
+
+[[step]]
+name = "node-ghost"
+path = "/v1/coordinate/node/ghost"
+expect_status = 404
+
+[[step]]
+name = "node-unknown"
+path = "/v1/coordinate/node/nope"
+expect_status = 404
+
+# A vector of the wrong length is rejected by the server.
+[[step]]
+name = "update-short-vec"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-1", "Coord": {"Vec": [0.1], "Error": 1.5, "Adjustment": 0, "Height": 0.0001}}'
+expect_status = 500
+
+[[step]]
+name = "update-bad-json"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = 'bad'
+expect_status = 400
+
+[[step]]
+name = "update-bad-type"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-1", "Coord": {"Vec": [1, 0, 0, 0, 0, 0, 0, 0], "Error": "x"}}'
+expect_status = 400
+
+[[step]]
+name = "update-empty-body"
+method = "PUT"
+path = "/v1/coordinate/update"
+expect_status = 400
+
+[[step]]
+name = "update-dc-unknown"
+method = "PUT"
+path = "/v1/coordinate/update?dc=nope"
+body = '{"Node": "ext-1", "Coord": {}}'
+expect_status = 500
+
+[[step]]
+name = "node-dc-unknown"
+path = "/v1/coordinate/node/ext-1?dc=nope"
+expect_status = 500
+
+[[step]]
+name = "update-post"
+method = "POST"
+path = "/v1/coordinate/update"
+body = '{}'
+expect_status = 405
+
+[[step]]
+name = "node-put"
+method = "PUT"
+path = "/v1/coordinate/node/ext-1"
+expect_status = 405
+
+[[step]]
+name = "nodes-put"
+method = "PUT"
+path = "/v1/coordinate/nodes"
+expect_status = 405
+
+[[step]]
+name = "datacenters-put"
+method = "PUT"
+path = "/v1/coordinate/datacenters"
+expect_status = 405

@@ -1,0 +1,7 @@
+CreateIndex      <index>
+Flags            5
+Key              app/b
+LockIndex        0
+ModifyIndex      <index>
+Session          -
+Value            hello

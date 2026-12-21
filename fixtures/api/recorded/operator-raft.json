@@ -1,0 +1,257 @@
+{
+  "scenario": "operator-raft",
+  "steps": [
+    {
+      "name": "configuration",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/raft/configuration"
+      },
+      "response": {
+        "body": {
+          "Index": 0,
+          "Servers": "<volatile>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "configuration-stale",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/raft/configuration?stale"
+      },
+      "response": {
+        "body": {
+          "Index": 0,
+          "Servers": "<volatile>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "configuration-dc-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/raft/configuration?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "<volatile>No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "configuration-post",
+      "request": {
+        "body": null,
+        "method": "POST",
+        "path": "/v1/operator/raft/configuration"
+      },
+      "response": {
+        "body": {
+          "text": "method POST not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "peer-no-selector",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/operator/raft/peer"
+      },
+      "response": {
+        "body": {
+          "text": "Must specify either ?id with the server's ID or ?address with IP:port of peer to remove"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "peer-both-selectors",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/operator/raft/peer?id=nope&address=1.2.3.4:8300"
+      },
+      "response": {
+        "body": {
+          "text": "Must specify only one of ?id or ?address"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "peer-unknown-id",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/operator/raft/peer?id=nope"
+      },
+      "response": {
+        "body": {
+          "text": "<volatile>id \"nope\" was not found in the Raft configuration"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "peer-unknown-address",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/operator/raft/peer?address=1.2.3.4:8300"
+      },
+      "response": {
+        "body": {
+          "text": "<volatile>address \"1.2.3.4:8300\" was not found in the Raft configuration"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "peer-get",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/raft/peer?id=nope"
+      },
+      "response": {
+        "body": {
+          "text": "method GET not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "transfer-leader-unknown",
+      "request": {
+        "body": null,
+        "method": "POST",
+        "path": "/v1/operator/raft/transfer-leader?id=nope"
+      },
+      "response": {
+        "body": {
+          "text": "Could not find address for server id nope"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "transfer-leader-get",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/raft/transfer-leader"
+      },
+      "response": {
+        "body": {
+          "text": "method GET not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "transfer-leader-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/operator/raft/transfer-leader?id=nope"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "transfer-leader",
+      "request": {
+        "body": null,
+        "method": "POST",
+        "path": "/v1/operator/raft/transfer-leader"
+      },
+      "response": {
+        "body": {
+          "Success": true
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "peer-remove-server-3",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/operator/raft/peer?address=10.89.240.13:8300"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    }
+  ]
+}

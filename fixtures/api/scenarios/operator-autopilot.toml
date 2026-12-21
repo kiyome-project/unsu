@@ -1,0 +1,140 @@
+# Operator Autopilot routes: configuration (GET, PUT with CAS), state.
+# Routes: https://developer.hashicorp.com/consul/api-docs/operator/autopilot (Consul v2.1.x)
+# `state` keys its servers by their (pinned) node IDs, so its shape stays and only the measured values are masked.
+# A server's `Meta` (the segment key is there for some servers only), `Leader`, `Voters` and each server's `Status`
+# depend on the run. `health` lists its servers in map order and is recorded by `operator-autopilot-health`.
+# These routes send no `X-Consul-Index`.
+name = "operator-autopilot"
+description = "operator autopilot configuration (read, write, CAS, errors), state"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex"]
+headers = ["content-type", "x-consul-default-acl-policy"]
+volatile_keys = ["Meta", "LastContact", "LastTerm", "LastIndex", "StableSince", "Status", "Leader", "Voters"]
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "configuration-default"
+path = "/v1/operator/autopilot/configuration"
+expect_status = 200
+capture = { mi = "/ModifyIndex" }
+
+[[step]]
+name = "configuration-stale"
+path = "/v1/operator/autopilot/configuration?stale"
+expect_status = 200
+
+[[step]]
+name = "put-config"
+method = "PUT"
+path = "/v1/operator/autopilot/configuration"
+body = '''
+{"CleanupDeadServers": false, "LastContactThreshold": "300ms", "MaxTrailingLogs": 300, "MinQuorum": 2,
+ "ServerStabilizationTime": "20s", "RedundancyZoneTag": "zone", "DisableUpgradeMigration": true, "UpgradeVersionTag": "build"}
+'''
+expect_status = 200
+
+[[step]]
+name = "configuration-written"
+path = "/v1/operator/autopilot/configuration"
+expect_status = 200
+capture = { mi2 = "/ModifyIndex" }
+
+# CAS against the index read before the write: refused, the answer is false.
+[[step]]
+name = "put-cas-stale"
+method = "PUT"
+path = "/v1/operator/autopilot/configuration?cas=${mi}"
+path_template = true
+body = '{"CleanupDeadServers": true}'
+expect_status = 200
+
+[[step]]
+name = "put-cas-zero"
+method = "PUT"
+path = "/v1/operator/autopilot/configuration?cas=0"
+body = '{"CleanupDeadServers": true}'
+expect_status = 200
+
+[[step]]
+name = "configuration-after-failed-cas"
+path = "/v1/operator/autopilot/configuration"
+expect_status = 200
+
+# Fields left out of a body take their default values, not the stored ones (see the next read).
+[[step]]
+name = "put-cas-current"
+method = "PUT"
+path = "/v1/operator/autopilot/configuration?cas=${mi2}"
+path_template = true
+body = '{"CleanupDeadServers": true}'
+expect_status = 200
+
+[[step]]
+name = "configuration-after-cas"
+path = "/v1/operator/autopilot/configuration"
+expect_status = 200
+
+[[step]]
+name = "put-empty-object"
+method = "PUT"
+path = "/v1/operator/autopilot/configuration"
+body = '{}'
+expect_status = 200
+
+[[step]]
+name = "configuration-after-empty"
+path = "/v1/operator/autopilot/configuration"
+expect_status = 200
+
+[[step]]
+name = "put-bad-cas"
+method = "PUT"
+path = "/v1/operator/autopilot/configuration?cas=abc"
+body = '{}'
+expect_status = 400
+
+[[step]]
+name = "put-bad-duration"
+method = "PUT"
+path = "/v1/operator/autopilot/configuration"
+body = '{"LastContactThreshold": "xx"}'
+expect_status = 400
+
+[[step]]
+name = "put-bad-json"
+method = "PUT"
+path = "/v1/operator/autopilot/configuration"
+body = 'x'
+expect_status = 400
+
+[[step]]
+name = "put-dc-unknown"
+method = "PUT"
+path = "/v1/operator/autopilot/configuration?dc=nope"
+body = '{}'
+expect_status = 500
+
+[[step]]
+name = "configuration-post"
+method = "POST"
+path = "/v1/operator/autopilot/configuration"
+body = '{}'
+expect_status = 405
+
+[[step]]
+name = "state"
+path = "/v1/operator/autopilot/state"
+expect_status = 200
+wait = { pointer = "/Healthy", equals = true }
+
+[[step]]
+name = "state-dc-unknown"
+path = "/v1/operator/autopilot/state?dc=nope"
+expect_status = 500
+
+[[step]]
+name = "state-put"
+method = "PUT"
+path = "/v1/operator/autopilot/state"
+expect_status = 405

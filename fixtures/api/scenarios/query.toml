@@ -1,0 +1,538 @@
+# Prepared queries: create, list, read, update, delete, execute, explain, templates, failover (single DC), errors.
+# Routes: https://developer.hashicorp.com/consul/api-docs/query (Consul v2.1.x)
+# The query list comes back in the order of the random query IDs, so it is recorded only while one query exists.
+# Without `near`, results are shuffled; every execution that returns more than one node uses `near=ext-3`,
+# whose coordinate is set so that the distance order (ext-3, ext-1, ext-2) differs from the name order.
+# Coordinates are written in batches, so the scenario waits for all three before it executes.
+# `LastContact` in an execute answer is a measured duration in nanoseconds.
+name = "query"
+description = "prepared query CRUD, execute (near, limit, filters, failover, DNS TTL), explain, templates, session binding, errors"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex", "x-consul-index"]
+headers = ["content-type", "x-consul-index", "x-consul-knownleader", "x-consul-effective-consistency", "x-consul-query-backend", "x-consul-default-acl-policy", "x-cache"]
+volatile_keys = ["LastContact"]
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "register-ext1"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-1", "Address": "192.0.2.51", "NodeMeta": {"rack": "r1"},
+ "Service": {"ID": "web1", "Service": "web", "Tags": ["v1"], "Port": 80, "Meta": {"env": "a"}},
+ "Check": {"CheckID": "k1", "Name": "k1", "Status": "passing", "ServiceID": "web1"}}
+'''
+expect_status = 200
+
+[[step]]
+name = "register-ext2"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-2", "Address": "192.0.2.52", "NodeMeta": {"rack": "r2"},
+ "Service": {"ID": "web2", "Service": "web", "Tags": ["v2"], "Port": 81},
+ "Check": {"CheckID": "k2", "Name": "k2", "Status": "critical", "ServiceID": "web2"}}
+'''
+expect_status = 200
+
+[[step]]
+name = "register-ext3"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '''
+{"Node": "ext-3", "Address": "192.0.2.53", "NodeMeta": {"rack": "r1"},
+ "Service": {"ID": "web3", "Service": "web", "Tags": ["v1", "v2"], "Port": 82},
+ "Check": {"CheckID": "k3", "Name": "k3", "Status": "passing", "ServiceID": "web3"}}
+'''
+expect_status = 200
+
+[[step]]
+name = "coord-ext1"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-1", "Coord": {"Vec": [1, 0, 0, 0, 0, 0, 0, 0], "Error": 1.5, "Adjustment": 0, "Height": 0.0001}}'
+expect_status = 200
+
+[[step]]
+name = "coord-ext2"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-2", "Coord": {"Vec": [0, 0, 0, 0, 0, 0, 0, 0], "Error": 1.5, "Adjustment": 0, "Height": 0.0001}}'
+expect_status = 200
+
+[[step]]
+name = "coord-ext3"
+method = "PUT"
+path = "/v1/coordinate/update"
+body = '{"Node": "ext-3", "Coord": {"Vec": [10, 0, 0, 0, 0, 0, 0, 0], "Error": 1.5, "Adjustment": 0, "Height": 0.0001}}'
+expect_status = 200
+
+[[step]]
+name = "coord-wait-ext1"
+path = "/v1/coordinate/node/ext-1"
+wait = { pointer = "/0/Node", equals = "ext-1" }
+expect_status = 200
+
+[[step]]
+name = "coord-wait-ext2"
+path = "/v1/coordinate/node/ext-2"
+wait = { pointer = "/0/Node", equals = "ext-2" }
+expect_status = 200
+
+[[step]]
+name = "coord-wait-ext3"
+path = "/v1/coordinate/node/ext-3"
+wait = { pointer = "/0/Node", equals = "ext-3" }
+expect_status = 200
+
+# --- CRUD ---
+
+[[step]]
+name = "list-empty"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "create-q1"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "q1", "Service": {"Service": "web", "Tags": ["v1"], "OnlyPassing": true, "Near": "_agent", "NodeMeta": {"rack": "r1"}}, "DNS": {"TTL": "10s"}}'
+expect_status = 200
+capture = { q1 = "/ID" }
+
+[[step]]
+name = "list-one"
+path = "/v1/query"
+expect_status = 200
+
+[[step]]
+name = "get-q1"
+path = "/v1/query/${q1}"
+path_template = true
+expect_status = 200
+
+# A name is not accepted where an ID is expected on read.
+[[step]]
+name = "get-by-name"
+path = "/v1/query/q1"
+expect_status = 500
+
+[[step]]
+name = "get-unknown-id"
+path = "/v1/query/00000000-0000-0000-0000-000000000000"
+expect_status = 404
+
+# The token is read back as stored: this cluster has no ACLs.
+[[step]]
+name = "update-q1"
+method = "PUT"
+path = "/v1/query/${q1}"
+path_template = true
+body = '{"Name": "q1b", "Service": {"Service": "web", "Tags": ["v1"]}, "Token": "secret"}'
+expect_status = 200
+
+[[step]]
+name = "get-q1-updated"
+path = "/v1/query/${q1}"
+path_template = true
+expect_status = 200
+
+# An ID in the body is ignored: the path decides.
+[[step]]
+name = "update-q1-body-id"
+method = "PUT"
+path = "/v1/query/${q1}"
+path_template = true
+body = '{"ID": "zzz", "Name": "q1c", "Service": {"Service": "web"}}'
+expect_status = 200
+
+[[step]]
+name = "get-q1-body-id"
+path = "/v1/query/${q1}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "update-unknown"
+method = "PUT"
+path = "/v1/query/00000000-0000-0000-0000-000000000000"
+body = '{"Service": {"Service": "web"}}'
+expect_status = 500
+
+[[step]]
+name = "update-bad-id"
+method = "PUT"
+path = "/v1/query/nope"
+body = '{"Service": {"Service": "web"}}'
+expect_status = 500
+
+[[step]]
+name = "delete-q1"
+method = "DELETE"
+path = "/v1/query/${q1}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "delete-q1-again"
+method = "DELETE"
+path = "/v1/query/${q1}"
+path_template = true
+expect_status = 500
+
+[[step]]
+name = "list-after-delete"
+path = "/v1/query"
+expect_status = 200
+
+# --- execute ---
+
+[[step]]
+name = "create-all"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "all", "Service": {"Service": "web"}}'
+expect_status = 200
+capture = { all = "/ID" }
+
+[[step]]
+name = "execute-near-ext3"
+path = "/v1/query/all/execute?near=ext-3"
+expect_status = 200
+
+[[step]]
+name = "execute-near-ext2"
+path = "/v1/query/all/execute?near=ext-2"
+expect_status = 200
+
+[[step]]
+name = "execute-by-id-limit"
+path = "/v1/query/${all}/execute?near=ext-3&limit=2"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "execute-limit-1"
+path = "/v1/query/all/execute?near=ext-3&limit=1"
+expect_status = 200
+
+[[step]]
+name = "execute-stale"
+path = "/v1/query/all/execute?near=ext-3&stale&limit=1"
+expect_status = 200
+
+[[step]]
+name = "execute-cached"
+path = "/v1/query/all/execute?near=ext-3&cached&limit=1"
+expect_status = 200
+
+[[step]]
+name = "execute-connect"
+path = "/v1/query/all/execute?connect=true"
+expect_status = 200
+
+[[step]]
+name = "execute-bad-limit"
+path = "/v1/query/all/execute?limit=abc"
+expect_status = 500
+
+[[step]]
+name = "execute-dc-unknown"
+path = "/v1/query/all/execute?dc=nope"
+expect_status = 500
+
+[[step]]
+name = "execute-unknown"
+path = "/v1/query/nope/execute"
+expect_status = 404
+
+[[step]]
+name = "execute-put"
+method = "PUT"
+path = "/v1/query/all/execute"
+expect_status = 405
+
+[[step]]
+name = "explain-all"
+path = "/v1/query/all/explain"
+expect_status = 200
+
+[[step]]
+name = "explain-unknown"
+path = "/v1/query/nope/explain"
+expect_status = 404
+
+# --- filters ---
+
+[[step]]
+name = "create-passing"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "passing", "Service": {"Service": "web", "OnlyPassing": true, "Near": "ext-3"}}'
+expect_status = 200
+
+[[step]]
+name = "execute-passing"
+path = "/v1/query/passing/execute"
+expect_status = 200
+
+[[step]]
+name = "create-ignore-check"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "ignore-check", "Service": {"Service": "web", "OnlyPassing": true, "IgnoreCheckIDs": ["k2"], "Tags": ["v2"], "Near": "ext-3"}}'
+expect_status = 200
+
+[[step]]
+name = "execute-ignore-check"
+path = "/v1/query/ignore-check/execute"
+expect_status = 200
+
+[[step]]
+name = "create-tags"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "tags", "Service": {"Service": "web", "Tags": ["v1", "!v2"]}}'
+expect_status = 200
+
+[[step]]
+name = "execute-tags"
+path = "/v1/query/tags/execute"
+expect_status = 200
+
+[[step]]
+name = "create-meta"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "meta", "Service": {"Service": "web", "NodeMeta": {"rack": "r1"}, "ServiceMeta": {"env": "a"}}}'
+expect_status = 200
+
+[[step]]
+name = "execute-meta"
+path = "/v1/query/meta/execute"
+expect_status = 200
+
+[[step]]
+name = "create-dns-ttl"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "dns-ttl", "Service": {"Service": "web", "Tags": ["v2"], "NodeMeta": {"rack": "r1"}}, "DNS": {"TTL": "30s"}}'
+expect_status = 200
+
+[[step]]
+name = "execute-dns-ttl"
+path = "/v1/query/dns-ttl/execute"
+expect_status = 200
+
+# Failover datacenters that do not exist are skipped: Failovers stays 0 and the answer is the local, empty one.
+[[step]]
+name = "create-failover"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "failover", "Service": {"Service": "nosvc", "Failover": {"NearestN": 1, "Datacenters": ["dc9", "unsu-ref"]}}}'
+expect_status = 200
+
+[[step]]
+name = "execute-failover"
+path = "/v1/query/failover/execute"
+expect_status = 200
+
+# --- templates ---
+
+[[step]]
+name = "create-template-geo"
+method = "POST"
+path = "/v1/query"
+body = '''
+{"Name": "geo-", "Template": {"Type": "name_prefix_match", "Regexp": "^geo-(.*?)-(.*)$"},
+ "Service": {"Service": "${match(1)}", "Near": "ext-3", "Tags": ["${match(2)}"]}}
+'''
+expect_status = 200
+
+[[step]]
+name = "execute-template-geo"
+path = "/v1/query/geo-web-v1/execute"
+expect_status = 200
+
+[[step]]
+name = "explain-template-geo"
+path = "/v1/query/geo-web-v1/explain"
+expect_status = 200
+
+# The bare prefix matches the template with empty captures.
+[[step]]
+name = "explain-template-prefix"
+path = "/v1/query/geo-/explain"
+expect_status = 200
+
+[[step]]
+name = "explain-template-nomatch"
+path = "/v1/query/geo-web/explain"
+expect_status = 200
+
+[[step]]
+name = "create-template-vars"
+method = "POST"
+path = "/v1/query"
+body = '''
+{"Name": "var-", "Template": {"Type": "name_prefix_match", "Regexp": "^var-(.*)$", "RemoveEmptyTags": true},
+ "Service": {"Service": "web", "Tags": ["${match(1)}", "${name.full}", "${name.prefix}", "${name.suffix}", "${match(0)}"]}}
+'''
+expect_status = 200
+
+[[step]]
+name = "explain-template-vars"
+path = "/v1/query/var-abc/explain"
+expect_status = 200
+
+[[step]]
+name = "explain-template-vars-empty"
+path = "/v1/query/var-/explain"
+expect_status = 200
+
+# A static query with the same name as an expansion of a template wins.
+[[step]]
+name = "create-static-over-template"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "geo-web-v1", "Service": {"Service": "api"}}'
+expect_status = 200
+
+[[step]]
+name = "explain-static-over-template"
+path = "/v1/query/geo-web-v1/explain"
+expect_status = 200
+
+[[step]]
+name = "create-template-catch-all"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "", "Template": {"Type": "name_prefix_match"}, "Service": {"Service": "${name.full}", "Near": "ext-3"}}'
+expect_status = 200
+
+[[step]]
+name = "execute-catch-all"
+path = "/v1/query/web/execute"
+expect_status = 200
+
+[[step]]
+name = "create-template-catch-all-again"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "", "Template": {"Type": "name_prefix_match"}, "Service": {"Service": "x"}}'
+expect_status = 500
+
+# --- session binding ---
+
+[[step]]
+name = "session"
+method = "PUT"
+path = "/v1/session/create"
+expect_status = 200
+capture = { s1 = "/ID" }
+
+[[step]]
+name = "create-bound"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "bound", "Session": "${s1}", "Service": {"Service": "web", "Tags": ["v2"], "NodeMeta": {"rack": "r2"}}}'
+expect_status = 200
+capture = { bound = "/ID" }
+
+[[step]]
+name = "get-bound"
+path = "/v1/query/${bound}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "destroy-session"
+method = "PUT"
+path = "/v1/session/destroy/${s1}"
+path_template = true
+expect_status = 200
+
+[[step]]
+name = "get-bound-gone"
+path = "/v1/query/${bound}"
+path_template = true
+expect_status = 404
+
+# --- errors ---
+
+[[step]]
+name = "create-duplicate-name"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "all", "Service": {"Service": "web"}}'
+expect_status = 500
+
+[[step]]
+name = "create-empty"
+method = "POST"
+path = "/v1/query"
+body = '{}'
+expect_status = 500
+
+[[step]]
+name = "create-no-service-name"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "bad", "Service": {"Service": ""}}'
+expect_status = 500
+
+[[step]]
+name = "create-bad-template-type"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "bad", "Template": {"Type": "x"}, "Service": {"Service": "web"}}'
+expect_status = 500
+
+[[step]]
+name = "create-bad-regexp"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "bad", "Template": {"Type": "name_prefix_match", "Regexp": "("}, "Service": {"Service": "web"}}'
+expect_status = 500
+
+[[step]]
+name = "create-unknown-session"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "bad", "Session": "nosuch", "Service": {"Service": "web"}}'
+expect_status = 500
+
+[[step]]
+name = "create-negative-nearest"
+method = "POST"
+path = "/v1/query"
+body = '{"Name": "bad", "Service": {"Service": "web", "Failover": {"NearestN": -1}}}'
+expect_status = 500
+
+[[step]]
+name = "create-bad-json"
+method = "POST"
+path = "/v1/query"
+body = 'x'
+expect_status = 400
+
+[[step]]
+name = "create-dc-unknown"
+method = "POST"
+path = "/v1/query?dc=nope"
+body = '{"Name": "bad", "Service": {"Service": "web"}}'
+expect_status = 500
+
+[[step]]
+name = "list-put"
+method = "PUT"
+path = "/v1/query"
+body = '{}'
+expect_status = 405
+
+[[step]]
+name = "list-delete"
+method = "DELETE"
+path = "/v1/query"
+expect_status = 405

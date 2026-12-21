@@ -1,0 +1,271 @@
+{
+  "scenario": "coordinate-cluster",
+  "steps": [
+    {
+      "name": "datacenters",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/datacenters"
+      },
+      "response": {
+        "body": [
+          {
+            "AreaID": "wan",
+            "Coordinates": "<volatile>",
+            "Datacenter": "unsu-ref"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/nodes"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "client-1",
+            "Segment": ""
+          },
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-1",
+            "Segment": ""
+          },
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-2",
+            "Segment": ""
+          },
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-3",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "nodes-filter-ignored",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/nodes?filter=Node%20%3D%3D%20%22server-1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "client-1",
+            "Segment": ""
+          },
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-1",
+            "Segment": ""
+          },
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-2",
+            "Segment": ""
+          },
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-3",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "nodes-segment-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/nodes?segment=seg1"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "nodes-dc-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/nodes?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "<volatile>No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "false",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "node-server1",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/server-1"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-1",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "nodes-stale",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/nodes?stale"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "client-1",
+            "Segment": ""
+          },
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-1",
+            "Segment": ""
+          },
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-2",
+            "Segment": ""
+          },
+          {
+            "Coord": {
+              "Adjustment": "<volatile>",
+              "Error": "<volatile>",
+              "Height": "<volatile>",
+              "Vec": "<volatile>"
+            },
+            "Node": "server-3",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    }
+  ]
+}

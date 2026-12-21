@@ -1,2 +1,9 @@
 [files]
 extend-exclude = ["devenv/image.lock", "*.lock"]
+
+# Consul's own spellings, recorded verbatim: fixtures/cli and docs/protocol/cli.md; the wire key in the
+# KVS.ListKeys request (docs/protocol/rpc.md section 5.1).
+[default.extend-words]
+transfering = "transfering"
+identifer = "identifer"
+Seperator = "Seperator"

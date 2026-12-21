@@ -16,7 +16,7 @@
 
 - **FSM-1** One apply function per Consul message type, with matching type IDs, so snapshots interoperate. Pure over `(StateWriteTxn, Msg) → Result<Response>`.
 - **FSM-2** Unknown message types with the "ignore-unknown" flag are skipped, as in Consul. Otherwise apply fails loudly (halt and log, never silently diverge).
-- **FSM-3** Snapshot persist/restore covers every table. A property test checks that `restore(persist(s)) == s` for random states.
+- **FSM-3** Snapshot persist/restore covers every table. A property test checks that `restore(persist(s)) == s` for random states. Records of message types unsu does not model yet (for example the Connect CA tables in Phase 1) are kept as opaque records on restore and written back unchanged on save, so a Go snapshot survives a round trip (SNAP-002, SNAP-004). A record type ID that `protocol/snapshot.md` §5 does not list fails the restore, as Go Consul's does.
 
 ## 3. Leader subsystems
 

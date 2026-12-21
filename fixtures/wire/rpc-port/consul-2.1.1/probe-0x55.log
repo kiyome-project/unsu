@@ -1,0 +1,30 @@
+# 0x55 probes (capture-rpc-port.sh probe55, wire/probe-0x55.py). Image docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (Consul v2.1.1); probes run from ghcr.io/kiyome-project/kiyome-dev@sha256:c8287067b82283c761851d4fcf9e859c8ed1d6e76fd74b93e78429c95b639492.
+# One probe per line: what it sent, then what the server did. 'log:' lines are the server's agent.server.rpc lines written during the probe (other agent lines omitted).
+# TLS keys were generated at run time and deleted. The probes were run twice with the same outcomes (this file is one run, close times vary by up to 0.1 s); the held connection is given up at 20 s.
+## no-TLS-server
+0x55 first byte: 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 0.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=85 conn=from=10.89.232.2:43374
+0x55 first byte, then 64 bytes: 0x55 sent at 0.0 s; ConnectionResetError: Connection reset by peer at 0.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=85 conn=from=10.89.232.3:59484
+## verify_incoming-server
+0x55 first byte: 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 5.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: TLS handshake failed: conn=from=10.89.232.4:46478 error="read tcp 10.89.232.52:8300->10.89.232.4:46478: i/o timeout"
+0x55 first byte, then 64 bytes: 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 0.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: TLS handshake failed: conn=from=10.89.232.5:39586 error="tls: first record does not look like a TLS handshake"
+0x03, TLS with client certificate, 0x55 inside: TLS handshake done (TLSv1.3) at 0.0 s; 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 0.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=85 conn=from=10.89.232.6:34018
+0x03, TLS with client certificate, 0x55 and 64 bytes inside: TLS handshake done (TLSv1.3) at 0.0 s; 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 0.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=85 conn=from=10.89.232.7:47746
+0x03, TLS without client certificate, 0x55 inside: TLS handshake done (TLSv1.3) at 0.0 s; 0x55 sent at 0.0 s; TLS error: TLSV13_ALERT_CERTIFICATE_REQUIRED at 0.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: failed to read byte: conn=from=10.89.232.8:45906 error="tls: client didn't provide a certificate"
+## TLS-without-verify_incoming-server
+0x55 first byte: 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 5.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: TLS handshake failed: conn=from=10.89.232.9:52272 error="read tcp 10.89.232.53:8300->10.89.232.9:52272: i/o timeout"
+0x55 first byte, then 64 bytes: 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 0.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: TLS handshake failed: conn=from=10.89.232.10:60770 error="tls: first record does not look like a TLS handshake"
+0x03, TLS with client certificate, 0x55 inside: TLS handshake done (TLSv1.3) at 0.0 s; 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 0.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=85 conn=from=10.89.232.11:49850
+0x03, TLS with client certificate, 0x55 and 64 bytes inside: TLS handshake done (TLSv1.3) at 0.0 s; 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 0.1 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=85 conn=from=10.89.232.12:45558
+0x03, TLS without client certificate, 0x55 inside: TLS handshake done (TLSv1.3) at 0.0 s; 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 0.0 s; bytes received: 0
+    log: <time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=85 conn=from=10.89.232.13:49448

@@ -1,0 +1,14 @@
+Usage: consul services <subcommand> [options] [args]
+
+  This command has subcommands for interacting with services. The subcommands
+  default to working with services registered with the local agent. Please see
+  the "consul catalog" command for interacting with the entire catalog.
+
+  For more examples, ask for subcommand help or view the documentation.
+
+Subcommands:
+    deregister           Deregister services with the local agent
+    export               Export a service from one peer or admin partition to another
+    exported-services    Lists exported services
+    imported-services    Lists imported services
+    register             Register services with the local agent

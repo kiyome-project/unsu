@@ -2,8 +2,11 @@
 # Records what Consul 2.1.1 agents send on the server RPC port (TCP 8300) besides the client
 # agent's msgpack-RPC of capture.sh: internal gRPC (0x08), server-to-server connections and the
 # TLS-wrapped forms (black box, CR-2). Runs on the host because it starts containers:
-#   fixtures/wire/capture-rpc-port.sh
+#   fixtures/wire/capture-rpc-port.sh [probe55]
 # Output: fixtures/wire/rpc-port/consul-2.1.1/ (layout in fixtures/README.md, "RPC port capture")
+# With `probe55`: no capture; three single servers (no TLS, TLS with verify_incoming, TLS without it)
+# are probed with the first byte 0x55 (wire/probe-0x55.py) and the results go to
+# fixtures/wire/rpc-port/consul-2.1.1/probe-0x55.log.
 #
 # Recorded on the accepting side: in each server's network namespace an nft rule redirects
 # TCP 8300 from one source address to a local port where a recording proxy (`xtask wire-capture`,
@@ -100,6 +103,76 @@ probe() {
         -v "$TLS:/tls:ro,z" --entrypoint sh "$CONSUL_IMAGE" -s
 }
 
+make_tls() { # CA, server and client certificates, and the two HCL files, into $TLS
+    podman run --rm -v "$TLS:/tls:z" -w /tls --entrypoint sh "$CONSUL_IMAGE" -c "
+        consul tls ca create >/dev/null && consul tls cert create -server -dc $DC >/dev/null &&
+        consul tls cert create -client -dc $DC >/dev/null && chmod a+r /tls/*"
+    for role in server client; do
+        cat >"$TLS/$role.hcl" <<EOF
+tls {
+  defaults {
+    ca_file         = "/tls/consul-agent-ca.pem"
+    cert_file       = "/tls/$DC-$role-consul-0.pem"
+    key_file        = "/tls/$DC-$role-consul-0-key.pem"
+    verify_incoming = true
+    verify_outgoing = true
+  }
+  internal_rpc { verify_server_hostname = true }
+}
+EOF
+    done
+}
+
+# --- 0x55 probes (probe55 mode: no capture) ---------------------------------------------------
+if [ "${1:-}" = probe55 ]; then
+    make_tls
+    # lax.hcl: TLS material present (so the server is mutual-TLS capable) but verify_incoming unset.
+    cat >"$TLS/lax.hcl" <<EOF
+tls {
+  defaults {
+    ca_file   = "/tls/consul-agent-ca.pem"
+    cert_file = "/tls/$DC-server-consul-0.pem"
+    key_file  = "/tls/$DC-server-consul-0-key.pem"
+  }
+}
+EOF
+    agent p-plain "$P.51" "" -server -bootstrap-expect=1 -node=server-1
+    agent p-tls "$P.52" "" -server -bootstrap-expect=1 -node=server-1 -config-file=/tls/server.hcl
+    agent p-lax "$P.53" "" -server -bootstrap-expect=1 -node=server-1 -config-file=/tls/lax.hcl
+    for c in p-plain p-tls p-lax; do
+        wait_for "$c leader" sh -c "podman exec unsu-rpcport-$c consul operator raft list-peers | grep -q leader"
+    done
+    sleep 3
+    {
+        echo "# 0x55 probes (capture-rpc-port.sh probe55, wire/probe-0x55.py). Image $CONSUL_IMAGE ($(podman run --rm "$CONSUL_IMAGE" version | head -n 1)); probes run from $DEV_IMAGE."
+        echo "# One probe per line: what it sent, then what the server did. 'log:' lines are the server's agent.server.rpc lines written during the probe (other agent lines omitted)."
+        echo "# TLS keys were generated at run time and deleted. The probes were run twice with the same outcomes (this file is one run, close times vary by up to 0.1 s); the held connection is given up at 20 s."
+    } >"$TMP/probe-0x55.log"
+    one() { # server, ip, label, probe arguments...: one probe, then the server log lines it caused
+        local srv=$1 ip=$2 label=$3 n
+        shift 3
+        n=$(podman logs "unsu-rpcport-$srv" 2>&1 | wc -l)
+        podman run -i --rm --network "$NET" -v "$TLS:/tls:ro,z" -v "$ROOT/fixtures/wire/probe-0x55.py:/probe.py:ro,z" \
+            --entrypoint python3 "$DEV_IMAGE" /probe.py "$ip" "$label" "$@" | tee -a "$TMP/probe-0x55.log"
+        sleep 2
+        podman logs "unsu-rpcport-$srv" 2>&1 | tail -n +"$((n + 1))" | grep -F ' agent.server.rpc: ' | sed 's/^[^ ]* /<time> /; s/^/    log: /' | tee -a "$TMP/probe-0x55.log" || true
+    }
+    for case in "p-plain $P.51 no-TLS-server" "p-tls $P.52 verify_incoming-server" "p-lax $P.53 TLS-without-verify_incoming-server"; do
+        read -r srv ip name <<<"$case"
+        echo "## $name" | tee -a "$TMP/probe-0x55.log"
+        one "$srv" "$ip" "0x55 first byte" raw bare
+        one "$srv" "$ip" "0x55 first byte, then 64 bytes" raw payload
+        if [ "$srv" != p-plain ]; then
+            one "$srv" "$ip" "0x03, TLS with client certificate, 0x55 inside" tls-cert bare
+            one "$srv" "$ip" "0x03, TLS with client certificate, 0x55 and 64 bytes inside" tls-cert payload
+            one "$srv" "$ip" "0x03, TLS without client certificate, 0x55 inside" tls-nocert bare
+        fi
+    done
+    mkdir -p "$OUT"
+    mv "$TMP/probe-0x55.log" "$OUT/probe-0x55.log"
+    exit 0
+fi
+
 # --- plain cluster -------------------------------------------------------------------------
 C="$P.31=8431=plain/client-to-server"
 agent server-1 "$P.11" "${C}-1 $P.12=8421=plain/server-2-to-server-1" -server -bootstrap-expect=1 \
@@ -149,23 +222,7 @@ podman logs unsu-rpcport-server-1 2>&1 | grep -E '\[(ERROR|WARN)\] +agent\.serve
 podman rm -f -t 0 --depend $(containers) >/dev/null
 
 # --- TLS cluster ---------------------------------------------------------------------------
-podman run --rm -v "$TLS:/tls:z" -w /tls --entrypoint sh "$CONSUL_IMAGE" -c "
-    consul tls ca create >/dev/null && consul tls cert create -server -dc $DC >/dev/null &&
-    consul tls cert create -client -dc $DC >/dev/null && chmod a+r /tls/*"
-for role in server client; do
-    cat >"$TLS/$role.hcl" <<EOF
-tls {
-  defaults {
-    ca_file         = "/tls/consul-agent-ca.pem"
-    cert_file       = "/tls/$DC-$role-consul-0.pem"
-    key_file        = "/tls/$DC-$role-consul-0-key.pem"
-    verify_incoming = true
-    verify_outgoing = true
-  }
-  internal_rpc { verify_server_hostname = true }
-}
-EOF
-done
+make_tls
 agent tls-server "$P.41" "$P.43=8431=tls/client-to-server" -server -bootstrap-expect=1 -config-file=/tls/server.hcl \
     -node=server-1 -node-id=00000000-0000-4000-8000-000000000001
 agent tls-client "$P.43" "" -retry-join="$P.41" -config-file=/tls/client.hcl \

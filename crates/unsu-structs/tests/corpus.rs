@@ -17,19 +17,31 @@ use kiyome_testkit::wire::{self, Connection, Message};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use unsu_structs::{
-    AutopilotConfig, CAConfiguration, CAConsulProviderState, CARoot, ChunkingState,
-    DCSpecificRequest, DeregisterRequest, DirEntry, FeatureGateGetRequest, FeatureGateGetResponse,
-    FederationStateRequest, IndexEntry, IndexedCheckServiceNodes, IndexedDirEntries,
-    IndexedHealthChecks, IndexedNodeServiceList, IndexedServices, KVSRequest, KeyRequest,
-    NodeSpecificRequest, RegisterRequest, ServiceSpecificRequest, SessionRequest, SnapshotRequest,
-    SnapshotResponse, SystemMetadataEntry, TxnRequest, TxnResponse,
+    AutopilotConfig, AutopilotHealthReply, AutopilotSetConfigRequest, CAConfiguration,
+    CAConsulProviderState, CARoot, ChecksInStateRequest, ChunkingState, CoordinateUpdateRequest,
+    Coordinates, DCSpecificRequest, DatacenterMap, DatacentersRequest, DeregisterRequest, DirEntry,
+    FeatureGateGetRequest, FeatureGateGetResponse, FederationStateRequest, IndexEntry,
+    IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries, IndexedHealthChecks,
+    IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
+    IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions, KVSRequest,
+    KeyListRequest, KeyRequest, NodeSpecificRequest, PreparedQuery, PreparedQueryExecuteRequest,
+    PreparedQueryExecuteResponse, PreparedQueryExplainResponse, PreparedQueryRequest,
+    PreparedQuerySpecificRequest, RaftConfigurationResponse, RaftRemovePeerRequest,
+    RegisterRequest, ServiceSpecificRequest, Session, SessionRequest, SessionSpecificRequest,
+    SnapshotRequest, SnapshotResponse, SystemMetadataEntry, TxnRequest, TxnResponse,
 };
 
-/// Totals from docs/protocol/rpc.md section 4 and snapshot.md section 4.
-const RPC_BODIES: usize = 43;
-const SNAPSHOT_RECORDS: usize = 42;
-/// `"-"` samples (samples.toml): the two Go `struct{}` replies, 3 messages.
-const UNTYPED: usize = 3;
+/// Totals of both captures (rpc.md sections 4 and 5.1, snapshot.md sections 4 and 8): msgpack-RPC
+/// bodies, records of the two `rpc/*/snapshot.snap` archives and of the Phase 1 snapshot, and the
+/// snapshot-connection headers (3 connections, request and response each).
+const RPC_BODIES: usize = 206;
+const SNAPSHOT_RECORDS: usize = 99;
+const PHASE1_SNAPSHOT_RECORDS: usize = 84;
+const SNAPSHOT_HEADERS: usize = 6;
+/// Error replies (header `Error` set): `"{method} error"`, body `0x80`.
+const ERROR_REPLIES: usize = 3;
+/// `"-"` samples (samples.toml): Go `struct{}` replies, the autopilot `State`, one request.
+const UNTYPED: usize = 25;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -64,6 +76,8 @@ fn reencode(ty: &str, bytes: &[u8]) -> Result<Vec<u8>, Error> {
             match ty {
                 "bool" => round_trip::<bool>(bytes),
                 "string" => round_trip::<String>(bytes),
+                "[]string" => round_trip::<Vec<String>>(bytes),
+                "[]DatacenterMap" => round_trip::<Vec<DatacenterMap>>(bytes),
                 // Outside the schema: still decoded and re-encoded, as a generic value.
                 "-" => round_trip::<Value>(bytes),
                 $(stringify!($t) => round_trip::<$t>(bytes),)*
@@ -73,11 +87,17 @@ fn reencode(ty: &str, bytes: &[u8]) -> Result<Vec<u8>, Error> {
     }
     dispatch!(
         AutopilotConfig,
+        AutopilotHealthReply,
+        AutopilotSetConfigRequest,
         CAConfiguration,
         CAConsulProviderState,
         CARoot,
+        ChecksInStateRequest,
         ChunkingState,
+        CoordinateUpdateRequest,
+        Coordinates,
         DCSpecificRequest,
+        DatacentersRequest,
         DeregisterRequest,
         DirEntry,
         FeatureGateGetRequest,
@@ -85,16 +105,34 @@ fn reencode(ty: &str, bytes: &[u8]) -> Result<Vec<u8>, Error> {
         FederationStateRequest,
         IndexEntry,
         IndexedCheckServiceNodes,
+        IndexedCoordinates,
         IndexedDirEntries,
         IndexedHealthChecks,
+        IndexedKeyList,
         IndexedNodeServiceList,
+        IndexedNodeServices,
+        IndexedNodes,
+        IndexedPreparedQueries,
+        IndexedServiceNodes,
         IndexedServices,
+        IndexedSessions,
         KVSRequest,
+        KeyListRequest,
         KeyRequest,
         NodeSpecificRequest,
+        PreparedQuery,
+        PreparedQueryExecuteRequest,
+        PreparedQueryExecuteResponse,
+        PreparedQueryExplainResponse,
+        PreparedQueryRequest,
+        PreparedQuerySpecificRequest,
+        RaftConfigurationResponse,
+        RaftRemovePeerRequest,
         RegisterRequest,
         ServiceSpecificRequest,
+        Session,
         SessionRequest,
+        SessionSpecificRequest,
         SnapshotRequest,
         SnapshotResponse,
         SystemMetadataEntry,
@@ -135,10 +173,42 @@ fn check(m: &Message, ty: &str, failures: &mut Vec<String>) {
     }
 }
 
+/// Snapshot-connection headers of one capture: the save (`conns/001`) and, in the Phase 1
+/// capture, the restore (`conns/002`; rpc.md section 6). The restore's request is the
+/// header followed by the archive, which `consul_connection` splits off.
+fn snapshot_headers(version: &str, conns: &[&str]) -> Vec<(Message, &'static str)> {
+    let dir = root().join("fixtures/wire/rpc").join(version).join("conns");
+    let mut out = Vec::new();
+    for conn in conns {
+        let read = |ext: &str| std::fs::read(dir.join(format!("{conn}.{ext}"))).unwrap();
+        let Connection::Snapshot {
+            request, response, ..
+        } = wire::consul_connection(&read("c2s"), &read("s2c"), conn).unwrap()
+        else {
+            panic!("{version}/conns/{conn} is not a snapshot connection");
+        };
+        let origin = format!("{version}/conns/{conn}");
+        for (label, bytes, ty) in [
+            ("snapshot request", request, "SnapshotRequest"),
+            ("snapshot response", response, "SnapshotResponse"),
+        ] {
+            let m = Message {
+                label: label.into(),
+                origin: origin.clone(),
+                bytes,
+            };
+            out.push((m, ty));
+        }
+    }
+    out
+}
+
 // req: WIRE-007, SNAP-001
 #[test]
 fn every_captured_object_round_trips_byte_identically() {
     let samples = samples();
+    // Both captures (`consul-2.1.1`, `consul-2.1.1-phase1`): their msgpack-RPC bodies and
+    // the records of their `snapshot.snap`.
     let corpus = wire::corpus_in(&root().join("fixtures/wire/rpc")).unwrap();
     let (records, bodies): (Vec<&Message>, Vec<&Message>) = corpus
         .iter()
@@ -146,34 +216,41 @@ fn every_captured_object_round_trips_byte_identically() {
     assert_eq!(bodies.len(), RPC_BODIES);
     assert_eq!(records.len(), SNAPSHOT_RECORDS);
 
-    // The snapshot connection's request and response headers (rpc.md section 6), and
-    // the state.bin header (snapshot.md section 4).
-    let Connection::Snapshot {
-        request, response, ..
-    } = wire::consul_connection(&capture("conns/001.c2s"), &capture("conns/001.s2c"), "001")
-        .unwrap()
-    else {
-        panic!("conns/001 is not a snapshot connection");
-    };
-    let snapshot = |label: &str, bytes: Vec<u8>| Message {
-        label: label.into(),
-        origin: "conns/001".into(),
-        bytes,
-    };
-    let state = wire::snapshot_state_bin(&capture("snapshot.snap")).unwrap();
-    let (_, used) = kiyome_codec::from_slice_partial::<Value>(&state).unwrap();
-    let extra = [
-        (snapshot("snapshot request", request), "SnapshotRequest"),
-        (snapshot("snapshot response", response), "SnapshotResponse"),
+    // The Phase 1 snapshot (snapshot.md section 8) is a third archive: its records too.
+    let phase1_snap = root().join("fixtures/snapshot/consul-2.1.1/snapshot.snap");
+    let phase1_records = wire::snapshot_records(
+        &std::fs::read(&phase1_snap).unwrap(),
+        "fixtures/snapshot/consul-2.1.1/snapshot.snap",
+    )
+    .unwrap();
+    assert_eq!(phase1_records.len(), PHASE1_SNAPSHOT_RECORDS);
+
+    // The snapshot connections' request and response headers (rpc.md section 6), and
+    // the state.bin header of each archive (snapshot.md section 4).
+    let mut extra = snapshot_headers("consul-2.1.1", &["001"]);
+    extra.extend(snapshot_headers("consul-2.1.1-phase1", &["001", "002"]));
+    assert_eq!(extra.len(), SNAPSHOT_HEADERS);
+    let archives = [
+        capture("snapshot.snap"),
+        std::fs::read(root().join("fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap")).unwrap(),
+        std::fs::read(&phase1_snap).unwrap(),
     ];
 
     let mut failures = Vec::new();
     let mut untyped = Vec::new();
-    for m in &corpus {
-        let ty = samples
-            .get(&m.label)
-            .unwrap_or_else(|| panic!("samples.toml has no type for {}", m.label));
-        if ty == "-" {
+    let mut errors = Vec::new();
+    for m in corpus.iter().chain(&phase1_records) {
+        // An error reply's body is the empty map 0x80 (rpc.md section 3.1), whatever the method.
+        let ty = if m.label.ends_with(" error") {
+            assert_eq!(m.bytes, [0x80], "{} from {}", m.label, m.origin);
+            errors.push(m.label.clone());
+            "-"
+        } else {
+            samples
+                .get(&m.label)
+                .unwrap_or_else(|| panic!("samples.toml has no type for {}", m.label))
+        };
+        if ty == "-" && !m.label.ends_with(" error") {
             untyped.push(m.label.clone());
         }
         check(m, ty, &mut failures);
@@ -181,30 +258,27 @@ fn every_captured_object_round_trips_byte_identically() {
     for (m, ty) in &extra {
         check(m, ty, &mut failures);
     }
-    let header = &state[..used];
-    let decoded: SnapshotHeader = kiyome_codec::from_slice(header).unwrap();
-    assert_eq!(
-        kiyome_codec::to_vec_with(&decoded, Options::consul()).unwrap(),
-        header,
-        "state.bin header"
-    );
+    for archive in &archives {
+        let state = wire::snapshot_state_bin(archive).unwrap();
+        let (_, used) = kiyome_codec::from_slice_partial::<Value>(&state).unwrap();
+        let header = &state[..used];
+        let decoded: SnapshotHeader = kiyome_codec::from_slice(header).unwrap();
+        assert_eq!(
+            kiyome_codec::to_vec_with(&decoded, Options::consul()).unwrap(),
+            header,
+            "state.bin header"
+        );
+    }
 
     assert!(
         failures.is_empty(),
         "{} of {} failed:\n{}",
         failures.len(),
-        corpus.len() + extra.len(),
+        corpus.len() + phase1_records.len() + extra.len(),
         failures.join("\n")
     );
-    assert_eq!(
-        untyped,
-        [
-            "Catalog.Register response",
-            "Catalog.Register response",
-            "Catalog.Deregister response"
-        ],
-        "untyped samples"
-    );
+
+    assert_eq!(errors.len(), ERROR_REPLIES);
     assert_eq!(untyped.len(), UNTYPED);
 }
 

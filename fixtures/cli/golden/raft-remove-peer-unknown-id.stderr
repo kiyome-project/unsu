@@ -1,0 +1,1 @@
+Error removing peer: Unexpected response code: 500 (rpc error making call: id "nope" was not found in the Raft configuration)

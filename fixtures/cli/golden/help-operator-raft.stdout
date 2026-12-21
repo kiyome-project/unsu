@@ -1,0 +1,10 @@
+Usage: consul operator raft <subcommand> [options]
+
+The Raft operator command is used to interact with Consul's Raft subsystem. The
+command can be used to verify Raft peers or in rare cases to recover quorum by
+removing invalid peers.
+
+Subcommands:
+    list-peers         Display the current Raft peer configuration
+    remove-peer        Remove a Consul server from the Raft configuration
+    transfer-leader    Transfer raft leadership to another node

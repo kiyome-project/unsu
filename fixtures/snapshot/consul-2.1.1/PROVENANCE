@@ -1,0 +1,12 @@
+# Facts of this recording (CR-1, CR-2), written by hand after running populate.sh on a fresh reference cluster.
+# snapshot.snap and oracle.raw.json come from one run; their indexes, session and query IDs and coordinates differ between runs.
+recorded = "2026-12-21"
+consul_image = "docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04"
+consul_version = "Consul v2.1.1"
+cluster = "./dev compose --profile reference (3 servers, 1 client agent, datacenter unsu-ref, ACLs off), loopback forwarder 127.0.0.1:8500"
+script = "populate.sh"
+snapshot = "GET /v1/snapshot on the client agent (HTTP API), taken right after the oracle was recorded"
+inspect = "podman exec unsu_consul-client_1 consul snapshot inspect [-format=json] /tmp/snapshot.snap (file copied into the client container)"
+podman = "5.4.2"
+oracle_determinism = "oracle.json from three fresh-cluster runs is byte-identical"
+secrets = "snapshot.snap holds the cluster's throwaway Connect CA EC private key (type 14); the cluster is destroyed after recording; secret scanners may flag it; ACLs off, no ACL tokens or SecretIDs"

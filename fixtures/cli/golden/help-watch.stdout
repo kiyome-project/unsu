@@ -1,0 +1,101 @@
+Usage: consul watch [options] [child...]
+
+  Watches for changes in a given data view from Consul. If a child process
+  is specified, it will be invoked with the latest results on changes. Otherwise,
+  the latest values are dumped to stdout and the watch terminates.
+
+  Providing the watch type is required, and other parameters may be required
+  or supported depending on the watch type.
+
+HTTP API Options
+
+  -ca-file=<value>
+     Path to a CA file to use for TLS when communicating with Consul.
+     This can also be specified via the CONSUL_CACERT environment
+     variable.
+
+  -ca-path=<value>
+     Path to a directory of CA certificates to use for TLS when
+     communicating with Consul. This can also be specified via the
+     CONSUL_CAPATH environment variable.
+
+  -client-cert=<value>
+     Path to a client cert file to use for TLS when 'verify_incoming'
+     is enabled. This can also be specified via the CONSUL_CLIENT_CERT
+     environment variable.
+
+  -client-key=<value>
+     Path to a client key file to use for TLS when 'verify_incoming'
+     is enabled. This can also be specified via the CONSUL_CLIENT_KEY
+     environment variable.
+
+  -datacenter=<value>
+     Name of the datacenter to query. If unspecified, this will default
+     to the datacenter of the queried agent.
+
+  -http-addr=<address>
+     The `address` and port of the Consul HTTP agent. The value can be
+     an IP address or DNS address, but it must also include the port.
+     This can also be specified via the CONSUL_HTTP_ADDR environment
+     variable. The default value is http://localhost:8500. The scheme
+     can also be set to HTTPS by setting the environment variable
+     CONSUL_HTTP_SSL=true.
+
+  -stale
+     Permit any Consul server (non-leader) to respond to this request.
+     This allows for lower latency and higher throughput, but can result
+     in stale data. This option has no effect on non-read operations.
+     The default value is false.
+
+  -tls-server-name=<value>
+     The server name to use as the SNI host when connecting via
+     TLS. This can also be specified via the CONSUL_TLS_SERVER_NAME
+     environment variable.
+
+  -token=<value>
+     ACL token to use in the request. This can also be specified via the
+     CONSUL_HTTP_TOKEN environment variable. If unspecified, the query
+     will default to the token of the Consul agent at the HTTP address.
+
+  -token-file=<value>
+     File containing the ACL token to use in the request instead of one
+     specified via the -token argument or CONSUL_HTTP_TOKEN environment
+     variable. This can also be specified via the CONSUL_HTTP_TOKEN_FILE
+     environment variable.
+
+Command Options
+
+  -filter=<string>
+     Filter to use with the request
+
+  -key=<string>
+     Specifies the key to watch. Only for 'key' type.
+
+  -name=<string>
+     Specifies an event name to watch. Only for 'event' type.
+
+  -passingonly=<[true|false]>
+     Specifies if only hosts passing all checks are displayed. Optional
+     for 'service' type, must be one of `[true|false]`. Defaults false.
+
+  -prefix=<string>
+     Specifies the key prefix to watch. Only for 'keyprefix' type.
+
+  -service=<string>
+     Specifies the service to watch. Required for 'service' type,
+     optional for 'checks' type.
+
+  -shell
+     Use a shell to run the command (can set a custom shell via the
+     SHELL environment variable).
+
+  -state=<string>
+     Specifies the states to watch. Optional for 'checks' type.
+
+  -tag=<value>
+     Specifies the service tag(s) to filter on. Optional for 'service'
+     type. May be specified multiple times
+
+  -type=<string>
+     Specifies the watch type. One of key, keyprefix, services, nodes,
+     service, checks, or event.

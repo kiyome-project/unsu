@@ -1,0 +1,2 @@
+Node      Address            Status  Type    Build  Protocol  DC        Partition  Segment
+server-1  10.89.240.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>

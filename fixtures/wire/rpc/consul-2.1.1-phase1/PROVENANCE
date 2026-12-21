@@ -1,0 +1,11 @@
+# Facts of this capture run (CR-1, CR-2), written by fixtures/wire/capture.sh.
+# The capture includes the client agent's own background RPC and differs between runs.
+captured = "2026-12-21T10:50:14Z"
+consul_image = "docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04"
+consul_version = "Consul v2.1.1"
+dev_image = "ghcr.io/kiyome-project/kiyome-dev@sha256:c8287067b82283c761851d4fcf9e859c8ed1d6e76fd74b93e78429c95b639492"
+kiyome_xtask = "v0.2.0"
+podman = "5.4.2"
+# Fix round 1 (2026-12-21): a further end-to-end run of `capture.sh phase1` (83 calls, direct/000 present) had the same 54 workload-caused calls in the same order as this capture (agent sync, FeatureGateGet and own Coordinate.Update calls ignored); no difference. That run was discarded.
+secrets = "snapshot.snap, and the same archive bytes in conns/001.s2c and conns/002.c2s, hold the cluster's throwaway Connect CA EC private key (type 14); the cluster is destroyed after recording; secret scanners may flag it; ACLs off, no ACL tokens or SecretIDs"
+snapshot_records = "57 records after the 12-byte header (the corpus test constant 99 = 42 + 57)"

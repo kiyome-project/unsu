@@ -1,0 +1,29 @@
+# Operator Autopilot health.
+# Routes: https://developer.hashicorp.com/consul/api-docs/operator/autopilot (Consul v2.1.x)
+# The server list is in map order and every entry carries measured times and the leader flag, so it is masked;
+# a stale read can answer 429 (a follower that has not caught up), so it is not recorded; its fields are in docs/protocol/http-api.md section 7 (curl).
+name = "operator-autopilot-health"
+description = "operator autopilot health (200 once healthy, errors)"
+
+[normalize]
+headers = ["content-type", "x-consul-default-acl-policy"]
+volatile_keys = ["Servers"]
+volatile_patterns = ['(rpc error making call: )+']
+
+# Right after start-up health answers 429 with Healthy false (no server has a log index yet): wait for 200.
+[[step]]
+name = "health"
+path = "/v1/operator/autopilot/health"
+expect_status = 200
+wait = { pointer = "/Healthy", equals = true }
+
+[[step]]
+name = "health-dc-unknown"
+path = "/v1/operator/autopilot/health?dc=nope"
+expect_status = 500
+
+[[step]]
+name = "health-post"
+method = "POST"
+path = "/v1/operator/autopilot/health"
+expect_status = 405
