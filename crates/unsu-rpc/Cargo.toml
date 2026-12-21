@@ -10,3 +10,9 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+kiyome-codec.workspace = true
+kiyome-rpc.workspace = true
+serde.workspace = true
+tokio.workspace = true
