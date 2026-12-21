@@ -110,67 +110,63 @@ fields = [
 ]
 
 # ---------------------------------------------------------------- types outside agent/structs
-# DISABLED (README section 6, open): `cargo xtask structs-gen` (kiyome-crates v0.2.1) cannot emit a
-# schema type whose name has a package prefix (`pub type api.KVOp = String;` fails rustfmt, and the
-# field mapping would also print the dotted name). Tested with this block enabled:
-# `cargo xtask schema-check` accepts it and the "external types" line disappears. Without it the
-# generator maps these types to `Opaque`. To enable: delete the leading "# " of every line below.
+# Enabled with kiyome-crates v0.2.2, which generates `ApiKVOp` for `api.KVOp` (README section 6).
 # Facts (README section 3): types from MPL-2.0 sources; api/txn.go is v2.1.1 for the five Op
 # types (a string type there); the others are v1.16.1 or the dependency version of its go.mod.
 #
 #
-# [types."api.KVOp"]
-# underlying = "string"
-# evidence = "hashicorp/consul v2.1.1 api/txn.go: type KVOp string (the Txn.Apply capture shows the Verb as a string)"
+[types."api.KVOp"]
+underlying = "string"
+evidence = "hashicorp/consul v2.1.1 api/txn.go: type KVOp string (the Txn.Apply capture shows the Verb as a string)"
 #
-# [types."api.SessionOp"]
-# underlying = "string"
-# evidence = "hashicorp/consul v2.1.1 api/txn.go: type SessionOp string"
+[types."api.SessionOp"]
+underlying = "string"
+evidence = "hashicorp/consul v2.1.1 api/txn.go: type SessionOp string"
 #
-# [types."api.NodeOp"]
-# underlying = "string"
-# evidence = "hashicorp/consul v2.1.1 api/txn.go: type NodeOp string"
+[types."api.NodeOp"]
+underlying = "string"
+evidence = "hashicorp/consul v2.1.1 api/txn.go: type NodeOp string"
 #
-# [types."api.ServiceOp"]
-# underlying = "string"
-# evidence = "hashicorp/consul v2.1.1 api/txn.go: type ServiceOp string"
+[types."api.ServiceOp"]
+underlying = "string"
+evidence = "hashicorp/consul v2.1.1 api/txn.go: type ServiceOp string"
 #
-# [types."api.CheckOp"]
-# underlying = "string"
-# evidence = "hashicorp/consul v2.1.1 api/txn.go: type CheckOp string"
+[types."api.CheckOp"]
+underlying = "string"
+evidence = "hashicorp/consul v2.1.1 api/txn.go: type CheckOp string"
 #
-# [types."types.CheckID"]
-# underlying = "string"
-# evidence = "hashicorp/consul v1.16.1 types/checks.go: type CheckID string"
+[types."types.CheckID"]
+underlying = "string"
+evidence = "hashicorp/consul v1.16.1 types/checks.go: type CheckID string"
 #
-# [types."types.NodeID"]
-# underlying = "string"
-# evidence = "hashicorp/consul v1.16.1 types/node_id.go: type NodeID string"
+[types."types.NodeID"]
+underlying = "string"
+evidence = "hashicorp/consul v1.16.1 types/node_id.go: type NodeID string"
 #
-# [types."types.AreaID"]
-# underlying = "string"
-# evidence = "hashicorp/consul v1.16.1 types/area.go: type AreaID string"
+[types."types.AreaID"]
+underlying = "string"
+evidence = "hashicorp/consul v1.16.1 types/area.go: type AreaID string"
 #
-# [types."raft.ServerID"]
-# underlying = "string"
-# evidence = "hashicorp/raft v1.5.0 (go.mod of consul v1.16.1) configuration.go: type ServerID string"
+[types."raft.ServerID"]
+underlying = "string"
+evidence = "hashicorp/raft v1.5.0 (go.mod of consul v1.16.1) configuration.go: type ServerID string"
 #
-# [types."raft.ServerAddress"]
-# underlying = "string"
-# evidence = "hashicorp/raft v1.5.0 configuration.go: type ServerAddress string"
+[types."raft.ServerAddress"]
+underlying = "string"
+evidence = "hashicorp/raft v1.5.0 configuration.go: type ServerAddress string"
 #
-# [types."serf.MemberStatus"]
-# underlying = "int"
-# evidence = "hashicorp/serf v0.10.1 (go.mod of consul v1.16.1) serf/serf.go: type MemberStatus int (iota constants none, alive, leaving, left, failed)"
+[types."serf.MemberStatus"]
+underlying = "int"
+evidence = "hashicorp/serf v0.10.1 (go.mod of consul v1.16.1) serf/serf.go: type MemberStatus int (iota constants none, alive, leaving, left, failed)"
 #
-# [types."coordinate.Coordinate"]
-# evidence = "hashicorp/serf v0.10.1 coordinate/coordinate.go: struct Coordinate, four fields, no struct tags; the Coordinate.Update capture and the JSON /v1/coordinate/nodes recordings carry these four keys"
-# fields = [
-#   { name = "Vec", wire = "Vec", type = "[]float64" },
-#   { name = "Error", wire = "Error", type = "float64" },
-#   { name = "Adjustment", wire = "Adjustment", type = "float64" },
-#   { name = "Height", wire = "Height", type = "float64" },
-# ]
+[types."coordinate.Coordinate"]
+evidence = "hashicorp/serf v0.10.1 coordinate/coordinate.go: struct Coordinate, four fields, no struct tags; the Coordinate.Update capture and the JSON /v1/coordinate/nodes recordings carry these four keys"
+fields = [
+  { name = "Vec", wire = "Vec", type = "[]float64" },
+  { name = "Error", wire = "Error", type = "float64" },
+  { name = "Adjustment", wire = "Adjustment", type = "float64" },
+  { name = "Height", wire = "Height", type = "float64" },
+]
 
 # ---------------------------------------------------------------- api package shapes (HTTP agent routes)
 # The agent routes (/v1/agent/*) and POST /v1/operator/raft/transfer-leader answer with the
@@ -255,7 +251,7 @@ evidence = "api v2.1.1 api/agent.go: AgentServiceChecksInfo; recorded by agent/h
 fields = [
   { name = "AggregatedStatus", wire = "AggregatedStatus", type = "string" },
   { name = "Service", wire = "Service", type = "*AgentService" },
-  { name = "Checks", wire = "Checks", type = "interface{}", evidence = "list of api HealthCheck (api.HealthCheck below, disabled): its Definition has the api shape, which differs from agent/structs HealthCheckDefinition" },
+  { name = "Checks", wire = "Checks", type = "[]*api.HealthCheck", evidence = "list of api HealthCheck (api.HealthCheck below): its Definition has the api shape, which differs from agent/structs HealthCheckDefinition" },
 ]
 
 [types.AgentMember]
@@ -281,51 +277,50 @@ fields = [
 ]
 
 # api package types that collide with an agent/structs name (HealthCheck, HealthCheckDefinition),
-# so they need the qualified form: disabled for the same reason as the block above (open). Tested
-# enabled with AgentServiceChecksInfo.Checks typed `[]*api.HealthCheck`: schema-check is clean.
+# so they need the qualified form (see the block above).
 #
-# [types."api.HealthCheck"]
-# evidence = "hashicorp/consul v2.1.1 api/health.go: HealthCheck; recorded as agent/health-passing Checks[]: no Interval or Timeout at this level (unlike agent/structs HealthCheck), CreateIndex and ModifyIndex always present"
-# fields = [
-#   { name = "Node", wire = "Node", type = "string" },
-#   { name = "CheckID", wire = "CheckID", type = "string" },
-#   { name = "Name", wire = "Name", type = "string" },
-#   { name = "Status", wire = "Status", type = "string" },
-#   { name = "Notes", wire = "Notes", type = "string" },
-#   { name = "Output", wire = "Output", type = "string" },
-#   { name = "ServiceID", wire = "ServiceID", type = "string" },
-#   { name = "ServiceName", wire = "ServiceName", type = "string" },
-#   { name = "ServiceTags", wire = "ServiceTags", type = "[]string" },
-#   { name = "Type", wire = "Type", type = "string" },
-#   { name = "Namespace", wire = "Namespace", type = "string", omitempty = true },
-#   { name = "Partition", wire = "Partition", type = "string", omitempty = true },
-#   { name = "ExposedPort", wire = "ExposedPort", type = "int" },
-#   { name = "PeerName", wire = "PeerName", type = "string", omitempty = true },
-#   { name = "Definition", wire = "Definition", type = "api.HealthCheckDefinition" },
-#   { name = "CreateIndex", wire = "CreateIndex", type = "uint64" },
-#   { name = "ModifyIndex", wire = "ModifyIndex", type = "uint64" },
-# ]
+[types."api.HealthCheck"]
+evidence = "hashicorp/consul v2.1.1 api/health.go: HealthCheck; recorded as agent/health-passing Checks[]: no Interval or Timeout at this level (unlike agent/structs HealthCheck), CreateIndex and ModifyIndex always present"
+fields = [
+  { name = "Node", wire = "Node", type = "string" },
+  { name = "CheckID", wire = "CheckID", type = "string" },
+  { name = "Name", wire = "Name", type = "string" },
+  { name = "Status", wire = "Status", type = "string" },
+  { name = "Notes", wire = "Notes", type = "string" },
+  { name = "Output", wire = "Output", type = "string" },
+  { name = "ServiceID", wire = "ServiceID", type = "string" },
+  { name = "ServiceName", wire = "ServiceName", type = "string" },
+  { name = "ServiceTags", wire = "ServiceTags", type = "[]string" },
+  { name = "Type", wire = "Type", type = "string" },
+  { name = "Namespace", wire = "Namespace", type = "string", omitempty = true },
+  { name = "Partition", wire = "Partition", type = "string", omitempty = true },
+  { name = "ExposedPort", wire = "ExposedPort", type = "int" },
+  { name = "PeerName", wire = "PeerName", type = "string", omitempty = true },
+  { name = "Definition", wire = "Definition", type = "api.HealthCheckDefinition" },
+  { name = "CreateIndex", wire = "CreateIndex", type = "uint64" },
+  { name = "ModifyIndex", wire = "ModifyIndex", type = "uint64" },
+]
 #
-# [types."api.HealthCheckDefinition"]
-# evidence = "hashicorp/consul v2.1.1 api/health.go: HealthCheckDefinition with its MarshalJSON: the three durations are strings in JSON (\"0s\" in agent/health-passing); the three *Duration fields are json:\"-\""
-# fields = [
-#   { name = "HTTP", wire = "HTTP", type = "string" },
-#   { name = "Header", wire = "Header", type = "map[string][]string" },
-#   { name = "Method", wire = "Method", type = "string" },
-#   { name = "Body", wire = "Body", type = "string" },
-#   { name = "TLSServerName", wire = "TLSServerName", type = "string" },
-#   { name = "TLSSkipVerify", wire = "TLSSkipVerify", type = "bool" },
-#   { name = "TCP", wire = "TCP", type = "string" },
-#   { name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool" },
-#   { name = "UDP", wire = "UDP", type = "string" },
-#   { name = "GRPC", wire = "GRPC", type = "string" },
-#   { name = "OSService", wire = "OSService", type = "string" },
-#   { name = "GRPCUseTLS", wire = "GRPCUseTLS", type = "bool" },
-#   { name = "SessionName", wire = "SessionName", type = "string", omitempty = true },
-#   { name = "Interval", wire = "Interval", type = "string", evidence = "api ReadableDuration, written as a duration string" },
-#   { name = "Timeout", wire = "Timeout", type = "string", evidence = "as Interval" },
-#   { name = "DeregisterCriticalServiceAfter", wire = "DeregisterCriticalServiceAfter", type = "string", evidence = "as Interval" },
-# ]
+[types."api.HealthCheckDefinition"]
+evidence = "hashicorp/consul v2.1.1 api/health.go: HealthCheckDefinition with its MarshalJSON: the three durations are strings in JSON (\"0s\" in agent/health-passing); the three *Duration fields are json:\"-\""
+fields = [
+  { name = "HTTP", wire = "HTTP", type = "string" },
+  { name = "Header", wire = "Header", type = "map[string][]string" },
+  { name = "Method", wire = "Method", type = "string" },
+  { name = "Body", wire = "Body", type = "string" },
+  { name = "TLSServerName", wire = "TLSServerName", type = "string" },
+  { name = "TLSSkipVerify", wire = "TLSSkipVerify", type = "bool" },
+  { name = "TCP", wire = "TCP", type = "string" },
+  { name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool" },
+  { name = "UDP", wire = "UDP", type = "string" },
+  { name = "GRPC", wire = "GRPC", type = "string" },
+  { name = "OSService", wire = "OSService", type = "string" },
+  { name = "GRPCUseTLS", wire = "GRPCUseTLS", type = "bool" },
+  { name = "SessionName", wire = "SessionName", type = "string", omitempty = true },
+  { name = "Interval", wire = "Interval", type = "string", evidence = "api ReadableDuration, written as a duration string" },
+  { name = "Timeout", wire = "Timeout", type = "string", evidence = "as Interval" },
+  { name = "DeregisterCriticalServiceAfter", wire = "DeregisterCriticalServiceAfter", type = "string", evidence = "as Interval" },
+]
 #
 
 # ---------------------------------------------------------------- JSON facts (README section 4)

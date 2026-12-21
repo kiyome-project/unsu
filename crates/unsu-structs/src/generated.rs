@@ -11,35 +11,48 @@ use kiyome_gotypes::{Bytes, GoTime, GoZero, IpBytes, Opaque};
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct AccessLogsConfig {
-    /// Wire key `DisableListenerLogs`, Go type `bool`.
+    /// Wire key `DisableListenerLogs`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "DisableListenerLogs")]
     pub disable_listener_logs: bool,
-    /// Wire key `Enabled`, Go type `bool`.
+    /// Wire key `Enabled`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "Enabled")]
     pub enabled: bool,
-    /// Wire key `JSONFormat`, Go type `string`.
+    /// Wire key `JSONFormat`, Go type `string`; omitted when zero in json.
     #[serde(rename = "JSONFormat")]
     pub json_format: String,
-    /// Wire key `Path`, Go type `string`.
+    /// Wire key `Path`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Path")]
     pub path: String,
-    /// Wire key `TextFormat`, Go type `string`.
+    /// Wire key `TextFormat`, Go type `string`; omitted when zero in json.
     #[serde(rename = "TextFormat")]
     pub text_format: String,
-    /// Wire key `Type`, Go type `LogSinkType`.
+    /// Wire key `Type`, Go type `LogSinkType`; omitted when zero in json.
     #[serde(rename = "Type")]
     pub r#type: LogSinkType,
 }
 
 impl Serialize for AccessLogsConfig {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("AccessLogsConfig", 6)?;
-        st.serialize_field("DisableListenerLogs", &self.disable_listener_logs)?;
-        st.serialize_field("Enabled", &self.enabled)?;
-        st.serialize_field("JSONFormat", &self.json_format)?;
-        st.serialize_field("Path", &self.path)?;
-        st.serialize_field("TextFormat", &self.text_format)?;
-        st.serialize_field("Type", &self.r#type)?;
+        if !json || !self.disable_listener_logs.is_go_zero() {
+            st.serialize_field("DisableListenerLogs", &self.disable_listener_logs)?;
+        }
+        if !json || !self.enabled.is_go_zero() {
+            st.serialize_field("Enabled", &self.enabled)?;
+        }
+        if !json || !self.json_format.is_go_zero() {
+            st.serialize_field("JSONFormat", &self.json_format)?;
+        }
+        if !json || !self.path.is_go_zero() {
+            st.serialize_field("Path", &self.path)?;
+        }
+        if !json || !self.text_format.is_go_zero() {
+            st.serialize_field("TextFormat", &self.text_format)?;
+        }
+        if !json || !self.r#type.is_go_zero() {
+            st.serialize_field("Type", &self.r#type)?;
+        }
         st.end()
     }
 }
@@ -52,6 +65,447 @@ impl GoZero for AccessLogsConfig {
             && self.path.is_go_zero()
             && self.text_format.is_go_zero()
             && self.r#type.is_go_zero()
+    }
+}
+
+/// Go `AgentMember`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AgentMember {
+    /// Wire key `Addr`, Go type `string`.
+    #[serde(rename = "Addr")]
+    pub addr: String,
+    /// Wire key `DelegateCur`, Go type `uint8`.
+    #[serde(rename = "DelegateCur")]
+    pub delegate_cur: u8,
+    /// Wire key `DelegateMax`, Go type `uint8`.
+    #[serde(rename = "DelegateMax")]
+    pub delegate_max: u8,
+    /// Wire key `DelegateMin`, Go type `uint8`.
+    #[serde(rename = "DelegateMin")]
+    pub delegate_min: u8,
+    /// Wire key `Name`, Go type `string`.
+    #[serde(rename = "Name")]
+    pub name: String,
+    /// Wire key `Port`, Go type `uint16`.
+    #[serde(rename = "Port")]
+    pub port: u16,
+    /// Wire key `ProtocolCur`, Go type `uint8`.
+    #[serde(rename = "ProtocolCur")]
+    pub protocol_cur: u8,
+    /// Wire key `ProtocolMax`, Go type `uint8`.
+    #[serde(rename = "ProtocolMax")]
+    pub protocol_max: u8,
+    /// Wire key `ProtocolMin`, Go type `uint8`.
+    #[serde(rename = "ProtocolMin")]
+    pub protocol_min: u8,
+    /// Wire key `Status`, Go type `int`.
+    #[serde(rename = "Status")]
+    pub status: i64,
+    /// Wire key `Tags`, Go type `map[string]string`.
+    #[serde(rename = "Tags")]
+    pub tags: Option<IndexMap<String, String>>,
+}
+
+impl Serialize for AgentMember {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AgentMember", 11)?;
+        st.serialize_field("Addr", &self.addr)?;
+        st.serialize_field("DelegateCur", &self.delegate_cur)?;
+        st.serialize_field("DelegateMax", &self.delegate_max)?;
+        st.serialize_field("DelegateMin", &self.delegate_min)?;
+        st.serialize_field("Name", &self.name)?;
+        st.serialize_field("Port", &self.port)?;
+        st.serialize_field("ProtocolCur", &self.protocol_cur)?;
+        st.serialize_field("ProtocolMax", &self.protocol_max)?;
+        st.serialize_field("ProtocolMin", &self.protocol_min)?;
+        st.serialize_field("Status", &self.status)?;
+        st.serialize_field("Tags", &self.tags)?;
+        st.end()
+    }
+}
+
+impl GoZero for AgentMember {
+    fn is_go_zero(&self) -> bool {
+        self.addr.is_go_zero()
+            && self.delegate_cur.is_go_zero()
+            && self.delegate_max.is_go_zero()
+            && self.delegate_min.is_go_zero()
+            && self.name.is_go_zero()
+            && self.port.is_go_zero()
+            && self.protocol_cur.is_go_zero()
+            && self.protocol_max.is_go_zero()
+            && self.protocol_min.is_go_zero()
+            && self.status.is_go_zero()
+            && self.tags.is_go_zero()
+    }
+}
+
+/// Go `AgentService`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AgentService {
+    /// Wire key `AI`, Go type `interface{}`; omitted when zero.
+    #[serde(rename = "AI")]
+    pub ai: Opaque,
+    /// Wire key `Address`, Go type `string`.
+    #[serde(rename = "Address")]
+    pub address: String,
+    /// Wire key `Connect`, Go type `*AgentServiceConnect`; omitted when zero.
+    #[serde(rename = "Connect")]
+    pub connect: Option<Box<AgentServiceConnect>>,
+    /// Wire key `ContentHash`, Go type `string`; omitted when zero.
+    #[serde(rename = "ContentHash")]
+    pub content_hash: String,
+    /// Wire key `CreateIndex`, Go type `uint64`; omitted when zero.
+    #[serde(rename = "CreateIndex")]
+    pub create_index: u64,
+    /// Wire key `Datacenter`, Go type `string`; omitted when zero.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `EnableTagOverride`, Go type `bool`.
+    #[serde(rename = "EnableTagOverride")]
+    pub enable_tag_override: bool,
+    /// Wire key `ID`, Go type `string`.
+    #[serde(rename = "ID")]
+    pub id: String,
+    /// Wire key `Kind`, Go type `string`; omitted when zero.
+    #[serde(rename = "Kind")]
+    pub kind: String,
+    /// Wire key `Locality`, Go type `*Locality`; omitted when zero.
+    #[serde(rename = "Locality")]
+    pub locality: Option<Box<Locality>>,
+    /// Wire key `Meta`, Go type `map[string]string`.
+    #[serde(rename = "Meta")]
+    pub meta: Option<IndexMap<String, String>>,
+    /// Wire key `ModifyIndex`, Go type `uint64`; omitted when zero.
+    #[serde(rename = "ModifyIndex")]
+    pub modify_index: u64,
+    /// Wire key `Namespace`, Go type `string`; omitted when zero.
+    #[serde(rename = "Namespace")]
+    pub namespace: String,
+    /// Wire key `Partition`, Go type `string`; omitted when zero.
+    #[serde(rename = "Partition")]
+    pub partition: String,
+    /// Wire key `PeerName`, Go type `string`; omitted when zero.
+    #[serde(rename = "PeerName")]
+    pub peer_name: String,
+    /// Wire key `Port`, Go type `int`.
+    #[serde(rename = "Port")]
+    pub port: i64,
+    /// Wire key `Ports`, Go type `[]ServicePort`; omitted when zero.
+    #[serde(rename = "Ports")]
+    pub ports: Option<Vec<ServicePort>>,
+    /// Wire key `Proxy`, Go type `*AgentServiceConnectProxyConfig`; omitted when zero.
+    #[serde(rename = "Proxy")]
+    pub proxy: Option<Box<AgentServiceConnectProxyConfig>>,
+    /// Wire key `Service`, Go type `string`.
+    #[serde(rename = "Service")]
+    pub service: String,
+    /// Wire key `SocketPath`, Go type `string`; omitted when zero.
+    #[serde(rename = "SocketPath")]
+    pub socket_path: String,
+    /// Wire key `TaggedAddresses`, Go type `map[string]ServiceAddress`; omitted when zero.
+    #[serde(rename = "TaggedAddresses")]
+    pub tagged_addresses: Option<IndexMap<String, ServiceAddress>>,
+    /// Wire key `Tags`, Go type `[]string`.
+    #[serde(rename = "Tags")]
+    pub tags: Option<Vec<String>>,
+    /// Wire key `Weights`, Go type `AgentWeights`.
+    #[serde(rename = "Weights")]
+    pub weights: AgentWeights,
+}
+
+impl Serialize for AgentService {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AgentService", 23)?;
+        if !self.ai.is_go_zero() {
+            st.serialize_field("AI", &self.ai)?;
+        }
+        st.serialize_field("Address", &self.address)?;
+        if !self.connect.is_go_zero() {
+            st.serialize_field("Connect", &self.connect)?;
+        }
+        if !self.content_hash.is_go_zero() {
+            st.serialize_field("ContentHash", &self.content_hash)?;
+        }
+        if !self.create_index.is_go_zero() {
+            st.serialize_field("CreateIndex", &self.create_index)?;
+        }
+        if !self.datacenter.is_go_zero() {
+            st.serialize_field("Datacenter", &self.datacenter)?;
+        }
+        st.serialize_field("EnableTagOverride", &self.enable_tag_override)?;
+        st.serialize_field("ID", &self.id)?;
+        if !self.kind.is_go_zero() {
+            st.serialize_field("Kind", &self.kind)?;
+        }
+        if !self.locality.is_go_zero() {
+            st.serialize_field("Locality", &self.locality)?;
+        }
+        st.serialize_field("Meta", &self.meta)?;
+        if !self.modify_index.is_go_zero() {
+            st.serialize_field("ModifyIndex", &self.modify_index)?;
+        }
+        if !self.namespace.is_go_zero() {
+            st.serialize_field("Namespace", &self.namespace)?;
+        }
+        if !self.partition.is_go_zero() {
+            st.serialize_field("Partition", &self.partition)?;
+        }
+        if !self.peer_name.is_go_zero() {
+            st.serialize_field("PeerName", &self.peer_name)?;
+        }
+        st.serialize_field("Port", &self.port)?;
+        if !self.ports.is_go_zero() {
+            st.serialize_field("Ports", &self.ports)?;
+        }
+        if !self.proxy.is_go_zero() {
+            st.serialize_field("Proxy", &self.proxy)?;
+        }
+        st.serialize_field("Service", &self.service)?;
+        if !self.socket_path.is_go_zero() {
+            st.serialize_field("SocketPath", &self.socket_path)?;
+        }
+        if !self.tagged_addresses.is_go_zero() {
+            st.serialize_field("TaggedAddresses", &self.tagged_addresses)?;
+        }
+        st.serialize_field("Tags", &self.tags)?;
+        st.serialize_field("Weights", &self.weights)?;
+        st.end()
+    }
+}
+
+impl GoZero for AgentService {
+    fn is_go_zero(&self) -> bool {
+        self.ai.is_go_zero()
+            && self.address.is_go_zero()
+            && self.connect.is_go_zero()
+            && self.content_hash.is_go_zero()
+            && self.create_index.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.enable_tag_override.is_go_zero()
+            && self.id.is_go_zero()
+            && self.kind.is_go_zero()
+            && self.locality.is_go_zero()
+            && self.meta.is_go_zero()
+            && self.modify_index.is_go_zero()
+            && self.namespace.is_go_zero()
+            && self.partition.is_go_zero()
+            && self.peer_name.is_go_zero()
+            && self.port.is_go_zero()
+            && self.ports.is_go_zero()
+            && self.proxy.is_go_zero()
+            && self.service.is_go_zero()
+            && self.socket_path.is_go_zero()
+            && self.tagged_addresses.is_go_zero()
+            && self.tags.is_go_zero()
+            && self.weights.is_go_zero()
+    }
+}
+
+/// Go `AgentServiceChecksInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AgentServiceChecksInfo {
+    /// Wire key `AggregatedStatus`, Go type `string`.
+    #[serde(rename = "AggregatedStatus")]
+    pub aggregated_status: String,
+    /// Wire key `Checks`, Go type `[]*api.HealthCheck`.
+    #[serde(rename = "Checks")]
+    pub checks: Option<Vec<ApiHealthCheck>>,
+    /// Wire key `Service`, Go type `*AgentService`.
+    #[serde(rename = "Service")]
+    pub service: Option<Box<AgentService>>,
+}
+
+impl Serialize for AgentServiceChecksInfo {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AgentServiceChecksInfo", 3)?;
+        st.serialize_field("AggregatedStatus", &self.aggregated_status)?;
+        st.serialize_field("Checks", &self.checks)?;
+        st.serialize_field("Service", &self.service)?;
+        st.end()
+    }
+}
+
+impl GoZero for AgentServiceChecksInfo {
+    fn is_go_zero(&self) -> bool {
+        self.aggregated_status.is_go_zero() && self.checks.is_go_zero() && self.service.is_go_zero()
+    }
+}
+
+/// Go `AgentServiceConnect`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AgentServiceConnect {
+    /// Wire key `Native`, Go type `bool`; omitted when zero.
+    #[serde(rename = "Native")]
+    pub native: bool,
+    /// Wire key `SidecarService`, Go type `interface{}`; omitted when zero.
+    #[serde(rename = "SidecarService")]
+    pub sidecar_service: Opaque,
+}
+
+impl Serialize for AgentServiceConnect {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AgentServiceConnect", 2)?;
+        if !self.native.is_go_zero() {
+            st.serialize_field("Native", &self.native)?;
+        }
+        if !self.sidecar_service.is_go_zero() {
+            st.serialize_field("SidecarService", &self.sidecar_service)?;
+        }
+        st.end()
+    }
+}
+
+impl GoZero for AgentServiceConnect {
+    fn is_go_zero(&self) -> bool {
+        self.native.is_go_zero() && self.sidecar_service.is_go_zero()
+    }
+}
+
+/// Go `AgentServiceConnectProxyConfig`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AgentServiceConnectProxyConfig {
+    /// Wire key `AccessLogs`, Go type `interface{}`; omitted when zero.
+    #[serde(rename = "AccessLogs")]
+    pub access_logs: Opaque,
+    /// Wire key `Config`, Go type `map[string]interface{}`; omitted when zero.
+    #[serde(rename = "Config")]
+    pub config: Option<IndexMap<String, Opaque>>,
+    /// Wire key `DestinationServiceID`, Go type `string`; omitted when zero.
+    #[serde(rename = "DestinationServiceID")]
+    pub destination_service_id: String,
+    /// Wire key `DestinationServiceName`, Go type `string`; omitted when zero.
+    #[serde(rename = "DestinationServiceName")]
+    pub destination_service_name: String,
+    /// Wire key `EnvoyExtensions`, Go type `interface{}`; omitted when zero.
+    #[serde(rename = "EnvoyExtensions")]
+    pub envoy_extensions: Opaque,
+    /// Wire key `Expose`, Go type `interface{}`; omitted when zero.
+    #[serde(rename = "Expose")]
+    pub expose: Opaque,
+    /// Wire key `LocalServiceAddress`, Go type `string`; omitted when zero.
+    #[serde(rename = "LocalServiceAddress")]
+    pub local_service_address: String,
+    /// Wire key `LocalServicePort`, Go type `int`; omitted when zero.
+    #[serde(rename = "LocalServicePort")]
+    pub local_service_port: i64,
+    /// Wire key `LocalServicePorts`, Go type `[]ServicePort`; omitted when zero.
+    #[serde(rename = "LocalServicePorts")]
+    pub local_service_ports: Option<Vec<ServicePort>>,
+    /// Wire key `LocalServiceSocketPath`, Go type `string`; omitted when zero.
+    #[serde(rename = "LocalServiceSocketPath")]
+    pub local_service_socket_path: String,
+    /// Wire key `MeshGateway`, Go type `interface{}`; omitted when zero.
+    #[serde(rename = "MeshGateway")]
+    pub mesh_gateway: Opaque,
+    /// Wire key `Mode`, Go type `string`; omitted when zero.
+    #[serde(rename = "Mode")]
+    pub mode: String,
+    /// Wire key `TransparentProxy`, Go type `interface{}`; omitted when zero.
+    #[serde(rename = "TransparentProxy")]
+    pub transparent_proxy: Opaque,
+    /// Wire key `Upstreams`, Go type `interface{}`; omitted when zero.
+    #[serde(rename = "Upstreams")]
+    pub upstreams: Opaque,
+}
+
+impl Serialize for AgentServiceConnectProxyConfig {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AgentServiceConnectProxyConfig", 14)?;
+        if !self.access_logs.is_go_zero() {
+            st.serialize_field("AccessLogs", &self.access_logs)?;
+        }
+        if !self.config.is_go_zero() {
+            st.serialize_field("Config", &self.config)?;
+        }
+        if !self.destination_service_id.is_go_zero() {
+            st.serialize_field("DestinationServiceID", &self.destination_service_id)?;
+        }
+        if !self.destination_service_name.is_go_zero() {
+            st.serialize_field("DestinationServiceName", &self.destination_service_name)?;
+        }
+        if !self.envoy_extensions.is_go_zero() {
+            st.serialize_field("EnvoyExtensions", &self.envoy_extensions)?;
+        }
+        if !self.expose.is_go_zero() {
+            st.serialize_field("Expose", &self.expose)?;
+        }
+        if !self.local_service_address.is_go_zero() {
+            st.serialize_field("LocalServiceAddress", &self.local_service_address)?;
+        }
+        if !self.local_service_port.is_go_zero() {
+            st.serialize_field("LocalServicePort", &self.local_service_port)?;
+        }
+        if !self.local_service_ports.is_go_zero() {
+            st.serialize_field("LocalServicePorts", &self.local_service_ports)?;
+        }
+        if !self.local_service_socket_path.is_go_zero() {
+            st.serialize_field("LocalServiceSocketPath", &self.local_service_socket_path)?;
+        }
+        if !self.mesh_gateway.is_go_zero() {
+            st.serialize_field("MeshGateway", &self.mesh_gateway)?;
+        }
+        if !self.mode.is_go_zero() {
+            st.serialize_field("Mode", &self.mode)?;
+        }
+        if !self.transparent_proxy.is_go_zero() {
+            st.serialize_field("TransparentProxy", &self.transparent_proxy)?;
+        }
+        if !self.upstreams.is_go_zero() {
+            st.serialize_field("Upstreams", &self.upstreams)?;
+        }
+        st.end()
+    }
+}
+
+impl GoZero for AgentServiceConnectProxyConfig {
+    fn is_go_zero(&self) -> bool {
+        self.access_logs.is_go_zero()
+            && self.config.is_go_zero()
+            && self.destination_service_id.is_go_zero()
+            && self.destination_service_name.is_go_zero()
+            && self.envoy_extensions.is_go_zero()
+            && self.expose.is_go_zero()
+            && self.local_service_address.is_go_zero()
+            && self.local_service_port.is_go_zero()
+            && self.local_service_ports.is_go_zero()
+            && self.local_service_socket_path.is_go_zero()
+            && self.mesh_gateway.is_go_zero()
+            && self.mode.is_go_zero()
+            && self.transparent_proxy.is_go_zero()
+            && self.upstreams.is_go_zero()
+    }
+}
+
+/// Go `AgentWeights`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AgentWeights {
+    /// Wire key `Passing`, Go type `int`.
+    #[serde(rename = "Passing")]
+    pub passing: i64,
+    /// Wire key `Warning`, Go type `int`.
+    #[serde(rename = "Warning")]
+    pub warning: i64,
+}
+
+impl Serialize for AgentWeights {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AgentWeights", 2)?;
+        st.serialize_field("Passing", &self.passing)?;
+        st.serialize_field("Warning", &self.warning)?;
+        st.end()
+    }
+}
+
+impl GoZero for AgentWeights {
+    fn is_go_zero(&self) -> bool {
+        self.passing.is_go_zero() && self.warning.is_go_zero()
     }
 }
 
@@ -123,11 +577,160 @@ impl GoZero for AutopilotConfig {
     }
 }
 
+/// Go `AutopilotHealthReply` (`autopilot.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AutopilotHealthReply {
+    /// Wire key `FailureTolerance`, Go type `int`.
+    #[serde(rename = "FailureTolerance")]
+    pub failure_tolerance: i64,
+    /// Wire key `Healthy`, Go type `bool`.
+    #[serde(rename = "Healthy")]
+    pub healthy: bool,
+    /// Wire key `Servers`, Go type `[]AutopilotServerHealth`.
+    #[serde(rename = "Servers")]
+    pub servers: Option<Vec<AutopilotServerHealth>>,
+}
+
+impl Serialize for AutopilotHealthReply {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AutopilotHealthReply", 3)?;
+        st.serialize_field("FailureTolerance", &self.failure_tolerance)?;
+        st.serialize_field("Healthy", &self.healthy)?;
+        st.serialize_field("Servers", &self.servers)?;
+        st.end()
+    }
+}
+
+impl GoZero for AutopilotHealthReply {
+    fn is_go_zero(&self) -> bool {
+        self.failure_tolerance.is_go_zero()
+            && self.healthy.is_go_zero()
+            && self.servers.is_go_zero()
+    }
+}
+
+/// Go `AutopilotServerHealth` (`autopilot.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AutopilotServerHealth {
+    /// Wire key `Address`, Go type `string`.
+    #[serde(rename = "Address")]
+    pub address: String,
+    /// Wire key `Healthy`, Go type `bool`.
+    #[serde(rename = "Healthy")]
+    pub healthy: bool,
+    /// Wire key `ID`, Go type `string`.
+    #[serde(rename = "ID")]
+    pub id: String,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `LastIndex`, Go type `uint64`.
+    #[serde(rename = "LastIndex")]
+    pub last_index: u64,
+    /// Wire key `LastTerm`, Go type `uint64`.
+    #[serde(rename = "LastTerm")]
+    pub last_term: u64,
+    /// Wire key `Leader`, Go type `bool`.
+    #[serde(rename = "Leader")]
+    pub leader: bool,
+    /// Wire key `Name`, Go type `string`.
+    #[serde(rename = "Name")]
+    pub name: String,
+    /// Wire key `SerfStatus`, Go type `serf.MemberStatus`.
+    #[serde(rename = "SerfStatus")]
+    pub serf_status: SerfMemberStatus,
+    /// Wire key `StableSince`, Go type `time.Time`.
+    #[serde(rename = "StableSince")]
+    pub stable_since: GoTime,
+    /// Wire key `Version`, Go type `string`.
+    #[serde(rename = "Version")]
+    pub version: String,
+    /// Wire key `Voter`, Go type `bool`.
+    #[serde(rename = "Voter")]
+    pub voter: bool,
+}
+
+impl Serialize for AutopilotServerHealth {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AutopilotServerHealth", 12)?;
+        st.serialize_field("Address", &self.address)?;
+        st.serialize_field("Healthy", &self.healthy)?;
+        st.serialize_field("ID", &self.id)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("LastIndex", &self.last_index)?;
+        st.serialize_field("LastTerm", &self.last_term)?;
+        st.serialize_field("Leader", &self.leader)?;
+        st.serialize_field("Name", &self.name)?;
+        st.serialize_field("SerfStatus", &self.serf_status)?;
+        st.serialize_field("StableSince", &self.stable_since)?;
+        st.serialize_field("Version", &self.version)?;
+        st.serialize_field("Voter", &self.voter)?;
+        st.end()
+    }
+}
+
+impl GoZero for AutopilotServerHealth {
+    fn is_go_zero(&self) -> bool {
+        self.address.is_go_zero()
+            && self.healthy.is_go_zero()
+            && self.id.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.last_index.is_go_zero()
+            && self.last_term.is_go_zero()
+            && self.leader.is_go_zero()
+            && self.name.is_go_zero()
+            && self.serf_status.is_go_zero()
+            && self.stable_since.is_go_zero()
+            && self.version.is_go_zero()
+            && self.voter.is_go_zero()
+    }
+}
+
+/// Go `AutopilotSetConfigRequest` (`operator.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AutopilotSetConfigRequest {
+    /// Wire key `CAS`, Go type `bool`.
+    #[serde(rename = "CAS")]
+    pub cas: bool,
+    /// Wire key `Config`, Go type `AutopilotConfig`.
+    #[serde(rename = "Config")]
+    pub config: AutopilotConfig,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+}
+
+impl Serialize for AutopilotSetConfigRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AutopilotSetConfigRequest", 4)?;
+        st.serialize_field("CAS", &self.cas)?;
+        st.serialize_field("Config", &self.config)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Token", &self.token)?;
+        st.end()
+    }
+}
+
+impl GoZero for AutopilotSetConfigRequest {
+    fn is_go_zero(&self) -> bool {
+        self.cas.is_go_zero()
+            && self.config.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.token.is_go_zero()
+    }
+}
+
 /// Go `CAConfiguration` (`connect_ca.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct CAConfiguration {
-    /// Wire key `ClusterID`, Go type `string`.
+    /// Wire key `ClusterID`, Go type `string`; msgpack only.
     #[serde(rename = "ClusterID")]
     pub cluster_id: String,
     /// Wire key `Config`, Go type `map[string]interface{}`.
@@ -152,8 +755,11 @@ pub struct CAConfiguration {
 
 impl Serialize for CAConfiguration {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("CAConfiguration", 7)?;
-        st.serialize_field("ClusterID", &self.cluster_id)?;
+        if !json {
+            st.serialize_field("ClusterID", &self.cluster_id)?;
+        }
         st.serialize_field("Config", &self.config)?;
         st.serialize_field("CreateIndex", &self.create_index)?;
         st.serialize_field(
@@ -267,16 +873,16 @@ pub struct CARoot {
     /// Wire key `RootCert`, Go type `string`.
     #[serde(rename = "RootCert")]
     pub root_cert: String,
-    /// Wire key `RotatedOutAt`, Go type `time.Time`.
+    /// Wire key `RotatedOutAt`, Go type `time.Time`; msgpack only.
     #[serde(rename = "RotatedOutAt")]
     pub rotated_out_at: GoTime,
     /// Wire key `SerialNumber`, Go type `uint64`.
     #[serde(rename = "SerialNumber")]
     pub serial_number: u64,
-    /// Wire key `SigningCert`, Go type `string`.
+    /// Wire key `SigningCert`, Go type `string`; omitted when zero in json.
     #[serde(rename = "SigningCert")]
     pub signing_cert: String,
-    /// Wire key `SigningKey`, Go type `string`.
+    /// Wire key `SigningKey`, Go type `string`; omitted when zero in json.
     #[serde(rename = "SigningKey")]
     pub signing_key: String,
     /// Wire key `SigningKeyID`, Go type `string`.
@@ -286,6 +892,7 @@ pub struct CARoot {
 
 impl Serialize for CARoot {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("CARoot", 17)?;
         st.serialize_field("Active", &self.active)?;
         st.serialize_field("CreateIndex", &self.create_index)?;
@@ -299,10 +906,16 @@ impl Serialize for CARoot {
         st.serialize_field("PrivateKeyBits", &self.private_key_bits)?;
         st.serialize_field("PrivateKeyType", &self.private_key_type)?;
         st.serialize_field("RootCert", &self.root_cert)?;
-        st.serialize_field("RotatedOutAt", &self.rotated_out_at)?;
+        if !json {
+            st.serialize_field("RotatedOutAt", &self.rotated_out_at)?;
+        }
         st.serialize_field("SerialNumber", &self.serial_number)?;
-        st.serialize_field("SigningCert", &self.signing_cert)?;
-        st.serialize_field("SigningKey", &self.signing_key)?;
+        if !json || !self.signing_cert.is_go_zero() {
+            st.serialize_field("SigningCert", &self.signing_cert)?;
+        }
+        if !json || !self.signing_key.is_go_zero() {
+            st.serialize_field("SigningKey", &self.signing_key)?;
+        }
         st.serialize_field("SigningKeyID", &self.signing_key_id)?;
         st.end()
     }
@@ -379,7 +992,7 @@ pub struct CheckType {
     pub body: String,
     /// Wire key `CheckID`, Go type `types.CheckID`.
     #[serde(rename = "CheckID")]
-    pub check_id: Opaque,
+    pub check_id: TypesCheckID,
     /// Wire key `DeregisterCriticalServiceAfter`, Go type `time.Duration`.
     #[serde(rename = "DeregisterCriticalServiceAfter")]
     pub deregister_critical_service_after: i64,
@@ -553,6 +1166,112 @@ impl GoZero for CheckType {
 /// Go `CheckTypes` (`check_type.go`): `[]*CheckType`.
 pub type CheckTypes = Option<Vec<CheckType>>;
 
+/// Go `ChecksInStateRequest` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ChecksInStateRequest {
+    /// Wire key `AllowNotModifiedResponse`, Go type `bool`.
+    #[serde(rename = "AllowNotModifiedResponse")]
+    pub allow_not_modified_response: bool,
+    /// Wire key `AllowStale`, Go type `bool`.
+    #[serde(rename = "AllowStale")]
+    pub allow_stale: bool,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Filter`, Go type `string`.
+    #[serde(rename = "Filter")]
+    pub filter: String,
+    /// Wire key `MaxAge`, Go type `time.Duration`.
+    #[serde(rename = "MaxAge")]
+    pub max_age: i64,
+    /// Wire key `MaxQueryTime`, Go type `time.Duration`.
+    #[serde(rename = "MaxQueryTime")]
+    pub max_query_time: i64,
+    /// Wire key `MaxStaleDuration`, Go type `time.Duration`.
+    #[serde(rename = "MaxStaleDuration")]
+    pub max_stale_duration: i64,
+    /// Wire key `MinQueryIndex`, Go type `uint64`.
+    #[serde(rename = "MinQueryIndex")]
+    pub min_query_index: u64,
+    /// Wire key `MustRevalidate`, Go type `bool`.
+    #[serde(rename = "MustRevalidate")]
+    pub must_revalidate: bool,
+    /// Wire key `NodeMetaFilters`, Go type `map[string]string`.
+    #[serde(rename = "NodeMetaFilters")]
+    pub node_meta_filters: Option<IndexMap<String, String>>,
+    /// Wire key `PeerName`, Go type `string`.
+    #[serde(rename = "PeerName")]
+    pub peer_name: String,
+    /// Wire key `RequireConsistent`, Go type `bool`.
+    #[serde(rename = "RequireConsistent")]
+    pub require_consistent: bool,
+    /// Wire key `Source`, Go type `QuerySource`.
+    #[serde(rename = "Source")]
+    pub source: QuerySource,
+    /// Wire key `StaleIfError`, Go type `time.Duration`.
+    #[serde(rename = "StaleIfError")]
+    pub stale_if_error: i64,
+    /// Wire key `State`, Go type `string`.
+    #[serde(rename = "State")]
+    pub state: String,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+    /// Wire key `UseCache`, Go type `bool`.
+    #[serde(rename = "UseCache")]
+    pub use_cache: bool,
+}
+
+impl Serialize for ChecksInStateRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("ChecksInStateRequest", 17)?;
+        st.serialize_field(
+            "AllowNotModifiedResponse",
+            &self.allow_not_modified_response,
+        )?;
+        st.serialize_field("AllowStale", &self.allow_stale)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Filter", &self.filter)?;
+        st.serialize_field("MaxAge", &self.max_age)?;
+        st.serialize_field("MaxQueryTime", &self.max_query_time)?;
+        st.serialize_field("MaxStaleDuration", &self.max_stale_duration)?;
+        st.serialize_field("MinQueryIndex", &self.min_query_index)?;
+        st.serialize_field("MustRevalidate", &self.must_revalidate)?;
+        st.serialize_field("NodeMetaFilters", &self.node_meta_filters)?;
+        st.serialize_field("PeerName", &self.peer_name)?;
+        st.serialize_field("RequireConsistent", &self.require_consistent)?;
+        st.serialize_field("Source", &self.source)?;
+        st.serialize_field("StaleIfError", &self.stale_if_error)?;
+        st.serialize_field("State", &self.state)?;
+        st.serialize_field("Token", &self.token)?;
+        st.serialize_field("UseCache", &self.use_cache)?;
+        st.end()
+    }
+}
+
+impl GoZero for ChecksInStateRequest {
+    fn is_go_zero(&self) -> bool {
+        self.allow_not_modified_response.is_go_zero()
+            && self.allow_stale.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.filter.is_go_zero()
+            && self.max_age.is_go_zero()
+            && self.max_query_time.is_go_zero()
+            && self.max_stale_duration.is_go_zero()
+            && self.min_query_index.is_go_zero()
+            && self.must_revalidate.is_go_zero()
+            && self.node_meta_filters.is_go_zero()
+            && self.peer_name.is_go_zero()
+            && self.require_consistent.is_go_zero()
+            && self.source.is_go_zero()
+            && self.stale_if_error.is_go_zero()
+            && self.state.is_go_zero()
+            && self.token.is_go_zero()
+            && self.use_cache.is_go_zero()
+    }
+}
+
 /// Go `ChunkInfo`.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -623,34 +1342,34 @@ impl GoZero for ChunkingState {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ConnectProxyConfig {
-    /// Wire key `AccessLogs`, Go type `AccessLogsConfig`.
+    /// Wire key `AccessLogs`, Go type `AccessLogsConfig`; omitted when zero in json.
     #[serde(rename = "AccessLogs")]
     pub access_logs: AccessLogsConfig,
-    /// Wire key `Config`, Go type `map[string]interface{}`.
+    /// Wire key `Config`, Go type `map[string]interface{}`; omitted when zero in json.
     #[serde(rename = "Config")]
     pub config: Option<IndexMap<String, Opaque>>,
-    /// Wire key `DestinationServiceID`, Go type `string`.
+    /// Wire key `DestinationServiceID`, Go type `string`; omitted when zero in json.
     #[serde(rename = "DestinationServiceID")]
     pub destination_service_id: String,
-    /// Wire key `DestinationServiceName`, Go type `string`.
+    /// Wire key `DestinationServiceName`, Go type `string`; omitted when zero in json.
     #[serde(rename = "DestinationServiceName")]
     pub destination_service_name: String,
-    /// Wire key `EnvoyExtensions`, Go type `[]EnvoyExtension`.
+    /// Wire key `EnvoyExtensions`, Go type `[]EnvoyExtension`; omitted when zero in json.
     #[serde(rename = "EnvoyExtensions")]
     pub envoy_extensions: Option<Vec<EnvoyExtension>>,
     /// Wire key `Expose`, Go type `ExposeConfig`.
     #[serde(rename = "Expose")]
     pub expose: ExposeConfig,
-    /// Wire key `LocalServiceAddress`, Go type `string`.
+    /// Wire key `LocalServiceAddress`, Go type `string`; omitted when zero in json.
     #[serde(rename = "LocalServiceAddress")]
     pub local_service_address: String,
-    /// Wire key `LocalServicePort`, Go type `int`.
+    /// Wire key `LocalServicePort`, Go type `int`; omitted when zero in json.
     #[serde(rename = "LocalServicePort")]
     pub local_service_port: i64,
-    /// Wire key `LocalServicePorts`, Go type `interface{}`.
+    /// Wire key `LocalServicePorts`, Go type `interface{}`; omitted when zero in json.
     #[serde(rename = "LocalServicePorts")]
     pub local_service_ports: Opaque,
-    /// Wire key `LocalServiceSocketPath`, Go type `string`.
+    /// Wire key `LocalServiceSocketPath`, Go type `string`; omitted when zero in json.
     #[serde(rename = "LocalServiceSocketPath")]
     pub local_service_socket_path: String,
     /// Wire key `MeshGateway`, Go type `MeshGatewayConfig`.
@@ -659,35 +1378,60 @@ pub struct ConnectProxyConfig {
     /// Wire key `Mode`, Go type `ProxyMode`.
     #[serde(rename = "Mode")]
     pub mode: ProxyMode,
-    /// Wire key `MutualTLSMode`, Go type `MutualTLSMode`.
+    /// Wire key `MutualTLSMode`, Go type `MutualTLSMode`; msgpack only.
     #[serde(rename = "MutualTLSMode")]
     pub mutual_tls_mode: MutualTLSMode,
-    /// Wire key `TransparentProxy`, Go type `TransparentProxyConfig`.
+    /// Wire key `TransparentProxy`, Go type `TransparentProxyConfig`; omitted when zero in json.
     #[serde(rename = "TransparentProxy")]
     pub transparent_proxy: TransparentProxyConfig,
-    /// Wire key `Upstreams`, Go type `Upstreams`.
+    /// Wire key `Upstreams`, Go type `Upstreams`; omitted when zero in json.
     #[serde(rename = "Upstreams")]
     pub upstreams: Upstreams,
 }
 
 impl Serialize for ConnectProxyConfig {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("ConnectProxyConfig", 15)?;
-        st.serialize_field("AccessLogs", &self.access_logs)?;
-        st.serialize_field("Config", &self.config)?;
-        st.serialize_field("DestinationServiceID", &self.destination_service_id)?;
-        st.serialize_field("DestinationServiceName", &self.destination_service_name)?;
-        st.serialize_field("EnvoyExtensions", &self.envoy_extensions)?;
+        if !json || !self.access_logs.is_go_zero() {
+            st.serialize_field("AccessLogs", &self.access_logs)?;
+        }
+        if !json || !self.config.is_go_zero() {
+            st.serialize_field("Config", &self.config)?;
+        }
+        if !json || !self.destination_service_id.is_go_zero() {
+            st.serialize_field("DestinationServiceID", &self.destination_service_id)?;
+        }
+        if !json || !self.destination_service_name.is_go_zero() {
+            st.serialize_field("DestinationServiceName", &self.destination_service_name)?;
+        }
+        if !json || !self.envoy_extensions.is_go_zero() {
+            st.serialize_field("EnvoyExtensions", &self.envoy_extensions)?;
+        }
         st.serialize_field("Expose", &self.expose)?;
-        st.serialize_field("LocalServiceAddress", &self.local_service_address)?;
-        st.serialize_field("LocalServicePort", &self.local_service_port)?;
-        st.serialize_field("LocalServicePorts", &self.local_service_ports)?;
-        st.serialize_field("LocalServiceSocketPath", &self.local_service_socket_path)?;
+        if !json || !self.local_service_address.is_go_zero() {
+            st.serialize_field("LocalServiceAddress", &self.local_service_address)?;
+        }
+        if !json || !self.local_service_port.is_go_zero() {
+            st.serialize_field("LocalServicePort", &self.local_service_port)?;
+        }
+        if !json || !self.local_service_ports.is_go_zero() {
+            st.serialize_field("LocalServicePorts", &self.local_service_ports)?;
+        }
+        if !json || !self.local_service_socket_path.is_go_zero() {
+            st.serialize_field("LocalServiceSocketPath", &self.local_service_socket_path)?;
+        }
         st.serialize_field("MeshGateway", &self.mesh_gateway)?;
         st.serialize_field("Mode", &self.mode)?;
-        st.serialize_field("MutualTLSMode", &self.mutual_tls_mode)?;
-        st.serialize_field("TransparentProxy", &self.transparent_proxy)?;
-        st.serialize_field("Upstreams", &self.upstreams)?;
+        if !json {
+            st.serialize_field("MutualTLSMode", &self.mutual_tls_mode)?;
+        }
+        if !json || !self.transparent_proxy.is_go_zero() {
+            st.serialize_field("TransparentProxy", &self.transparent_proxy)?;
+        }
+        if !json || !self.upstreams.is_go_zero() {
+            st.serialize_field("Upstreams", &self.upstreams)?;
+        }
         st.end()
     }
 }
@@ -711,6 +1455,93 @@ impl GoZero for ConnectProxyConfig {
             && self.upstreams.is_go_zero()
     }
 }
+
+/// Go `Coordinate` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Coordinate {
+    /// Wire key `Coord`, Go type `*coordinate.Coordinate`.
+    #[serde(rename = "Coord")]
+    pub coord: Option<Box<CoordinateCoordinate>>,
+    /// Wire key `Node`, Go type `string`.
+    #[serde(rename = "Node")]
+    pub node: String,
+    /// Wire key `Partition`, Go type `string`; omitted when zero in json.
+    #[serde(rename = "Partition")]
+    pub partition: String,
+    /// Wire key `Segment`, Go type `string`.
+    #[serde(rename = "Segment")]
+    pub segment: String,
+}
+
+impl Serialize for Coordinate {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
+        let mut st = s.serialize_struct("Coordinate", 4)?;
+        st.serialize_field("Coord", &self.coord)?;
+        st.serialize_field("Node", &self.node)?;
+        if !json || !self.partition.is_go_zero() {
+            st.serialize_field("Partition", &self.partition)?;
+        }
+        st.serialize_field("Segment", &self.segment)?;
+        st.end()
+    }
+}
+
+impl GoZero for Coordinate {
+    fn is_go_zero(&self) -> bool {
+        self.coord.is_go_zero()
+            && self.node.is_go_zero()
+            && self.partition.is_go_zero()
+            && self.segment.is_go_zero()
+    }
+}
+
+/// Go `CoordinateUpdateRequest` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct CoordinateUpdateRequest {
+    /// Wire key `Coord`, Go type `*coordinate.Coordinate`.
+    #[serde(rename = "Coord")]
+    pub coord: Option<Box<CoordinateCoordinate>>,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Node`, Go type `string`.
+    #[serde(rename = "Node")]
+    pub node: String,
+    /// Wire key `Segment`, Go type `string`.
+    #[serde(rename = "Segment")]
+    pub segment: String,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+}
+
+impl Serialize for CoordinateUpdateRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("CoordinateUpdateRequest", 5)?;
+        st.serialize_field("Coord", &self.coord)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Node", &self.node)?;
+        st.serialize_field("Segment", &self.segment)?;
+        st.serialize_field("Token", &self.token)?;
+        st.end()
+    }
+}
+
+impl GoZero for CoordinateUpdateRequest {
+    fn is_go_zero(&self) -> bool {
+        self.coord.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.node.is_go_zero()
+            && self.segment.is_go_zero()
+            && self.token.is_go_zero()
+    }
+}
+
+/// Go `Coordinates` (`structs.go`): `[]*Coordinate`.
+pub type Coordinates = Option<Vec<Coordinate>>;
 
 /// Go `DCSpecificRequest` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -813,13 +1644,125 @@ impl GoZero for DCSpecificRequest {
     }
 }
 
+/// Go `DatacenterMap` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct DatacenterMap {
+    /// Wire key `AreaID`, Go type `types.AreaID`.
+    #[serde(rename = "AreaID")]
+    pub area_id: TypesAreaID,
+    /// Wire key `Coordinates`, Go type `Coordinates`.
+    #[serde(rename = "Coordinates")]
+    pub coordinates: Coordinates,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+}
+
+impl Serialize for DatacenterMap {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("DatacenterMap", 3)?;
+        st.serialize_field("AreaID", &self.area_id)?;
+        st.serialize_field("Coordinates", &self.coordinates)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.end()
+    }
+}
+
+impl GoZero for DatacenterMap {
+    fn is_go_zero(&self) -> bool {
+        self.area_id.is_go_zero() && self.coordinates.is_go_zero() && self.datacenter.is_go_zero()
+    }
+}
+
+/// Go `DatacentersRequest` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct DatacentersRequest {
+    /// Wire key `AllowNotModifiedResponse`, Go type `bool`.
+    #[serde(rename = "AllowNotModifiedResponse")]
+    pub allow_not_modified_response: bool,
+    /// Wire key `AllowStale`, Go type `bool`.
+    #[serde(rename = "AllowStale")]
+    pub allow_stale: bool,
+    /// Wire key `Filter`, Go type `string`.
+    #[serde(rename = "Filter")]
+    pub filter: String,
+    /// Wire key `MaxAge`, Go type `time.Duration`.
+    #[serde(rename = "MaxAge")]
+    pub max_age: i64,
+    /// Wire key `MaxQueryTime`, Go type `time.Duration`.
+    #[serde(rename = "MaxQueryTime")]
+    pub max_query_time: i64,
+    /// Wire key `MaxStaleDuration`, Go type `time.Duration`.
+    #[serde(rename = "MaxStaleDuration")]
+    pub max_stale_duration: i64,
+    /// Wire key `MinQueryIndex`, Go type `uint64`.
+    #[serde(rename = "MinQueryIndex")]
+    pub min_query_index: u64,
+    /// Wire key `MustRevalidate`, Go type `bool`.
+    #[serde(rename = "MustRevalidate")]
+    pub must_revalidate: bool,
+    /// Wire key `RequireConsistent`, Go type `bool`.
+    #[serde(rename = "RequireConsistent")]
+    pub require_consistent: bool,
+    /// Wire key `StaleIfError`, Go type `time.Duration`.
+    #[serde(rename = "StaleIfError")]
+    pub stale_if_error: i64,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+    /// Wire key `UseCache`, Go type `bool`.
+    #[serde(rename = "UseCache")]
+    pub use_cache: bool,
+}
+
+impl Serialize for DatacentersRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("DatacentersRequest", 12)?;
+        st.serialize_field(
+            "AllowNotModifiedResponse",
+            &self.allow_not_modified_response,
+        )?;
+        st.serialize_field("AllowStale", &self.allow_stale)?;
+        st.serialize_field("Filter", &self.filter)?;
+        st.serialize_field("MaxAge", &self.max_age)?;
+        st.serialize_field("MaxQueryTime", &self.max_query_time)?;
+        st.serialize_field("MaxStaleDuration", &self.max_stale_duration)?;
+        st.serialize_field("MinQueryIndex", &self.min_query_index)?;
+        st.serialize_field("MustRevalidate", &self.must_revalidate)?;
+        st.serialize_field("RequireConsistent", &self.require_consistent)?;
+        st.serialize_field("StaleIfError", &self.stale_if_error)?;
+        st.serialize_field("Token", &self.token)?;
+        st.serialize_field("UseCache", &self.use_cache)?;
+        st.end()
+    }
+}
+
+impl GoZero for DatacentersRequest {
+    fn is_go_zero(&self) -> bool {
+        self.allow_not_modified_response.is_go_zero()
+            && self.allow_stale.is_go_zero()
+            && self.filter.is_go_zero()
+            && self.max_age.is_go_zero()
+            && self.max_query_time.is_go_zero()
+            && self.max_stale_duration.is_go_zero()
+            && self.min_query_index.is_go_zero()
+            && self.must_revalidate.is_go_zero()
+            && self.require_consistent.is_go_zero()
+            && self.stale_if_error.is_go_zero()
+            && self.token.is_go_zero()
+            && self.use_cache.is_go_zero()
+    }
+}
+
 /// Go `DeregisterRequest` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct DeregisterRequest {
     /// Wire key `CheckID`, Go type `types.CheckID`.
     #[serde(rename = "CheckID")]
-    pub check_id: Opaque,
+    pub check_id: TypesCheckID,
     /// Wire key `Datacenter`, Go type `string`.
     #[serde(rename = "Datacenter")]
     pub datacenter: String,
@@ -883,7 +1826,7 @@ pub struct DirEntry {
     /// Wire key `ModifyIndex`, Go type `uint64`.
     #[serde(rename = "ModifyIndex")]
     pub modify_index: u64,
-    /// Wire key `Session`, Go type `string`.
+    /// Wire key `Session`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Session")]
     pub session: String,
     /// Wire key `Value`, Go type `[]byte`.
@@ -893,13 +1836,16 @@ pub struct DirEntry {
 
 impl Serialize for DirEntry {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("DirEntry", 7)?;
         st.serialize_field("CreateIndex", &self.create_index)?;
         st.serialize_field("Flags", &self.flags)?;
         st.serialize_field("Key", &self.key)?;
         st.serialize_field("LockIndex", &self.lock_index)?;
         st.serialize_field("ModifyIndex", &self.modify_index)?;
-        st.serialize_field("Session", &self.session)?;
+        if !json || !self.session.is_go_zero() {
+            st.serialize_field("Session", &self.session)?;
+        }
         st.serialize_field("Value", &self.value)?;
         st.end()
     }
@@ -964,19 +1910,24 @@ impl GoZero for EnvoyExtension {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ExposeConfig {
-    /// Wire key `Checks`, Go type `bool`.
+    /// Wire key `Checks`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "Checks")]
     pub checks: bool,
-    /// Wire key `Paths`, Go type `[]ExposePath`.
+    /// Wire key `Paths`, Go type `[]ExposePath`; omitted when zero in json.
     #[serde(rename = "Paths")]
     pub paths: Option<Vec<ExposePath>>,
 }
 
 impl Serialize for ExposeConfig {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("ExposeConfig", 2)?;
-        st.serialize_field("Checks", &self.checks)?;
-        st.serialize_field("Paths", &self.paths)?;
+        if !json || !self.checks.is_go_zero() {
+            st.serialize_field("Checks", &self.checks)?;
+        }
+        if !json || !self.paths.is_go_zero() {
+            st.serialize_field("Paths", &self.paths)?;
+        }
         st.end()
     }
 }
@@ -991,31 +1942,42 @@ impl GoZero for ExposeConfig {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ExposePath {
-    /// Wire key `ListenerPort`, Go type `int`.
+    /// Wire key `ListenerPort`, Go type `int`; omitted when zero in json.
     #[serde(rename = "ListenerPort")]
     pub listener_port: i64,
-    /// Wire key `LocalPathPort`, Go type `int`.
+    /// Wire key `LocalPathPort`, Go type `int`; omitted when zero in json.
     #[serde(rename = "LocalPathPort")]
     pub local_path_port: i64,
-    /// Wire key `ParsedFromCheck`, Go type `bool`.
+    /// Wire key `ParsedFromCheck`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "ParsedFromCheck")]
     pub parsed_from_check: bool,
-    /// Wire key `Path`, Go type `string`.
+    /// Wire key `Path`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Path")]
     pub path: String,
-    /// Wire key `Protocol`, Go type `string`.
+    /// Wire key `Protocol`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Protocol")]
     pub protocol: String,
 }
 
 impl Serialize for ExposePath {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("ExposePath", 5)?;
-        st.serialize_field("ListenerPort", &self.listener_port)?;
-        st.serialize_field("LocalPathPort", &self.local_path_port)?;
-        st.serialize_field("ParsedFromCheck", &self.parsed_from_check)?;
-        st.serialize_field("Path", &self.path)?;
-        st.serialize_field("Protocol", &self.protocol)?;
+        if !json || !self.listener_port.is_go_zero() {
+            st.serialize_field("ListenerPort", &self.listener_port)?;
+        }
+        if !json || !self.local_path_port.is_go_zero() {
+            st.serialize_field("LocalPathPort", &self.local_path_port)?;
+        }
+        if !json || !self.parsed_from_check.is_go_zero() {
+            st.serialize_field("ParsedFromCheck", &self.parsed_from_check)?;
+        }
+        if !json || !self.path.is_go_zero() {
+            st.serialize_field("Path", &self.path)?;
+        }
+        if !json || !self.protocol.is_go_zero() {
+            st.serialize_field("Protocol", &self.protocol)?;
+        }
         st.end()
     }
 }
@@ -1302,7 +2264,7 @@ pub struct FederationState {
     /// Wire key `Datacenter`, Go type `string`.
     #[serde(rename = "Datacenter")]
     pub datacenter: String,
-    /// Wire key `MeshGateways`, Go type `CheckServiceNodes`.
+    /// Wire key `MeshGateways`, Go type `CheckServiceNodes`; omitted when zero in json.
     #[serde(rename = "MeshGateways")]
     pub mesh_gateways: CheckServiceNodes,
     /// Wire key `ModifyIndex`, Go type `uint64`.
@@ -1318,10 +2280,13 @@ pub struct FederationState {
 
 impl Serialize for FederationState {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("FederationState", 6)?;
         st.serialize_field("CreateIndex", &self.create_index)?;
         st.serialize_field("Datacenter", &self.datacenter)?;
-        st.serialize_field("MeshGateways", &self.mesh_gateways)?;
+        if !json || !self.mesh_gateways.is_go_zero() {
+            st.serialize_field("MeshGateways", &self.mesh_gateways)?;
+        }
         st.serialize_field("ModifyIndex", &self.modify_index)?;
         st.serialize_field("PrimaryModifyIndex", &self.primary_modify_index)?;
         st.serialize_field("UpdatedAt", &self.updated_at)?;
@@ -1387,7 +2352,7 @@ impl GoZero for FederationStateRequest {
 pub struct HealthCheck {
     /// Wire key `CheckID`, Go type `types.CheckID`.
     #[serde(rename = "CheckID")]
-    pub check_id: Opaque,
+    pub check_id: TypesCheckID,
     /// Wire key `CreateIndex`, Go type `uint64`.
     #[serde(rename = "CreateIndex")]
     pub create_index: u64,
@@ -1415,7 +2380,7 @@ pub struct HealthCheck {
     /// Wire key `Output`, Go type `string`.
     #[serde(rename = "Output")]
     pub output: String,
-    /// Wire key `PeerName`, Go type `string`.
+    /// Wire key `PeerName`, Go type `string`; omitted when zero in json.
     #[serde(rename = "PeerName")]
     pub peer_name: String,
     /// Wire key `ServiceID`, Go type `string`.
@@ -1440,6 +2405,7 @@ pub struct HealthCheck {
 
 impl Serialize for HealthCheck {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("HealthCheck", 17)?;
         st.serialize_field("CheckID", &self.check_id)?;
         st.serialize_field("CreateIndex", &self.create_index)?;
@@ -1451,7 +2417,9 @@ impl Serialize for HealthCheck {
         st.serialize_field("Node", &self.node)?;
         st.serialize_field("Notes", &self.notes)?;
         st.serialize_field("Output", &self.output)?;
-        st.serialize_field("PeerName", &self.peer_name)?;
+        if !json || !self.peer_name.is_go_zero() {
+            st.serialize_field("PeerName", &self.peer_name)?;
+        }
         st.serialize_field("ServiceID", &self.service_id)?;
         st.serialize_field("ServiceName", &self.service_name)?;
         st.serialize_field("ServiceTags", &self.service_tags)?;
@@ -1488,118 +2456,171 @@ impl GoZero for HealthCheck {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct HealthCheckDefinition {
-    /// Wire key `AliasNode`, Go type `string`.
+    /// Wire key `AliasNode`, Go type `string`; omitted when zero in json.
     #[serde(rename = "AliasNode")]
     pub alias_node: String,
-    /// Wire key `AliasService`, Go type `string`.
+    /// Wire key `AliasService`, Go type `string`; omitted when zero in json.
     #[serde(rename = "AliasService")]
     pub alias_service: String,
-    /// Wire key `Body`, Go type `string`.
+    /// Wire key `Body`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Body")]
     pub body: String,
-    /// Wire key `DeregisterCriticalServiceAfter`, Go type `time.Duration`.
+    /// Wire key `DeregisterCriticalServiceAfter`, Go type `time.Duration`; omitted when zero in json.
     #[serde(rename = "DeregisterCriticalServiceAfter")]
     pub deregister_critical_service_after: i64,
-    /// Wire key `DisableRedirects`, Go type `bool`.
+    /// Wire key `DisableRedirects`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "DisableRedirects")]
     pub disable_redirects: bool,
-    /// Wire key `DockerContainerID`, Go type `string`.
+    /// Wire key `DockerContainerID`, Go type `string`; omitted when zero in json.
     #[serde(rename = "DockerContainerID")]
     pub docker_container_id: String,
-    /// Wire key `GRPC`, Go type `string`.
+    /// Wire key `GRPC`, Go type `string`; omitted when zero in json.
     #[serde(rename = "GRPC")]
     pub grpc: String,
-    /// Wire key `GRPCUseTLS`, Go type `bool`.
+    /// Wire key `GRPCUseTLS`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "GRPCUseTLS")]
     pub grpc_use_tls: bool,
-    /// Wire key `H2PING`, Go type `string`.
+    /// Wire key `H2PING`, Go type `string`; omitted when zero in json.
     #[serde(rename = "H2PING")]
     pub h2_ping: String,
-    /// Wire key `H2PingUseTLS`, Go type `bool`.
+    /// Wire key `H2PingUseTLS`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "H2PingUseTLS")]
     pub h2_ping_use_tls: bool,
-    /// Wire key `HTTP`, Go type `string`.
+    /// Wire key `HTTP`, Go type `string`; omitted when zero in json.
     #[serde(rename = "HTTP")]
     pub http: String,
-    /// Wire key `Header`, Go type `map[string][]string`.
+    /// Wire key `Header`, Go type `map[string][]string`; omitted when zero in json.
     #[serde(rename = "Header")]
     pub header: Option<IndexMap<String, Vec<String>>>,
-    /// Wire key `Interval`, Go type `time.Duration`.
+    /// Wire key `Interval`, Go type `time.Duration`; omitted when zero in json.
     #[serde(rename = "Interval")]
     pub interval: i64,
-    /// Wire key `Method`, Go type `string`.
+    /// Wire key `Method`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Method")]
     pub method: String,
-    /// Wire key `OSService`, Go type `string`.
+    /// Wire key `OSService`, Go type `string`; omitted when zero in json.
     #[serde(rename = "OSService")]
     pub os_service: String,
-    /// Wire key `OutputMaxSize`, Go type `uint`.
+    /// Wire key `OutputMaxSize`, Go type `uint`; omitted when zero in json.
     #[serde(rename = "OutputMaxSize")]
     pub output_max_size: u64,
-    /// Wire key `ScriptArgs`, Go type `[]string`.
+    /// Wire key `ScriptArgs`, Go type `[]string`; omitted when zero in json.
     #[serde(rename = "ScriptArgs")]
     pub script_args: Option<Vec<String>>,
-    /// Wire key `SessionName`, Go type `string`.
+    /// Wire key `SessionName`, Go type `string`; omitted when zero in json.
     #[serde(rename = "SessionName")]
     pub session_name: String,
-    /// Wire key `Shell`, Go type `string`.
+    /// Wire key `Shell`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Shell")]
     pub shell: String,
-    /// Wire key `TCP`, Go type `string`.
+    /// Wire key `TCP`, Go type `string`; omitted when zero in json.
     #[serde(rename = "TCP")]
     pub tcp: String,
-    /// Wire key `TCPUseTLS`, Go type `bool`.
+    /// Wire key `TCPUseTLS`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "TCPUseTLS")]
     pub tcp_use_tls: bool,
-    /// Wire key `TLSServerName`, Go type `string`.
+    /// Wire key `TLSServerName`, Go type `string`; omitted when zero in json.
     #[serde(rename = "TLSServerName")]
     pub tls_server_name: String,
-    /// Wire key `TLSSkipVerify`, Go type `bool`.
+    /// Wire key `TLSSkipVerify`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "TLSSkipVerify")]
     pub tls_skip_verify: bool,
-    /// Wire key `TTL`, Go type `time.Duration`.
+    /// Wire key `TTL`, Go type `time.Duration`; omitted when zero in json.
     #[serde(rename = "TTL")]
     pub ttl: i64,
-    /// Wire key `Timeout`, Go type `time.Duration`.
+    /// Wire key `Timeout`, Go type `time.Duration`; omitted when zero in json.
     #[serde(rename = "Timeout")]
     pub timeout: i64,
-    /// Wire key `UDP`, Go type `string`.
+    /// Wire key `UDP`, Go type `string`; omitted when zero in json.
     #[serde(rename = "UDP")]
     pub udp: String,
 }
 
 impl Serialize for HealthCheckDefinition {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("HealthCheckDefinition", 26)?;
-        st.serialize_field("AliasNode", &self.alias_node)?;
-        st.serialize_field("AliasService", &self.alias_service)?;
-        st.serialize_field("Body", &self.body)?;
-        st.serialize_field(
-            "DeregisterCriticalServiceAfter",
-            &self.deregister_critical_service_after,
-        )?;
-        st.serialize_field("DisableRedirects", &self.disable_redirects)?;
-        st.serialize_field("DockerContainerID", &self.docker_container_id)?;
-        st.serialize_field("GRPC", &self.grpc)?;
-        st.serialize_field("GRPCUseTLS", &self.grpc_use_tls)?;
-        st.serialize_field("H2PING", &self.h2_ping)?;
-        st.serialize_field("H2PingUseTLS", &self.h2_ping_use_tls)?;
-        st.serialize_field("HTTP", &self.http)?;
-        st.serialize_field("Header", &self.header)?;
-        st.serialize_field("Interval", &self.interval)?;
-        st.serialize_field("Method", &self.method)?;
-        st.serialize_field("OSService", &self.os_service)?;
-        st.serialize_field("OutputMaxSize", &self.output_max_size)?;
-        st.serialize_field("ScriptArgs", &self.script_args)?;
-        st.serialize_field("SessionName", &self.session_name)?;
-        st.serialize_field("Shell", &self.shell)?;
-        st.serialize_field("TCP", &self.tcp)?;
-        st.serialize_field("TCPUseTLS", &self.tcp_use_tls)?;
-        st.serialize_field("TLSServerName", &self.tls_server_name)?;
-        st.serialize_field("TLSSkipVerify", &self.tls_skip_verify)?;
-        st.serialize_field("TTL", &self.ttl)?;
-        st.serialize_field("Timeout", &self.timeout)?;
-        st.serialize_field("UDP", &self.udp)?;
+        if !json || !self.alias_node.is_go_zero() {
+            st.serialize_field("AliasNode", &self.alias_node)?;
+        }
+        if !json || !self.alias_service.is_go_zero() {
+            st.serialize_field("AliasService", &self.alias_service)?;
+        }
+        if !json || !self.body.is_go_zero() {
+            st.serialize_field("Body", &self.body)?;
+        }
+        if !json || !self.deregister_critical_service_after.is_go_zero() {
+            st.serialize_field(
+                "DeregisterCriticalServiceAfter",
+                &self.deregister_critical_service_after,
+            )?;
+        }
+        if !json || !self.disable_redirects.is_go_zero() {
+            st.serialize_field("DisableRedirects", &self.disable_redirects)?;
+        }
+        if !json || !self.docker_container_id.is_go_zero() {
+            st.serialize_field("DockerContainerID", &self.docker_container_id)?;
+        }
+        if !json || !self.grpc.is_go_zero() {
+            st.serialize_field("GRPC", &self.grpc)?;
+        }
+        if !json || !self.grpc_use_tls.is_go_zero() {
+            st.serialize_field("GRPCUseTLS", &self.grpc_use_tls)?;
+        }
+        if !json || !self.h2_ping.is_go_zero() {
+            st.serialize_field("H2PING", &self.h2_ping)?;
+        }
+        if !json || !self.h2_ping_use_tls.is_go_zero() {
+            st.serialize_field("H2PingUseTLS", &self.h2_ping_use_tls)?;
+        }
+        if !json || !self.http.is_go_zero() {
+            st.serialize_field("HTTP", &self.http)?;
+        }
+        if !json || !self.header.is_go_zero() {
+            st.serialize_field("Header", &self.header)?;
+        }
+        if !json || !self.interval.is_go_zero() {
+            st.serialize_field("Interval", &self.interval)?;
+        }
+        if !json || !self.method.is_go_zero() {
+            st.serialize_field("Method", &self.method)?;
+        }
+        if !json || !self.os_service.is_go_zero() {
+            st.serialize_field("OSService", &self.os_service)?;
+        }
+        if !json || !self.output_max_size.is_go_zero() {
+            st.serialize_field("OutputMaxSize", &self.output_max_size)?;
+        }
+        if !json || !self.script_args.is_go_zero() {
+            st.serialize_field("ScriptArgs", &self.script_args)?;
+        }
+        if !json || !self.session_name.is_go_zero() {
+            st.serialize_field("SessionName", &self.session_name)?;
+        }
+        if !json || !self.shell.is_go_zero() {
+            st.serialize_field("Shell", &self.shell)?;
+        }
+        if !json || !self.tcp.is_go_zero() {
+            st.serialize_field("TCP", &self.tcp)?;
+        }
+        if !json || !self.tcp_use_tls.is_go_zero() {
+            st.serialize_field("TCPUseTLS", &self.tcp_use_tls)?;
+        }
+        if !json || !self.tls_server_name.is_go_zero() {
+            st.serialize_field("TLSServerName", &self.tls_server_name)?;
+        }
+        if !json || !self.tls_skip_verify.is_go_zero() {
+            st.serialize_field("TLSSkipVerify", &self.tls_skip_verify)?;
+        }
+        if !json || !self.ttl.is_go_zero() {
+            st.serialize_field("TTL", &self.ttl)?;
+        }
+        if !json || !self.timeout.is_go_zero() {
+            st.serialize_field("Timeout", &self.timeout)?;
+        }
+        if !json || !self.udp.is_go_zero() {
+            st.serialize_field("UDP", &self.udp)?;
+        }
         st.end()
     }
 }
@@ -1723,6 +2744,64 @@ impl GoZero for IndexedCheckServiceNodes {
     }
 }
 
+/// Go `IndexedCoordinates` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct IndexedCoordinates {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Coordinates`, Go type `Coordinates`.
+    #[serde(rename = "Coordinates")]
+    pub coordinates: Coordinates,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+}
+
+impl Serialize for IndexedCoordinates {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("IndexedCoordinates", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Coordinates", &self.coordinates)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.end()
+    }
+}
+
+impl GoZero for IndexedCoordinates {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.coordinates.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+    }
+}
+
 /// Go `IndexedDirEntries` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -1839,6 +2918,64 @@ impl GoZero for IndexedHealthChecks {
     }
 }
 
+/// Go `IndexedKeyList` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct IndexedKeyList {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `Keys`, Go type `[]string`.
+    #[serde(rename = "Keys")]
+    pub keys: Option<Vec<String>>,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+}
+
+impl Serialize for IndexedKeyList {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("IndexedKeyList", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("Keys", &self.keys)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.end()
+    }
+}
+
+impl GoZero for IndexedKeyList {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.index.is_go_zero()
+            && self.keys.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+    }
+}
+
 /// Go `IndexedNodeServiceList` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -1894,6 +3031,238 @@ impl GoZero for IndexedNodeServiceList {
             && self.node_services.is_go_zero()
             && self.not_modified.is_go_zero()
             && self.results_filtered_by_ac_ls.is_go_zero()
+    }
+}
+
+/// Go `IndexedNodeServices` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct IndexedNodeServices {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NodeServices`, Go type `*NodeServices`.
+    #[serde(rename = "NodeServices")]
+    pub node_services: Option<Box<NodeServices>>,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+}
+
+impl Serialize for IndexedNodeServices {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("IndexedNodeServices", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NodeServices", &self.node_services)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.end()
+    }
+}
+
+impl GoZero for IndexedNodeServices {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.node_services.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+    }
+}
+
+/// Go `IndexedNodes` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct IndexedNodes {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `Nodes`, Go type `Nodes`.
+    #[serde(rename = "Nodes")]
+    pub nodes: Nodes,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+}
+
+impl Serialize for IndexedNodes {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("IndexedNodes", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("Nodes", &self.nodes)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.end()
+    }
+}
+
+impl GoZero for IndexedNodes {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.nodes.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+    }
+}
+
+/// Go `IndexedPreparedQueries` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct IndexedPreparedQueries {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `Queries`, Go type `PreparedQueries`.
+    #[serde(rename = "Queries")]
+    pub queries: PreparedQueries,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+}
+
+impl Serialize for IndexedPreparedQueries {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("IndexedPreparedQueries", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("Queries", &self.queries)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.end()
+    }
+}
+
+impl GoZero for IndexedPreparedQueries {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.queries.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+    }
+}
+
+/// Go `IndexedServiceNodes` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct IndexedServiceNodes {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+    /// Wire key `ServiceNodes`, Go type `ServiceNodes`.
+    #[serde(rename = "ServiceNodes")]
+    pub service_nodes: ServiceNodes,
+}
+
+impl Serialize for IndexedServiceNodes {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("IndexedServiceNodes", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.serialize_field("ServiceNodes", &self.service_nodes)?;
+        st.end()
+    }
+}
+
+impl GoZero for IndexedServiceNodes {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+            && self.service_nodes.is_go_zero()
     }
 }
 
@@ -1955,11 +3324,69 @@ impl GoZero for IndexedServices {
     }
 }
 
+/// Go `IndexedSessions` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct IndexedSessions {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+    /// Wire key `Sessions`, Go type `Sessions`.
+    #[serde(rename = "Sessions")]
+    pub sessions: Sessions,
+}
+
+impl Serialize for IndexedSessions {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("IndexedSessions", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.serialize_field("Sessions", &self.sessions)?;
+        st.end()
+    }
+}
+
+impl GoZero for IndexedSessions {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+            && self.sessions.is_go_zero()
+    }
+}
+
 /// Go `Intention` (`intention.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Intention {
-    /// Wire key `Action`, Go type `IntentionAction`.
+    /// Wire key `Action`, Go type `IntentionAction`; omitted when zero in json.
     #[serde(rename = "Action")]
     pub action: IntentionAction,
     /// Wire key `CreateIndex`, Go type `uint64`.
@@ -1974,7 +3401,7 @@ pub struct Intention {
     /// Wire key `DefaultPort`, Go type `int`; omitted when zero.
     #[serde(rename = "DefaultPort")]
     pub default_port: i64,
-    /// Wire key `Description`, Go type `string`.
+    /// Wire key `Description`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Description")]
     pub description: String,
     /// Wire key `DestinationNS`, Go type `string`.
@@ -1983,25 +3410,25 @@ pub struct Intention {
     /// Wire key `DestinationName`, Go type `string`.
     #[serde(rename = "DestinationName")]
     pub destination_name: String,
-    /// Wire key `DestinationPartition`, Go type `string`.
+    /// Wire key `DestinationPartition`, Go type `string`; omitted when zero in json.
     #[serde(rename = "DestinationPartition")]
     pub destination_partition: String,
-    /// Wire key `Hash`, Go type `[]byte`.
+    /// Wire key `Hash`, Go type `[]byte`; omitted when zero in json.
     #[serde(rename = "Hash")]
     pub hash: Option<Bytes>,
-    /// Wire key `ID`, Go type `string`.
+    /// Wire key `ID`, Go type `string`; omitted when zero in json.
     #[serde(rename = "ID")]
     pub id: String,
-    /// Wire key `JWT`, Go type `*IntentionJWTRequirement`.
+    /// Wire key `JWT`, Go type `*IntentionJWTRequirement`; omitted when zero in json.
     #[serde(rename = "JWT")]
     pub jwt: Option<Box<IntentionJWTRequirement>>,
-    /// Wire key `Meta`, Go type `map[string]string`.
+    /// Wire key `Meta`, Go type `map[string]string`; omitted when zero in json.
     #[serde(rename = "Meta")]
     pub meta: Option<IndexMap<String, String>>,
     /// Wire key `ModifyIndex`, Go type `uint64`.
     #[serde(rename = "ModifyIndex")]
     pub modify_index: u64,
-    /// Wire key `Permissions`, Go type `[]*IntentionPermission`.
+    /// Wire key `Permissions`, Go type `[]*IntentionPermission`; omitted when zero in json.
     #[serde(rename = "Permissions")]
     pub permissions: Option<Vec<IntentionPermission>>,
     /// Wire key `Precedence`, Go type `int`.
@@ -2013,13 +3440,13 @@ pub struct Intention {
     /// Wire key `SourceName`, Go type `string`.
     #[serde(rename = "SourceName")]
     pub source_name: String,
-    /// Wire key `SourcePartition`, Go type `string`.
+    /// Wire key `SourcePartition`, Go type `string`; omitted when zero in json.
     #[serde(rename = "SourcePartition")]
     pub source_partition: String,
-    /// Wire key `SourcePeer`, Go type `string`.
+    /// Wire key `SourcePeer`, Go type `string`; omitted when zero in json.
     #[serde(rename = "SourcePeer")]
     pub source_peer: String,
-    /// Wire key `SourceSamenessGroup`, Go type `string`.
+    /// Wire key `SourceSamenessGroup`, Go type `string`; omitted when zero in json.
     #[serde(rename = "SourceSamenessGroup")]
     pub source_sameness_group: String,
     /// Wire key `SourceType`, Go type `IntentionSourceType`.
@@ -2032,8 +3459,11 @@ pub struct Intention {
 
 impl Serialize for Intention {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("Intention", 23)?;
-        st.serialize_field("Action", &self.action)?;
+        if !json || !self.action.is_go_zero() {
+            st.serialize_field("Action", &self.action)?;
+        }
         st.serialize_field("CreateIndex", &self.create_index)?;
         st.serialize_field("CreatedAt", &self.created_at)?;
         if !self.default_addr.is_go_zero() {
@@ -2042,22 +3472,42 @@ impl Serialize for Intention {
         if !self.default_port.is_go_zero() {
             st.serialize_field("DefaultPort", &self.default_port)?;
         }
-        st.serialize_field("Description", &self.description)?;
+        if !json || !self.description.is_go_zero() {
+            st.serialize_field("Description", &self.description)?;
+        }
         st.serialize_field("DestinationNS", &self.destination_ns)?;
         st.serialize_field("DestinationName", &self.destination_name)?;
-        st.serialize_field("DestinationPartition", &self.destination_partition)?;
-        st.serialize_field("Hash", &self.hash)?;
-        st.serialize_field("ID", &self.id)?;
-        st.serialize_field("JWT", &self.jwt)?;
-        st.serialize_field("Meta", &self.meta)?;
+        if !json || !self.destination_partition.is_go_zero() {
+            st.serialize_field("DestinationPartition", &self.destination_partition)?;
+        }
+        if !json || !self.hash.is_go_zero() {
+            st.serialize_field("Hash", &self.hash)?;
+        }
+        if !json || !self.id.is_go_zero() {
+            st.serialize_field("ID", &self.id)?;
+        }
+        if !json || !self.jwt.is_go_zero() {
+            st.serialize_field("JWT", &self.jwt)?;
+        }
+        if !json || !self.meta.is_go_zero() {
+            st.serialize_field("Meta", &self.meta)?;
+        }
         st.serialize_field("ModifyIndex", &self.modify_index)?;
-        st.serialize_field("Permissions", &self.permissions)?;
+        if !json || !self.permissions.is_go_zero() {
+            st.serialize_field("Permissions", &self.permissions)?;
+        }
         st.serialize_field("Precedence", &self.precedence)?;
         st.serialize_field("SourceNS", &self.source_ns)?;
         st.serialize_field("SourceName", &self.source_name)?;
-        st.serialize_field("SourcePartition", &self.source_partition)?;
-        st.serialize_field("SourcePeer", &self.source_peer)?;
-        st.serialize_field("SourceSamenessGroup", &self.source_sameness_group)?;
+        if !json || !self.source_partition.is_go_zero() {
+            st.serialize_field("SourcePartition", &self.source_partition)?;
+        }
+        if !json || !self.source_peer.is_go_zero() {
+            st.serialize_field("SourcePeer", &self.source_peer)?;
+        }
+        if !json || !self.source_sameness_group.is_go_zero() {
+            st.serialize_field("SourceSamenessGroup", &self.source_sameness_group)?;
+        }
         st.serialize_field("SourceType", &self.source_type)?;
         st.serialize_field("UpdatedAt", &self.updated_at)?;
         st.end()
@@ -2099,39 +3549,52 @@ pub type IntentionAction = String;
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct IntentionHTTPHeaderPermission {
-    /// Wire key `Exact`, Go type `string`.
+    /// Wire key `Exact`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Exact")]
     pub exact: String,
-    /// Wire key `Invert`, Go type `bool`.
+    /// Wire key `Invert`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "Invert")]
     pub invert: bool,
     /// Wire key `Name`, Go type `string`.
     #[serde(rename = "Name")]
     pub name: String,
-    /// Wire key `Prefix`, Go type `string`.
+    /// Wire key `Prefix`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Prefix")]
     pub prefix: String,
-    /// Wire key `Present`, Go type `bool`.
+    /// Wire key `Present`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "Present")]
     pub present: bool,
-    /// Wire key `Regex`, Go type `string`.
+    /// Wire key `Regex`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Regex")]
     pub regex: String,
-    /// Wire key `Suffix`, Go type `string`.
+    /// Wire key `Suffix`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Suffix")]
     pub suffix: String,
 }
 
 impl Serialize for IntentionHTTPHeaderPermission {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("IntentionHTTPHeaderPermission", 7)?;
-        st.serialize_field("Exact", &self.exact)?;
-        st.serialize_field("Invert", &self.invert)?;
+        if !json || !self.exact.is_go_zero() {
+            st.serialize_field("Exact", &self.exact)?;
+        }
+        if !json || !self.invert.is_go_zero() {
+            st.serialize_field("Invert", &self.invert)?;
+        }
         st.serialize_field("Name", &self.name)?;
-        st.serialize_field("Prefix", &self.prefix)?;
-        st.serialize_field("Present", &self.present)?;
-        st.serialize_field("Regex", &self.regex)?;
-        st.serialize_field("Suffix", &self.suffix)?;
+        if !json || !self.prefix.is_go_zero() {
+            st.serialize_field("Prefix", &self.prefix)?;
+        }
+        if !json || !self.present.is_go_zero() {
+            st.serialize_field("Present", &self.present)?;
+        }
+        if !json || !self.regex.is_go_zero() {
+            st.serialize_field("Regex", &self.regex)?;
+        }
+        if !json || !self.suffix.is_go_zero() {
+            st.serialize_field("Suffix", &self.suffix)?;
+        }
         st.end()
     }
 }
@@ -2152,31 +3615,42 @@ impl GoZero for IntentionHTTPHeaderPermission {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct IntentionHTTPPermission {
-    /// Wire key `Header`, Go type `[]IntentionHTTPHeaderPermission`.
+    /// Wire key `Header`, Go type `[]IntentionHTTPHeaderPermission`; omitted when zero in json.
     #[serde(rename = "Header")]
     pub header: Option<Vec<IntentionHTTPHeaderPermission>>,
-    /// Wire key `Methods`, Go type `[]string`.
+    /// Wire key `Methods`, Go type `[]string`; omitted when zero in json.
     #[serde(rename = "Methods")]
     pub methods: Option<Vec<String>>,
-    /// Wire key `PathExact`, Go type `string`.
+    /// Wire key `PathExact`, Go type `string`; omitted when zero in json.
     #[serde(rename = "PathExact")]
     pub path_exact: String,
-    /// Wire key `PathPrefix`, Go type `string`.
+    /// Wire key `PathPrefix`, Go type `string`; omitted when zero in json.
     #[serde(rename = "PathPrefix")]
     pub path_prefix: String,
-    /// Wire key `PathRegex`, Go type `string`.
+    /// Wire key `PathRegex`, Go type `string`; omitted when zero in json.
     #[serde(rename = "PathRegex")]
     pub path_regex: String,
 }
 
 impl Serialize for IntentionHTTPPermission {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("IntentionHTTPPermission", 5)?;
-        st.serialize_field("Header", &self.header)?;
-        st.serialize_field("Methods", &self.methods)?;
-        st.serialize_field("PathExact", &self.path_exact)?;
-        st.serialize_field("PathPrefix", &self.path_prefix)?;
-        st.serialize_field("PathRegex", &self.path_regex)?;
+        if !json || !self.header.is_go_zero() {
+            st.serialize_field("Header", &self.header)?;
+        }
+        if !json || !self.methods.is_go_zero() {
+            st.serialize_field("Methods", &self.methods)?;
+        }
+        if !json || !self.path_exact.is_go_zero() {
+            st.serialize_field("PathExact", &self.path_exact)?;
+        }
+        if !json || !self.path_prefix.is_go_zero() {
+            st.serialize_field("PathPrefix", &self.path_prefix)?;
+        }
+        if !json || !self.path_regex.is_go_zero() {
+            st.serialize_field("PathRegex", &self.path_regex)?;
+        }
         st.end()
     }
 }
@@ -2195,19 +3669,24 @@ impl GoZero for IntentionHTTPPermission {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct IntentionJWTClaimVerification {
-    /// Wire key `Path`, Go type `[]string`.
+    /// Wire key `Path`, Go type `[]string`; omitted when zero in json.
     #[serde(rename = "Path")]
     pub path: Option<Vec<String>>,
-    /// Wire key `Value`, Go type `string`.
+    /// Wire key `Value`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Value")]
     pub value: String,
 }
 
 impl Serialize for IntentionJWTClaimVerification {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("IntentionJWTClaimVerification", 2)?;
-        st.serialize_field("Path", &self.path)?;
-        st.serialize_field("Value", &self.value)?;
+        if !json || !self.path.is_go_zero() {
+            st.serialize_field("Path", &self.path)?;
+        }
+        if !json || !self.value.is_go_zero() {
+            st.serialize_field("Value", &self.value)?;
+        }
         st.end()
     }
 }
@@ -2222,19 +3701,24 @@ impl GoZero for IntentionJWTClaimVerification {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct IntentionJWTProvider {
-    /// Wire key `Name`, Go type `string`.
+    /// Wire key `Name`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Name")]
     pub name: String,
-    /// Wire key `VerifyClaims`, Go type `[]*IntentionJWTClaimVerification`.
+    /// Wire key `VerifyClaims`, Go type `[]*IntentionJWTClaimVerification`; omitted when zero in json.
     #[serde(rename = "VerifyClaims")]
     pub verify_claims: Option<Vec<IntentionJWTClaimVerification>>,
 }
 
 impl Serialize for IntentionJWTProvider {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("IntentionJWTProvider", 2)?;
-        st.serialize_field("Name", &self.name)?;
-        st.serialize_field("VerifyClaims", &self.verify_claims)?;
+        if !json || !self.name.is_go_zero() {
+            st.serialize_field("Name", &self.name)?;
+        }
+        if !json || !self.verify_claims.is_go_zero() {
+            st.serialize_field("VerifyClaims", &self.verify_claims)?;
+        }
         st.end()
     }
 }
@@ -2249,15 +3733,18 @@ impl GoZero for IntentionJWTProvider {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct IntentionJWTRequirement {
-    /// Wire key `Providers`, Go type `[]*IntentionJWTProvider`.
+    /// Wire key `Providers`, Go type `[]*IntentionJWTProvider`; omitted when zero in json.
     #[serde(rename = "Providers")]
     pub providers: Option<Vec<IntentionJWTProvider>>,
 }
 
 impl Serialize for IntentionJWTRequirement {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("IntentionJWTRequirement", 1)?;
-        st.serialize_field("Providers", &self.providers)?;
+        if !json || !self.providers.is_go_zero() {
+            st.serialize_field("Providers", &self.providers)?;
+        }
         st.end()
     }
 }
@@ -2316,20 +3803,25 @@ pub struct IntentionPermission {
     /// Wire key `Action`, Go type `IntentionAction`.
     #[serde(rename = "Action")]
     pub action: IntentionAction,
-    /// Wire key `HTTP`, Go type `*IntentionHTTPPermission`.
+    /// Wire key `HTTP`, Go type `*IntentionHTTPPermission`; omitted when zero in json.
     #[serde(rename = "HTTP")]
     pub http: Option<Box<IntentionHTTPPermission>>,
-    /// Wire key `JWT`, Go type `*IntentionJWTRequirement`.
+    /// Wire key `JWT`, Go type `*IntentionJWTRequirement`; omitted when zero in json.
     #[serde(rename = "JWT")]
     pub jwt: Option<Box<IntentionJWTRequirement>>,
 }
 
 impl Serialize for IntentionPermission {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("IntentionPermission", 3)?;
         st.serialize_field("Action", &self.action)?;
-        st.serialize_field("HTTP", &self.http)?;
-        st.serialize_field("JWT", &self.jwt)?;
+        if !json || !self.http.is_go_zero() {
+            st.serialize_field("HTTP", &self.http)?;
+        }
+        if !json || !self.jwt.is_go_zero() {
+            st.serialize_field("JWT", &self.jwt)?;
+        }
         st.end()
     }
 }
@@ -2398,7 +3890,7 @@ pub struct KVSRequest {
     pub dir_ent: DirEntry,
     /// Wire key `Op`, Go type `api.KVOp`.
     #[serde(rename = "Op")]
-    pub op: Opaque,
+    pub op: ApiKVOp,
     /// Wire key `Token`, Go type `string`.
     #[serde(rename = "Token")]
     pub token: String,
@@ -2421,6 +3913,102 @@ impl GoZero for KVSRequest {
             && self.dir_ent.is_go_zero()
             && self.op.is_go_zero()
             && self.token.is_go_zero()
+    }
+}
+
+/// Go `KeyListRequest` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct KeyListRequest {
+    /// Wire key `AllowNotModifiedResponse`, Go type `bool`.
+    #[serde(rename = "AllowNotModifiedResponse")]
+    pub allow_not_modified_response: bool,
+    /// Wire key `AllowStale`, Go type `bool`.
+    #[serde(rename = "AllowStale")]
+    pub allow_stale: bool,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Filter`, Go type `string`.
+    #[serde(rename = "Filter")]
+    pub filter: String,
+    /// Wire key `MaxAge`, Go type `time.Duration`.
+    #[serde(rename = "MaxAge")]
+    pub max_age: i64,
+    /// Wire key `MaxQueryTime`, Go type `time.Duration`.
+    #[serde(rename = "MaxQueryTime")]
+    pub max_query_time: i64,
+    /// Wire key `MaxStaleDuration`, Go type `time.Duration`.
+    #[serde(rename = "MaxStaleDuration")]
+    pub max_stale_duration: i64,
+    /// Wire key `MinQueryIndex`, Go type `uint64`.
+    #[serde(rename = "MinQueryIndex")]
+    pub min_query_index: u64,
+    /// Wire key `MustRevalidate`, Go type `bool`.
+    #[serde(rename = "MustRevalidate")]
+    pub must_revalidate: bool,
+    /// Wire key `Prefix`, Go type `string`.
+    #[serde(rename = "Prefix")]
+    pub prefix: String,
+    /// Wire key `RequireConsistent`, Go type `bool`.
+    #[serde(rename = "RequireConsistent")]
+    pub require_consistent: bool,
+    /// Wire key `Seperator`, Go type `string`.
+    #[serde(rename = "Seperator")]
+    pub seperator: String,
+    /// Wire key `StaleIfError`, Go type `time.Duration`.
+    #[serde(rename = "StaleIfError")]
+    pub stale_if_error: i64,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+    /// Wire key `UseCache`, Go type `bool`.
+    #[serde(rename = "UseCache")]
+    pub use_cache: bool,
+}
+
+impl Serialize for KeyListRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("KeyListRequest", 15)?;
+        st.serialize_field(
+            "AllowNotModifiedResponse",
+            &self.allow_not_modified_response,
+        )?;
+        st.serialize_field("AllowStale", &self.allow_stale)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Filter", &self.filter)?;
+        st.serialize_field("MaxAge", &self.max_age)?;
+        st.serialize_field("MaxQueryTime", &self.max_query_time)?;
+        st.serialize_field("MaxStaleDuration", &self.max_stale_duration)?;
+        st.serialize_field("MinQueryIndex", &self.min_query_index)?;
+        st.serialize_field("MustRevalidate", &self.must_revalidate)?;
+        st.serialize_field("Prefix", &self.prefix)?;
+        st.serialize_field("RequireConsistent", &self.require_consistent)?;
+        st.serialize_field("Seperator", &self.seperator)?;
+        st.serialize_field("StaleIfError", &self.stale_if_error)?;
+        st.serialize_field("Token", &self.token)?;
+        st.serialize_field("UseCache", &self.use_cache)?;
+        st.end()
+    }
+}
+
+impl GoZero for KeyListRequest {
+    fn is_go_zero(&self) -> bool {
+        self.allow_not_modified_response.is_go_zero()
+            && self.allow_stale.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.filter.is_go_zero()
+            && self.max_age.is_go_zero()
+            && self.max_query_time.is_go_zero()
+            && self.max_stale_duration.is_go_zero()
+            && self.min_query_index.is_go_zero()
+            && self.must_revalidate.is_go_zero()
+            && self.prefix.is_go_zero()
+            && self.require_consistent.is_go_zero()
+            && self.seperator.is_go_zero()
+            && self.stale_if_error.is_go_zero()
+            && self.token.is_go_zero()
+            && self.use_cache.is_go_zero()
     }
 }
 
@@ -2519,19 +4107,24 @@ impl GoZero for KeyRequest {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Locality {
-    /// Wire key `Region`, Go type `string`.
+    /// Wire key `Region`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Region")]
     pub region: String,
-    /// Wire key `Zone`, Go type `string`.
+    /// Wire key `Zone`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Zone")]
     pub zone: String,
 }
 
 impl Serialize for Locality {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("Locality", 2)?;
-        st.serialize_field("Region", &self.region)?;
-        st.serialize_field("Zone", &self.zone)?;
+        if !json || !self.region.is_go_zero() {
+            st.serialize_field("Region", &self.region)?;
+        }
+        if !json || !self.zone.is_go_zero() {
+            st.serialize_field("Zone", &self.zone)?;
+        }
         st.end()
     }
 }
@@ -2549,15 +4142,18 @@ pub type LogSinkType = String;
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct MeshGatewayConfig {
-    /// Wire key `Mode`, Go type `MeshGatewayMode`.
+    /// Wire key `Mode`, Go type `MeshGatewayMode`; omitted when zero in json.
     #[serde(rename = "Mode")]
     pub mode: MeshGatewayMode,
 }
 
 impl Serialize for MeshGatewayConfig {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("MeshGatewayConfig", 1)?;
-        st.serialize_field("Mode", &self.mode)?;
+        if !json || !self.mode.is_go_zero() {
+            st.serialize_field("Mode", &self.mode)?;
+        }
         st.end()
     }
 }
@@ -2589,8 +4185,8 @@ pub struct Node {
     pub datacenter: String,
     /// Wire key `ID`, Go type `types.NodeID`.
     #[serde(rename = "ID")]
-    pub id: Opaque,
-    /// Wire key `Locality`, Go type `*Locality`.
+    pub id: TypesNodeID,
+    /// Wire key `Locality`, Go type `*Locality`; omitted when zero in json.
     #[serde(rename = "Locality")]
     pub locality: Option<Box<Locality>>,
     /// Wire key `Meta`, Go type `map[string]string`.
@@ -2602,10 +4198,10 @@ pub struct Node {
     /// Wire key `Node`, Go type `string`.
     #[serde(rename = "Node")]
     pub node: String,
-    /// Wire key `Partition`, Go type `string`.
+    /// Wire key `Partition`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Partition")]
     pub partition: String,
-    /// Wire key `PeerName`, Go type `string`.
+    /// Wire key `PeerName`, Go type `string`; omitted when zero in json.
     #[serde(rename = "PeerName")]
     pub peer_name: String,
     /// Wire key `TaggedAddresses`, Go type `map[string]string`.
@@ -2615,17 +4211,24 @@ pub struct Node {
 
 impl Serialize for Node {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("Node", 11)?;
         st.serialize_field("Address", &self.address)?;
         st.serialize_field("CreateIndex", &self.create_index)?;
         st.serialize_field("Datacenter", &self.datacenter)?;
         st.serialize_field("ID", &self.id)?;
-        st.serialize_field("Locality", &self.locality)?;
+        if !json || !self.locality.is_go_zero() {
+            st.serialize_field("Locality", &self.locality)?;
+        }
         st.serialize_field("Meta", &self.meta)?;
         st.serialize_field("ModifyIndex", &self.modify_index)?;
         st.serialize_field("Node", &self.node)?;
-        st.serialize_field("Partition", &self.partition)?;
-        st.serialize_field("PeerName", &self.peer_name)?;
+        if !json || !self.partition.is_go_zero() {
+            st.serialize_field("Partition", &self.partition)?;
+        }
+        if !json || !self.peer_name.is_go_zero() {
+            st.serialize_field("PeerName", &self.peer_name)?;
+        }
         st.serialize_field("TaggedAddresses", &self.tagged_addresses)?;
         st.end()
     }
@@ -2651,7 +4254,7 @@ impl GoZero for Node {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct NodeService {
-    /// Wire key `AI`, Go type `interface{}`.
+    /// Wire key `AI`, Go type `interface{}`; omitted when zero in json.
     #[serde(rename = "AI")]
     pub ai: Opaque,
     /// Wire key `Address`, Go type `string`.
@@ -2669,13 +4272,13 @@ pub struct NodeService {
     /// Wire key `ID`, Go type `string`.
     #[serde(rename = "ID")]
     pub id: String,
-    /// Wire key `Kind`, Go type `ServiceKind`.
+    /// Wire key `Kind`, Go type `ServiceKind`; omitted when zero in json.
     #[serde(rename = "Kind")]
     pub kind: ServiceKind,
-    /// Wire key `Locality`, Go type `*Locality`.
+    /// Wire key `Locality`, Go type `*Locality`; omitted when zero in json.
     #[serde(rename = "Locality")]
     pub locality: Option<Box<Locality>>,
-    /// Wire key `LocallyRegisteredAsSidecar`, Go type `bool`.
+    /// Wire key `LocallyRegisteredAsSidecar`, Go type `bool`; msgpack only.
     #[serde(rename = "LocallyRegisteredAsSidecar")]
     pub locally_registered_as_sidecar: bool,
     /// Wire key `Meta`, Go type `map[string]string`.
@@ -2687,10 +4290,10 @@ pub struct NodeService {
     /// Wire key `PeerName`, Go type `string`.
     #[serde(rename = "PeerName")]
     pub peer_name: String,
-    /// Wire key `Port`, Go type `int`.
+    /// Wire key `Port`, Go type `int`; omitted when zero in json.
     #[serde(rename = "Port")]
     pub port: i64,
-    /// Wire key `Ports`, Go type `interface{}`.
+    /// Wire key `Ports`, Go type `interface{}`; omitted when zero in json.
     #[serde(rename = "Ports")]
     pub ports: Opaque,
     /// Wire key `Proxy`, Go type `ConnectProxyConfig`.
@@ -2699,10 +4302,10 @@ pub struct NodeService {
     /// Wire key `Service`, Go type `string`.
     #[serde(rename = "Service")]
     pub service: String,
-    /// Wire key `SocketPath`, Go type `string`.
+    /// Wire key `SocketPath`, Go type `string`; omitted when zero in json.
     #[serde(rename = "SocketPath")]
     pub socket_path: String,
-    /// Wire key `TaggedAddresses`, Go type `map[string]ServiceAddress`.
+    /// Wire key `TaggedAddresses`, Go type `map[string]ServiceAddress`; omitted when zero in json.
     #[serde(rename = "TaggedAddresses")]
     pub tagged_addresses: Option<IndexMap<String, ServiceAddress>>,
     /// Wire key `Tags`, Go type `[]string`.
@@ -2715,28 +4318,45 @@ pub struct NodeService {
 
 impl Serialize for NodeService {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("NodeService", 20)?;
-        st.serialize_field("AI", &self.ai)?;
+        if !json || !self.ai.is_go_zero() {
+            st.serialize_field("AI", &self.ai)?;
+        }
         st.serialize_field("Address", &self.address)?;
         st.serialize_field("Connect", &self.connect)?;
         st.serialize_field("CreateIndex", &self.create_index)?;
         st.serialize_field("EnableTagOverride", &self.enable_tag_override)?;
         st.serialize_field("ID", &self.id)?;
-        st.serialize_field("Kind", &self.kind)?;
-        st.serialize_field("Locality", &self.locality)?;
-        st.serialize_field(
-            "LocallyRegisteredAsSidecar",
-            &self.locally_registered_as_sidecar,
-        )?;
+        if !json || !self.kind.is_go_zero() {
+            st.serialize_field("Kind", &self.kind)?;
+        }
+        if !json || !self.locality.is_go_zero() {
+            st.serialize_field("Locality", &self.locality)?;
+        }
+        if !json {
+            st.serialize_field(
+                "LocallyRegisteredAsSidecar",
+                &self.locally_registered_as_sidecar,
+            )?;
+        }
         st.serialize_field("Meta", &self.meta)?;
         st.serialize_field("ModifyIndex", &self.modify_index)?;
         st.serialize_field("PeerName", &self.peer_name)?;
-        st.serialize_field("Port", &self.port)?;
-        st.serialize_field("Ports", &self.ports)?;
+        if !json || !self.port.is_go_zero() {
+            st.serialize_field("Port", &self.port)?;
+        }
+        if !json || !self.ports.is_go_zero() {
+            st.serialize_field("Ports", &self.ports)?;
+        }
         st.serialize_field("Proxy", &self.proxy)?;
         st.serialize_field("Service", &self.service)?;
-        st.serialize_field("SocketPath", &self.socket_path)?;
-        st.serialize_field("TaggedAddresses", &self.tagged_addresses)?;
+        if !json || !self.socket_path.is_go_zero() {
+            st.serialize_field("SocketPath", &self.socket_path)?;
+        }
+        if !json || !self.tagged_addresses.is_go_zero() {
+            st.serialize_field("TaggedAddresses", &self.tagged_addresses)?;
+        }
         st.serialize_field("Tags", &self.tags)?;
         st.serialize_field("Weights", &self.weights)?;
         st.end()
@@ -2790,6 +4410,33 @@ impl Serialize for NodeServiceList {
 }
 
 impl GoZero for NodeServiceList {
+    fn is_go_zero(&self) -> bool {
+        self.node.is_go_zero() && self.services.is_go_zero()
+    }
+}
+
+/// Go `NodeServices` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct NodeServices {
+    /// Wire key `Node`, Go type `*Node`.
+    #[serde(rename = "Node")]
+    pub node: Option<Box<Node>>,
+    /// Wire key `Services`, Go type `map[string]*NodeService`.
+    #[serde(rename = "Services")]
+    pub services: Option<IndexMap<String, Option<NodeService>>>,
+}
+
+impl Serialize for NodeServices {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("NodeServices", 2)?;
+        st.serialize_field("Node", &self.node)?;
+        st.serialize_field("Services", &self.services)?;
+        st.end()
+    }
+}
+
+impl GoZero for NodeServices {
     fn is_go_zero(&self) -> bool {
         self.node.is_go_zero() && self.services.is_go_zero()
     }
@@ -2896,27 +4543,37 @@ impl GoZero for NodeSpecificRequest {
     }
 }
 
+/// Go `Nodes` (`structs.go`): `[]*Node`.
+pub type Nodes = Option<Vec<Node>>;
+
 /// Go `PeeringServiceMeta` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct PeeringServiceMeta {
-    /// Wire key `Protocol`, Go type `string`.
+    /// Wire key `Protocol`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Protocol")]
     pub protocol: String,
-    /// Wire key `SNI`, Go type `[]string`.
+    /// Wire key `SNI`, Go type `[]string`; omitted when zero in json.
     #[serde(rename = "SNI")]
     pub sni: Option<Vec<String>>,
-    /// Wire key `SpiffeID`, Go type `[]string`.
+    /// Wire key `SpiffeID`, Go type `[]string`; omitted when zero in json.
     #[serde(rename = "SpiffeID")]
     pub spiffe_id: Option<Vec<String>>,
 }
 
 impl Serialize for PeeringServiceMeta {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("PeeringServiceMeta", 3)?;
-        st.serialize_field("Protocol", &self.protocol)?;
-        st.serialize_field("SNI", &self.sni)?;
-        st.serialize_field("SpiffeID", &self.spiffe_id)?;
+        if !json || !self.protocol.is_go_zero() {
+            st.serialize_field("Protocol", &self.protocol)?;
+        }
+        if !json || !self.sni.is_go_zero() {
+            st.serialize_field("SNI", &self.sni)?;
+        }
+        if !json || !self.spiffe_id.is_go_zero() {
+            st.serialize_field("SpiffeID", &self.spiffe_id)?;
+        }
         st.end()
     }
 }
@@ -2927,11 +4584,542 @@ impl GoZero for PeeringServiceMeta {
     }
 }
 
+/// Go `PreparedQueries` (`prepared_query.go`): `[]*PreparedQuery`.
+pub type PreparedQueries = Option<Vec<PreparedQuery>>;
+
+/// Go `PreparedQuery` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PreparedQuery {
+    /// Wire key `CreateIndex`, Go type `uint64`.
+    #[serde(rename = "CreateIndex")]
+    pub create_index: u64,
+    /// Wire key `DNS`, Go type `QueryDNSOptions`.
+    #[serde(rename = "DNS")]
+    pub dns: QueryDNSOptions,
+    /// Wire key `ID`, Go type `string`.
+    #[serde(rename = "ID")]
+    pub id: String,
+    /// Wire key `ModifyIndex`, Go type `uint64`.
+    #[serde(rename = "ModifyIndex")]
+    pub modify_index: u64,
+    /// Wire key `Name`, Go type `string`.
+    #[serde(rename = "Name")]
+    pub name: String,
+    /// Wire key `Service`, Go type `ServiceQuery`.
+    #[serde(rename = "Service")]
+    pub service: ServiceQuery,
+    /// Wire key `Session`, Go type `string`.
+    #[serde(rename = "Session")]
+    pub session: String,
+    /// Wire key `Template`, Go type `QueryTemplateOptions`.
+    #[serde(rename = "Template")]
+    pub template: QueryTemplateOptions,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+}
+
+impl Serialize for PreparedQuery {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("PreparedQuery", 9)?;
+        st.serialize_field("CreateIndex", &self.create_index)?;
+        st.serialize_field("DNS", &self.dns)?;
+        st.serialize_field("ID", &self.id)?;
+        st.serialize_field("ModifyIndex", &self.modify_index)?;
+        st.serialize_field("Name", &self.name)?;
+        st.serialize_field("Service", &self.service)?;
+        st.serialize_field("Session", &self.session)?;
+        st.serialize_field("Template", &self.template)?;
+        st.serialize_field("Token", &self.token)?;
+        st.end()
+    }
+}
+
+impl GoZero for PreparedQuery {
+    fn is_go_zero(&self) -> bool {
+        self.create_index.is_go_zero()
+            && self.dns.is_go_zero()
+            && self.id.is_go_zero()
+            && self.modify_index.is_go_zero()
+            && self.name.is_go_zero()
+            && self.service.is_go_zero()
+            && self.session.is_go_zero()
+            && self.template.is_go_zero()
+            && self.token.is_go_zero()
+    }
+}
+
+/// Go `PreparedQueryExecuteRequest` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PreparedQueryExecuteRequest {
+    /// Wire key `Agent`, Go type `QuerySource`.
+    #[serde(rename = "Agent")]
+    pub agent: QuerySource,
+    /// Wire key `AllowNotModifiedResponse`, Go type `bool`.
+    #[serde(rename = "AllowNotModifiedResponse")]
+    pub allow_not_modified_response: bool,
+    /// Wire key `AllowStale`, Go type `bool`.
+    #[serde(rename = "AllowStale")]
+    pub allow_stale: bool,
+    /// Wire key `Connect`, Go type `bool`.
+    #[serde(rename = "Connect")]
+    pub connect: bool,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Filter`, Go type `string`.
+    #[serde(rename = "Filter")]
+    pub filter: String,
+    /// Wire key `Limit`, Go type `int`.
+    #[serde(rename = "Limit")]
+    pub limit: i64,
+    /// Wire key `MaxAge`, Go type `time.Duration`.
+    #[serde(rename = "MaxAge")]
+    pub max_age: i64,
+    /// Wire key `MaxQueryTime`, Go type `time.Duration`.
+    #[serde(rename = "MaxQueryTime")]
+    pub max_query_time: i64,
+    /// Wire key `MaxStaleDuration`, Go type `time.Duration`.
+    #[serde(rename = "MaxStaleDuration")]
+    pub max_stale_duration: i64,
+    /// Wire key `MinQueryIndex`, Go type `uint64`.
+    #[serde(rename = "MinQueryIndex")]
+    pub min_query_index: u64,
+    /// Wire key `MustRevalidate`, Go type `bool`.
+    #[serde(rename = "MustRevalidate")]
+    pub must_revalidate: bool,
+    /// Wire key `QueryIDOrName`, Go type `string`.
+    #[serde(rename = "QueryIDOrName")]
+    pub query_id_or_name: String,
+    /// Wire key `RequireConsistent`, Go type `bool`.
+    #[serde(rename = "RequireConsistent")]
+    pub require_consistent: bool,
+    /// Wire key `Source`, Go type `QuerySource`.
+    #[serde(rename = "Source")]
+    pub source: QuerySource,
+    /// Wire key `StaleIfError`, Go type `time.Duration`.
+    #[serde(rename = "StaleIfError")]
+    pub stale_if_error: i64,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+    /// Wire key `UseCache`, Go type `bool`.
+    #[serde(rename = "UseCache")]
+    pub use_cache: bool,
+}
+
+impl Serialize for PreparedQueryExecuteRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("PreparedQueryExecuteRequest", 18)?;
+        st.serialize_field("Agent", &self.agent)?;
+        st.serialize_field(
+            "AllowNotModifiedResponse",
+            &self.allow_not_modified_response,
+        )?;
+        st.serialize_field("AllowStale", &self.allow_stale)?;
+        st.serialize_field("Connect", &self.connect)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Filter", &self.filter)?;
+        st.serialize_field("Limit", &self.limit)?;
+        st.serialize_field("MaxAge", &self.max_age)?;
+        st.serialize_field("MaxQueryTime", &self.max_query_time)?;
+        st.serialize_field("MaxStaleDuration", &self.max_stale_duration)?;
+        st.serialize_field("MinQueryIndex", &self.min_query_index)?;
+        st.serialize_field("MustRevalidate", &self.must_revalidate)?;
+        st.serialize_field("QueryIDOrName", &self.query_id_or_name)?;
+        st.serialize_field("RequireConsistent", &self.require_consistent)?;
+        st.serialize_field("Source", &self.source)?;
+        st.serialize_field("StaleIfError", &self.stale_if_error)?;
+        st.serialize_field("Token", &self.token)?;
+        st.serialize_field("UseCache", &self.use_cache)?;
+        st.end()
+    }
+}
+
+impl GoZero for PreparedQueryExecuteRequest {
+    fn is_go_zero(&self) -> bool {
+        self.agent.is_go_zero()
+            && self.allow_not_modified_response.is_go_zero()
+            && self.allow_stale.is_go_zero()
+            && self.connect.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.filter.is_go_zero()
+            && self.limit.is_go_zero()
+            && self.max_age.is_go_zero()
+            && self.max_query_time.is_go_zero()
+            && self.max_stale_duration.is_go_zero()
+            && self.min_query_index.is_go_zero()
+            && self.must_revalidate.is_go_zero()
+            && self.query_id_or_name.is_go_zero()
+            && self.require_consistent.is_go_zero()
+            && self.source.is_go_zero()
+            && self.stale_if_error.is_go_zero()
+            && self.token.is_go_zero()
+            && self.use_cache.is_go_zero()
+    }
+}
+
+/// Go `PreparedQueryExecuteResponse` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PreparedQueryExecuteResponse {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `DNS`, Go type `QueryDNSOptions`.
+    #[serde(rename = "DNS")]
+    pub dns: QueryDNSOptions,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Failovers`, Go type `int`.
+    #[serde(rename = "Failovers")]
+    pub failovers: i64,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `Nodes`, Go type `CheckServiceNodes`.
+    #[serde(rename = "Nodes")]
+    pub nodes: CheckServiceNodes,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `PeerName`, Go type `string`.
+    #[serde(rename = "PeerName")]
+    pub peer_name: String,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+    /// Wire key `Service`, Go type `string`.
+    #[serde(rename = "Service")]
+    pub service: String,
+}
+
+impl Serialize for PreparedQueryExecuteResponse {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("PreparedQueryExecuteResponse", 13)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("DNS", &self.dns)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Failovers", &self.failovers)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("Nodes", &self.nodes)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("PeerName", &self.peer_name)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.serialize_field("Service", &self.service)?;
+        st.end()
+    }
+}
+
+impl GoZero for PreparedQueryExecuteResponse {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.dns.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.failovers.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.nodes.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.peer_name.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+            && self.service.is_go_zero()
+    }
+}
+
+/// Go `PreparedQueryExplainResponse` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PreparedQueryExplainResponse {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `Query`, Go type `PreparedQuery`.
+    #[serde(rename = "Query")]
+    pub query: PreparedQuery,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+}
+
+impl Serialize for PreparedQueryExplainResponse {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("PreparedQueryExplainResponse", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("Query", &self.query)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.end()
+    }
+}
+
+impl GoZero for PreparedQueryExplainResponse {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.query.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+    }
+}
+
+/// Go `PreparedQueryOp` (`prepared_query.go`): `string`.
+pub type PreparedQueryOp = String;
+
+/// Go `PreparedQueryRequest` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PreparedQueryRequest {
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Op`, Go type `PreparedQueryOp`.
+    #[serde(rename = "Op")]
+    pub op: PreparedQueryOp,
+    /// Wire key `Query`, Go type `*PreparedQuery`.
+    #[serde(rename = "Query")]
+    pub query: Option<Box<PreparedQuery>>,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+}
+
+impl Serialize for PreparedQueryRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("PreparedQueryRequest", 4)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Op", &self.op)?;
+        st.serialize_field("Query", &self.query)?;
+        st.serialize_field("Token", &self.token)?;
+        st.end()
+    }
+}
+
+impl GoZero for PreparedQueryRequest {
+    fn is_go_zero(&self) -> bool {
+        self.datacenter.is_go_zero()
+            && self.op.is_go_zero()
+            && self.query.is_go_zero()
+            && self.token.is_go_zero()
+    }
+}
+
+/// Go `PreparedQuerySpecificRequest` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PreparedQuerySpecificRequest {
+    /// Wire key `AllowNotModifiedResponse`, Go type `bool`.
+    #[serde(rename = "AllowNotModifiedResponse")]
+    pub allow_not_modified_response: bool,
+    /// Wire key `AllowStale`, Go type `bool`.
+    #[serde(rename = "AllowStale")]
+    pub allow_stale: bool,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Filter`, Go type `string`.
+    #[serde(rename = "Filter")]
+    pub filter: String,
+    /// Wire key `MaxAge`, Go type `time.Duration`.
+    #[serde(rename = "MaxAge")]
+    pub max_age: i64,
+    /// Wire key `MaxQueryTime`, Go type `time.Duration`.
+    #[serde(rename = "MaxQueryTime")]
+    pub max_query_time: i64,
+    /// Wire key `MaxStaleDuration`, Go type `time.Duration`.
+    #[serde(rename = "MaxStaleDuration")]
+    pub max_stale_duration: i64,
+    /// Wire key `MinQueryIndex`, Go type `uint64`.
+    #[serde(rename = "MinQueryIndex")]
+    pub min_query_index: u64,
+    /// Wire key `MustRevalidate`, Go type `bool`.
+    #[serde(rename = "MustRevalidate")]
+    pub must_revalidate: bool,
+    /// Wire key `QueryID`, Go type `string`.
+    #[serde(rename = "QueryID")]
+    pub query_id: String,
+    /// Wire key `RequireConsistent`, Go type `bool`.
+    #[serde(rename = "RequireConsistent")]
+    pub require_consistent: bool,
+    /// Wire key `StaleIfError`, Go type `time.Duration`.
+    #[serde(rename = "StaleIfError")]
+    pub stale_if_error: i64,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+    /// Wire key `UseCache`, Go type `bool`.
+    #[serde(rename = "UseCache")]
+    pub use_cache: bool,
+}
+
+impl Serialize for PreparedQuerySpecificRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("PreparedQuerySpecificRequest", 14)?;
+        st.serialize_field(
+            "AllowNotModifiedResponse",
+            &self.allow_not_modified_response,
+        )?;
+        st.serialize_field("AllowStale", &self.allow_stale)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Filter", &self.filter)?;
+        st.serialize_field("MaxAge", &self.max_age)?;
+        st.serialize_field("MaxQueryTime", &self.max_query_time)?;
+        st.serialize_field("MaxStaleDuration", &self.max_stale_duration)?;
+        st.serialize_field("MinQueryIndex", &self.min_query_index)?;
+        st.serialize_field("MustRevalidate", &self.must_revalidate)?;
+        st.serialize_field("QueryID", &self.query_id)?;
+        st.serialize_field("RequireConsistent", &self.require_consistent)?;
+        st.serialize_field("StaleIfError", &self.stale_if_error)?;
+        st.serialize_field("Token", &self.token)?;
+        st.serialize_field("UseCache", &self.use_cache)?;
+        st.end()
+    }
+}
+
+impl GoZero for PreparedQuerySpecificRequest {
+    fn is_go_zero(&self) -> bool {
+        self.allow_not_modified_response.is_go_zero()
+            && self.allow_stale.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.filter.is_go_zero()
+            && self.max_age.is_go_zero()
+            && self.max_query_time.is_go_zero()
+            && self.max_stale_duration.is_go_zero()
+            && self.min_query_index.is_go_zero()
+            && self.must_revalidate.is_go_zero()
+            && self.query_id.is_go_zero()
+            && self.require_consistent.is_go_zero()
+            && self.stale_if_error.is_go_zero()
+            && self.token.is_go_zero()
+            && self.use_cache.is_go_zero()
+    }
+}
+
 /// Go `ProxyMode` (`connect_proxy_config.go`): `string`.
 pub type ProxyMode = String;
 
 /// Go `QueryBackend` (`structs.go`): `int`.
 pub type QueryBackend = i64;
+
+/// Go `QueryDNSOptions` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct QueryDNSOptions {
+    /// Wire key `TTL`, Go type `string`.
+    #[serde(rename = "TTL")]
+    pub ttl: String,
+}
+
+impl Serialize for QueryDNSOptions {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("QueryDNSOptions", 1)?;
+        st.serialize_field("TTL", &self.ttl)?;
+        st.end()
+    }
+}
+
+impl GoZero for QueryDNSOptions {
+    fn is_go_zero(&self) -> bool {
+        self.ttl.is_go_zero()
+    }
+}
+
+/// Go `QueryFailoverOptions` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct QueryFailoverOptions {
+    /// Wire key `Datacenters`, Go type `[]string`.
+    #[serde(rename = "Datacenters")]
+    pub datacenters: Option<Vec<String>>,
+    /// Wire key `NearestN`, Go type `int`.
+    #[serde(rename = "NearestN")]
+    pub nearest_n: i64,
+    /// Wire key `Targets`, Go type `[]QueryFailoverTarget`.
+    #[serde(rename = "Targets")]
+    pub targets: Option<Vec<QueryFailoverTarget>>,
+}
+
+impl Serialize for QueryFailoverOptions {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("QueryFailoverOptions", 3)?;
+        st.serialize_field("Datacenters", &self.datacenters)?;
+        st.serialize_field("NearestN", &self.nearest_n)?;
+        st.serialize_field("Targets", &self.targets)?;
+        st.end()
+    }
+}
+
+impl GoZero for QueryFailoverOptions {
+    fn is_go_zero(&self) -> bool {
+        self.datacenters.is_go_zero() && self.nearest_n.is_go_zero() && self.targets.is_go_zero()
+    }
+}
+
+/// Go `QueryFailoverTarget` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct QueryFailoverTarget {
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Peer`, Go type `string`.
+    #[serde(rename = "Peer")]
+    pub peer: String,
+}
+
+impl Serialize for QueryFailoverTarget {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("QueryFailoverTarget", 2)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Peer", &self.peer)?;
+        st.end()
+    }
+}
+
+impl GoZero for QueryFailoverTarget {
+    fn is_go_zero(&self) -> bool {
+        self.datacenter.is_go_zero() && self.peer.is_go_zero()
+    }
+}
 
 /// Go `QueryMeta` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -3083,7 +5271,7 @@ pub struct QuerySource {
     /// Wire key `Node`, Go type `string`.
     #[serde(rename = "Node")]
     pub node: String,
-    /// Wire key `NodePartition`, Go type `string`.
+    /// Wire key `NodePartition`, Go type `string`; omitted when zero in json.
     #[serde(rename = "NodePartition")]
     pub node_partition: String,
     /// Wire key `Segment`, Go type `string`.
@@ -3093,12 +5281,15 @@ pub struct QuerySource {
 
 impl Serialize for QuerySource {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("QuerySource", 6)?;
         st.serialize_field("Datacenter", &self.datacenter)?;
         st.serialize_field("DisableNode", &self.disable_node)?;
         st.serialize_field("Ip", &self.ip)?;
         st.serialize_field("Node", &self.node)?;
-        st.serialize_field("NodePartition", &self.node_partition)?;
+        if !json || !self.node_partition.is_go_zero() {
+            st.serialize_field("NodePartition", &self.node_partition)?;
+        }
         st.serialize_field("Segment", &self.segment)?;
         st.end()
     }
@@ -3112,6 +5303,64 @@ impl GoZero for QuerySource {
             && self.node.is_go_zero()
             && self.node_partition.is_go_zero()
             && self.segment.is_go_zero()
+    }
+}
+
+/// Go `QueryTemplateOptions` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct QueryTemplateOptions {
+    /// Wire key `Regexp`, Go type `string`.
+    #[serde(rename = "Regexp")]
+    pub regexp: String,
+    /// Wire key `RemoveEmptyTags`, Go type `bool`.
+    #[serde(rename = "RemoveEmptyTags")]
+    pub remove_empty_tags: bool,
+    /// Wire key `Type`, Go type `string`.
+    #[serde(rename = "Type")]
+    pub r#type: String,
+}
+
+impl Serialize for QueryTemplateOptions {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("QueryTemplateOptions", 3)?;
+        st.serialize_field("Regexp", &self.regexp)?;
+        st.serialize_field("RemoveEmptyTags", &self.remove_empty_tags)?;
+        st.serialize_field("Type", &self.r#type)?;
+        st.end()
+    }
+}
+
+impl GoZero for QueryTemplateOptions {
+    fn is_go_zero(&self) -> bool {
+        self.regexp.is_go_zero() && self.remove_empty_tags.is_go_zero() && self.r#type.is_go_zero()
+    }
+}
+
+/// Go `RaftConfigurationResponse` (`operator.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct RaftConfigurationResponse {
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `Servers`, Go type `[]*RaftServer`.
+    #[serde(rename = "Servers")]
+    pub servers: Option<Vec<RaftServer>>,
+}
+
+impl Serialize for RaftConfigurationResponse {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("RaftConfigurationResponse", 2)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("Servers", &self.servers)?;
+        st.end()
+    }
+}
+
+impl GoZero for RaftConfigurationResponse {
+    fn is_go_zero(&self) -> bool {
+        self.index.is_go_zero() && self.servers.is_go_zero()
     }
 }
 
@@ -3142,6 +5391,97 @@ impl GoZero for RaftIndex {
     }
 }
 
+/// Go `RaftRemovePeerRequest` (`operator.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct RaftRemovePeerRequest {
+    /// Wire key `Address`, Go type `raft.ServerAddress`.
+    #[serde(rename = "Address")]
+    pub address: RaftServerAddress,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `ID`, Go type `raft.ServerID`.
+    #[serde(rename = "ID")]
+    pub id: RaftServerID,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+}
+
+impl Serialize for RaftRemovePeerRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("RaftRemovePeerRequest", 4)?;
+        st.serialize_field("Address", &self.address)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("ID", &self.id)?;
+        st.serialize_field("Token", &self.token)?;
+        st.end()
+    }
+}
+
+impl GoZero for RaftRemovePeerRequest {
+    fn is_go_zero(&self) -> bool {
+        self.address.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.id.is_go_zero()
+            && self.token.is_go_zero()
+    }
+}
+
+/// Go `RaftServer` (`operator.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct RaftServer {
+    /// Wire key `Address`, Go type `raft.ServerAddress`.
+    #[serde(rename = "Address")]
+    pub address: RaftServerAddress,
+    /// Wire key `ID`, Go type `raft.ServerID`.
+    #[serde(rename = "ID")]
+    pub id: RaftServerID,
+    /// Wire key `LastIndex`, Go type `uint64`.
+    #[serde(rename = "LastIndex")]
+    pub last_index: u64,
+    /// Wire key `Leader`, Go type `bool`.
+    #[serde(rename = "Leader")]
+    pub leader: bool,
+    /// Wire key `Node`, Go type `string`.
+    #[serde(rename = "Node")]
+    pub node: String,
+    /// Wire key `ProtocolVersion`, Go type `string`.
+    #[serde(rename = "ProtocolVersion")]
+    pub protocol_version: String,
+    /// Wire key `Voter`, Go type `bool`.
+    #[serde(rename = "Voter")]
+    pub voter: bool,
+}
+
+impl Serialize for RaftServer {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("RaftServer", 7)?;
+        st.serialize_field("Address", &self.address)?;
+        st.serialize_field("ID", &self.id)?;
+        st.serialize_field("LastIndex", &self.last_index)?;
+        st.serialize_field("Leader", &self.leader)?;
+        st.serialize_field("Node", &self.node)?;
+        st.serialize_field("ProtocolVersion", &self.protocol_version)?;
+        st.serialize_field("Voter", &self.voter)?;
+        st.end()
+    }
+}
+
+impl GoZero for RaftServer {
+    fn is_go_zero(&self) -> bool {
+        self.address.is_go_zero()
+            && self.id.is_go_zero()
+            && self.last_index.is_go_zero()
+            && self.leader.is_go_zero()
+            && self.node.is_go_zero()
+            && self.protocol_version.is_go_zero()
+            && self.voter.is_go_zero()
+    }
+}
+
 /// Go `RegisterRequest` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -3163,7 +5503,7 @@ pub struct RegisterRequest {
     pub datacenter: String,
     /// Wire key `ID`, Go type `types.NodeID`.
     #[serde(rename = "ID")]
-    pub id: Opaque,
+    pub id: TypesNodeID,
     /// Wire key `Locality`, Go type `*Locality`.
     #[serde(rename = "Locality")]
     pub locality: Option<Box<Locality>>,
@@ -3293,23 +5633,30 @@ impl GoZero for ServiceCheck {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ServiceConnect {
-    /// Wire key `Native`, Go type `bool`.
+    /// Wire key `Native`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "Native")]
     pub native: bool,
-    /// Wire key `PeerMeta`, Go type `*PeeringServiceMeta`.
+    /// Wire key `PeerMeta`, Go type `*PeeringServiceMeta`; omitted when zero in json.
     #[serde(rename = "PeerMeta")]
     pub peer_meta: Option<Box<PeeringServiceMeta>>,
-    /// Wire key `SidecarService`, Go type `*ServiceDefinition`.
+    /// Wire key `SidecarService`, Go type `*ServiceDefinition`; omitted when zero in json.
     #[serde(rename = "SidecarService")]
     pub sidecar_service: Option<Box<ServiceDefinition>>,
 }
 
 impl Serialize for ServiceConnect {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("ServiceConnect", 3)?;
-        st.serialize_field("Native", &self.native)?;
-        st.serialize_field("PeerMeta", &self.peer_meta)?;
-        st.serialize_field("SidecarService", &self.sidecar_service)?;
+        if !json || !self.native.is_go_zero() {
+            st.serialize_field("Native", &self.native)?;
+        }
+        if !json || !self.peer_meta.is_go_zero() {
+            st.serialize_field("PeerMeta", &self.peer_meta)?;
+        }
+        if !json || !self.sidecar_service.is_go_zero() {
+            st.serialize_field("SidecarService", &self.sidecar_service)?;
+        }
         st.end()
     }
 }
@@ -3342,7 +5689,7 @@ pub struct ServiceDefinition {
     /// Wire key `ID`, Go type `string`.
     #[serde(rename = "ID")]
     pub id: String,
-    /// Wire key `Kind`, Go type `ServiceKind`.
+    /// Wire key `Kind`, Go type `ServiceKind`; omitted when zero in json.
     #[serde(rename = "Kind")]
     pub kind: ServiceKind,
     /// Wire key `Locality`, Go type `*Locality`.
@@ -3379,6 +5726,7 @@ pub struct ServiceDefinition {
 
 impl Serialize for ServiceDefinition {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("ServiceDefinition", 17)?;
         st.serialize_field("Address", &self.address)?;
         st.serialize_field("Check", &self.check)?;
@@ -3386,7 +5734,9 @@ impl Serialize for ServiceDefinition {
         st.serialize_field("Connect", &self.connect)?;
         st.serialize_field("EnableTagOverride", &self.enable_tag_override)?;
         st.serialize_field("ID", &self.id)?;
-        st.serialize_field("Kind", &self.kind)?;
+        if !json || !self.kind.is_go_zero() {
+            st.serialize_field("Kind", &self.kind)?;
+        }
         st.serialize_field("Locality", &self.locality)?;
         st.serialize_field("Meta", &self.meta)?;
         st.serialize_field("Name", &self.name)?;
@@ -3446,6 +5796,264 @@ impl Serialize for ServiceName {
 impl GoZero for ServiceName {
     fn is_go_zero(&self) -> bool {
         self.name.is_go_zero()
+    }
+}
+
+/// Go `ServiceNode` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ServiceNode {
+    /// Wire key `Address`, Go type `string`.
+    #[serde(rename = "Address")]
+    pub address: String,
+    /// Wire key `CreateIndex`, Go type `uint64`.
+    #[serde(rename = "CreateIndex")]
+    pub create_index: u64,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `ID`, Go type `types.NodeID`.
+    #[serde(rename = "ID")]
+    pub id: TypesNodeID,
+    /// Wire key `ModifyIndex`, Go type `uint64`.
+    #[serde(rename = "ModifyIndex")]
+    pub modify_index: u64,
+    /// Wire key `Node`, Go type `string`.
+    #[serde(rename = "Node")]
+    pub node: String,
+    /// Wire key `NodeMeta`, Go type `map[string]string`.
+    #[serde(rename = "NodeMeta")]
+    pub node_meta: Option<IndexMap<String, String>>,
+    /// Wire key `PeerName`, Go type `string`; omitted when zero in json.
+    #[serde(rename = "PeerName")]
+    pub peer_name: String,
+    /// Wire key `ServiceAI`, Go type `interface{}`.
+    #[serde(rename = "ServiceAI")]
+    pub service_ai: Opaque,
+    /// Wire key `ServiceAddress`, Go type `string`.
+    #[serde(rename = "ServiceAddress")]
+    pub service_address: String,
+    /// Wire key `ServiceConnect`, Go type `ServiceConnect`.
+    #[serde(rename = "ServiceConnect")]
+    pub service_connect: ServiceConnect,
+    /// Wire key `ServiceEnableTagOverride`, Go type `bool`.
+    #[serde(rename = "ServiceEnableTagOverride")]
+    pub service_enable_tag_override: bool,
+    /// Wire key `ServiceID`, Go type `string`.
+    #[serde(rename = "ServiceID")]
+    pub service_id: String,
+    /// Wire key `ServiceKind`, Go type `ServiceKind`.
+    #[serde(rename = "ServiceKind")]
+    pub service_kind: ServiceKind,
+    /// Wire key `ServiceLocality`, Go type `*Locality`.
+    #[serde(rename = "ServiceLocality")]
+    pub service_locality: Option<Box<Locality>>,
+    /// Wire key `ServiceMeta`, Go type `map[string]string`.
+    #[serde(rename = "ServiceMeta")]
+    pub service_meta: Option<IndexMap<String, String>>,
+    /// Wire key `ServiceName`, Go type `string`.
+    #[serde(rename = "ServiceName")]
+    pub service_name: String,
+    /// Wire key `ServicePort`, Go type `int`.
+    #[serde(rename = "ServicePort")]
+    pub service_port: i64,
+    /// Wire key `ServicePorts`, Go type `interface{}`.
+    #[serde(rename = "ServicePorts")]
+    pub service_ports: Opaque,
+    /// Wire key `ServiceProxy`, Go type `ConnectProxyConfig`.
+    #[serde(rename = "ServiceProxy")]
+    pub service_proxy: ConnectProxyConfig,
+    /// Wire key `ServiceSocketPath`, Go type `string`.
+    #[serde(rename = "ServiceSocketPath")]
+    pub service_socket_path: String,
+    /// Wire key `ServiceTaggedAddresses`, Go type `map[string]ServiceAddress`; omitted when zero in json.
+    #[serde(rename = "ServiceTaggedAddresses")]
+    pub service_tagged_addresses: Option<IndexMap<String, ServiceAddress>>,
+    /// Wire key `ServiceTags`, Go type `[]string`.
+    #[serde(rename = "ServiceTags")]
+    pub service_tags: Option<Vec<String>>,
+    /// Wire key `ServiceWeights`, Go type `Weights`.
+    #[serde(rename = "ServiceWeights")]
+    pub service_weights: Weights,
+    /// Wire key `TaggedAddresses`, Go type `map[string]string`.
+    #[serde(rename = "TaggedAddresses")]
+    pub tagged_addresses: Option<IndexMap<String, String>>,
+}
+
+impl Serialize for ServiceNode {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
+        let mut st = s.serialize_struct("ServiceNode", 25)?;
+        st.serialize_field("Address", &self.address)?;
+        st.serialize_field("CreateIndex", &self.create_index)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("ID", &self.id)?;
+        st.serialize_field("ModifyIndex", &self.modify_index)?;
+        st.serialize_field("Node", &self.node)?;
+        st.serialize_field("NodeMeta", &self.node_meta)?;
+        if !json || !self.peer_name.is_go_zero() {
+            st.serialize_field("PeerName", &self.peer_name)?;
+        }
+        st.serialize_field("ServiceAI", &self.service_ai)?;
+        st.serialize_field("ServiceAddress", &self.service_address)?;
+        st.serialize_field("ServiceConnect", &self.service_connect)?;
+        st.serialize_field(
+            "ServiceEnableTagOverride",
+            &self.service_enable_tag_override,
+        )?;
+        st.serialize_field("ServiceID", &self.service_id)?;
+        st.serialize_field("ServiceKind", &self.service_kind)?;
+        st.serialize_field("ServiceLocality", &self.service_locality)?;
+        st.serialize_field("ServiceMeta", &self.service_meta)?;
+        st.serialize_field("ServiceName", &self.service_name)?;
+        st.serialize_field("ServicePort", &self.service_port)?;
+        st.serialize_field("ServicePorts", &self.service_ports)?;
+        st.serialize_field("ServiceProxy", &self.service_proxy)?;
+        st.serialize_field("ServiceSocketPath", &self.service_socket_path)?;
+        if !json || !self.service_tagged_addresses.is_go_zero() {
+            st.serialize_field("ServiceTaggedAddresses", &self.service_tagged_addresses)?;
+        }
+        st.serialize_field("ServiceTags", &self.service_tags)?;
+        st.serialize_field("ServiceWeights", &self.service_weights)?;
+        st.serialize_field("TaggedAddresses", &self.tagged_addresses)?;
+        st.end()
+    }
+}
+
+impl GoZero for ServiceNode {
+    fn is_go_zero(&self) -> bool {
+        self.address.is_go_zero()
+            && self.create_index.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.id.is_go_zero()
+            && self.modify_index.is_go_zero()
+            && self.node.is_go_zero()
+            && self.node_meta.is_go_zero()
+            && self.peer_name.is_go_zero()
+            && self.service_ai.is_go_zero()
+            && self.service_address.is_go_zero()
+            && self.service_connect.is_go_zero()
+            && self.service_enable_tag_override.is_go_zero()
+            && self.service_id.is_go_zero()
+            && self.service_kind.is_go_zero()
+            && self.service_locality.is_go_zero()
+            && self.service_meta.is_go_zero()
+            && self.service_name.is_go_zero()
+            && self.service_port.is_go_zero()
+            && self.service_ports.is_go_zero()
+            && self.service_proxy.is_go_zero()
+            && self.service_socket_path.is_go_zero()
+            && self.service_tagged_addresses.is_go_zero()
+            && self.service_tags.is_go_zero()
+            && self.service_weights.is_go_zero()
+            && self.tagged_addresses.is_go_zero()
+    }
+}
+
+/// Go `ServiceNodes` (`structs.go`): `[]*ServiceNode`.
+pub type ServiceNodes = Option<Vec<ServiceNode>>;
+
+/// Go `ServicePort`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ServicePort {
+    /// Wire key `Default`, Go type `bool`.
+    #[serde(rename = "Default")]
+    pub default: bool,
+    /// Wire key `Name`, Go type `string`.
+    #[serde(rename = "Name")]
+    pub name: String,
+    /// Wire key `Port`, Go type `int`.
+    #[serde(rename = "Port")]
+    pub port: i64,
+}
+
+impl Serialize for ServicePort {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("ServicePort", 3)?;
+        st.serialize_field("Default", &self.default)?;
+        st.serialize_field("Name", &self.name)?;
+        st.serialize_field("Port", &self.port)?;
+        st.end()
+    }
+}
+
+impl GoZero for ServicePort {
+    fn is_go_zero(&self) -> bool {
+        self.default.is_go_zero() && self.name.is_go_zero() && self.port.is_go_zero()
+    }
+}
+
+/// Go `ServiceQuery` (`prepared_query.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ServiceQuery {
+    /// Wire key `Connect`, Go type `bool`.
+    #[serde(rename = "Connect")]
+    pub connect: bool,
+    /// Wire key `Failover`, Go type `QueryFailoverOptions`.
+    #[serde(rename = "Failover")]
+    pub failover: QueryFailoverOptions,
+    /// Wire key `IgnoreCheckIDs`, Go type `[]types.CheckID`.
+    #[serde(rename = "IgnoreCheckIDs")]
+    pub ignore_check_i_ds: Option<Vec<TypesCheckID>>,
+    /// Wire key `Near`, Go type `string`.
+    #[serde(rename = "Near")]
+    pub near: String,
+    /// Wire key `NodeMeta`, Go type `map[string]string`.
+    #[serde(rename = "NodeMeta")]
+    pub node_meta: Option<IndexMap<String, String>>,
+    /// Wire key `OnlyPassing`, Go type `bool`.
+    #[serde(rename = "OnlyPassing")]
+    pub only_passing: bool,
+    /// Wire key `Peer`, Go type `string`.
+    #[serde(rename = "Peer")]
+    pub peer: String,
+    /// Wire key `SamenessGroup`, Go type `string`.
+    #[serde(rename = "SamenessGroup")]
+    pub sameness_group: String,
+    /// Wire key `Service`, Go type `string`.
+    #[serde(rename = "Service")]
+    pub service: String,
+    /// Wire key `ServiceMeta`, Go type `map[string]string`.
+    #[serde(rename = "ServiceMeta")]
+    pub service_meta: Option<IndexMap<String, String>>,
+    /// Wire key `Tags`, Go type `[]string`.
+    #[serde(rename = "Tags")]
+    pub tags: Option<Vec<String>>,
+}
+
+impl Serialize for ServiceQuery {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("ServiceQuery", 11)?;
+        st.serialize_field("Connect", &self.connect)?;
+        st.serialize_field("Failover", &self.failover)?;
+        st.serialize_field("IgnoreCheckIDs", &self.ignore_check_i_ds)?;
+        st.serialize_field("Near", &self.near)?;
+        st.serialize_field("NodeMeta", &self.node_meta)?;
+        st.serialize_field("OnlyPassing", &self.only_passing)?;
+        st.serialize_field("Peer", &self.peer)?;
+        st.serialize_field("SamenessGroup", &self.sameness_group)?;
+        st.serialize_field("Service", &self.service)?;
+        st.serialize_field("ServiceMeta", &self.service_meta)?;
+        st.serialize_field("Tags", &self.tags)?;
+        st.end()
+    }
+}
+
+impl GoZero for ServiceQuery {
+    fn is_go_zero(&self) -> bool {
+        self.connect.is_go_zero()
+            && self.failover.is_go_zero()
+            && self.ignore_check_i_ds.is_go_zero()
+            && self.near.is_go_zero()
+            && self.node_meta.is_go_zero()
+            && self.only_passing.is_go_zero()
+            && self.peer.is_go_zero()
+            && self.sameness_group.is_go_zero()
+            && self.service.is_go_zero()
+            && self.service_meta.is_go_zero()
+            && self.tags.is_go_zero()
     }
 }
 
@@ -3625,9 +6233,9 @@ pub struct Session {
     /// Wire key `Behavior`, Go type `SessionBehavior`.
     #[serde(rename = "Behavior")]
     pub behavior: SessionBehavior,
-    /// Wire key `Checks`, Go type `[]types.CheckID`.
+    /// Wire key `Checks`, Go type `[]types.CheckID`; omitted when zero in json.
     #[serde(rename = "Checks")]
-    pub checks: Option<Vec<Opaque>>,
+    pub checks: Option<Vec<TypesCheckID>>,
     /// Wire key `CreateIndex`, Go type `uint64`.
     #[serde(rename = "CreateIndex")]
     pub create_index: u64,
@@ -3659,9 +6267,12 @@ pub struct Session {
 
 impl Serialize for Session {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("Session", 11)?;
         st.serialize_field("Behavior", &self.behavior)?;
-        st.serialize_field("Checks", &self.checks)?;
+        if !json || !self.checks.is_go_zero() {
+            st.serialize_field("Checks", &self.checks)?;
+        }
         st.serialize_field("CreateIndex", &self.create_index)?;
         st.serialize_field("ID", &self.id)?;
         st.serialize_field("LockDelay", &self.lock_delay)?;
@@ -3734,6 +6345,105 @@ impl GoZero for SessionRequest {
             && self.token.is_go_zero()
     }
 }
+
+/// Go `SessionSpecificRequest` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct SessionSpecificRequest {
+    /// Wire key `AllowNotModifiedResponse`, Go type `bool`.
+    #[serde(rename = "AllowNotModifiedResponse")]
+    pub allow_not_modified_response: bool,
+    /// Wire key `AllowStale`, Go type `bool`.
+    #[serde(rename = "AllowStale")]
+    pub allow_stale: bool,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Filter`, Go type `string`.
+    #[serde(rename = "Filter")]
+    pub filter: String,
+    /// Wire key `MaxAge`, Go type `time.Duration`.
+    #[serde(rename = "MaxAge")]
+    pub max_age: i64,
+    /// Wire key `MaxQueryTime`, Go type `time.Duration`.
+    #[serde(rename = "MaxQueryTime")]
+    pub max_query_time: i64,
+    /// Wire key `MaxStaleDuration`, Go type `time.Duration`.
+    #[serde(rename = "MaxStaleDuration")]
+    pub max_stale_duration: i64,
+    /// Wire key `MinQueryIndex`, Go type `uint64`.
+    #[serde(rename = "MinQueryIndex")]
+    pub min_query_index: u64,
+    /// Wire key `MustRevalidate`, Go type `bool`.
+    #[serde(rename = "MustRevalidate")]
+    pub must_revalidate: bool,
+    /// Wire key `RequireConsistent`, Go type `bool`.
+    #[serde(rename = "RequireConsistent")]
+    pub require_consistent: bool,
+    /// Wire key `Session`, Go type `string`.
+    #[serde(rename = "Session")]
+    pub session: String,
+    /// Wire key `SessionID`, Go type `string`.
+    #[serde(rename = "SessionID")]
+    pub session_id: String,
+    /// Wire key `StaleIfError`, Go type `time.Duration`.
+    #[serde(rename = "StaleIfError")]
+    pub stale_if_error: i64,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+    /// Wire key `UseCache`, Go type `bool`.
+    #[serde(rename = "UseCache")]
+    pub use_cache: bool,
+}
+
+impl Serialize for SessionSpecificRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("SessionSpecificRequest", 15)?;
+        st.serialize_field(
+            "AllowNotModifiedResponse",
+            &self.allow_not_modified_response,
+        )?;
+        st.serialize_field("AllowStale", &self.allow_stale)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Filter", &self.filter)?;
+        st.serialize_field("MaxAge", &self.max_age)?;
+        st.serialize_field("MaxQueryTime", &self.max_query_time)?;
+        st.serialize_field("MaxStaleDuration", &self.max_stale_duration)?;
+        st.serialize_field("MinQueryIndex", &self.min_query_index)?;
+        st.serialize_field("MustRevalidate", &self.must_revalidate)?;
+        st.serialize_field("RequireConsistent", &self.require_consistent)?;
+        st.serialize_field("Session", &self.session)?;
+        st.serialize_field("SessionID", &self.session_id)?;
+        st.serialize_field("StaleIfError", &self.stale_if_error)?;
+        st.serialize_field("Token", &self.token)?;
+        st.serialize_field("UseCache", &self.use_cache)?;
+        st.end()
+    }
+}
+
+impl GoZero for SessionSpecificRequest {
+    fn is_go_zero(&self) -> bool {
+        self.allow_not_modified_response.is_go_zero()
+            && self.allow_stale.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.filter.is_go_zero()
+            && self.max_age.is_go_zero()
+            && self.max_query_time.is_go_zero()
+            && self.max_stale_duration.is_go_zero()
+            && self.min_query_index.is_go_zero()
+            && self.must_revalidate.is_go_zero()
+            && self.require_consistent.is_go_zero()
+            && self.session.is_go_zero()
+            && self.session_id.is_go_zero()
+            && self.stale_if_error.is_go_zero()
+            && self.token.is_go_zero()
+            && self.use_cache.is_go_zero()
+    }
+}
+
+/// Go `Sessions` (`structs.go`): `[]*Session`.
+pub type Sessions = Option<Vec<Session>>;
 
 /// Go `SnapshotOp` (`snapshot.go`): `int`.
 pub type SnapshotOp = i64;
@@ -3838,37 +6548,37 @@ impl GoZero for SnapshotResponse {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct SourceIntention {
-    /// Wire key `Action`, Go type `IntentionAction`.
+    /// Wire key `Action`, Go type `IntentionAction`; omitted when zero in json.
     #[serde(rename = "Action")]
     pub action: IntentionAction,
-    /// Wire key `Description`, Go type `string`.
+    /// Wire key `Description`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Description")]
     pub description: String,
-    /// Wire key `LegacyCreateTime`, Go type `*time.Time`.
+    /// Wire key `LegacyCreateTime`, Go type `*time.Time`; omitted when zero in json.
     #[serde(rename = "LegacyCreateTime")]
     pub legacy_create_time: Option<GoTime>,
-    /// Wire key `LegacyID`, Go type `string`.
+    /// Wire key `LegacyID`, Go type `string`; omitted when zero in json.
     #[serde(rename = "LegacyID")]
     pub legacy_id: String,
-    /// Wire key `LegacyMeta`, Go type `map[string]string`.
+    /// Wire key `LegacyMeta`, Go type `map[string]string`; omitted when zero in json.
     #[serde(rename = "LegacyMeta")]
     pub legacy_meta: Option<IndexMap<String, String>>,
-    /// Wire key `LegacyUpdateTime`, Go type `*time.Time`.
+    /// Wire key `LegacyUpdateTime`, Go type `*time.Time`; omitted when zero in json.
     #[serde(rename = "LegacyUpdateTime")]
     pub legacy_update_time: Option<GoTime>,
     /// Wire key `Name`, Go type `string`.
     #[serde(rename = "Name")]
     pub name: String,
-    /// Wire key `Peer`, Go type `string`.
+    /// Wire key `Peer`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Peer")]
     pub peer: String,
-    /// Wire key `Permissions`, Go type `[]*IntentionPermission`.
+    /// Wire key `Permissions`, Go type `[]*IntentionPermission`; omitted when zero in json.
     #[serde(rename = "Permissions")]
     pub permissions: Option<Vec<IntentionPermission>>,
     /// Wire key `Precedence`, Go type `int`.
     #[serde(rename = "Precedence")]
     pub precedence: i64,
-    /// Wire key `SamenessGroup`, Go type `string`.
+    /// Wire key `SamenessGroup`, Go type `string`; omitted when zero in json.
     #[serde(rename = "SamenessGroup")]
     pub sameness_group: String,
     /// Wire key `Type`, Go type `IntentionSourceType`.
@@ -3878,18 +6588,37 @@ pub struct SourceIntention {
 
 impl Serialize for SourceIntention {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("SourceIntention", 12)?;
-        st.serialize_field("Action", &self.action)?;
-        st.serialize_field("Description", &self.description)?;
-        st.serialize_field("LegacyCreateTime", &self.legacy_create_time)?;
-        st.serialize_field("LegacyID", &self.legacy_id)?;
-        st.serialize_field("LegacyMeta", &self.legacy_meta)?;
-        st.serialize_field("LegacyUpdateTime", &self.legacy_update_time)?;
+        if !json || !self.action.is_go_zero() {
+            st.serialize_field("Action", &self.action)?;
+        }
+        if !json || !self.description.is_go_zero() {
+            st.serialize_field("Description", &self.description)?;
+        }
+        if !json || !self.legacy_create_time.is_go_zero() {
+            st.serialize_field("LegacyCreateTime", &self.legacy_create_time)?;
+        }
+        if !json || !self.legacy_id.is_go_zero() {
+            st.serialize_field("LegacyID", &self.legacy_id)?;
+        }
+        if !json || !self.legacy_meta.is_go_zero() {
+            st.serialize_field("LegacyMeta", &self.legacy_meta)?;
+        }
+        if !json || !self.legacy_update_time.is_go_zero() {
+            st.serialize_field("LegacyUpdateTime", &self.legacy_update_time)?;
+        }
         st.serialize_field("Name", &self.name)?;
-        st.serialize_field("Peer", &self.peer)?;
-        st.serialize_field("Permissions", &self.permissions)?;
+        if !json || !self.peer.is_go_zero() {
+            st.serialize_field("Peer", &self.peer)?;
+        }
+        if !json || !self.permissions.is_go_zero() {
+            st.serialize_field("Permissions", &self.permissions)?;
+        }
         st.serialize_field("Precedence", &self.precedence)?;
-        st.serialize_field("SamenessGroup", &self.sameness_group)?;
+        if !json || !self.sameness_group.is_go_zero() {
+            st.serialize_field("SamenessGroup", &self.sameness_group)?;
+        }
         st.serialize_field("Type", &self.r#type)?;
         st.end()
     }
@@ -3925,18 +6654,21 @@ pub struct SystemMetadataEntry {
     /// Wire key `ModifyIndex`, Go type `uint64`.
     #[serde(rename = "ModifyIndex")]
     pub modify_index: u64,
-    /// Wire key `Value`, Go type `string`.
+    /// Wire key `Value`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Value")]
     pub value: String,
 }
 
 impl Serialize for SystemMetadataEntry {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("SystemMetadataEntry", 4)?;
         st.serialize_field("CreateIndex", &self.create_index)?;
         st.serialize_field("Key", &self.key)?;
         st.serialize_field("ModifyIndex", &self.modify_index)?;
-        st.serialize_field("Value", &self.value)?;
+        if !json || !self.value.is_go_zero() {
+            st.serialize_field("Value", &self.value)?;
+        }
         st.end()
     }
 }
@@ -3950,23 +6682,92 @@ impl GoZero for SystemMetadataEntry {
     }
 }
 
+/// Go `TombstoneOp` (`structs.go`): `string`.
+pub type TombstoneOp = String;
+
+/// Go `TombstoneRequest` (`structs.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct TombstoneRequest {
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Op`, Go type `TombstoneOp`.
+    #[serde(rename = "Op")]
+    pub op: TombstoneOp,
+    /// Wire key `ReapIndex`, Go type `uint64`.
+    #[serde(rename = "ReapIndex")]
+    pub reap_index: u64,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+}
+
+impl Serialize for TombstoneRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("TombstoneRequest", 4)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Op", &self.op)?;
+        st.serialize_field("ReapIndex", &self.reap_index)?;
+        st.serialize_field("Token", &self.token)?;
+        st.end()
+    }
+}
+
+impl GoZero for TombstoneRequest {
+    fn is_go_zero(&self) -> bool {
+        self.datacenter.is_go_zero()
+            && self.op.is_go_zero()
+            && self.reap_index.is_go_zero()
+            && self.token.is_go_zero()
+    }
+}
+
+/// Go `TransferLeaderResponse`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct TransferLeaderResponse {
+    /// Wire key `Success`, Go type `bool`.
+    #[serde(rename = "Success")]
+    pub success: bool,
+}
+
+impl Serialize for TransferLeaderResponse {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("TransferLeaderResponse", 1)?;
+        st.serialize_field("Success", &self.success)?;
+        st.end()
+    }
+}
+
+impl GoZero for TransferLeaderResponse {
+    fn is_go_zero(&self) -> bool {
+        self.success.is_go_zero()
+    }
+}
+
 /// Go `TransparentProxyConfig` (`connect_proxy_config.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct TransparentProxyConfig {
-    /// Wire key `DialedDirectly`, Go type `bool`.
+    /// Wire key `DialedDirectly`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "DialedDirectly")]
     pub dialed_directly: bool,
-    /// Wire key `OutboundListenerPort`, Go type `int`.
+    /// Wire key `OutboundListenerPort`, Go type `int`; omitted when zero in json.
     #[serde(rename = "OutboundListenerPort")]
     pub outbound_listener_port: i64,
 }
 
 impl Serialize for TransparentProxyConfig {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("TransparentProxyConfig", 2)?;
-        st.serialize_field("DialedDirectly", &self.dialed_directly)?;
-        st.serialize_field("OutboundListenerPort", &self.outbound_listener_port)?;
+        if !json || !self.dialed_directly.is_go_zero() {
+            st.serialize_field("DialedDirectly", &self.dialed_directly)?;
+        }
+        if !json || !self.outbound_listener_port.is_go_zero() {
+            st.serialize_field("OutboundListenerPort", &self.outbound_listener_port)?;
+        }
         st.end()
     }
 }
@@ -3986,7 +6787,7 @@ pub struct TxnCheckOp {
     pub check: HealthCheck,
     /// Wire key `Verb`, Go type `api.CheckOp`.
     #[serde(rename = "Verb")]
-    pub verb: Opaque,
+    pub verb: ApiCheckOp,
 }
 
 impl Serialize for TxnCheckOp {
@@ -4049,7 +6850,7 @@ pub struct TxnKVOp {
     pub dir_ent: DirEntry,
     /// Wire key `Verb`, Go type `api.KVOp`.
     #[serde(rename = "Verb")]
-    pub verb: Opaque,
+    pub verb: ApiKVOp,
 }
 
 impl Serialize for TxnKVOp {
@@ -4079,7 +6880,7 @@ pub struct TxnNodeOp {
     pub node: Node,
     /// Wire key `Verb`, Go type `api.NodeOp`.
     #[serde(rename = "Verb")]
-    pub verb: Opaque,
+    pub verb: ApiNodeOp,
 }
 
 impl Serialize for TxnNodeOp {
@@ -4151,6 +6952,69 @@ impl GoZero for TxnOp {
 /// Go `TxnOps` (`txn.go`): `[]*TxnOp`.
 pub type TxnOps = Option<Vec<TxnOp>>;
 
+/// Go `TxnReadResponse` (`txn.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct TxnReadResponse {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Errors`, Go type `TxnErrors`.
+    #[serde(rename = "Errors")]
+    pub errors: TxnErrors,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `Results`, Go type `TxnResults`.
+    #[serde(rename = "Results")]
+    pub results: TxnResults,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+}
+
+impl Serialize for TxnReadResponse {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("TxnReadResponse", 9)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Errors", &self.errors)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("Results", &self.results)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.end()
+    }
+}
+
+impl GoZero for TxnReadResponse {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.errors.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.results.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+    }
+}
+
 /// Go `TxnRequest` (`txn.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -4213,27 +7077,36 @@ impl GoZero for TxnResponse {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct TxnResult {
-    /// Wire key `Check`, Go type `TxnCheckResult`.
+    /// Wire key `Check`, Go type `TxnCheckResult`; omitted when zero in json.
     #[serde(rename = "Check")]
     pub check: TxnCheckResult,
-    /// Wire key `KV`, Go type `TxnKVResult`.
+    /// Wire key `KV`, Go type `TxnKVResult`; omitted when zero in json.
     #[serde(rename = "KV")]
     pub kv: TxnKVResult,
-    /// Wire key `Node`, Go type `TxnNodeResult`.
+    /// Wire key `Node`, Go type `TxnNodeResult`; omitted when zero in json.
     #[serde(rename = "Node")]
     pub node: TxnNodeResult,
-    /// Wire key `Service`, Go type `TxnServiceResult`.
+    /// Wire key `Service`, Go type `TxnServiceResult`; omitted when zero in json.
     #[serde(rename = "Service")]
     pub service: TxnServiceResult,
 }
 
 impl Serialize for TxnResult {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("TxnResult", 4)?;
-        st.serialize_field("Check", &self.check)?;
-        st.serialize_field("KV", &self.kv)?;
-        st.serialize_field("Node", &self.node)?;
-        st.serialize_field("Service", &self.service)?;
+        if !json || !self.check.is_go_zero() {
+            st.serialize_field("Check", &self.check)?;
+        }
+        if !json || !self.kv.is_go_zero() {
+            st.serialize_field("KV", &self.kv)?;
+        }
+        if !json || !self.node.is_go_zero() {
+            st.serialize_field("Node", &self.node)?;
+        }
+        if !json || !self.service.is_go_zero() {
+            st.serialize_field("Service", &self.service)?;
+        }
         st.end()
     }
 }
@@ -4262,7 +7135,7 @@ pub struct TxnServiceOp {
     pub service: NodeService,
     /// Wire key `Verb`, Go type `api.ServiceOp`.
     #[serde(rename = "Verb")]
-    pub verb: Opaque,
+    pub verb: ApiServiceOp,
 }
 
 impl Serialize for TxnServiceOp {
@@ -4293,7 +7166,7 @@ pub struct TxnSessionOp {
     pub session: Session,
     /// Wire key `Verb`, Go type `api.SessionOp`.
     #[serde(rename = "Verb")]
-    pub verb: Opaque,
+    pub verb: ApiSessionOp,
 }
 
 impl Serialize for TxnSessionOp {
@@ -4315,10 +7188,10 @@ impl GoZero for TxnSessionOp {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Upstream {
-    /// Wire key `CentrallyConfigured`, Go type `bool`.
+    /// Wire key `CentrallyConfigured`, Go type `bool`; omitted when zero in json.
     #[serde(rename = "CentrallyConfigured")]
     pub centrally_configured: bool,
-    /// Wire key `Config`, Go type `map[string]interface{}`.
+    /// Wire key `Config`, Go type `map[string]interface{}`; omitted when zero in json.
     #[serde(rename = "Config")]
     pub config: Option<IndexMap<String, Opaque>>,
     /// Wire key `Datacenter`, Go type `string`.
@@ -4327,31 +7200,31 @@ pub struct Upstream {
     /// Wire key `DestinationName`, Go type `string`.
     #[serde(rename = "DestinationName")]
     pub destination_name: String,
-    /// Wire key `DestinationNamespace`, Go type `string`.
+    /// Wire key `DestinationNamespace`, Go type `string`; omitted when zero in json.
     #[serde(rename = "DestinationNamespace")]
     pub destination_namespace: String,
-    /// Wire key `DestinationPartition`, Go type `string`.
+    /// Wire key `DestinationPartition`, Go type `string`; omitted when zero in json.
     #[serde(rename = "DestinationPartition")]
     pub destination_partition: String,
-    /// Wire key `DestinationPeer`, Go type `string`.
+    /// Wire key `DestinationPeer`, Go type `string`; omitted when zero in json.
     #[serde(rename = "DestinationPeer")]
     pub destination_peer: String,
     /// Wire key `DestinationType`, Go type `string`.
     #[serde(rename = "DestinationType")]
     pub destination_type: String,
-    /// Wire key `IngressHosts`, Go type `[]string`.
+    /// Wire key `IngressHosts`, Go type `[]string`; msgpack only.
     #[serde(rename = "IngressHosts")]
     pub ingress_hosts: Option<Vec<String>>,
-    /// Wire key `LocalBindAddress`, Go type `string`.
+    /// Wire key `LocalBindAddress`, Go type `string`; omitted when zero in json.
     #[serde(rename = "LocalBindAddress")]
     pub local_bind_address: String,
-    /// Wire key `LocalBindPort`, Go type `int`.
+    /// Wire key `LocalBindPort`, Go type `int`; omitted when zero in json.
     #[serde(rename = "LocalBindPort")]
     pub local_bind_port: i64,
-    /// Wire key `LocalBindSocketMode`, Go type `string`.
+    /// Wire key `LocalBindSocketMode`, Go type `string`; omitted when zero in json.
     #[serde(rename = "LocalBindSocketMode")]
     pub local_bind_socket_mode: String,
-    /// Wire key `LocalBindSocketPath`, Go type `string`.
+    /// Wire key `LocalBindSocketPath`, Go type `string`; omitted when zero in json.
     #[serde(rename = "LocalBindSocketPath")]
     pub local_bind_socket_path: String,
     /// Wire key `MeshGateway`, Go type `MeshGatewayConfig`.
@@ -4361,20 +7234,41 @@ pub struct Upstream {
 
 impl Serialize for Upstream {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let json = s.is_human_readable();
         let mut st = s.serialize_struct("Upstream", 14)?;
-        st.serialize_field("CentrallyConfigured", &self.centrally_configured)?;
-        st.serialize_field("Config", &self.config)?;
+        if !json || !self.centrally_configured.is_go_zero() {
+            st.serialize_field("CentrallyConfigured", &self.centrally_configured)?;
+        }
+        if !json || !self.config.is_go_zero() {
+            st.serialize_field("Config", &self.config)?;
+        }
         st.serialize_field("Datacenter", &self.datacenter)?;
         st.serialize_field("DestinationName", &self.destination_name)?;
-        st.serialize_field("DestinationNamespace", &self.destination_namespace)?;
-        st.serialize_field("DestinationPartition", &self.destination_partition)?;
-        st.serialize_field("DestinationPeer", &self.destination_peer)?;
+        if !json || !self.destination_namespace.is_go_zero() {
+            st.serialize_field("DestinationNamespace", &self.destination_namespace)?;
+        }
+        if !json || !self.destination_partition.is_go_zero() {
+            st.serialize_field("DestinationPartition", &self.destination_partition)?;
+        }
+        if !json || !self.destination_peer.is_go_zero() {
+            st.serialize_field("DestinationPeer", &self.destination_peer)?;
+        }
         st.serialize_field("DestinationType", &self.destination_type)?;
-        st.serialize_field("IngressHosts", &self.ingress_hosts)?;
-        st.serialize_field("LocalBindAddress", &self.local_bind_address)?;
-        st.serialize_field("LocalBindPort", &self.local_bind_port)?;
-        st.serialize_field("LocalBindSocketMode", &self.local_bind_socket_mode)?;
-        st.serialize_field("LocalBindSocketPath", &self.local_bind_socket_path)?;
+        if !json {
+            st.serialize_field("IngressHosts", &self.ingress_hosts)?;
+        }
+        if !json || !self.local_bind_address.is_go_zero() {
+            st.serialize_field("LocalBindAddress", &self.local_bind_address)?;
+        }
+        if !json || !self.local_bind_port.is_go_zero() {
+            st.serialize_field("LocalBindPort", &self.local_bind_port)?;
+        }
+        if !json || !self.local_bind_socket_mode.is_go_zero() {
+            st.serialize_field("LocalBindSocketMode", &self.local_bind_socket_mode)?;
+        }
+        if !json || !self.local_bind_socket_path.is_go_zero() {
+            st.serialize_field("LocalBindSocketPath", &self.local_bind_socket_path)?;
+        }
         st.serialize_field("MeshGateway", &self.mesh_gateway)?;
         st.end()
     }
@@ -4452,6 +7346,289 @@ impl GoZero for WriteRequest {
     }
 }
 
+/// Go `api.CheckOp`: `string`.
+pub type ApiCheckOp = String;
+
+/// Go `api.HealthCheck`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ApiHealthCheck {
+    /// Wire key `CheckID`, Go type `string`.
+    #[serde(rename = "CheckID")]
+    pub check_id: String,
+    /// Wire key `CreateIndex`, Go type `uint64`.
+    #[serde(rename = "CreateIndex")]
+    pub create_index: u64,
+    /// Wire key `Definition`, Go type `api.HealthCheckDefinition`.
+    #[serde(rename = "Definition")]
+    pub definition: ApiHealthCheckDefinition,
+    /// Wire key `ExposedPort`, Go type `int`.
+    #[serde(rename = "ExposedPort")]
+    pub exposed_port: i64,
+    /// Wire key `ModifyIndex`, Go type `uint64`.
+    #[serde(rename = "ModifyIndex")]
+    pub modify_index: u64,
+    /// Wire key `Name`, Go type `string`.
+    #[serde(rename = "Name")]
+    pub name: String,
+    /// Wire key `Namespace`, Go type `string`; omitted when zero.
+    #[serde(rename = "Namespace")]
+    pub namespace: String,
+    /// Wire key `Node`, Go type `string`.
+    #[serde(rename = "Node")]
+    pub node: String,
+    /// Wire key `Notes`, Go type `string`.
+    #[serde(rename = "Notes")]
+    pub notes: String,
+    /// Wire key `Output`, Go type `string`.
+    #[serde(rename = "Output")]
+    pub output: String,
+    /// Wire key `Partition`, Go type `string`; omitted when zero.
+    #[serde(rename = "Partition")]
+    pub partition: String,
+    /// Wire key `PeerName`, Go type `string`; omitted when zero.
+    #[serde(rename = "PeerName")]
+    pub peer_name: String,
+    /// Wire key `ServiceID`, Go type `string`.
+    #[serde(rename = "ServiceID")]
+    pub service_id: String,
+    /// Wire key `ServiceName`, Go type `string`.
+    #[serde(rename = "ServiceName")]
+    pub service_name: String,
+    /// Wire key `ServiceTags`, Go type `[]string`.
+    #[serde(rename = "ServiceTags")]
+    pub service_tags: Option<Vec<String>>,
+    /// Wire key `Status`, Go type `string`.
+    #[serde(rename = "Status")]
+    pub status: String,
+    /// Wire key `Type`, Go type `string`.
+    #[serde(rename = "Type")]
+    pub r#type: String,
+}
+
+impl Serialize for ApiHealthCheck {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("ApiHealthCheck", 17)?;
+        st.serialize_field("CheckID", &self.check_id)?;
+        st.serialize_field("CreateIndex", &self.create_index)?;
+        st.serialize_field("Definition", &self.definition)?;
+        st.serialize_field("ExposedPort", &self.exposed_port)?;
+        st.serialize_field("ModifyIndex", &self.modify_index)?;
+        st.serialize_field("Name", &self.name)?;
+        if !self.namespace.is_go_zero() {
+            st.serialize_field("Namespace", &self.namespace)?;
+        }
+        st.serialize_field("Node", &self.node)?;
+        st.serialize_field("Notes", &self.notes)?;
+        st.serialize_field("Output", &self.output)?;
+        if !self.partition.is_go_zero() {
+            st.serialize_field("Partition", &self.partition)?;
+        }
+        if !self.peer_name.is_go_zero() {
+            st.serialize_field("PeerName", &self.peer_name)?;
+        }
+        st.serialize_field("ServiceID", &self.service_id)?;
+        st.serialize_field("ServiceName", &self.service_name)?;
+        st.serialize_field("ServiceTags", &self.service_tags)?;
+        st.serialize_field("Status", &self.status)?;
+        st.serialize_field("Type", &self.r#type)?;
+        st.end()
+    }
+}
+
+impl GoZero for ApiHealthCheck {
+    fn is_go_zero(&self) -> bool {
+        self.check_id.is_go_zero()
+            && self.create_index.is_go_zero()
+            && self.definition.is_go_zero()
+            && self.exposed_port.is_go_zero()
+            && self.modify_index.is_go_zero()
+            && self.name.is_go_zero()
+            && self.namespace.is_go_zero()
+            && self.node.is_go_zero()
+            && self.notes.is_go_zero()
+            && self.output.is_go_zero()
+            && self.partition.is_go_zero()
+            && self.peer_name.is_go_zero()
+            && self.service_id.is_go_zero()
+            && self.service_name.is_go_zero()
+            && self.service_tags.is_go_zero()
+            && self.status.is_go_zero()
+            && self.r#type.is_go_zero()
+    }
+}
+
+/// Go `api.HealthCheckDefinition`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ApiHealthCheckDefinition {
+    /// Wire key `Body`, Go type `string`.
+    #[serde(rename = "Body")]
+    pub body: String,
+    /// Wire key `DeregisterCriticalServiceAfter`, Go type `string`.
+    #[serde(rename = "DeregisterCriticalServiceAfter")]
+    pub deregister_critical_service_after: String,
+    /// Wire key `GRPC`, Go type `string`.
+    #[serde(rename = "GRPC")]
+    pub grpc: String,
+    /// Wire key `GRPCUseTLS`, Go type `bool`.
+    #[serde(rename = "GRPCUseTLS")]
+    pub grpc_use_tls: bool,
+    /// Wire key `HTTP`, Go type `string`.
+    #[serde(rename = "HTTP")]
+    pub http: String,
+    /// Wire key `Header`, Go type `map[string][]string`.
+    #[serde(rename = "Header")]
+    pub header: Option<IndexMap<String, Vec<String>>>,
+    /// Wire key `Interval`, Go type `string`.
+    #[serde(rename = "Interval")]
+    pub interval: String,
+    /// Wire key `Method`, Go type `string`.
+    #[serde(rename = "Method")]
+    pub method: String,
+    /// Wire key `OSService`, Go type `string`.
+    #[serde(rename = "OSService")]
+    pub os_service: String,
+    /// Wire key `SessionName`, Go type `string`; omitted when zero.
+    #[serde(rename = "SessionName")]
+    pub session_name: String,
+    /// Wire key `TCP`, Go type `string`.
+    #[serde(rename = "TCP")]
+    pub tcp: String,
+    /// Wire key `TCPUseTLS`, Go type `bool`.
+    #[serde(rename = "TCPUseTLS")]
+    pub tcp_use_tls: bool,
+    /// Wire key `TLSServerName`, Go type `string`.
+    #[serde(rename = "TLSServerName")]
+    pub tls_server_name: String,
+    /// Wire key `TLSSkipVerify`, Go type `bool`.
+    #[serde(rename = "TLSSkipVerify")]
+    pub tls_skip_verify: bool,
+    /// Wire key `Timeout`, Go type `string`.
+    #[serde(rename = "Timeout")]
+    pub timeout: String,
+    /// Wire key `UDP`, Go type `string`.
+    #[serde(rename = "UDP")]
+    pub udp: String,
+}
+
+impl Serialize for ApiHealthCheckDefinition {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("ApiHealthCheckDefinition", 16)?;
+        st.serialize_field("Body", &self.body)?;
+        st.serialize_field(
+            "DeregisterCriticalServiceAfter",
+            &self.deregister_critical_service_after,
+        )?;
+        st.serialize_field("GRPC", &self.grpc)?;
+        st.serialize_field("GRPCUseTLS", &self.grpc_use_tls)?;
+        st.serialize_field("HTTP", &self.http)?;
+        st.serialize_field("Header", &self.header)?;
+        st.serialize_field("Interval", &self.interval)?;
+        st.serialize_field("Method", &self.method)?;
+        st.serialize_field("OSService", &self.os_service)?;
+        if !self.session_name.is_go_zero() {
+            st.serialize_field("SessionName", &self.session_name)?;
+        }
+        st.serialize_field("TCP", &self.tcp)?;
+        st.serialize_field("TCPUseTLS", &self.tcp_use_tls)?;
+        st.serialize_field("TLSServerName", &self.tls_server_name)?;
+        st.serialize_field("TLSSkipVerify", &self.tls_skip_verify)?;
+        st.serialize_field("Timeout", &self.timeout)?;
+        st.serialize_field("UDP", &self.udp)?;
+        st.end()
+    }
+}
+
+impl GoZero for ApiHealthCheckDefinition {
+    fn is_go_zero(&self) -> bool {
+        self.body.is_go_zero()
+            && self.deregister_critical_service_after.is_go_zero()
+            && self.grpc.is_go_zero()
+            && self.grpc_use_tls.is_go_zero()
+            && self.http.is_go_zero()
+            && self.header.is_go_zero()
+            && self.interval.is_go_zero()
+            && self.method.is_go_zero()
+            && self.os_service.is_go_zero()
+            && self.session_name.is_go_zero()
+            && self.tcp.is_go_zero()
+            && self.tcp_use_tls.is_go_zero()
+            && self.tls_server_name.is_go_zero()
+            && self.tls_skip_verify.is_go_zero()
+            && self.timeout.is_go_zero()
+            && self.udp.is_go_zero()
+    }
+}
+
+/// Go `api.KVOp`: `string`.
+pub type ApiKVOp = String;
+
+/// Go `api.NodeOp`: `string`.
+pub type ApiNodeOp = String;
+
+/// Go `api.ServiceOp`: `string`.
+pub type ApiServiceOp = String;
+
+/// Go `api.SessionOp`: `string`.
+pub type ApiSessionOp = String;
+
+/// Go `coordinate.Coordinate`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct CoordinateCoordinate {
+    /// Wire key `Adjustment`, Go type `float64`.
+    #[serde(rename = "Adjustment")]
+    pub adjustment: f64,
+    /// Wire key `Error`, Go type `float64`.
+    #[serde(rename = "Error")]
+    pub error: f64,
+    /// Wire key `Height`, Go type `float64`.
+    #[serde(rename = "Height")]
+    pub height: f64,
+    /// Wire key `Vec`, Go type `[]float64`.
+    #[serde(rename = "Vec")]
+    pub vec: Option<Vec<f64>>,
+}
+
+impl Serialize for CoordinateCoordinate {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("CoordinateCoordinate", 4)?;
+        st.serialize_field("Adjustment", &self.adjustment)?;
+        st.serialize_field("Error", &self.error)?;
+        st.serialize_field("Height", &self.height)?;
+        st.serialize_field("Vec", &self.vec)?;
+        st.end()
+    }
+}
+
+impl GoZero for CoordinateCoordinate {
+    fn is_go_zero(&self) -> bool {
+        self.adjustment.is_go_zero()
+            && self.error.is_go_zero()
+            && self.height.is_go_zero()
+            && self.vec.is_go_zero()
+    }
+}
+
+/// Go `raft.ServerAddress`: `string`.
+pub type RaftServerAddress = String;
+
+/// Go `raft.ServerID`: `string`.
+pub type RaftServerID = String;
+
+/// Go `serf.MemberStatus`: `int`.
+pub type SerfMemberStatus = i64;
+
+/// Go `types.AreaID`: `string`.
+pub type TypesAreaID = String;
+
+/// Go `types.CheckID`: `string`.
+pub type TypesCheckID = String;
+
+/// Go `types.NodeID`: `string`.
+pub type TypesNodeID = String;
+
 /// Decodes msgpack as the named struct type and encodes it again; `None`
 /// for an unknown name. For tooling and the corpus tests.
 ///
@@ -4470,16 +7647,30 @@ pub fn reencode_msgpack(
     }
     Some(match type_name {
         "AccessLogsConfig" => go::<AccessLogsConfig>(bytes),
+        "AgentMember" => go::<AgentMember>(bytes),
+        "AgentService" => go::<AgentService>(bytes),
+        "AgentServiceChecksInfo" => go::<AgentServiceChecksInfo>(bytes),
+        "AgentServiceConnect" => go::<AgentServiceConnect>(bytes),
+        "AgentServiceConnectProxyConfig" => go::<AgentServiceConnectProxyConfig>(bytes),
+        "AgentWeights" => go::<AgentWeights>(bytes),
         "AutopilotConfig" => go::<AutopilotConfig>(bytes),
+        "AutopilotHealthReply" => go::<AutopilotHealthReply>(bytes),
+        "AutopilotServerHealth" => go::<AutopilotServerHealth>(bytes),
+        "AutopilotSetConfigRequest" => go::<AutopilotSetConfigRequest>(bytes),
         "CAConfiguration" => go::<CAConfiguration>(bytes),
         "CAConsulProviderState" => go::<CAConsulProviderState>(bytes),
         "CARoot" => go::<CARoot>(bytes),
         "CheckServiceNode" => go::<CheckServiceNode>(bytes),
         "CheckType" => go::<CheckType>(bytes),
+        "ChecksInStateRequest" => go::<ChecksInStateRequest>(bytes),
         "ChunkInfo" => go::<ChunkInfo>(bytes),
         "ChunkingState" => go::<ChunkingState>(bytes),
         "ConnectProxyConfig" => go::<ConnectProxyConfig>(bytes),
+        "Coordinate" => go::<Coordinate>(bytes),
+        "CoordinateUpdateRequest" => go::<CoordinateUpdateRequest>(bytes),
         "DCSpecificRequest" => go::<DCSpecificRequest>(bytes),
+        "DatacenterMap" => go::<DatacenterMap>(bytes),
+        "DatacentersRequest" => go::<DatacentersRequest>(bytes),
         "DeregisterRequest" => go::<DeregisterRequest>(bytes),
         "DirEntry" => go::<DirEntry>(bytes),
         "EnvoyExtension" => go::<EnvoyExtension>(bytes),
@@ -4494,10 +7685,17 @@ pub fn reencode_msgpack(
         "HealthCheckDefinition" => go::<HealthCheckDefinition>(bytes),
         "IndexEntry" => go::<IndexEntry>(bytes),
         "IndexedCheckServiceNodes" => go::<IndexedCheckServiceNodes>(bytes),
+        "IndexedCoordinates" => go::<IndexedCoordinates>(bytes),
         "IndexedDirEntries" => go::<IndexedDirEntries>(bytes),
         "IndexedHealthChecks" => go::<IndexedHealthChecks>(bytes),
+        "IndexedKeyList" => go::<IndexedKeyList>(bytes),
         "IndexedNodeServiceList" => go::<IndexedNodeServiceList>(bytes),
+        "IndexedNodeServices" => go::<IndexedNodeServices>(bytes),
+        "IndexedNodes" => go::<IndexedNodes>(bytes),
+        "IndexedPreparedQueries" => go::<IndexedPreparedQueries>(bytes),
+        "IndexedServiceNodes" => go::<IndexedServiceNodes>(bytes),
         "IndexedServices" => go::<IndexedServices>(bytes),
+        "IndexedSessions" => go::<IndexedSessions>(bytes),
         "Intention" => go::<Intention>(bytes),
         "IntentionHTTPHeaderPermission" => go::<IntentionHTTPHeaderPermission>(bytes),
         "IntentionHTTPPermission" => go::<IntentionHTTPPermission>(bytes),
@@ -4508,37 +7706,59 @@ pub fn reencode_msgpack(
         "IntentionPermission" => go::<IntentionPermission>(bytes),
         "IntentionRequest" => go::<IntentionRequest>(bytes),
         "KVSRequest" => go::<KVSRequest>(bytes),
+        "KeyListRequest" => go::<KeyListRequest>(bytes),
         "KeyRequest" => go::<KeyRequest>(bytes),
         "Locality" => go::<Locality>(bytes),
         "MeshGatewayConfig" => go::<MeshGatewayConfig>(bytes),
         "Node" => go::<Node>(bytes),
         "NodeService" => go::<NodeService>(bytes),
         "NodeServiceList" => go::<NodeServiceList>(bytes),
+        "NodeServices" => go::<NodeServices>(bytes),
         "NodeSpecificRequest" => go::<NodeSpecificRequest>(bytes),
         "PeeringServiceMeta" => go::<PeeringServiceMeta>(bytes),
+        "PreparedQuery" => go::<PreparedQuery>(bytes),
+        "PreparedQueryExecuteRequest" => go::<PreparedQueryExecuteRequest>(bytes),
+        "PreparedQueryExecuteResponse" => go::<PreparedQueryExecuteResponse>(bytes),
+        "PreparedQueryExplainResponse" => go::<PreparedQueryExplainResponse>(bytes),
+        "PreparedQueryRequest" => go::<PreparedQueryRequest>(bytes),
+        "PreparedQuerySpecificRequest" => go::<PreparedQuerySpecificRequest>(bytes),
+        "QueryDNSOptions" => go::<QueryDNSOptions>(bytes),
+        "QueryFailoverOptions" => go::<QueryFailoverOptions>(bytes),
+        "QueryFailoverTarget" => go::<QueryFailoverTarget>(bytes),
         "QueryMeta" => go::<QueryMeta>(bytes),
         "QueryOptions" => go::<QueryOptions>(bytes),
         "QuerySource" => go::<QuerySource>(bytes),
+        "QueryTemplateOptions" => go::<QueryTemplateOptions>(bytes),
+        "RaftConfigurationResponse" => go::<RaftConfigurationResponse>(bytes),
         "RaftIndex" => go::<RaftIndex>(bytes),
+        "RaftRemovePeerRequest" => go::<RaftRemovePeerRequest>(bytes),
+        "RaftServer" => go::<RaftServer>(bytes),
         "RegisterRequest" => go::<RegisterRequest>(bytes),
         "ServiceAddress" => go::<ServiceAddress>(bytes),
         "ServiceCheck" => go::<ServiceCheck>(bytes),
         "ServiceConnect" => go::<ServiceConnect>(bytes),
         "ServiceDefinition" => go::<ServiceDefinition>(bytes),
         "ServiceName" => go::<ServiceName>(bytes),
+        "ServiceNode" => go::<ServiceNode>(bytes),
+        "ServicePort" => go::<ServicePort>(bytes),
+        "ServiceQuery" => go::<ServiceQuery>(bytes),
         "ServiceSpecificRequest" => go::<ServiceSpecificRequest>(bytes),
         "Session" => go::<Session>(bytes),
         "SessionRequest" => go::<SessionRequest>(bytes),
+        "SessionSpecificRequest" => go::<SessionSpecificRequest>(bytes),
         "SnapshotRequest" => go::<SnapshotRequest>(bytes),
         "SnapshotResponse" => go::<SnapshotResponse>(bytes),
         "SourceIntention" => go::<SourceIntention>(bytes),
         "SystemMetadataEntry" => go::<SystemMetadataEntry>(bytes),
+        "TombstoneRequest" => go::<TombstoneRequest>(bytes),
+        "TransferLeaderResponse" => go::<TransferLeaderResponse>(bytes),
         "TransparentProxyConfig" => go::<TransparentProxyConfig>(bytes),
         "TxnCheckOp" => go::<TxnCheckOp>(bytes),
         "TxnError" => go::<TxnError>(bytes),
         "TxnKVOp" => go::<TxnKVOp>(bytes),
         "TxnNodeOp" => go::<TxnNodeOp>(bytes),
         "TxnOp" => go::<TxnOp>(bytes),
+        "TxnReadResponse" => go::<TxnReadResponse>(bytes),
         "TxnRequest" => go::<TxnRequest>(bytes),
         "TxnResponse" => go::<TxnResponse>(bytes),
         "TxnResult" => go::<TxnResult>(bytes),
@@ -4547,6 +7767,9 @@ pub fn reencode_msgpack(
         "Upstream" => go::<Upstream>(bytes),
         "Weights" => go::<Weights>(bytes),
         "WriteRequest" => go::<WriteRequest>(bytes),
+        "api.HealthCheck" => go::<ApiHealthCheck>(bytes),
+        "api.HealthCheckDefinition" => go::<ApiHealthCheckDefinition>(bytes),
+        "coordinate.Coordinate" => go::<CoordinateCoordinate>(bytes),
         _ => return None,
     })
 }
