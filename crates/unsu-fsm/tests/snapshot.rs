@@ -991,3 +991,52 @@ proptest! {
         prop_assert!(state_bin(&again) == state_bin(&saved));
     }
 }
+
+// req: FSM-3, SNAP-001
+#[test]
+fn restore_refuses_a_header_above_meta_index() {
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, 7).unwrap();
+    let bytes = write_archive(Vec::new(), &meta(6), &bin, 0).unwrap();
+    let mut fsm = Fsm::new();
+    let err = fsm.restore(bytes.as_slice()).unwrap_err();
+    assert!(
+        matches!(err, SnapshotError::IndexMismatch { header: 7, meta: 6 }),
+        "{err}"
+    );
+    assert_eq!(fsm.snapshot().index(), 0);
+    // A lower header is what the Phase 1 wire capture has (49 under 50).
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, 5).unwrap();
+    let bytes = write_archive(Vec::new(), &meta(6), &bin, 0).unwrap();
+    assert_eq!(fsm.restore(bytes.as_slice()).unwrap().index, 6);
+}
+
+// req: FSM-3
+#[test]
+fn save_snapshot_writes_a_held_state() {
+    let mut fsm = restored(PHASE1);
+    let held = fsm.snapshot();
+    let at = held.index();
+    fsm.apply(
+        at + 1,
+        0,
+        &entry(
+            2,
+            &KVSRequest {
+                op: "set".into(),
+                dir_ent: DirEntry {
+                    key: "later".into(),
+                    ..DirEntry::default()
+                },
+                ..KVSRequest::default()
+            },
+        ),
+    )
+    .unwrap();
+    let via_fn = unsu_fsm::save_snapshot(&held, Vec::new(), &meta(at), 0).unwrap();
+    let mut again = Fsm::new();
+    again.restore(via_fn.as_slice()).unwrap();
+    assert!(again.snapshot().kv_get("later").0.is_none());
+    assert_eq!(data(&again.snapshot()), data(&held));
+}
