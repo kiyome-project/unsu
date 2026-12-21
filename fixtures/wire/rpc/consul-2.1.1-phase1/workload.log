@@ -1,0 +1,195 @@
+
+## status
+$ GET /status/leader
+-> 200, 19 bytes: "10.89.231.10:8300"
+$ GET /status/peers
+-> 200, 21 bytes: ["10.89.231.10:8300"]
+
+## agent (local routes; the agent syncs its registrations to the server)
+$ GET /agent/self
+-> 200, 11273 bytes
+$ GET /agent/members
+-> 200, 769 bytes: [{"Name":"client-1","Addr":"10.89.231.30","Port":8301,"Tags":{"build":"2.1.1:294ca169","dc":"unsu-ref","id":"00000000-0000-4000-8000-000000000004","role":"node"
+$ GET /agent/members?wan=1
+-> 200, 4 bytes: 
+$ GET /agent/host
+-> 200, 21669 bytes
+$ PUT /agent/service/register  {"ID":"web-1","Name":"web","Tags":["v1"],"Port":8080,"Meta":{"rack":"r1"},"Check":{"TTL":"60s","Status":"passing"}}
+-> 200, 0 bytes: 
+$ GET /agent/services
+-> 200, 186 bytes: {"web-1":{"ID":"web-1","Service":"web","Tags":["v1"],"Meta":{"rack":"r1"},"Port":8080,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":
+$ GET /agent/service/web-1
+-> 200, 208 bytes: {"ID":"web-1","Service":"web","Tags":["v1"],"Meta":{"rack":"r1"},"Port":8080,"Address":"","Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"
+$ GET /agent/checks
+-> 200, 299 bytes: {"service:web-1":{"Node":"client-1","CheckID":"service:web-1","Name":"Service 'web' check","Status":"passing","Notes":"","Output":"","ServiceID":"web-1","
+$ GET /agent/health/service/id/web-1
+-> 200, 715 bytes: {"AggregatedStatus":"passing","Service":{"ID":"web-1","Service":"web","Tags":["v1"],"Meta":{"rack":"r1"},"Port":8080,"Address":"","Weights":{"Passing":1,"
+$ GET /agent/health/service/name/web
+-> 200, 717 bytes: [{"AggregatedStatus":"passing","Service":{"ID":"web-1","Service":"web","Tags":["v1"],"Meta":{"rack":"r1"},"Port":8080,"Address":"","Weights":{"Passing":1,"
+$ PUT /agent/service/maintenance/web-1?enable=true&reason=capture
+-> 200, 0 bytes: 
+$ PUT /agent/service/maintenance/web-1?enable=false
+-> 200, 0 bytes: 
+$ PUT /agent/maintenance?enable=true&reason=capture
+-> 200, 0 bytes: 
+$ PUT /agent/maintenance?enable=false
+-> 200, 0 bytes: 
+$ PUT /agent/check/register  {"ID":"chk-1","Name":"capture check","TTL":"60s"}
+-> 200, 0 bytes: 
+$ PUT /agent/check/pass/chk-1
+-> 200, 0 bytes: 
+$ PUT /agent/check/warn/chk-1
+-> 200, 0 bytes: 
+$ PUT /agent/check/fail/chk-1
+-> 200, 0 bytes: 
+$ PUT /agent/check/update/chk-1  {"Status":"passing","Output":"ok"}
+-> 200, 0 bytes: 
+$ PUT /agent/check/deregister/chk-1
+-> 200, 0 bytes: 
+
+## catalog
+$ PUT /catalog/register  {"Node":"ext-1","Address":"192.0.2.10","NodeMeta":{"rack":"r1"},"Service":{"ID":"api-1","Service":"api","Tags":["v1"],"Port":9090},"Check":{"CheckID":"api-chk","Name":"api check","Status":"passing","ServiceID":"api-1"}}
+-> 200, 4 bytes: 
+$ PUT /catalog/register  {"Node":"ext-2","Address":"192.0.2.11","Service":{"ID":"api-2","Service":"api","Port":9091}}
+-> 200, 4 bytes: 
+$ GET /catalog/datacenters
+-> 200, 12 bytes: ["unsu-ref"]
+$ GET /catalog/nodes
+-> 200, 938 bytes: [{"ID":"00000000-0000-4000-8000-000000000004","Node":"client-1","Address":"10.89.231.30","Datacenter":"unsu-ref","TaggedAddresses":{"lan":"10.89.231.30","lan_
+$ GET /catalog/nodes?near=_agent&node-meta=rack:r1
+-> 200, 151 bytes: [{"ID":"","Node":"ext-1","Address":"192.0.2.10","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":{"rack":"r1"},"CreateIndex":36,"ModifyIndex":36}]
+$ GET /catalog/services
+-> 200, 39 bytes: {"api":["v1"],"consul":[],"web":["v1"]}
+$ GET /catalog/services?index=1&wait=1s
+-> 200, 39 bytes: {"api":["v1"],"consul":[],"web":["v1"]}
+$ GET /catalog/nodes?stale
+-> 200, 938 bytes: [{"ID":"00000000-0000-4000-8000-000000000004","Node":"client-1","Address":"10.89.231.30","Datacenter":"unsu-ref","TaggedAddresses":{"lan":"10.89.231.30","lan_
+$ GET /catalog/service/api
+-> 200, 1034 bytes: [{"ID":"","Node":"ext-1","Address":"192.0.2.10","Datacenter":"unsu-ref","TaggedAddresses":null,"NodeMeta":{"rack":"r1"},"ServiceKind":"","ServiceID":"api-1","
+$ GET /catalog/service/api?near=ext-1&node-meta=rack:r1
+-> 200, 524 bytes: [{"ID":"","Node":"ext-1","Address":"192.0.2.10","Datacenter":"unsu-ref","TaggedAddresses":null,"NodeMeta":{"rack":"r1"},"ServiceKind":"","ServiceID":"api-1","
+$ GET /catalog/node/ext-1
+-> 200, 433 bytes: {"Node":{"ID":"","Node":"ext-1","Address":"192.0.2.10","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":{"rack":"r1"},"CreateIndex":36,"ModifyIndex":36},"
+$ GET /catalog/node-services/ext-1
+-> 200, 425 bytes: {"Node":{"ID":"","Node":"ext-1","Address":"192.0.2.10","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":{"rack":"r1"},"CreateIndex":36,"ModifyIndex":36},"
+
+## health
+$ GET /health/node/ext-1
+-> 200, 263 bytes: [{"Node":"ext-1","CheckID":"api-chk","Name":"api check","Status":"passing","Notes":"","Output":"","ServiceID":"api-1","ServiceName":"api","ServiceTags":["v1"],"
+$ GET /health/checks/api
+-> 200, 263 bytes: [{"Node":"ext-1","CheckID":"api-chk","Name":"api check","Status":"passing","Notes":"","Output":"","ServiceID":"api-1","ServiceName":"api","ServiceTags":["v1"],"
+$ GET /health/service/api
+-> 200, 1119 bytes: [{"Node":{"ID":"","Node":"ext-1","Address":"192.0.2.10","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":{"rack":"r1"},"CreateIndex":36,"ModifyIndex":36},"
+$ GET /health/service/api?near=ext-1&node-meta=rack:r1
+-> 200, 697 bytes: [{"Node":{"ID":"","Node":"ext-1","Address":"192.0.2.10","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":{"rack":"r1"},"CreateIndex":36,"ModifyIndex":36},"
+$ GET /health/state/any
+-> 200, 1127 bytes: [{"Node":"client-1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","
+$ GET /health/state/passing
+-> 200, 1127 bytes: [{"Node":"client-1","CheckID":"serfHealth","Name":"Serf Health Status","Status":"passing","Notes":"","Output":"Agent alive and reachable","ServiceID":"","
+
+## kv
+$ PUT /kv/p1/a  v1
+-> 200, 4 bytes: 
+$ GET /kv/p1/a
+-> 200, 89 bytes: [{"LockIndex":0,"Key":"p1/a","Flags":0,"Value":"djE=","CreateIndex":38,"ModifyIndex":38}]
+$ GET /kv/p1/?recurse
+-> 200, 89 bytes: [{"LockIndex":0,"Key":"p1/a","Flags":0,"Value":"djE=","CreateIndex":38,"ModifyIndex":38}]
+$ GET /kv/p1/?keys
+-> 200, 8 bytes: ["p1/a"]
+$ GET /kv/p1/a?consistent
+-> 200, 89 bytes: [{"LockIndex":0,"Key":"p1/a","Flags":0,"Value":"djE=","CreateIndex":38,"ModifyIndex":38}]
+$ DELETE /kv/p1/a
+-> 200, 4 bytes: 
+$ GET /kv/p1/missing
+-> 404, 0 bytes: 
+
+## session
+$ PUT /session/create  {"Name":"capture","TTL":"30s","Behavior":"release"}
+-> 200, 45 bytes: {"ID":"b0e9a511-8f42-cdbe-2c56-fe22238231cc"}
+$ PUT /session/renew/b0e9a511-8f42-cdbe-2c56-fe22238231cc
+-> 200, 222 bytes: [{"ID":"b0e9a511-8f42-cdbe-2c56-fe22238231cc","Name":"capture","Node":"client-1","LockDelay":15000000000,"Behavior":"release","TTL":"30s","NodeChecks":["
+$ GET /session/info/b0e9a511-8f42-cdbe-2c56-fe22238231cc
+-> 200, 222 bytes: [{"ID":"b0e9a511-8f42-cdbe-2c56-fe22238231cc","Name":"capture","Node":"client-1","LockDelay":15000000000,"Behavior":"release","TTL":"30s","NodeChecks":["
+$ GET /session/list
+-> 200, 222 bytes: [{"ID":"b0e9a511-8f42-cdbe-2c56-fe22238231cc","Name":"capture","Node":"client-1","LockDelay":15000000000,"Behavior":"release","TTL":"30s","NodeChecks":["
+$ GET /session/node/client-1
+-> 200, 222 bytes: [{"ID":"b0e9a511-8f42-cdbe-2c56-fe22238231cc","Name":"capture","Node":"client-1","LockDelay":15000000000,"Behavior":"release","TTL":"30s","NodeChecks":["
+$ PUT /kv/p1/lock?acquire=b0e9a511-8f42-cdbe-2c56-fe22238231cc  held
+-> 200, 4 bytes: 
+$ PUT /session/destroy/b0e9a511-8f42-cdbe-2c56-fe22238231cc
+-> 200, 4 bytes: 
+$ PUT /session/renew/00000000-0000-4000-8000-000000000000
+-> 404, 59 bytes: Session id '00000000-0000-4000-8000-000000000000' not 
+$ DELETE /kv/p1/lock
+-> 200, 4 bytes: 
+
+## txn
+$ PUT /txn  [{"KV":{"Verb":"set","Key":"p1/txn","Value":"YQ=="}},{"KV":{"Verb":"get","Key":"p1/txn"}},{"KV":{"Verb":"delete","Key":"p1/txn"}}]
+-> 200, 219 bytes: {"Results":[{"KV":{"LockIndex":0,"Key":"p1/txn","Flags":0,"Value":null,"CreateIndex":44,"ModifyIndex":44}},{"KV":{"LockIndex":0,"Key":"p1/txn","Flags":0,"Value"
+
+## coordinate
+$ GET /coordinate/datacenters
+-> 200, 169 bytes: [{"Datacenter":"unsu-ref","AreaID":"wan","Coordinates":[{"Node":"server-1","Segment":"","Coord":{"Vec":[0,0,0,0,0,0,0,0],"Error":1.5,"Adjustment":0,"Height":0.
+$ GET /coordinate/nodes
+-> 200, 671 bytes: [{"Node":"client-1","Segment":"","Coord":{"Vec":[0.0001599747072217078,-0.00013480821940424096,0.00003838185279898677,-0.00007324719646899464,-0.
+$ GET /coordinate/node/client-1
+-> 200, 334 bytes: [{"Node":"client-1","Segment":"","Coord":{"Vec":[0.0001599747072217078,-0.00013480821940424096,0.00003838185279898677,-0.00007324719646899464,-0.
+$ PUT /coordinate/update  {"Node":"ext-1","Coord":{"Vec":[1,0,0,0,0,0,0,0],"Error":1.5,"Adjustment":0,"Height":0.0001}}
+-> 200, 0 bytes: 
+$ GET /coordinate/node/ext-1
+-> 200, 108 bytes: [{"Node":"ext-1","Segment":"","Coord":{"Vec":[1,0,0,0,0,0,0,0],"Error":1.5,"Adjustment":0,"Height":0.0001}}]
+
+## prepared query
+$ POST /query  {"Name":"q1","Service":{"Service":"api","OnlyPassing":true,"Near":"_agent"},"DNS":{"TTL":"10s"}}
+-> 200, 45 bytes: {"ID":"5786ed26-f0ec-c42d-6e9c-1d0f490b29c9"}
+$ GET /query
+-> 200, 433 bytes: [{"ID":"5786ed26-f0ec-c42d-6e9c-1d0f490b29c9","Name":"q1","Session":"","Token":"","Template":{"Type":"","Regexp":"","RemoveEmptyTags":false},"Service":{"
+$ GET /query/5786ed26-f0ec-c42d-6e9c-1d0f490b29c9
+-> 200, 433 bytes: [{"ID":"5786ed26-f0ec-c42d-6e9c-1d0f490b29c9","Name":"q1","Session":"","Token":"","Template":{"Type":"","Regexp":"","RemoveEmptyTags":false},"Service":{"
+$ PUT /query/5786ed26-f0ec-c42d-6e9c-1d0f490b29c9  {"Name":"q1","Service":{"Service":"api"}}
+-> 200, 0 bytes: 
+$ GET /query/q1/execute
+-> 200, 1353 bytes: {"Service":"api","Nodes":[{"Node":{"ID":"","Node":"ext-2","Address":"192.0.2.11","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":37,"
+$ GET /query/5786ed26-f0ec-c42d-6e9c-1d0f490b29c9/execute?near=ext-1&limit=1
+-> 200, 927 bytes: {"Service":"api","Nodes":[{"Node":{"ID":"","Node":"ext-1","Address":"192.0.2.10","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":{"rack":"r1"},"
+$ GET /query/q1/explain
+-> 200, 568 bytes: {"Query":{"ID":"5786ed26-f0ec-c42d-6e9c-1d0f490b29c9","Name":"q1","Session":"","Token":"","Template":{"Type":"","Regexp":"","RemoveEmptyTags":false},"Service":{
+$ GET /query/00000000-0000-4000-8000-000000000000
+-> 404, 38 bytes: rpc error making call: Query not 
+$ DELETE /query/5786ed26-f0ec-c42d-6e9c-1d0f490b29c9
+-> 200, 0 bytes: 
+
+## operator (one server: the peer and leader routes get an error answer)
+$ GET /operator/raft/configuration
+-> 200, 181 bytes: {"Servers":[{"ID":"00000000-0000-4000-8000-000000000001","Node":"server-1","Address":"10.89.231.10:8300","Leader":true,"ProtocolVersion":"3","Voter":true,"
+$ DELETE /operator/raft/peer?id=00000000-0000-4000-8000-0000000000ff
+-> 500, 104 bytes: rpc error making call: id "00000000-0000-4000-8000-0000000000ff" was not found in the Raft 
+$ DELETE /operator/raft/peer?address=192.0.2.99:8300
+-> 500, 88 bytes: rpc error making call: address "192.0.2.99:8300" was not found in the Raft 
+$ POST /operator/raft/transfer-leader?id=00000000-0000-4000-8000-0000000000ff
+-> 500, 73 bytes: Could not find address for server id 00000000-0000-4000-8000-
+$ POST /operator/raft/transfer-leader?id=00000000-0000-4000-8000-000000000001
+-> 500, 36 bytes: cannot transfer leadership to 
+$ POST /operator/raft/transfer-leader
+-> 500, 16 bytes: cannot find 
+$ GET /operator/autopilot/configuration
+-> 200, 236 bytes: {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","
+$ PUT /operator/autopilot/configuration  {"CleanupDeadServers":true,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"10s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":4,"ModifyIndex":4}
+-> 200, 4 bytes: 
+$ GET /operator/autopilot/health
+-> 200, 308 bytes: {"Healthy":true,"FailureTolerance":0,"Servers":[{"ID":"00000000-0000-4000-8000-000000000001","Name":"server-1","Address":"10.89.231.10:8300","SerfStatus":"
+$ GET /operator/autopilot/state
+-> 200, 578 bytes: {"Healthy":true,"FailureTolerance":0,"OptimisticFailureTolerance":0,"Servers":{"00000000-0000-4000-8000-000000000001":{"ID":"00000000-0000-4000-8000-
+
+## snapshot
+$ GET /snapshot (saved to /out/snapshot.snap)
+$ PUT /snapshot (restore from /out/snapshot.snap)
+-> 200
+
+## cleanup
+$ PUT /catalog/deregister  {"Node":"ext-1"}
+-> 200, 4 bytes: 
+$ PUT /catalog/deregister  {"Node":"ext-2"}
+-> 200, 4 bytes: 
+$ PUT /agent/service/deregister/web-1
+-> 200, 0 bytes: 

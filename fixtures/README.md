@@ -12,9 +12,10 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `wire/gossip/consul-2.1.1-{lan-server,lan-client,wan-server}-tags.json` | Serf tag sets and protocol numbers of a LAN server, LAN client and WAN server member from `/v1/agent/members` (ids masked; recorded twice on private clusters, see `docs/protocol/gossip.md`) |
 | `wire/rpc/consul-2.1.1/` | Raw client to server RPC recording (`conns/NNN.c2s`, `.s2c`), a snapshot (`snapshot.snap`), the workload log and `PROVENANCE` |
 | `snapshot/consul-2.1.1/` | Phase 1 snapshot of a fully populated reference cluster (`snapshot.snap`), the HTTP state recorded right before the save (`oracle.raw.json`, and `oracle.json` normalised so runs compare equal), `snapshot inspect` output (`inspect.txt`, `inspect.json`), `populate.sh` and `PROVENANCE` (`docs/protocol/snapshot.md` sections 8 and 9). Run `populate.sh [OUTDIR]` on a fresh `reference` cluster (`down -v`, `up -d`, `ready.sh`) |
-| `wire/capture.sh`, `wire/swap.sh`, `wire/swap_test.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/` (see "RPC capture") |
+| `wire/rpc/consul-2.1.1-phase1/` | Client agent to server recording of a workload that sends one HTTP request per Phase 1 route (`conns/` msgpack-RPC, snapshot save and restore; `direct/` the internal gRPC connection), `snapshot.snap`, `workload.log` and `PROVENANCE` |
+| `wire/capture.sh`, `wire/swap.sh`, `wire/swap_test.sh`, `wire/capture/` | Records `wire/rpc/consul-2.1.1/`, and with `phase1` `wire/rpc/consul-2.1.1-phase1/` (see "RPC capture") |
 | `wire/rpc-port/consul-2.1.1/` | Raw server RPC port recordings other than the M3 capture: internal gRPC (`0x08`), server to server (`0x01`, `0x04`, `0x08`), `0x03` TLS; `workload.log` (workload, probe results, server log lines) and `PROVENANCE` |
-| `wire/capture-rpc-port.sh` | Records `wire/rpc-port/consul-2.1.1/` (see "RPC port capture") |
+| `wire/capture-rpc-port.sh`, `wire/probe-0x55.py` | Records `wire/rpc-port/consul-2.1.1/` and, with `probe55`, its `probe-0x55.log` (see "RPC port capture") |
 | `wire/rpc-port/EVIDENCE.txt` | Development observations without committed captures (client-side DNAT gap, native TLS without ALPN) |
 | `feature-delta/probe.sh`, `feature-delta/consul-2.1.1.txt` | CE edition and surface probe of dev-mode agents (CLI command lists, edition errors, start-up warnings, the RPC method list) for `docs/protocol/feature-delta.md` (OQ-07); no network, containers removed on exit |
 | `cli/record.sh`, `cli/normalise.py`, `cli/config/`, `cli/recorded/` | Golden output of the CLI core (Phase 1 M2 task 4, `docs/protocol/cli.md`): per case `NAME.{cmd,stdout,stderr,code}` (+ `.stdin`), normalised. `record.sh [OUTDIR]` recreates the `reference` cluster, runs the `consul` binary of the client agent's container (`validate` in a `--network none` container on `cli/config/`) and tears the cluster down. Record twice into two directories and `diff -r` them |
@@ -39,6 +40,8 @@ waits until there is a leader, four members are alive, four `serfHealth` checks 
 fixtures/api/record.sh                                  # all scenarios, each on a fresh cluster
 fixtures/api/record.sh /cache/target/rec status.toml    # one scenario into another directory
 fixtures/wire/capture.sh                                # the RPC capture
+fixtures/wire/capture.sh phase1                         # the Phase 1 RPC capture
+fixtures/wire/capture-rpc-port.sh probe55               # the 0x55 probes
 ```
 
 `record.sh` takes the cluster down (`-v`) and up again before each scenario, because state left
@@ -146,6 +149,18 @@ Also tested and rejected: setting the server's `advertise_addr` (same docs page)
 with the proxy forwarding gossip (TCP and UDP 8301) unrecorded. It works, but the server then
 dials its own advertised address, so its own connections are recorded among the client's.
 
+### Phase 1 workload (M2 task 7)
+
+`fixtures/wire/capture.sh phase1` runs the same set-up with `fixtures/wire/capture/workload-phase1.sh`
+and records into `fixtures/wire/rpc/consul-2.1.1-phase1/`. The workload sends one HTTP request per
+route of `docs/protocol/http-api.md` section 6 to the client agent, so the recording holds the RPC
+method behind each (`docs/protocol/rpc.md` section 5.1). The client agent's gRPC connection
+(`0x08`, used by `transfer-leader`) escapes the client-side rule, so in this mode the server's
+network namespace also redirects TCP 8300 connections coming directly from the client to a second
+recording proxy (`direct/`), the method of the RPC port capture. The snapshot is saved and restored
+through the agent (`conns/001`, `conns/002`). Decode with a scratch tool; the number of agent
+background calls varies between runs, the sequence of the workload's own calls does not.
+
 ## RPC port capture (M6)
 
 `fixtures/wire/capture-rpc-port.sh` records `fixtures/wire/rpc-port/consul-2.1.1/` for
@@ -175,6 +190,11 @@ Directory layout: `<cluster>/<link>/NNN.c2s` and `NNN.s2c` as in the M3 capture.
 `kiyome-testkit` assumes yamux after the first byte, so it must not be pointed at this directory.
 Per-connection counts are in `docs/protocol/rpc.md` section 8.5.
 
+`capture-rpc-port.sh probe55` starts no capture. It starts three single servers on `unsu-rpcport` (no TLS;
+TLS with `verify_incoming`; TLS without it), probes each with the first byte `0x55` (`wire/probe-0x55.py`,
+run from the dev image) and writes `rpc-port/consul-2.1.1/probe-0x55.log`: per probe the close timing and
+bytes received, and the server's `agent.server.rpc` log lines. Results: `docs/protocol/rpc.md` section 8.7.
+
 ## Provenance of the committed recordings
 
 All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`
@@ -188,7 +208,8 @@ All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c80
 | `api/recorded/index-tables.json` | the scenario of the same name, recorded on 2026-12-21 with podman 5.4.2 on the `reference` profile, twice, and equal under `fixtures diff` (`cmp` also identical) |
 | `api/recorded/{agent-self,coordinate,coordinate-cluster,near-node-meta,operator-autopilot,operator-autopilot-health,operator-raft,query,snapshot}.json` | the scenario of the same name, recorded on 2026-12-21 with podman 5.4.2 on the `reference` profile, twice, and equal under `fixtures diff`; routes from the public API docs named in each scenario; `snapshot` restores `wire/rpc/consul-2.1.1/snapshot.snap` |
 | `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy), the `kiyome-xtask` tag and podman version |
-| `wire/rpc-port/consul-2.1.1/` | `wire/capture-rpc-port.sh`; its `PROVENANCE` file holds the same fields as the M3 capture's |
+| `wire/rpc-port/consul-2.1.1/` | `wire/capture-rpc-port.sh`; its `PROVENANCE` file holds the same fields as the M3 capture's; `probe-0x55.log` is from `probe55` and carries its image digests in its first line |
+| `wire/rpc/consul-2.1.1-phase1/` | `wire/capture.sh phase1`; `PROVENANCE` as for the M3 capture |
 | `wire/gossip/consul-2.1.1-{lan-server,lan-client,wan-server}-tags.json` | `/v1/agent/members` (and `?wan=1`) of a private cluster of the image above on the podman network `unsu-gossip` (no published ports; one dc1 server with `-bootstrap-expect=1`, one dc2 server joined over WAN, one dc1 client), recorded on 2026-12-20, twice on separate clusters, normalised copies identical; each file wraps `member`, `normalised` and `source`; `Name` is kept, `Addr` is dropped, the `id` tag is masked (`<node-id>`); steps in `docs/protocol/gossip.md` section 9 |
 | `cli/recorded/` | `cli/record.sh` on the `reference` profile, recorded on 2026-12-21 with podman 5.4.2, twice from fresh clusters, `diff -r` empty; `info` and `version` differ by design (OQ-03) |
 | `feature-delta/consul-2.1.1.txt` | `feature-delta/probe.sh`, recorded on 2026-12-20; intention IDs in it are random per run |
