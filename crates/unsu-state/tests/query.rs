@@ -9,7 +9,9 @@
 )] // test-only
 
 use kiyome_state::WatchSet;
-use unsu_state::{Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write};
+use unsu_state::{
+    Restore, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write,
+};
 use unsu_structs::{
     PreparedQuery, PreparedQueryRequest, QueryFailoverOptions, QueryTemplateOptions,
     RegisterRequest, ServiceQuery, Session, SessionRequest,
@@ -548,4 +550,19 @@ fn node_delete_check_delete_and_critical_check_delete_bound_queries() {
     };
     let ((), snap) = apply(&mut store, 4, |w| w.ensure_registration(&r)).unwrap();
     gone_at(&snap, 4);
+}
+
+// req: PQ-001
+#[test]
+fn deleting_a_same_named_query_keeps_the_other_name_entry() {
+    let mut r = Restore::new();
+    r.prepared_query(query(1, "dup", "a"));
+    r.prepared_query(query(2, "dup", "b"));
+    let mut store = Store::new();
+    r.install(&mut store, 10).unwrap();
+    // The name maps to the last record; deleting the other leaves it.
+    let snap = run(&mut store, 11, "delete", query(1, "dup", "a")).unwrap();
+    assert_eq!(snap.prepared_query("dup").unwrap().id, id(2));
+    let snap = run(&mut store, 12, "delete", query(2, "dup", "b")).unwrap();
+    assert!(snap.prepared_query("dup").is_none());
 }
