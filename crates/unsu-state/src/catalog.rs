@@ -89,17 +89,19 @@ impl Data {
         self.nodes.values()
     }
 
-    /// Every service name with the union of its instances' tags, sorted.
+    /// Every service name with the union of its instances' tags, each once
+    /// in first-seen order over the instances by node then ID (as
+    /// `catalog.json` step `services` records).
     #[must_use]
     pub fn services(&self) -> BTreeMap<&str, Vec<&str>> {
         let mut out: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for s in self.services.values() {
             let tags = out.entry(s.service.as_str()).or_default();
-            tags.extend(s.tags.iter().flatten().map(String::as_str));
-        }
-        for tags in out.values_mut() {
-            tags.sort_unstable();
-            tags.dedup();
+            for tag in s.tags.iter().flatten() {
+                if !tags.contains(&tag.as_str()) {
+                    tags.push(tag);
+                }
+            }
         }
         out
     }
@@ -339,6 +341,11 @@ impl Write<'_> {
             data.services_by_name
                 .remove(&(old.service.clone(), k.clone()));
             keys.push(WatchKey::ServiceName(old.service.clone()));
+            if old.service != name {
+                // Its checks now belong to the new name's readers.
+                keys.push(WatchKey::ServiceChecks(old.service.clone()));
+                keys.push(WatchKey::ServiceChecks(name.clone()));
+            }
         }
         data.services_by_name.insert((name.clone(), k.clone()));
         data.services.insert(k, Arc::new(service));
@@ -359,6 +366,11 @@ impl Write<'_> {
     /// # Errors
     /// [`StateError::MissingNodeRegistration`] if the node does not exist,
     /// [`StateError::UnknownServiceForCheck`] if the service does not.
+    ///
+    /// Within a transaction Consul checks a check's service binding against
+    /// the state before the transaction (`http-api.md` §4.7: `unknown
+    /// service ID "svc1"` for a service set earlier in the same one), so Task
+    /// 5 must validate against the pre-transaction snapshot.
     // ruling: a check keeps the ServiceName and ServiceTags it was written with when its service
     // later changes — no recording shows a bound check after a service update.
     pub fn ensure_check(&mut self, mut check: HealthCheck) -> Result<(), StateError> {
@@ -384,12 +396,10 @@ impl Write<'_> {
         if !stamp(&mut check, old.as_deref(), self.index()) {
             return Ok(());
         }
-        let mut keys = vec![
-            WatchKey::NodeChecks(check.node.clone()),
-            WatchKey::ServiceChecks(check.service_name.clone()),
-        ];
+        let mut keys = vec![WatchKey::NodeChecks(check.node.clone())];
+        keys.extend(self.service_checks_key(&check));
         if let Some(old) = old {
-            keys.push(WatchKey::ServiceChecks(old.service_name.clone()));
+            keys.extend(self.service_checks_key(&old));
             self.unindex_check(&old);
             self.move_check_entries(&old);
         }
@@ -439,12 +449,12 @@ impl Write<'_> {
     // (`http-api.md` §3.4.2) saw `health/state/any` move on such a delete.
     pub fn delete_service(&mut self, node: &str, id: &str) {
         let k = key(node, id);
-        let data = self.data_mut();
-        let Some(old) = data.services.remove(&k) else {
+        let Some(old) = self.data().services.get(&k).cloned() else {
             return;
         };
-        data.services_by_name.remove(&(old.service.clone(), k));
-        let checks: Vec<String> = data
+        // Its checks first, while they still find the service.
+        let checks: Vec<String> = self
+            .data()
             .checks_by_service
             .range((node.to_owned(), id.to_owned(), String::new())..)
             .take_while(|(n, s, _)| n == node && s == id)
@@ -453,6 +463,9 @@ impl Write<'_> {
         for c in checks {
             self.delete_check(node, &c);
         }
+        let data = self.data_mut();
+        data.services.remove(&k);
+        data.services_by_name.remove(&(old.service.clone(), k));
         self.touch(
             Table::Services,
             &[
@@ -473,13 +486,24 @@ impl Write<'_> {
         };
         self.unindex_check(&old);
         self.move_check_entries(&old);
-        self.touch(
-            Table::Checks,
-            &[
-                WatchKey::NodeChecks(node.to_owned()),
-                WatchKey::ServiceChecks(old.service_name.clone()),
-            ],
-        );
+        let mut keys = vec![WatchKey::NodeChecks(node.to_owned())];
+        keys.extend(self.service_checks_key(&old));
+        self.touch(Table::Checks, &keys);
+    }
+
+    /// The `ServiceChecks` key a bound check's change touches: its service's
+    /// name as it is now, or, if the service is gone, the name the check was
+    /// written with. None for a node check.
+    fn service_checks_key(&self, check: &HealthCheck) -> Option<WatchKey> {
+        if check.service_id.is_empty() {
+            return None;
+        }
+        let name = self
+            .data()
+            .services
+            .get(&key(&check.node, &check.service_id))
+            .map_or(&check.service_name, |s| &s.service);
+        Some(WatchKey::ServiceChecks(name.clone()))
     }
 
     /// Moves the entry of the service `name`, or, if it has no instance
