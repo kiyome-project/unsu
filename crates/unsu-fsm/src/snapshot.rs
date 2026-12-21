@@ -9,13 +9,13 @@
 //! R12). Values are encoded with `Options::consul()`, under which each
 //! modelled record of a Go snapshot re-encodes byte for byte, except a
 //! Register record that repeats its node with the node's maps in another
-//! Go map order (`rpc.md` §4): unsu keeps one node, the first record's.
+//! Go map order (`rpc.md` §4): unsu keeps one node, the last record's.
 
 use std::io::{Read, Write};
 
 use MessageType as M;
 use kiyome_codec::Options;
-use kiyome_snapshot::{ArchiveError, SnapshotMeta, StateBin, StateBinError};
+use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use unsu_state::{KvRead, Restore, index_records};
@@ -43,6 +43,17 @@ const EMPTY_CHUNKING_STATE: &[u8] = b"\x81\xa8ChunkMap\x80";
 
 /// The system metadata entry 2.1.1 writes ahead of the CA records (§5).
 const FEATURE_GATES_STATE: &str = "feature-gates-state";
+
+/// The size limits [`Fsm::restore`] applies unless
+/// [`Fsm::with_restore_limits`] sets others: 1 GiB for `state.bin`, 1 MiB
+/// for `meta.json` and `SHA256SUMS`. A restore is a trust boundary, so a
+/// larger member is refused unread.
+// ruling: 1 GiB is unsu's default, not Consul's (no limit is recorded); the Phase 1 snapshot's
+// state.bin is 22 KB. The server config (M4) can override it through `with_restore_limits`.
+pub const DEFAULT_RESTORE_LIMITS: Limits = Limits {
+    state_bin: 1 << 30,
+    small_member: 1 << 20,
+};
 
 /// The first record type of Consul Enterprise (§5.1).
 const ENTERPRISE: u8 = 64;
@@ -136,8 +147,10 @@ impl Fsm {
     /// Records follow the persist order of `snapshot.md` §5: Register records
     /// per node (node, services, checks), coordinates, sessions, KV,
     /// tombstones, queries, autopilot (if set), system metadata, index
-    /// records by name, and chunking state last; opaque records sit at their
-    /// type's place in that order, in the order they were restored.
+    /// records by name, and chunking state last. Opaque records are written
+    /// grouped by type, each type at its slot of that order: within a type
+    /// they keep the order they were restored in, but records of different
+    /// types that were interleaved in the restored file are regrouped.
     ///
     /// # Errors
     /// [`SnapshotError::Archive`] if writing fails, [`SnapshotError::Encode`]
@@ -210,12 +223,18 @@ impl Fsm {
     /// `meta.json` index, and returns that metadata. The index may move
     /// backwards; every watch wakes (BQ-2).
     ///
+    /// The archive must stay within the restore limits
+    /// ([`DEFAULT_RESTORE_LIMITS`], or [`Fsm::with_restore_limits`]). Records
+    /// are applied in file order through a [`Restore`]: a duplicate record
+    /// replaces the earlier one (last wins), and references between records
+    /// are not checked.
+    ///
     /// # Errors
-    /// [`SnapshotError`] for an invalid archive, a record type that is not
-    /// persisted (§5.1), a record that does not decode, or index 0. The
-    /// store is then unchanged.
+    /// [`SnapshotError`] for an invalid or too large archive, a record type
+    /// that is not persisted (§5.1), a record that does not decode, or
+    /// index 0. The store is then unchanged.
     pub fn restore<R: Read>(&mut self, input: R) -> Result<SnapshotMeta, SnapshotError> {
-        let archive = kiyome_snapshot::read_archive(input)?;
+        let archive = kiyome_snapshot::read_archive_with_limits(input, self.restore_limits)?;
         let (_, records) = StateBin::parse(&archive.state_bin)?;
         let mut r = Restore::new();
         for rec in records {

@@ -248,3 +248,44 @@ impl Write<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // req: FSM-3
+    #[test]
+    fn equality_compares_every_field_but_lock_delays() {
+        let base = Data::default();
+        let changes: [fn(&mut Data); 20] = [
+            |d| _ = d.nodes.insert(String::new(), Arc::default()),
+            |d| _ = d.services.insert(Key::default(), Arc::default()),
+            |d| _ = d.services_by_name.insert((String::new(), Key::default())),
+            |d| _ = d.checks.insert(Key::default(), Arc::default()),
+            |d| _ = d.checks_by_service.insert(Default::default()),
+            |d| _ = d.checks_by_status.insert((String::new(), Key::default())),
+            |d| _ = d.kvs.insert(String::new(), Arc::default()),
+            |d| _ = d.kvs_by_session.insert(Key::default()),
+            |d| _ = d.tombstones.insert(String::new(), Arc::default()),
+            |d| _ = d.sessions.insert(String::new(), Arc::default()),
+            |d| _ = d.sessions_by_node.insert(Key::default()),
+            |d| _ = d.coordinates.insert(Key::default(), Arc::default()),
+            |d| _ = d.queries.insert(String::new(), Arc::default()),
+            |d| _ = d.queries_by_name.insert(String::new(), String::new()),
+            |d| _ = d.queries_by_session.insert(Key::default()),
+            |d| _ = d.metadata.insert(String::new(), Arc::default()),
+            |d| d.autopilot = Some(Arc::default()),
+            |d| _ = d.index_entries.insert(IndexKey::ServiceKind, 1),
+            |d| _ = d.other_index.insert(String::new(), 1),
+            |d| d.opaque.push_back((13, Arc::from(&[0x80_u8][..]))),
+        ];
+        for (i, change) in changes.iter().enumerate() {
+            let mut d = base.clone();
+            change(&mut d);
+            assert_ne!(d, base, "change {i}");
+        }
+        let mut d = base.clone();
+        d.lock_delays.insert(String::new(), 1);
+        assert_eq!(d, base);
+    }
+}

@@ -39,6 +39,16 @@ const MIRRORS: [Mirror; 4] = [
 /// Every object is stored as the record has it, `CreateIndex` and
 /// `ModifyIndex` included, and joins the secondary indexes a write would
 /// put it in. Lock delays start empty: they are local to a replica.
+///
+/// A record for an object an earlier record stored (the same node, service,
+/// check, key, session, query, ...) replaces it: the last one wins. Records
+/// are not checked against each other: a check names its record's node
+/// (which the record itself creates), and a session's node or a lock's
+/// session that no record stores is kept as the snapshot has it.
+// ruling: duplicates are last-wins for every type, nodes included, so one rule holds — the docs
+// record no Go behaviour for duplicate records. References are not validated, as a restore
+// installs a state the leader already accepted; a dangling lock stays held until its key is
+// written or deleted.
 #[derive(Debug, Default)]
 pub struct Restore {
     data: Data,
@@ -69,12 +79,8 @@ impl Restore {
             modify_index: req.modify_index,
             ..Node::default()
         };
-        // Every record of a node carries the node. Consul writes the same one each time, but
-        // with its maps in Go's random order: the first record (the node's own) is kept.
-        self.data
-            .nodes
-            .entry(req.node.clone())
-            .or_insert_with(|| Arc::new(node));
+        // Every record of a node carries the node; like every repeated record, the last wins.
+        self.data.nodes.insert(req.node.clone(), Arc::new(node));
         if let Some(mut s) = req.service {
             if s.id.is_empty() {
                 s.id.clone_from(&s.service);
