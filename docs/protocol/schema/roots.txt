@@ -28,3 +28,32 @@ CAConsulProviderState
 CAConfiguration
 FederationStateRequest
 SystemMetadataEntry
+# Phase 1 M2 task 6: the remaining request and reply structs of rpc.md section 5.1
+DatacentersRequest
+IndexedNodes
+IndexedServiceNodes
+IndexedNodeServices
+ChecksInStateRequest
+KeyListRequest
+IndexedKeyList
+SessionSpecificRequest
+IndexedSessions
+DatacenterMap
+IndexedCoordinates
+CoordinateUpdateRequest
+PreparedQueryRequest
+IndexedPreparedQueries
+PreparedQuerySpecificRequest
+PreparedQueryExecuteRequest
+PreparedQueryExecuteResponse
+PreparedQueryExplainResponse
+RaftConfigurationResponse
+RaftRemovePeerRequest
+AutopilotSetConfigRequest
+AutopilotHealthReply
+# Snapshot record values and apply structs of snapshot.md section 5 (Phase 1)
+Session
+Coordinates
+PreparedQuery
+TombstoneRequest
+TxnReadResponse

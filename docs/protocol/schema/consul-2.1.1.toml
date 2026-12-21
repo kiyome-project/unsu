@@ -11,30 +11,26 @@
 # capture shows them set; the api/ type is named in the evidence.
 
 # ---------------------------------------------------------------- omitempty
-# None. Every base field was present in every captured object of the 43 base struct
-# types the capture reaches (121 objects: RPC requests and replies, snapshot connection,
-# snapshot records), so no field is omitempty on the msgpack wire. With this overlay
-# applied, all 48 reached types (152 objects) match key for key.
+# None. Every base field was present in every captured object (Phase 0 capture: 121 objects
+# of 43 base struct types; the Phase 1 capture adds more), so no field is omitempty on the
+# msgpack wire. The JSON omitempty facts are in the last block of this file.
 
 # ---------------------------------------------------------------- added fields
 
-[types.ConnectProxyConfig]
-add = [{ name = "LocalServicePorts", wire = "LocalServicePorts", type = "interface{}", evidence = "Catalog.Register request, Health.ServiceNodes response and snapshot 0 .Service.Proxy: nil; api v2.1.1 AgentServiceConnectProxyConfig.LocalServicePorts is ServicePorts (list of {Name string, Port int, Default bool})" }]
-
 [types.HealthCheckDefinition]
 add = [
-  { name = "SessionName", wire = "SessionName", type = "string", evidence = "Catalog.Register request.Check, Health.NodeChecks response, Health.ServiceNodes response, snapshot 0.Check .Definition: string \"\"; api v2.1.1 HealthCheckDefinition.SessionName string" },
-  { name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool", evidence = "Catalog.Register request.Check, Health.NodeChecks response, Health.ServiceNodes response, snapshot 0.Check .Definition: false; api v2.1.1 HealthCheckDefinition.TCPUseTLS bool" },
-]
-
-[types.NodeService]
-add = [
-  { name = "AI", wire = "AI", type = "interface{}", evidence = "Catalog.Register request.Service, Health.ServiceNodes response, snapshot 0.Service: nil; api v2.1.1 AgentService.AI is *AgentServiceAI" },
-  { name = "Ports", wire = "Ports", type = "interface{}", evidence = "Catalog.Register request.Service, Health.ServiceNodes response, snapshot 0.Service: nil; api v2.1.1 AgentService.Ports is ServicePorts (list of {Name string, Port int, Default bool})" },
+  { name = "SessionName", wire = "SessionName", type = "string", omitempty = true, omitempty_in = "json", evidence = "Catalog.Register request.Check, Health.NodeChecks response, Health.ServiceNodes response, snapshot 0.Check .Definition: string \"\"; api v2.1.1 HealthCheckDefinition.SessionName string with tag `json:\",omitempty\"` (api/health.go), so omitempty in JSON only" },
+  { name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool", omitempty = true, omitempty_in = "json", evidence = "JSON: absent from the 80 health-check Definition objects of the recordings (false in msgpack), so omitted when false in JSON; the 2.1.1 tag was not read and a true value was never recorded (open); Catalog.Register request.Check, Health.NodeChecks response, Health.ServiceNodes response, snapshot 0.Check .Definition: false; api v2.1.1 HealthCheckDefinition.TCPUseTLS bool" },
 ]
 
 [types.QuerySource]
 add = [{ name = "DisableNode", wire = "DisableNode", type = "bool", evidence = "Catalog.ListServices, Health.ServiceNodes, Operator.FeatureGateGet requests .Source: false" }]
+
+[types.ServiceNode]
+add = [
+  { name = "ServiceAI", wire = "ServiceAI", type = "interface{}", evidence = "Catalog.ServiceNodes response.ServiceNodes[]: nil (34 objects); null in every JSON recording of /v1/catalog/service/:service (31 objects), so no omitempty in either format; api v2.1.1 AgentService.AI is *AgentServiceAI" },
+  { name = "ServicePorts", wire = "ServicePorts", type = "interface{}", evidence = "Catalog.ServiceNodes response.ServiceNodes[]: nil (34 objects); null in every JSON recording of /v1/catalog/service/:service, so no omitempty in either format; api v2.1.1 AgentService.Ports is ServicePorts" },
+]
 
 [types.ServiceSpecificRequest]
 add = [
@@ -111,4 +107,333 @@ fields = [
   { name = "NumChunks", wire = "NumChunks", type = "uint32" },
   { name = "Term", wire = "Term", type = "uint64" },
   { name = "Data", wire = "Data", type = "[]byte" },
+]
+
+# ---------------------------------------------------------------- types outside agent/structs
+# DISABLED (README section 6, open): `cargo xtask structs-gen` (kiyome-crates v0.2.1) cannot emit a
+# schema type whose name has a package prefix (`pub type api.KVOp = String;` fails rustfmt, and the
+# field mapping would also print the dotted name). Tested with this block enabled:
+# `cargo xtask schema-check` accepts it and the "external types" line disappears. Without it the
+# generator maps these types to `Opaque`. To enable: delete the leading "# " of every line below.
+# Facts (README section 3): types from MPL-2.0 sources; api/txn.go is v2.1.1 for the five Op
+# types (a string type there); the others are v1.16.1 or the dependency version of its go.mod.
+#
+#
+# [types."api.KVOp"]
+# underlying = "string"
+# evidence = "hashicorp/consul v2.1.1 api/txn.go: type KVOp string (the Txn.Apply capture shows the Verb as a string)"
+#
+# [types."api.SessionOp"]
+# underlying = "string"
+# evidence = "hashicorp/consul v2.1.1 api/txn.go: type SessionOp string"
+#
+# [types."api.NodeOp"]
+# underlying = "string"
+# evidence = "hashicorp/consul v2.1.1 api/txn.go: type NodeOp string"
+#
+# [types."api.ServiceOp"]
+# underlying = "string"
+# evidence = "hashicorp/consul v2.1.1 api/txn.go: type ServiceOp string"
+#
+# [types."api.CheckOp"]
+# underlying = "string"
+# evidence = "hashicorp/consul v2.1.1 api/txn.go: type CheckOp string"
+#
+# [types."types.CheckID"]
+# underlying = "string"
+# evidence = "hashicorp/consul v1.16.1 types/checks.go: type CheckID string"
+#
+# [types."types.NodeID"]
+# underlying = "string"
+# evidence = "hashicorp/consul v1.16.1 types/node_id.go: type NodeID string"
+#
+# [types."types.AreaID"]
+# underlying = "string"
+# evidence = "hashicorp/consul v1.16.1 types/area.go: type AreaID string"
+#
+# [types."raft.ServerID"]
+# underlying = "string"
+# evidence = "hashicorp/raft v1.5.0 (go.mod of consul v1.16.1) configuration.go: type ServerID string"
+#
+# [types."raft.ServerAddress"]
+# underlying = "string"
+# evidence = "hashicorp/raft v1.5.0 configuration.go: type ServerAddress string"
+#
+# [types."serf.MemberStatus"]
+# underlying = "int"
+# evidence = "hashicorp/serf v0.10.1 (go.mod of consul v1.16.1) serf/serf.go: type MemberStatus int (iota constants none, alive, leaving, left, failed)"
+#
+# [types."coordinate.Coordinate"]
+# evidence = "hashicorp/serf v0.10.1 coordinate/coordinate.go: struct Coordinate, four fields, no struct tags; the Coordinate.Update capture and the JSON /v1/coordinate/nodes recordings carry these four keys"
+# fields = [
+#   { name = "Vec", wire = "Vec", type = "[]float64" },
+#   { name = "Error", wire = "Error", type = "float64" },
+#   { name = "Adjustment", wire = "Adjustment", type = "float64" },
+#   { name = "Height", wire = "Height", type = "float64" },
+# ]
+
+# ---------------------------------------------------------------- JSON facts (README section 4)
+# json tags of v1.16.1 agent/structs, which msgpack ignores. Generated by a scratch script
+# from the struct tags (132 fields); the five `json:"-"` fields need `only`, which a `change`
+# entry cannot set, so their five types are redefined in full, together with the 2.1.1 additions
+# of NodeService and ConnectProxyConfig.
+
+[types.AccessLogsConfig.change]
+Enabled = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+DisableListenerLogs = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+Type = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+Path = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+JSONFormat = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+TextFormat = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+
+[types.CAConfiguration]
+file = "connect_ca.go"
+evidence = "redefined from the base: the base field set plus the 2.1.1 additions, with `only` (a `change` entry cannot set it; README section 4)"
+fields = [
+  { name = "ClusterID", wire = "ClusterID", type = "string", only = "msgpack", evidence = "v1.16.1 agent/structs/connect_ca.go: json:\"-\"" },
+  { name = "Provider", wire = "Provider", type = "string" },
+  { name = "Config", wire = "Config", type = "map[string]interface{}" },
+  { name = "State", wire = "State", type = "map[string]string" },
+  { name = "ForceWithoutCrossSigning", wire = "ForceWithoutCrossSigning", type = "bool" },
+  { type = "RaftIndex", embedded = true },
+]
+
+[types.CARoot]
+file = "connect_ca.go"
+evidence = "redefined from the base: the base field set plus the 2.1.1 additions, with `only` (a `change` entry cannot set it; README section 4)"
+fields = [
+  { name = "ID", wire = "ID", type = "string" },
+  { name = "Name", wire = "Name", type = "string" },
+  { name = "SerialNumber", wire = "SerialNumber", type = "uint64" },
+  { name = "SigningKeyID", wire = "SigningKeyID", type = "string" },
+  { name = "ExternalTrustDomain", wire = "ExternalTrustDomain", type = "string" },
+  { name = "NotBefore", wire = "NotBefore", type = "time.Time" },
+  { name = "NotAfter", wire = "NotAfter", type = "time.Time" },
+  { name = "RootCert", wire = "RootCert", type = "string" },
+  { name = "IntermediateCerts", wire = "IntermediateCerts", type = "[]string" },
+  { name = "SigningCert", wire = "SigningCert", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_ca.go: json:\",omitempty\"" },
+  { name = "SigningKey", wire = "SigningKey", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_ca.go: json:\",omitempty\"" },
+  { name = "Active", wire = "Active", type = "bool" },
+  { name = "RotatedOutAt", wire = "RotatedOutAt", type = "time.Time", only = "msgpack", evidence = "v1.16.1 agent/structs/connect_ca.go: json:\"-\"" },
+  { name = "PrivateKeyType", wire = "PrivateKeyType", type = "string" },
+  { name = "PrivateKeyBits", wire = "PrivateKeyBits", type = "int" },
+  { type = "RaftIndex", embedded = true },
+]
+
+[types.ConnectProxyConfig]
+file = "connect_proxy_config.go"
+evidence = "redefined from the base: the base field set plus the 2.1.1 additions, with `only` (a `change` entry cannot set it; README section 4)"
+fields = [
+  { name = "EnvoyExtensions", wire = "EnvoyExtensions", type = "[]EnvoyExtension", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "DestinationServiceName", wire = "DestinationServiceName", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "DestinationServiceID", wire = "DestinationServiceID", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "LocalServiceAddress", wire = "LocalServiceAddress", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "LocalServicePort", wire = "LocalServicePort", type = "int", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "LocalServiceSocketPath", wire = "LocalServiceSocketPath", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "Mode", wire = "Mode", type = "ProxyMode" },
+  { name = "Config", wire = "Config", type = "map[string]interface{}", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "Upstreams", wire = "Upstreams", type = "Upstreams", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "MeshGateway", wire = "MeshGateway", type = "MeshGatewayConfig" },
+  { name = "Expose", wire = "Expose", type = "ExposeConfig" },
+  { name = "TransparentProxy", wire = "TransparentProxy", type = "TransparentProxyConfig", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"; omitted by ConnectProxyConfig.MarshalJSON (same file) when its IsZero is true; absent from every JSON ServiceProxy recording" },
+  { name = "MutualTLSMode", wire = "MutualTLSMode", type = "MutualTLSMode", only = "msgpack", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\"-\"" },
+  { name = "AccessLogs", wire = "AccessLogs", type = "AccessLogsConfig", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"; omitted by ConnectProxyConfig.MarshalJSON (same file) when its IsZero is true; absent from every JSON ServiceProxy recording" },
+  { name = "LocalServicePorts", wire = "LocalServicePorts", type = "interface{}", omitempty = true, omitempty_in = "json", evidence = "Catalog.Register request, Health.ServiceNodes response and snapshot 0 .Service.Proxy: nil; api v2.1.1 AgentServiceConnectProxyConfig.LocalServicePorts is ServicePorts (list of {Name string, Port int, Default bool}); json omitempty: api v2.1.1 AgentServiceConnectProxyConfig.LocalServicePorts tag `json:\",omitempty\"`, and absent from every JSON recording" },
+]
+
+[types.Coordinate.change]
+Partition = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.DirEntry.change]
+Session = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.ExposeConfig.change]
+Checks = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+Paths = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+
+[types.ExposePath.change]
+ListenerPort = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+Path = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+LocalPathPort = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+Protocol = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+ParsedFromCheck = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+
+[types.FederationState.change]
+MeshGateways = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/federation_state.go: json:\",omitempty\"" }
+
+[types.HealthCheck.change]
+PeerName = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.HealthCheckDefinition.change]
+HTTP = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+TLSServerName = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+TLSSkipVerify = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Header = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Method = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Body = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+DisableRedirects = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+TCP = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+UDP = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+H2PING = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+OSService = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+H2PingUseTLS = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Interval = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+OutputMaxSize = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Timeout = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+DeregisterCriticalServiceAfter = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+ScriptArgs = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+DockerContainerID = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Shell = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+GRPC = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+GRPCUseTLS = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+AliasNode = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+AliasService = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+TTL = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.Intention.change]
+ID = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+Description = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+SourcePartition = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+DestinationPartition = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+SourcePeer = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+SourceSamenessGroup = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+Action = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+Permissions = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+JWT = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+Meta = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+Hash = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/intention.go: json:\",omitempty\"" }
+
+[types.IntentionHTTPHeaderPermission.change]
+Present = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Exact = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Prefix = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Suffix = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Regex = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Invert = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+
+[types.IntentionHTTPPermission.change]
+PathExact = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+PathPrefix = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+PathRegex = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Header = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Methods = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+
+[types.IntentionJWTClaimVerification.change]
+Path = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Value = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+
+[types.IntentionJWTProvider.change]
+Name = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+VerifyClaims = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+
+[types.IntentionJWTRequirement.change]
+Providers = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+
+[types.IntentionPermission.change]
+HTTP = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+JWT = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+
+[types.Locality.change]
+Region = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Zone = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.MeshGatewayConfig.change]
+Mode = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+
+[types.Node.change]
+Partition = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+PeerName = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Locality = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.NodeService]
+file = "structs.go"
+evidence = "redefined from the base: the base field set plus the 2.1.1 additions, with `only` (a `change` entry cannot set it; README section 4)"
+fields = [
+  { name = "Kind", wire = "Kind", type = "ServiceKind", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" },
+  { name = "ID", wire = "ID", type = "string" },
+  { name = "Service", wire = "Service", type = "string" },
+  { name = "Tags", wire = "Tags", type = "[]string" },
+  { name = "Address", wire = "Address", type = "string" },
+  { name = "TaggedAddresses", wire = "TaggedAddresses", type = "map[string]ServiceAddress", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" },
+  { name = "Meta", wire = "Meta", type = "map[string]string" },
+  { name = "Port", wire = "Port", type = "int", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" },
+  { name = "SocketPath", wire = "SocketPath", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" },
+  { name = "Weights", wire = "Weights", type = "*Weights" },
+  { name = "EnableTagOverride", wire = "EnableTagOverride", type = "bool" },
+  { name = "Locality", wire = "Locality", type = "*Locality", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" },
+  { name = "Proxy", wire = "Proxy", type = "ConnectProxyConfig" },
+  { name = "Connect", wire = "Connect", type = "ServiceConnect" },
+  { name = "LocallyRegisteredAsSidecar", wire = "LocallyRegisteredAsSidecar", type = "bool", only = "msgpack", evidence = "v1.16.1 agent/structs/structs.go: json:\"-\"" },
+  { type = "acl.EnterpriseMeta", embedded = true },
+  { name = "PeerName", wire = "PeerName", type = "string" },
+  { type = "RaftIndex", embedded = true },
+  { name = "AI", wire = "AI", type = "interface{}", omitempty = true, omitempty_in = "json", evidence = "Catalog.Register request.Service, Health.ServiceNodes response, snapshot 0.Service: nil; api v2.1.1 AgentService.AI is *AgentServiceAI; json omitempty: api v2.1.1 AgentService.AI tag `json:\",omitempty\"`, and absent from every JSON recording" },
+  { name = "Ports", wire = "Ports", type = "interface{}", omitempty = true, omitempty_in = "json", evidence = "Catalog.Register request.Service, Health.ServiceNodes response, snapshot 0.Service: nil; api v2.1.1 AgentService.Ports is ServicePorts (list of {Name string, Port int, Default bool}); json omitempty: api v2.1.1 AgentService.Ports tag `json:\",omitempty\"`, and absent from every JSON recording" },
+]
+
+[types.PeeringServiceMeta.change]
+SNI = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+SpiffeID = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Protocol = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.QuerySource.change]
+NodePartition = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.ServiceConnect.change]
+Native = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+SidecarService = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+PeerMeta = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.ServiceDefinition.change]
+Kind = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/service_definition.go: json:\",omitempty\"" }
+
+[types.ServiceNode.change]
+ServiceTaggedAddresses = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+PeerName = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.Session.change]
+Checks = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+
+[types.SourceIntention.change]
+Action = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Permissions = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+LegacyID = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Description = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+LegacyMeta = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+LegacyCreateTime = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+LegacyUpdateTime = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+Peer = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+SamenessGroup = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/config_entry_intentions.go: json:\",omitempty\"" }
+
+[types.SystemMetadataEntry.change]
+Value = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/system_metadata.go: json:\",omitempty\"" }
+
+[types.TransparentProxyConfig.change]
+OutboundListenerPort = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+DialedDirectly = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" }
+
+[types.TxnResult.change]
+KV = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/txn.go: json:\",omitempty\"" }
+Node = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/txn.go: json:\",omitempty\"" }
+Service = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/txn.go: json:\",omitempty\"" }
+Check = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/txn.go: json:\",omitempty\"" }
+
+[types.Upstream]
+file = "connect_proxy_config.go"
+evidence = "redefined from the base: the base field set plus the 2.1.1 additions, with `only` (a `change` entry cannot set it; README section 4)"
+fields = [
+  { name = "DestinationType", wire = "DestinationType", type = "string" },
+  { name = "DestinationNamespace", wire = "DestinationNamespace", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "DestinationPartition", wire = "DestinationPartition", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "DestinationPeer", wire = "DestinationPeer", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "DestinationName", wire = "DestinationName", type = "string" },
+  { name = "Datacenter", wire = "Datacenter", type = "string" },
+  { name = "LocalBindAddress", wire = "LocalBindAddress", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "LocalBindPort", wire = "LocalBindPort", type = "int", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "LocalBindSocketPath", wire = "LocalBindSocketPath", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "LocalBindSocketMode", wire = "LocalBindSocketMode", type = "string", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "Config", wire = "Config", type = "map[string]interface{}", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "MeshGateway", wire = "MeshGateway", type = "MeshGatewayConfig" },
+  { name = "IngressHosts", wire = "IngressHosts", type = "[]string", only = "msgpack", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\"-\"" },
+  { name = "CentrallyConfigured", wire = "CentrallyConfigured", type = "bool", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
 ]
