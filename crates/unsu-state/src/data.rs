@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use imbl::{OrdMap, OrdSet};
-use unsu_structs::{HealthCheck, Node, NodeService};
+use unsu_structs::{DirEntry, HealthCheck, Node, NodeService, Session};
 
 use crate::table::{IndexKey, Table};
 use crate::watch::WatchKey;
@@ -33,6 +33,22 @@ pub struct Data {
     pub(crate) checks_by_service: OrdSet<(String, String, String)>,
     /// Check keys by status.
     pub(crate) checks_by_status: Index,
+    /// KV entries by key.
+    pub(crate) kvs: OrdMap<String, Arc<DirEntry>>,
+    /// `(session ID, key)` of every held lock.
+    pub(crate) kvs_by_session: OrdSet<(String, String)>,
+    /// KV tombstones by key: `Key` and `ModifyIndex` (the delete's) only.
+    pub(crate) tombstones: OrdMap<String, Arc<DirEntry>>,
+    /// Lock-delay deadlines by key, in Unix nanoseconds of the clock the
+    /// invalidating write was given ([`Write::set_now`]).
+    // ruling: lock delays are local state, not replicated and not in snapshots
+    // (`snapshot.md` §5 has no record type for them): the leader checks one
+    // before it proposes an acquire, so a follower's clock never decides an apply.
+    pub(crate) lock_delays: OrdMap<String, u64>,
+    /// Sessions by ID.
+    pub(crate) sessions: OrdMap<String, Arc<Session>>,
+    /// `(node, session ID)` of every session.
+    pub(crate) sessions_by_node: OrdSet<(String, String)>,
     /// Named index entries unsu models.
     pub(crate) index_entries: OrdMap<IndexKey, u64>,
     /// Index records unsu does not model, by key, kept for the next
@@ -87,6 +103,8 @@ impl TableIndexFor for kiyome_state::State<Data, Table> {
 /// dropping a `Write` discards it and wakes nobody.
 pub struct Write<'a> {
     txn: kiyome_state::Txn<'a, Data, Table>,
+    /// Wall-clock time in Unix nanoseconds, for lock delays (0 if not set).
+    now: u64,
 }
 
 /// Opens a write for the Raft entry at `index`.
@@ -96,6 +114,7 @@ pub struct Write<'a> {
 pub fn write(store: &mut Store, index: u64) -> Result<Write<'_>, kiyome_state::Error> {
     Ok(Write {
         txn: store.txn(index)?,
+        now: 0,
     })
 }
 
@@ -104,6 +123,19 @@ impl Write<'_> {
     #[must_use]
     pub fn index(&self) -> u64 {
         self.txn.index()
+    }
+
+    /// Sets the wall-clock time (Unix nanoseconds) at which a session
+    /// invalidated by this write starts the lock delay of its keys
+    /// ([`Data::kv_lock_delayed`]). Without it the delays end at
+    /// `LockDelay` after the epoch, so they never block.
+    pub fn set_now(&mut self, unix_nanos: u64) {
+        self.now = unix_nanos;
+    }
+
+    /// The time given to [`set_now`](Self::set_now).
+    pub(crate) fn now(&self) -> u64 {
+        self.now
     }
 
     /// Publishes the writes, wakes the watches on what changed and returns

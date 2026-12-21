@@ -1,0 +1,285 @@
+//! KV entries, tombstones and locks (KV-001, STS-4; `http-api.md` §3.4.2,
+//! §4.5).
+
+use std::sync::Arc;
+
+use imbl::OrdMap;
+use unsu_structs::{DirEntry, KVSRequest, TombstoneRequest};
+
+use crate::catalog::stamp;
+use crate::data::{Data, Write};
+use crate::error::StateError;
+use crate::table::Table;
+use crate::watch::WatchKey;
+
+/// The entries of `map` whose key starts with `prefix`, in key order.
+fn under<'a, V: Clone>(
+    map: &'a OrdMap<String, V>,
+    prefix: &'a str,
+) -> impl Iterator<Item = (&'a String, &'a V)> + 'a {
+    map.range(prefix.to_owned()..)
+        .take_while(move |(k, _)| k.starts_with(prefix))
+}
+
+/// KV reads with the index each reports (`http-api.md` §3.4.2). Implemented
+/// for the state a [`Snapshot`](crate::Snapshot) derefs to; import the trait
+/// to call it on one.
+///
+/// - A key reports its `ModifyIndex`; a missing key the `kvs` table's index
+///   (a delete moves it, so a delete is observable).
+/// - A prefix with entries reports the highest `ModifyIndex` of its entries
+///   and its tombstones; a prefix without entries the `kvs` table's index.
+// ruling: deleting any key of a prefix, not only its highest, moves the prefix's index to the
+// delete's — its tombstone counts (§3.4.2: "the maximum over the prefix including tombstones");
+// only the highest key's delete was observed, and a blocked prefix read must see the key go.
+pub trait KvRead {
+    /// The entry at `key` and the index its read reports.
+    fn kv_get(&self, key: &str) -> (Option<Arc<DirEntry>>, u64);
+
+    /// The entries under `prefix`, in key order, and the prefix's index.
+    fn kv_list(&self, prefix: &str) -> (Vec<Arc<DirEntry>>, u64);
+
+    /// The keys under `prefix`, in order, and the prefix's index. With a
+    /// non-empty `separator` a key is cut after the first separator past the
+    /// prefix, and each such directory is listed once (`app/sub/`).
+    fn kv_keys(&self, prefix: &str, separator: &str) -> (Vec<String>, u64);
+}
+
+impl KvRead for kiyome_state::State<Data, Table> {
+    fn kv_get(&self, key: &str) -> (Option<Arc<DirEntry>>, u64) {
+        match self.kvs.get(key) {
+            Some(e) => (Some(Arc::clone(e)), e.modify_index),
+            None => (None, self.table_index(Table::Kvs)),
+        }
+    }
+
+    fn kv_list(&self, prefix: &str) -> (Vec<Arc<DirEntry>>, u64) {
+        let entries = under(&self.kvs, prefix).map(|(_, e)| Arc::clone(e));
+        (entries.collect(), prefix_index(self, prefix))
+    }
+
+    fn kv_keys(&self, prefix: &str, separator: &str) -> (Vec<String>, u64) {
+        let mut keys: Vec<String> = Vec::new();
+        for (k, _) in under(&self.kvs, prefix) {
+            let dir = if separator.is_empty() {
+                None
+            } else {
+                k.get(prefix.len()..)
+                    .and_then(|rest| rest.find(separator))
+                    .and_then(|i| k.get(..prefix.len() + i + separator.len()))
+            };
+            let name = dir.unwrap_or(k);
+            // A directory's keys are adjacent in key order.
+            if keys.last().map(String::as_str) != Some(name) {
+                keys.push(name.to_owned());
+            }
+        }
+        (keys, prefix_index(self, prefix))
+    }
+}
+
+fn prefix_index(state: &kiyome_state::State<Data, Table>, prefix: &str) -> u64 {
+    match under(&state.kvs, prefix).map(|(_, e)| e.modify_index).max() {
+        None => state.table_index(Table::Kvs),
+        Some(live) => under(&state.tombstones, prefix)
+            .map(|(_, t)| t.modify_index)
+            .fold(live, u64::max),
+    }
+}
+
+impl Data {
+    /// The KV tombstones, by key.
+    pub fn tombstones(&self) -> impl Iterator<Item = &Arc<DirEntry>> {
+        self.tombstones.values()
+    }
+
+    /// Whether an acquire of `key` at `now` (Unix nanoseconds) falls within
+    /// a lock delay: the leader refuses it before proposing it (the HTTP
+    /// answer is `false`).
+    #[must_use]
+    pub fn kv_lock_delayed(&self, key: &str, now: u64) -> bool {
+        self.lock_delays.get(key).is_some_and(|until| now < *until)
+    }
+}
+
+/// `req`'s value and flags with the given lock fields, for a write over `key`.
+fn entry(req: &DirEntry, session: String, lock_index: u64) -> DirEntry {
+    DirEntry {
+        key: req.key.clone(),
+        flags: req.flags,
+        value: req.value.clone(),
+        session,
+        lock_index,
+        ..DirEntry::default()
+    }
+}
+
+impl Write<'_> {
+    /// Applies a `KVS.Apply` (`http-api.md` §4.5, `rpc.md` §5.1) by `Op`:
+    ///
+    /// - `set` writes the value and flags, keeping the key's lock;
+    /// - `cas` does so only if `ModifyIndex` is the key's (0: the key is
+    ///   absent);
+    /// - `delete` removes the key and leaves a tombstone; `delete-cas` only
+    ///   under the `cas` rule; `delete-tree` removes every key under the
+    ///   prefix and leaves one tombstone, keyed by the prefix (`snapshot.md`
+    ///   §8);
+    /// - `lock` acquires the key for `Session` (`LockIndex` counts each new
+    ///   holder); `unlock` releases it if `Session` holds it. Both write the
+    ///   value and flags.
+    ///
+    /// False if a CAS fails, the key is locked by another session, or an
+    /// unlock's session does not hold it; nothing is written then. A write
+    /// that changes nothing moves no index.
+    ///
+    /// # Errors
+    /// [`StateError::InvalidSession`] for a lock by a session that does not
+    /// exist, [`StateError::UnknownOperation`] for another `Op`.
+    // ruling: deleting a missing key writes nothing, not even a tombstone — DELETE answers true
+    // (`kv` recording, delete-missing) and no index was observed; a tombstone needs a key to bury.
+    // ruling: a delete removes a locked key as well, and its lock with it — no recording deletes a
+    // held key; the lock lives on the entry.
+    pub fn kvs_apply(&mut self, req: &KVSRequest) -> Result<bool, StateError> {
+        let e = &req.dir_ent;
+        let old = self.data().kvs.get(&e.key).cloned();
+        let current = old.as_ref().map_or(0, |o| o.modify_index);
+        let (session, lock_index) = old
+            .as_ref()
+            .map_or((String::new(), 0), |o| (o.session.clone(), o.lock_index));
+        match req.op.as_str() {
+            "cas" | "delete-cas" if e.modify_index != current => return Ok(false),
+            "set" | "cas" => self.put_kv(entry(e, session, lock_index), old.as_deref()),
+            "delete" | "delete-cas" => {
+                if self.remove_kv(&e.key) {
+                    self.tombstone(&e.key);
+                }
+            }
+            "delete-tree" => {
+                let keys: Vec<String> = under(&self.data().kvs, &e.key)
+                    .map(|(k, _)| k.clone())
+                    .collect();
+                for k in &keys {
+                    self.remove_kv(k);
+                }
+                if !keys.is_empty() {
+                    self.tombstone(&e.key);
+                }
+            }
+            "lock" => {
+                if !self.data().sessions.contains_key(&e.session) {
+                    return Err(StateError::InvalidSession(e.session.clone()));
+                }
+                if session == e.session {
+                    self.put_kv(entry(e, session, lock_index), old.as_deref());
+                } else if session.is_empty() {
+                    // The leader checked the lock delay before proposing this.
+                    self.data_mut().lock_delays.remove(&e.key);
+                    let new = entry(e, e.session.clone(), lock_index.saturating_add(1));
+                    self.put_kv(new, old.as_deref());
+                } else {
+                    return Ok(false);
+                }
+            }
+            "unlock" => {
+                if session.is_empty() || session != e.session {
+                    return Ok(false);
+                }
+                self.put_kv(entry(e, String::new(), lock_index), old.as_deref());
+            }
+            op => {
+                return Err(StateError::UnknownOperation {
+                    kind: "KV",
+                    op: op.to_owned(),
+                });
+            }
+        }
+        Ok(true)
+    }
+
+    /// Applies a tombstone reap: removes the tombstones whose `ModifyIndex`
+    /// is at most `ReapIndex`. It moves the `tombstones` table only.
+    // ruling: `Op` is not checked — reaping is the one tombstone operation the docs name.
+    // ruling: after a reap a prefix with entries may report a lower index (its highest remaining
+    // entry); the reap index is the leader's tombstone GC (M4), long after blocked readers saw the
+    // delete, and §3.4.2 leaves the index after a reap open.
+    pub fn tombstone_reap(&mut self, req: &TombstoneRequest) {
+        let reaped: Vec<String> = self
+            .data()
+            .tombstones
+            .iter()
+            .filter(|(_, t)| t.modify_index <= req.reap_index)
+            .map(|(k, _)| k.clone())
+            .collect();
+        if reaped.is_empty() {
+            return;
+        }
+        for k in reaped {
+            self.data_mut().tombstones.remove(&k);
+        }
+        self.touch(Table::Tombstones, &[]);
+    }
+
+    /// Frees `held` from its invalidated session: deletes it (with a
+    /// tombstone) if `delete`, else clears its `Session`. A non-zero `delay`
+    /// (nanoseconds) starts its lock delay at this write's time.
+    pub(crate) fn drop_lock(&mut self, held: &DirEntry, delete: bool, delay: u64) {
+        if delete {
+            self.remove_kv(&held.key);
+            self.tombstone(&held.key);
+        } else {
+            let freed = DirEntry {
+                session: String::new(),
+                ..held.clone()
+            };
+            self.put_kv(freed, Some(held));
+        }
+        if delay > 0 {
+            let until = self.now().saturating_add(delay);
+            self.data_mut().lock_delays.insert(held.key.clone(), until);
+        }
+    }
+
+    /// Writes `new` over `old`, unless it changes nothing.
+    fn put_kv(&mut self, mut new: DirEntry, old: Option<&DirEntry>) {
+        if !stamp(&mut new, old, self.index()) {
+            return;
+        }
+        let key = new.key.clone();
+        let data = self.data_mut();
+        if let Some(old) = old {
+            data.kvs_by_session
+                .remove(&(old.session.clone(), key.clone()));
+        }
+        if !new.session.is_empty() {
+            data.kvs_by_session
+                .insert((new.session.clone(), key.clone()));
+        }
+        data.kvs.insert(key.clone(), Arc::new(new));
+        self.touch(Table::Kvs, &[WatchKey::KvKey(key)]);
+    }
+
+    /// Removes the entry at `key`; false if there was none.
+    fn remove_kv(&mut self, key: &str) -> bool {
+        let data = self.data_mut();
+        let Some(old) = data.kvs.remove(key) else {
+            return false;
+        };
+        data.kvs_by_session
+            .remove(&(old.session.clone(), key.to_owned()));
+        self.touch(Table::Kvs, &[WatchKey::KvKey(key.to_owned())]);
+        true
+    }
+
+    /// Leaves a tombstone at `key` with this write's index.
+    fn tombstone(&mut self, key: &str) {
+        let tomb = DirEntry {
+            key: key.to_owned(),
+            modify_index: self.index(),
+            ..DirEntry::default()
+        };
+        self.data_mut()
+            .tombstones
+            .insert(key.to_owned(), Arc::new(tomb));
+        self.touch(Table::Tombstones, &[]);
+    }
+}
