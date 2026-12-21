@@ -10,7 +10,7 @@
 
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
-use unsu_state::{KvRead, Snapshot, Store, Table, WatchKey, write};
+use unsu_state::{Data, KvRead, Snapshot, Store, Table, WatchKey, write};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     DirEntry, HealthCheck, KVSRequest, Node, NodeService, Session, TxnCheckOp, TxnError, TxnKVOp,
@@ -464,15 +464,13 @@ fn to_op(m: &M) -> TxnOp {
     }
 }
 
-/// The observable state, with every index.
-fn fingerprint(s: &Snapshot) -> String {
-    let kvs: Vec<_> = s.kv_list("").0.iter().map(|e| format!("{e:?}")).collect();
-    let nodes: Vec<_> = s.nodes().map(|n| format!("{n:?}")).collect();
-    let services: Vec<_> = s
-        .nodes()
-        .flat_map(|n| s.node_services(&n.node).map(|x| format!("{}{x:?}", n.node)))
-        .collect();
-    format!("{} {kvs:?} {nodes:?} {services:?}", s.index())
+fn data(s: &Snapshot) -> &Data {
+    s
+}
+
+/// Whether two snapshots hold equal state at the same index.
+fn same(a: &Snapshot, b: &Snapshot) -> bool {
+    a.index() == b.index() && data(a) == data(b)
 }
 
 /// Applies `m` straight through the writes the txn is built from; false on a
@@ -520,7 +518,7 @@ proptest! {
         let mut oracle = Store::new();
         for (i, batch) in batches.iter().enumerate() {
             let index = i as u64 + 1;
-            let before = fingerprint(&store.snapshot());
+            let before = store.snapshot();
             let mut expected_ok = true;
             let mut w = write(&mut oracle, index).unwrap();
             for m in batch {
@@ -531,10 +529,10 @@ proptest! {
             let ops = batch.iter().map(to_op).collect();
             if let Ok((_, snap)) = run(&mut store, index, ops) {
                 prop_assert!(expected_ok);
-                prop_assert_eq!(fingerprint(&snap), fingerprint(&oracle_snap.unwrap()));
+                prop_assert!(same(&snap, &oracle_snap.unwrap()));
             } else {
                 prop_assert!(!expected_ok);
-                prop_assert_eq!(fingerprint(&store.snapshot()), before);
+                prop_assert!(same(&store.snapshot(), &before));
             }
         }
     }
