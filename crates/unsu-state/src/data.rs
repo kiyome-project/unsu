@@ -3,7 +3,10 @@
 use std::sync::Arc;
 
 use imbl::{OrdMap, OrdSet};
-use unsu_structs::{DirEntry, HealthCheck, Node, NodeService, Session};
+use unsu_structs::{
+    AutopilotConfig, Coordinate, DirEntry, HealthCheck, Node, NodeService, PreparedQuery, Session,
+    SystemMetadataEntry,
+};
 
 use crate::table::{IndexKey, Table};
 use crate::watch::WatchKey;
@@ -49,6 +52,18 @@ pub struct Data {
     pub(crate) sessions: OrdMap<String, Arc<Session>>,
     /// `(node, session ID)` of every session.
     pub(crate) sessions_by_node: OrdSet<(String, String)>,
+    /// Coordinates by `(node, segment)`; by node is a range of this map.
+    pub(crate) coordinates: OrdMap<Key, Arc<Coordinate>>,
+    /// Prepared queries by ID.
+    pub(crate) queries: OrdMap<String, Arc<PreparedQuery>>,
+    /// Query IDs by name (queries with a name only).
+    pub(crate) queries_by_name: OrdMap<String, String>,
+    /// `(session ID, query ID)` of every query bound to a session.
+    pub(crate) queries_by_session: OrdSet<(String, String)>,
+    /// System metadata by key.
+    pub(crate) metadata: OrdMap<String, Arc<SystemMetadataEntry>>,
+    /// The autopilot configuration, once written.
+    pub(crate) autopilot: Option<Arc<AutopilotConfig>>,
     /// Named index entries unsu models.
     pub(crate) index_entries: OrdMap<IndexKey, u64>,
     /// Index records unsu does not model, by key, kept for the next

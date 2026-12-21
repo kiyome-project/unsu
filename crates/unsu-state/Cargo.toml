@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 imbl.workspace = true
 kiyome-state.workspace = true
+regex.workspace = true
 thiserror.workspace = true
 unsu-structs.workspace = true
 

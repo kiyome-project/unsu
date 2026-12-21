@@ -1310,6 +1310,7 @@ dependencies = [
  "kiyome-state",
  "kiyome-testkit",
  "proptest",
+ "regex",
  "serde_json",
  "thiserror",
  "unsu-structs",

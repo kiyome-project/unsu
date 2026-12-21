@@ -14,10 +14,14 @@
 //! Stored objects are the `unsu-structs` wire types, kept as `Arc`s and
 //! replaced whole on write.
 
+mod autopilot;
 mod catalog;
+mod coordinate;
 mod data;
 mod error;
 mod kv;
+mod metadata;
+mod query;
 mod session;
 mod table;
 mod watch;

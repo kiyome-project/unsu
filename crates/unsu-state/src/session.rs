@@ -161,6 +161,9 @@ impl Write<'_> {
         for e in &held {
             self.drop_lock(e, s.behavior == DELETE, delay);
         }
+        // ruling: a query bound to the session goes with it, on every invalidation
+        // (`http-api.md` §7.2: deleted "when the session is destroyed"; `query` recording).
+        self.delete_session_queries(id);
         self.touch(Table::Sessions, &[WatchKey::Session(id.to_owned())]);
     }
 

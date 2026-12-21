@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use unsu_structs::{DeregisterRequest, DirEntry, HealthCheck, Node, NodeService, RegisterRequest};
+use unsu_structs::{
+    AutopilotConfig, DeregisterRequest, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
+    RegisterRequest, SystemMetadataEntry,
+};
 
 use crate::data::{Data, Index, Key, Write};
 use crate::error::StateError;
@@ -65,7 +68,15 @@ macro_rules! indexed {
         }
     )*};
 }
-indexed!(Node, NodeService, HealthCheck, DirEntry);
+indexed!(
+    Node,
+    NodeService,
+    HealthCheck,
+    DirEntry,
+    PreparedQuery,
+    SystemMetadataEntry,
+    AutopilotConfig
+);
 
 /// Sets `new`'s indexes for a write at `index` that replaces `old`. False if
 /// `new` equals `old`: an identical write changes nothing and moves no index
@@ -456,6 +467,7 @@ impl Write<'_> {
         for id in sessions {
             self.invalidate_session(&id);
         }
+        self.delete_coordinates(name);
         let data = self.data_mut();
         data.nodes.remove(name);
         data.index_entries.remove(&IndexKey::Node(name.to_owned()));
