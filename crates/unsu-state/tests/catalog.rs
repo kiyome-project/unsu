@@ -10,6 +10,7 @@
 )] // test-only
 
 use std::collections::BTreeSet;
+use std::future::Future;
 use std::path::Path;
 
 use indexmap::IndexMap;
@@ -114,7 +115,7 @@ fn register_node_service_and_check() {
     assert_eq!(ids(snap.node_services("ext-1"), |s| &s.id), ["web1"]);
     let services = snap.services();
     assert_eq!(services.len(), 1);
-    assert_eq!(services["web"], ["primary", "v1"]);
+    assert_eq!(services["web"], ["v1", "primary"]);
 
     // The bound check carries the service's name and tags; the node check none.
     let checks: Vec<_> = snap.node_checks("ext-1").collect();
@@ -156,11 +157,19 @@ fn register_node_service_and_check() {
     // A name without instances reports the service kind entry.
     assert_eq!(snap.service_index("nope"), 7);
 
+    // Tags of several instances: first-seen order, each once (catalog.json `services`).
+    let other = RegisterRequest {
+        service: service("web2", "web", &["v2", "v1"]),
+        ..node_req("ext-2")
+    };
+    let snap = register(&mut store, 8, &other);
+    assert_eq!(snap.services()["web"], ["v1", "primary", "v2"]);
+
     // The same registration again changes nothing: no index moves.
-    let again = register(&mut store, 8, &req);
+    let again = register(&mut store, 9, &req);
     assert_eq!(
         again.table_index_for(&[Table::Nodes, Table::Services, Table::Checks]),
-        7
+        8
     );
     assert_eq!(again.node("ext-1").unwrap().modify_index, 7);
 }
@@ -518,6 +527,54 @@ fn blocked_reads_wake_per_the_wake_table() {
     }
 }
 
+/// Whether `watch` has fired, without waiting.
+fn fired(watch: &mut kiyome_state::Watch) -> bool {
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    std::pin::Pin::new(watch).poll(&mut cx).is_ready()
+}
+
+// req: STS-3, CAT-001
+#[test]
+fn rename_wakes_service_checks_readers() {
+    let mut store = Store::new();
+    let req = RegisterRequest {
+        service: service("s1", "a", &[]),
+        check: Some(Box::new(check("c1", "s1", "passing"))),
+        ..node_req("n1")
+    };
+    register(&mut store, 1, &req);
+    let reader = store.reader();
+    let mut set = WatchSet::new();
+    set.key(&WatchKey::ServiceChecks("b".into()));
+
+    // The service is renamed under its ID: readers of its new name's checks wake.
+    let mut watch = reader.watch(&set, 1);
+    assert!(!fired(&mut watch));
+    let snap = register(
+        &mut store,
+        2,
+        &RegisterRequest {
+            service: service("s1", "b", &[]),
+            ..node_req("n1")
+        },
+    );
+    assert!(fired(&mut watch));
+    assert_eq!(ids(snap.service_checks("b"), |c| &c.check_id), ["c1"]);
+
+    // The check still says `a` (ruling 7), but its deregister wakes `b`'s readers.
+    let mut watch = reader.watch(&set, 2);
+    assert!(!fired(&mut watch));
+    apply(&mut store, 3, |w| {
+        w.deregister(&DeregisterRequest {
+            node: "n1".into(),
+            check_id: "c1".into(),
+            ..DeregisterRequest::default()
+        })
+    })
+    .unwrap();
+    assert!(fired(&mut watch));
+}
+
 /// The index a catalog or health route of `http-api.md` §3.4.2 reports, by
 /// path; `None` for other routes.
 fn reported(snap: &Snapshot, path: &str) -> Option<u64> {
@@ -621,6 +678,9 @@ fn table_names_are_the_snapshot_index_keys() {
 enum Op {
     Register {
         node: u8,
+        /// Which of two addresses the request carries.
+        addr: bool,
+        skip_node_update: bool,
         service: Option<(u8, u8)>,
         check: Option<(u8, Option<u8>, u8)>,
     },
@@ -635,27 +695,62 @@ fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         (
             0..3u8,
+            any::<bool>(),
+            any::<bool>(),
             proptest::option::of((0..3u8, 0..2u8)),
             proptest::option::of((0..3u8, proptest::option::of(0..3u8), 0..3u8))
         )
-            .prop_map(|(node, service, check)| Op::Register {
-                node,
-                service,
-                check
-            }),
+            .prop_map(
+                |(node, addr, skip_node_update, service, check)| Op::Register {
+                    node,
+                    addr,
+                    skip_node_update,
+                    service,
+                    check
+                }
+            ),
         (0..3u8).prop_map(Op::DeregisterNode),
         (0..3u8, 0..3u8).prop_map(|(n, s)| Op::DeregisterService(n, s)),
         (0..3u8, 0..3u8).prop_map(|(n, c)| Op::DeregisterCheck(n, c)),
     ]
 }
 
-fn run(w: &mut Write<'_>, op: &Op) -> Result<(), StateError> {
+/// Expected node addresses, by node name.
+type Addresses = std::collections::BTreeMap<String, String>;
+
+fn address(addr: bool) -> String {
+    if addr { "192.0.2.52" } else { "192.0.2.51" }.to_owned()
+}
+
+/// Applies `op` and its effect on the node addresses to `model`.
+fn run(w: &mut Write<'_>, op: &Op, model: &mut Addresses) -> Result<(), StateError> {
     match op {
         Op::Register {
             node,
+            addr,
+            skip_node_update,
+            ..
+        } => {
+            let name = format!("n{node}");
+            if !*skip_node_update || !model.contains_key(&name) {
+                model.insert(name, address(*addr));
+            }
+        }
+        Op::DeregisterNode(n) => {
+            model.remove(&format!("n{n}"));
+        }
+        _ => {}
+    }
+    match op {
+        Op::Register {
+            node,
+            addr,
+            skip_node_update,
             service: svc,
             check: chk,
         } => w.ensure_registration(&RegisterRequest {
+            address: address(*addr),
+            skip_node_update: *skip_node_update,
             service: svc.and_then(|(id, name)| {
                 service(
                     &format!("s{id}"),
@@ -728,6 +823,18 @@ fn check_indexes(snap: &Snapshot) {
     }
     let names: BTreeSet<_> = services.iter().map(|(_, s)| s.service.as_str()).collect();
     assert_eq!(names, snap.services().keys().copied().collect());
+    for (c, m) in snap
+        .nodes()
+        .map(|n| (n.create_index, n.modify_index))
+        .chain(
+            services
+                .iter()
+                .map(|(_, s)| (s.create_index, s.modify_index)),
+        )
+        .chain(checks.iter().map(|c| (c.create_index, c.modify_index)))
+    {
+        assert!(0 < c && c <= m && m <= snap.index(), "indexes {c} {m}");
+    }
     // Named entries exist exactly for the live service names and nodes.
     let mut entry_services = BTreeSet::new();
     let mut entry_nodes = BTreeSet::new();
@@ -767,13 +874,22 @@ fn check_indexes(snap: &Snapshot) {
 proptest! {
     // req: STS-2, CAT-001
     #[test]
-    fn secondary_indexes_agree_with_primary(ops in proptest::collection::vec(op(), 1..40)) {
+    fn secondary_indexes_agree_with_primary(
+        groups in proptest::collection::vec(proptest::collection::vec(op(), 1..=3), 1..30)
+    ) {
         let mut store = Store::new();
-        for (i, op) in ops.iter().enumerate() {
+        let mut model = Addresses::new();
+        for (i, ops) in groups.iter().enumerate() {
             let mut w = write(&mut store, i as u64 + 1).unwrap();
-            // A rejected registration is dropped, as the FSM does.
-            if run(&mut w, op).is_ok() {
-                check_indexes(&w.commit());
+            let mut next = model.clone();
+            // A write with a rejected operation is dropped whole, as the FSM does.
+            if ops.iter().try_for_each(|op| run(&mut w, op, &mut next)).is_ok() {
+                let snap = w.commit();
+                check_indexes(&snap);
+                let got: Addresses =
+                    snap.nodes().map(|n| (n.node.clone(), n.address.clone())).collect();
+                prop_assert_eq!(&got, &next);
+                model = next;
             }
         }
     }
