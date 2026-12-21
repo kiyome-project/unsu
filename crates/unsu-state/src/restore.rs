@@ -1,0 +1,222 @@
+//! The state as snapshot records (FSM-3; `snapshot.md` §5, §6): a
+//! [`Restore`] rebuilds it from records, and [`Data::register_records`] and
+//! [`index_records`] give the records a save writes that are not stored
+//! objects as they are. The record types and their order are `unsu-fsm`'s.
+
+use std::sync::Arc;
+
+use unsu_structs::{
+    AutopilotConfig, Coordinate, DirEntry, HealthCheck, IndexEntry, Node, PreparedQuery,
+    RegisterRequest, Session, SystemMetadataEntry,
+};
+
+use crate::data::{Data, Snapshot, Store};
+use crate::table::{IndexKey, Table};
+
+type State = kiyome_state::State<Data, Table>;
+/// An index record's name and where its value comes from.
+type Mirror = (&'static str, fn(&State) -> u64);
+
+/// Index records Consul keeps equal to another index, and where each one's
+/// value comes from: a save derives them, a restore drops them.
+// ruling: in all three 2.1.1 snapshots `peer.~:nodes`, `peer.~:services` and `peer.~:checks`
+// equal the `nodes`, `services` and `checks` records, and `service_kind.typical` equals
+// `peer.~:service_kind.typical` (Phase 1: 54, 22, 22, 54; Phase 0: all 30; Phase 1 wire: 37, 37,
+// 36, 37), so they are derived on save and never go stale after a write.
+const MIRRORS: [Mirror; 4] = [
+    ("peer.~:checks", |s| s.table_index(Table::Checks)),
+    ("peer.~:nodes", |s| s.table_index(Table::Nodes)),
+    ("peer.~:services", |s| s.table_index(Table::Services)),
+    ("service_kind.typical", |s| {
+        s.index_entry(&IndexKey::ServiceKind)
+    }),
+];
+
+/// A state rebuilt from snapshot records, off the store: nothing is visible
+/// until [`install`](Self::install), so a restore that fails half way leaves
+/// the store as it was.
+///
+/// Every object is stored as the record has it, `CreateIndex` and
+/// `ModifyIndex` included, and joins the secondary indexes a write would
+/// put it in. Lock delays start empty: they are local to a replica.
+#[derive(Debug, Default)]
+pub struct Restore {
+    data: Data,
+    tables: Vec<(Table, u64)>,
+}
+
+impl Restore {
+    /// An empty state.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A Register record (§6): the node, and its `Service`, `Check` and
+    /// `Checks` if set. A service without an ID takes its name, as on a
+    /// write; a check belongs to the record's node.
+    pub fn register(&mut self, req: RegisterRequest) {
+        let node = Node {
+            id: req.id,
+            node: req.node.clone(),
+            address: req.address,
+            datacenter: req.datacenter,
+            tagged_addresses: req.tagged_addresses,
+            meta: req.node_meta,
+            locality: req.locality,
+            peer_name: req.peer_name,
+            create_index: req.create_index,
+            modify_index: req.modify_index,
+            ..Node::default()
+        };
+        // Every record of a node carries the node. Consul writes the same one each time, but
+        // with its maps in Go's random order: the first record (the node's own) is kept.
+        self.data
+            .nodes
+            .entry(req.node.clone())
+            .or_insert_with(|| Arc::new(node));
+        if let Some(mut s) = req.service {
+            if s.id.is_empty() {
+                s.id.clone_from(&s.service);
+            }
+            self.data.put_service(&req.node, Arc::new(*s));
+        }
+        let checks = req.check.map(|c| *c).into_iter();
+        for c in checks.chain(req.checks.into_iter().flatten()) {
+            self.data.put_check(Arc::new(HealthCheck {
+                node: req.node.clone(),
+                ..c
+            }));
+        }
+    }
+
+    /// A coordinate record: each coordinate under its node and segment.
+    pub fn coordinates(&mut self, batch: Vec<Coordinate>) {
+        for c in batch {
+            let key = (c.node.clone(), c.segment.clone());
+            self.data.coordinates.insert(key, Arc::new(c));
+        }
+    }
+
+    /// A session record.
+    pub fn session(&mut self, session: Session) {
+        self.data.put_session(Arc::new(session));
+    }
+
+    /// A KV record, with its lock.
+    pub fn kv(&mut self, entry: DirEntry) {
+        self.data.put_kv(Arc::new(entry));
+    }
+
+    /// A tombstone record.
+    pub fn tombstone(&mut self, entry: DirEntry) {
+        self.data
+            .tombstones
+            .insert(entry.key.clone(), Arc::new(entry));
+    }
+
+    /// A prepared query record.
+    pub fn prepared_query(&mut self, query: PreparedQuery) {
+        self.data.put_query(Arc::new(query));
+    }
+
+    /// The autopilot record.
+    pub fn autopilot(&mut self, config: AutopilotConfig) {
+        self.data.autopilot = Some(Arc::new(config));
+    }
+
+    /// A system metadata record.
+    pub fn system_metadata(&mut self, entry: SystemMetadataEntry) {
+        self.data
+            .metadata
+            .insert(entry.key.clone(), Arc::new(entry));
+    }
+
+    /// An index record: a table's index, a named entry
+    /// ([`IndexKey::from_name`]), a mirror the save derives (dropped), or
+    /// else an index unsu does not model, kept for the next save.
+    pub fn index(&mut self, entry: IndexEntry) {
+        let IndexEntry { key, value } = entry;
+        if let Some(t) = Table::from_name(&key) {
+            self.tables.push((t, value));
+        } else if let Some(k) = IndexKey::from_name(&key) {
+            self.data.index_entries.insert(k, value);
+        } else if !MIRRORS.iter().any(|(m, _)| *m == key) {
+            self.data.other_index.insert(key, value);
+        }
+    }
+
+    /// A record of a type unsu does not model, kept as it is.
+    pub fn opaque(&mut self, kind: u8, raw: &[u8]) {
+        self.data.opaque.push_back((kind, raw.into()));
+    }
+
+    /// Replaces the store's state with this one at Raft `index` and wakes
+    /// every watch. The index may be lower than the store's (BQ-2).
+    ///
+    /// # Errors
+    /// [`kiyome_state::Error::ZeroIndex`] for index 0; the store is then
+    /// unchanged.
+    pub fn install(self, store: &mut Store, index: u64) -> Result<Snapshot, kiyome_state::Error> {
+        store.install(index, self.data, self.tables)
+    }
+}
+
+impl Data {
+    /// The Register records of a snapshot (§6, §8.3): per node, by name, one
+    /// for the node, then one per service and one per check, by ID. Each
+    /// carries the node's fields and indexes.
+    pub fn register_records(&self) -> impl Iterator<Item = RegisterRequest> + '_ {
+        self.nodes.values().flat_map(move |n| {
+            let node = RegisterRequest {
+                id: n.id.clone(),
+                node: n.node.clone(),
+                address: n.address.clone(),
+                datacenter: n.datacenter.clone(),
+                tagged_addresses: n.tagged_addresses.clone(),
+                node_meta: n.meta.clone(),
+                locality: n.locality.clone(),
+                peer_name: n.peer_name.clone(),
+                create_index: n.create_index,
+                modify_index: n.modify_index,
+                ..RegisterRequest::default()
+            };
+            let services = self.node_services(&n.node).map({
+                let node = node.clone();
+                move |s| RegisterRequest {
+                    service: Some(Box::new((**s).clone())),
+                    ..node.clone()
+                }
+            });
+            let checks = self.node_checks(&n.node).map({
+                let node = node.clone();
+                move |c| RegisterRequest {
+                    check: Some(Box::new((**c).clone())),
+                    ..node.clone()
+                }
+            });
+            std::iter::once(node).chain(services).chain(checks)
+        })
+    }
+}
+
+/// The index records of a snapshot of `state`, sorted by name (§6): every
+/// table index, every named entry, the derived mirrors of a table or entry
+/// that was written, and the index records unsu keeps without modelling.
+#[must_use]
+pub fn index_records(state: &State) -> Vec<IndexEntry> {
+    let mirrors = MIRRORS
+        .iter()
+        .map(|(name, of)| ((*name).to_owned(), of(state)))
+        .filter(|(_, i)| *i > 0);
+    let mut out: Vec<IndexEntry> = state
+        .table_indexes()
+        .map(|(t, i)| (t.name().to_owned(), i))
+        .chain(state.index_entries().map(|(k, i)| (k.name(), i)))
+        .chain(state.other_index_entries().map(|(k, i)| (k.to_owned(), i)))
+        .chain(mirrors)
+        .map(|(key, value)| IndexEntry { key, value })
+        .collect();
+    out.sort_by(|a, b| a.key.cmp(&b.key));
+    out
+}

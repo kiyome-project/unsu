@@ -10,6 +10,9 @@
 //!   ([`TableIndexFor::table_index_for`]) or of a named [`IndexKey`] entry
 //!   ([`Data::service_index`]), as `http-api.md` §3.4.2 records per route;
 //!   KV reads report theirs through [`KvRead`].
+//! - A [`Restore`] rebuilds the state from snapshot records off the store
+//!   and installs it; [`Data::register_records`] and [`index_records`] give
+//!   the records a save writes.
 //!
 //! Stored objects are the `unsu-structs` wire types, kept as `Arc`s and
 //! replaced whole on write.
@@ -22,6 +25,7 @@ mod error;
 mod kv;
 mod metadata;
 mod query;
+mod restore;
 mod session;
 mod table;
 mod txn;
@@ -30,5 +34,6 @@ mod watch;
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
 pub use error::StateError;
 pub use kv::KvRead;
+pub use restore::{Restore, index_records};
 pub use table::{IndexKey, Table};
 pub use watch::WatchKey;

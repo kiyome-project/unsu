@@ -93,6 +93,21 @@ impl Data {
         self.tombstones.values()
     }
 
+    /// Stores `entry` under its key with its lock index, replacing the one
+    /// there.
+    pub(crate) fn put_kv(&mut self, entry: Arc<DirEntry>) {
+        let key = entry.key.clone();
+        if let Some(old) = self.kvs.get(&key) {
+            self.kvs_by_session
+                .remove(&(old.session.clone(), key.clone()));
+        }
+        if !entry.session.is_empty() {
+            self.kvs_by_session
+                .insert((entry.session.clone(), key.clone()));
+        }
+        self.kvs.insert(key, entry);
+    }
+
     /// Whether an acquire of `key` at `now` (Unix nanoseconds) falls within
     /// a lock delay: the leader refuses it before proposing it (the HTTP
     /// answer is `false`).
@@ -262,16 +277,7 @@ impl Write<'_> {
             return;
         }
         let key = new.key.clone();
-        let data = self.data_mut();
-        if let Some(old) = old {
-            data.kvs_by_session
-                .remove(&(old.session.clone(), key.clone()));
-        }
-        if !new.session.is_empty() {
-            data.kvs_by_session
-                .insert((new.session.clone(), key.clone()));
-        }
-        data.kvs.insert(key.clone(), Arc::new(new));
+        self.data_mut().put_kv(Arc::new(new));
         self.touch(Table::Kvs, &[WatchKey::KvKey(key)]);
     }
 

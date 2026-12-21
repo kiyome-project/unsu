@@ -76,7 +76,9 @@ impl Table {
 ///   of a node check or a node update on a node with one; it goes with the
 ///   last instance, which sets `ServiceLastExtinction`;
 /// - `ServiceKind`: node inserts and updates and service writes and
-///   deletes, not node deletes.
+///   deletes, not node deletes;
+/// - `KindServiceNames`: the first instance of a service name and the
+///   removal of its last.
 // ruling: `Node(n)` moves on writes of the node's services and checks too — `http-api.md` §4.3
 // says `catalog/node/:node` answers "an index of the node's entries"; the snapshot's
 // `peer.~:node.*` values (node ModifyIndex) do not contradict it.
@@ -90,12 +92,18 @@ pub enum IndexKey {
     ServiceKind,
     /// `peer.~:service_last_extinction`
     ServiceLastExtinction,
+    /// `kind_service_names.typical`
+    // ruling: it moves when a service name gains its first instance or loses its last — in the
+    // Phase 1 wire snapshot it is 36 (`api-1`, a new name) while `services` is 37 (`api-2`, the
+    // same name again); in the other two it equals the last new name (22) or extinction (30).
+    KindServiceNames,
 }
 
 const NODE: &str = "peer.~:node.";
 const SERVICE: &str = "peer.~:service.";
 const SERVICE_KIND: &str = "peer.~:service_kind.typical";
 const SERVICE_LAST_EXTINCTION: &str = "peer.~:service_last_extinction";
+const KIND_SERVICE_NAMES: &str = "kind_service_names.typical";
 
 impl IndexKey {
     /// The entry's key in snapshot index records.
@@ -106,6 +114,7 @@ impl IndexKey {
             Self::Service(s) => format!("{SERVICE}{s}"),
             Self::ServiceKind => SERVICE_KIND.to_owned(),
             Self::ServiceLastExtinction => SERVICE_LAST_EXTINCTION.to_owned(),
+            Self::KindServiceNames => KIND_SERVICE_NAMES.to_owned(),
         }
     }
 
@@ -115,6 +124,7 @@ impl IndexKey {
         match name {
             SERVICE_KIND => Some(Self::ServiceKind),
             SERVICE_LAST_EXTINCTION => Some(Self::ServiceLastExtinction),
+            KIND_SERVICE_NAMES => Some(Self::KindServiceNames),
             _ => name
                 .strip_prefix(NODE)
                 .map(|n| Self::Node(n.to_owned()))

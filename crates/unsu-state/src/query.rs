@@ -31,6 +31,25 @@ impl Data {
         })
     }
 
+    /// Stores `query` under its ID with its name and session indexes,
+    /// replacing the one there.
+    pub(crate) fn put_query(&mut self, query: Arc<PreparedQuery>) {
+        let id = query.id.clone();
+        if let Some(old) = self.queries.get(&id) {
+            self.queries_by_name.remove(&old.name);
+            self.queries_by_session
+                .remove(&(old.session.clone(), id.clone()));
+        }
+        if !query.name.is_empty() {
+            self.queries_by_name.insert(query.name.clone(), id.clone());
+        }
+        if !query.session.is_empty() {
+            self.queries_by_session
+                .insert((query.session.clone(), id.clone()));
+        }
+        self.queries.insert(id, query);
+    }
+
     /// All queries, by ID.
     pub fn prepared_queries(&self) -> impl Iterator<Item = &Arc<PreparedQuery>> {
         self.queries.values()
@@ -215,20 +234,7 @@ impl Write<'_> {
             return;
         }
         let id = new.id.clone();
-        let data = self.data_mut();
-        if let Some(old) = old {
-            data.queries_by_name.remove(&old.name);
-            data.queries_by_session
-                .remove(&(old.session.clone(), id.clone()));
-        }
-        if !new.name.is_empty() {
-            data.queries_by_name.insert(new.name.clone(), id.clone());
-        }
-        if !new.session.is_empty() {
-            data.queries_by_session
-                .insert((new.session.clone(), id.clone()));
-        }
-        data.queries.insert(id.clone(), Arc::new(new));
+        self.data_mut().put_query(Arc::new(new));
         self.touch(Table::PreparedQueries, &[WatchKey::Query(id)]);
     }
 

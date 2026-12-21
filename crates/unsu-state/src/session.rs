@@ -52,6 +52,19 @@ impl Data {
         self.sessions.values()
     }
 
+    /// Stores `session` under its ID with its node index, replacing the one
+    /// there.
+    pub(crate) fn put_session(&mut self, session: Arc<Session>) {
+        let id = session.id.clone();
+        if let Some(old) = self.sessions.get(&id) {
+            self.sessions_by_node
+                .remove(&(old.node.clone(), id.clone()));
+        }
+        self.sessions_by_node
+            .insert((session.node.clone(), id.clone()));
+        self.sessions.insert(id, session);
+    }
+
     /// The sessions of `node`, by ID.
     pub fn node_sessions<'a>(&'a self, node: &'a str) -> impl Iterator<Item = &'a Arc<Session>> {
         self.sessions_by_node
@@ -128,9 +141,7 @@ impl Write<'_> {
         let index = self.index();
         (s.create_index, s.modify_index) = (index, index);
         let id = s.id.clone();
-        let data = self.data_mut();
-        data.sessions_by_node.insert((s.node.clone(), id.clone()));
-        data.sessions.insert(id.clone(), Arc::new(s));
+        self.data_mut().put_session(Arc::new(s));
         self.touch(Table::Sessions, &[WatchKey::Session(id.clone())]);
         Ok(id)
     }

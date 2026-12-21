@@ -345,15 +345,15 @@ impl Write<'_> {
         if !stamp(&mut service, old.as_deref(), self.index()) {
             return Ok(());
         }
+        let name = service.service.clone();
+        let new_name = members(&self.data().services_by_name, &name)
+            .next()
+            .is_none();
         let mut keys = vec![
-            WatchKey::ServiceName(service.service.clone()),
+            WatchKey::ServiceName(name.clone()),
             WatchKey::NodeServices(node.to_owned()),
         ];
-        let name = service.service.clone();
-        let data = self.data_mut();
         if let Some(old) = &old {
-            data.services_by_name
-                .remove(&(old.service.clone(), k.clone()));
             keys.push(WatchKey::ServiceName(old.service.clone()));
             if old.service != name {
                 // Its checks now belong to the new name's readers.
@@ -361,13 +361,15 @@ impl Write<'_> {
                 keys.push(WatchKey::ServiceChecks(name.clone()));
             }
         }
-        data.services_by_name.insert((name.clone(), k.clone()));
-        data.services.insert(k, Arc::new(service));
+        self.data_mut().put_service(node, Arc::new(service));
         self.touch(Table::Services, &keys);
         if let Some(old) = old {
             self.move_service_entry(&old.service);
         }
         self.move_service_entry(&name);
+        if new_name {
+            self.set_entry(IndexKey::KindServiceNames);
+        }
         self.set_entry(IndexKey::Node(node.to_owned()));
         self.set_entry(IndexKey::ServiceKind);
         Ok(())
@@ -415,21 +417,12 @@ impl Write<'_> {
         keys.extend(self.service_checks_key(&check));
         if let Some(old) = old {
             keys.extend(self.service_checks_key(&old));
-            self.unindex_check(&old);
             self.move_check_entries(&old);
         }
         self.move_check_entries(&check);
-        let data = self.data_mut();
-        data.checks_by_status
-            .insert((check.status.clone(), k.clone()));
-        data.checks_by_service.insert((
-            check.node.clone(),
-            check.service_id.clone(),
-            check.check_id.clone(),
-        ));
         let critical = check.status == CRITICAL;
         let (node, id) = (check.node.clone(), check.check_id.clone());
-        data.checks.insert(k, Arc::new(check));
+        self.data_mut().put_check(Arc::new(check));
         self.touch(Table::Checks, &keys);
         if critical {
             self.invalidate_check_sessions(&node, &id);
@@ -515,7 +508,7 @@ impl Write<'_> {
         let Some(old) = self.data_mut().checks.remove(&key(node, id)) else {
             return;
         };
-        self.unindex_check(&old);
+        self.data_mut().unindex_check(&old);
         self.move_check_entries(&old);
         let mut keys = vec![WatchKey::NodeChecks(node.to_owned())];
         keys.extend(self.service_checks_key(&old));
@@ -551,6 +544,7 @@ impl Write<'_> {
                 .index_entries
                 .remove(&IndexKey::Service(name.to_owned()));
             self.set_entry(IndexKey::ServiceLastExtinction);
+            self.set_entry(IndexKey::KindServiceNames);
         }
     }
 
@@ -578,13 +572,43 @@ impl Write<'_> {
         }
         self.set_entry(IndexKey::Node(check.node.clone()));
     }
+}
+
+/// Storing objects with their secondary indexes, for writes and restores
+/// alike.
+impl Data {
+    /// Stores `service` on `node` under its ID, replacing the one there.
+    pub(crate) fn put_service(&mut self, node: &str, service: Arc<NodeService>) {
+        let k = key(node, &service.id);
+        let name = service.service.clone();
+        if let Some(old) = self.services.insert(k.clone(), service) {
+            self.services_by_name
+                .remove(&(old.service.clone(), k.clone()));
+        }
+        self.services_by_name.insert((name, k));
+    }
+
+    /// Stores `check` on its node under its ID, replacing the one there.
+    pub(crate) fn put_check(&mut self, check: Arc<HealthCheck>) {
+        let k = key(&check.node, &check.check_id);
+        let status = check.status.clone();
+        let by_service = (
+            check.node.clone(),
+            check.service_id.clone(),
+            check.check_id.clone(),
+        );
+        if let Some(old) = self.checks.insert(k.clone(), check) {
+            self.unindex_check(&old);
+        }
+        self.checks_by_status.insert((status, k));
+        self.checks_by_service.insert(by_service);
+    }
 
     /// Removes `check` from the check indexes.
-    fn unindex_check(&mut self, check: &HealthCheck) {
-        let data = self.data_mut();
-        data.checks_by_status
+    pub(crate) fn unindex_check(&mut self, check: &HealthCheck) {
+        self.checks_by_status
             .remove(&(check.status.clone(), key(&check.node, &check.check_id)));
-        data.checks_by_service.remove(&(
+        self.checks_by_service.remove(&(
             check.node.clone(),
             check.service_id.clone(),
             check.check_id.clone(),
