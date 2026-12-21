@@ -24,7 +24,7 @@
 |---|---|---|
 | Member reconciler | Serf LAN members → catalog nodes + `serfHealth`, reap failed/left members after `reconnect_timeout` | event-ordering scenarios, fake clock |
 | Session timers | TTL expiry (with `session_ttl_min`), invalidation on check failure, `lock-delay` | fake clock, property: no lock held by an invalid session |
-| Tombstone GC | Batch reap of KV tombstones after `tombstone_gc` | index monotonicity for blocking queries |
+| Tombstone GC | Batch reap of KV tombstones 15 minutes after the delete, at a 30 s granularity (`protocol/server.md` §7; Consul has no config key for it) | index monotonicity for blocking queries |
 | ACL | token expiry reaping, replication from the primary DC (policies, roles, global tokens, auth methods, binding rules), bootstrap | replication catch-up, conflict, `down_policy` |
 | Connect CA manager | initialise provider, root rotation with cross-signing, intermediate renewal, leaf signing rate limits (`csr_max_per_second`, `csr_max_concurrent`) | crypto KATs, rotation scenarios |
 | Config-entry replication | secondaries pull from the primary; intention replication | table-driven |
