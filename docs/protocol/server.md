@@ -1,0 +1,373 @@
+# Consul server leader behaviour
+
+Status: Phase 1 M4a task 3, 2026-12-21. What a Consul server leader does besides serving RPC: bootstrap, the member reconciler and `serfHealth`, sessions (TTL timers, lock delay, invalidation), tombstone GC, coordinate batching and Autopilot. It closes the "Carried from M2" and "Carried from M3" items of the Phase 1 plan that name these subsystems. Rules are marked **(v1.16.1)** when they come from the MPL source at that tag and **(obs: RUN)** when the 2.1.1 reference binary showed them; where both exist, the observation decides. Gaps are marked *open*, with the method that would close them (section 11).
+
+## 1. Sources (CR-1)
+
+| Source | Licence | Used for |
+|---|---|---|
+| `hashicorp/consul` at tag v1.16.1. `LICENSE` opened first: "Copyright (c) 2013 HashiCorp, Inc." and "Mozilla Public License, version 2.0" (matches `licenses.md` section 3). Files read: `agent/consul/{leader.go, server_oss.go, session_ttl.go, session_endpoint.go, kvs_endpoint.go, txn_endpoint.go, coordinate_endpoint.go, autopilot.go, autopilot_oss.go, server_serf.go, stats_fetcher.go, status_endpoint.go, snapshot_endpoint.go, config.go}`, `agent/consul/state/{session.go, kvs.go, graveyard.go, tombstone_gc.go}`, the session, check and node invalidation parts of `agent/consul/state/catalog.go`, `agent/consul/fsm/commands_oss.go` (the tombstone case only), `agent/structs/{structs.go, catalog.go}` (constants), `agent/metadata/server.go`, `agent/config/{default.go, builder.go}`, `agent/agent.go` (`sendCoordinate`) and `lib/cluster.go`. Each begins with the `MPL-2.0` SPDX header; none is generated or vendored. | MPL-2.0 (root `LICENSE`, `licenses.md` section 5: "whole tree of v1.16.0 to v1.16.3") | Every rule marked (v1.16.1). The 2.1.1 binary embeds a newer version of the same code, so each rule was checked against the binary where a run is named. *Where it was not checked, it is source-only and says so.* |
+| Consul documentation, fetched 2026-12-21 with a page-to-text tool that summarises (so the quotes are the tool's, not checked against the raw pages): <https://developer.hashicorp.com/consul/docs/manage/scale/autopilot>, `.../docs/automate/session`, `.../docs/reference/agent/configuration-file/{general,bootstrap,gossip}` | public docs | Autopilot health definition, stabilisation, dead-server cleanup; session TTL contract, lock delay range, invalidation causes; `session_ttl_min`, `reconnect_timeout`, `bootstrap_expect`. The `gossip` page holds none of the coordinate or tombstone keys. |
+| Consul 2.1.1 reference binary as a black box (image pinned by digest in `devenv/compose.yaml`), runs of section 2 | observed | Everything marked (obs: RUN) |
+| `fixtures/snapshot/consul-2.1.1/oracle.json`, `fixtures/config/golden/server.json` | observed (project fixtures) | The `serfHealth` check shape (every field, `Name` `Serf Health Status`); the 2.1.1 values of `ConsulCoordinateUpdate*`, `SyncCoordinate*`, `Autopilot*`, `BootstrapExpect` |
+| `docs/protocol/{http-api,gossip,snapshot,config,feature-delta}.md` | project documents | Context and cross references |
+
+**Not read.** `hashicorp/raft-autopilot` (the library behind `autopilot.New` in `autopilot.go`) and `hashicorp/raft`. The brief allows `raft` for Raft-library constants only and none was needed; `raft-autopilot` is not on the allowed list. Its rules (health, promotion, dead-server limits, `FailureTolerance`) therefore rest on the public page and on observation, and section 9 says where that is thin. *Source question for the controller:* may the protocol team read `raft-autopilot` at the version in the v1.16.1 `go.mod`? It is MPL-2.0 like `serf` and `memberlist`.
+
+No BUSL source was read. Nothing from the 2.1.1 repository was opened, only the binary was run.
+
+## 2. Observation method
+
+Every run: the 2.1.1 image on private podman networks created with `--internal` and static IPs, no published ports, no agent on a network with egress (the Python client container sits on the same internal networks). Agents run with `log_level = "debug"`, `retry_join` by static IP and pinned `node_id`. The host clock stamps every line (containers share it), millisecond resolution. Scripts, configurations and the raw logs are in `fixtures/server/` (`PROVENANCE`). The `reference` profile was not used, because the experiments kill servers and change their configuration.
+
+| Cluster | Members | Network | Notes |
+|---|---|---|---|
+| **M** | servers `s1` to `s3` (`bootstrap_expect = 3`), client `c1`; later `s4`, `s5` | `unsu_m4t3` 10.89.243.0/24 | Main cluster. `s4` and `s5` carry node IDs ending 04 and 05, and `c1` already had 04: a collision (my mistake). Raft and Autopilot results do not depend on the catalog and are kept; runs that read the catalog after `s4` joined (`r1.py` at 15:34, the `consul` service list of `s4`) are discarded and the first clean runs are used |
+| **A** | one server `ta` (`bootstrap_expect = 1`) | `unsu_m4t3b` 10.89.244.0/24 | Tombstone run T1 and `session_ttl_min` run SM |
+| **B** | servers `b1` to `b3`, client `bc`; `reconnect_timeout = "60s"` on the servers | `unsu_m4t3b` | Tombstone run T2 (leader change), reap run RP |
+| **D**, **E** | `d1` to `d4`; `e1`, `e2` | `unsu_m4t3` | Bootstrap runs BS |
+
+Run letters (all 2026-12-21; `n` is the number of samples; one sample is one event unless said):
+
+| Run | What | Method | Files |
+|---|---|---|---|
+| **T1** | Tombstone reap timing and prefix index | Cluster A. Three prefixes with keys `a`, `b`, `c`; delete the highest key of `tb1/`, the lowest of `tb2/` (same second) and the middle one of `tb3/` 60 s later; poll prefix reads (`?recurse`, a missing key, the root) every second for 19 min | `t1.py`, `t1.log` |
+| **T2** | The same after a leader change | Cluster B. Delete at t0, `POST /v1/operator/raft/transfer-leader` at t0 + 300 s, a second delete at t0 + 360 s; poll for 26 min | `t2.py`, `t2.log` |
+| **E2** | Client failure, leave, force-leave | Cluster M. `podman kill`, `podman start`, `podman stop` (SIGTERM, a client leaves by default), `consul force-leave`; watcher polls `/v1/health/node/c1`, `/v1/catalog/node/c1`, `/v1/agent/members` every 0.2 s | `watch.py`, `e2a`-`e2d.log` |
+| **E3** | Server failure and rejoin | Cluster M. `podman kill m4t3-s3` (the server has no leave on SIGKILL), then `podman start`; watcher polls serfHealth, catalog, Raft configuration and autopilot health every 0.3 s | `watch2.py`, `e3a.log`, `e3b.log`, `agent-logs/s1.txt` |
+| **S1** | Session TTL expiry | 5 sessions with TTL 10 s, one with 20 s and one with 30 s, no renew, `session/info` polled every 50 ms. Two runs (n = 10 at 10 s) | `s1.py`, `s1.log` (second run; the first run's numbers are in 6.2) |
+| **S2** | Lock delay and renew | Sessions with `LockDelay` 10 s (release and delete), TTL 10 s, 120 s; a second session on another key polls `?acquire` every 100 ms. Two runs | `s2.py`, `s2.log` |
+| **S3**, **S3b** | Invalidation by a check, by a deleted check, by a deleted node | A catalog-only node `ext1` with `serfHealth` and `chk1`; session with `Checks: ["chk1"]` on it, lock delay 8 s, a second session on `s2` polls `?acquire`. S3b starts 2 s after the leader's reconcile tick so that the reconciler cannot remove `ext1` during the run | `s3b.py`, `s3b.log`, `s3-first-run.log` |
+| **S4** | A session on a node whose agent is killed | Session on `c1` holding a key, lock delay 8 s; `podman kill m4t3-c1` | `s4.py`, `s4.log` |
+| **S5** | Leader change with a TTL session | TTL 10 s, `transfer-leader` at 12 s | `s5.py`, `logs/s5-first-run.txt` |
+| **S6** | Snapshot restore with a TTL session | TTL 10 s, `consul snapshot save` at 2 s, `consul snapshot restore` at 8 s | `s6.py`, `s6.log` |
+| **SM** | `session_ttl_min` | Cluster A restarted with `session_ttl_min = "30s"` | in this document |
+| **TX** | Lock delay in a transaction | `lock` verb of `PUT /v1/txn` during and after a delay | `tx.py`, `tx.log` |
+| **C1** | Coordinate batch latency and the agent's sync interval | Update for a catalog-only node `ext9` through `PUT /v1/coordinate/update`, read `coordinate/node/ext9` every 20 ms until the value shows (n = 24, random gaps); in parallel a blocking watch on `/v1/coordinate/nodes` records when each agent's coordinate changes | `c1.py`, `c1.log` |
+| **C2** | Coordinate batch size and overflow | Cluster A, 700 catalog nodes; N updates in under 0.4 s, wait 7.5 s, difference of `last_log_index` and number of coordinates holding the new value | `c2.py`, `c2.log`, `agent-logs/ta.txt` |
+| **AP1** to **AP8** | Autopilot: AP1 `last_contact_threshold` 1 ms; AP2 `max_trailing_logs` 0 under about 120 PUTs/s; AP8 the same load with the default 250 (control); AP3 `cleanup_dead_servers` false; AP4 `min_quorum`; AP5 `server_stabilization_time` 30 s with three joining servers; AP6 five voters, two killed at once; AP7 a dead non-voter | Cluster M. `operator autopilot set-config`, `podman kill` and `podman start`; watchers poll `/v1/operator/autopilot/health` and `/v1/operator/raft/configuration` every 0.25 to 0.4 s and print every change | `ap.py`, `ap5.py`, `watch2.py`, `load.py`, `ap1`-`ap8.log`, `load.log`, `load2.log`, `agent-logs/s1.txt`, `s2.txt`, `s3.txt` |
+| **LV1**, **LV2** | `consul leave` of a follower and of the leader | Cluster M | `lv1.log`, `lv2.log` |
+| **RP** | Reap after `reconnect_timeout` | Cluster B, `podman kill m4t3-bc` | `reap1.log` |
+| **R1**, **R2** | Periodic and leader-change reconcile | Delete a client's `serfHealth` (or the node) and time its return; delete it and transfer leadership 2 s later | `r1.py`, `r2.py`, `logs/r1-first-run.txt`, `logs/r2-first-run.txt` |
+| **BS-A** to **BS-E** | Bootstrap | Clusters D and E, section 3 | `agent-logs/{d1..d4,e1,e2}.txt` |
+
+## 3. Bootstrap
+
+**The `expect` tag.** A server with `bootstrap_expect = N`, N not 0, advertises the Serf tag `expect = "N"`; it is also read on every member (v1.16.1 `agent/metadata/server.go`; obs: `logs/members-tags.txt`: `expect: "3"` on all three servers of M, none on the client). The tag stays after the cluster is bootstrapped. This closes `gossip.md` section 4's open "value other than 1 not observed". `bootstrap = true` is the tag `bootstrap` (`gossip.md` section 4).
+
+**When a server tries (v1.16.1 `server_serf.go`).** `maybeBootstrap` runs on every server whose in-memory `BootstrapExpect` is non-zero, each time a LAN server (segment empty) joins, including itself. In this order:
+
+1. The Raft store's last index is not 0: log `Raft data found, disabling bootstrap mode`, set `BootstrapExpect = 0`, stop. (obs BS-C: all three restarted servers logged it within 5 ms of start, before any election; election after a restart took 5.3 s: the randomised heartbeat timeout.)
+2. For each known server: another datacenter is ignored with a warning; a member whose `expect` tag is non-zero and differs from this server's `BootstrapExpect` logs the error `Member has a conflicting expect value. All nodes should expect the same number.` and the function returns **without** disabling itself (it tries again on the next join); a member with the `bootstrap` tag logs `Member has bootstrap mode. Expect disabled.` and returns.
+3. Fewer voters than `BootstrapExpect`: return. (Read replicas do not count; they are Enterprise, `feature-delta.md`.)
+4. Ask every known server `Status.Peers` (an RPC; retried with a pause that doubles each attempt, constant not read): if any answers with a non-empty list, log `Existing Raft peers reported by server, disabling bootstrap mode`, set `BootstrapExpect = 0`, stop.
+5. Log `Found expected number of peers, attempting bootstrap` with the addresses, call Raft `BootstrapCluster` with every known server (voter, or non-voter for a read replica; the server ID is the node ID tag), set `BootstrapExpect = 0`.
+
+Observed (obs BS-A, BS-B, BS-C, BS-D):
+
+| Case | Result |
+|---|---|
+| 2 of 3 servers (`expect = 3`) up for 25 s | No election: `no known peers, aborting election` (WARN), `/v1/status/leader` is `""` and `/v1/status/peers` is `[]` on both |
+| the third starts | `d1` (running) and `d3` (the new server, 0.4 s after its start, 15:17:00.024) log `Found expected number of peers, attempting bootstrap` with the three addresses (the logs of `d2` were not kept); a leader (`d2`) is elected 3.4 to 3.6 s later after a short election race (`d1` logged `lost leadership because received a requestVote with a newer term`). Terminal output: `logs/bs-a-terminal.txt` |
+| expects 3, 3, 2 | `conflicting expect value` errors on all (15:17:27.0, within 0.7 s of the start); no leader after 40 s; `/v1/status/leader` `""`. The third restarted with `expect = 3`: `d3` alone logged `Found expected number of peers` (15:18:14.144) and was elected 8.0 s later (15:18:22.145); the other two saw a tag update, not a join, and logged nothing, as the join trigger of step 2 says |
+| restart of all three with data | `Raft data found, disabling bootstrap mode`; leader after 5.3 s |
+| a fourth server, empty data, `expect = 3`, joins the running cluster | `Existing Raft peers reported by server, disabling bootstrap mode: server=d3`; it joins as a non-voter and is promoted (sections 9.4 and 9.5) |
+| `bootstrap = true`, one server | Starts as follower, `heartbeat timeout reached, starting election` 9.26 s after start (the timeout is randomised, `config.md` section 9.7), `votesNeeded=1`, leader, one voter in `list-peers`; log `bootstrap = true: do not enable unless necessary` |
+| `bootstrap = true` on a second server that joins the first | The leader refuses the Raft peer: `Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.` (v1.16.1 `joinConsulServer`; obs on both servers). The second server elected itself leader of its own Raft 6.3 s after joining (a split: the leader's catalog lists it, `list-peers` does not) |
+
+An implementation needs: the `expect` and `bootstrap` tags, steps 1 to 5 on each join, the peers query, and the refusal of a second bootstrap server. `bootstrap_expect = 1` behaves as `bootstrap` (`config.md` section 3).
+
+**Default Autopilot configuration** is written by the first leader after the barrier if the state holds none (`getOrCreateAutopilotConfig`, v1.16.1), through a Raft apply of an `AutopilotRequestType` entry with the server's configuration (`config.md`: the `autopilot` keys count at bootstrap only). `CreateIndex` 4 on a fresh cluster is `http-api.md` section 7.4.
+
+## 4. The leader loop
+
+(v1.16.1 `leader.go`.) On leadership the server starts a loop that:
+
+1. Sends the user event `consul:new-leader` with its node name as payload.
+2. Applies a Raft barrier (timeout 2 min). On failure it waits and retries after the interval below.
+3. On the first success runs `establishLeadership`. In this order (Phase 1 items): enable tombstone GC and hint the last Raft index (section 7); rebuild the session timers from the state (section 6.2); write the default Autopilot configuration if absent; enable Autopilot's periodic work. The remainder (ACL bootstrap, config entry and CA work, peering) is outside Phase 1. If it fails, the server revokes leadership and tries to transfer it.
+4. Runs a full reconcile (section 5.7).
+5. Then waits on: the reconcile timer (60 s, restarted at every reconcile), the reconcile channel (one Serf member event at a time; an event is **dropped** when the channel is full, the periodic reconcile repairs it), the tombstone channel (`go reapTombstones(index)`), and `reassertLeaderCh`.
+
+On loss of leadership (`revokeLeadership`): tombstone GC is disabled and its timers dropped; every session timer is stopped; Autopilot's periodic work stops. **A snapshot restore** (`Snapshot.Restore` through the leader) signals `reassertLeaderCh`, which runs `revokeLeadership` then `establishLeadership` again: session timers and tombstone clock restart as after a leader change (obs S6, 6.2; source for the tombstone part).
+
+## 5. The member reconciler
+
+The leader keeps the catalog in step with the LAN Serf pool. Serf member events (join, leave, failed, update, reap) for members of this datacenter (role `node`, or role `consul` with an empty segment; (v1.16.1) `shouldHandleMember`) go to `reconcileMember`, which acts on the member status:
+
+| Member status | Handler | Catalog effect |
+|---|---|---|
+| alive | `handleAliveMember` | register, section 5.1 |
+| failed | `handleFailedMember` | `serfHealth` critical, section 5.2 |
+| left, or reaped | `handleLeftMember`, `handleReapMember` | deregister the node, section 5.3 |
+| leaving | none | nothing is written; `serfHealth` stays passing (obs E2c: `leaving` with `passing` for 0.4 s) |
+
+Handler errors are logged (`failed to reconcile member`), never returned to the loop.
+
+### 5.1 Alive
+
+If the member is a server, the leader first runs `joinConsulServer`: a server with the `bootstrap` tag is refused when another member also has it (section 3); otherwise Autopilot's `AddServer` is called (section 9.4). An error ends the handler before the register.
+
+The leader then skips the write when the node exists with the same address and, for a server, the `consul` service exists with the same `Meta`, and `serfHealth` is passing. Otherwise it applies a `RegisterRequest` (log `member joined, marking health alive`):
+
+| Field | Value |
+|---|---|
+| `Node`, `ID`, `Address` | the member name, the `id` tag, the member's address |
+| `NodeMeta` | `{consul-version: <build>}` only, where `<build>` is the version from the `build` tag (obs: `2.1.1`). When the node already exists, `TaggedAddresses` and `NodeMeta` are copied from it instead |
+| `Check` | `{Node, CheckID: "serfHealth", Name: "Serf Health Status", Status: "passing", Output: "Agent alive and reachable"}` and nothing else (`Notes`, `ServiceID`, `Definition` empty; obs, `oracle.json`) |
+| `Service` (servers only) | `ID` and `Service` `consul`, `Port` the `port` tag (obs 8300), `Weights {Passing 1, Warning 1}`, `Address` empty, no tags, `Meta`: `non_voter` and `read_replica` (`"true"` when the tag `nonvoter` or `read_replica` is `1`), `raft_version`, `serf_protocol_current`, `serf_protocol_min`, `serf_protocol_max` (the member's Serf protocol numbers), `version` (the build version), and `grpc_port` and `grpc_tls_port` when the tags give a value above 0 |
+
+Observed (cluster M, `/v1/catalog/node/s1`): service `Meta` `{grpc_tls_port: "8503", non_voter: "false", raft_version: "3", read_replica: "false", serf_protocol_current: "2", serf_protocol_max: "5", serf_protocol_min: "1", version: "2.1.1"}`; no `grpc_port` (`gossip.md`: the tag is absent). Right after the leader registers a member that is not yet synchronised by its own agent the node has `Meta` `{consul-version}` and `TaggedAddresses` null (obs BS-E: node `e2` on `e1`'s catalog); once the agent's anti-entropy runs the node carries `TaggedAddresses` `lan`, `lan_ipv4`, `wan`, `wan_ipv4` and `Meta` with `consul-network-segment` too. Those two are the agent's writes, not the leader's.
+
+### 5.2 Failed
+
+If the node is not in the catalog, nothing is written (log `ignoring failed event`). If it exists with the same address and `serfHealth` already critical, nothing is written. Otherwise a `RegisterRequest` with the node, the `id` tag, the address and one check `serfHealth` with `Status` `critical`, `Output` `Agent not live or unreachable`, and `SkipNodeUpdate` true (the node's other fields are not touched). Other checks and services of the node are **not** changed (obs E3: the `consul` service stayed registered while `serfHealth` was critical). Sessions that list `serfHealth` are invalidated by that write (section 6.4; obs S4).
+
+Timings (obs E2a, E3a): kill to `serfHealth` critical 6.0 s (client) and 5.6 s (server); the member events come from `gossip.md` section 10.
+
+### 5.3 Left and reaped
+
+If the member is the leader itself, nothing is done (log `deregistering self should be done by follower`); the next leader finishes it (obs LV2: the old leader was removed 4.96 s after its leave command, by the new leader). For a server, Autopilot's `RemoveServer` is called first (a Raft `RemoveServer`, immediately; obs LV1: `removing server by ID` and the Raft configuration change in the same millisecond as the leave event). Then, if the node exists, `DeregisterRequest{Node}`: the node, all its services, all its checks (including `serfHealth`) are removed, and sessions on the node are invalidated (log `deregistering member`, `reason` `left` or `reaped`). A `left` node has **no** `serfHealth` check (obs E2c, E2d: `catalog:absent`, no checks).
+
+Timings: client `podman stop` to deregistered 0.66 s (E2c); `consul force-leave` of a failed client to deregistered 0.48 s (E2d, the member becomes `left`; it stays in `/v1/agent/members` as `left` until reaped, and `-prune` removes it from the list); follower server `consul leave` to removed 5.07 s by polling (LV1: the leader's log has the leave event 4.78 s after the command, which includes the leave propagation delay, 3 s in `gossip.md` section 16; the Raft removal and the deregistration followed within 8 ms).
+
+**Reap.** A failed member is reaped after the reconnect timeout (default 72 h, `gossip.md` section 13.6): the Serf reap event gives status `-1`, handled as a deregister with reason `reaped`. 2.1.1 does **not** enforce the documented minimum of 8 hours (public page: "must be >= 8 hours"): a server with `reconnect_timeout = "60s"` reaped a killed client 73.1 s after its failure (obs RP: failed 15:23:49.04, `EventMemberReap` and `deregistering member ... reason=reaped` 15:25:02.13; the Serf reap tick is 15 s, `gossip.md` section 13.6). `config.md` section 9.2 recorded `1h` validating; this run shows the timer works at 60 s.
+
+### 5.4 Force-leave
+
+`consul force-leave <node>` (`/v1/agent/force-leave`) turns a failed member into `left` in Serf; the leader's handler then deregisters it as in 5.3. Autopilot's dead-server removal uses the same call without prune (`RemoveFailedNode(name, false)`, section 9.6).
+
+### 5.5 Full reconcile
+
+`reconcile()` (v1.16.1 `server_oss.go`) runs at leadership establishment (after the barrier) and then every 60 s. For every LAN Serf member of the pool it calls the handler for the member's status; then `reconcileReaped` looks at every `serfHealth` check in the catalog whose node is **not** a Serf member: it synthesises a member (role `node`, or role `consul` with the `port` of the node's `consul` service when it has one) and runs the reap handler, so a node that has a `serfHealth` check and no Serf member is deregistered. Effects observed:
+
+| Run | Result |
+|---|---|
+| R1 | A client's `serfHealth` check deleted through the catalog returned 28.8 s later, at the next tick (15:21:39.768); a deregistered client node and its check returned at the following tick (15:22:39.735), 59.97 s later. The ticks of one leader are 60 s apart (59.97 s: the 60 s timer restarts after each reconcile, which takes a few milliseconds) |
+| R2 | Deleting `serfHealth` and transferring leadership 2 s later restored it 0.07 s after the transfer request returned: the new leader reconciles at once |
+| S3 | A catalog-only node `ext1` with a `serfHealth` check was deregistered by the leader at the next tick, `reason=reaped` (14:55:36.43 and 14:58:36.43), taking its sessions with it (the first S3 run lost its "warning" session this way) |
+
+## 6. Sessions
+
+### 6.1 Create, validation and renew
+
+`Session.Apply` (v1.16.1) validates in this order; the first failure is the answer. Errors are plain `500` texts. An error that comes from the Raft apply carries the prefix `apply failed: ` (obs S3); a request that a follower forwarded to the leader carries `rpc error making call: ` in front (obs S1, second run).
+
+| Check | Text |
+|---|---|
+| destroy without ID | `Must provide ID` |
+| create without node | `Must provide Node` |
+| operation other than `create` and `destroy` | `Invalid session operation "<op>"` |
+| behavior not `release` or `delete` (empty means `release`) | `Invalid Behavior setting '<b>'` |
+| TTL unparsable | `Session TTL 'abc' invalid: time: invalid duration "abc"` (obs S1) |
+| TTL not 0 and below `session_ttl_min` or above 24 h | `Invalid Session TTL '5000000000', must be between [10s=24h0m0s]` (obs S1: the first number is the nanoseconds; the range is the minimum and `24h0m0s` as Go durations) |
+
+Observed TTL boundaries (obs S1): `5s`, `9s`, `9.9s` refused; `10s`, `1h`, `86400s` accepted; `86401s` refused; `0s` and an empty TTL accepted, with no timer. `session_ttl_min` set to `30s` (obs SM, cluster A) moves the lower bound: `10s` and `29s` answer `Invalid Session TTL '10000000000', must be between [30s=24h0m0s]`, `30s` is accepted. The default is 10 s (the text above). The `Session TTL` of the API stays a string (`"10s"`, `http-api.md` section 4.6).
+
+The ID is generated by the endpoint before the apply (M3 ruling R6). The state write then checks (obs S3): the node exists; every listed check (`serfHealth` always; the `Checks` list adds to it, and the session lists them as `NodeChecks` `["serfHealth"]` and `Checks` `["chk1"]`) is registered, else `Missing check '<id>' registration` (the same text for a node without `serfHealth`, `http-api.md` section 3.4.2); a check in critical state refuses the create with `Check '<id>' is in critical state`; a check in warning state does not.
+
+`Session.Renew` reads the session from the local state, resets its timer and answers it (v1.16.1). A session unknown to the server answers an empty list (`http-api.md` 404). A session without a TTL is a no-op reset.
+
+### 6.2 TTL timers
+
+(v1.16.1 `session_ttl.go`.) The leader holds one timer per session with a TTL, started after the create apply returns and reset on every renew, with the duration **TTL × 2** (`SessionTTLMultiplier`). At expiry the leader proposes `SessionRequest{Op: destroy, ID}` through Raft (a retry loop: up to 6 attempts, a pause of 10 s doubling each attempt; source only). The destroy then behaves as an explicit destroy: behavior, lock delay, checks, prepared queries (6.3).
+
+Timer start after a leader change: `establishLeadership` calls `initializeSessionTimers`, which starts a **full** 2 × TTL timer for every session with a TTL in the state, whatever its age. Followers hold none. The same happens after a snapshot restore (section 4).
+
+| Run | Observed |
+|---|---|
+| S1 (n = 10 at TTL 10 s, 2 runs) | The session disappeared 20.012 to 20.065 s after the create returned (ratio 2.001 to 2.006; the poll is 50 ms). TTL 20 s: 40.041 and 40.060 s; TTL 30 s: 60.023 and 60.056 s |
+| S2 | Renew at 12.0 s: gone 20.040 and 20.047 s after the renew (32.04 s after create) |
+| S5 | Leader transfer 12.0 s after create: gone 32.077 s after create, 20.077 s after the transfer |
+| S6 | The restore command returned 8.15 s after create: gone 28.108 s after create, 19.96 s after the restore returned |
+
+This settles `http-api.md` section 4.6's open "2x TTL": **the multiplier is exactly 2, the timer starts at create, renew, leader establishment and restore, and the expiry write follows within about 65 ms.** The public page's contract (the TTL is a lower bound; "renewed on session creation, on session renew, and on leader failover") agrees; it does not state the multiplier.
+
+### 6.3 Lock delay
+
+(v1.16.1 `state/session.go`, `kvs_endpoint.go`.) Every session deletion goes through `deleteSessionTxn`, the one place that sets the delay. For each key the session holds, with `delay = min(LockDelay, 60 s)` and `delay > 0`: the key's delay expires at `now + delay`, where `now` is the wall clock of **the server that applies the entry** (each server computes its own; the table is in memory and is not in the snapshot, `snapshot.md` section 5). The key's own change depends on the behavior: `release` clears `Session` (`LockIndex` is kept, obs S2), `delete` deletes the key and leaves a tombstone.
+
+Which events call it, observed (obs S2, S3b, S4): explicit `PUT /v1/session/destroy`, TTL expiry, a check of the session going critical, a check deleted, the node deregistered, and `serfHealth` of the node going critical (killing the agent). **`?release=<sid>` does not set a delay**: a second session acquired the key 0.016 s after the holder released it (run S2, `LockDelay` 10 s on the holder).
+
+The check is made by the **leader's endpoint before the proposal**, with the leader's clock: a KV `lock` operation (`?acquire`) in delay is answered `false` after a `WARN` (`Rejecting lock of key due to lock-delay`, with the expiry time); a `lock` verb in a transaction fails the transaction: `409` with the body `{"Results": null, "Errors": [{"OpIndex": 0, "What": "failed to lock key \"txd/k\" due to lock delay"}]}` (obs TX). A key with no entry in the table has no delay. After a leader change the new leader's table holds only what its own FSM applied (*open*: after a restore or a restart; section 11).
+
+Observed delays (the polls are 100 ms apart, the reference time is the destroy request or the observed end of the session):
+
+| Cause | `LockDelay` | Second session acquired after |
+|---|---|---|
+| destroy, `release` behavior | 10 s | 10.025 s (S2, run 1), 10.053 s (run 2) |
+| destroy, `delete` behavior | 10 s | 10.115 s, 10.062 s |
+| TTL expiry (end of the session seen by the poll) | 10 s | 10.047 s, 10.095 s |
+| check set to critical | 8 s | 8.068 s (S3b) |
+| check deleted | 8 s | 8.064 s |
+| node deregistered | 8 s | 8.076 s |
+| `serfHealth` critical after killing the agent | 8 s | 8.071 s after the session vanished (S4) |
+| destroy, `LockDelay` 120 s | 120 s | 60.050 s, 60.067 s: **clamped to 60 s** |
+| transaction `lock` after destroy | 8 s | 8.054 s (TX; `409` until then) |
+
+The delay therefore runs from the apply of the invalidating entry. **Input forms of `LockDelay`** (obs S2, v1.16.1 `UnmarshalJSON`): a string is a Go duration; a number is nanoseconds, but a value below 1000 is taken as seconds (`5` stores `5000000000`, `500` stores `500000000000`, `1000` stores `1000`); absent means 15 s (`15000000000`); `0` and `"0s"` mean none. The stored value is not clamped (`120s` is stored as given); only the use is.
+
+### 6.4 Invalidation by checks and nodes
+
+(v1.16.1 `state/catalog.go`; obs S3b, S4.) Inside the write that causes it, in the same Raft entry, all sessions that list the check are deleted with `deleteSessionTxn`:
+
+| Event | Session | Observed |
+|---|---|---|
+| a listed check is registered with `Status` `critical` | deleted | gone 0.010 s after the request returned (the next poll; 20 ms resolution) |
+| a listed check is deleted | deleted | 0.010 s |
+| the node is deregistered | all sessions of the node deleted | 0.010 s |
+| a listed check goes to `warning` | **kept** | alive 8 s after the create and still there 10 s after the status was set to warning (S3b) |
+| the node's `serfHealth` goes critical (member failed) | deleted | S4: gone 5.36 s after `kill`, at the failure |
+
+M3's ruling (critical only) is confirmed. A check going back to `passing` does not recreate anything. `ServiceChecks` (service checks in a session) were not run (*open*).
+
+## 7. Tombstone GC
+
+(v1.16.1 `state/tombstone_gc.go`, `graveyard.go`, `leader.go`.) Every KV delete inserts a tombstone `{Key, Index}` with the delete's Raft index, and tells the GC (`Hint(index)`). Only the **leader's** GC is enabled. For a hint the leader computes `expires = now + 15 min` (`TombstoneTTL`) and rounds it **up** to the next multiple of 30 s (`TombstoneTTLGranularity`) of the Unix epoch, that is to the next `:00` or `:30` of the wall clock (a value already on a multiple is moved to the next one); hints with the same `expires` share a timer and keep the **highest index**. When a timer fires, that index goes into a channel of capacity 1; the leader loop proposes `TombstoneRequest{Datacenter, Op: "reap", ReapIndex: index}` (an `apply` that failed is logged and not retried); the FSM deletes every tombstone whose `Index <= ReapIndex`. The KV table index is not changed by the reap.
+
+On establishing leadership the server enables the GC and hints the current last Raft index, so **every tombstone that exists then is reaped one TTL after the leader change** (rounded up as above), whatever its age. The GC is cleared on revoke. A restore does the same (section 4).
+
+The key sets used by the prefix index: for `?recurse` and `?keys` on a non-empty prefix the index is the highest of the entries' `ModifyIndex` and the highest tombstone index under the prefix; with no entry, the table index (`http-api.md` section 3.4.2).
+
+Observed (obs T1, cluster A; polls every second):
+
+| Prefix and delete | Index before reap | After the reap |
+|---|---|---|
+| `tb1/`: highest key `c` deleted 14:44:37.36 (index 29, remaining keys at 20 and 21) | 29 | **21** at 15:00:00.695 (923.3 s after the delete) |
+| `tb2/`: lowest key `a` deleted 14:44:37.37 (index 30; `b` 24, `c` 25) | 30 | **25** at the same poll |
+| `tb3/`: middle key `b` deleted 14:45:37.86 (index 36; `a` 26, `c` 28) | 36 | **28** at 15:01:00.169 (922.3 s after) |
+
+(`tb1/c` read after the delete, and the root recursive read, answered the KV table index 36 throughout.) The first reap took both tombstones of the first bin (indexes 29 and 30) and left the one of 36: `ReapIndex` was the bin's highest index, between 30 and 35 (inferred; the Raft entry itself was not read). The reaps fall on `:00` and `:30` as the rule says: 14:44:37.36 + 15 min = 14:59:37.36 rounds up to 15:00:00; 14:45:37.86 + 15 min rounds up to 15:01:00.
+
+Obs T2, cluster B, with a leader change: `tb1/c` deleted at 14:45:25.09 (index 37); leadership transferred at 14:50:25.49. The prefix index fell from 37 to 32 at **15:05:30.63** (905.1 s after the transfer, 20 min 5 s after the delete): the old leader's clock was dropped and the new leader's started at its establishment (14:50:25.5 + 15 min rounds up to 15:05:30). A key deleted at 14:51:25.71 (index 100, after the transfer) went from 100 to 35 at 15:06:30.84. So: **the prefix index goes down at the reap, and a leader change restarts the clock.**
+
+The 2.1.1 configuration has no key for the TTL (`config.md` section 9.2: `tombstone_gc` and `tombstone_ttl` are `invalid config key`; the `DebugConfig` of `fixtures/config/golden/server.json` has no tombstone field). Fixed values: 15 min and 30 s. The M2/M3 item "tombstone GC timing and the prefix index after reaping (BQ-2)" is closed.
+
+## 8. Coordinates
+
+### 8.1 Server batching
+
+(v1.16.1 `coordinate_endpoint.go`, keys `consul.coordinate.update_period`, `update_batch_size` and `update_max_batches` in `agent/config/default.go`; confirmed values in `fixtures/config/golden/server.json`: `ConsulCoordinateUpdatePeriod` `5s`, `ConsulCoordinateUpdateBatchSize` `128`, `ConsulCoordinateUpdateMaxBatches` `5`.) `Coordinate.Update` forwards to the leader, rejects an invalid coordinate (a NaN or infinite value; `invalid coordinate`) and one with other dimensions than the local LAN coordinate (`incompatible coordinate`), then stores the update **in memory** under the key `partition/node:segment`; a later update for the same key replaces the earlier. A loop on the leader wakes every `CoordinateUpdatePeriod` (`time.After(5 s)` armed again after each flush) and:
+
+1. Takes the whole pending map.
+2. Limits it to `BatchSize × MaxBatches` = 640 updates; the excess is discarded, with the `WARN` `Discarded coordinate updates` and `number_discarded=N`. Which updates are dropped is the map's iteration order (unspecified).
+3. Applies the rest in slices of 128, each a separate Raft entry of type `CoordinateBatchUpdate` with the flag `IgnoreUnknownType` set (so older servers skip it).
+
+An update for a node that is not in the catalog is accepted and never appears (obs, `http-api.md` section 7.1). Each flush is one write per slice, not per update; the coordinate table's index moves on the batch (`http-api.md` section 3.4.2).
+
+| Run | Observed |
+|---|---|
+| C1 (n = 24) | The update became readable 0.047 to 4.733 s after the PUT returned, median 2.498 s: uniform between 0 and 5 s, as the loop's phase is independent of the request |
+| C2 | 10 and 128 updates: `last_log_index` +1; 129 and 256: +2; 640: +6, 641: +5, 700: +7 (the extra 1 or 2 are other writers, the agent's own sync and anti-entropy); after 641 updates 640 coordinates held the new value and the log showed `number_discarded=1`; after 700, 640 and `number_discarded=60` |
+
+So the batch period is 5 s, 128 per entry, at most 5 entries per period. `http-api.md` section 3.4.2's "at most 6 s" is replaced by "0 to 5 s after the request, plus the apply".
+
+### 8.2 The agent's sync interval
+
+(v1.16.1 `agent.go`, `lib/cluster.go`; 2.1.1 `DebugConfig`: `SyncCoordinateIntervalMin` `15s`, `SyncCoordinateRateTarget` `64`.) Each agent, client or server, loops: `interval = max(min, members / rate_target seconds)` (the rate rule applies when `rate_target` is above 1/86400 per second, else `min`); `interval += random in [0, interval)`; wait; skip when some server does not understand protocol 3; send one `Coordinate.Update` per segment with its current coordinate. With 4 members `4/64 s` is below the minimum, so the interval is **15 s plus a random 0 to 15 s**. Obs C1: the coordinate of each of the four members changed at 15.0 to 30.1 s intervals (`c1`: 25.0, 20.0, 20.0, 25.0, 15.0, 20.0, 25.1, 25.0, 25.1; `s1`: 20.0, 30.0, 25.1, 20.0, 30.1, 15.0, 30.1, 25.1; `s2` and `s3` the same range; 36 intervals), always a multiple of 5 s because the batch quantises the visible change. `gossip.md` section 6's "about 15 s" is this minimum.
+
+## 9. Autopilot
+
+(Public page for the definitions; v1.16.1 `autopilot.go` for the wiring; observations for the rest. The library is not read: section 1.)
+
+### 9.1 Loop
+
+Autopilot runs on the leader (`EnableReconciliation` at establishment, disabled at revoke). Two cadences (v1.16.1 `config.go` defaults; `consul.server.health_interval` exists in `agent/config/builder.go` but is not on the public pages, the membership interval has no key): **server health is recomputed every 2 s** (`ServerHealthInterval`) and **membership work runs every 10 s** (`AutopilotInterval`: removal of dead servers and promotion). Observed: the membership ticks of one leader were exactly 10 s apart (15:11:29.297, then dead-server removal at 15:12:09.287 and 15:12:19.287; 15:12:09 and 15:12:19 are on the same phase), and each removal or promotion happened on a tick. The tick phase is therefore fixed when the leader starts Autopilot (inferred).
+
+Servers come from the Serf member list (role `consul`): a member `left` is `left`, `alive` and `leaving` are alive (a leaving server is not removed early), `failed` is failed. The leader asks every server for `Status.RaftStats` (v1.16.1 `status_endpoint.go`) and gets `{LastContact, LastIndex, LastTerm}` of **that server's** Raft (`LastContact` as the Raft library's string); one RPC in flight per server, bounded in time. A failed RPC logs `error getting server health from server` (WARN) and the server has no stats.
+
+### 9.2 The health rule
+
+Public page: a server is healthy when (1) its `SerfHealth` status is `alive`, (2) the time since its last contact with the leader is below `LastContactThreshold`, (3) its latest Raft term equals the leader's, (4) the number of log entries it trails by does not exceed `MaxTrailingLogs`. `Healthy` at the top of the answer is the datacenter status. Observed:
+
+| Run | Result |
+|---|---|
+| AP1 | `last_contact_threshold = 1ms` made the **followers** unhealthy within 1.2 s (set 15:06:14.25, `s1` and `s3` `Healthy: false` at 15:06:15.49), the answer became `429`, `FailureTolerance` 0; the leader (`LastContact` `0s`) stayed healthy. Restored 15:06:26.44: all healthy at 15:06:27.56 (1.1 s). With the default 200 ms the largest follower `LastContact` seen in 40 s was 90.8 ms (AP1) and 143 ms under write load (AP8) |
+| AP2, AP8 | `max_trailing_logs = 0` with 2474 PUTs in 20 s: followers flapped unhealthy three times (15:07:05, :13, :21, about 2 s each), `429`. The same load (1762 PUTs) with the default 250: no flap in 35 s. So trailing entries count; the boundary was not measured (*open*) |
+| E3a, AP3 | A killed server: `Healthy: false` for it, `SerfStatus` `failed`, `429`, about 2 s after Serf marked it failed (the next health update) |
+| AP7 | A dead **non-voter**: its entry `Healthy: false`, `429`, `FailureTolerance` unchanged at 1 |
+| AP5 | A joining server is unhealthy until its first stats arrive: `s5` showed `Healthy: false` for 2.0 s (15:10:51.35 to 53.37), `429` for that long, `FailureTolerance` 0 |
+| AP7 (n = 1) | When a server was killed, **two healthy followers** showed `Healthy: false` for 2 s (15:13:32.39), probably a slow statistics fetch; not reproduced |
+
+The health answer's `LastContact` is a Go duration string (`65.975037ms`, `900.253µs`, `0s` for the leader). `StableSince` in the health answer has whole seconds, in `/operator/autopilot/state` nanoseconds (`http-api.md` section 7.4). Its rule is *open*: it equals the time the server was last (re)started or joined (`s2` 15:20:52 after its restart at 15:20:50), and it did **not** change when a follower was unhealthy for 26 s with threshold 1 ms (`ss.py`, n = 1).
+
+**429.** `GET /v1/operator/autopilot/health` answers `200` when `Healthy` is true and `429` with the same body when it is false. `Healthy` is false when any server, **voter or non-voter**, is unhealthy (obs AP1, AP3, AP5, AP7, E3a). This closes `http-api.md` section 7.4's "429 case beyond start-up".
+
+### 9.3 FailureTolerance
+
+Public page: no definition. Fits the nine distinct observations of runs E3a, AP1, AP4 to AP7 and AP8: `FailureTolerance = healthy voters − quorum` with `quorum = voters / 2 + 1` (integer division), and 0 when that is negative. Samples (voters / healthy voters / value): 3/3/1, 3/2/0, 2/2/0 (a non-voter beside two voters), 5/5/2, 5/4/1, 4/3/0, 3/3/1, 2/2/0 (after a removal), 3/3/1 with a non-voter present (non-voters do not count). Negative values were not seen. `OptimisticFailureTolerance` was 1 with three healthy voters and a healthy non-voter, and 0 with `FailureTolerance` 0 (`/operator/autopilot/state`; its rule is *open*).
+
+### 9.4 Non-voters
+
+Open source Consul 2.1.1 has no permanent non-voters (`read_replica` is Enterprise, `feature-delta.md`), but a **new server always joins as a non-voter** and is promoted later (OQ-07 settled for the part unsu needs). The leader's `joinConsulServer` (5.1) calls Autopilot `AddServer`, which makes Raft run `AddNonvoter` (log `updating configuration: command=AddNonvoter`; obs E3b, AP5; also a server that was removed earlier and comes back). While non-voter the server is in `raft/configuration` with `Voter: false`, replicates and is health-checked, and `autopilot/state` shows `Status: "non-voter"` with `NodeType: "voter"` and `ReadReplica: false`; `Voters` lists the others only. The service `Meta` `non_voter` follows the tag (v1.16.1), not this state.
+
+### 9.5 Promotion and stabilisation
+
+Public page: a new server must stay healthy and stable for `ServerStabilizationTime` before it can vote; "only takes effect if all servers are running Raft protocol version 3 or higher". The promotion is a tick action (`Promoting server`, then `command=AddVoter`). Observed:
+
+| Run | Result |
+|---|---|
+| E3b (10 s) | joined 14:50:41.256 as non-voter, first healthy report 14:50:43.1, promoted 14:50:58.972 (the second tick after the join, the first being 7.7 s after it; 17.7 s) |
+| AP5 (30 s) | `s3`, `s4`, `s5` joined at 15:10:50.6, .84 and 51.09 and were promoted in **one tick**, 15:11:29.30 (38.7 s after the first join) |
+| rejoin of `s4` (10 s, M) | joined 15:30:36.5, `Promoting server` 15:30:52.305 |
+
+Consistent with: promote at the first tick at which the server has been healthy for the stabilisation time; all that qualify in the same tick. The exact comparison (and the clock `StableSince` keeps) is *open*.
+
+### 9.6 Dead servers
+
+Per tick, if `cleanup_dead_servers` is true, a server whose Serf status is `failed` is removed: Autopilot calls the server's `RemoveFailedNode(name, prune = false)`, which is a force-leave (the member becomes `left`, log `EventMemberLeave (forced)`), removes it from Raft (`RemoveServer`) and the leader's reconcile then deregisters the node (reason `left`, 5.3). Observed:
+
+| Run | Result |
+|---|---|
+| E3a (default, 3 voters, 1 killed) | failed seen 14:48:35.36; `Attempting removal of failed server node` at the next tick 14:48:38.972 (3.6 s later, 9.05 s after the kill); catalog node gone by 14:48:39.2 |
+| AP3 (`cleanup_dead_servers = false`) | killed 15:07:50.7: still in Raft as a voter, `failed`, `429` for 41 s; setting it to true removed it at the next tick, 3.7 s later (15:08:39.5) |
+| AP4 (`min_quorum`) | 3 voters, one killed: with `min_quorum = 3` **not removed** for 31 s (three ticks); after `min_quorum = 2`, removed at the next tick (9.6 s later, 15:10:29.3) |
+| AP6 (5 voters, 2 killed at once) | removed **one per tick**: `s5` 15:12:09.287, `s4` 15:12:19.287 (killed 15:12:01.5) |
+| AP7 | a dead non-voter (killed 15:13:29.5) was removed at the tick 15:13:39.5 |
+| LV1, LV2 (`consul leave`) | removal is **not** tick-bound: the leader removes the server in the same millisecond as the leave event (5.3) |
+
+`min_quorum` is the minimum number of servers Autopilot keeps ("stops pruning dead servers once this minimum is reached", public page); the observed boundary is "remove only when the count after removal is at least `min_quorum`" (3 voters, minimum 3 blocks; minimum 2 allows). The "one per tick" is one sample of two simultaneous failures: whether it is a fixed limit or a quorum rule (at most `(voters − 1) / 2` per tick would also allow two of five) is *open*.
+
+### 9.7 Leader leave
+
+A leader that runs `consul leave` transfers leadership first (LV2: a new leader 0.11 s later) and is removed by its successor 4.96 s later. A follower's `leave` is removed as in 5.3.
+
+## 10. Constants for M4d
+
+| Name | Value | Source |
+|---|---|---|
+| reconcile interval | 60 s (the timer is armed again at each reconcile) | (v1.16.1) `ReconcileInterval`; obs R1: 59.97 s |
+| barrier timeout | 2 min | (v1.16.1) `barrierWriteTimeout` |
+| session TTL multiplier | 2 | (v1.16.1) `SessionTTLMultiplier`; obs S1 |
+| `session_ttl_min` default, maximum | 10 s, 24 h | (v1.16.1); obs S1 |
+| maximum lock delay, default lock delay | 60 s, 15 s | (v1.16.1) `MaxLockDelay`; obs S2 |
+| session invalidate retries | 6, pause 10 s doubling | (v1.16.1) `maxInvalidateAttempts`, `invalidateRetryBase`; source only |
+| tombstone TTL, granularity | 15 min, 30 s | (v1.16.1) `config.go`; obs T1, T2 |
+| coordinate update period, batch size, maximum batches | 5 s, 128, 5 | (v1.16.1); 2.1.1 `DebugConfig`; obs C1, C2 |
+| agent coordinate sync | `max(15 s, members / 64 s)` plus random 0 to the same | 2.1.1 `DebugConfig`; (v1.16.1) `RateScaledInterval`; obs C1 |
+| autopilot health interval, membership interval | 2 s, 10 s | (v1.16.1) `config.go`; obs 9.1 |
+| autopilot defaults | cleanup true, last contact 200 ms, max trailing logs 250, min quorum 0, stabilisation 10 s | `http-api.md` section 7.4; 2.1.1 `DebugConfig` |
+| raft protocol | 3 | `gossip.md` section 4 |
+| `serfHealth` | `CheckID` `serfHealth`, `Name` `Serf Health Status`, outputs `Agent alive and reachable`, `Agent not live or unreachable` | (v1.16.1) `structs/catalog.go`; obs E2, `oracle.json` |
+| `consul` service Meta keys | section 5.1 | (v1.16.1); obs M |
+
+## 11. Open items
+
+**2.1.1 against v1.16.1.** Every rule that was both read and run agreed with the source: the multiplier 2, the lock delay set only on invalidation and clamped to 60 s, the tombstone clock, the 5 s batch with 128 per entry and at most 5 entries, the `serfHealth` outputs, the `expect` tag, the non-voter join. The differences found are against the **public pages**: `reconnect_timeout` below 8 hours is accepted and works (5.3), and the pages state no session TTL multiplier, no tombstone TTL and no coordinate batch values.
+
+Each has a method.
+
+- **Autopilot library rules** (needs the `raft-autopilot` question of section 1 answered, or more observation): the exact health comparison for trailing logs and term; the `StableSince` clock; promotion rule; the dead-server limit per tick (fixed one, or a quorum rule: run six servers, kill three at once); the precise `min_quorum` comparison; `OptimisticFailureTolerance`; negative `FailureTolerance`. Method for the observations: five- and seven-server clusters on an `--internal` network and one kill at a time per case.
+- **Trailing logs boundary:** needs a follower that answers the stats RPC but lags. Method: a privileged container with `tc` or `iptables` dropping Raft replication traffic (port 8300 from the leader to the follower) while the RPC path stays.
+- **`ReapIndex`** is inferred. Method: read the Raft log of a stopped server with a Raft log inspection tool, or take a snapshot just before and after a reap and compare the tombstone records (`snapshot.md` section 5, type 5).
+- **Lock delay across restart, restore and leader change**: whether the table survives; the new leader has only what it applied. Method: destroy a session with a 60 s delay, restart or transfer within 10 s, try `?acquire`.
+- **Service checks** (`ServiceChecks`) invalidation and a TTL expiry racing a destroy: not run.
+- **Which coordinate updates are dropped on overflow** (map order): not specified, not needed for compatibility.
+- **`Status.Peers` retry count and delays** in the bootstrap step 4, and the `Raft` bootstrap of `bootstrap = true` (source `server.go`, not read): the observed outcome is in section 3.
+- **Session invalidate retry** (failure path of the destroy proposal): source only.
+- **Node ID collisions:** two members with one node ID (an accident in cluster M: `s4` and `c1`) made Serf refuse the push/pull merge (`Member 's4' has conflicting node ID '...' with member 'c1'`) and left the leader re-registering both at every tick without restoring a deleted `serfHealth` of `c1` for 220 s; not characterised.
+- **`consul-network-segment` and `TaggedAddresses` of a leader-registered node** are the agent's anti-entropy, not the leader's (5.1); the anti-entropy interval is `gossip.md`'s.
+
+## 12. How to reproduce
+
+`fixtures/server/PROVENANCE` lists the files. The scripts are Python 3 with the standard library, run with `python -I` in the pinned `python:3.15-slim` image on the same internal network as the agents. `conf/*.hcl` are the agent configurations (static IPs). Create the network (`podman network create --internal --subnet 10.89.243.0/24 unsu_m4t3`), start the agents with the pinned image and a mount of one file to `/consul/config/a.hcl`, as in `PROVENANCE`. Remove every container and both networks when done.

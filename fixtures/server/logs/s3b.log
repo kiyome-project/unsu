@@ -1,0 +1,17 @@
+15:00:38.179 warning A info {"Node": "ext1", "NodeChecks": ["serfHealth"], "Checks": ["chk1"]} ; lock acquire A: True
+15:00:46.181 warning after holding 8 s: A alive? True
+15:00:46.192 warning action sent
+15:00:56.208 warning A gone: NO (still present after 10 s)
+15:01:38.098 critical A info {"Node": "ext1", "NodeChecks": ["serfHealth"], "Checks": ["chk1"]} ; lock acquire A: True
+15:01:38.106 critical action sent
+15:01:38.108 critical A gone: 0.010 s after the action
+15:01:46.176 critical B (on s2, LockDelay 0) acquires 8.068 s after A gone
+15:02:38.054 check-deleted A info {"Node": "ext1", "NodeChecks": ["serfHealth"], "Checks": ["chk1"]} ; lock acquire A: True
+15:02:38.062 check-deleted action sent
+15:02:38.064 check-deleted A gone: 0.010 s after the action
+15:02:46.127 check-deleted B (on s2, LockDelay 0) acquires 8.064 s after A gone
+15:03:38.208 node-deregistered A info {"Node": "ext1", "NodeChecks": ["serfHealth"], "Checks": ["chk1"]} ; lock acquire A: True
+15:03:38.217 node-deregistered action sent
+15:03:38.218 node-deregistered A gone: 0.010 s after the action
+15:03:46.294 node-deregistered B (on s2, LockDelay 0) acquires 8.076 s after A gone
+15:03:46.311 done

@@ -1,0 +1,27 @@
+# Terminal output of run BS-A (cluster D, first incarnation; `expect = 3`, two servers then the third), 2026-12-21.
+# Transcribed from the session: the containers were removed for run BS-B before their logs were saved, so no raw log exists for this run.
+== BS-A: d1,d2 only
+10.89.243.21 (200, '') []
+10.89.243.22 (200, '') []
+2026-12-21T15:16:34.077Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.243.21:8300 [Follower]" leader-address= leader-id=
+2026-12-21T15:16:41.239Z [INFO]  agent: (LAN) joined: number_of_nodes=4
+2026-12-21T15:16:42.208Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="No cluster leader" index=1
+2026-12-21T15:16:43.031Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No cluster leader"
+2026-12-21T15:16:43.077Z [WARN]  agent.server.raft: no known peers, aborting election
+start d3 15:16:59.632
+-- d1
+2026-12-21T15:17:00.024Z [INFO]  agent.server: Found expected number of peers, attempting bootstrap: peers="10.89.243.23:8300,10.89.243.21:8300,10.89.243.22:8300"
+2026-12-21T15:17:03.389Z [DEBUG] agent.server.raft: received a requestPreVote with a newer term, grant the pre-vote
+2026-12-21T15:17:03.395Z [DEBUG] agent.server.raft: lost leadership because received a requestVote with a newer term
+2026-12-21T15:17:03.577Z [INFO]  agent.server: New leader elected: payload=d2
+-- d3
+2026-12-21T15:16:59.979Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:17:00.014Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.243.23:8300 [Follower]" leader-address= leader-id=
+2026-12-21T15:17:00.024Z [INFO]  agent.server: Found expected number of peers, attempting bootstrap: peers="10.89.243.23:8300,10.89.243.21:8300,10.89.243.22:8300"
+2026-12-21T15:17:03.389Z [DEBUG] agent.server.raft: received a requestPreVote with a newer term, grant the pre-vote
+2026-12-21T15:17:03.395Z [DEBUG] agent.server.raft: lost leadership because received a requestVote with a newer term
+2026-12-21T15:17:03.577Z [INFO]  agent.server: New leader elected: payload=d2
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+d2    00000000-0000-4000-8000-0000000000d2  10.89.243.22:8300  leader    true   3             29    -
+d1    00000000-0000-4000-8000-0000000000d1  10.89.243.21:8300  follower  true   3             29    0 commits
+d3    00000000-0000-4000-8000-0000000000d3  10.89.243.23:8300  follower  true   3             29    0 commits

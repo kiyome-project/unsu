@@ -1,0 +1,10 @@
+14:44:37.352 puts done; table idx (22, 200) last_log 28
+14:44:37.355 before delete: tb1 (22, 200) tb2 (25, 200) tb3 (28, 200)
+14:44:37.361 DELETE tb1/c (highest key) sent; last_log 29
+14:44:37.366 DELETE tb2/a (lowest key) sent; last_log 30
+14:44:37.372 t0+0.0 tb1/?recurse, tb1/c, tb2/?recurse, tb3/?recurse, tb3 keys, root recurse = ((29, 200), (30, 404), (30, 200), (28, 200), (28, 200), (30, 200)) last_log 30
+14:45:37.859 DELETE tb3/b (middle key) sent at t0+60.5 s; last_log 36
+14:45:37.869 t0+60.5 tb1/?recurse, tb1/c, tb2/?recurse, tb3/?recurse, tb3 keys, root recurse = ((29, 200), (36, 404), (30, 200), (36, 200), (36, 200), (36, 200)) last_log 36
+15:00:00.695 t0+923.3 tb1/?recurse, tb1/c, tb2/?recurse, tb3/?recurse, tb3 keys, root recurse = ((21, 200), (36, 404), (25, 200), (36, 200), (36, 200), (36, 200)) last_log 104
+15:01:00.169 t0+982.8 tb1/?recurse, tb1/c, tb2/?recurse, tb3/?recurse, tb3 keys, root recurse = ((21, 200), (36, 404), (25, 200), (28, 200), (28, 200), (36, 200)) last_log 110
+15:03:37.389 done

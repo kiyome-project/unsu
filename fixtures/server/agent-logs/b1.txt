@@ -1,0 +1,36 @@
+2026-12-21T14:45:01.724Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T14:45:01.732Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T14:45:01.759Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: b1.m4t3b 10.89.244.31
+2026-12-21T14:45:01.760Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: b1 10.89.244.31
+2026-12-21T14:45:01.760Z [INFO]  agent.server: Adding LAN server: server="b1 (Addr: tcp/10.89.244.31:8300) (DC: m4t3b)"
+2026-12-21T14:45:01.760Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T14:45:01.761Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T14:45:01.761Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T14:45:02.040Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: b2 10.89.244.32
+2026-12-21T14:45:02.040Z [INFO]  agent.server: Adding LAN server: server="b2 (Addr: tcp/10.89.244.32:8300) (DC: m4t3b)"
+2026-12-21T14:45:02.041Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: b2.m4t3b 10.89.244.32
+2026-12-21T14:45:02.324Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: b3 10.89.244.33
+2026-12-21T14:45:02.324Z [INFO]  agent.server: Adding LAN server: server="b3 (Addr: tcp/10.89.244.33:8300) (DC: m4t3b)"
+2026-12-21T14:45:02.326Z [INFO]  agent.server: Found expected number of peers, attempting bootstrap: peers="10.89.244.31:8300,10.89.244.32:8300,10.89.244.33:8300"
+2026-12-21T14:45:02.334Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: b3.m4t3b 10.89.244.33
+2026-12-21T14:45:02.610Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: bc 10.89.244.41
+2026-12-21T14:45:07.000Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-21T14:45:07.000Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.244.31:8300 [Candidate]" term=2
+2026-12-21T14:45:07.016Z [INFO]  agent.server.raft: election won: term=2 tally=2
+2026-12-21T14:45:07.016Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.244.31:8300 [Leader]"
+2026-12-21T14:45:07.016Z [INFO]  agent.server: cluster leadership acquired
+2026-12-21T14:45:07.017Z [INFO]  agent.server: New leader elected: payload=b1
+2026-12-21T14:45:07.035Z [INFO]  agent.server.autopilot: reconciliation now enabled
+2026-12-21T14:45:07.089Z [DEBUG] agent.server: successfully established leadership: duration=60.248527ms
+2026-12-21T14:45:07.089Z [INFO]  agent.server: member joined, marking health alive: member=b3 partition=default
+2026-12-21T14:45:07.100Z [INFO]  agent.server: member joined, marking health alive: member=bc partition=default
+2026-12-21T14:45:07.108Z [INFO]  agent.server: member joined, marking health alive: member=b1 partition=default
+2026-12-21T14:45:07.115Z [INFO]  agent.server: member joined, marking health alive: member=b2 partition=default
+2026-12-21T14:50:25.467Z [DEBUG] agent.server.raft: starting leadership transfer: id=<nil> address=<nil>
+2026-12-21T14:50:25.475Z [DEBUG] agent.server.raft: lost leadership because received a requestVote with a newer term
+2026-12-21T14:50:25.485Z [DEBUG] agent.server.raft: lost leadership during transfer (expected)
+2026-12-21T14:50:25.485Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T14:50:25.485Z [INFO]  agent.server: cluster leadership lost
+2026-12-21T14:50:25.637Z [INFO]  agent.server: New leader elected: payload=b2
+2026-12-21T15:23:49.237Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: bc 10.89.244.41
+2026-12-21T15:25:01.848Z [INFO]  agent.server.serf.lan: serf: EventMemberReap: bc

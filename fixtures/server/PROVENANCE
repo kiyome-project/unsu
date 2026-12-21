@@ -1,0 +1,32 @@
+Server leader behaviour observations of the Consul 2.1.1 reference binary, recorded for docs/protocol/server.md
+(Phase 1 M4a task 3) on 2026-12-21 by the protocol team. Black-box runs only: no Consul source is in this directory.
+
+Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+Client image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d (python -I, standard library only)
+Networks: podman --internal with static IPs, no published ports, no agent and no client on a network with egress.
+  unsu_m4t3  10.89.243.0/24  cluster M (s1-s3, c1; later s4, s5), clusters D (d1-d4) and E (e1, e2); client container at .50
+  unsu_m4t3b 10.89.244.0/24  cluster A (ta), cluster B (b1-b3, bc); the same client container at .50
+Clocks: host clock, shared by all containers. Every line is UTC.
+
+conf/       agent configurations (one file mounted at /consul/config/a.hcl, `consul agent -node=<name> -config-file=...`).
+            All have log_level = "debug", retry_join by static IP, pinned node_id. b1-b3 set reconnect_timeout = "60s".
+            ta.hcl ends with session_ttl_min = "30s" (run SM; added before its restart, the earlier runs used the default).
+            s4.hcl and s5.hcl use node IDs ...0004 and ...0005; c1 already had ...0004 (a collision, see below).
+scripts/    the experiment drivers (names as in the "Run" table of docs/protocol/server.md section 2).
+            s3.py produced logs/s3-first-run.log (an earlier edit, where the catalog node had no serfHealth and session creation failed, is
+            not kept); s3b.py produced the S3b results. h.py is the HTTP helper the others import.
+logs/       raw output of the drivers, one file per run, exactly as printed.
+            The *-first-run.txt files, members-tags.txt and bs-a-terminal.txt are transcribed from the terminal: no raw file was kept.
+            s1.log, s2.log are second runs; the first runs (same drivers) are quoted in docs/protocol/server.md sections 6.1 to 6.3.
+agent-logs/ the agent logs of the final containers, filtered to the lines about bootstrap, autopilot, reconcile, leader election,
+            tombstone/coordinate warnings and reaping (grep, no other change). d1-d3 hold only the second incarnation (after BS-A).
+            The HTTP request and lock-delay rejection lines were dropped; the full logs are 10k lines and carry nothing else of use.
+
+Known defects of the runs:
+- Cluster M carries a node-ID collision (s4 and c1 share ...0004). The runs after 15:30 that read the catalog (r1.py at 15:34, the
+  `consul` service list) are not used; the Raft and autopilot readings are. A rerun of s5.py and r2.py at that time was discarded and
+  replaced by the earlier clean outputs (logs/s5-first-run.txt, r2-first-run.txt).
+- Run S2 (second run) and S1 (second run) were made through s1 while another server led: errors carry the "rpc error making call: " prefix.
+- Session polls are 50 ms (S1), 20 ms (S3b) and 100 ms (lock delay); times in the document are rounded accordingly.
+
+Reproduction: see docs/protocol/server.md section 12. Remove every container (m4t3-*) and both networks afterwards.

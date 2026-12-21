@@ -1,0 +1,48 @@
+2026-12-21T15:19:23.225Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+2026-12-21T15:19:23.232Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+2026-12-21T15:19:23.257Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: e1.m4t3e 10.89.243.61
+2026-12-21T15:19:23.257Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: e1 10.89.243.61
+2026-12-21T15:19:23.258Z [INFO]  agent.server: Adding LAN server: server="e1 (Addr: tcp/10.89.243.61:8300) (DC: m4t3e)"
+2026-12-21T15:19:23.258Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:19:23.260Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T15:19:23.260Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T15:19:32.520Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-21T15:19:32.520Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.243.61:8300 [Candidate]" term=2
+2026-12-21T15:19:32.526Z [INFO]  agent.server.raft: election won: term=2 tally=1
+2026-12-21T15:19:32.527Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.243.61:8300 [Leader]"
+2026-12-21T15:19:32.527Z [INFO]  agent.server: cluster leadership acquired
+2026-12-21T15:19:32.527Z [INFO]  agent.server: New leader elected: payload=e1
+2026-12-21T15:19:32.535Z [INFO]  agent.server.autopilot: reconciliation now enabled
+2026-12-21T15:19:32.555Z [DEBUG] agent.server: successfully established leadership: duration=20.593288ms
+2026-12-21T15:19:32.555Z [INFO]  agent.server: member joined, marking health alive: member=e1 partition=default
+2026-12-21T15:19:33.260Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+2026-12-21T15:20:01.973Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: e2 10.89.243.62
+2026-12-21T15:20:01.974Z [INFO]  agent.server: Adding LAN server: server="e2 (Addr: tcp/10.89.243.62:8300) (DC: m4t3e)"
+2026-12-21T15:20:01.974Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:20:01.974Z [INFO]  agent.server: member joined, marking health alive: member=e2 partition=default
+2026-12-21T15:20:01.975Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: e2.m4t3e 10.89.243.62
+2026-12-21T15:20:08.260Z [INFO]  agent.server: New leader elected: payload=e2
+2026-12-21T15:20:32.543Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:20:32.543Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:21:32.541Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:21:32.541Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:22:32.534Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:22:32.534Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:23:32.533Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:23:32.533Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:24:32.533Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:24:32.533Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:25:32.535Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:25:32.535Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:26:32.535Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:26:32.535Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:27:32.537Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:27:32.537Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:28:32.534Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:28:32.535Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:29:32.537Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:29:32.537Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:30:32.536Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:30:32.536Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1
+2026-12-21T15:31:32.540Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e1 other=e2
+2026-12-21T15:31:32.540Z [ERROR] agent.server: Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.: node_to_add=e2 other=e1

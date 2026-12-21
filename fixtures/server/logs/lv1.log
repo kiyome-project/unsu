@@ -1,0 +1,3 @@
+15:14:24.585 {"serf": [["passing", "Agent alive and reachable"]], "svc": ["consul"], "raft": [["s1", true, false], ["s2", true, true], ["s3", true, false]], "ap": [200, true, 1, [["s1", true, "alive", true, false], ["s2", true, "alive", true, true], ["s3", true, "alive", true, false]]]}
+15:14:31.626 {"serf": [], "svc": null, "raft": [["s1", true, false], ["s2", true, true]], "ap": [200, true, 1, [["s1", true, "alive", true, false], ["s2", true, "alive", true, true], ["s3", true, "alive", true, false]]]}
+15:14:33.459 {"serf": [], "svc": null, "raft": [["s1", true, false], ["s2", true, true]], "ap": [200, true, 0, [["s1", true, "alive", true, false], ["s2", true, "alive", true, true]]]}

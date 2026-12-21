@@ -1,0 +1,6 @@
+14:47:54.610 {"c1": ["failed", "catalog:present", [["critical", "Agent not live or unreachable"]], []]}
+14:47:57.070 {"c1": ["left", "catalog:absent", [], null]}
+14:48:17.512 {"c1": [null, "catalog:absent", [], null]}
+14:48:26.918 {"c1": ["leaving", "catalog:absent", [], null]}
+14:48:27.124 {"c1": ["alive", "catalog:absent", [], null]}
+14:48:27.942 {"c1": ["alive", "catalog:present", [], []]}

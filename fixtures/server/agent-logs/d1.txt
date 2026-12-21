@@ -1,0 +1,42 @@
+2026-12-21T15:17:26.340Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:17:26.350Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:17:26.372Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d1.m4t3d 10.89.243.21
+2026-12-21T15:17:26.372Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d1 10.89.243.21
+2026-12-21T15:17:26.373Z [INFO]  agent.server: Adding LAN server: server="d1 (Addr: tcp/10.89.243.21:8300) (DC: m4t3d)"
+2026-12-21T15:17:26.373Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:17:26.373Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T15:17:26.373Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T15:17:26.706Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d2 10.89.243.22
+2026-12-21T15:17:26.706Z [INFO]  agent.server: Adding LAN server: server="d2 (Addr: tcp/10.89.243.22:8300) (DC: m4t3d)"
+2026-12-21T15:17:26.707Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d2.m4t3d 10.89.243.22
+2026-12-21T15:17:27.010Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d3 10.89.243.23
+2026-12-21T15:17:27.010Z [INFO]  agent.server: Adding LAN server: server="d3 (Addr: tcp/10.89.243.23:8300) (DC: m4t3d)"
+2026-12-21T15:17:27.010Z [ERROR] agent.server: Member has a conflicting expect value. All nodes should expect the same number.: member="{d3 10.89.243.23 8301 map[acls:0 build:2.1.1:294ca169 dc:m4t3d expect:2 ft_fs:1 ft_si:1 grpc_tls_port:8503 id:00000000-0000-4000-8000-0000000000d3 port:8300 raft_vsn:3 role:consul segment: vsn:2 vsn_max:3 vsn_min:2 wan_join_port:8302] alive 1 5 2 2 5 4}"
+2026-12-21T15:17:27.013Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d3.m4t3d 10.89.243.23
+2026-12-21T15:17:34.827Z [WARN]  agent.server.raft: no known peers, aborting election
+2026-12-21T15:18:14.146Z [INFO]  agent.server.serf.lan: serf: EventMemberUpdate: d3
+2026-12-21T15:18:14.201Z [INFO]  agent.server.serf.wan: serf: EventMemberUpdate: d3.m4t3d
+2026-12-21T15:18:22.141Z [DEBUG] agent.server.raft: lost leadership because received a requestVote with a newer term
+2026-12-21T15:18:22.340Z [INFO]  agent.server: New leader elected: payload=d3
+2026-12-21T15:18:29.326Z [DEBUG] agent.server.autopilot: state update routine is now stopped
+2026-12-21T15:18:29.326Z [DEBUG] agent.server.autopilot: autopilot is now stopped
+2026-12-21T15:18:29.800Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:18:29.808Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:18:29.814Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d1.m4t3d 10.89.243.21
+2026-12-21T15:18:29.815Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d1 10.89.243.21
+2026-12-21T15:18:29.815Z [INFO]  agent.server: Adding LAN server: server="d1 (Addr: tcp/10.89.243.21:8300) (DC: m4t3d)"
+2026-12-21T15:18:29.815Z [INFO]  agent.server: Raft data found, disabling bootstrap mode
+2026-12-21T15:18:29.815Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:18:29.816Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T15:18:29.816Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T15:18:29.906Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d2.m4t3d 10.89.243.22
+2026-12-21T15:18:29.906Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d2 10.89.243.22
+2026-12-21T15:18:29.906Z [INFO]  agent.server: Adding LAN server: server="d2 (Addr: tcp/10.89.243.22:8300) (DC: m4t3d)"
+2026-12-21T15:18:29.981Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d3 10.89.243.23
+2026-12-21T15:18:29.981Z [INFO]  agent.server: Adding LAN server: server="d3 (Addr: tcp/10.89.243.23:8300) (DC: m4t3d)"
+2026-12-21T15:18:29.982Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d3.m4t3d 10.89.243.23
+2026-12-21T15:18:35.192Z [DEBUG] agent.server.raft: lost leadership because received a requestVote with a newer term
+2026-12-21T15:18:35.307Z [INFO]  agent.server: New leader elected: payload=d2
+2026-12-21T15:18:57.562Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d4 10.89.243.24
+2026-12-21T15:18:57.562Z [INFO]  agent.server: Adding LAN server: server="d4 (Addr: tcp/10.89.243.24:8300) (DC: m4t3d)"
+2026-12-21T15:18:57.565Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d4.m4t3d 10.89.243.24
