@@ -60,6 +60,8 @@ jobs:
         run: ./dev compose --profile reference up -d
       - name: Wait for readiness
         run: devenv/reference/ready.sh --timeout 120
+      - name: Interop tests on the internal network
+        run: NETWORK=unsu_ref ./dev cargo nextest run -p unsu-rpc --run-ignored only
       - name: Tear down
         if: always()
         run: ./dev compose --profile reference down -v

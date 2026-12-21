@@ -126,6 +126,51 @@ fn non_phase1_types_fail_loudly() {
     assert_eq!(MessageType::from_id(44), None);
 }
 
+/// The Phase 1 types that decode a body (`RaftLogVerifierCheckpoint` ignores it).
+const PHASE1: [MessageType; 10] = [
+    MessageType::Register,
+    MessageType::Deregister,
+    MessageType::Kvs,
+    MessageType::Session,
+    MessageType::Tombstone,
+    MessageType::CoordinateBatchUpdate,
+    MessageType::PreparedQuery,
+    MessageType::Txn,
+    MessageType::Autopilot,
+    MessageType::SystemMetadata,
+];
+
+/// Applies `body` as each Phase 1 type: a decode error naming it, store unchanged.
+fn assert_decode_errors(body: &[u8]) {
+    for kind in PHASE1 {
+        let mut fsm = Fsm::new();
+        fsm.apply(1, 0, &kvs("set", "k", "")).unwrap();
+        let before = fsm.snapshot();
+        let r = fsm.apply(2, 0, &entry(kind.id(), body));
+        assert!(
+            matches!(r, Err(ApplyError::Decode { kind: k, .. }) if k == kind),
+            "{kind:?}: {r:?}"
+        );
+        let after = fsm.snapshot();
+        assert_eq!(after.index(), before.index());
+        let (a, b): (&Data, &Data) = (&after, &before);
+        assert_eq!(a, b);
+    }
+}
+
+// req: FSM-2
+#[test]
+fn empty_body_is_a_decode_error() {
+    assert_decode_errors(&[]);
+}
+
+// req: FSM-2
+#[test]
+fn truncated_map_is_a_decode_error() {
+    // A fixmap of one pair with nothing after it.
+    assert_decode_errors(&[0x81]);
+}
+
 // req: FSM-1
 #[test]
 fn bad_body_is_a_decode_error() {

@@ -437,6 +437,24 @@ fn release_clears_session_keeps_lock_index() {
 
 // req: KV-001
 #[test]
+fn lock_delay_is_clamped_to_60_seconds() {
+    const SEC: u64 = 1_000_000_000;
+    let t = 1_000 * SEC;
+    let mut store = Store::new();
+    node(&mut store, 1);
+    session(&mut store, 2, "s1", 120_000_000_000);
+    kv(&mut store, 3, &lock("lock", "lock/x", "held", "s1"));
+    let (_, snap) = apply(&mut store, 4, |w| {
+        w.set_now(t);
+        w.session_apply(&destroy("s1"))
+    })
+    .unwrap();
+    assert!(snap.kv_lock_delayed("lock/x", t + 60 * SEC - 1));
+    assert!(!snap.kv_lock_delayed("lock/x", t + 60 * SEC));
+}
+
+// req: KV-001
+#[test]
 fn lock_delay_blocks_reacquire() {
     const SEC: u64 = 1_000_000_000;
     let t = 1_000 * SEC;

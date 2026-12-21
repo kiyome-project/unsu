@@ -12,6 +12,9 @@ use crate::error::StateError;
 use crate::table::Table;
 use crate::watch::WatchKey;
 
+/// The longest lock delay, in nanoseconds (`server.md` §6.3).
+const MAX_LOCK_DELAY: u64 = 60_000_000_000;
+
 /// The entries of `map` whose key starts with `prefix`, in key order.
 pub(crate) fn under<'a, V: Clone>(
     map: &'a OrdMap<String, V>,
@@ -265,6 +268,8 @@ impl Write<'_> {
             };
             self.put_kv(freed, Some(held));
         }
+        // `server.md` §6.3: the delay is min(LockDelay, 60 s).
+        let delay = delay.min(MAX_LOCK_DELAY);
         if delay > 0 {
             let until = self.now().saturating_add(delay);
             self.data_mut().lock_delays.insert(held.key.clone(), until);
