@@ -1,0 +1,4 @@
+Node  ID  Address  State  Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.240.11:8300  <state>  true  3  <index>  <lag>
+server-2  00000000-0000-4000-8000-000000000002  10.89.240.12:8300  <state>  true  3  <index>  <lag>
+server-3  00000000-0000-4000-8000-000000000003  10.89.240.13:8300  <state>  true  3  <index>  <lag>

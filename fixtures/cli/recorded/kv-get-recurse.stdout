@@ -1,0 +1,7 @@
+app/a:1
+app/b:hello
+app/c:from stdin
+
+app/d:from file
+
+app/empty:

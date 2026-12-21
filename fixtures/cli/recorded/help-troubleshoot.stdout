@@ -1,0 +1,21 @@
+Usage: consul troubleshoot <subcommand> [options]
+
+  This command has subcommands for troubleshooting the service mesh.
+
+  Here are some simple examples, and more detailed examples are available
+  in the subcommands or the documentation.
+
+  Troubleshoot Get Upstreams
+
+    $ consul troubleshoot upstreams
+
+  Troubleshoot Proxy
+
+    $ consul troubleshoot proxy -upstream [options]
+
+  For more examples, ask for subcommand help or view the documentation.
+
+Subcommands:
+    ports        Prints open and closed ports on the Consul server
+    proxy        Troubleshoots service mesh issues from the current envoy instance
+    upstreams    Get upstream envoy identifiers for the current envoy instance

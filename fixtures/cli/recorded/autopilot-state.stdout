@@ -1,0 +1,52 @@
+Healthy:                      true
+Failure Tolerance:            1
+Optimistic Failure Tolerance: 1
+Leader:                       <id>
+Voters:
+   00000000-0000-4000-8000-000000000001
+   00000000-0000-4000-8000-000000000002
+   00000000-0000-4000-8000-000000000003
+Servers:
+   00000000-0000-4000-8000-000000000001
+      Name:            server-1
+      Address:         10.89.240.11:8300
+      Version:         2.1.1
+      Status:          <status>
+      Node Type:       voter
+      Node Status:     alive
+      Healthy:         true
+      Last Contact:    <n>
+      Last Term:       <n>
+      Last Index:      <n>
+      Meta
+         "consul-network-segment": ""
+         "consul-version": "2.1.1"
+   00000000-0000-4000-8000-000000000002
+      Name:            server-2
+      Address:         10.89.240.12:8300
+      Version:         2.1.1
+      Status:          <status>
+      Node Type:       voter
+      Node Status:     alive
+      Healthy:         true
+      Last Contact:    <n>
+      Last Term:       <n>
+      Last Index:      <n>
+      Meta
+         "consul-network-segment": ""
+         "consul-version": "2.1.1"
+   00000000-0000-4000-8000-000000000003
+      Name:            server-3
+      Address:         10.89.240.13:8300
+      Version:         2.1.1
+      Status:          <status>
+      Node Type:       voter
+      Node Status:     alive
+      Healthy:         true
+      Last Contact:    <n>
+      Last Term:       <n>
+      Last Index:      <n>
+      Meta
+         "consul-network-segment": ""
+         "consul-version": "2.1.1"
+

@@ -1,0 +1,1 @@
+consul operator autopilot -h

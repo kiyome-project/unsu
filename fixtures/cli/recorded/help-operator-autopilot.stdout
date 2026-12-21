@@ -1,0 +1,9 @@
+Usage: consul operator autopilot <subcommand> [options]
+
+  The Autopilot operator command is used to interact with Consul's Autopilot
+  subsystem. The command can be used to view or modify the current configuration.
+
+Subcommands:
+    get-config    Display the current Autopilot configuration
+    set-config    Modify the current Autopilot configuration
+    state         Display the current Autopilot configuration

@@ -1,0 +1,70 @@
+{
+    "Healthy": true,
+    "FailureTolerance": 1,
+    "OptimisticFailureTolerance": 1,
+    "Servers": {
+        "00000000-0000-4000-8000-000000000001": {
+            "ID": "00000000-0000-4000-8000-000000000001",
+            "Name": "server-1",
+            "Address": "10.89.240.11:8300",
+            "NodeStatus": "alive",
+            "Version": "2.1.1",
+            "LastContact": "<v>",
+            "LastTerm": "<n>",
+            "LastIndex": "<n>",
+            "Healthy": true,
+            "StableSince": "<v>",
+            "ReadReplica": false,
+            "Status": "<status>",
+            "Meta": {
+                "consul-network-segment": "",
+                "consul-version": "2.1.1"
+            },
+            "NodeType": "voter"
+        },
+        "00000000-0000-4000-8000-000000000002": {
+            "ID": "00000000-0000-4000-8000-000000000002",
+            "Name": "server-2",
+            "Address": "10.89.240.12:8300",
+            "NodeStatus": "alive",
+            "Version": "2.1.1",
+            "LastContact": "<v>",
+            "LastTerm": "<n>",
+            "LastIndex": "<n>",
+            "Healthy": true,
+            "StableSince": "<v>",
+            "ReadReplica": false,
+            "Status": "<status>",
+            "Meta": {
+                "consul-network-segment": "",
+                "consul-version": "2.1.1"
+            },
+            "NodeType": "voter"
+        },
+        "00000000-0000-4000-8000-000000000003": {
+            "ID": "00000000-0000-4000-8000-000000000003",
+            "Name": "server-3",
+            "Address": "10.89.240.13:8300",
+            "NodeStatus": "alive",
+            "Version": "2.1.1",
+            "LastContact": "<v>",
+            "LastTerm": "<n>",
+            "LastIndex": "<n>",
+            "Healthy": true,
+            "StableSince": "<v>",
+            "ReadReplica": false,
+            "Status": "<status>",
+            "Meta": {
+                "consul-network-segment": "",
+                "consul-version": "2.1.1"
+            },
+            "NodeType": "voter"
+        }
+    },
+    "Leader": "<id>",
+    "Voters": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003"
+    ]
+}

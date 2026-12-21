@@ -1,0 +1,137 @@
+Usage: consul login [options]
+
+  The login command will exchange the provided third party credentials with the
+  requested auth method for a newly minted Consul ACL token. The companion
+  command 'consul logout' should be used to destroy any tokens created this way
+  to avoid a resource leak.
+
+HTTP API Options
+
+  -ca-file=<value>
+     Path to a CA file to use for TLS when communicating with Consul.
+     This can also be specified via the CONSUL_CACERT environment
+     variable.
+
+  -ca-path=<value>
+     Path to a directory of CA certificates to use for TLS when
+     communicating with Consul. This can also be specified via the
+     CONSUL_CAPATH environment variable.
+
+  -client-cert=<value>
+     Path to a client cert file to use for TLS when 'verify_incoming'
+     is enabled. This can also be specified via the CONSUL_CLIENT_CERT
+     environment variable.
+
+  -client-key=<value>
+     Path to a client key file to use for TLS when 'verify_incoming'
+     is enabled. This can also be specified via the CONSUL_CLIENT_KEY
+     environment variable.
+
+  -datacenter=<value>
+     Name of the datacenter to query. If unspecified, this will default
+     to the datacenter of the queried agent.
+
+  -http-addr=<address>
+     The `address` and port of the Consul HTTP agent. The value can be
+     an IP address or DNS address, but it must also include the port.
+     This can also be specified via the CONSUL_HTTP_ADDR environment
+     variable. The default value is http://localhost:8500. The scheme
+     can also be set to HTTPS by setting the environment variable
+     CONSUL_HTTP_SSL=true.
+
+  -stale
+     Permit any Consul server (non-leader) to respond to this request.
+     This allows for lower latency and higher throughput, but can result
+     in stale data. This option has no effect on non-read operations.
+     The default value is false.
+
+  -tls-server-name=<value>
+     The server name to use as the SNI host when connecting via
+     TLS. This can also be specified via the CONSUL_TLS_SERVER_NAME
+     environment variable.
+
+  -token=<value>
+     ACL token to use in the request. This can also be specified via the
+     CONSUL_HTTP_TOKEN environment variable. If unspecified, the query
+     will default to the token of the Consul agent at the HTTP address.
+
+  -token-file=<value>
+     File containing the ACL token to use in the request instead of one
+     specified via the -token argument or CONSUL_HTTP_TOKEN environment
+     variable. This can also be specified via the CONSUL_HTTP_TOKEN_FILE
+     environment variable.
+
+Command Options
+
+  -aws-access-key-id=<string>
+     AWS access key id to use. Requires -aws-secret-access-key if
+     specified. [aws-iam only]
+
+  -aws-auto-bearer-token
+     Construct a bearer token and login to the AWS IAM auth method.
+     This requires AWS credentials. AWS credentials are automatically
+     discovered from standard sources supported by the Go SDK for
+     AWS. Alternatively, explicit credentials can be passed using the
+     -aws-acesss-key-id and -aws-secret-access-key flags. [aws-iam only]
+
+  -aws-iam-endpoint=<string>
+     URL for AWS IAM API calls. Used when -aws-include-entity is set to
+     true. [aws-iam only]
+
+  -aws-include-entity
+     Include a signed request to get the IAM role or IAM user in the
+     bearer token. [aws-iam only]
+
+  -aws-region=<string>
+     Region for AWS API calls. If set, should match the region of
+     -aws-sts-endpoint. If not provided, the region will be discovered
+     from standard sources, such as the AWS_REGION environment variable.
+     [aws-iam only]
+
+  -aws-secret-access-key=<string>
+     AWS secret access key to use. Requires -aws-access-key-id if
+     specified. [aws-iam only]
+
+  -aws-server-id-header-value=<string>
+     If set, an X-Consul-IAM-ServerID header is included in signed AWS
+     API request(s) that form the bearer token. This value must match
+     the server-side configured value for the auth method in order to
+     login. This is optional and helps protect against replay attacks.
+     [aws-iam only]
+
+  -aws-session-token=<string>
+     AWS session token to use. Requires -aws-access-key-id and
+     -aws-secret-access-key if specified. [aws-iam only]
+
+  -aws-sts-endpoint=<string>
+     URL for AWS STS API calls. [aws-iam only]
+
+  -bearer-token-file=<string>
+     Path to a file containing a secret bearer token to use with this
+     auth method.
+
+  -meta=<value>
+     Metadata to set on the token, formatted as key=value. This flag may
+     be specified multiple times to set multiple meta fields.
+
+  -method=<string>
+     Name of the auth method to login to.
+
+  -namespace=<default>
+     Specifies the namespace to query. If not provided, the namespace
+     will be inferred from the request's ACL token, or will default
+     to the `default` namespace. Namespaces are a Consul Enterprise
+     feature.
+
+  -partition=<default>
+     Specifies the admin partition to query. If not provided, the admin
+     partition will be inferred from the request's ACL token, or will
+     default to the `default` admin partition. Admin Partitions are a
+     Consul Enterprise feature.
+
+  -token-sink-file=<string>
+     The most recent token's SecretID is kept up to date in this file.
+
+  -type=<string>
+     Type of the auth method to login to. This field is optional and
+     defaults to no type.

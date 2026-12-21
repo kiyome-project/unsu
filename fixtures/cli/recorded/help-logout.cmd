@@ -1,0 +1,1 @@
+consul logout -h

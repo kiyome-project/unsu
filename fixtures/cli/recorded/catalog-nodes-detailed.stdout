@@ -1,0 +1,5 @@
+Node      ID                                    Address       DC        TaggedAddresses                                                                   Meta
+client-1  00000000-0000-4000-8000-000000000004  10.89.240.31  unsu-ref  lan=10.89.240.31, lan_ipv4=10.89.240.31, wan=10.89.240.31, wan_ipv4=10.89.240.31  consul-network-segment=, consul-version=2.1.1
+server-1  00000000-0000-4000-8000-000000000001  10.89.240.11  unsu-ref  lan=10.89.240.11, lan_ipv4=10.89.240.11, wan=10.89.240.11, wan_ipv4=10.89.240.11  consul-network-segment=, consul-version=2.1.1
+server-2  00000000-0000-4000-8000-000000000002  10.89.240.12  unsu-ref  lan=10.89.240.12, lan_ipv4=10.89.240.12, wan=10.89.240.12, wan_ipv4=10.89.240.12  consul-network-segment=, consul-version=2.1.1
+server-3  00000000-0000-4000-8000-000000000003  10.89.240.13  unsu-ref  lan=10.89.240.13, lan_ipv4=10.89.240.13, wan=10.89.240.13, wan_ipv4=10.89.240.13  consul-network-segment=, consul-version=2.1.1

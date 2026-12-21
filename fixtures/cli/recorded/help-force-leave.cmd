@@ -1,0 +1,1 @@
+consul force-leave -h

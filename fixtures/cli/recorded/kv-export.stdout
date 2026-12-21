@@ -1,0 +1,22 @@
+[
+	{
+		"key": "app/b",
+		"flags": 5,
+		"value": "aGVsbG8="
+	},
+	{
+		"key": "app/c",
+		"flags": 0,
+		"value": "ZnJvbSBzdGRpbgo="
+	},
+	{
+		"key": "app/d",
+		"flags": 0,
+		"value": "ZnJvbSBmaWxlCg=="
+	},
+	{
+		"key": "app/empty",
+		"flags": 0,
+		"value": ""
+	}
+]

@@ -1,0 +1,8 @@
+CleanupDeadServers = false
+LastContactThreshold = 250ms
+MaxTrailingLogs = 300
+MinQuorum = 2
+ServerStabilizationTime = 20s
+RedundancyZoneTag = ""
+DisableUpgradeMigration = false
+UpgradeVersionTag = ""

@@ -1,0 +1,1 @@
+Error removing peer: Unexpected response code: 500 (rpc error making call: address "1.2.3.4:8300" was not found in the Raft configuration)

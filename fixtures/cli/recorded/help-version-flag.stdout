@@ -1,0 +1,5 @@
+Consul v2.1.1
+Revision 294ca169
+Build Date 2026-11-30T11:31:51Z
+Protocol 2 spoken by default, understands 2 to 3 (agent will automatically use protocol >2 when speaking to compatible agents)
+

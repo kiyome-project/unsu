@@ -1,0 +1,6 @@
+Usage: consul version [options]
+
+Command Options
+
+  -format=<string>
+     Output format {pretty|json}

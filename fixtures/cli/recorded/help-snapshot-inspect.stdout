@@ -1,0 +1,26 @@
+Usage: consul snapshot inspect [options] FILE
+
+  Displays information about a snapshot file on disk.
+
+  To inspect the file "backup.snap":
+
+    $ consul snapshot inspect backup.snap
+  
+  For a full list of options and examples, please see the Consul documentation.
+
+Command Options
+
+  -format=<string>
+     Output format {pretty|json}
+
+  -kvdepth=<int>
+     Can only be used with -kvdetails. The key prefix depth used to
+     breakdown KV store data. Defaults to 2.
+
+  -kvdetails
+     Provides a detailed KV space usage breakdown for any KV data that's
+     been stored.
+
+  -kvfilter=<string>
+     Can only be used with -kvdetails. Limits KV key breakdown using
+     this prefix filter.

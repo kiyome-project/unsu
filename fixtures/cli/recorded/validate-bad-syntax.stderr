@@ -1,0 +1,1 @@
+Config validation failed: failed to parse /c/bad-syntax.hcl: At 3:2: object expected closing RBRACE got: EOF

@@ -1,0 +1,5 @@
+Node      ID        Address       DC
+client-1  00000000  10.89.240.31  unsu-ref
+server-1  00000000  10.89.240.11  unsu-ref
+server-2  00000000  10.89.240.12  unsu-ref
+server-3  00000000  10.89.240.13  unsu-ref

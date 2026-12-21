@@ -1,0 +1,113 @@
+Usage: consul lock [options] prefix child...
+
+  Acquires a lock or semaphore at a given path, and invokes a child process
+  when successful. The child process can assume the lock is held while it
+  executes. If the lock is lost or communication is disrupted the child
+  process will be sent a SIGTERM signal and given time to gracefully exit.
+  After the grace period expires the process will be hard terminated.
+
+  For Consul agents on Windows, the child process is always hard terminated
+  with a SIGKILL, since Windows has no POSIX compatible notion for SIGTERM.
+
+  When -n=1, only a single lock holder or leader exists providing mutual
+  exclusion. Setting a higher value switches to a semaphore allowing multiple
+  holders to coordinate.
+
+  The prefix provided must have write privileges.
+
+HTTP API Options
+
+  -ca-file=<value>
+     Path to a CA file to use for TLS when communicating with Consul.
+     This can also be specified via the CONSUL_CACERT environment
+     variable.
+
+  -ca-path=<value>
+     Path to a directory of CA certificates to use for TLS when
+     communicating with Consul. This can also be specified via the
+     CONSUL_CAPATH environment variable.
+
+  -client-cert=<value>
+     Path to a client cert file to use for TLS when 'verify_incoming'
+     is enabled. This can also be specified via the CONSUL_CLIENT_CERT
+     environment variable.
+
+  -client-key=<value>
+     Path to a client key file to use for TLS when 'verify_incoming'
+     is enabled. This can also be specified via the CONSUL_CLIENT_KEY
+     environment variable.
+
+  -datacenter=<value>
+     Name of the datacenter to query. If unspecified, this will default
+     to the datacenter of the queried agent.
+
+  -http-addr=<address>
+     The `address` and port of the Consul HTTP agent. The value can be
+     an IP address or DNS address, but it must also include the port.
+     This can also be specified via the CONSUL_HTTP_ADDR environment
+     variable. The default value is http://localhost:8500. The scheme
+     can also be set to HTTPS by setting the environment variable
+     CONSUL_HTTP_SSL=true.
+
+  -stale
+     Permit any Consul server (non-leader) to respond to this request.
+     This allows for lower latency and higher throughput, but can result
+     in stale data. This option has no effect on non-read operations.
+     The default value is false.
+
+  -tls-server-name=<value>
+     The server name to use as the SNI host when connecting via
+     TLS. This can also be specified via the CONSUL_TLS_SERVER_NAME
+     environment variable.
+
+  -token=<value>
+     ACL token to use in the request. This can also be specified via the
+     CONSUL_HTTP_TOKEN environment variable. If unspecified, the query
+     will default to the token of the Consul agent at the HTTP address.
+
+  -token-file=<value>
+     File containing the ACL token to use in the request instead of one
+     specified via the -token argument or CONSUL_HTTP_TOKEN environment
+     variable. This can also be specified via the CONSUL_HTTP_TOKEN_FILE
+     environment variable.
+
+Command Options
+
+  -child-exit-code
+     Exit 2 if the child process exited with an error if this is true,
+     otherwise this doesn't propagate an error from the child. The
+     default value is false.
+
+  -monitor-retry=<int>
+     Number of times to retry if Consul returns a 500 error while
+     monitoring the lock. This allows riding out brief periods of
+     unavailability without causing leader elections, but increases the
+     amount of time required to detect a lost lock in some cases. The
+     default value is 3, with a 1s wait between retries. Set this value
+     to 0 to disable retires.
+
+  -n=<int>
+     Optional limit on the number of concurrent lock holders. The
+     underlying implementation switches from a lock to a semaphore when
+     the value is greater than 1. The default value is 1.
+
+  -name=<string>
+     Optional name to associate with the lock session. It not provided,
+     one is generated based on the provided child command.
+
+  -pass-stdin
+     Pass stdin to the child process.
+
+  -shell
+     Use a shell to run the command (can set a custom shell via the
+     SHELL environment variable).
+
+  -timeout=<duration>
+     Maximum amount of time to wait to acquire the lock, specified as a
+     duration like "1s" or "3h". The default value is 0.
+
+  -try=<duration>
+     DEPRECATED. Use -timeout instead.
+
+  -verbose
+     Enable verbose (debugging) output.

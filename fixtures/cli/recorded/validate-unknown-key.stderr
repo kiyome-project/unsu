@@ -1,0 +1,4 @@
+Config validation failed: failed to parse /c/unknown-key.hcl: 1 error occurred:
+	* invalid config key bogus_key
+
+

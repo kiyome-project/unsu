@@ -1,0 +1,5 @@
+Node      Address            Status  Tags
+client-1  10.89.240.31:8301  alive   ap=default,build=2.1.1:294ca169,dc=unsu-ref,id=00000000-0000-4000-8000-000000000004,role=node,segment=<default>,vsn=2,vsn_max=3,vsn_min=2
+server-1  10.89.240.11:8301  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=unsu-ref,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000001,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2,wan_join_port=8302
+server-2  10.89.240.12:8301  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=unsu-ref,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000002,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2,wan_join_port=8302
+server-3  10.89.240.13:8301  alive   acls=0,ap=default,build=2.1.1:294ca169,dc=unsu-ref,expect=3,ft_fs=1,ft_si=1,grpc_tls_port=8503,id=00000000-0000-4000-8000-000000000003,port=8300,raft_vsn=3,role=consul,segment=<all>,vsn=2,vsn_max=3,vsn_min=2,wan_join_port=8302
