@@ -31,12 +31,20 @@ impl Data {
         })
     }
 
+    /// Drops `old`'s name entry, unless it maps to another query (a snapshot can hold two
+    /// queries of one name).
+    fn unindex_name(&mut self, old: &PreparedQuery) {
+        if self.queries_by_name.get(&old.name) == Some(&old.id) {
+            self.queries_by_name.remove(&old.name);
+        }
+    }
+
     /// Stores `query` under its ID with its name and session indexes,
     /// replacing the one there.
     pub(crate) fn put_query(&mut self, query: Arc<PreparedQuery>) {
         let id = query.id.clone();
-        if let Some(old) = self.queries.get(&id) {
-            self.queries_by_name.remove(&old.name);
+        if let Some(old) = self.queries.get(&id).cloned() {
+            self.unindex_name(&old);
             self.queries_by_session
                 .remove(&(old.session.clone(), id.clone()));
         }
@@ -239,7 +247,7 @@ impl Write<'_> {
     pub(crate) fn remove_query(&mut self, old: &PreparedQuery) {
         let data = self.data_mut();
         data.queries.remove(&old.id);
-        data.queries_by_name.remove(&old.name);
+        data.unindex_name(old);
         data.queries_by_session
             .remove(&(old.session.clone(), old.id.clone()));
         self.touch(Table::PreparedQueries, &[WatchKey::Query(old.id.clone())]);
