@@ -8,8 +8,11 @@
 //! unchanged and the next entry may use `index + 1`.
 
 use MessageType as M;
+use kiyome_snapshot::Limits;
 use serde::de::DeserializeOwned;
 use unsu_state::{Reader, Snapshot, Store, Write, write};
+
+use crate::snapshot::DEFAULT_RESTORE_LIMITS;
 use unsu_structs::{
     AutopilotSetConfigRequest, Coordinates, DeregisterRequest, KVSRequest, PreparedQueryRequest,
     RegisterRequest, SessionRequest, SystemMetadataRequest, TombstoneRequest, TxnRequest,
@@ -219,9 +222,19 @@ pub enum ApplyError {
 }
 
 /// The replicated state machine: the store plus the apply.
-#[derive(Default)]
 pub struct Fsm {
     pub(crate) store: Store,
+    /// Size limits a restored archive must stay within.
+    pub(crate) restore_limits: Limits,
+}
+
+impl Default for Fsm {
+    fn default() -> Self {
+        Self {
+            store: Store::default(),
+            restore_limits: DEFAULT_RESTORE_LIMITS,
+        }
+    }
 }
 
 fn decode<T: DeserializeOwned>(kind: MessageType, body: &[u8]) -> Result<T, ApplyError> {
@@ -233,6 +246,15 @@ impl Fsm {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// This state machine with `limits` for the archives
+    /// [`restore`](Self::restore) reads, instead of
+    /// [`DEFAULT_RESTORE_LIMITS`].
+    #[must_use]
+    pub fn with_restore_limits(mut self, limits: Limits) -> Self {
+        self.restore_limits = limits;
+        self
     }
 
     /// The latest committed state.

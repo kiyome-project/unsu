@@ -10,7 +10,9 @@
 use std::path::{Path, PathBuf};
 
 use kiyome_codec::{Options, Value};
-use kiyome_snapshot::{Configuration, SnapshotMeta, StateBin, read_archive, write_archive};
+use kiyome_snapshot::{
+    ArchiveError, Configuration, Limits, SnapshotMeta, StateBin, read_archive, write_archive,
+};
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde::Serialize;
@@ -259,9 +261,9 @@ fn unmodelled_records_round_trip() {
     // Per snapshot: how many Register records (of 21, 5 and 12) come back
     // with their node's maps in another order. Go writes each record's `NodeMeta` and
     // `TaggedAddresses` in random order, and every service and check record
-    // repeats the node; unsu keeps one node (the first record's), so a
+    // repeats the node; unsu keeps one node (the last record's, last wins), so a
     // repeat whose maps Go happened to order differently cannot match.
-    let reordered = [(PHASE1, 7), (ALL[1], 2), (ALL[2], 3)];
+    let reordered = [(PHASE1, 6), (ALL[1], 3), (ALL[2], 2)];
     for (dir, want_reordered) in reordered {
         let original = archive(dir);
         let mut fsm = Fsm::new();
@@ -404,6 +406,190 @@ fn opaque_records_keep_their_place_in_the_persist_order() {
             (29, chunking),
         ]
     );
+}
+
+/// An archive at `index` holding `records`.
+fn archive_of(index: u64, records: &[(u8, Vec<u8>)]) -> Vec<u8> {
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, index).unwrap();
+    for (kind, raw) in records {
+        StateBin::write_record(&mut bin, *kind, raw);
+    }
+    write_archive(Vec::new(), &meta(index), &bin, 0).unwrap()
+}
+
+fn node_rec(node: &str, address: &str) -> RegisterRequest {
+    RegisterRequest {
+        node: node.into(),
+        address: address.into(),
+        ..RegisterRequest::default()
+    }
+}
+
+fn session_rec(id: &str, node: &str, name: &str) -> Vec<u8> {
+    enc(&Session {
+        id: id.into(),
+        node: node.into(),
+        name: name.into(),
+        ..Session::default()
+    })
+}
+
+fn kv_rec(key: &str, value: &[u8], session: &str) -> Vec<u8> {
+    enc(&DirEntry {
+        key: key.into(),
+        value: Some(Bytes(value.to_vec())),
+        session: session.into(),
+        lock_index: u64::from(!session.is_empty()),
+        ..DirEntry::default()
+    })
+}
+
+// req: FSM-3, SNAP-001
+#[test]
+fn restore_refuses_an_archive_over_its_limits() {
+    assert_eq!(
+        unsu_fsm::DEFAULT_RESTORE_LIMITS,
+        Limits {
+            state_bin: 1 << 30,
+            small_member: 1 << 20
+        }
+    );
+    let size = u64::try_from(state_bin(&archive(PHASE1)).len()).unwrap();
+    let limits = |state_bin| Limits {
+        state_bin,
+        small_member: 1 << 20,
+    };
+    let mut fsm = Fsm::new().with_restore_limits(limits(size - 1));
+    let set_kv = KVSRequest {
+        op: "set".into(),
+        dir_ent: DirEntry {
+            key: "kept".into(),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    };
+    fsm.apply(1, 0, &entry(2, &set_kv)).unwrap();
+    let before = fsm.snapshot();
+    let err = fsm.restore(archive(PHASE1).as_slice()).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            SnapshotError::Archive(ArchiveError::TooLarge {
+                member: "state.bin",
+                ..
+            })
+        ),
+        "{err}"
+    );
+    let now = fsm.snapshot();
+    assert_eq!(now.index(), 1);
+    assert_eq!(data(&now), data(&before));
+    // At exactly its size it restores.
+    let mut fsm = Fsm::new().with_restore_limits(limits(size));
+    assert_eq!(fsm.restore(archive(PHASE1).as_slice()).unwrap().index, 55);
+}
+
+// req: FSM-3
+#[test]
+fn duplicate_records_last_wins() {
+    let sid = "11111111-0000-0000-0000-000000000000";
+    let with_dups = [
+        (0, enc(&node_rec("n1", "192.0.2.1"))),
+        (0, enc(&node_rec("n2", "192.0.2.2"))),
+        (0, enc(&node_rec("n1", "192.0.2.9"))),
+        (3, session_rec(sid, "n1", "first")),
+        (3, session_rec(sid, "n2", "second")),
+        (2, kv_rec("k", b"one", sid)),
+        (2, kv_rec("k", b"two", "")),
+    ];
+    let mut fsm = Fsm::new();
+    fsm.restore(archive_of(5, &with_dups).as_slice()).unwrap();
+    let snap = fsm.snapshot();
+    assert_eq!(snap.node("n1").unwrap().address, "192.0.2.9");
+    let s = snap.session(sid).unwrap();
+    assert_eq!((s.name.as_str(), s.node.as_str()), ("second", "n2"));
+    assert_eq!(snap.node_sessions("n1").count(), 0);
+    assert_eq!(snap.node_sessions("n2").count(), 1);
+    let k = snap.kv_get("k").0.unwrap();
+    assert_eq!(
+        (k.value.clone(), k.session.as_str()),
+        (Some(Bytes(b"two".to_vec())), "")
+    );
+    // The same state, secondary indexes included, as from the last records alone.
+    let last = [
+        (0, enc(&node_rec("n2", "192.0.2.2"))),
+        (0, enc(&node_rec("n1", "192.0.2.9"))),
+        (3, session_rec(sid, "n2", "second")),
+        (2, kv_rec("k", b"two", "")),
+    ];
+    let mut only_last = Fsm::new();
+    only_last.restore(archive_of(5, &last).as_slice()).unwrap();
+    assert_eq!(data(&snap), data(&only_last.snapshot()));
+}
+
+// req: FSM-3
+#[test]
+fn restore_keeps_dangling_references_as_stored() {
+    // A check record for a node no earlier record stored, bound to a service
+    // the node does not have; a session on a node that does not exist; a lock
+    // held by a session that does not exist.
+    let ghost = RegisterRequest {
+        check: Some(Box::new(HealthCheck {
+            check_id: "c1".into(),
+            service_id: "nope".into(),
+            status: "passing".into(),
+            ..HealthCheck::default()
+        })),
+        ..node_rec("ghost", "192.0.2.3")
+    };
+    let sid = "22222222-0000-0000-0000-000000000000";
+    let records = [
+        (0, enc(&ghost)),
+        (3, session_rec(sid, "missing", "orphan")),
+        (2, kv_rec("held", b"v", "dead")),
+    ];
+    let mut fsm = Fsm::new();
+    fsm.restore(archive_of(5, &records).as_slice()).unwrap();
+    let snap = fsm.snapshot();
+    // The record creates its node; the check keeps its binding.
+    assert_eq!(snap.node("ghost").unwrap().address, "192.0.2.3");
+    let c = snap.node_checks("ghost").next().unwrap();
+    assert_eq!((c.check_id.as_str(), c.service_id.as_str()), ("c1", "nope"));
+    assert_eq!(snap.node_sessions("missing").next().unwrap().id, sid);
+    assert_eq!(snap.kv_get("held").0.unwrap().session, "dead");
+
+    // Writes go on: the node's delete takes its check, and the dangling lock
+    // stays held (no session can be invalidated to free it) until the key is
+    // deleted.
+    let dereg = DeregisterRequest {
+        node: "ghost".into(),
+        ..DeregisterRequest::default()
+    };
+    fsm.apply(6, 0, &entry(1, &dereg)).unwrap();
+    let destroy = SessionRequest {
+        op: "destroy".into(),
+        session: Session {
+            id: "dead".into(),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    };
+    fsm.apply(7, 0, &entry(3, &destroy)).unwrap();
+    let snap = fsm.snapshot();
+    assert!(snap.node("ghost").is_none());
+    assert_eq!(snap.checks_in_state("any").count(), 0);
+    assert_eq!(snap.kv_get("held").0.unwrap().session, "dead");
+    let delete = KVSRequest {
+        op: "delete".into(),
+        dir_ent: DirEntry {
+            key: "held".into(),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    };
+    fsm.apply(8, 0, &entry(2, &delete)).unwrap();
+    assert!(fsm.snapshot().kv_get("held").0.is_none());
 }
 
 /// What a failed restore must have returned.
