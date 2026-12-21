@@ -160,6 +160,8 @@ impl Write<'_> {
         let Some(s) = data.sessions.remove(id) else {
             return;
         };
+        self.prune_lock_delays();
+        let data = self.data_mut();
         data.sessions_by_node
             .remove(&(s.node.clone(), id.to_owned()));
         let held: Vec<DirEntry> = data
