@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Flag sets in $B, $P and friends are split into words on purpose.
+# shellcheck disable=SC2086
 # Records server configuration and `consul agent` behaviour (docs/protocol/config.md sections 9 and 10)
 # from the Consul 2.1.1 reference image used as a black box.
 #   fixtures/config/record.sh [OUTDIR]     # OUTDIR defaults to fixtures/config/golden
@@ -35,8 +37,8 @@ agent() {
     echo >>"$OUT/$name.cmd"
     # shellcheck disable=SC2086 # NETARGS is split on purpose
     podman run -d --name cfgrec $net -v "$HERE/cfg:/cfg:ro,Z" --entrypoint consul "$IMAGE" agent "$@" >/dev/null
-    local i
-    for i in $(seq 1 60); do
+    local _i
+    for _i in $(seq 1 60); do
         if [ "$fields" != exit ] && podman exec cfgrec wget -qO- http://127.0.0.1:8500/v1/agent/self >"$TMP/self" 2>/dev/null; then
             python3 -I - "$TMP/self" "$fields" "$OUT/$name" <<'P'
 import json, sys
