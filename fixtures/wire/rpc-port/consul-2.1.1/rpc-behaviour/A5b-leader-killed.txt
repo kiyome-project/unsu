@@ -1,0 +1,7 @@
+# A5b: leader server-3 killed (podman kill) at t=0 (16:08:34); probes to follower server-1 (3 servers, 2 remain: quorum)
+Status.Leader : 0.000 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.236.13:8300"
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a5","Value":"dg=="}}: 9.822 s; header {"Error": "rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection", "Seq": 2, "Servi... (143 chars); body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a5","Value":"dg=="}}: 1.138 s; header {"Error": "", "Seq": 3, "ServiceMethod": "KVS.Apply"}; body false
+KVS.Get {"Key":"a5"}: 0.001 s; header {"Error": "", "Seq": 4, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": [{"CreateIndex": 139, "Flags": 0, "Key": "a5", "LockIndex": 0, "ModifyIndex": 139, "Session": "", "Value": "dg=="}], "Index": 139, "KnownLeader": true, "LastContact": 0, "NotModified":
+KVS.Get {"Key":"a5","AllowStale":true}: 0.000 s; header {"Error": "", "Seq": 5, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 111, "KnownLeader": true, "LastContact": 2559076, "NotModified": false, "ResultsFilteredByACLs": false}
+Status.Leader : 0.000 s; header {"Error": "", "Seq": 6, "ServiceMethod": "Status.Leader"}; body "10.89.236.12:8300"

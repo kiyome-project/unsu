@@ -1,0 +1,6 @@
+15:11:59.546 ((('s1', True), ('s2', True), ('s3', True), ('s4', True), ('s5', True)), 200, True, 2, (('s1', True, True), ('s2', True, True), ('s3', True, True), ('s4', True, True), ('s5', True, True)))
+15:12:09.429 ((('s1', True), ('s2', True), ('s3', True), ('s4', True)), 200, True, 2, (('s1', True, True), ('s2', True, True), ('s3', True, True), ('s4', True, True), ('s5', True, True)))
+15:12:10.445 ((('s1', True), ('s2', True), ('s3', True), ('s4', True)), 429, False, 1, (('s1', True, True), ('s2', True, True), ('s3', True, True), ('s4', True, True), ('s5', False, True)))
+15:12:12.476 ((('s1', True), ('s2', True), ('s3', True), ('s4', True)), 429, False, 0, (('s1', True, True), ('s2', True, True), ('s3', True, True), ('s4', False, True)))
+15:12:19.324 ((('s1', True), ('s2', True), ('s3', True)), 429, False, 0, (('s1', True, True), ('s2', True, True), ('s3', True, True), ('s4', False, True)))
+15:12:21.351 ((('s1', True), ('s2', True), ('s3', True)), 200, True, 1, (('s1', True, True), ('s2', True, True), ('s3', True, True)))

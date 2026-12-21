@@ -1,0 +1,9 @@
+# Terminal output of the first run of scripts/r1.py (modes `check` and `node`), cluster M, leader s1, 2026-12-21.
+# Transcribed from the session; the file was not saved. A rerun at 15:34 gave no valid result (see PROVENANCE: node ID clash).
+15:21:10.993 deregister c1 serfHealth -> (200,)
+15:21:10.995 serfHealth now []
+15:21:39.768 serfHealth restored after 28.8 s [('passing', 'Agent alive and reachable')]
+15:21:40.027 deregister node c1 -> (200,)
+15:21:40.029 present? False
+15:22:39.735 node c1 + serfHealth back after 59.7 s [('passing', 'Agent alive and reachable')]
+15:22:39.740 catalog entry {"Address": "10.89.243.31", "CreateIndex": 4222, "Datacenter": "m4t3", "ID": "00000000-0000-4000-8000-000000000004", "Meta": {"consul-network-segment": "", "consul-version": "2.1.1"}, "ModifyIndex": 4222, "Node": "c1", "TaggedAddresses": {"lan": "10.89.243.31", "lan_ipv4": "10.89.243.31", "wan": "10.89.243.31", "wan_ipv4": "10.89.243.31"}}

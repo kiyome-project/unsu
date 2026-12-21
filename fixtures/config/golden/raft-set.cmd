@@ -1,0 +1,1 @@
+consul agent -server -bootstrap -bind=127.0.0.1 -data-dir=/tmp/d -node=n1 -node-id=00000000-0000-4000-8000-0000000000a1 -hcl=raft_snapshot_threshold\ =\ 100\ raft_snapshot_interval\ =\ \"5s\"\ raft_trailing_logs\ =\ 50\ raft_logstore\ \{\ backend\ =\ \"wal\"\ wal\ \{\ segment_size_mb\ =\ 8\ \}\ verification\ \{\ enabled\ =\ true\ interval\ =\ \"30s\"\ \}\ \}

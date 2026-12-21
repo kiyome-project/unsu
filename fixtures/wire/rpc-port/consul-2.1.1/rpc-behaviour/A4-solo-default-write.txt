@@ -1,0 +1,14 @@
+16:05:28
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.057 s; header {"Error": "No cluster leader", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.217 s; header {"Error": "No cluster leader", "Seq": 2, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 10.301 s; header {"Error": "No cluster leader", "Seq": 3, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 7.566 s; header {"Error": "No cluster leader", "Seq": 4, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 9.049 s; header {"Error": "No cluster leader", "Seq": 5, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.839 s; header {"Error": "No cluster leader", "Seq": 6, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 12.323 s; header {"Error": "No cluster leader", "Seq": 7, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 10.529 s; header {"Error": "No cluster leader", "Seq": 8, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.889 s; header {"Error": "No cluster leader", "Seq": 9, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.644 s; header {"Error": "No cluster leader", "Seq": 10, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 14.425 s; header {"Error": "No cluster leader", "Seq": 11, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 2.758 s; header null; body null
+  events: ['109.60s TCP closed by server (FIN)']

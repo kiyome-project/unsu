@@ -1,0 +1,9 @@
+[WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+[WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+[INFO]  agent: (LAN) joining: lan_addresses=["10.0.0.1"]
+[WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=1s
+[INFO]  agent: (LAN) joining: lan_addresses=["10.0.0.1"]
+[WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=1s
+[INFO]  agent: (LAN) joining: lan_addresses=["10.0.0.1"]
+[ERROR] agent: Retry join failed: error="agent: max join LAN retry exhausted, exiting"
+[INFO]  agent: Exit code: code=1

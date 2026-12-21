@@ -1,0 +1,1 @@
+{"data_dir":"/x","server":true,"raft_logstore":{"verification":{"enabled":true,"interval":"1s"}}}

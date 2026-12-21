@@ -1,0 +1,4 @@
+15:04:57.932 session on c1 fc67e94e-53aa-7610-5809-5abee4f6dc23
+15:04:57.947 acquire True
+15:05:06.268 session gone (serfHealth/leave of c1)
+15:05:14.340 B acquired 8.071 s after gone

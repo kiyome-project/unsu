@@ -1,0 +1,202 @@
+2026-12-21T14:43:29.254Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T14:43:29.260Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T14:43:29.285Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.m4t3 10.89.243.12
+2026-12-21T14:43:29.285Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.243.12
+2026-12-21T14:43:29.285Z [INFO]  agent.server: Adding LAN server: server="s2 (Addr: tcp/10.89.243.12:8300) (DC: m4t3)"
+2026-12-21T14:43:29.285Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T14:43:29.286Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T14:43:29.286Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T14:43:29.289Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.243.11
+2026-12-21T14:43:29.289Z [INFO]  agent.server: Adding LAN server: server="s1 (Addr: tcp/10.89.243.11:8300) (DC: m4t3)"
+2026-12-21T14:43:29.289Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.m4t3 10.89.243.11
+2026-12-21T14:43:29.630Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.243.13
+2026-12-21T14:43:29.630Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T14:43:29.631Z [INFO]  agent.server: Found expected number of peers, attempting bootstrap: peers="10.89.243.12:8300,10.89.243.11:8300,10.89.243.13:8300"
+2026-12-21T14:43:29.643Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.m4t3 10.89.243.13
+2026-12-21T14:43:30.025Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c1 10.89.243.31
+2026-12-21T14:43:36.407Z [DEBUG] agent.server.raft: lost leadership because received a requestVote with a newer term
+2026-12-21T14:43:36.572Z [INFO]  agent.server: New leader elected: payload=s1
+2026-12-21T14:45:58.826Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c1 10.89.243.31
+2026-12-21T14:46:37.917Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c1 10.89.243.31
+2026-12-21T14:47:04.316Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: c1 10.89.243.31
+2026-12-21T14:47:27.382Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c1 10.89.243.31
+2026-12-21T14:47:45.973Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c1 10.89.243.31
+2026-12-21T14:47:56.749Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): c1 10.89.243.31
+2026-12-21T14:48:17.372Z [INFO]  agent.server.serf.lan: serf: EventMemberReap (forced): c1 10.89.243.31
+2026-12-21T14:48:26.860Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c1 10.89.243.31
+2026-12-21T14:48:35.287Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s3 10.89.243.13
+2026-12-21T14:48:35.287Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T14:48:39.171Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s3 10.89.243.13
+2026-12-21T14:48:39.172Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T14:49:09.286Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s3.m4t3 10.89.243.13
+2026-12-21T14:50:41.253Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.243.13
+2026-12-21T14:50:41.253Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T14:50:41.255Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.m4t3 10.89.243.13
+2026-12-21T15:05:06.254Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c1 10.89.243.31
+2026-12-21T15:05:24.723Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c1 10.89.243.31
+2026-12-21T15:05:36.837Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.243.12:8300 [Candidate]" term=3
+2026-12-21T15:05:36.851Z [INFO]  agent.server.raft: election won: term=3 tally=2
+2026-12-21T15:05:36.851Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.243.12:8300 [Leader]"
+2026-12-21T15:05:36.852Z [INFO]  agent.server: cluster leadership acquired
+2026-12-21T15:05:36.852Z [INFO]  agent.server: New leader elected: payload=s2
+2026-12-21T15:05:36.859Z [INFO]  agent.server.autopilot: reconciliation now enabled
+2026-12-21T15:05:36.860Z [DEBUG] agent.server: successfully established leadership: duration="611.157µs"
+2026-12-21T15:05:56.879Z [DEBUG] agent.server: Session TTL expired: session=e4036ea4-86da-e055-60b3-905645722b9e
+2026-12-21T15:07:56.287Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s3 10.89.243.13
+2026-12-21T15:07:56.287Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T15:07:56.287Z [INFO]  agent.server: member failed, marking health critical: member=s3 partition=default
+2026-12-21T15:08:28.972Z [INFO]  agent.server.serf.wan: serf: EventMemberFailed: s3.m4t3 10.89.243.13
+2026-12-21T15:08:39.287Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-000000000003 name=s3 address=10.89.243.13:8300
+2026-12-21T15:08:39.287Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s3 10.89.243.13
+2026-12-21T15:08:39.287Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T15:08:39.288Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-000000000003
+2026-12-21T15:08:39.288Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000003 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300}]"
+2026-12-21T15:08:39.292Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000003 last-index=4033
+2026-12-21T15:08:39.296Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000003
+2026-12-21T15:08:39.296Z [INFO]  agent.server: deregistering member: member=s3 partition=default reason=left
+2026-12-21T15:08:39.686Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave (forced): s3.m4t3 10.89.243.13
+2026-12-21T15:09:06.995Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.243.13
+2026-12-21T15:09:06.995Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T15:09:06.995Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-000000000003 server-addr=10.89.243.13:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300}]"
+2026-12-21T15:09:06.996Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.m4t3 10.89.243.13
+2026-12-21T15:09:07.003Z [INFO]  agent.server: member joined, marking health alive: member=s3 partition=default
+2026-12-21T15:09:19.287Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-000000000003 address=10.89.243.13:8300 name=s3
+2026-12-21T15:09:19.287Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-000000000003 server-addr=10.89.243.13:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300}]"
+2026-12-21T15:09:45.973Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s3 10.89.243.13
+2026-12-21T15:09:45.973Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T15:09:45.974Z [INFO]  agent.server: member failed, marking health critical: member=s3 partition=default
+2026-12-21T15:09:49.287Z [DEBUG] agent.server.autopilot: will not remove server as it would leave less voters than the minimum number allowed: id=00000000-0000-4000-8000-000000000003 min=3
+2026-12-21T15:09:59.287Z [DEBUG] agent.server.autopilot: will not remove server as it would leave less voters than the minimum number allowed: id=00000000-0000-4000-8000-000000000003 min=3
+2026-12-21T15:10:09.287Z [DEBUG] agent.server.autopilot: will not remove server as it would leave less voters than the minimum number allowed: id=00000000-0000-4000-8000-000000000003 min=3
+2026-12-21T15:10:19.288Z [DEBUG] agent.server.autopilot: will not remove server as it would leave less voters than the minimum number allowed: id=00000000-0000-4000-8000-000000000003 min=3
+2026-12-21T15:10:19.472Z [INFO]  agent.server.serf.wan: serf: EventMemberFailed: s3.m4t3 10.89.243.13
+2026-12-21T15:10:29.287Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-000000000003 name=s3 address=10.89.243.13:8300
+2026-12-21T15:10:29.288Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s3 10.89.243.13
+2026-12-21T15:10:29.288Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T15:10:29.288Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-000000000003
+2026-12-21T15:10:29.288Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000003 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300}]"
+2026-12-21T15:10:29.304Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000003 last-index=4057
+2026-12-21T15:10:29.307Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000003
+2026-12-21T15:10:29.307Z [INFO]  agent.server: deregistering member: member=s3 partition=default reason=left
+2026-12-21T15:10:29.686Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave (forced): s3.m4t3 10.89.243.13
+2026-12-21T15:10:50.538Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.243.13
+2026-12-21T15:10:50.538Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T15:10:50.538Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-000000000003 server-addr=10.89.243.13:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300}]"
+2026-12-21T15:10:50.539Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.m4t3 10.89.243.13
+2026-12-21T15:10:50.545Z [INFO]  agent.server: member joined, marking health alive: member=s3 partition=default
+2026-12-21T15:10:50.782Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s4 10.89.243.14
+2026-12-21T15:10:50.783Z [INFO]  agent.server: Adding LAN server: server="s4 (Addr: tcp/10.89.243.14:8300) (DC: m4t3)"
+2026-12-21T15:10:50.783Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-000000000004 server-addr=10.89.243.14:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000004 Address:10.89.243.14:8300}]"
+2026-12-21T15:10:50.784Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s4.m4t3 10.89.243.14
+2026-12-21T15:10:50.792Z [INFO]  agent.server: member joined, marking health alive: member=s4 partition=default
+2026-12-21T15:10:51.049Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s5 10.89.243.15
+2026-12-21T15:10:51.050Z [INFO]  agent.server: Adding LAN server: server="s5 (Addr: tcp/10.89.243.15:8300) (DC: m4t3)"
+2026-12-21T15:10:51.050Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-000000000005 server-addr=10.89.243.15:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000004 Address:10.89.243.14:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000005 Address:10.89.243.15:8300}]"
+2026-12-21T15:10:51.051Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s5.m4t3 10.89.243.15
+2026-12-21T15:10:51.061Z [INFO]  agent.server: member joined, marking health alive: member=s5 partition=default
+2026-12-21T15:11:29.287Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-000000000003 address=10.89.243.13:8300 name=s3
+2026-12-21T15:11:29.287Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-000000000003 server-addr=10.89.243.13:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000004 Address:10.89.243.14:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000005 Address:10.89.243.15:8300}]"
+2026-12-21T15:11:29.297Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-000000000004 address=10.89.243.14:8300 name=s4
+2026-12-21T15:11:29.297Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-000000000004 server-addr=10.89.243.14:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000004 Address:10.89.243.14:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000005 Address:10.89.243.15:8300}]"
+2026-12-21T15:11:29.303Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-000000000005 address=10.89.243.15:8300 name=s5
+2026-12-21T15:11:29.303Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-000000000005 server-addr=10.89.243.15:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000004 Address:10.89.243.14:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000005 Address:10.89.243.15:8300}]"
+2026-12-21T15:11:36.863Z [INFO]  agent.server: member joined, marking health alive: member=c1 partition=default
+2026-12-21T15:11:36.874Z [INFO]  agent.server: member joined, marking health alive: member=s4 partition=default
+2026-12-21T15:11:51.065Z [ERROR] agent.server.memberlist.lan: memberlist: Failed push/pull merge: Member 's4' has conflicting node ID '00000000-0000-4000-8000-000000000004' with member 'c1' from=10.89.243.15:40852
+2026-12-21T15:11:51.067Z [ERROR] agent.server.memberlist.lan: memberlist: Failed push/pull merge: Member 's4' has conflicting node ID '00000000-0000-4000-8000-000000000004' with member 'c1' from=10.89.243.15:40856
+2026-12-21T15:12:08.288Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s5 10.89.243.15
+2026-12-21T15:12:08.289Z [INFO]  agent.server: Removing LAN server: server="s5 (Addr: tcp/10.89.243.15:8300) (DC: m4t3)"
+2026-12-21T15:12:08.289Z [INFO]  agent.server: member failed, marking health critical: member=s5 partition=default
+2026-12-21T15:12:09.287Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-000000000005 name=s5 address=10.89.243.15:8300
+2026-12-21T15:12:09.287Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s5 10.89.243.15
+2026-12-21T15:12:09.287Z [INFO]  agent.server: Removing LAN server: server="s5 (Addr: tcp/10.89.243.15:8300) (DC: m4t3)"
+2026-12-21T15:12:09.288Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-000000000005
+2026-12-21T15:12:09.288Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000005 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000004 Address:10.89.243.14:8300}]"
+2026-12-21T15:12:09.293Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000005 last-index=4101
+2026-12-21T15:12:09.323Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000005
+2026-12-21T15:12:09.324Z [INFO]  agent.server: deregistering member: member=s5 partition=default reason=left
+2026-12-21T15:12:10.735Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s4 10.89.243.14
+2026-12-21T15:12:10.735Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.243.14:8300) (DC: m4t3)"
+2026-12-21T15:12:10.735Z [INFO]  agent.server: member failed, marking health critical: member=s4 partition=default
+2026-12-21T15:12:19.287Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-000000000004 name=s4 address=10.89.243.14:8300
+2026-12-21T15:12:19.287Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s4 10.89.243.14
+2026-12-21T15:12:19.287Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.243.14:8300) (DC: m4t3)"
+2026-12-21T15:12:19.287Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-000000000004
+2026-12-21T15:12:19.287Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000004 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300}]"
+2026-12-21T15:12:19.292Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000004 last-index=4105
+2026-12-21T15:12:19.295Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000004
+2026-12-21T15:12:19.295Z [INFO]  agent.server: deregistering member: member=s4 partition=default reason=left
+2026-12-21T15:12:36.866Z [INFO]  agent.server: member joined, marking health alive: member=c1 partition=default
+2026-12-21T15:12:39.286Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s5.m4t3 10.89.243.15
+2026-12-21T15:12:39.288Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s4.m4t3 10.89.243.14
+2026-12-21T15:13:09.593Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s4 10.89.243.14
+2026-12-21T15:13:09.593Z [INFO]  agent.server: Adding LAN server: server="s4 (Addr: tcp/10.89.243.14:8300) (DC: m4t3)"
+2026-12-21T15:13:09.593Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-000000000004 server-addr=10.89.243.14:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000004 Address:10.89.243.14:8300}]"
+2026-12-21T15:13:09.594Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s4.m4t3 10.89.243.14
+2026-12-21T15:13:09.600Z [INFO]  agent.server: member joined, marking health alive: member=s4 partition=default
+2026-12-21T15:13:35.286Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s4 10.89.243.14
+2026-12-21T15:13:35.287Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.243.14:8300) (DC: m4t3)"
+2026-12-21T15:13:35.287Z [INFO]  agent.server: member failed, marking health critical: member=s4 partition=default
+2026-12-21T15:13:36.877Z [INFO]  agent.server: member joined, marking health alive: member=c1 partition=default
+2026-12-21T15:13:39.287Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-000000000004 name=s4 address=10.89.243.14:8300
+2026-12-21T15:13:39.287Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s4 10.89.243.14
+2026-12-21T15:13:39.287Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.243.14:8300) (DC: m4t3)"
+2026-12-21T15:13:39.287Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-000000000004
+2026-12-21T15:13:39.287Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000004 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300}]"
+2026-12-21T15:13:39.298Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000004 last-index=4132
+2026-12-21T15:13:39.301Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000004
+2026-12-21T15:14:05.971Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s4.m4t3 10.89.243.14
+2026-12-21T15:14:27.971Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s3.m4t3 10.89.243.13
+2026-12-21T15:14:31.336Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: s3 10.89.243.13
+2026-12-21T15:14:31.336Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T15:14:31.336Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-000000000003
+2026-12-21T15:14:31.336Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000003 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300}]"
+2026-12-21T15:14:31.341Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000003 last-index=4142
+2026-12-21T15:14:31.344Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000003
+2026-12-21T15:14:31.344Z [INFO]  agent.server: deregistering member: member=s3 partition=default reason=left
+2026-12-21T15:15:12.309Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.243.13
+2026-12-21T15:15:12.309Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T15:15:12.309Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-000000000003 server-addr=10.89.243.13:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300}]"
+2026-12-21T15:15:12.310Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.m4t3 10.89.243.13
+2026-12-21T15:15:12.316Z [INFO]  agent.server: member joined, marking health alive: member=s3 partition=default
+2026-12-21T15:15:29.287Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-000000000003 address=10.89.243.13:8300 name=s3
+2026-12-21T15:15:29.287Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-000000000003 server-addr=10.89.243.13:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.243.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000002 Address:10.89.243.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.243.13:8300}]"
+2026-12-21T15:15:39.621Z [DEBUG] agent.server.raft: starting leadership transfer: id=<nil> address=<nil>
+2026-12-21T15:15:39.626Z [DEBUG] agent.server.raft: lost leadership because received a requestVote with a newer term
+2026-12-21T15:15:39.633Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:15:39.633Z [INFO]  agent.server: cluster leadership lost
+2026-12-21T15:15:39.633Z [DEBUG] agent.server.raft: lost leadership during transfer (expected)
+2026-12-21T15:15:39.771Z [INFO]  agent.server: New leader elected: payload=s1
+2026-12-21T15:15:40.286Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s2.m4t3 10.89.243.12
+2026-12-21T15:15:44.287Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: s2 10.89.243.12
+2026-12-21T15:15:44.287Z [INFO]  agent.server: Removing LAN server: server="s2 (Addr: tcp/10.89.243.12:8300) (DC: m4t3)"
+2026-12-21T15:15:52.738Z [DEBUG] agent.server.autopilot: state update routine is now stopped
+2026-12-21T15:15:52.739Z [DEBUG] agent.server.autopilot: autopilot is now stopped
+2026-12-21T15:20:50.418Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:20:50.430Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:20:50.478Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.m4t3 10.89.243.12
+2026-12-21T15:20:50.482Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.243.12
+2026-12-21T15:20:50.482Z [INFO]  agent.server: Adding LAN server: server="s2 (Addr: tcp/10.89.243.12:8300) (DC: m4t3)"
+2026-12-21T15:20:50.482Z [INFO]  agent.server: Raft data found, disabling bootstrap mode
+2026-12-21T15:20:50.482Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:20:50.484Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T15:20:50.484Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T15:20:50.491Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.243.11
+2026-12-21T15:20:50.491Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c1 10.89.243.31
+2026-12-21T15:20:50.491Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.243.13
+2026-12-21T15:20:50.491Z [INFO]  agent.server: Adding LAN server: server="s1 (Addr: tcp/10.89.243.11:8300) (DC: m4t3)"
+2026-12-21T15:20:50.491Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.243.13:8300) (DC: m4t3)"
+2026-12-21T15:20:50.492Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.m4t3 10.89.243.13
+2026-12-21T15:20:50.492Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.m4t3 10.89.243.11
+2026-12-21T15:22:50.045Z [DEBUG] agent.server.raft: lost leadership because received a requestVote with a newer term
+2026-12-21T15:22:50.104Z [INFO]  agent.server: New leader elected: payload=s3
+2026-12-21T15:29:13.528Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s4 10.89.243.14
+2026-12-21T15:29:13.529Z [INFO]  agent.server: Adding LAN server: server="s4 (Addr: tcp/10.89.243.14:8300) (DC: m4t3)"
+2026-12-21T15:29:13.971Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s4.m4t3 10.89.243.14
+2026-12-21T15:29:37.273Z [INFO]  agent.server.serf.wan: serf: EventMemberUpdate: s4.m4t3
+2026-12-21T15:29:38.504Z [INFO]  agent.server.serf.lan: serf: EventMemberUpdate: s4
+2026-12-21T15:29:54.306Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: s4 10.89.243.14
+2026-12-21T15:29:54.306Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.243.14:8300) (DC: m4t3)"
+2026-12-21T15:30:07.031Z [INFO]  agent.server.serf.wan: serf: EventMemberUpdate: s4.m4t3
+2026-12-21T15:30:36.540Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s4 10.89.243.14
+2026-12-21T15:30:36.540Z [INFO]  agent.server: Adding LAN server: server="s4 (Addr: tcp/10.89.243.14:8300) (DC: m4t3)"

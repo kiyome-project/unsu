@@ -1,0 +1,5 @@
+ConsulRaftElectionTimeout = "2s"
+ConsulRaftHeartbeatTimeout = "2s"
+ConsulRaftLeaderLeaseTimeout = "1s"
+ConsulServerHealthInterval = "2s"
+ConsulCoordinateUpdatePeriod = "5s"

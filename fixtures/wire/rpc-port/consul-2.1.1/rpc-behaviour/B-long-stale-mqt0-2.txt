@@ -1,0 +1,4 @@
+start 16:09:34
+KVS.Get MinQueryIndex=139 MaxQueryTime=0: 306.731 s; Error=''; Index=139; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 139, "KnownLeader": true, "LastContact": 44198805, "NotModified": false, "ResultsFilteredByACLs": false}
+/home/resmo/Projects/kiyome/unsu-m4a/fixtures/wire/rpc-port/rpc-behaviour.sh: line 60: syntax error near unexpected token `)'
+end 16:14:44

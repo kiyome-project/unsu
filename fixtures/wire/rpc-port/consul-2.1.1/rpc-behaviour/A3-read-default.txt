@@ -1,0 +1,13 @@
+16:03:00
+KVS.Get {"Key":"a0"}: 11.819 s; header {"Error": "No cluster leader", "Seq": 1, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 7.409 s; header {"Error": "No cluster leader", "Seq": 2, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 7.308 s; header {"Error": "No cluster leader", "Seq": 3, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 7.953 s; header {"Error": "No cluster leader", "Seq": 4, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 11.085 s; header {"Error": "No cluster leader", "Seq": 5, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 12.346 s; header {"Error": "No cluster leader", "Seq": 6, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 11.144 s; header {"Error": "No cluster leader", "Seq": 7, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 11.436 s; header {"Error": "No cluster leader", "Seq": 8, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 9.287 s; header {"Error": "No cluster leader", "Seq": 9, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 7.444 s; header {"Error": "No cluster leader", "Seq": 10, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 10.571 s; header {"Error": "No cluster leader", "Seq": 11, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0"}: 9.639 s; header {"Error": "No cluster leader", "Seq": 12, "ServiceMethod": "KVS.Get"}; body {}

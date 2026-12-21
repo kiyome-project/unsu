@@ -1,0 +1,6 @@
+# A7 run 2: stale reads on a follower with MaxStaleDuration; LastContact 0 = answered by the leader (forwarded), > 0 = answered locally
+KVS.Get {"Key":"a0","AllowStale":true}: 0.001 s; LastContact=59879395
+KVS.Get {"Key":"a0","AllowStale":true,"MaxStaleDuration":1}: 0.000 s; LastContact=60434516
+KVS.Get {"Key":"a0","AllowStale":true,"MaxStaleDuration":1000000}: 0.000 s; LastContact=60838665
+KVS.Get {"Key":"a0","AllowStale":true,"MaxStaleDuration":2000000000}: 0.000 s; LastContact=61249619
+KVS.Get {"Key":"a0","AllowStale":true,"MaxStaleDuration":10000000000}: 0.000 s; LastContact=61590092

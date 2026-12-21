@@ -1,0 +1,1 @@
+{"data_dir":"/x","server":true,"raft_snapshot_threshold":100,"raft_snapshot_interval":"5s","raft_trailing_logs":50}

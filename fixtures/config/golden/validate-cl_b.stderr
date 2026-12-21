@@ -1,0 +1,1 @@
+Config validation failed: 'bootstrap = true' requires 'server = true'

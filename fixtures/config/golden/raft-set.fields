@@ -1,0 +1,5 @@
+RaftProtocol = 3
+RaftSnapshotThreshold = 100
+RaftSnapshotInterval = "5s"
+RaftTrailingLogs = 50
+RaftLogStoreConfig = {"Backend": "wal", "BoltDB": {"NoFreelistSync": false}, "DisableLogCache": false, "Verification": {"Enabled": true, "Interval": "30s"}, "WAL": {"SegmentSize": 8388608}}

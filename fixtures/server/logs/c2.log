@@ -1,0 +1,8 @@
+15:26:13.588 registered 700 nodes
+15:26:39.106 N=10 sent in 0.01 s: raft last_log_index +1; coordinates now holding this round value: 10
+15:26:52.709 N=128 sent in 0.09 s: raft last_log_index +1; coordinates now holding this round value: 128
+15:27:06.308 N=129 sent in 0.09 s: raft last_log_index +2; coordinates now holding this round value: 129
+15:27:19.988 N=256 sent in 0.17 s: raft last_log_index +2; coordinates now holding this round value: 256
+15:27:33.896 N=640 sent in 0.39 s: raft last_log_index +6; coordinates now holding this round value: 640
+15:27:47.779 N=641 sent in 0.37 s: raft last_log_index +5; coordinates now holding this round value: 640
+15:28:01.658 N=700 sent in 0.37 s: raft last_log_index +7; coordinates now holding this round value: 640

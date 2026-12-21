@@ -1,0 +1,2 @@
+ReconnectTimeoutLAN = "1h0m0s"
+ReconnectTimeoutWAN = "0s"

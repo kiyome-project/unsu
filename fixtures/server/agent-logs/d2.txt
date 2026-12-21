@@ -1,0 +1,52 @@
+2026-12-21T15:17:26.671Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:17:26.676Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:17:26.700Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d2.m4t3d 10.89.243.22
+2026-12-21T15:17:26.701Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d2 10.89.243.22
+2026-12-21T15:17:26.701Z [INFO]  agent.server: Adding LAN server: server="d2 (Addr: tcp/10.89.243.22:8300) (DC: m4t3d)"
+2026-12-21T15:17:26.701Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:17:26.702Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T15:17:26.702Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T15:17:26.706Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d1 10.89.243.21
+2026-12-21T15:17:26.706Z [INFO]  agent.server: Adding LAN server: server="d1 (Addr: tcp/10.89.243.21:8300) (DC: m4t3d)"
+2026-12-21T15:17:26.707Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d1.m4t3d 10.89.243.21
+2026-12-21T15:17:27.010Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d3 10.89.243.23
+2026-12-21T15:17:27.011Z [INFO]  agent.server: Adding LAN server: server="d3 (Addr: tcp/10.89.243.23:8300) (DC: m4t3d)"
+2026-12-21T15:17:27.011Z [ERROR] agent.server: Member has a conflicting expect value. All nodes should expect the same number.: member="{d3 10.89.243.23 8301 map[acls:0 build:2.1.1:294ca169 dc:m4t3d expect:2 ft_fs:1 ft_si:1 grpc_tls_port:8503 id:00000000-0000-4000-8000-0000000000d3 port:8300 raft_vsn:3 role:consul segment: vsn:2 vsn_max:3 vsn_min:2 wan_join_port:8302] alive 1 5 2 2 5 4}"
+2026-12-21T15:17:27.013Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d3.m4t3d 10.89.243.23
+2026-12-21T15:17:32.166Z [WARN]  agent.server.raft: no known peers, aborting election
+2026-12-21T15:18:14.144Z [INFO]  agent.server.serf.lan: serf: EventMemberUpdate: d3
+2026-12-21T15:18:14.155Z [INFO]  agent.server.serf.wan: serf: EventMemberUpdate: d3.m4t3d
+2026-12-21T15:18:22.138Z [DEBUG] agent.server.raft: lost leadership because received a requestVote with a newer term
+2026-12-21T15:18:22.338Z [INFO]  agent.server: New leader elected: payload=d3
+2026-12-21T15:18:29.345Z [DEBUG] agent.server.autopilot: state update routine is now stopped
+2026-12-21T15:18:29.345Z [DEBUG] agent.server.autopilot: autopilot is now stopped
+2026-12-21T15:18:29.890Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:18:29.898Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:18:29.904Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d2.m4t3d 10.89.243.22
+2026-12-21T15:18:29.905Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d2 10.89.243.22
+2026-12-21T15:18:29.905Z [INFO]  agent.server: Adding LAN server: server="d2 (Addr: tcp/10.89.243.22:8300) (DC: m4t3d)"
+2026-12-21T15:18:29.906Z [INFO]  agent.server: Raft data found, disabling bootstrap mode
+2026-12-21T15:18:29.906Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:18:29.906Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d1.m4t3d 10.89.243.21
+2026-12-21T15:18:29.906Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d1 10.89.243.21
+2026-12-21T15:18:29.906Z [INFO]  agent.server: Adding LAN server: server="d1 (Addr: tcp/10.89.243.21:8300) (DC: m4t3d)"
+2026-12-21T15:18:29.907Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T15:18:29.907Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T15:18:29.977Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d3.m4t3d 10.89.243.23
+2026-12-21T15:18:29.977Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d3 10.89.243.23
+2026-12-21T15:18:29.977Z [INFO]  agent.server: Adding LAN server: server="d3 (Addr: tcp/10.89.243.23:8300) (DC: m4t3d)"
+2026-12-21T15:18:35.183Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-21T15:18:35.183Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.243.22:8300 [Candidate]" term=3
+2026-12-21T15:18:35.199Z [INFO]  agent.server.raft: election won: term=3 tally=2
+2026-12-21T15:18:35.199Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.243.22:8300 [Leader]"
+2026-12-21T15:18:35.200Z [INFO]  agent.server: cluster leadership acquired
+2026-12-21T15:18:35.200Z [INFO]  agent.server: New leader elected: payload=d2
+2026-12-21T15:18:35.213Z [INFO]  agent.server.autopilot: reconciliation now enabled
+2026-12-21T15:18:35.214Z [DEBUG] agent.server: successfully established leadership: duration="945.392µs"
+2026-12-21T15:18:57.563Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d4 10.89.243.24
+2026-12-21T15:18:57.564Z [INFO]  agent.server: Adding LAN server: server="d4 (Addr: tcp/10.89.243.24:8300) (DC: m4t3d)"
+2026-12-21T15:18:57.564Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-0000000000d4 server-addr=10.89.243.24:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000d2 Address:10.89.243.22:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000d3 Address:10.89.243.23:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000d1 Address:10.89.243.21:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-0000000000d4 Address:10.89.243.24:8300}]"
+2026-12-21T15:18:57.566Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d4.m4t3d 10.89.243.24
+2026-12-21T15:18:57.572Z [INFO]  agent.server: member joined, marking health alive: member=d4 partition=default
+2026-12-21T15:19:09.907Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-0000000000d4 address=10.89.243.24:8300 name=d4
+2026-12-21T15:19:09.907Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-0000000000d4 server-addr=10.89.243.24:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-0000000000d2 Address:10.89.243.22:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000d3 Address:10.89.243.23:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000d1 Address:10.89.243.21:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000000d4 Address:10.89.243.24:8300}]"

@@ -1,0 +1,23 @@
+14:55:10.437 create on ext1 with Checks=[chk1]: 200 {'ID': '3a71e4ef-c710-f112-fe7b-c044f162e294'}
+14:55:10.444 create on ext1 with default checks (needs serfHealth): 200 {'ID': '8e696bfc-f134-c3bc-1385-3d2b88f8ecc9'}
+14:55:10.451 create with unknown check: 500 apply failed: Missing check 'nope' registration
+14:55:10.466 create while chk1 critical: 500 apply failed: Check 'chk1' is in critical state
+14:55:10.484 create while chk1 warning: 200 {'ID': '3653d9ab-4dbc-1e62-7bbd-41711d796356'}
+14:55:10.531 warning session info: {"NodeChecks": ["serfHealth"], "ServiceChecks": null, "Checks": ["chk1"]}
+14:55:11.050 warning action done
+14:55:36.448 warning session gone 25.409 s after the action
+14:56:16.548 warning B acquire never after session gone
+14:56:16.584 critical session info: {"NodeChecks": ["serfHealth"], "ServiceChecks": null, "Checks": ["chk1"]}
+14:56:17.103 critical action done
+14:56:17.105 critical session gone 0.013 s after the action
+14:56:57.179 critical B acquire never after session gone
+14:56:57.210 check-deleted session info: {"NodeChecks": ["serfHealth"], "ServiceChecks": null, "Checks": ["chk1"]}
+14:56:57.728 check-deleted action done
+14:56:57.730 check-deleted session gone 0.012 s after the action
+14:57:37.817 check-deleted B acquire never after session gone
+14:57:37.852 node-deregistered session info: {"NodeChecks": ["serfHealth"], "ServiceChecks": null, "Checks": ["chk1"]}
+14:57:38.371 node-deregistered action done
+14:57:38.372 node-deregistered session gone 0.012 s after the action
+14:58:18.405 node-deregistered B acquire never after session gone
+
+[exited with code 0]

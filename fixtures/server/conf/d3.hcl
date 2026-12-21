@@ -1,0 +1,9 @@
+datacenter = "m4t3d"
+data_dir = "/consul/data"
+server = true
+bind_addr = "10.89.243.23"
+client_addr = "0.0.0.0"
+retry_join = ["10.89.243.21","10.89.243.22","10.89.243.23"]
+log_level = "debug"
+node_id = "00000000-0000-4000-8000-0000000000d3"
+bootstrap_expect = 3

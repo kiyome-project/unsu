@@ -13,12 +13,13 @@ publish = false
 
 [workspace.dependencies]
 # shared crates (kiyome-crates), pinned by tag
-kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.3.1" }
-kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.3.1" }
-kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.3.1" }
-kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.3.1" }
-kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.3.1" }
-kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.3.1" }
+kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
 
 # workspace crates
 unsu-state = { path = "crates/unsu-state" }
@@ -37,6 +38,8 @@ regex-automata = "=0.4.19"
 regex-syntax = "=0.8.12"
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
+# dev-dependency of unsu-rpc (interop tests)
+tokio = { version = "1.53.3", features = ["rt", "time", "macros", "io-util"] }
 
 # test
 assert_cmd = "2.2.2"

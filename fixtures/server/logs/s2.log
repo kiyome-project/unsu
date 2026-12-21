@@ -1,0 +1,22 @@
+15:32:49.445 LockDelay input 5 -> stored 5000000000
+15:32:49.463 LockDelay input '5s' -> stored 5000000000
+15:32:49.481 LockDelay input 0 -> stored 0
+15:32:49.500 LockDelay input 500 -> stored 500000000000
+15:32:49.518 LockDelay input 1000 -> stored 1000
+15:32:49.536 LockDelay input '120s' -> stored 120000000000
+15:32:49.556 LockDelay input '1500ms' -> stored 1500000000
+15:32:49.575 default LockDelay 15000000000
+15:32:49.627 release: A acquire True
+15:32:49.635 release: B acquire while A holds False
+15:32:49.643 release: A release True
+15:32:49.651 release: B acquire after A ?release acquired 0.016 s after reference (1 tries)
+15:32:49.894 dest10 destroy of holder sent at t_ref; key now: [{'LockIndex': 3, 'Key': 'ld/dest10', 'Flags': 0, 'Value': 'eA==', 'CreateIndex': 185, 'ModifyIndex': 4416}]
+15:32:50.145 del10 destroy of holder sent at t_ref; key now: 
+15:32:59.936 dest10: B acquire after destroy (LockDelay 10s) acquired 10.053 s after reference (99 tries)
+15:33:00.195 del10: B acquire after destroy (LockDelay 10s) acquired 10.062 s after reference (99 tries)
+15:33:02.619 renew at 12.0 s: status 200 returns 1 item
+15:33:10.386 ttl: session expired 20.003 s after acquire; (TTL 10 s)
+15:33:10.387 ttl: key after expiry None
+15:33:20.481 ttl: B acquire after expiry (LockDelay 10s) acquired 10.095 s after reference (99 tries)
+15:33:22.667 renew: gone 32.049 s after create, 20.047 s after the renew
+15:33:50.953 clamp: LockDelay 120s acquired 60.067 s after reference (587 tries)

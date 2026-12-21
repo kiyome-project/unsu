@@ -1,0 +1,1 @@
+Config validation failed: bind_addr cannot contain multiple addresses. Use 'addresses.{dns,http,https}' instead.

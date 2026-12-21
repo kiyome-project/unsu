@@ -1,0 +1,9 @@
+14:45:25.084 leader 10.89.244.31:8300
+14:45:25.094 DELETE tb1/c sent; recurse idx (37, 200)
+14:45:25.098 t0+0.0 tb1/?recurse, tb2/?recurse = ((37, 200), (36, 200)) leader 10.89.244.31:8300
+14:50:25.488 TRANSFER at t0+300.4 200 {'Success': True} leader now 10.89.244.32:8300
+14:51:25.708 DELETE tb2/c sent at t0+360.6 (100, 200)
+14:51:25.710 t0+360.6 tb1/?recurse, tb2/?recurse = ((37, 200), (100, 200)) leader 10.89.244.32:8300
+15:05:30.630 t0+1205.5 tb1/?recurse, tb2/?recurse = ((32, 200), (100, 200)) leader 10.89.244.32:8300
+15:06:30.837 t0+1265.7 tb1/?recurse, tb2/?recurse = ((32, 200), (35, 200)) leader 10.89.244.32:8300
+15:11:25.833 done

@@ -1,0 +1,2 @@
+15:39:21.413 (200, True, 1, (('s1', True, True, 'alive'), ('s2', True, True, 'alive'), ('s3', True, True, 'alive')))
+15:39:56.432 max LastContact ms seen per server: {'s1': 113.601427, 's3': 0, 's2': 143.122168}

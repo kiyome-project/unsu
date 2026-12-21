@@ -10,6 +10,7 @@
 
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
+use std::cell::Cell;
 use unsu_state::{Data, KvRead, Snapshot, Store, Table, WatchKey, write};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -254,6 +255,64 @@ fn txn_reads_its_own_writes() {
     assert!(r[5].kv.as_ref().unwrap().value.is_some());
 }
 
+// req: TXN-001, FSM-2
+#[test]
+fn failed_txn_leaves_tombstones_and_lock_delays_unchanged() {
+    const SEC: u64 = 1_000_000_000;
+    let t = 1_000 * SEC;
+    let mut store = Store::new();
+    let session = TxnOp {
+        session: Some(Box::new(TxnSessionOp {
+            session: Session {
+                id: "s1".into(),
+                node: "n".into(),
+                checks: Some(vec!["c1".into()]),
+                lock_delay: 5_000_000_000,
+                ..Session::default()
+            },
+            verb: "set".into(),
+        })),
+        ..TxnOp::default()
+    };
+    let mut lock = kv("lock", "held", Some("v"), 0);
+    lock.kv.as_mut().unwrap().dir_ent.session = "s1".into();
+    run(
+        &mut store,
+        2,
+        vec![
+            node("set", "n"),
+            check("set", "n", "c1", ""),
+            session,
+            lock,
+            kv("set", "gone", Some("v"), 0),
+        ],
+    )
+    .unwrap();
+    let before = store.snapshot();
+    assert_eq!(before.tombstones().count(), 0);
+    assert!(!before.kv_lock_delayed("held", t));
+
+    let mut w = write(&mut store, 3).unwrap();
+    w.set_now(t);
+    let err = w
+        .txn(&req(vec![
+            kv("delete", "gone", None, 0),
+            check("delete", "n", "c1", ""),
+            kv("check-index", "gone", None, 99),
+        ]))
+        .unwrap_err()
+        .unwrap();
+    assert_eq!(err.len(), 1);
+    drop(w);
+
+    let after = store.snapshot();
+    assert_eq!(after.tombstones().count(), 0);
+    assert!(!after.kv_lock_delayed("held", t));
+    assert_eq!(after.index(), before.index());
+    assert!(same(&after, &before));
+    assert!(after.session("s1").is_some());
+}
+
 // req: TXN-001
 #[test]
 fn check_needs_committed_service() {
@@ -440,6 +499,9 @@ enum M {
     Kv(&'static str, u8, u8),
     Node(&'static str, u8),
     Service(&'static str, u8, u8),
+    Check(&'static str, u8),
+    Lock(&'static str, u8, u8),
+    Session(&'static str, u8),
 }
 
 fn m_op() -> impl Strategy<Value = M> {
@@ -453,6 +515,14 @@ fn m_op() -> impl Strategy<Value = M> {
         (prop::sample::select(&["set", "delete"][..]), 0..2u8).prop_map(|(v, n)| M::Node(v, n)),
         (prop::sample::select(&["set", "delete"][..]), 0..2u8, 0..2u8)
             .prop_map(|(v, n, s)| M::Service(v, n, s)),
+        (prop::sample::select(&["set", "delete"][..]), 0..2u8).prop_map(|(v, c)| M::Check(v, c)),
+        (
+            prop::sample::select(&["lock", "unlock"][..]),
+            0..2u8,
+            0..2u8
+        )
+            .prop_map(|(v, k, s)| M::Lock(v, k, s)),
+        (prop::sample::select(&["set", "delete"][..]), 0..2u8).prop_map(|(v, s)| M::Session(v, s)),
     ]
 }
 
@@ -461,6 +531,27 @@ fn to_op(m: &M) -> TxnOp {
         M::Kv(v, k, i) => kv(v, &format!("k{k}"), Some("v"), u64::from(*i)),
         M::Node(v, n) => node(v, &format!("n{n}")),
         M::Service(v, n, s) => service(v, &format!("n{n}"), &format!("s{s}"), "svc"),
+        M::Check(v, c) => check(v, "n0", &format!("c{c}"), ""),
+        M::Session(v, s) => TxnOp {
+            session: Some(Box::new(TxnSessionOp {
+                session: Session {
+                    id: format!("ss{s}"),
+                    node: "n0".into(),
+                    // Even sessions delete their keys, odd ones release them.
+                    behavior: if s % 2 == 0 { "delete" } else { "release" }.into(),
+                    checks: Some(vec!["c0".into()]),
+                    lock_delay: 5_000_000_000,
+                    ..Session::default()
+                },
+                verb: (*v).into(),
+            })),
+            ..TxnOp::default()
+        },
+        M::Lock(v, k, s) => {
+            let mut op = kv(v, &format!("l{k}"), Some("v"), 0);
+            op.kv.as_mut().unwrap().dir_ent.session = format!("ss{s}");
+            op
+        }
     }
 }
 
@@ -478,7 +569,7 @@ fn same(a: &Snapshot, b: &Snapshot) -> bool {
 fn direct(w: &mut unsu_state::Write<'_>, m: &M) -> bool {
     let op = to_op(m);
     match m {
-        M::Kv(..) => {
+        M::Kv(..) | M::Lock(..) => {
             let k = op.kv.unwrap();
             w.kvs_apply(&KVSRequest {
                 op: k.verb,
@@ -496,6 +587,22 @@ fn direct(w: &mut unsu_state::Write<'_>, m: &M) -> bool {
                 true
             }
         }
+        M::Check(..) => {
+            let c = op.check.unwrap();
+            if c.verb == "set" {
+                w.ensure_check(c.check).is_ok()
+            } else {
+                w.delete_check(&c.check.node, &c.check.check_id);
+                true
+            }
+        }
+        M::Session(v, _) => w
+            .session_apply(&unsu_structs::SessionRequest {
+                op: if *v == "set" { "create" } else { "destroy" }.into(),
+                session: op.session.unwrap().session,
+                ..Default::default()
+            })
+            .is_ok(),
         M::Service(..) => {
             let s = op.service.unwrap();
             if s.verb == "set" {
@@ -508,32 +615,68 @@ fn direct(w: &mut unsu_state::Write<'_>, m: &M) -> bool {
     }
 }
 
-proptest! {
-    // req: TXN-001
-    #[test]
-    fn txn_is_atomic_and_equals_one_by_one(
-        batches in proptest::collection::vec(proptest::collection::vec(m_op(), 1..6), 1..12)
-    ) {
-        let mut store = Store::new();
-        let mut oracle = Store::new();
-        for (i, batch) in batches.iter().enumerate() {
-            let index = i as u64 + 1;
-            let before = store.snapshot();
-            let mut expected_ok = true;
-            let mut w = write(&mut oracle, index).unwrap();
-            for m in batch {
-                expected_ok &= direct(&mut w, m);
+// req: TXN-001
+#[test]
+fn txn_matches_sequential_writes_with_checks_sessions_and_locks() {
+    use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
+    let strategy = proptest::collection::vec(proptest::collection::vec(m_op(), 1..8), 1..16);
+    let mut runner = TestRunner::new_with_rng(
+        Config::with_cases(256),
+        TestRng::deterministic_rng(RngAlgorithm::ChaCha),
+    );
+    // Locks taken, delays armed and batches committed over the whole run.
+    let (locks, delays, commits) = (Cell::new(0usize), Cell::new(0usize), Cell::new(0usize));
+    runner
+        .run(&strategy, |batches| {
+            let mut store = Store::new();
+            let mut oracle = Store::new();
+            // Sessions need their node and check to exist.
+            for s in [&mut store, &mut oracle] {
+                run(s, 1, vec![node("set", "n0"), check("set", "n0", "c0", "")]).unwrap();
             }
-            let oracle_snap = if expected_ok { Some(w.commit()) } else { None };
+            for (i, batch) in batches.iter().enumerate() {
+                let index = i as u64 + 2;
+                let now = index * 1_000_000_000; // a 5 s lock delay spans several batches
+                let before = store.snapshot();
+                let mut expected_ok = true;
+                let mut w = write(&mut oracle, index).unwrap();
+                w.set_now(now);
+                for m in batch {
+                    expected_ok &= direct(&mut w, m);
+                }
+                let oracle_snap = if expected_ok { Some(w.commit()) } else { None };
 
-            let ops = batch.iter().map(to_op).collect();
-            if let Ok((_, snap)) = run(&mut store, index, ops) {
-                prop_assert!(expected_ok);
-                prop_assert!(same(&snap, &oracle_snap.unwrap()));
-            } else {
-                prop_assert!(!expected_ok);
-                prop_assert!(same(&store.snapshot(), &before));
+                let ops = batch.iter().map(to_op).collect();
+                let mut w = write(&mut store, index).unwrap();
+                w.set_now(now);
+                if w.txn(&req(ops)).is_ok() {
+                    let snap = w.commit();
+                    prop_assert!(expected_ok);
+                    let o = oracle_snap.unwrap();
+                    prop_assert!(same(&snap, &o));
+                    for k in ["l0", "l1"] {
+                        let d = snap.kv_lock_delayed(k, now);
+                        prop_assert_eq!(d, o.kv_lock_delayed(k, now));
+                        delays.set(delays.get() + usize::from(d));
+                    }
+                    commits.set(commits.get() + 1);
+                    locks.set(
+                        locks.get()
+                            + batch
+                                .iter()
+                                .filter(|m| matches!(m, M::Lock("lock", ..)))
+                                .count(),
+                    );
+                } else {
+                    drop(w);
+                    prop_assert!(!expected_ok);
+                    prop_assert!(same(&store.snapshot(), &before));
+                }
             }
-        }
-    }
+            Ok(())
+        })
+        .unwrap();
+    let (locks, delays, commits) = (locks.get(), delays.get(), commits.get());
+    eprintln!("coverage: locks={locks} delays={delays} commits={commits}");
+    assert!(locks >= 10 && delays >= 5 && commits >= 300); // deterministic run; floors keep it from going vacuous
 }

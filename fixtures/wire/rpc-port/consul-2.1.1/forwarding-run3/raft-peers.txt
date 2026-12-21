@@ -1,0 +1,4 @@
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-2  00000000-0000-4000-8000-000000000002  10.89.237.12:8300  follower  true   3             31            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.237.13:8300  leader    true   3             31            -
+server-1  00000000-0000-4000-8000-000000000001  10.89.237.11:8300  follower  true   3             31            0 commits

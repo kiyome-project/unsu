@@ -1,0 +1,4 @@
+Config validation failed: failed to parse /c/tomb2.json: 1 error occurred:
+	* invalid config key tombstone_ttl
+
+

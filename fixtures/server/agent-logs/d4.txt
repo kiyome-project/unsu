@@ -1,0 +1,18 @@
+2026-12-21T15:18:57.529Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:18:57.535Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-21T15:18:57.555Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d4.m4t3d 10.89.243.24
+2026-12-21T15:18:57.555Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d4 10.89.243.24
+2026-12-21T15:18:57.556Z [INFO]  agent.server: Adding LAN server: server="d4 (Addr: tcp/10.89.243.24:8300) (DC: m4t3d)"
+2026-12-21T15:18:57.557Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:18:57.558Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T15:18:57.558Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T15:18:57.562Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d3 10.89.243.23
+2026-12-21T15:18:57.562Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d1 10.89.243.21
+2026-12-21T15:18:57.562Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d2 10.89.243.22
+2026-12-21T15:18:57.562Z [INFO]  agent.server: Adding LAN server: server="d3 (Addr: tcp/10.89.243.23:8300) (DC: m4t3d)"
+2026-12-21T15:18:57.564Z [INFO]  agent.server: Existing Raft peers reported by server, disabling bootstrap mode: server=d3
+2026-12-21T15:18:57.564Z [INFO]  agent.server: Adding LAN server: server="d1 (Addr: tcp/10.89.243.21:8300) (DC: m4t3d)"
+2026-12-21T15:18:57.564Z [INFO]  agent.server: Adding LAN server: server="d2 (Addr: tcp/10.89.243.22:8300) (DC: m4t3d)"
+2026-12-21T15:18:57.565Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d1.m4t3d 10.89.243.21
+2026-12-21T15:18:57.565Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d3.m4t3d 10.89.243.23
+2026-12-21T15:18:57.565Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d2.m4t3d 10.89.243.22

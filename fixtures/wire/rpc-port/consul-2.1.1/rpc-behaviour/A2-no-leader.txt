@@ -1,0 +1,23 @@
+# A2: servers 1 (leader) and 3 stopped at 15:59:59, probing server-2 (alone, no leader); the calls of each pass are on one stream, in order
+## pass 1 (3 s after the stop of server-3)
+Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.236.11:8300"
+Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.236.12:8300", "10.89.236.11:8300", "10.89.236.13:8300"]
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 6.843 s; header {"Error": "rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection", "Seq": 3, "Servi... (143 chars); body {}
+KVS.Get {"Key":"a0"}: 13.216 s; header {"Error": "No cluster leader", "Seq": 4, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0","AllowStale":true}: 0.001 s; header {"Error": "", "Seq": 5, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": [{"CreateIndex": 111, "Flags": 0, "Key": "a0", "LockIndex": 0, "ModifyIndex": 111, "Session": "", "Value": "dg=="}], "Index": 111, "KnownLeader": false, "LastContact"
+KVS.Get {"Key":"a0","RequireConsistent":true}: 11.247 s; header {"Error": "No cluster leader", "Seq": 6, "ServiceMethod": "KVS.Get"}; body {}
+Catalog.ListNodes : 10.540 s; header {"Error": "No cluster leader", "Seq": 7, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes {"AllowStale":true}: 0.001 s; header {"Error": "", "Seq": 8, "ServiceMethod": "Catalog.ListNodes"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 27, "KnownLeader": false, "LastContact": 45596938178, "Nodes": [{"Address": "10.89.236.11", "CreateIndex": 14, "Datacenter": "unsu-ref", "ID": "00000000-0000-4
+Session.Apply {"Op":"create","Session":{"Node":"server-2"}}: 13.572 s; header {"Error": "No cluster leader", "Seq": 9, "ServiceMethod": "Session.Apply"}; body {}
+Health.ServiceNodes {"ServiceName":"consul"}: 12.560 s; header {"Error": "No cluster leader", "Seq": 10, "ServiceMethod": "Health.ServiceNodes"}; body {}
+## pass 2 (about 70 s after pass 1 began)
+Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body ""
+Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.236.12:8300", "10.89.236.11:8300", "10.89.236.13:8300"]
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.068 s; header {"Error": "No cluster leader", "Seq": 3, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Get {"Key":"a0"}: 12.384 s; header {"Error": "No cluster leader", "Seq": 4, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a0","AllowStale":true}: 0.001 s; header {"Error": "", "Seq": 5, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": [{"CreateIndex": 111, "Flags": 0, "Key": "a0", "LockIndex": 0, "ModifyIndex": 111, "Session": "", "Value": "dg=="}], "Index": 111, "KnownLeader": false, "LastContact"
+KVS.Get {"Key":"a0","RequireConsistent":true}: 8.849 s; header {"Error": "No cluster leader", "Seq": 6, "ServiceMethod": "KVS.Get"}; body {}
+Catalog.ListNodes : 12.306 s; header {"Error": "No cluster leader", "Seq": 7, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes {"AllowStale":true}: 0.001 s; header {"Error": "", "Seq": 8, "ServiceMethod": "Catalog.ListNodes"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 27, "KnownLeader": false, "LastContact": 113735643937, "Nodes": [{"Address": "10.89.236.11", "CreateIndex": 14, "Datacenter": "unsu-ref", "ID": "00000000-0000-
+Session.Apply {"Op":"create","Session":{"Node":"server-2"}}: 8.352 s; header {"Error": "No cluster leader", "Seq": 9, "ServiceMethod": "Session.Apply"}; body {}
+Health.ServiceNodes {"ServiceName":"consul"}: 8.333 s; header {"Error": "No cluster leader", "Seq": 10, "ServiceMethod": "Health.ServiceNodes"}; body {}

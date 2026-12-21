@@ -1,0 +1,5 @@
+idle 8 s on the new stream, header, 0 s pause, body: reply after 0.04 s from the header; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"} body "10.89.236.12:8300"; events []
+idle 0 s on the new stream, header, 3 s pause, body: reply after 3.00 s from the header; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"} body "10.89.236.12:8300"; events []
+idle 0 s on the new stream, header, 4.5 s pause, body: reply after 4.50 s from the header; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"} body "10.89.236.12:8300"; events []
+idle 0 s on the new stream, header, 6 s pause, body: reply after 6.00 s from the header; header {"Error": "i/o deadline reached", "Seq": 1, "ServiceMethod": "Status.Leader"} body {}; events ['5.00s stream 1 FIN']
+idle 3 s on the new stream, header, 3 s pause, body: reply after 3.00 s from the header; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"} body "10.89.236.12:8300"; events []

@@ -27,6 +27,10 @@ pub enum Table {
     SystemMetadata,
 }
 
+impl kiyome_state::Tables for Table {
+    type Key = crate::watch::WatchKey;
+}
+
 impl Table {
     /// Every table, in declaration order.
     pub const ALL: [Self; 9] = [

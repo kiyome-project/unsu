@@ -1,0 +1,34 @@
+# decode_tap.py summary of the recorded connections (run: leader server-3, probing follower server-1); links are <recording server>-from-<source last octet>: 31 = the client agent, 11 to 13 = servers
+s1-from-12/000.log: first byte 04; streams opened (SYN) 1; requests 68; replies 68; peak requests without a reply 1; first 0.00 s last 132.00 s
+s1-from-13/000.log: first byte 04; streams opened (SYN) 1; requests 66; replies 66; peak requests without a reply 1; first 0.01 s last 129.99 s
+s1-from-13/001.log: first byte 01 (not yamux msgpack-RPC); 3340 chunks; last 123.76 s
+s1-from-13/002.log: first byte 01 (not yamux msgpack-RPC); 334 chunks; last 123.49 s
+s2-from-11/000.log: first byte 04; streams opened (SYN) 1; requests 69; replies 69; peak requests without a reply 1; first 0.01 s last 134.00 s
+s2-from-11/001.log: first byte 08 (not yamux msgpack-RPC); 3 chunks; last 0.00 s
+s2-from-13/000.log: first byte 04; streams opened (SYN) 2; requests 67; replies 67; peak requests without a reply 2; first 0.01 s last 129.99 s
+s2-from-13/001.log: first byte 01 (not yamux msgpack-RPC); 3356 chunks; last 123.98 s
+s2-from-13/002.log: first byte 01 (not yamux msgpack-RPC); 338 chunks; last 123.82 s
+s2-from-13/003.log: first byte 08 (not yamux msgpack-RPC); 3 chunks; last 0.01 s
+s2-from-31/000.log: first byte 08 (not yamux msgpack-RPC); 5 chunks; last 120.00 s
+s2-from-31/001.log: first byte 04; streams opened (SYN) 356; requests 506; replies 499; peak requests without a reply 201; first 0.00 s last 120.01 s
+s3-from-11/000.log: first byte 04; streams opened (SYN) 21; requests 113; replies 112; peak requests without a reply 21; first 0.01 s last 129.54 s
+s3-from-11/001.log: first byte 08 (not yamux msgpack-RPC); 3 chunks; last 0.00 s
+s3-from-12/000.log: first byte 04; streams opened (SYN) 275; requests 576; replies 570; peak requests without a reply 201; first 0.01 s last 130.20 s
+s3-from-12/001.log: first byte 08 (not yamux msgpack-RPC); 3 chunks; last 0.00 s
+s3-from-31/000.log: first byte 08 (not yamux msgpack-RPC); 3 chunks; last 0.02 s
+s3-from-31/001.log: first byte 04; streams opened (SYN) 4; requests 8; replies 6; peak requests without a reply 4; first 0.01 s last 10.88 s
+
+# client agent connection(s): bursts of blocking queries (storm_stats.py)
+s2-from-31/000.log
+session total: streams opened 0 requests 0; pings from the client agent: 0
+s2-from-31/001.log
+burst at 59.5 s: 40 blocking requests (all sent within 0.014 s) on 40 distinct streams; 40 new streams, 0 reused idle streams
+burst at 70.3 s: 40 blocking requests (all sent within 0.016 s) on 40 distinct streams; 9 new streams, 31 reused idle streams
+burst at 81.0 s: 100 blocking requests (all sent within 0.038 s) on 100 distinct streams; 68 new streams, 32 reused idle streams
+burst at 91.7 s: 100 blocking requests (all sent within 0.038 s) on 100 distinct streams; 68 new streams, 32 reused idle streams
+burst at 102.5 s: 193 blocking requests (all sent within 0.081 s) on 193 distinct streams; 161 new streams, 32 reused idle streams
+session total: streams opened 356 requests 506; pings from the client agent: 4
+s3-from-31/000.log
+session total: streams opened 0 requests 0; pings from the client agent: 0
+s3-from-31/001.log
+session total: streams opened 4 requests 8; pings from the client agent: 0

@@ -1,0 +1,1 @@
+consul agent -server -bootstrap -bind=127.0.0.1 -data-dir=/tmp/d -node=n1 -node-id=00000000-0000-4000-8000-0000000000a1 -advertise=10.1.1.1 -advertise-wan=10.2.2.2 -serf-lan-bind=127.0.0.2 -serf-wan-bind=127.0.0.3 -server-port=9300 -serf-lan-port=9301 -serf-wan-port=9302

@@ -1,0 +1,5 @@
+15:35:28.561 A acquire (kv) True
+15:35:28.571 txn lock during delay: status 409 {"Results": null, "Errors": [{"OpIndex": 0, "What": "failed to lock key \"txd/k\" due to lock delay"}]}
+15:35:29.074 txn lock during delay: status 409 {"Results": null, "Errors": [{"OpIndex": 0, "What": "failed to lock key \"txd/k\" due to lock delay"}]}
+15:35:29.576 txn lock during delay: status 409 {"Results": null, "Errors": [{"OpIndex": 0, "What": "failed to lock key \"txd/k\" due to lock delay"}]}
+15:35:36.622 txn lock succeeded 8.054 s after destroy 200

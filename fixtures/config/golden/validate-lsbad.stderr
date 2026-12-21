@@ -1,0 +1,1 @@
+Config validation failed: raft_logstore.backend must be one of 'boltdb' or 'wal'

@@ -1,0 +1,1 @@
+# Kill times of run AP6b (clean cluster F, unique node IDs): trial 1 15:51:32.576 (f4 and f5 together), restart 15:52:12.743, trial 2 15:53:02.206 (together). Transcribed.

@@ -1,0 +1,14 @@
+16:03:00
+Catalog.ListNodes : 12.535 s; header {"Error": "No cluster leader", "Seq": 1, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 9.510 s; header {"Error": "No cluster leader", "Seq": 2, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 18.539 s; header {"Error": "No cluster leader", "Seq": 3, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 9.733 s; header {"Error": "No cluster leader", "Seq": 4, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 10.057 s; header {"Error": "No cluster leader", "Seq": 5, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 11.644 s; header {"Error": "No cluster leader", "Seq": 6, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 16.217 s; header {"Error": "No cluster leader", "Seq": 7, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 11.311 s; header {"Error": "No cluster leader", "Seq": 8, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 9.882 s; header {"Error": "No cluster leader", "Seq": 9, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 8.949 s; header {"Error": "No cluster leader", "Seq": 10, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 11.544 s; header {"Error": "No cluster leader", "Seq": 11, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Catalog.ListNodes : 9.532 s; header {"Error": "No cluster leader", "Seq": 12, "ServiceMethod": "Catalog.ListNodes"}; body {}
+fixtures/wire/rpc-port/rpc-behaviour.sh: line 54: syntax error near unexpected token `)'

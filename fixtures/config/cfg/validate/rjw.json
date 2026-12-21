@@ -1,0 +1,1 @@
+{"data_dir":"/x","server":true,"retry_join_wan":["a"],"retry_interval_wan":"5s","retry_max_wan":2}

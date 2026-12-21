@@ -1,0 +1,12 @@
+# B5 run 1: AllowNotModifiedResponse=true, MinQueryIndex = the index of a first read, MaxQueryTime 1 s
+KVS.Get MinQueryIndex=139 MaxQueryTime=1000000000: 1.029 s; Error=''; Index=139; NotModified=False; KnownLeader=True; payload nil: ['Entries']
+KVS.List MinQueryIndex=139 MaxQueryTime=1000000000: 1.035 s; Error=''; Index=139; NotModified=False; KnownLeader=True; payload nil: ['Entries']
+KVS.ListKeys MinQueryIndex=139 MaxQueryTime=1000000000: 1.053 s; Error=''; Index=139; NotModified=False; KnownLeader=True; payload nil: ['Keys']
+Health.ServiceNodes MinQueryIndex=140 MaxQueryTime=1000000000: 1.024 s; Error=''; Index=140; NotModified=False; KnownLeader=True; payload nil: []
+Catalog.ServiceNodes MinQueryIndex=140 MaxQueryTime=1000000000: 1.057 s; Error=''; Index=140; NotModified=False; KnownLeader=True; payload nil: []
+Catalog.NodeServices MinQueryIndex=26 MaxQueryTime=1000000000: 1.055 s; Error=''; Index=26; NotModified=False; KnownLeader=True; payload nil: []
+Health.NodeChecks MinQueryIndex=140 MaxQueryTime=1000000000: 1.044 s; Error=''; Index=140; NotModified=False; KnownLeader=True; payload nil: []
+Health.ChecksInState MinQueryIndex=140 MaxQueryTime=1000000000: 1.049 s; Error=''; Index=140; NotModified=False; KnownLeader=True; payload nil: []
+Session.List MinQueryIndex=1 MaxQueryTime=1000000000: 1.025 s; Error=''; Index=1; NotModified=False; KnownLeader=True; payload nil: ['Sessions']
+Coordinate.ListNodes MinQueryIndex=172 MaxQueryTime=1000000000: 1.046 s; Error=''; Index=172; NotModified=False; KnownLeader=True; payload nil: []
+PreparedQuery.List MinQueryIndex=1 MaxQueryTime=1000000000: 1.032 s; Error=''; Index=1; NotModified=False; KnownLeader=True; payload nil: ['Queries']

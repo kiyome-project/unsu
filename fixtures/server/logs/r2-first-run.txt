@@ -1,0 +1,4 @@
+# Terminal output of the first run of scripts/r2.py (leader change restores a deleted serfHealth), cluster M, 2026-12-21. Transcribed; not saved.
+15:22:48.035 deregistered c1 serfHealth; now []
+15:22:50.051 transfer 200 {'Success': True}
+15:22:50.105 serfHealth restored 0.07 s after the transfer request, 2.1 s after the deregister

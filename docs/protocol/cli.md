@@ -106,7 +106,7 @@ The `-h` output of a leaf command prints a description, the "HTTP API Options" b
 | Command | Subcommands (from `consul <command> -h`) |
 |---|---|
 | `acl` | `auth-method`, `binding-rule`, `bootstrap`, `policy`, `role`, `set-agent-token`, `templated-policy`, `token` |
-| `agent` | none (flags) |
+| `agent` | none (flags; section 5.1) |
 | `catalog` | `datacenters`, `nodes`, `services` |
 | `config` | `delete`, `list`, `read`, `write` |
 | `connect` | `ca`, `envoy`, `expose`, `proxy`, `redirect-traffic` |
@@ -129,6 +129,45 @@ Notes:
 - `operator` has three entries beyond the Phase 1 core (`feature`, `usage`, `utilization`); `snapshot decode` is not on the docs pages read. Their flags are *open* (outside Task 4's list); `help-operator` and `help-snapshot` hold their one-line descriptions.
 - Leaf commands of `acl`, `config`, `connect`, `intention`, `peering`, `resource`, `tls`, `troubleshoot`, `operator feature`, `usage`, `utilization`, `services export` and the other agent commands are outside this task; only the group-level `-h` text is recorded.
 - Subcommand lists were read from the group `-h` text; `keyring` takes its action from flags, so it has no subcommand list.
+
+### 5.1 `consul agent` flags, server subset (M4a task 2)
+
+Sources: `consul agent -h` of the pinned image (`help-agent.stdout`; a fresh run is byte-identical), the public page <https://developer.hashicorp.com/consul/commands/agent> (read 2026-12-21 through a summarising fetch tool), and runs recorded in `fixtures/config/golden/` (`docs/protocol/config.md` section 9, recorded by `fixtures/config/record.sh`). No source was read. The page has no sentence on precedence over files; that rule comes from the config docs (`config.md` section 3) and the observations below.
+
+`help-agent` lists 69 options: `-datacenter` under "HTTP API Options" and the rest in "Command Options". The server subset, with the observed help text (paraphrased) and what a run showed:
+
+| Flag | Help text | Observed effect |
+|---|---|---|
+| `-server` | switches the agent to server mode | `ServerMode` true. Without it `-bootstrap-expect` fails (`config.md` 9.8) |
+| `-dev` | starts the agent in development mode | memory only, a server; field list in `config.md` 9.5 |
+| `-bootstrap` | sets the server to bootstrap mode | `Bootstrap` true; with `-bootstrap-expect` they are mutually exclusive |
+| `-bootstrap-expect=<n>` | sets the server to expect bootstrap mode | needs `-server`; refused with `-dev` |
+| `-retry-join=<addr>` | address of an agent to join at start with retries; repeatable | appends to file lists, flag entries first (`prec-all`). `-join` is a deprecated alias per the help text |
+| `-retry-interval=<duration>` | time between join attempts | `RetryJoinIntervalLAN` (`7s` in `prec-all`) |
+| `-retry-max=<n>` | maximum join attempts; 0 retries forever | `-retry-max=2`: three attempts, then exit 1 (`fail-retry-max`) |
+| `-data-dir=<path>` | data directory for agent state | required for a server: `data_dir cannot be empty` |
+| `-node=<name>` | name of this node, unique in the cluster | `NodeName` |
+| `-node-id=<id>` | unique ID; default a random ID that persists in the data directory | `NodeID` (pinned in every golden case) |
+| `-bind=<addr>` | bind address for cluster communication | `BindAddr`; the advertise address follows it (`config.md` 9.2) |
+| `-advertise=<addr>`, `-advertise-wan=<addr>` | advertise address; WAN address instead of `-advertise` | `AdvertiseAddrLAN`, `AdvertiseAddrWAN`, `TaggedAddresses` (`addr-flags`) |
+| `-serf-lan-bind=<addr>`, `-serf-wan-bind=<addr>`, `-serf-lan-port=<n>`, `-serf-wan-port=<n>`, `-server-port=<n>` | Serf listener addresses and ports; server port | `SerfBindAddrLAN`, `SerfBindAddrWAN`, `SerfPortLAN`, `SerfPortWAN`, `ServerPort`, `RPCBindAddr` (`addr-flags`) |
+| `-client=<addr>` | bind address for client access (RPC, DNS, HTTP, HTTPS, gRPC) | `ClientAddrs` |
+| `-datacenter=<name>` | datacenter of the agent | `Datacenter` |
+| `-config-file=<path>` | JSON or HCL file, by extension; repeatable | section 5.2 |
+| `-config-dir=<path>` | directory of files in alphabetical order; repeatable. The help text says `.json`; `.hcl` files are read too (`config.md` section 3) | section 5.2 |
+| `-config-format=<hcl\|json>` | files are in this format whatever the extension | `config.md` section 3 |
+| `-hcl=<fragment>` | HCL fragment; repeatable | section 5.2 |
+| `-encrypt=<key>` | the gossip encryption key | keyring files, `config.md` 9.6 |
+| `-disable-keyring-file` | do not back up the keyring to a file | no `serf/*.keyring` files |
+| `-raft-protocol=<n>` | Raft protocol version; default the latest | 3 is accepted, 2 is refused |
+| `-ui` | enables the built-in static web UI | `UIConfig.Enabled` true; `GET /ui/` answers 200 (ad hoc) |
+| `-rejoin`, `-node-meta=<k:v>`, `-log-level`, `-pid-file`, `-protocol` and the remaining flags | see `help-agent.stdout` | `-node-meta` merges with `node_meta` of files; the rest not run |
+
+Enterprise-only per the help text: `-segment`, `-read-replica`, `-non-voting-server`.
+
+### 5.2 Order of sources
+
+From `config.md` 9.4 (observed): `-config-file` and `-config-dir` sources apply in command-line order (a scalar from a later file wins; lists append; maps merge); flags beat all files whatever their position; `-hcl` fragments beat flags and files. Docs: `-data-dir` is "required for all agents"; a server without it exits 1 with `data_dir cannot be empty`.
 
 ## 6. Core commands
 
@@ -289,7 +328,7 @@ Only parse and decode errors are recorded. Semantic validation errors (the agent
 
 | Rule | Applies to | Why |
 |---|---|---|
-| `rpc error making call: ` repeated, collapsed to one | all | the prefix repeats once or twice, by the server the agent forwarded to |
+| `rpc error making call: ` repeated, collapsed to one | all | the prefix repeats once or twice, by the server the agent forwarded to (a follower server adds one, `rpc.md` 9.4) |
 | `CreateIndex` and `ModifyIndex` values become `<index>` | `kv get -detailed` | Raft indexes depend on background writes |
 | `to index N` becomes `to index <index>` | `snapshot save` | same |
 | rows after the header sorted | `members*`, `catalog nodes*`, `catalog services*` | gossip and catalog order varies between runs (`-near` is by round trip time) |

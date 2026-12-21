@@ -1,0 +1,41 @@
+2026-12-21T14:44:17.916Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+2026-12-21T14:44:17.925Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+2026-12-21T14:44:17.951Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: ta.m4t3 10.89.244.21
+2026-12-21T14:44:17.951Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: ta 10.89.244.21
+2026-12-21T14:44:17.952Z [INFO]  agent.server: Adding LAN server: server="ta (Addr: tcp/10.89.244.21:8300) (DC: m4t3)"
+2026-12-21T14:44:17.952Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T14:44:17.953Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T14:44:17.953Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T14:44:24.016Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-21T14:44:24.016Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.244.21:8300 [Candidate]" term=2
+2026-12-21T14:44:24.021Z [INFO]  agent.server.raft: election won: term=2 tally=1
+2026-12-21T14:44:24.021Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.244.21:8300 [Leader]"
+2026-12-21T14:44:24.021Z [INFO]  agent.server: cluster leadership acquired
+2026-12-21T14:44:24.021Z [INFO]  agent.server: New leader elected: payload=ta
+2026-12-21T14:44:24.031Z [INFO]  agent.server.autopilot: reconciliation now enabled
+2026-12-21T14:44:24.054Z [DEBUG] agent.server: successfully established leadership: duration=26.101367ms
+2026-12-21T14:44:24.054Z [INFO]  agent.server: member joined, marking health alive: member=ta partition=default
+2026-12-21T15:25:45.805Z [DEBUG] agent.server.autopilot: state update routine is now stopped
+2026-12-21T15:25:45.805Z [DEBUG] agent.server.autopilot: autopilot is now stopped
+2026-12-21T15:25:45.806Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:25:46.067Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+2026-12-21T15:25:46.071Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+2026-12-21T15:25:46.086Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: ta.m4t3 10.89.244.21
+2026-12-21T15:25:46.086Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: ta 10.89.244.21
+2026-12-21T15:25:46.087Z [INFO]  agent.server: Adding LAN server: server="ta (Addr: tcp/10.89.244.21:8300) (DC: m4t3)"
+2026-12-21T15:25:46.087Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-21T15:25:46.088Z [DEBUG] agent.server.autopilot: autopilot is now running
+2026-12-21T15:25:46.088Z [DEBUG] agent.server.autopilot: state update routine is now running
+2026-12-21T15:25:54.149Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-21T15:25:54.149Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.244.21:8300 [Candidate]" term=3
+2026-12-21T15:25:54.156Z [INFO]  agent.server.raft: election won: term=3 tally=1
+2026-12-21T15:25:54.156Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.244.21:8300 [Leader]"
+2026-12-21T15:25:54.156Z [INFO]  agent.server: cluster leadership acquired
+2026-12-21T15:25:54.156Z [INFO]  agent.server: New leader elected: payload=ta
+2026-12-21T15:25:54.168Z [INFO]  agent.server.autopilot: reconciliation now enabled
+2026-12-21T15:25:54.169Z [DEBUG] agent.server: successfully established leadership: duration="627.49µs"
+2026-12-21T15:25:56.088Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+2026-12-21T15:26:54.163Z [INFO]  agent.server: deregistering member: member=x partition=default reason=reaped
+2026-12-21T15:26:58.196Z [DEBUG] agent.server: Session TTL expired: session=b1a4e188-e7da-e4fb-7125-0f952adbc1a1
+2026-12-21T15:27:41.180Z [WARN]  agent.server.coordinate: Discarded coordinate updates: number_discarded=1
+2026-12-21T15:27:56.212Z [WARN]  agent.server.coordinate: Discarded coordinate updates: number_discarded=60

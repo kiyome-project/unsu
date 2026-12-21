@@ -1,0 +1,44 @@
+## first start with -encrypt K1 (K1=dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=): consul agent -server -bootstrap -bind=127.0.0.1 -data-dir=/d -encrypt=dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=
+600 /d/serf/local.keyring ["dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="]
+644 /d/serf/local.snapshot 
+600 /d/serf/remote.keyring ["dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="]
+644 /d/serf/remote.snapshot 
+700 /d/serf
+Gossip Encryption: true
+WAN:
+  dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= [1/1]
+dc1 (LAN):
+  dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= [1/1]
+## restart with -encrypt K2 (K2=dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI=): consul agent -server -bootstrap -bind=127.0.0.1 -data-dir=/d -encrypt=dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI=
+600 /d/serf/local.keyring ["dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="]
+644 /d/serf/local.snapshot 
+600 /d/serf/remote.keyring ["dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="]
+644 /d/serf/remote.snapshot 
+700 /d/serf
+Gossip Encryption: true
+[WARN]  agent:  keyring doesn't include key provided with -encrypt, using keyring: keyring=LAN
+[WARN]  agent:  keyring doesn't include key provided with -encrypt, using keyring: keyring=WAN
+WAN:
+  dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= [1/1]
+dc1 (LAN):
+  dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= [1/1]
+## restart without -encrypt: consul agent -server -bootstrap -bind=127.0.0.1 -data-dir=/d 
+600 /d/serf/local.keyring ["dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="]
+644 /d/serf/local.snapshot 
+600 /d/serf/remote.keyring ["dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="]
+644 /d/serf/remote.snapshot 
+700 /d/serf
+Gossip Encryption: false
+WAN:
+  dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= [1/1]
+dc1 (LAN):
+  dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= [1/1]
+## first start with -encrypt K1 and -disable-keyring-file: consul agent -server -bootstrap -bind=127.0.0.1 -data-dir=/d -encrypt=dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= -disable-keyring-file
+644 /d/serf/local.snapshot 
+644 /d/serf/remote.snapshot 
+755 /d/serf
+Gossip Encryption: true
+WAN:
+  dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= [1/1]
+dc1 (LAN):
+  dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= [1/1]

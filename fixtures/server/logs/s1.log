@@ -1,0 +1,17 @@
+15:31:47.038 create TTL='0s' -> 200 {'ID': '45da5654-cf2e-3055-25ff-f1214f1e98d5'}
+15:31:47.047 create TTL='5s' -> 500 rpc error making call: Invalid Session TTL '5000000000', must be between [10s=24h0m0s]
+15:31:47.048 create TTL='9s' -> 500 rpc error making call: Invalid Session TTL '9000000000', must be between [10s=24h0m0s]
+15:31:47.050 create TTL='9.9s' -> 500 rpc error making call: Invalid Session TTL '9900000000', must be between [10s=24h0m0s]
+15:31:47.062 create TTL='10s' -> 200 {'ID': '209db726-c33d-9d3c-7cac-c11b8bb923dd'}
+15:31:47.077 create TTL='86400s' -> 200 {'ID': 'dafeb836-6423-a52f-ea77-77dded9ef1d6'}
+15:31:47.087 create TTL='86401s' -> 500 rpc error making call: Invalid Session TTL '86401000000000', must be between [10s=24h0m0s]
+15:31:47.094 create TTL='1h' -> 200 {'ID': '6a7d4eed-4a8c-d1bd-ad7f-2a84b2eabb85'}
+15:31:47.103 create TTL='abc' -> 500 rpc error making call: Session TTL 'abc' invalid: time: invalid duration "abc"
+15:31:47.110 create TTL='' -> 200 {'ID': '926d3c83-b220-d732-33bf-1ef2a1602f53'}
+15:32:49.381 expiry 10s#0 TTL 10s disappeared after 20.055 s ratio 2.006
+15:32:49.381 expiry 10s#1 TTL 10s disappeared after 20.061 s ratio 2.006
+15:32:49.381 expiry 10s#2 TTL 10s disappeared after 20.062 s ratio 2.006
+15:32:49.381 expiry 10s#3 TTL 10s disappeared after 20.012 s ratio 2.001
+15:32:49.381 expiry 10s#4 TTL 10s disappeared after 20.016 s ratio 2.002
+15:32:49.381 expiry 20s#0 TTL 20s disappeared after 40.041 s ratio 2.002
+15:32:49.381 expiry 30s#0 TTL 30s disappeared after 60.023 s ratio 2.001

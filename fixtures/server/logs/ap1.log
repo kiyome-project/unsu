@@ -1,0 +1,6 @@
+15:06:10.261 (200, True, 1, (('s1', True, True, 'alive'), ('s2', True, True, 'alive'), ('s3', True, True, 'alive')))
+15:06:15.487 (429, False, 0, (('s1', False, True, 'alive'), ('s2', True, True, 'alive'), ('s3', False, True, 'alive')))
+15:06:21.521 (429, False, 0, (('s1', False, True, 'alive'), ('s2', True, True, 'alive'), ('s3', True, True, 'alive')))
+15:06:23.533 (429, False, 0, (('s1', False, True, 'alive'), ('s2', True, True, 'alive'), ('s3', False, True, 'alive')))
+15:06:27.555 (200, True, 1, (('s1', True, True, 'alive'), ('s2', True, True, 'alive'), ('s3', True, True, 'alive')))
+15:06:50.473 max LastContact ms seen per server: {'s3': 82.859624, 's1': 90.829648, 's2': 0}

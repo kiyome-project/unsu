@@ -1,0 +1,29 @@
+15:00:41.852 manual update 0: visible 4.324 s after PUT returned
+15:00:46.873 manual update 1: visible 1.857 s after PUT returned
+15:00:56.866 manual update 2: visible 4.290 s after PUT returned
+15:01:01.891 manual update 3: visible 2.978 s after PUT returned
+15:01:11.903 manual update 4: visible 4.521 s after PUT returned
+15:01:16.912 manual update 5: visible 1.524 s after PUT returned
+15:01:26.923 manual update 6: visible 2.394 s after PUT returned
+15:01:36.946 manual update 7: visible 1.452 s after PUT returned
+15:01:46.986 manual update 8: visible 2.498 s after PUT returned
+15:01:56.998 manual update 9: visible 1.452 s after PUT returned
+15:02:07.018 manual update 10: visible 4.154 s after PUT returned
+15:02:17.036 manual update 11: visible 1.906 s after PUT returned
+15:02:27.064 manual update 12: visible 4.733 s after PUT returned
+15:02:32.071 manual update 13: visible 0.047 s after PUT returned
+15:02:37.077 manual update 14: visible 1.775 s after PUT returned
+15:02:47.097 manual update 15: visible 1.577 s after PUT returned
+15:02:52.105 manual update 16: visible 1.748 s after PUT returned
+15:03:02.118 manual update 17: visible 2.082 s after PUT returned
+15:03:07.137 manual update 18: visible 2.657 s after PUT returned
+15:03:12.161 manual update 19: visible 3.118 s after PUT returned
+15:03:22.194 manual update 20: visible 3.637 s after PUT returned
+15:03:27.199 manual update 21: visible 3.354 s after PUT returned
+15:03:37.200 manual update 22: visible 2.282 s after PUT returned
+15:03:42.216 manual update 23: visible 2.856 s after PUT returned
+15:04:22.706 manual latency n=24 min 0.047 median 2.498 max 4.733
+15:04:22.707 agent c1 coordinate changes seen: 10 intervals (s): [25.0, 20.0, 20.0, 25.0, 15.0, 20.0, 25.1, 25.0, 25.1]
+15:04:22.707 agent s1 coordinate changes seen: 9 intervals (s): [20.0, 30.0, 25.1, 20.0, 30.1, 15.0, 30.1, 25.1]
+15:04:22.707 agent s2 coordinate changes seen: 11 intervals (s): [20.0, 20.1, 20.0, 20.0, 30.1, 30.1, 15.0, 15.0, 25.0, 20.0]
+15:04:22.707 agent s3 coordinate changes seen: 10 intervals (s): [25.0, 15.0, 25.1, 25.0, 25.1, 20.0, 30.1, 25.0, 20.0]

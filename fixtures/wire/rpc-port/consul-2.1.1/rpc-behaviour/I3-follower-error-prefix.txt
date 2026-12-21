@@ -1,0 +1,18 @@
+# I3: error replies for calls the leader rejects, sent over msgpack-RPC to a follower (server-2, .12; forwarded) and to the leader (server-1, .11; control); 2 runs each
+## run 1 target .12 (follower)
+PreparedQuery.Get {"QueryIDOrName":"00000000-0000-4000-8000-0000000000aa"}: 0.001 s; header {"Error": "rpc error making call: failed prepared query lookup: index error: UUID must be 36 characters", "Seq": 1, ... (153 chars); body {}
+Session.Apply {"Op":"destroy","Session":{}}: 0.001 s; header {"Error": "rpc error making call: Must provide ID", "Seq": 2, "ServiceMethod": "Session.Apply"}; body {}
+Catalog.Register {"Datacenter":"unsu-ref"}: 0.001 s; header {"Error": "rpc error making call: Must provide node", "Seq": 3, "ServiceMethod": "Catalog.Register"}; body {}
+## run 1 target .11 (leader)
+PreparedQuery.Get {"QueryIDOrName":"00000000-0000-4000-8000-0000000000aa"}: 0.001 s; header {"Error": "failed prepared query lookup: index error: UUID must be 36 characters", "Seq": 1, ... (130 chars); body {}
+Session.Apply {"Op":"destroy","Session":{}}: 0.000 s; header {"Error": "Must provide ID", "Seq": 2, "ServiceMethod": "Session.Apply"}; body {}
+Catalog.Register {"Datacenter":"unsu-ref"}: 0.000 s; header {"Error": "Must provide node", "Seq": 3, "ServiceMethod": "Catalog.Register"}; body {}
+## run 2 target .12 (follower)
+PreparedQuery.Get {"QueryIDOrName":"00000000-0000-4000-8000-0000000000aa"}: 0.002 s; header {"Error": "rpc error making call: failed prepared query lookup: index error: UUID must be 36 characters", "Seq": 1, ... (153 chars); body {}
+Session.Apply {"Op":"destroy","Session":{}}: 0.001 s; header {"Error": "rpc error making call: Must provide ID", "Seq": 2, "ServiceMethod": "Session.Apply"}; body {}
+Catalog.Register {"Datacenter":"unsu-ref"}: 0.001 s; header {"Error": "rpc error making call: Must provide node", "Seq": 3, "ServiceMethod": "Catalog.Register"}; body {}
+## run 2 target .11 (leader)
+PreparedQuery.Get {"QueryIDOrName":"00000000-0000-4000-8000-0000000000aa"}: 0.000 s; header {"Error": "failed prepared query lookup: index error: UUID must be 36 characters", "Seq": 1, ... (130 chars); body {}
+Session.Apply {"Op":"destroy","Session":{}}: 0.000 s; header {"Error": "Must provide ID", "Seq": 2, "ServiceMethod": "Session.Apply"}; body {}
+Catalog.Register {"Datacenter":"unsu-ref"}: 0.000 s; header {"Error": "Must provide node", "Seq": 3, "ServiceMethod": "Catalog.Register"}; body {}
+# (the probe cuts the header print at 120 characters; the full text of each Error is in docs/protocol/rpc.md section 9.4)
