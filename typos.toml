@@ -7,3 +7,5 @@ extend-exclude = ["devenv/image.lock", "*.lock"]
 transfering = "transfering"
 identifer = "identifer"
 Seperator = "Seperator"
+# Rust crate name (flate2), named in the M4b plan.
+flate = "flate"
