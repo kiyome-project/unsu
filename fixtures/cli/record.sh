@@ -22,7 +22,7 @@ trap 'exit 130' INT TERM
 
 mkdir -p "$OUT"
 find "$OUT" -maxdepth 1 -type f -delete
-cd "$ROOT"
+cd "$ROOT" || exit 1
 ./dev compose --profile reference down -v >/dev/null 2>&1
 ./dev compose --profile reference up -d >/dev/null 2>&1 || { echo "cluster did not start" >&2; exit 1; }
 devenv/reference/ready.sh >/dev/null || { echo "cluster not ready" >&2; exit 1; }
@@ -258,4 +258,4 @@ validate validate-no-args validate
 validate validate-wrong-format validate -config-format=json /c/ok.hcl
 validate validate-directory validate /c/dir-ok
 validate validate-two-files validate /c/ok.hcl /c/ok.json
-echo "recorded $(ls "$OUT"/*.cmd | wc -l) cases into $OUT" >&2
+echo "recorded $(find "$OUT" -name "*.cmd" | wc -l) cases into $OUT" >&2

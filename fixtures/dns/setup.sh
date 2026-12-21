@@ -1,4 +1,6 @@
 #!/bin/sh
+# Prepared-query templates below use Consul's ${...} placeholders, sent literally.
+# shellcheck disable=SC2016
 # Registers the test data for the DNS recordings through the public HTTP API
 # (https://developer.hashicorp.com/consul/api-docs/catalog, /query).
 # Usage: setup.sh [BASE]   (default http://127.0.0.1:8500, the reference client agent)
