@@ -5,7 +5,7 @@
 # Updates are applied in batches (the written coordinate shows up after a few seconds), so reads wait for
 # the value they expect. `X-Consul-Index` of coordinate reads depends on those batches, so it is not recorded.
 # An update with a `Node` but no `Coord` kills the server process that handles it (observed, see
-# docs/protocol/http-api.md section 7); it is not exercised here.
+# docs/protocol/http-api.md section 7.1, which lists the answer as an *open* item); it is not exercised here.
 name = "coordinate"
 description = "coordinate update (batched), node read, update errors, methods"
 

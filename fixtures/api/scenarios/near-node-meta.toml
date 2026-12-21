@@ -5,7 +5,7 @@
 # written in batches: the scenario waits for all three before it reads. Lists are filtered to the scenario's own nodes
 # and checks (`ext-` nodes, `k` checks), as in `catalog` and `health`, so the cluster's own indexes stay out.
 name = "near-node-meta"
-description = "near (node name, _agent, unknown) and node-meta on catalog nodes/service and health node/service/checks/state"
+description = "near (node name) and node-meta on catalog nodes/service and health node/service/checks/state"
 
 [normalize]
 index_keys = ["CreateIndex", "ModifyIndex"]
