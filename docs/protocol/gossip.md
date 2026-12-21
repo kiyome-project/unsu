@@ -111,7 +111,7 @@ Same AES-GCM scheme as ronin section 3. Observed:
 - `consul keygen` prints a base64 32-byte key (44 characters). `-encrypt <key>` turns on encryption for both pools; `consul info` then shows `encrypted = true` for `serf_lan` and `serf_wan` (`false` without).
 - With a key and verify-incoming on, a plaintext peer's push/pull is rejected: `memberlist: failed to receive: encryption is configured but remote state is not encrypted`, and the peer logs `couldn't join` (observed on the LAN).
 - A single configured key is used as primary and is the only key listed; the same key serves LAN and WAN.
-- No label is set on the LAN pool: datagrams without a label header were accepted and answered (obs, section 8.3). The WAN pool was not probed (*open*).
+- Consul 2.1.1 has **no gossip label setting** (obs: `consul validate` of `gossip_lan.label` and `gossip_label` reports `invalid config key`; the public 2.1.x configuration pages for the gossip and Serf parameters list none). A label cannot be set on either pool; datagrams without a label header were accepted and answered (obs, section 8.3).
 
 ## 8. memberlist wire
 
@@ -163,6 +163,11 @@ In this order:
 
 Observed (obs): a bare ping, a CRC-prefixed ping, a compound of two pings (two acks), an LZW compress message, and a CRC over a compress over a compound of two pings were all answered. A bad CRC got no answer. A ping whose `Node` differs from the local name got no answer. See `udp-frames.txt`.
 
+Observed in the M4b captures (run 1 and run 2 agree; `gossip-summary.txt`, `enc-target-cases.txt`, `plain-target-cases.txt`):
+
+- **Label on an unlabelled agent (obs).** A datagram `[244][1]x` + ping got no answer (log: `discarding packet with unacceptable label "x"`). `[244][0]` + ping (log: `label header cannot be empty when present`) and a truncated header `[244][5]x` (log: `cannot decode label; packet has been truncated`) got none either. An unlabelled ping was answered.
+- **Encrypted datagrams (obs).** An encryption-on agent answered a sealed ping (version 1, AAD empty). It dropped, with no answer, a ping sealed with AAD `x`, a ping sealed with another key and a plaintext ping (each logged `Decrypt packet failed: no installed keys could decrypt the message`; verification is on), and a sealed ping with a label header (`unacceptable label`). An agent without keys dropped a sealed ping.
+- **Piggybacked messages (obs).** The acks Consul sent were often a `compress` over a `compound` of two or three messages (the ack first, then queued broadcasts), without a CRC. Its pings carried the same way: `compound` of a ping and one broadcast, with no CRC, or `compress` over `compound` of ping, alive and user. The probe's own CRC-less ack of section 8.3 therefore describes only an idle queue.
 ### 8.3 Packet send path, CRC and label
 
 A message or compound is processed in this order:
@@ -172,7 +177,13 @@ A message or compound is processed in this order:
 3. Encrypt, when the keyring holds a key and outgoing verification is on (section 8.5).
 4. Prefix the label header `[244][len u8][label]` when a label is set. A label is 1 to 255 bytes.
 
-The Consul 2.1.1 LAN pool has no label (obs: unlabelled datagrams were accepted).
+The Consul 2.1.1 pools have no label and none can be set (obs, section 7).
+
+Observed on the gossip datagrams a joined probe received (run 1 and run 2, `gossip-summary.txt`):
+
+- In run 1, single alive, suspect and dead messages from the gossip tick arrived as `[12][crc]` + the message (`crc(ok)`): `alive` of a new agent (185 to 187 bytes, `Vsn` `01 05 02 02 05 04`), `suspect` after a `podman kill` (46 bytes), `dead` (46 bytes), `dead` with `From` equal to `Node` after `consul leave`, and `suspect`/`dead` about the probe itself (44 bytes).
+- Several messages travelled as `[12][crc]` + `compound`, and in run 2 as `[12][crc]` + `compress` + `compound` of seven parts: the compound is compressed first and the CRC covers the compress message, as steps 1 and 2 above order them.
+- The prober's **ping plus suspect** compound (section 10.3 step 2) was `[12][crc]` + `compound(2)` of a `ping` (`Node` = the probe, `SourceAddr`/`SourcePort`/`SourceNode` of the prober) and a `suspect` about the probe (`From` = the prober). Four per run, all after the probe stopped answering. An ordinary ping with a piggybacked broadcast has no CRC.
 
 Replies to a ping go to `SourceAddr:SourcePort` when both are present, and otherwise to the datagram's source address.
 
@@ -188,8 +199,12 @@ Replies to a ping go to `SourceAddr:SourcePort` when both are present, and other
 - **Cipher.** AES-GCM with a 12-byte random nonce and a 16-byte tag. The key length picks AES-128, 192 or 256 (keys are 16, 24 or 32 bytes). Version byte 0 pads the plaintext with PKCS#7 to 16 bytes before sealing, version 1 does not pad. A sender uses version 1 unless its memberlist protocol is 1. A receiver accepts both. Overhead: 29 bytes (version 1) or 45 bytes (version 0, worst case) per datagram. Layout: `[version u8][nonce 12][ciphertext][tag 16]`.
 - **Datagrams.** The sealed bytes are the whole packet after the CRC step and before the label. Additional data: the label bytes (empty without a label).
 - **Streams.** `[10][length u32 BE][sealed]` where the length is the size of the sealed part. Additional data: the five header bytes followed by the label bytes. The plaintext is a whole message (usually `compress`). A length above 20 MiB is refused (a warning above 60 % of it).
+- **Observed (obs, run 1 and run 2, `encrypted-*.hex`, `enc-target-cases.txt`).**
+  - Consul's ack to a version-1 sealed ping was version 1, `[1][nonce 12][ciphertext][tag 16]`: length = plaintext + 29 (421 = 392 + 29 in run 1). A version-0 (padded) request was accepted and also answered with version 1. The 95-byte sealed ping held a 66-byte ping. The AAD was empty: sealing with the AAD `x` made the agent drop it (no answer).
+  - Stream: `[10][len][sealed]` with the AAD of the five header bytes was accepted, for an uncompressed request (63 bytes: `0a 00 00 00 3a` + 58) and for a sealed `compress` message. The reply was `[10][len 505][sealed]`, and its plaintext was a 476-byte `compress` message holding the 954-byte push/pull reply. A request sealed with the wrong AAD (a different byte string) or with another key got an `err` reply `no installed keys could decrypt the message`; the `err` reply was itself sealed with the same AAD rule (header, then label) and is the reply type of section 8.6. A plaintext push/pull got the sealed `err` reply `encryption is configured but remote state is not encrypted`. With the label header `x` in front the stream was closed with no reply (the agent logs `discarding stream with unacceptable label "x"`).
+  - Overhead is 29 bytes (version 1) in both directions; the 45-byte worst case of version 0 was not seen from Consul, which always sent version 1.
 - **Keys are tried in keyring order** until one opens the message (primary first).
-- **Verification flags.** Incoming verification on (Consul default, obs): a stream that is not encrypted is refused with `encryption is configured but remote state is not encrypted`. An encrypted stream sent to a node without keys is refused (error text not observed). With outgoing verification off the node sends in plaintext.
+- **Verification flags.** Incoming verification on (Consul default, obs): a stream that is not encrypted is refused with `encryption is configured but remote state is not encrypted`. An encrypted stream sent to a node without keys is refused with `remote state is encrypted and encryption is not configured` (obs: the `err` reply was a plaintext `compress` message). With outgoing verification off the node sends in plaintext.
 - **Keyring.** An ordered list of keys: the first entry is the primary and encrypts. Add appends a key that is not yet present and makes it primary only when the keyring was empty. Use moves a present key to the front and fails when it is absent. Remove refuses the primary key and ignores an unknown key. A key must be 16, 24 or 32 bytes. A keyring built from a key list needs a primary key.
 - **Keyring file** (Serf's keyring-file option; Consul `serf/local.keyring` and `serf/remote.keyring`, section 5): a JSON array of the standard-base64 keys in keyring order (primary first), two-space indent, mode 0600. The file is rewritten after install-key and use-key queries.
 - **Config key.** `consul keygen` and `-encrypt` carry one base64 key (obs, section 7). When both a key and a keyring are given the key is added and made primary.
@@ -201,6 +216,12 @@ Replies to a ping go to `SourceAddr:SourcePort` when both are present, and other
 - Types accepted on a stream: **pushPull** (section 10.10), **user** (`[8]` then `{UserMsgLen int}` then that many raw bytes, at most 20 MiB) and **ping**. A stream ping is answered with an `ackResp` with the same `SeqNo` and an **empty payload**: a TCP ack never carries a coordinate. A ping whose `Node` is not empty and differs from the local name is dropped. Other types are logged and the stream is closed.
 - When the request cannot be read (decrypt, decompress or decode failure), the listener replies `err` with the text, unless the stream simply ended. The initiator turns it into `remote error: <text>`.
 - A push/pull initiator aborts on a reply that is not pushPull.
+- **Label on a stream** (the label rules rest on memberlist v0.7.0 `net.go` and `label.go` for the cases Consul cannot be made to show; obs where marked).
+  - The listener reads the label header first. An initiator writes `[244][len][label]` before the request, a label of 1 to 255 bytes. The listener removes it when the first byte is 244, otherwise it sees no label. An empty stream (end of stream before any byte) is no label and nothing to do.
+  - A header with length 0 or a truncated header closes the stream with no reply (obs for length 0: no bytes, log `failed to receive and remove the stream label header: label header cannot be empty when present`; truncation: source, `cannot decode label; stream has been truncated`).
+  - The label must equal the configured label exactly, and no label is configured as the empty label, so an unlabelled listener refuses a labelled stream and a labelled listener refuses an unlabelled one. A mismatch closes the stream with **no** reply (obs for a labelled stream sent to Consul's unlabelled listener: no bytes, log `discarding stream with unacceptable label "x"`; the other direction, source). The check precedes everything else, so no `err` reply follows.
+  - After a match, errors in the request (decrypt, decompress, decode) get the `err` reply of this section.
+  - A **reply carries no label header**. The label only enters the AAD of an encrypted reply (header then label), as for the request (source: the reply paths send through the same function as every stream message, which writes no header; the header write belongs to the initiator).
 
 ### 8.7 Limits
 
@@ -214,6 +235,22 @@ Replies to a ping go to `SourceAddr:SourcePort` when both are present, and other
 | Decompressed message | 40 MiB |
 | UDP receive buffer | 65 536 bytes (the kernel receive buffer is requested at 2 MiB) |
 | UDP send budget | 1400 bytes (section 11) |
+
+### 8.8 Malformed datagrams (obs)
+
+Each case was sent twice in each of two runs against a plaintext 2.1.1 server and gave the same verdict (`malformed-cases.txt`, `malformed-log-server1.txt`, run 1 and `run2/`; `probe-malformed.py`). A ping counts as accepted when an `ackResp` returns; an alive message counts as accepted when the node is then listed by `/v1/agent/members`. For alive, Consul's own check (Serf tags, node id) is part of the verdict, so a control with valid tags was sent first and accepted.
+
+| Case | Result |
+|---|---|
+| ping with no `SourceAddr`, `SourcePort`, `SourceNode` | acked (to the datagram's source) |
+| ping with no `SourceNode`, or no `SourceAddr` (`SourcePort` present) | acked |
+| ping with no `SeqNo` | acked with `SeqNo` 0 |
+| ping with no `Node` | acked |
+| ping followed by 1 extra byte, by 16 extra bytes, or by a second ping body | acked; the extra bytes are ignored (the ack carried the first body's `SeqNo`) |
+| alive with `Vsn` of 7 bytes | accepted |
+| alive with `Vsn` of 5, 3 or 0 bytes, or msgpack nil | ignored, log `ignoring alive message for '<name>' (<addr>:8301) because Vsn is not present`: the bytes must be at least 6 |
+| alive with `Addr` nil or of 5 bytes | ignored, log `ignoring alive message for '<name>': IP byte length is invalid: <n> bytes is not either 4 or 16` |
+| alive with `Meta` nil (`c0`) | accepted (listed with status alive; Consul's tag check did not reject it) |
 
 ## 9. Constants for a Consul member
 
@@ -243,7 +280,7 @@ Replies to a ping go to `SourceAddr:SourcePort` when both are present, and other
 | TCP fallback ping | on | on | lib (c1.16 turns it off only for cross-datacenter nodes with mesh-gateway WAN federation) |
 | Node names required in addresses | no | no | lib (c1.16 sets it only with mesh-gateway WAN federation) |
 | Memberlist protocol (min, max, current) | 1, 5, 2 | 1, 5, 2 | obs (`Vsn`) |
-| Label | none | not probed | obs (LAN) |
+| Label | none, not settable | none, not settable | obs (section 7) |
 | First incarnation of a node | 1 | 1 | lib; obs (every member showed 1) |
 
 ### 9.2 Serf
@@ -296,6 +333,8 @@ The member count `n` used by the formulas below is the length of that list (it i
 5. Indirect probe: pick up to **3** (indirect checks) random members that are alive and are neither the local node nor the target. Send each an `indirectPing` `{SeqNo (same as the ping), Target = IP of the target, Port, Node, Nack = peer's protocol max >= 4, Source* = own}`. In parallel, when TCP pings are on and the target's protocol max is 3 or more, open a stream to the target and run the stream ping (section 8.6) with the same deadline.
 6. Wait for an ack (from a relay, with the same `SeqNo`) until the probe deadline. An ack completes the probe. Otherwise, if the stream ping succeeded, the probe succeeds and a warning is logged (UDP is probably broken). The stream ack carries no payload.
 7. Otherwise the probe failed: awareness score rises by the number of expected nacks (peers asked with `Nack`) that did not arrive, or by 1 when no peer asked for a nack. Then the local node handles a `suspect {Incarnation = target's, Node = target, From = own name}` (section 10.6).
+
+Observed (run 1 and run 2, `gossip-summary.txt`): probers of a killed client sent the probe `indirectPing` with `Nack` true (`SeqNo`, `Target` = the 4-byte address, `Port` 8301, `Node`, `SourceAddr`/`SourcePort`/`SourceNode` of the prober), bare (no CRC) in run 1 and bare or in a compound in run 2. A probe's own `indirectPing` with `Nack` true to Consul for an address that did not answer got `nackResp {SeqNo}` (bare) **0.501 s** later in run 1 and **0.502 s** in run 2 (the probe timeout, section 9.1). The same request for a live member got `ackResp {SeqNo, Payload nil (c0)}` within 1 ms, bare.
 
 Handling an `indirectPing` (relay side): it sends its own `ping` to `Target:Port` with a fresh `SeqNo` and itself as source, and on that ack replies `ackResp {SeqNo = the requester's, Payload empty}` to the requester (`SourceAddr:SourcePort` if present, else the datagram's source). If `Nack` was set and no ack arrived within its probe timeout, it sends `nackResp {SeqNo}`. A protocol below 2 or `Port` 0 means its own bind port.
 
@@ -374,6 +413,7 @@ Every gossip interval (random start offset): pick up to `gossip nodes` random me
   Node-state map: `{Addr bytes, Incarnation u32, Meta bytes, Name string, Port u16, State int, Vsn bytes}`. The whole message is wrapped as in section 8.6.
 - **Merge, in order.** (1) Verify protocol ranges (below). (2) When `Join` is true and a merge delegate is set, the delegate may reject the set (Consul: datacenter and node-id rules, section 2; the exchange then fails and nothing is merged). (3) Apply the node states (section 10.6). (4) Hand the user state to the delegate (`join` flag passed). A node with `Join` false skips step 2 (obs: a probe with `Join` false and no nodes was answered with the full state and no side effect).
 - **Protocol verification.** Over all alive members of both sides compute the largest protocol min and the smallest protocol max, for the memberlist protocol and for the delegate protocol. Every member's current protocol (remote and local, any state) must lie inside those ranges; otherwise the merge fails with an error that names the member, its protocol and the allowed range (for the memberlist protocol and, separately, the delegate protocol).
+- **`Join` echo (obs).** A hand-built push/pull with `Join` true and one node entry (the probe, `State` 0, `Incarnation` 1, client tags, `Vsn` `01 05 02 02 05 04`) advertising its own address was answered with `Join` **true**: the reply copies the request's `Join`. The reply held the four pool members and 673 bytes of user state; the probe then appeared in the other members' lists as alive (gossip `alive`, section 8.3). The reply to the probe's request was the usual `compress` message (`pushpull-join-{request,response}.hex`, both runs).
 - **Reply content (obs).** A 3-member pool's reply held 3 node entries (`State` 0, `Incarnation` 1) and 656 bytes of Serf user state (section 12.4).
 
 ### 10.11 Address conflicts and name conflicts
@@ -597,7 +637,7 @@ Closed by this work: the anti-entropy interval, the leave and force-leave intent
 
 - **Not observed in 2.1.1, taken from library or v1.16.1 values** (section 9): indirect probe peers (3), suspicion maximum multiplier (6), awareness maximum (8), TCP stream timeout (10 s, 30 s), gossip-to-the-dead window (30 s, 60 s), tombstone timeout (24 h), reap interval (15 s), leave propagate delay (3 s), queue depth limits, UDP budget (1400 bytes), dead node reclaim (30 s). The 2.1.1 reconnect timeout shows `0s` in the agent config (unset) and the 72 h value comes from v1.16.1.
 - **Server-side name conflict with name resolution on or off in the WAN pool** was not probed; the LAN client (on) and LAN server (off) were observed.
-- **Required M4b follow-ups (source-only until a capture exists).** Each needs a fixture captured from 2.1.1 before `kiyome-gossip` claims byte-exact interop: an encrypted datagram; an encrypted stream; a labelled datagram and stream; the UDP gossip datagrams suspect, alive, dead, indirectPing, nack, the compound ping+suspect, and Serf user-event, query and queryResponse (including the msgpack width of the query `Timeout`; the payload layout of an event is known from push/pull only); a push/pull between members with `Join` true. Until then those layouts rest on v0.7.0 and Serf v0.11.0 source and the observed framing alone.
+- **Required M4b follow-ups.** Captured in M4b task 1 (sections 8.2, 8.3, 8.5, 8.6, 8.8, 10.3, 10.10; `consul-2.1.1-wire/`, two runs): an encrypted datagram and stream, the wrong-AAD refusals, labels (Consul has no label setting, so a labelled Consul exists nowhere; the label rules rest on source and on the refusals of an unlabelled agent), the UDP datagrams alive, suspect, dead, dead with `From` = `Node`, indirectPing, nackResp and the compound ping+suspect, a push/pull with `Join` true, and malformed input. **Still open:** Serf user-event, query and queryResponse datagrams (including the msgpack width of the query `Timeout`; the payload layout of an event is known from push/pull only; the probe saw `user` messages but they were not decoded); an encrypted push/pull with `Join` true; a label on the WAN pool (none settable); the version-0 worst-case overhead from Consul (it always sent version 1). Until captured, those layouts rest on Serf v0.11.0 source.
 - **Event filters.** The encoding of node, service and tag filters in the `consul:event:` payload, and the special name `_rexec` (section 5).
 - **Tags.** Whether `ap` is a Serf tag in 2.1.1 (section 4) and the `acls` value with ACLs enabled; the exact set of tags a server needs to be accepted into the LAN and WAN pools.
 - **Segments and partitions** in 2.1.1 CE (section 2).
@@ -626,5 +666,7 @@ Closed by this work: the anti-entropy interval, the leave and force-leave intent
 5. Leave and force-leave: `consul leave` on a client; `consul force-leave [-prune] <node>` on a server after a `podman kill`.
 6. Name conflict: a second agent with another member's `-node` name, as client and as server, on a free IP.
 7. `podman rm -f` every container and `podman network rm unsu-gossip-obs`.
+
+**17.3 M4b task 1 captures (2026-12-21).** `fixtures/wire/gossip/consul-2.1.1-wire/capture.sh <outdir>` and `capture-malformed.sh <outdir>` run the whole procedure on their own `--internal` network (`10.89.246.0/24`, static IPs, no published ports, removed on EXIT, INT and TERM) and were run twice; `PROVENANCE` lists the files and the fields that vary. `python3 -I decode-gossip.py <dir>` prints the datagram summary.
 
 **Evidence status.** The raw agent logs of these runs (failure timings of section 10.5, push/pull and reconnect spacing, the leave and name-conflict logs of section 13) were not kept and the containers are gone; the figures and log lines quoted in this document are *transcribed, not committed*. Only the wire captures of `fixtures/wire/gossip/consul-2.1.1-wire/` are committed. Re-run the steps above to regenerate them.

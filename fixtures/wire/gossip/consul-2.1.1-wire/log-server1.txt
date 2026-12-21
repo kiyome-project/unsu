@@ -1,0 +1,67 @@
+2026-12-21T17:13:12.965Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: server1.dc1 10.89.246.10
+2026-12-21T17:13:12.965Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: server1 10.89.246.10
+2026-12-21T17:13:17.176Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.11:58932
+2026-12-21T17:13:17.176Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: client1 10.89.246.11
+2026-12-21T17:13:17.376Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client1
+2026-12-21T17:13:17.427Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.12:56228
+2026-12-21T17:13:17.427Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: client2 10.89.246.12
+2026-12-21T17:13:17.576Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client1
+2026-12-21T17:13:17.626Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client2
+2026-12-21T17:13:17.674Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.14:37008
+2026-12-21T17:13:17.675Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: client4 10.89.246.14
+2026-12-21T17:13:17.776Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client1
+2026-12-21T17:13:17.776Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client2
+2026-12-21T17:13:17.874Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client4
+2026-12-21T17:13:17.967Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client2
+2026-12-21T17:13:17.967Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client4
+2026-12-21T17:13:17.975Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client4
+2026-12-21T17:13:18.025Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client4
+2026-12-21T17:13:20.575Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:13:20.626Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:13:20.673Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:13:20.826Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:13:21.962Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+2026-12-21T17:13:23.034Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+2026-12-21T17:13:23.131Z [ERROR] agent.server.memberlist.lan: memberlist: Failed to decode indirect ping request: msgpack decode error [pos 1]: only encoded map or array can be decoded into a struct from=10.89.246.21:7777
+2026-12-21T17:13:25.195Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:37812
+2026-12-21T17:13:25.196Z [ERROR] agent.server.memberlist.lan: memberlist: failed to receive: remote state is encrypted and encryption is not configured from=10.89.246.21:37812
+2026-12-21T17:13:25.198Z [ERROR] agent.server.memberlist.lan: memberlist: discarding packet with unacceptable label "x": from=10.89.246.21:7777
+2026-12-21T17:13:27.200Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:37818
+2026-12-21T17:13:27.200Z [ERROR] agent.server.memberlist.lan: memberlist: discarding stream with unacceptable label "x": from=10.89.246.21:37818
+2026-12-21T17:13:27.201Z [ERROR] agent.server.memberlist.lan: memberlist: label header cannot be empty when present from=10.89.246.21:7777
+2026-12-21T17:13:29.203Z [ERROR] agent.server.memberlist.lan: memberlist: cannot decode label; packet has been truncated from=10.89.246.21:7777
+2026-12-21T17:13:31.206Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:37828
+2026-12-21T17:13:31.206Z [ERROR] agent.server.memberlist.lan: memberlist: failed to receive and remove the stream label header: label header cannot be empty when present from=10.89.246.21:37828
+2026-12-21T17:13:31.206Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:37838
+2026-12-21T17:13:31.705Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.20:45488
+2026-12-21T17:13:31.706Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: probe 10.89.246.20
+2026-12-21T17:13:37.971Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.13:54650
+2026-12-21T17:13:37.972Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: client3 10.89.246.13
+2026-12-21T17:13:38.170Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client3
+2026-12-21T17:13:38.273Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client3
+2026-12-21T17:13:38.370Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: client3
+2026-12-21T17:13:49.466Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: client2 (timeout reached)
+2026-12-21T17:13:49.966Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect client2 has failed, no acks received
+2026-12-21T17:13:51.675Z [INFO]  agent.server.memberlist.lan: memberlist: Marking client2 as failed, suspect timeout reached (2 peer confirmations)
+2026-12-21T17:13:51.675Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: client2 10.89.246.12
+2026-12-21T17:13:58.849Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: client1 10.89.246.11:8301
+2026-12-21T17:14:08.273Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: client4
+2026-12-21T17:14:08.369Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: client4
+2026-12-21T17:14:08.375Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: client4
+2026-12-21T17:14:08.473Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: client4 10.89.246.14
+2026-12-21T17:14:08.569Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: client4
+2026-12-21T17:14:12.966Z [DEBUG] agent.server.serf.lan: serf: forgoing reconnect for random throttling
+2026-12-21T17:14:17.162Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.11:48616
+2026-12-21T17:14:24.899Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+2026-12-21T17:14:27.467Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: probe (timeout reached)
+2026-12-21T17:14:27.967Z [ERROR] agent.server.memberlist.lan: memberlist: Failed fallback TCP ping: timeout 1s: read tcp 10.89.246.10:44994->10.89.246.20:8301: i/o timeout
+2026-12-21T17:14:27.967Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect probe has failed, no acks received
+2026-12-21T17:14:28.852Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: client1 10.89.246.11:8301
+2026-12-21T17:14:31.467Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: probe (timeout reached)
+2026-12-21T17:14:31.967Z [ERROR] agent.server.memberlist.lan: memberlist: Failed fallback TCP ping: timeout 1s: read tcp 10.89.246.10:45008->10.89.246.20:8301: i/o timeout
+2026-12-21T17:14:31.967Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect probe has failed, no acks received
+2026-12-21T17:14:31.967Z [INFO]  agent.server.memberlist.lan: memberlist: Marking probe as failed, suspect timeout reached (2 peer confirmations)
+2026-12-21T17:14:31.968Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: probe 10.89.246.20
+2026-12-21T17:14:42.968Z [DEBUG] agent.server.serf.lan: serf: forgoing reconnect for random throttling
+2026-12-21T17:14:47.165Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.11:55898
+2026-12-21T17:14:58.854Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: client3 10.89.246.13:8301

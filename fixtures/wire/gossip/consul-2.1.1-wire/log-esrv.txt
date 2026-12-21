@@ -1,0 +1,18 @@
+2026-12-21T17:15:22.782Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: esrv.dc1 10.89.246.30
+2026-12-21T17:15:22.783Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: esrv 10.89.246.30
+2026-12-21T17:15:28.951Z [ERROR] agent.server.memberlist.lan: memberlist: Decrypt packet failed: no installed keys could decrypt the message from=10.89.246.21:7777
+2026-12-21T17:15:30.955Z [ERROR] agent.server.memberlist.lan: memberlist: Decrypt packet failed: no installed keys could decrypt the message from=10.89.246.21:7777
+2026-12-21T17:15:32.958Z [ERROR] agent.server.memberlist.lan: memberlist: Decrypt packet failed: no installed keys could decrypt the message from=10.89.246.21:7777
+2026-12-21T17:15:33.693Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+2026-12-21T17:15:34.172Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+2026-12-21T17:15:34.962Z [ERROR] agent.server.memberlist.lan: memberlist: discarding packet with unacceptable label "x": from=10.89.246.21:7777
+2026-12-21T17:15:37.021Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:43114
+2026-12-21T17:15:37.052Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:43124
+2026-12-21T17:15:37.053Z [ERROR] agent.server.memberlist.lan: memberlist: failed to receive: no installed keys could decrypt the message from=10.89.246.21:43124
+2026-12-21T17:15:37.055Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:43128
+2026-12-21T17:15:37.055Z [ERROR] agent.server.memberlist.lan: memberlist: failed to receive: no installed keys could decrypt the message from=10.89.246.21:43128
+2026-12-21T17:15:37.057Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:43138
+2026-12-21T17:15:37.057Z [ERROR] agent.server.memberlist.lan: memberlist: failed to receive: encryption is configured but remote state is not encrypted from=10.89.246.21:43138
+2026-12-21T17:15:37.059Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:43150
+2026-12-21T17:15:37.059Z [ERROR] agent.server.memberlist.lan: memberlist: discarding stream with unacceptable label "x": from=10.89.246.21:43150
+2026-12-21T17:15:37.060Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.246.21:43158

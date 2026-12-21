@@ -1,0 +1,39 @@
+2026-12-21T17:20:17.187Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m1a 10.89.246.51
+2026-12-21T17:20:18.256Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: m1a (timeout reached)
+2026-12-21T17:20:18.755Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect m1a has failed, no acks received
+2026-12-21T17:20:19.229Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m2b 10.89.246.52
+2026-12-21T17:20:20.256Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: m2b (timeout reached)
+2026-12-21T17:20:21.233Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm3a' (10.89.246.53:8301) because Vsn is not present
+2026-12-21T17:20:21.756Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect m2b has failed, no acks received
+2026-12-21T17:20:22.257Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: m1a (timeout reached)
+2026-12-21T17:20:22.756Z [INFO]  agent.server.memberlist.lan: memberlist: Marking m1a as failed, suspect timeout reached (0 peer confirmations)
+2026-12-21T17:20:22.756Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: m1a 10.89.246.51
+2026-12-21T17:20:23.235Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm4b' (10.89.246.54:8301) because Vsn is not present
+2026-12-21T17:20:24.757Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect m1a has failed, no acks received
+2026-12-21T17:20:25.237Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m5a 10.89.246.55
+2026-12-21T17:20:25.756Z [INFO]  agent.server.memberlist.lan: memberlist: Marking m2b as failed, suspect timeout reached (0 peer confirmations)
+2026-12-21T17:20:25.757Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: m2b 10.89.246.52
+2026-12-21T17:20:26.255Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: m2b (timeout reached)
+2026-12-21T17:20:27.241Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m6b 10.89.246.56
+2026-12-21T17:20:29.243Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm7a' (10.89.246.57:8301) because Vsn is not present
+2026-12-21T17:20:29.754Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect m2b has failed, no acks received
+2026-12-21T17:20:30.255Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: m6b (timeout reached)
+2026-12-21T17:20:31.245Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm8b' (10.89.246.58:8301) because Vsn is not present
+2026-12-21T17:20:33.249Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm9a' (10.89.246.59:8301) because Vsn is not present
+2026-12-21T17:20:34.755Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect m6b has failed, no acks received
+2026-12-21T17:20:35.251Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm10b' (10.89.246.60:8301) because Vsn is not present
+2026-12-21T17:20:35.255Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: m6b (timeout reached)
+2026-12-21T17:20:37.253Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm11a' (10.89.246.61:8301) because Vsn is not present
+2026-12-21T17:20:39.256Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm12b' (10.89.246.62:8301) because Vsn is not present
+2026-12-21T17:20:40.755Z [INFO]  agent.server.serf.lan: serf: attempting reconnect to m1a 10.89.246.51:8301
+2026-12-21T17:20:40.755Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect m6b has failed, no acks received
+2026-12-21T17:20:41.256Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: m5a (timeout reached)
+2026-12-21T17:20:41.257Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m13a 10.89.246.63
+2026-12-21T17:20:43.259Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m14b 10.89.246.64
+2026-12-21T17:20:43.831Z [DEBUG] agent.server.memberlist.lan: memberlist: failed to join 10.89.246.51:8301: dial tcp 10.89.246.51:8301: connect: no route to host
+2026-12-21T17:20:45.262Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm15a': IP byte length is invalid: 0 bytes is not either 4 or 16
+2026-12-21T17:20:47.265Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm16b': IP byte length is invalid: 0 bytes is not either 4 or 16
+2026-12-21T17:20:47.756Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect m5a has failed, no acks received
+2026-12-21T17:20:48.257Z [DEBUG] agent.server.memberlist.lan: memberlist: Failed UDP ping: m6b (timeout reached)
+2026-12-21T17:20:49.268Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm17a': IP byte length is invalid: 5 bytes is not either 4 or 16
+2026-12-21T17:20:51.270Z [WARN]  agent.server.memberlist.lan: memberlist: ignoring alive message for 'm18b': IP byte length is invalid: 5 bytes is not either 4 or 16

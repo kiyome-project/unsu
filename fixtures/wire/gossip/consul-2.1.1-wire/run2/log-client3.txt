@@ -1,0 +1,35 @@
+2026-12-21T17:16:42.205Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: client3 10.89.246.13
+2026-12-21T17:16:42.206Z [DEBUG] agent.client.memberlist.lan: memberlist: Initiating push/pull sync with:  10.89.246.10:8301
+2026-12-21T17:16:42.207Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: server1 10.89.246.10
+2026-12-21T17:16:42.207Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: client4 10.89.246.14
+2026-12-21T17:16:42.207Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: client2 10.89.246.12
+2026-12-21T17:16:42.207Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: probe 10.89.246.20
+2026-12-21T17:16:42.207Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: client1 10.89.246.11
+2026-12-21T17:16:42.532Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: client3
+2026-12-21T17:16:42.642Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: client3
+2026-12-21T17:16:42.686Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: client3
+2026-12-21T17:16:44.606Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+2026-12-21T17:16:52.707Z [DEBUG] agent.client.memberlist.lan: memberlist: Failed UDP ping: client2 (timeout reached)
+2026-12-21T17:16:53.205Z [INFO]  agent.client.memberlist.lan: memberlist: Suspect client2 has failed, no acks received
+2026-12-21T17:16:56.191Z [INFO]  agent.client.memberlist.lan: memberlist: Marking client2 as failed, suspect timeout reached (2 peer confirmations)
+2026-12-21T17:16:56.191Z [INFO]  agent.client.serf.lan: serf: EventMemberFailed: client2 10.89.246.12
+2026-12-21T17:16:58.078Z [DEBUG] agent.client.memberlist.lan: memberlist: Stream connection from=10.89.246.14:33132
+2026-12-21T17:17:12.205Z [INFO]  agent.client.serf.lan: serf: attempting reconnect to client2 10.89.246.12:8301
+2026-12-21T17:17:12.642Z [DEBUG] agent.client.serf.lan: serf: messageLeaveType: client4
+2026-12-21T17:17:12.732Z [DEBUG] agent.client.serf.lan: serf: messageLeaveType: client4
+2026-12-21T17:17:13.086Z [INFO]  agent.client.serf.lan: serf: EventMemberLeave: client4 10.89.246.14
+2026-12-21T17:17:19.090Z [DEBUG] agent.client.memberlist.lan: memberlist: Initiating push/pull sync with: client1 10.89.246.11:8301
+2026-12-21T17:17:22.205Z [DEBUG] agent.client.memberlist.lan: memberlist: failed to join 10.89.246.12:8301: dial tcp 10.89.246.12:8301: i/o timeout
+2026-12-21T17:17:33.707Z [DEBUG] agent.client.memberlist.lan: memberlist: Failed UDP ping: probe (timeout reached)
+2026-12-21T17:17:34.207Z [ERROR] agent.client.memberlist.lan: memberlist: Failed fallback TCP ping: timeout 1s: read tcp 10.89.246.13:50560->10.89.246.20:8301: i/o timeout
+2026-12-21T17:17:34.207Z [INFO]  agent.client.memberlist.lan: memberlist: Suspect probe has failed, no acks received
+2026-12-21T17:17:35.487Z [INFO]  agent.client.serf.lan: serf: EventMemberFailed: probe 10.89.246.20
+2026-12-21T17:17:35.706Z [DEBUG] agent.client.memberlist.lan: memberlist: Failed UDP ping: probe (timeout reached)
+2026-12-21T17:17:36.709Z [ERROR] agent.client.memberlist.lan: memberlist: Failed fallback TCP ping: EOF
+2026-12-21T17:17:37.206Z [INFO]  agent.client.memberlist.lan: memberlist: Suspect probe has failed, no acks received
+2026-12-21T17:17:37.258Z [DEBUG] agent.client.memberlist.lan: memberlist: Stream connection from=10.89.246.10:60640
+2026-12-21T17:17:49.092Z [DEBUG] agent.client.memberlist.lan: memberlist: Initiating push/pull sync with: client1 10.89.246.11:8301
+2026-12-21T17:17:52.206Z [DEBUG] agent.client.serf.lan: serf: forgoing reconnect for random throttling
+2026-12-21T17:17:57.745Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+2026-12-21T17:18:07.260Z [DEBUG] agent.client.memberlist.lan: memberlist: Stream connection from=10.89.246.10:48948
+2026-12-21T17:18:13.533Z [DEBUG] agent.client.memberlist.lan: memberlist: Stream connection from=10.89.246.11:56928
