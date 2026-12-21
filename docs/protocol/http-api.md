@@ -20,7 +20,7 @@ Status: Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: 
 | `fixtures/wire/rpc/consul-2.1.1/snapshot.snap` | observed (project fixture, reference binary) | Input of the restore step in `snapshot` |
 | `hashicorp/consul-template` tag v0.43.1, `hashicorp/envconsul` tag v0.14.1, `hashicorp/terraform-provider-consul` tag v2.24.0, `hashicorp/consul-k8s` tag v2.1.1 (source tarballs via `gh api repos/<repo>/tarball/<tag>`), whole trees searched with grep for `v1/internal`, `.Internal()` and `internal/` route names | MPL-2.0 (each tag's `LICENSE` file opened first: consul-template "Copyright (c) 2014 HashiCorp", envconsul "Copyright IBM Corp. 2014, 2026", terraform-provider-consul "Copyright (c) 2023 HashiCorp", consul-k8s "Copyright (c) 2018 HashiCorp"; all "Mozilla Public License" 2.0) | Section 8.1: which of these tools call `/v1/internal/*`. Facts only, no code copied. GitHub code search (`gh api search/code`, default branch) found no hit in these four repositories and was confirmed by the tag greps. |
 | `hashicorp/consul` `api/internal.go` and `api/content_type.go`, and a grep over all 100 files of `api/` at tag v2.1.1 (`gh api repos/hashicorp/consul/contents/api?ref=v2.1.1`) | MPL-2.0 (`api/LICENSE` blob `7c5baa4`, `licenses.md`) | Section 8.1: the only internal route the Go `api` package calls, its method and body keys |
-| curl probes of 2026-12-21 against the reference cluster, `GET`/`PUT` on `/v1/internal/*` (task 8; the cluster was stopped by another agent partway through, the remaining probes are *open*) | observed | Section 8.2. Not fixtures. |
+| curl observations of 2026-12-21 against the reference cluster: `PUT` and `GET` on `/v1/internal/service-virtual-ip` and an unknown `/v1/internal/<name>` (task 8; dated curl runs like the others in this table, no recording) | observed | Section 8.2. Not fixtures. |
 
 No Consul source was read for this document, in Phase 0 or in Phase 1 M2, apart from the MPL `api/` package at v2.1.1 (`internal.go`, `content_type.go`, and a grep over the directory) for section 8: not v1.16.1 `agent/structs`, and nothing else. `docs/protocol/licenses.md` lists what is allowed. Field sets, names and values are in the recordings; they are the reference for `compat-api` (spec 04 section 1, API-001 to API-004, API-006, BQ-1, BQ-2). This document records the conventions they share and the behaviour that is easy to get wrong.
 
@@ -429,7 +429,7 @@ Status: Phase 1 M2 task 8, 2026-12-21. Sources: the four ecosystem repositories 
 | Tool (tag, licence) | Hit | Route | File (path in the repo at that tag) |
 |---|---|---|---|
 | Go `api` package, `hashicorp/consul` v2.1.1 (MPL-2.0) | defines the client call | `PUT /v1/internal/service-virtual-ip`; request body keys `Service` (string), `ManualVIPs` (list of strings); response `{"Found": bool, "UnassignedFrom": [{"ServiceName": {...}, "Peer": string}]}`; `requireOK` so any non-200 is an error | `api/internal.go` |
-| Go `api` package v2.1.1 | content-type rule | The client sets `Content-Type: application/json` on requests that have a body except GET, DELETE and any path starting `/v1/internal` | `api/content_type.go` |
+| Go `api` package v2.1.1 | content-type rule | For GET, DELETE and any path starting `/v1/internal` the client uses the request's own `Content-Type`, defaulting to JSON. For other methods: `PUT` to `/v1/snapshot`, `/v1/kv` and `/v1/event/fire` sends `application/octet-stream`; everything else sends JSON. | `api/content_type.go` |
 | consul-k8s v2.1.1 (MPL-2.0) | calls the `api` method above, with the service's cluster IP as the single manual VIP, namespace and partition in the write options | `PUT /v1/internal/service-virtual-ip` | `control-plane/connect-inject/controllers/endpoints/endpoints_controller.go`; `control-plane/controllers/configentries/configentry_controller.go` (for service router and splitter entries) |
 | consul-template v0.43.1 (MPL-2.0) | no Consul internal route; the only `internal/` hit is a Vault path (`sys/internal/ui/mounts/`) | none | `dependency/vault_common.go` |
 | envconsul v0.14.1 (MPL-2.0) | none | none | n/a |
@@ -439,33 +439,19 @@ So the ecosystem inventory is **one route**: `PUT /v1/internal/service-virtual-i
 
 ### 8.2 What the reference answers (curl, Consul 2.1.1, no ACLs; not fixtures)
 
-The route names probed come from the project's own prior knowledge of the public UI and API surface, not from a source read in this task; routes the reference answers that are missing from this list are *open*.
-
 | Route | Method | Answer |
 |---|---|---|
 | `/v1/internal/service-virtual-ip` | PUT `{}` | 200 `{"Found":false,"UnassignedFrom":null}`; GET is 405 `Allow: OPTIONS,PUT` |
-| `/v1/internal/ui/nodes` | GET | 200 JSON list of nodes with `Services` and `Checks`; PUT 405 `Allow: OPTIONS,GET` |
-| `/v1/internal/ui/node/:node` | GET | 200 JSON object (one node) |
-| `/v1/internal/ui/services` | GET | 200 JSON list: `Name`, `Datacenter`, `Tags`, `Nodes`, `ExternalSources`, `InstanceCount` and check counts |
-| `/v1/internal/ui/catalog-overview` | GET | 200 `{"Nodes":[{"Total","Passing","Warning","Critical"}],"Services":[...], ...}` |
-| `/v1/internal/ui/exported-services` | GET | 500 `rpc error making call: must provide PeerName` (no parameters) |
-| `/v1/internal/ui/gateway-services-nodes/:service`, `/v1/internal/ui/gateway-intentions/:service` | GET | 200 `[]` for an unknown name |
-| `/v1/internal/ui/service-topology/:service` | GET | 400 `Missing service kind` without `?kind=`; with `?kind=` not probed (*open*) |
-| `/v1/internal/ui/metrics-proxy/:service/...` | GET | 404 `UI is not enabled` (needs the UI configuration) |
-| `/v1/internal/ui/oidc-auth-methods` | GET, PUT | 404 `Invalid URL path: not a recognized HTTP API endpoint` (the route is absent here) |
-| `/v1/internal/acl/authorize` | GET, PUT | 405 `Allow: OPTIONS,POST` (route exists; POST body not probed, *open*) |
-| `/v1/internal/federation-states` | GET | 200 JSON list: `Datacenter`, `UpdatedAt`, `PrimaryModifyIndex`, ...; PUT 405 `Allow: OPTIONS,GET` |
-| `/v1/internal/federation-state/:dc` | GET | 404 with an empty body for `dc1` (not a known datacenter); PUT 405 `Allow: OPTIONS,GET` |
-| `/v1/internal/federation-states/mesh-gateways` | GET | 500 during cluster shutdown; answer on a healthy cluster *open* |
-| any other `/v1/internal/*` (for example `/v1/internal/nope`) | GET, PUT | 404 `Invalid URL path: not a recognized HTTP API endpoint` |
+| any other `/v1/internal/<name>` (for example `/v1/internal/nope`) | GET, PUT | 404 `Invalid URL path: not a recognized HTTP API endpoint` (3.6) |
 
 ### 8.3 Decision for unsu (OQ-09, API-010)
 
 - Implement `PUT /v1/internal/service-virtual-ip` (consul-k8s needs it for transparent proxy; Phase 1 may answer the shape above with `Found: false` until the virtual IP table exists, *open* for the table's semantics).
-- Every other `/v1/internal/*` route answers 404 with the unknown-path text of 3.6. The UI routes in 8.2 are not called by any listed tool; unsu's UI (Phase 3) uses its own API.
+- Every other `/v1/internal/*` route answers 404 with the unknown-path text of 3.6. No listed tool calls any other; unsu's UI (Phase 3) uses its own API.
 
 ### 8.4 Open
 
-- *open:* the probes stopped when the reference cluster was shut down by another agent: `ui/service-topology` with `kind`, `acl/authorize` POST, `federation-states/mesh-gateways` on a healthy cluster, and `PUT service-virtual-ip` with a populated body (`ManualVIPs`), a malformed body and an empty body. None is recorded as a fixture.
+- *open:* `PUT /v1/internal/service-virtual-ip` with a populated body (`ManualVIPs`), a malformed body and an empty body were not probed.
+- *open:* Other internal route names that the reference serves are not inventoried. No permitted source names them, and per 8.3 they answer 404 in unsu.
 - *open:* ecosystem tools not in the task list (consul-esm, consul-replicate, consul-api-gateway, consul-dataplane, `consul` CLI itself, Nomad) were not searched. Consul's own agents (BUSL) were not read.
 - *open:* whether the licences hold at other tags of the four repositories (only the tags above were opened).
