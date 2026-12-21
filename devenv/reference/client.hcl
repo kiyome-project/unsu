@@ -1,7 +1,7 @@
 datacenter  = "unsu-ref"
 data_dir    = "/consul/data"
 server      = false
-bind_addr   = "10.89.240.31" # the `ref` address; the client also sits on `default`
+bind_addr   = "10.89.240.31" # its static address on the internal network `ref`
 client_addr = "0.0.0.0"
 retry_join  = ["10.89.240.11", "10.89.240.12", "10.89.240.13"]
 log_level   = "INFO"
