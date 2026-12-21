@@ -6,11 +6,11 @@
 #
 # Profiles:
 #   reference   Consul 2.1.1, datacenter unsu-ref: 3 servers + 1 client.
-#               The client publishes HTTP :8500, DNS :8600 and gRPC :8502 on 127.0.0.1 only. No ACLs, TLS or gossip encryption.
+#               The client's HTTP :8500, DNS :8600 and gRPC :8502 are published on 127.0.0.1 only. No ACLs, TLS or gossip encryption.
 #               Isolation: the agents join by static IP on the internal network `ref` (unsu_ref,
 #               10.89.240.0/24), never by name, so a failed name lookup cannot fall through to the
-#               host's DNS search domains and reach a real cluster on the LAN. The servers have no
-#               route out; only the client is also on `default`, for the published ports.
+#               host's DNS search domains and reach a real cluster on the LAN. No agent has a
+#               route out: the 127.0.0.1 ports go through `reference-ports`, a socat forwarder.
 #               Recorders join unsu_ref and use the client's address 10.89.240.31.
 #               Wait for it with devenv/reference/ready.sh.
 
@@ -66,6 +66,23 @@ services:
     volumes:
       - ./reference/client.hcl:/consul/config/client.hcl:ro,Z
       - consul-client-data:/consul/data
+    networks:
+      ref:
+        ipv4_address: 10.89.240.31
+
+  # Not an agent: forwards the client's HTTP, gRPC and DNS to 127.0.0.1, so no agent needs a
+  # network with egress.
+  reference-ports:
+    profiles: ["reference"]
+    image: docker.io/alpine/socat@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        socat TCP-LISTEN:8500,fork,reuseaddr TCP:10.89.240.31:8500 &
+        socat TCP-LISTEN:8502,fork,reuseaddr TCP:10.89.240.31:8502 &
+        socat TCP-LISTEN:8600,fork,reuseaddr TCP:10.89.240.31:8600 &
+        socat UDP-LISTEN:8600,fork,reuseaddr UDP:10.89.240.31:8600 &
+        wait
     ports:
       - "127.0.0.1:8500:8500"
       - "127.0.0.1:8600:8600/tcp"
@@ -73,7 +90,7 @@ services:
       - "127.0.0.1:8502:8502"
     networks:
       ref:
-        ipv4_address: 10.89.240.31
+        ipv4_address: 10.89.240.40
       default: {}
 networks:
   ref:
