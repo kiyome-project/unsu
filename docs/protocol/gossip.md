@@ -14,7 +14,7 @@ Status: Phase 0 draft 2026-12-20; extended 2026-12-21 (M4a task 1) with the memb
 | `hashicorp/memberlist` tag v0.7.0, commit `4e3e17fc20e38ac48982ab6f65fec243fd139ef9` (the version in the 2.1.1 binary). `LICENSE` opened first: Mozilla Public License 2.0 ("Copyright IBM Corp. 2013, 2026"). Read: `config.go`, `net.go`, `net_transport.go` (buffer constants only), `label.go`, `security.go`, `keyring.go`, `util.go`, `state.go`, `memberlist.go`, `awareness.go`, `suspicion.go`, `broadcast.go`, `queue.go` | MPL-2.0 | Sections 8 to 11 and the keyring in section 8.5 |
 | `hashicorp/serf` tag v0.11.0, commit `fe2acb9e90d89e27409a88d086553a2ad429cb8b`. `LICENSE` opened first: Mozilla Public License 2.0 ("Copyright IBM Corp. 2013, 2026"). Read: `serf/messages.go`, `serf/lamport.go`, `serf/config.go`, `serf/serf.go`, `serf/delegate.go`, `serf/broadcast.go`, `serf/ping_delegate.go`, `serf/query.go`, `serf/event.go`, `serf/event_delegate.go`, `serf/merge_delegate.go`, `serf/internal_query.go`, `serf/snapshot.go`, `coordinate/config.go`, `coordinate/client.go`, `coordinate/coordinate.go` | MPL-2.0 | Sections 12 to 15 |
 | `hashicorp/consul` tag v1.16.1, commit `e0ab4d29fc4482fbdddd9811b2b4c4a0a38f38fc`. `LICENSE` at that tag opened first: Mozilla Public License 2.0 (matches `licenses.md` section 3). Added to the files listed above: `lib/serf/serf.go`, `agent/consul/config.go` (Serf and memberlist settings only), `agent/consul/server_serf.go` and `agent/consul/client_serf.go` (the Serf settings and tags), `agent/agent.go` (only the lines that copy the gossip settings into the Serf configs) | MPL-2.0 | Which Serf and memberlist settings Consul overrides (section 9). A base only, as above |
-| Private cluster 2 (2026-12-21): four 2.1.1 agents on a podman `--internal` network `10.89.242.0/24` with static IPs and no published ports (dc1: one server and two clients; dc2: one server joined over WAN), debug-level logs; a throw-away python container on the same network sending hand-built datagrams and streams. Fixtures: `fixtures/wire/gossip/consul-2.1.1-wire/` (`PROVENANCE` there). Observed: framing cases (bare, CRC, compound, compress), ping ack and its coordinate payload, push/pull request and reply with the Serf user state, 8 kill-and-restart trials for failure timing, push/pull log intervals, reconnect log spacing, `consul leave`, `consul force-leave [-prune]`, name-conflict logs for a client and a server | observed | Sections 8 to 15. Everything the text marks (obs) |
+| Private cluster 2 (2026-12-21): four 2.1.1 agents on a podman `--internal` network `10.89.242.0/24` with static IPs and no published ports (dc1: one server and two clients; dc2: one server joined over WAN), trace-level logs; this one run gave every timing, push/pull interval, framing probe and push/pull capture in this document (an earlier three-agent start-up check without trace logs only read `/v1/agent/self`); a throw-away python container on the same network sending hand-built datagrams and streams. Fixtures: `fixtures/wire/gossip/consul-2.1.1-wire/` (`PROVENANCE` there). Observed: framing cases (bare, CRC, compound, compress), ping ack and its coordinate payload, push/pull request and reply with the Serf user state, 8 kill-and-restart trials for failure timing, push/pull log intervals, reconnect log spacing, `consul leave`, `consul force-leave [-prune]`, name-conflict logs for a client and a server | observed | Sections 8 to 15. Everything the text marks (obs) |
 
 memberlist v0.7.0 and Serf v0.11.0 sections were written from the files named above. Behaviour that Consul 2.1.1 shows is marked (obs); the rest is library source at those tags and is assumed to hold in 2.1.1 because the binary embeds those exact versions (section 1). Nothing at v2.1.1 outside the binary's build info and black-box behaviour was read.
 
@@ -102,7 +102,7 @@ Differences and caveats:
 
 ## 6. Coordinates
 
-Network coordinates are on (Serf `DisableCoordinates` false). Observed `/v1/coordinate/nodes` (LAN pool, per-segment `Segment ""`): `{Node, Segment, Coord{Vec[8 floats], Error, Adjustment, Height}}`; `/v1/coordinate/datacenters` lists `{Datacenter, AreaID "wan", Coordinates[...]}` per server. Eight dimensions. Initial values: `Vec` zeros, `Error` 1.5, `Adjustment` 0, `Height` 0.00001 (observed on the WAN member that had not yet pinged; derived from the Serf constants in section 15). Clients reported coordinates only after the first sync (about 15 s, `SyncCoordinateIntervalMin`); `consul rtt` uses them. The coordinate travels in the ack payload of memberlist pings (ronin: ackResp `Payload`), not in tags. The ack payload layout, the Vivaldi update rule and every constant are in section 15. Consul's batching of coordinate updates into Raft (`ConsulCoordinateUpdatePeriod` 5 s, batch size 128, up to 5 batches, observed in `/v1/agent/self`) belongs to the server, not to gossip.
+Network coordinates are on (coordinates enabled). Observed `/v1/coordinate/nodes` (LAN pool, per-segment `Segment ""`): `{Node, Segment, Coord{Vec[8 floats], Error, Adjustment, Height}}`; `/v1/coordinate/datacenters` lists `{Datacenter, AreaID "wan", Coordinates[...]}` per server. Eight dimensions. Initial values: `Vec` zeros, `Error` 1.5, `Adjustment` 0, `Height` 0.00001 (observed on the WAN member that had not yet pinged; derived from the Serf constants in section 15). Clients reported coordinates only after the first sync (about 15 s, `SyncCoordinateIntervalMin`); `consul rtt` uses them. The coordinate travels in the ack payload of memberlist pings (ronin: ackResp `Payload`), not in tags. The ack payload layout, the Vivaldi update rule and every constant are in section 15. Consul's batching of coordinate updates into Raft (`ConsulCoordinateUpdatePeriod` 5 s, batch size 128, up to 5 batches, observed in `/v1/agent/self`) belongs to the server, not to gossip.
 
 ## 7. Gossip encryption
 
@@ -119,7 +119,7 @@ Source: memberlist v0.7.0 (`net.go`, `util.go`, `label.go`, `security.go`, `keyr
 
 ### 8.1 Message types and encoding
 
-One type byte, then a msgpack map (struct fields keyed by name, alphabetical, `omitempty` fields left out when empty or zero). Bodies are the ones in ronin section 2; the table is repeated so the field names are in one place.
+One type byte, then a msgpack map (struct fields keyed by name, alphabetical, `omitempty` fields left out when empty or zero). The table lists every body, so sections 8 to 15 can be read without ronin's document (ronin section 2 agrees with it).
 
 | Value | Name | Body (field: type) |
 |---|---|---|
@@ -232,9 +232,9 @@ Replies to a ping go to `SourceAddr:SourcePort` when both are present, and other
 | Suspicion multiplier | 4 | 6 | obs |
 | Suspicion maximum multiplier | 6 | 6 | lib |
 | Awareness maximum multiplier | 8 | 8 | lib |
-| TCP stream timeout (dial, request, reply) | 10 s | 30 s | lib; c1.16 uses the library's WAN profile for the WAN pool |
+| TCP stream timeout (dial, request, reply) | 10 s | 30 s | assumed (library WAN profile; c1.16 uses that profile for the WAN pool; not observed) |
 | Push/pull interval | 30 s | 60 s | obs |
-| Gossip-to-the-dead window | 30 s | 60 s | lib |
+| Gossip-to-the-dead window | 30 s | 60 s | LAN lib; WAN assumed (library WAN profile; not observed) |
 | Dead node reclaim time | 30 s | 30 s | c1.16 |
 | Compression | on | on | lib |
 | Verify incoming / outgoing | true / true | true / true | obs |
@@ -455,7 +455,7 @@ The `UserStateLen` bytes of a memberlist push/pull are `[2][msgpack]` of the pus
   1. Witness `LTime - 1`, `EventLTime - 1` and `QueryLTime - 1` on the three clocks (only when the value is above 0).
   2. For each name in `LeftMembers`: apply a leave intent with `LTime = StatusLTimes[name] + 1`.
   3. For each other name in `StatusLTimes`: apply a join intent with that time.
-  4. If this is a join and the join was asked to ignore old events: set the minimum accepted event time to `max(current, EventLTime)`.
+  4. If this is a join and the join was asked to ignore old events (whether Consul asks for that on join or reconnect is *open*: the Consul files read do not show the call sites): set the minimum accepted event time to `max(current, EventLTime)`.
   5. Replay every event of every non-nil slot through the user event handler (section 13.4).
 - A state that cannot be decoded is logged and ignored; the memberlist join still succeeds.
 
@@ -504,7 +504,7 @@ So a graceful leave is distinguished by the leave intent arriving **before** the
 ### 13.6 Reap and reconnect
 
 - **Reap** every 15 s: failed members whose failure time is older than the reconnect timeout (72 h; the per-member override is read from the member's tag `rc_tm`: a Go duration string, 0 or unparsable means no override) and left members older than the tombstone timeout (24 h; the same `rc_tm` override applies to them) are erased: removed from the member table, their coordinate forgotten, member-reap emitted. Recent intents older than 5 min are dropped.
-- **Reconnect** every 30 s (obs: 30.0 s apart): if there are failed members, `p = failed / (members - failed - left)` (the divisor is 1 when it would be 0). With probability `p` pick one failed member at random and run a memberlist join to `name/ip:port` (the join flag set). Otherwise skip. Observed (obs): with one failed member among three, about half of the ticks attempted and the others logged `forgoing reconnect for random throttling`.
+- **Reconnect** every 30 s (obs: 30.0 s apart): if there are failed members, `p = failed / (members - failed - left)` (the divisor is 1 when it would be 0). With probability `p` pick one failed member at random and run a memberlist join to `name/ip:port` (the join flag set; Serf's own reconnect path does not ask to ignore old events, while the Consul-level join call was not read, so that choice is *open*). Otherwise skip. Observed (obs): with one failed member among three, about half of the ticks attempted and the others logged `forgoing reconnect for random throttling`.
 - **Rejoin at start.** With a snapshot (section 14) and previously alive nodes, in random order: join `name/address` until one succeeds. Only one needs to.
 
 ### 13.7 Name conflicts
@@ -597,11 +597,12 @@ Closed by this work: the anti-entropy interval, the leave and force-leave intent
 
 - **Not observed in 2.1.1, taken from library or v1.16.1 values** (section 9): indirect probe peers (3), suspicion maximum multiplier (6), awareness maximum (8), TCP stream timeout (10 s, 30 s), gossip-to-the-dead window (30 s, 60 s), tombstone timeout (24 h), reap interval (15 s), leave propagate delay (3 s), queue depth limits, UDP budget (1400 bytes), dead node reclaim (30 s). The 2.1.1 reconnect timeout shows `0s` in the agent config (unset) and the 72 h value comes from v1.16.1.
 - **Server-side name conflict with name resolution on or off in the WAN pool** was not probed; the LAN client (on) and LAN server (off) were observed.
+- **Required M4b follow-ups (source-only until a capture exists).** Each needs a fixture captured from 2.1.1 before `kiyome-gossip` claims byte-exact interop: an encrypted datagram; an encrypted stream; a labelled datagram and stream; the UDP gossip datagrams suspect, alive, dead, indirectPing, nack, the compound ping+suspect, and Serf user-event, query and queryResponse (including the msgpack width of the query `Timeout`). Until then those layouts rest on v0.7.0 and Serf v0.11.0 source alone.
 - **Wire bytes not yet captured:** encrypted packets and streams, labelled traffic, suspect, alive and dead messages, indirect pings and nacks, user events and queries as sent on UDP (the payload layout of an event is known from push/pull only), the msgpack width of the query `Timeout`, a ping-plus-suspect compound, a push/pull between members with `Join` true. These follow v0.7.0 and Serf v0.11.0 source and the observed framing; verify with a capture before relying on a byte-exact layout.
 - **Event filters.** The encoding of node, service and tag filters in the `consul:event:` payload, and the special name `_rexec` (section 5).
 - **Tags.** Whether `ap` is a Serf tag in 2.1.1 (section 4) and the `acls` value with ACLs enabled; the exact set of tags a server needs to be accepted into the LAN and WAN pools.
 - **Segments and partitions** in 2.1.1 CE (section 2).
-- **WAN pool.** Gossip over RPC byte `0x06`, the CE federation path (native TLS and ALPN, `rpc.md` section 8.4), the WAN flood join (`SerfFloodInterval` 60 s in v1.16.1: servers join the other servers of their datacenter into the WAN pool, obs: a second dc1 server that only joined the LAN pool appeared in the WAN pool as `<name>.dc1` without any WAN join), and WAN label and node-name rules.
+- **WAN pool.** Gossip over RPC byte `0x06`, the CE federation path (native TLS and ALPN, `rpc.md` section 8.4), the WAN flood join (the WAN flood interval, 60 s in v1.16.1: servers join the other servers of their datacenter into the WAN pool, obs: a second dc1 server that only joined the LAN pool appeared in the WAN pool as `<name>.dc1` without any WAN join), and WAN label and node-name rules.
 - **Keyring queries** (`_serf_install-key`, `_serf_use-key`, `_serf_remove-key`, `_serf_list-keys`) payloads: only the type numbers and the keyring file are recorded here (sections 8.5 and 12.2). Phase 2.
 - **Observation-only timings** (suspicion, reconnect, push/pull) were taken on a 3-member LAN. Suspicion with `k >= 1` (clusters of 5 or more LAN members) and the push/pull scaling above 32 members come from source only.
 
@@ -619,10 +620,10 @@ Closed by this work: the anti-entropy interval, the leave and force-leave intent
 
 **17.2 Wire probes and timings (2026-12-21).** Not reconstructed: these commands were run as written.
 
-1. `podman network create --internal --subnet 10.89.242.0/24 unsu-gossip-obs`. Start the agents with `podman run -d --name <n> --network unsu-gossip-obs --ip <ip> docker.io/hashicorp/consul:2.1.1 agent [-server -bootstrap-expect=1] -node=<n> -bind=<ip> -advertise=<ip> -client=0.0.0.0 -data-dir=/tmp/d -log-level=trace [-retry-join=<server ip>] [-datacenter=dc2]`. Join dc2 with `consul join -wan <dc1 server ip>`.
+1. `podman network create --internal --subnet 10.89.242.0/24 unsu-gossip-obs`. Image `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`. Start the agents with `podman run -d --name <n> --network unsu-gossip-obs --ip <ip> docker.io/hashicorp/consul:2.1.1 agent [-server -bootstrap-expect=1] -node=<n> -bind=<ip> -advertise=<ip> -client=0.0.0.0 -data-dir=/tmp/d -log-level=trace [-retry-join=<server ip>] [-datacenter=dc2]`. Join dc2 with `consul join -wan <dc1 server ip>`.
 2. Framing and push/pull: run `fixtures/wire/gossip/consul-2.1.1-wire/probe-udp-frames.py <target> <own ip> <target node name>` and `probe-pushpull.py <target>` with `python -I` in a `python:3.15-slim` container started with `--network unsu-gossip-obs --ip <free ip>`; decode with `decode-pushpull.py`.
-3. Failure timing: `podman kill` a client, wait 14 s, read the other agents' logs for `Suspect <node> has failed` and `Marking <node> as failed`, `podman start` it and wait for `consul members` to show it alive. Repeat 8 times; the table in section 10.5 reads the log lines of two observers. Reconnect spacing: leave a member dead for 200 s and read `attempting reconnect` and `forgoing reconnect` lines.
-4. Push/pull spacing: `Initiating push/pull sync` lines at debug level in each agent's log.
+3. Failure timing: `podman kill` a client, wait 14 s, read the other agents' logs for `Suspect <node> has failed` and `Marking <node> as failed`, `podman start` it and wait for `consul members` to show it alive. Kill-to-dead is the host clock time taken just before `podman kill` subtracted from the agent log timestamp (same host, millisecond resolution) of the `Marking ... as failed` line. Repeat 8 times; the figures in section 10.5 reads the log lines of two observers. Reconnect spacing: leave a member dead for 200 s and read `attempting reconnect` and `forgoing reconnect` lines.
+4. Push/pull spacing: `Initiating push/pull sync` lines in each agent's log, watched for about 7 minutes (13:57 to 14:04 UTC; 12 LAN and 5 WAN gaps on the first server).
 5. Leave and force-leave: `consul leave` on a client; `consul force-leave [-prune] <node>` on a server after a `podman kill`.
 6. Name conflict: a second agent with another member's `-node` name, as client and as server, on a free IP.
 7. `podman rm -f` every container and `podman network rm unsu-gossip-obs`.
