@@ -64,9 +64,10 @@ unsu/
 | `kiyome-core` | `Clock`/`Rng`/`IdGen`, task supervisor |
 | `kiyome-codec` | go-msgpack encoding for RPC bodies, Raft log entries, snapshots (Consul's settings are diffed in `protocol/rpc.md`) |
 | `kiyome-raft` | openraft + redb log store + stream transport |
+| `kiyome-state` | MVCC store engine on `imbl`: snapshots, transactions, table and key indexes, watch sets (STS-1, STS-3); unsu's tables live in `unsu-state` |
 | `kiyome-gotypes`, `kiyome-bexpr` | Go-compatible value types; go-bexpr filter grammar and evaluation |
 | `kiyome-testkit`, `kiyome-xtask`, dev image | fake clock, in-memory network, turmoil harness, quality gates |
-| gossip (memberlist + Serf), rpc (framing: preamble dispatch, yamux, TLS upgrade, msgpack-RPC), state (MVCC engine on `imbl`, watch sets) | future shared crates: today in ronin, not yet in kiyome-crates |
+| gossip (memberlist + Serf), rpc (framing: preamble dispatch, yamux, TLS upgrade, msgpack-RPC) | future shared crates, written from unsu's spikes in Phase 1 M4 |
 | `ronin-consul` (inverse direction) | ronin's Consul client is tested against unsu as one more consumer (G-1) |
 
 The shared crates live in the separate repository `kiyome-project/kiyome-crates` with product-neutral names; ronin and unsu each pin a version (OQ-05, ADR-0006). unsu does not start crates that duplicate the table above, including the future ones.
