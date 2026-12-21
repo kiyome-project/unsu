@@ -1,0 +1,16 @@
+2026-12-21T17:49:45.017Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c3 10.89.248.33
+2026-12-21T17:49:45.020Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+2026-12-21T17:49:45.020Z [INFO]  agent: Joining cluster...: cluster=LAN
+2026-12-21T17:49:45.020Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.248.30"]
+2026-12-21T17:49:45.021Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c2 10.89.248.32
+2026-12-21T17:49:45.021Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: c1 10.89.248.31
+2026-12-21T17:49:45.021Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: s1 10.89.248.30
+2026-12-21T17:49:45.021Z [INFO]  agent: (LAN) joined: number_of_nodes=1
+2026-12-21T17:49:45.021Z [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+2026-12-21T17:49:45.343Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+2026-12-21T17:49:45.343Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+2026-12-21T17:49:45.398Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: c3
+2026-12-21T17:49:50.019Z [DEBUG] agent.proxycfg: feature-gate store updated, refreshing catalog API Gateway snapshots
+2026-12-21T17:49:53.374Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:48606 latency="182.105µs"
+2026-12-21T17:49:53.375Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:49:53.375Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list

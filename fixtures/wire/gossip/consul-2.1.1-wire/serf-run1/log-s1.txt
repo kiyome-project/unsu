@@ -1,0 +1,76 @@
+2026-12-21T17:45:58.030Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.dc1 10.89.248.30
+2026-12-21T17:45:58.030Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.248.30
+2026-12-21T17:45:58.030Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s1.dc1 area=wan
+2026-12-21T17:46:02.273Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c1 10.89.248.31
+2026-12-21T17:46:04.574Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c2 10.89.248.32
+2026-12-21T17:46:05.951Z [DEBUG] agent.proxycfg: feature-gate store updated, refreshing catalog API Gateway snapshots
+2026-12-21T17:46:06.071Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:46:06.105Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:46:06.220Z [DEBUG] agent.server.cert-manager: got cache update event: correlationID=leaf error=<nil>
+2026-12-21T17:46:06.271Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:46:06.305Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:new-leader
+2026-12-21T17:46:06.923Z [TRACE] agent.server: rpc_server_call: method=Internal.EventFire errored=false request_type=read rpc_type=net/rpc leader=true allow_stale=true blocking=false target_datacenter=dc1 locality=local
+2026-12-21T17:46:06.923Z [DEBUG] agent.server: User event: event=old-1
+2026-12-21T17:46:06.923Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/event/fire/old-1 from=[::1]:52312 latency="297.208µs"
+2026-12-21T17:46:06.923Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/fire/old-1
+2026-12-21T17:46:06.923Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/fire/old-1
+2026-12-21T17:46:06.923Z [DEBUG] agent: new event: event_name=old-1 event_id=d1ad11e0-321e-e81f-4b7f-22c3d63bd87d
+2026-12-21T17:46:07.071Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-1
+2026-12-21T17:46:07.106Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-1
+2026-12-21T17:46:07.271Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-1
+2026-12-21T17:46:07.271Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-1
+2026-12-21T17:46:07.305Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-1
+2026-12-21T17:46:08.089Z [TRACE] agent.server: rpc_server_call: method=Internal.EventFire errored=false request_type=read rpc_type=net/rpc leader=true allow_stale=true blocking=false target_datacenter=dc1 locality=local
+2026-12-21T17:46:08.089Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/event/fire/old-2 from=[::1]:52322 latency="214.746µs"
+2026-12-21T17:46:08.089Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/fire/old-2
+2026-12-21T17:46:08.089Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/fire/old-2
+2026-12-21T17:46:08.089Z [DEBUG] agent.server: User event: event=old-2
+2026-12-21T17:46:08.089Z [DEBUG] agent: new event: event_name=old-2 event_id=60475c04-da55-fd5a-fe42-473e59bc6cad
+2026-12-21T17:46:08.272Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-2
+2026-12-21T17:46:08.304Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-2
+2026-12-21T17:46:08.505Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-2
+2026-12-21T17:46:12.250Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:52336 latency="76.16µs"
+2026-12-21T17:46:12.250Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:46:12.250Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:46:12.868Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c3 10.89.248.33
+2026-12-21T17:46:21.095Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:50914 latency="44.031µs"
+2026-12-21T17:46:21.095Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:46:21.095Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:46:23.731Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c4 10.89.248.34
+2026-12-21T17:46:24.029Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c5 10.89.248.35
+2026-12-21T17:46:32.827Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: c5 10.89.248.35
+2026-12-21T17:46:32.832Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: c4 10.89.248.34
+2026-12-21T17:46:40.568Z [TRACE] agent.server: rpc_server_call: method=Internal.EventFire errored=false request_type=read rpc_type=net/rpc leader=true allow_stale=true blocking=false target_datacenter=dc1 locality=local
+2026-12-21T17:46:40.568Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/event/fire/old-3 from=[::1]:35622 latency="210.658µs"
+2026-12-21T17:46:40.568Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/fire/old-3
+2026-12-21T17:46:40.568Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/fire/old-3
+2026-12-21T17:46:40.568Z [DEBUG] agent.server: User event: event=old-3
+2026-12-21T17:46:40.568Z [DEBUG] agent: new event: event_name=old-3 event_id=25b1486e-4895-604e-781c-fc39e0f804df
+2026-12-21T17:46:40.667Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-3
+2026-12-21T17:46:40.705Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-3
+2026-12-21T17:46:40.866Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-3
+2026-12-21T17:46:41.802Z [TRACE] agent.server: rpc_server_call: method=Internal.EventFire errored=false request_type=read rpc_type=net/rpc leader=true allow_stale=true blocking=false target_datacenter=dc1 locality=local
+2026-12-21T17:46:41.802Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/event/fire/old-4 from=[::1]:35626 latency="172.159µs"
+2026-12-21T17:46:41.802Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/fire/old-4
+2026-12-21T17:46:41.802Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/fire/old-4
+2026-12-21T17:46:41.802Z [DEBUG] agent.server: User event: event=old-4
+2026-12-21T17:46:41.802Z [DEBUG] agent: new event: event_name=old-4 event_id=08406878-bcd2-e7c5-6486-5c08de162dff
+2026-12-21T17:46:41.866Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-4
+2026-12-21T17:46:41.866Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-4
+2026-12-21T17:46:41.905Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-4
+2026-12-21T17:46:42.032Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-4
+2026-12-21T17:46:42.506Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c1 10.89.248.31
+2026-12-21T17:46:44.056Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c1 10.89.248.31
+2026-12-21T17:46:57.482Z [TRACE] agent.server: rpc_server_call: method=Internal.EventFire errored=false request_type=read rpc_type=net/rpc leader=true allow_stale=true blocking=false target_datacenter=dc1 locality=local
+2026-12-21T17:46:57.482Z [DEBUG] agent.http: Request finished: method=PUT url=/v1/event/fire/old-5 from=[::1]:53574 latency="214.539µs"
+2026-12-21T17:46:57.482Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/fire/old-5
+2026-12-21T17:46:57.482Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/fire/old-5
+2026-12-21T17:46:57.482Z [DEBUG] agent.server: User event: event=old-5
+2026-12-21T17:46:57.482Z [DEBUG] agent: new event: event_name=old-5 event_id=4731c819-b643-60c8-04dc-e7758fa02e88
+2026-12-21T17:46:57.554Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-5
+2026-12-21T17:46:57.651Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-5
+2026-12-21T17:46:57.666Z [DEBUG] agent.server.serf.lan: serf: messageUserEventType: consul:event:old-5
+2026-12-21T17:46:59.960Z [INFO]  agent.server.serf.lan: serf: EventMemberUpdate: c2
+2026-12-21T17:47:09.967Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:34566 latency="53.336µs"
+2026-12-21T17:47:09.967Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:09.967Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list

@@ -1,0 +1,3 @@
+s1:  Name:old-1 LTime:2 Name:old-2 LTime:3 Name:old-3 LTime:4 Name:old-4 LTime:5 Name:old-5 LTime:6
+c1 (killed before old-3, restarted after old-4; retry-join, snapshot present):  Name:old-3 LTime:4 Name:old-4 LTime:5 Name:old-5 LTime:6
+c2 (killed before old-5, restarted after it; no retry-join, snapshot present):  Name:old-5 LTime:6

@@ -1,0 +1,396 @@
+   0.000 event {'event': 'join', 'response_len': 852}
+   0.003 event {'event': 'mute-file-state', 'muted': False}
+   0.140 rx 10.89.246.10:8301 crc(ok) 
+            alive {'Addr': '10.89.246.20', 'Incarnation': 1, 'Meta': 'hex:ff88a56275696c64ae322e312e313a3239346361313639a26463a3646331a26964da002430303030303030302d303030302d343030302d383030302d303030303030303030303230a4726f6c65a46e6f6465a77365676d656e74a0a376736ea132a776736e5f6d6178a133a776736e5f6d696ea132', 'Node': 'probe', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+   0.197 rx 10.89.246.12:8301 crc(ok) 
+            alive {'Addr': '10.89.246.20', 'Incarnation': 1, 'Meta': 'hex:ff88a56275696c64ae322e312e313a3239346361313639a26463a3646331a26964da002430303030303030302d303030302d343030302d383030302d303030303030303030303230a4726f6c65a46e6f6465a77365676d656e74a0a376736ea132a776736e5f6d6178a133a776736e5f6d696ea132', 'Node': 'probe', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+   0.339 rx 10.89.246.10:8301 crc(ok) 
+            alive {'Addr': '10.89.246.20', 'Incarnation': 1, 'Meta': 'hex:ff88a56275696c64ae322e312e313a3239346361313639a26463a3646331a26964da002430303030303030302d303030302d343030302d383030302d303030303030303030303230a4726f6c65a46e6f6465a77365676d656e74a0a376736ea132a776736e5f6d6178a133a776736e5f6d696ea132', 'Node': 'probe', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+   0.384 rx 10.89.246.11:8301 crc(ok) 
+            alive {'Addr': '10.89.246.20', 'Incarnation': 1, 'Meta': 'hex:ff88a56275696c64ae322e312e313a3239346361313639a26463a3646331a26964da002430303030303030302d303030302d343030302d383030302d303030303030303030303230a4726f6c65a46e6f6465a77365676d656e74a0a376736ea132a776736e5f6d6178a133a776736e5f6d696ea132', 'Node': 'probe', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+   3.584 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 18, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+   3.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 18}
+   4.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 19, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+   4.339 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 19}
+   4.797 rx 10.89.246.12:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 19, 'SourceAddr': '10.89.246.12', 'SourceNode': 'client2', 'SourcePort': 8301}
+   4.798 tx 10.89.246.12:8301 bare ack
+            ackResp {'SeqNo': 19}
+   5.583 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 20, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+   5.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 20}
+   6.030 rx 10.89.246.14:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 20, 'SourceAddr': '10.89.246.14', 'SourceNode': 'client4', 'SourcePort': 8301}
+   6.030 tx 10.89.246.14:8301 bare ack
+            ackResp {'SeqNo': 20}
+   6.197 rx 10.89.246.12:8301 crc(ok) 
+            alive {'Addr': '10.89.246.13', 'Incarnation': 1, 'Meta': 'hex:ff88a56275696c64ae322e312e313a3239346361313639a4726f6c65a46e6f6465a26463a3646331a77365676d656e74a0a26964da002430303031643535312d646362312d653734382d383238332d663064656238643262613937a376736ea132a776736e5f6d696ea132a776736e5f6d6178a133', 'Node': 'client3', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+   6.230 rx 10.89.246.14:8301 crc(ok) 
+            alive {'Addr': '10.89.246.13', 'Incarnation': 1, 'Meta': 'hex:ff88a56275696c64ae322e312e313a3239346361313639a4726f6c65a46e6f6465a26463a3646331a77365676d656e74a0a26964da002430303031643535312d646362312d653734382d383238332d663064656238643262613937a376736ea132a776736e5f6d696ea132a776736e5f6d6178a133', 'Node': 'client3', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+   6.305 rx 10.89.246.13:8301 crc(ok)/compress/compound(7) 
+            alive {'Addr': '10.89.246.10', 'Incarnation': 1, 'Meta': 'hex:ffde0010a461636c73a130a26964da002437616266613438622d353137392d626334342d383431662d373235613135613662623533a776736e5f6d696ea132a9626f6f747374726170a131ad77616e5f6a6f696e5f706f7274a438333032a26463a3646331a77365676d656e74a0ad677270635f746c735f706f7274a438353033a566745f6673a131a4726f6c65a6636f6e73756ca376736ea132a776736e5f6d6178a133a8726166745f76736ea133a56275696c64ae322e312e313a3239346361313639a566745f7369a131a4706f7274a438333030', 'Node': 'server1', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+            alive {'Addr': '10.89.246.11', 'Incarnation': 1, 'Meta': 'hex:ff88a776736e5f6d6178a133a56275696c64ae322e312e313a3239346361313639a4726f6c65a46e6f6465a26463a3646331a77365676d656e74a0a26964da002436656332346663332d393031342d373039352d616236302d316137303932626636343134a376736ea132a776736e5f6d696ea132', 'Node': 'client1', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+            alive {'Addr': '10.89.246.12', 'Incarnation': 1, 'Meta': 'hex:ff88a26463a3646331a77365676d656e74a0a26964da002436393862326437392d653136622d646231372d303836662d383166396163373663663463a376736ea132a776736e5f6d696ea132a776736e5f6d6178a133a56275696c64ae322e312e313a3239346361313639a4726f6c65a46e6f6465', 'Node': 'client2', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+            alive {'Addr': '10.89.246.14', 'Incarnation': 1, 'Meta': 'hex:ff88a776736e5f6d696ea132a776736e5f6d6178a133a56275696c64ae322e312e313a3239346361313639a4726f6c65a46e6f6465a26463a3646331a77365676d656e74a0a26964da002434663732373132312d383561652d383835342d353365382d303562383063373639386431a376736ea132', 'Node': 'client4', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+            alive {'Addr': '10.89.246.13', 'Incarnation': 1, 'Meta': 'hex:ff88a56275696c64ae322e312e313a3239346361313639a4726f6c65a46e6f6465a26463a3646331a77365676d656e74a0a26964da002430303031643535312d646362312d653734382d383238332d663064656238643262613937a376736ea132a776736e5f6d696ea132a776736e5f6d6178a133', 'Node': 'client3', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+            alive {'Addr': '10.89.246.20', 'Incarnation': 1, 'Meta': 'hex:ff88a56275696c64ae322e312e313a3239346361313639a26463a3646331a26964da002430303030303030302d303030302d343030302d383030302d303030303030303030303230a4726f6c65a46e6f6465a77365676d656e74a0a376736ea132a776736e5f6d6178a133a776736e5f6d696ea132', 'Node': 'probe', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+            user 0182a54c54696d6504a44e6f6465a7636c69656e7433
+   6.338 rx 10.89.246.10:8301 crc(ok) 
+            alive {'Addr': '10.89.246.13', 'Incarnation': 1, 'Meta': 'hex:ff88a56275696c64ae322e312e313a3239346361313639a4726f6c65a46e6f6465a26463a3646331a77365676d656e74a0a26964da002430303031643535312d646362312d653734382d383238332d663064656238643262613937a376736ea132a776736e5f6d696ea132a776736e5f6d6178a133', 'Node': 'client3', 'Port': 8301, 'Vsn': 'hex:010502020504'}
+   6.430 rx 10.89.246.14:8301 crc(ok) 
+            user 0182a54c54696d6504a44e6f6465a7636c69656e7433
+   6.540 rx 10.89.246.10:8301 crc(ok) 
+            user 0182a54c54696d6504a44e6f6465a7636c69656e7433
+   7.103 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 1, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+   7.104 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 1}
+   7.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 22, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+   7.339 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 22}
+  11.030 rx 10.89.246.14:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 25, 'SourceAddr': '10.89.246.14', 'SourceNode': 'client4', 'SourcePort': 8301}
+  11.030 tx 10.89.246.14:8301 bare ack
+            ackResp {'SeqNo': 25}
+  11.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 26, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  11.340 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 26}
+  11.797 rx 10.89.246.12:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 26, 'SourceAddr': '10.89.246.12', 'SourceNode': 'client2', 'SourcePort': 8301}
+  11.797 tx 10.89.246.12:8301 bare ack
+            ackResp {'SeqNo': 26}
+  13.797 rx 10.89.246.12:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 28, 'SourceAddr': '10.89.246.12', 'SourceNode': 'client2', 'SourcePort': 8301}
+  13.797 tx 10.89.246.12:8301 bare ack
+            ackResp {'SeqNo': 28}
+  14.029 rx 10.89.246.14:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 28, 'SourceAddr': '10.89.246.14', 'SourceNode': 'client4', 'SourcePort': 8301}
+  14.030 tx 10.89.246.14:8301 bare ack
+            ackResp {'SeqNo': 28}
+  14.104 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 8, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  14.104 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 8}
+  14.584 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 29, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  14.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 29}
+  15.530 rx 10.89.246.14:8301 bare 
+            indirectPing {'Nack': True, 'Node': 'client2', 'Port': 8301, 'SeqNo': 29, 'SourceAddr': '10.89.246.14', 'SourceNode': 'client4', 'SourcePort': 8301, 'Target': '10.89.246.12'}
+  15.531 tx 10.89.246.12:8301 bare relay ping
+            ping {'Node': 'client2', 'SeqNo': 101, 'SourceAddr': '10.89.246.20', 'SourceNode': 'probe', 'SourcePort': 8301}
+  15.841 rx 10.89.246.10:8301 bare 
+            indirectPing {'Nack': True, 'Node': 'client2', 'Port': 8301, 'SeqNo': 30, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301, 'Target': '10.89.246.12'}
+  15.842 tx 10.89.246.12:8301 bare relay ping
+            ping {'Node': 'client2', 'SeqNo': 102, 'SourceAddr': '10.89.246.20', 'SourceNode': 'probe', 'SourcePort': 8301}
+  16.031 tx 10.89.246.14:8301 bare relay nack
+            nackResp {'SeqNo': 29}
+  16.086 rx 10.89.246.11:8301 compound(2) 
+            indirectPing {'Nack': True, 'Node': 'client2', 'Port': 8301, 'SeqNo': 30, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301, 'Target': '10.89.246.12'}
+            suspect {'From': 'client4', 'Incarnation': 1, 'Node': 'client2'}
+  16.087 tx 10.89.246.12:8301 bare relay ping
+            ping {'Node': 'client2', 'SeqNo': 103, 'SourceAddr': '10.89.246.20', 'SourceNode': 'probe', 'SourcePort': 8301}
+  16.103 rx 10.89.246.13:8301 crc(ok) 
+            suspect {'From': 'client4', 'Incarnation': 1, 'Node': 'client2'}
+  16.341 rx 10.89.246.10:8301 compound(2) 
+            ping {'Node': 'probe', 'SeqNo': 32, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+            suspect {'From': 'server1', 'Incarnation': 1, 'Node': 'client2'}
+  16.341 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 32}
+  16.342 tx 10.89.246.10:8301 bare relay nack
+            nackResp {'SeqNo': 30}
+  16.584 rx 10.89.246.11:8301 crc(ok) 
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'client2'}
+  16.584 rx 10.89.246.11:8301 compound(2) 
+            ping {'Node': 'probe', 'SeqNo': 31, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'client2'}
+  16.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 31}
+  16.588 tx 10.89.246.11:8301 bare relay nack
+            nackResp {'SeqNo': 30}
+  16.739 rx 10.89.246.10:8301 crc(ok) 
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'client2'}
+  16.829 rx 10.89.246.14:8301 crc(ok) 
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'client2'}
+  16.903 rx 10.89.246.13:8301 crc(ok) 
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'client2'}
+  17.104 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 14, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  17.104 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 14}
+  19.840 rx 10.89.246.10:8301 bare 
+            indirectPing {'Nack': True, 'Node': 'client2', 'Port': 8301, 'SeqNo': 36, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301, 'Target': '10.89.246.12'}
+  19.840 tx 10.89.246.12:8301 bare relay ping
+            ping {'Node': 'client2', 'SeqNo': 104, 'SourceAddr': '10.89.246.20', 'SourceNode': 'probe', 'SourcePort': 8301}
+  20.029 rx 10.89.246.14:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 37, 'SourceAddr': '10.89.246.14', 'SourceNode': 'client4', 'SourcePort': 8301}
+  20.030 tx 10.89.246.14:8301 bare ack
+            ackResp {'SeqNo': 37}
+  20.103 rx 10.89.246.13:8301 crc(ok) 
+            dead {'From': 'client3', 'Incarnation': 1, 'Node': 'client2'}
+  20.139 rx 10.89.246.10:8301 crc(ok) 
+            dead {'From': 'client3', 'Incarnation': 1, 'Node': 'client2'}
+  20.184 rx 10.89.246.11:8301 crc(ok) 
+            dead {'From': 'client1', 'Incarnation': 1, 'Node': 'client2'}
+  20.230 rx 10.89.246.14:8301 crc(ok) 
+            dead {'From': 'client4', 'Incarnation': 1, 'Node': 'client2'}
+  20.341 tx 10.89.246.10:8301 bare relay nack
+            nackResp {'SeqNo': 36}
+  22.030 rx 10.89.246.14:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 39, 'SourceAddr': '10.89.246.14', 'SourceNode': 'client4', 'SourcePort': 8301}
+  22.030 tx 10.89.246.14:8301 bare ack
+            ackResp {'SeqNo': 39}
+  22.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 39, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  22.339 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 39}
+  23.103 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 21, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  23.104 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 21}
+  23.584 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 40, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  23.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 40}
+  24.584 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 41, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  24.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 41}
+  25.103 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 23, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  25.104 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 23}
+  25.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 42, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  25.339 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 42}
+  27.030 rx 10.89.246.14:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 44, 'SourceAddr': '10.89.246.14', 'SourceNode': 'client4', 'SourcePort': 8301}
+  27.030 tx 10.89.246.14:8301 bare ack
+            ackResp {'SeqNo': 44}
+  30.103 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 28, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  30.103 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 28}
+  30.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 47, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  30.340 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 47}
+  30.583 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 47, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  30.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 47}
+  32.029 rx 10.89.246.14:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 49, 'SourceAddr': '10.89.246.14', 'SourceNode': 'client4', 'SourcePort': 8301}
+  32.030 tx 10.89.246.14:8301 bare ack
+            ackResp {'SeqNo': 49}
+  34.338 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 51, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  34.339 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 51}
+  35.030 rx 10.89.246.14:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 52, 'SourceAddr': '10.89.246.14', 'SourceNode': 'client4', 'SourcePort': 8301}
+  35.030 tx 10.89.246.14:8301 bare ack
+            ackResp {'SeqNo': 52}
+  35.583 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 52, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  35.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 52}
+  36.103 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 34, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  36.103 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 34}
+  36.429 rx 10.89.246.14:8301 crc(ok) 
+            user 0083a54c54696d6505a44e6f6465a7636c69656e7434a55072756e65c2
+  36.584 rx 10.89.246.11:8301 compound(2) 
+            ping {'Node': 'probe', 'SeqNo': 53, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+            user 0083a54c54696d6505a44e6f6465a7636c69656e7434a55072756e65c2
+  36.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 53}
+  36.630 rx 10.89.246.14:8301 crc(ok) 
+            dead {'From': 'client4', 'Incarnation': 1, 'Node': 'client4'}
+  36.704 rx 10.89.246.13:8301 crc(ok) 
+            user 0083a54c54696d6505a44e6f6465a7636c69656e7434a55072756e65c2
+  37.103 rx 10.89.246.13:8301 crc(ok) 
+            dead {'From': 'client4', 'Incarnation': 1, 'Node': 'client4'}
+  37.140 rx 10.89.246.10:8301 crc(ok) 
+            dead {'From': 'client4', 'Incarnation': 1, 'Node': 'client4'}
+  37.184 rx 10.89.246.11:8301 crc(ok) 
+            dead {'From': 'client4', 'Incarnation': 1, 'Node': 'client4'}
+  37.426 rx-stream from 10.89.246.11:42828 1038 bytes first 0982a4416c676f00a3427566da03ff00
+  39.103 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 37, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  39.103 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 37}
+  39.338 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 56, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  39.339 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 56}
+  40.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 57, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  40.339 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 57}
+  41.583 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 58, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  41.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 58}
+  42.103 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 40, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  42.104 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 40}
+  43.584 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 60, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  43.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 60}
+  44.104 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 42, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  44.104 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 42}
+  44.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 61, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  44.340 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 61}
+  46.093 tx 10.89.246.10:8301 bare indirectPing Nack true, target unreachable
+            indirectPing {'Nack': True, 'Node': 'ghost', 'Port': 8301, 'SeqNo': 105, 'SourceAddr': '10.89.246.20', 'SourceNode': 'probe', 'SourcePort': 8301, 'Target': '10.89.246.99'}
+  46.584 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 63, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  46.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 63}
+  46.595 rx 10.89.246.10:8301 bare 
+            nackResp {'SeqNo': 105}
+  47.103 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 45, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  47.104 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 45}
+  48.094 tx 10.89.246.10:8301 bare indirectPing Nack true, target reachable
+            indirectPing {'Nack': True, 'Node': 'client1', 'Port': 8301, 'SeqNo': 106, 'SourceAddr': '10.89.246.20', 'SourceNode': 'probe', 'SourcePort': 8301, 'Target': '10.89.246.11'}
+  48.095 rx 10.89.246.10:8301 bare 
+            ackResp {'SeqNo': 106}
+  48.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 66, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  48.339 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 66}
+  50.584 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 67, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  50.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 67}
+  51.104 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 49, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  51.104 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 49}
+  52.103 rx 10.89.246.13:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 50, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  52.103 tx 10.89.246.13:8301 bare ack
+            ackResp {'SeqNo': 50}
+  52.339 rx 10.89.246.10:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 70, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  52.339 tx 10.89.246.10:8301 bare ack
+            ackResp {'SeqNo': 70}
+  53.584 rx 10.89.246.11:8301 bare 
+            ping {'Node': 'probe', 'SeqNo': 70, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  53.584 tx 10.89.246.11:8301 bare ack
+            ackResp {'SeqNo': 70}
+  54.185 event {'event': 'mute'}
+  54.339 rx 10.89.246.10:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 72, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  54.583 rx 10.89.246.11:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 71, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  54.841 rx 10.89.246.13:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 53, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  54.841 rx 10.89.246.11:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 72, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  55.084 rx 10.89.246.13:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 54, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  55.085 rx 10.89.246.10:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 73, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  55.339 rx-stream from 10.89.246.10:57746 82 bytes first 0982a4416c676f00a3427566da004300
+  55.384 rx 10.89.246.11:8301 crc(ok)  muted
+            suspect {'From': 'server1', 'Incarnation': 1, 'Node': 'probe'}
+  55.504 rx 10.89.246.13:8301 crc(ok)  muted
+            suspect {'From': 'server1', 'Incarnation': 1, 'Node': 'probe'}
+  55.539 rx 10.89.246.10:8301 crc(ok)  muted
+            suspect {'From': 'server1', 'Incarnation': 1, 'Node': 'probe'}
+  55.583 rx-stream from 10.89.246.11:45242 83 bytes first 0982a4416c676f00a3427566da004400
+  55.703 rx 10.89.246.13:8301 crc(ok)  muted
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'probe'}
+  55.739 rx 10.89.246.10:8301 crc(ok)  muted
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'probe'}
+  55.784 rx 10.89.246.11:8301 crc(ok)  muted
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'probe'}
+  55.939 rx 10.89.246.10:8301 crc(ok)  muted
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'probe'}
+  57.104 rx 10.89.246.13:8301 crc(ok)/compound(2)  muted
+            ping {'Node': 'probe', 'SeqNo': 57, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+            suspect {'From': 'client3', 'Incarnation': 1, 'Node': 'probe'}
+  57.584 rx 10.89.246.11:8301 crc(ok)/compound(2)  muted
+            ping {'Node': 'probe', 'SeqNo': 75, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+            suspect {'From': 'client1', 'Incarnation': 1, 'Node': 'probe'}
+  57.605 rx 10.89.246.11:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 76, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  57.605 rx 10.89.246.10:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 77, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  58.085 rx 10.89.246.13:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 58, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  58.085 rx 10.89.246.10:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 78, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+  58.104 rx-stream from 10.89.246.13:50560 83 bytes first 0982a4416c676f00a3427566da004400
+  58.139 rx 10.89.246.10:8301 crc(ok)  muted
+            suspect {'From': 'client3', 'Incarnation': 1, 'Node': 'probe'}
+  58.184 rx 10.89.246.11:8301 crc(ok)  muted
+            suspect {'From': 'client3', 'Incarnation': 1, 'Node': 'probe'}
+  58.304 rx 10.89.246.13:8301 crc(ok)  muted
+            suspect {'From': 'client3', 'Incarnation': 1, 'Node': 'probe'}
+  58.339 rx 10.89.246.10:8301 crc(ok)/compound(2)  muted
+            ping {'Node': 'probe', 'SeqNo': 79, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+            suspect {'From': 'server1', 'Incarnation': 1, 'Node': 'probe'}
+  58.584 rx-stream from 10.89.246.11:36774 83 bytes first 0982a4416c676f00a3427566da004400
+  58.841 rx 10.89.246.11:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 78, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  58.841 rx 10.89.246.13:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 60, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+  59.103 rx 10.89.246.13:8301 crc(ok)/compound(2)  muted
+            ping {'Node': 'probe', 'SeqNo': 61, 'SourceAddr': '10.89.246.13', 'SourceNode': 'client3', 'SourcePort': 8301}
+            suspect {'From': 'client3', 'Incarnation': 1, 'Node': 'probe'}
+  59.339 rx-stream from 10.89.246.10:33688 82 bytes first 0982a4416c676f00a3427566da004300
+  59.384 rx 10.89.246.11:8301 crc(ok)  muted
+            dead {'From': 'client1', 'Incarnation': 1, 'Node': 'probe'}
+  59.504 rx 10.89.246.13:8301 crc(ok)  muted
+            dead {'From': 'client1', 'Incarnation': 1, 'Node': 'probe'}
+  59.540 rx 10.89.246.10:8301 crc(ok)  muted
+            dead {'From': 'server1', 'Incarnation': 1, 'Node': 'probe'}
+  59.605 rx 10.89.246.11:8301 bare  muted
+            ping {'Node': 'probe', 'SeqNo': 80, 'SourceAddr': '10.89.246.11', 'SourceNode': 'client1', 'SourcePort': 8301}
+  59.605 rx 10.89.246.10:8301 compound(2)  muted
+            ping {'Node': 'probe', 'SeqNo': 81, 'SourceAddr': '10.89.246.10', 'SourceNode': 'server1', 'SourcePort': 8301}
+            dead {'From': 'server1', 'Incarnation': 1, 'Node': 'probe'}
+  60.606 rx-stream from 10.89.246.13:50566 83 bytes first 0982a4416c676f00a3427566da004400
+  84.450 event {'event': 'unmute'}
+ 100.077 event {'event': 'end'}
+
+received message counts (type, framing):
+  ackResp        bare                         1
+  alive          crc(ok)                      7
+  alive          crc(ok)/compress/compound(7) 6
+  dead           compound(2)                  1
+  dead           crc(ok)                      11
+  indirectPing   bare                         3
+  indirectPing   compound(2)                  1
+  nackResp       bare                         1
+  ping           bare                         61
+  ping           compound(2)                  4
+  ping           crc(ok)/compound(2)          4
+  suspect        compound(2)                  3
+  suspect        crc(ok)                      15
+  suspect        crc(ok)/compound(2)          4
+  user           compound(2)                  1
+  user           crc(ok)                      4
+  user           crc(ok)/compress/compound(7) 1
+
+host events (epoch s, relative to the first row): {'join-done': 0.858, 'client3-start': 5.866, 'kill-client2': 14.081, 'leave-client4': 36.228, 'nack': 45.897, 'mute': 54.064, 'unmute': 84.221}

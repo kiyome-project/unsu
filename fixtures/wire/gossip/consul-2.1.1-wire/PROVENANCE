@@ -15,3 +15,45 @@ consul_version = "Consul v2.1.1"
 #   pushpull-response.plain.hex   the same after LZW decompression: push/pull header, three node states, then 656 bytes of Serf user state
 #   decode-pushpull.py        prints the decoded response (stdlib only)
 # Contents are node names gobs1..gobs3 on 10.89.242.0/24 and random node ids; nothing secret. Not normalised.
+
+# ---- M4b task 1 (2026-12-21): encryption, labels, gossip datagrams, Join push/pull, malformed input ----
+# Two full runs of capture.sh (top-level files = run 1, run2/ = run 2) and of capture-malformed.sh (malformed-*.txt, same split).
+# Network: podman --internal 10.89.246.0/24, static IPs, no published ports, torn down by the script on EXIT/INT/TERM.
+# Agents: the image above, trace logs. Plaintext pool: server1 .10, client1 .11, client2 .12 (podman kill), client3 .13 (starts late), client4 .14 (consul leave).
+# Encrypted agent esrv .30 (-encrypt = base64 of the 32 bytes "unsu-test-key-not-a-secret-00001", config.md 9.6). Probes from python:3.15-slim (sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20).
+# Timeline of the pool run: events.txt (host epoch seconds): probe joins, client3 starts +5 s, kill client2 +8 s, leave client4 +22 s, nack tests +6 s, probe mutes (stops answering pings) +8 s for 30 s.
+# Files (both runs):
+#   gossiplib.py              msgpack, LZW, AES-GCM (pure Python; python -I gossiplib.py checks a NIST vector and a round trip), packet decoder
+#   probe-oneshot.py          encryption and label cases; writes enc-target-cases.txt, plain-target-cases.txt and the encrypted-* files
+#   encrypted-ping-request.hex / encrypted-ping-ack.hex / encrypted-ping-ack.plain.hex    sealed ping (version 1, AAD empty), Consul's sealed ack, and its opened bytes
+#   encrypted-pushpull-request.hex / -response.hex / -response.plain.hex                 [10][len][sealed] push/pull (Join false, uncompressed request), reply, opened reply (a compress message)
+#   enc-target-cases.txt      every encrypted case: wrong AAD, other key, version 0 request, plaintext to an encrypted agent, label on a sealed packet, sealed compress request
+#   plain-target-cases.txt    encrypted ping/stream to an agent without keys; labelled datagrams and streams to an agent without a label (Consul has no label setting); controls
+#   probe-member.py           a pool member "probe" 10.89.246.20: joins with a Join push/pull, answers pings, relays indirectPings, logs everything
+#   pushpull-join-request.hex / -response.hex / -response.plain.hex    the Join true exchange
+#   gossip-datagrams.jsonl    every datagram and stream the probe received (rx, rx-stream) and sent (tx), epoch time, raw hex
+#   gossip-summary.txt        decode-gossip.py output of the jsonl (framing layers and message fields)
+#   log-*.txt                 memberlist and serf lines of the agents' logs (server1, client1, client3, esrv)
+#   probe-malformed.py, capture-malformed.sh, malformed-cases.txt, malformed-log-server1.txt   malformed pings and alive messages against one server
+# Varies per run (nonces, so every sealed byte; coordinates and piggybacked broadcasts in acks, so ack lengths and framing (compound(2) or (3)); SeqNo of Consul's pings;
+# Serf user-state counters, event slots and the node-id tags of agents; timestamps). Stable: the framing rules, message fields other than those, error texts, and the nack delay (0.501 s, 0.502 s).
+# Keys and ids are test values; nothing secret. Not normalised.
+
+# ---- M4b task 2 (2026-12-21): Serf datagrams, member status values, old-event replay ----
+# Two full runs of capture-serf.sh: serf-run1/ and serf-run2/. Network: podman --internal 10.89.248.0/24, static IPs, no published ports, torn down by the script on EXIT/INT/TERM.
+# Agents: the image above, trace logs, gossip encrypted with base64 of the 32 bytes "unsu-test-key-not-a-secret-00001" (config.md 9.6); probe from python:3.15-slim.
+# Phase A (server1 .10, client1 .11, client2 .12, probe .20, client4 .14): consul event (plain and with -node/-service/-tag), consul keyring -list, hand-built queries from the probe, consul leave of client4, podman kill of client2.
+# Phase B (s1 .30, c1 .31, c2 .32, c3 .33, c4 .34, c5 .35): events old-1 and old-2, new agents by -retry-join (c3), `consul join` (c4) and -join (c5), restarts of c1 (-retry-join) and c2 (no retry-join) with their snapshots.
+# Phase C (d1 .40, d2 .41): d2 killed, removed, replaced by a fresh agent of the same name and address without any join; d1's reconnect is its only contact.
+# Files per run: serf-datagrams.jsonl (every datagram the probe received and sent: sealed and opened hex), serf-summary.txt (decode-serf.py), encrypted-pushpull-join-{request,response,response.opened,response.plain}.hex
+#   (sealed Join true push/pull, Consul's sealed reply, the opened compress message, the push/pull), cmd-*.txt (CLI output), events.txt (host epoch seconds), event-list-server1.txt,
+#   status-poll.txt (member list of server1 every change, host seconds then name/status pairs), status-final.txt, replay-{1..4}-*.txt (the `/v1/event/list` of each agent: name and LTime), log-*.txt (agent log lines matching event, serf, memberlist, reconnect or snapshot).
+# Varies per run: nonces (all sealed bytes), event and query ids and uuids, node ids, timestamps, which retry-join agent replays which missed event (see gossip.md 13.6). Stable: the framing, field order and widths, the ack bytes, the status values.
+# probe-serf.py, decode-serf.py and capture-serf.sh were written for this task; gossiplib.py is unchanged. Keys and ids are test values; nothing secret. Not normalised.
+
+# ---- Fix round 1 (2026-12-21) ----
+# capture-keyring.sh (run twice: keyring-cases.txt at top level and in run2/): serf/local.keyring and serf/remote.keyring after first start with -encrypt, consul keyring -install, -use, -remove, and a restart. Agent keyring1 10.89.246.40.
+# probe-malformed.py gained the LZW cases (width switch, full table, missing end code) and gossiplib.py lzw_lit_wide/compress_msg_wide; malformed-cases.txt in both runs was re-recorded with them.
+# Python image pinned by digest in the capture scripts: docker.io/library/python:3.15-slim@sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20.
+# Self-checks: python -I gossiplib.py (AES-128 and AES-256 GCM vectors), python -I decode-serf.py --selfcheck (45-byte queryResponse ack, Timeout d3 int64).
+# suspicion-timeout-go1.26.11.txt: output of memberlist v0.7.0 util.go suspicionTimeout and retransmitLimit run under golang:1.26.11-alpine (--network none); the throwaway program is not committed.

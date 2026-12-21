@@ -1,0 +1,48 @@
+2026-12-21T17:47:38.160Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: d2 10.89.248.41
+2026-12-21T17:47:38.197Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51380 latency="146.916µs"
+2026-12-21T17:47:38.197Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:38.197Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:39.357Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51382 latency="34.043µs"
+2026-12-21T17:47:39.357Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:39.357Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:40.473Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51392 latency="17.845µs"
+2026-12-21T17:47:40.473Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:40.473Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:41.646Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51408 latency="35.533µs"
+2026-12-21T17:47:41.646Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:41.646Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:42.798Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51418 latency="37.205µs"
+2026-12-21T17:47:42.798Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:42.798Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:43.985Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51790 latency="30.745µs"
+2026-12-21T17:47:43.985Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:43.985Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:45.133Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51800 latency="27.324µs"
+2026-12-21T17:47:45.133Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:45.133Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:46.289Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51806 latency="27.387µs"
+2026-12-21T17:47:46.289Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:46.289Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:47.466Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51808 latency="32.694µs"
+2026-12-21T17:47:47.466Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:47.466Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:48.608Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51820 latency="26.897µs"
+2026-12-21T17:47:48.608Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:48.608Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:49.779Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51824 latency="27.475µs"
+2026-12-21T17:47:49.779Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:49.779Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:50.927Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51826 latency="35.667µs"
+2026-12-21T17:47:50.927Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:50.927Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:52.047Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: d1 10.89.248.40
+2026-12-21T17:47:52.047Z [DEBUG] agent.client: user event: name=rc-1
+2026-12-21T17:47:52.047Z [DEBUG] agent.client: user event: name=rc-2
+2026-12-21T17:47:52.047Z [DEBUG] agent: new event: event_name=rc-1 event_id=413accd4-6a19-0b77-70d9-e8fc723a154f
+2026-12-21T17:47:52.047Z [DEBUG] agent: new event: event_name=rc-2 event_id=226b468b-af20-482d-0d6c-658d7ba24e92
+2026-12-21T17:47:52.094Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51832 latency="63.73µs"
+2026-12-21T17:47:52.094Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:52.094Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
+2026-12-21T17:47:55.368Z [DEBUG] agent.http: Request finished: method=GET url=/v1/event/list from=[::1]:51144 latency="56.235µs"
+2026-12-21T17:47:55.368Z [DEBUG] agent: warning: request content-type is not supported: request-path=/v1/event/list
+2026-12-21T17:47:55.368Z [DEBUG] agent: warning: response content-type header not explicitly set.: request-path=/v1/event/list
