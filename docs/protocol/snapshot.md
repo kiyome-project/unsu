@@ -168,7 +168,7 @@ Facts from the capture (key order as stored: alphabetical).
 
 ## 8. The Phase 1 snapshot
 
-`fixtures/snapshot/consul-2.1.1/snapshot.snap` was saved with `GET /v1/snapshot` from the reference cluster (3 servers, 1 client agent, datacenter `unsu-ref`, ACLs off) after `populate.sh` built a state with every Phase 1 table. Raft index 55, term 2; `meta.json` lists the three servers (as section 2) and `Peers` decodes to three addresses. Layout, framing and checksums are as in sections 1 to 4: 3 tar members (480, 22490, 152 bytes), 86 records after the header, parsed to the end of file. `PROVENANCE` has the image digest.
+`fixtures/snapshot/consul-2.1.1/snapshot.snap` was saved with `GET /v1/snapshot` from the reference cluster (3 servers, 1 client agent, datacenter `unsu-ref`, ACLs off) after `populate.sh` built a state with every Phase 1 table. Raft index 55, term 2; `meta.json` lists the three servers (as section 2) and `Peers` decodes to three addresses. Layout, framing and checksums are as in sections 1 to 4: 3 tar members (480, 22490, 152 bytes), 84 records after the header, parsed to the end of file. `PROVENANCE` has the image digest.
 
 ### 8.1 What `populate.sh` builds
 
@@ -202,7 +202,7 @@ Facts from the capture (key order as stored: alphabetical).
 | 29 | ChunkingState | 1 | 1 |
 | 30 | FederationState | 1 | 1 |
 | 31 | SystemMetadata | 5 | 5 |
-| Total | | 42 | 86 |
+| Total | | 42 | 84 |
 
 Counts come from a throwaway decoder run over `state.bin` and agree with `inspect.txt` (section 9). The 31 Index records name the tables `checks`, `config-entries`, `connect-ca-builtin`, `connect-ca-builtin-serial`, `connect-ca-roots`, `connect-intentions`, `coordinates`, `federation-states`, `kind_service_names.typical`, `kvs`, `nodes`, `prepared-queries`, `sessions`, `system-metadata`, `tombstones`, `services`, `service_kind.typical` and the `peer.~:` variants (`checks`, `nodes`, `services`, `service_kind.typical`, and per node `node.<name>` and per service `service.<name>`). New against section 6 (tables only the new data creates): `coordinates`, `prepared-queries`, and `peer.~:node.<name>` / `peer.~:service.<name>` per catalog node and service.
 

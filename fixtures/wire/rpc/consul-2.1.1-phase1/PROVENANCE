@@ -7,3 +7,5 @@ dev_image = "ghcr.io/kiyome-project/kiyome-dev@sha256:c8287067b82283c761851d4fcf
 kiyome_xtask = "v0.2.0"
 podman = "5.4.2"
 # Fix round 1 (2026-12-21): a further end-to-end run of `capture.sh phase1` (83 calls, direct/000 present) had the same 54 workload-caused calls in the same order as this capture (agent sync, FeatureGateGet and own Coordinate.Update calls ignored); no difference. That run was discarded.
+secrets = "snapshot.snap, and the same archive bytes in conns/001.s2c and conns/002.c2s, hold the cluster's throwaway Connect CA EC private key (type 14); the cluster is destroyed after recording; secret scanners may flag it; ACLs off, no ACL tokens or SecretIDs"
+snapshot_records = "57 records after the 12-byte header (the corpus test constant 99 = 42 + 57)"

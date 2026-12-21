@@ -28,7 +28,7 @@ Machine-readable facts about Consul's wire types: type names, field names as the
 | `hashicorp/consul` v2.1.1 `api/agent.go` (`AgentService`, `AgentMember`, `AgentWeights`, `ServicePort`, `AgentServiceConnect*`, `AgentServiceChecksInfo`, the `Agent.Self` and `Agent.Host` signatures), `api/health.go` (`HealthCheck`, `HealthCheckDefinition` with its `MarshalJSON`) | MPL-2.0 | The overlay block "api package shapes" and the `api.HealthCheck*` types (section 7) |
 | `fixtures/wire/rpc/consul-2.1.1-phase1/` (`conns/000.*`, `snapshot.snap`; same image digest as below) and `../rpc.md` section 5.1, `../snapshot.md` section 5 | observed / project document | Roots; `samples.toml` types of the Phase 1 RPC methods and snapshot records |
 | `fixtures/api/recorded/*.json` (20 recordings of the reference image, `../http-api.md` section 6) | observed | `samples.toml` `[json]` types; every JSON fact of section 4 that cites a recording |
-| Build info of `/bin/consul' in the pinned 2.1.1 image (`go version -m`, as in `../rpc.md`) | observed | go-raftchunking v0.7.0 in 2.1.1 |
+| Build info of `/bin/consul` in the pinned 2.1.1 image (`go version -m`, as in `../rpc.md`) | observed | go-raftchunking v0.7.0 in 2.1.1 |
 | `fixtures/wire/rpc/consul-2.1.1/` (the Phase 0 capture: `conns/000.*`, `conns/001.*`, `snapshot.snap`, `workload.log`; image `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`) | observed | Every overlay entry; the tag facts of section 4 |
 | ronin `docs/protocol/schema/` (`README.md`, `roots.txt`, `nomad-2.0.7.toml`) at commit fc89c6f | project document | Structure and overlay format |
 
@@ -153,7 +153,6 @@ For kiyome-crates (implementation side; this directory does not change it):
 For the protocol team:
 
 - Struct types the captures never reach with a value (the `Intention*` family, `SourceIntention`, `Upstream`, `ServiceDefinition`, `CheckType`, `Locality`, `ServiceAddress`, the `Txn*Op` types other than `TxnKVOp`, ...): their 2.1.1 field sets are unchecked; nil-only fields `NodeService.AI`, `NodeService.Ports`, `ConnectProxyConfig.LocalServicePorts`, `ServiceNode.ServiceAI`, `ServiceNode.ServicePorts` are opaque.
-- Snapshot record types absent from both snapshots: types 3 (`Session`) and 7 (`PreparedQuery`) are rooted and mapped in `samples.toml` but no snapshot sample has them; ACL objects, config entries, peerings (`../snapshot.md` section 7) have no roots.
 - Integer width of `ServiceSpecificRequest.HealthFilterType`.
 - JSON of the types in section 4 marked *open* (`Upstream.MeshGateway`, `IsZero`, `TCPUseTLS` true).
 - The `Operator.AutopilotState` reply and `/v1/operator/autopilot/state` (autopilot library `State`) have no schema type. The `AgentService` fields no recording shows (`Proxy` internals, `Upstreams`, `AI`, `Locality`) are opaque or assumed (section 7).
