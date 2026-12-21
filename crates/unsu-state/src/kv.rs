@@ -241,6 +241,8 @@ impl Write<'_> {
             let now = self.now();
             let until = now.saturating_add(delay);
             let delays = &mut self.data_mut().lock_delays;
+            // shortcut: O(n) in the live delays per lock drop; keep a deadline-ordered index
+            // when sessions with many held keys make this show.
             // Expired entries would pile up: no read of them is ever made again.
             let expired: Vec<String> = delays
                 .iter()
