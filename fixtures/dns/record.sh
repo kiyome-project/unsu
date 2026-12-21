@@ -20,8 +20,8 @@ run() { # $1 = run number
     sleep 2
     for set in queries:1 shuffle:60; do
         name=${set%:*}; n=${set#*:}
-        podman run --rm --network unsu_default -v "$HERE:/d:ro,Z" "$IMAGE" \
-            python -I /d/query.py consul-client 8600 "/d/$name.txt" "$n" > "$TMP/$name.$1.raw"
+        podman run --rm --network unsu_ref -v "$HERE:/d:ro,Z" "$IMAGE" \
+            python -I /d/query.py 10.89.240.31 8600 "/d/$name.txt" "$n" > "$TMP/$name.$1.raw"
     done
     python3 "$HERE/normalise.py" recorded < "$TMP/queries.$1.raw" > "$TMP/queries.$1"
     python3 "$HERE/normalise.py" ordering < "$TMP/shuffle.$1.raw" > "$TMP/ordering.$1"
