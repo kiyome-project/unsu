@@ -29,9 +29,12 @@ anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
 imbl = "7.0.2"
 indexmap = { version = "2.14.2", features = ["serde"] }
-# Pinned: a template regexp's `size_limit` depends on the crate's compiled size, so every replica
-# must compile the same. Bump only together with a cluster-wide upgrade (FSM-1).
+# Pinned (all three: `size_limit` and the pattern parser live in regex-automata and regex-syntax):
+# a template regexp's accept/reject depends on the compiled size, so every replica must compile the
+# same. Bump only together with a cluster-wide upgrade (FSM-1).
 regex = "=1.13.2"
+regex-automata = "=0.4.19"
+regex-syntax = "=0.8.12"
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
 
