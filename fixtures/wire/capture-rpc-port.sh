@@ -52,7 +52,7 @@ TLS=$(mktemp -d)
 # subuid and cannot read a 0700 directory owned by the host user. Throwaway keys for a private
 # network without published ports; deleted on exit.
 chmod 755 "$TLS"
-podman network create --subnet "$P.0/24" "$NET" >/dev/null
+podman network create --internal --subnet "$P.0/24" "$NET" >/dev/null
 
 agent() { # name ip "source-ip=port=outdir ..." consul-args...
     local name=unsu-rpcport-$1 ip=$2 links=$3 rules="" l src port dir

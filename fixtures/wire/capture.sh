@@ -43,7 +43,7 @@ cleanup
 mkdir -p "$(dirname "$OUT")"
 TMP=$(mktemp -d "$(dirname "$OUT")/.capture.XXXXXX")
 
-podman network create --subnet "$SUBNET.0/24" "$NET" >/dev/null
+podman network create --internal --subnet "$SUBNET.0/24" "$NET" >/dev/null
 podman run -d --name "$SERVER" --network "$NET" --ip "$SUBNET.10" -v "$HERE:/capture:ro,z" \
     "$CONSUL_IMAGE" agent -node=server-1 -node-id=00000000-0000-4000-8000-000000000001 \
     -config-file=/capture/server.hcl >/dev/null
