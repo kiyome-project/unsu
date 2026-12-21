@@ -1,0 +1,14 @@
+# Output of memberlist v0.7.0 util.go lines 68-82 (suspicionTimeout, retransmitLimit, copied unchanged into a throwaway main.go, not committed: MPL-2.0 source) run with golang:1.26.11-alpine, --network none, 2026-12-21.
+# Columns: n, math.Log10(n), suspicionTimeout(4, n, 1s), suspicionTimeout(6, n, 5s), retransmitLimit(4, n).
+go version go1.26.11 linux/amd64
+1 0 4s 30s 4
+3 0.4771212547196624 4s 30s 4
+10 1 4s 30s 8
+11 1.0413926851582251 4.164s 31.23s 8
+50 1.6989700043360187 6.792s 50.94s 8
+99 1.99563519459755 7.98s 59.85s 8
+100 2 8s 1m0s 12
+101 2.0043213737826426 8.016s 1m0.12s 12
+999 2.9995654882259823 11.996s 1m29.97s 12
+1000 3 12s 1m30s 16
+1001 3.0004340774793183 12s 1m30s 16

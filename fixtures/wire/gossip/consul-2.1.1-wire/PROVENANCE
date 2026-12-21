@@ -56,3 +56,4 @@ consul_version = "Consul v2.1.1"
 # probe-malformed.py gained the LZW cases (width switch, full table, missing end code) and gossiplib.py lzw_lit_wide/compress_msg_wide; malformed-cases.txt in both runs was re-recorded with them.
 # Python image pinned by digest in the capture scripts: docker.io/library/python:3.15-slim@sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20.
 # Self-checks: python -I gossiplib.py (AES-128 and AES-256 GCM vectors), python -I decode-serf.py --selfcheck (45-byte queryResponse ack, Timeout d3 int64).
+# suspicion-timeout-go1.26.11.txt: output of memberlist v0.7.0 util.go suspicionTimeout and retransmitLimit run under golang:1.26.11-alpine (--network none); the throwaway program is not committed.
