@@ -13,7 +13,7 @@ need extra setup are *open* (section 12). Facts and tables only; no source was r
 | Public DNS docs for v2.1.x: <https://developer.hashicorp.com/consul/docs/services/discovery/dns-overview>, `dns-static-lookups`, `dns-configuration` | public documentation | the names of the lookup forms, which record types to try |
 | Reference binary `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04` (profile `reference`, datacenter `unsu-ref`, domain `consul.`, default `dns_config`) | black box | every byte and field in this document |
 | Public docs, prepared-query templates: <https://developer.hashicorp.com/consul/api-docs/query> and the `dns_config` reference of the agent configuration page | public documentation | the template variable names (`${name.full}`, `${name.prefix}`, `${name.suffix}`, `${match(N)}`) and the `dns_config` key names tried in section 11 |
-| Variant client agents: the same reference image, one per `fixtures/dns/variants/*.hcl`, joined by static IP on `unsu_ref` (section 12) | black box | every observation in sections 10 and 11 |
+| Variant client agents: the same reference image, one per `fixtures/dns/variants/*.hcl`, joined by static IP on `unsu_ref` (section 11) | black box | every observation in sections 10 and 11 |
 | RFC 1035, RFC 2782, RFC 6891 | IETF | wire format of messages, SRV, EDNS0 |
 | DNS client: `docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d` (python:3.15-slim) running `fixtures/dns/query.py` | PSF licence (tool only) | sending queries and decoding responses |
 
@@ -132,9 +132,8 @@ section (and the servers' A records in additional). The values are:
 So without EDNS, answers are cut to 3 records and TC stays 0. The public static-lookups page
 (<https://developer.hashicorp.com/consul/docs/services/discovery/dns-static-lookups>) says that over UDP
 Consul truncates the results without setting the truncate bit, that TCP results are not truncated, and that
-for services with more than 500 instances the complete list may not be retrievable; the 3-record cut looks like a record-count limit, not a
-byte-size limit. The cause is `udp_answer_limit` (default effectively 3; a separate key from `a_record_limit`, see config.md): the `udp5`, `a4` and `both` variants of section 11 confirm that raising it raises the UDP cut for A, ANY and TXT, and that it does not apply over TCP or EDNS. The SRV cut also depends on message size (4 records at limit 5 and 10). That the 3 records are a random subset of the 20 was
-seen during development but is *not recorded*: the fixtures keep only counts for these queries (*open*). Smaller answers
+for services with more than 500 instances the complete list may not be retrievable; the 3-record cut is a record-count cut for A, ANY and TXT (section 11). The cause is `udp_answer_limit` (default effectively 3; a separate key from `a_record_limit`, see config.md): the `udp5`, `a4` and `both` variants of section 11 confirm that raising it raises the UDP cut for A, ANY and TXT to the configured count, and that it does not apply over TCP or EDNS. The rule for the SRV cut is *open* (section 11 table: 3 at the default, 4 at limits 5 and 10). The default of 3 is the value the public `dns_config` reference gives for `udp_answer_limit` (config.md) and the number observed in every default recording. That the 3 records are a random subset of the 20 was
+seen during development but is *not recorded*: queries flagged `subset` keep only the counts, so which instances survive is not recorded (*open*). Smaller answers
 (`web`, 3 instances) are returned whole in every transport.
 
 ## 8. Ordering and shuffling
@@ -237,16 +236,28 @@ Variants run as extra client agents of the same reference cluster, one per `fixt
 (container `unsu-dnsvar-NAME`, node `variant-NAME`, static IP from the file's `bind_addr` in `10.89.240.32` to `.37` on `unsu_ref` only,
 no published ports), recorded by `record.sh` and queried with `fixtures/dns/variants.txt` (40 queries, listing of
 section 9). Recordings: `recorded/variant-NAME.jsonl`. The reference client is unchanged. Queries marked
-`subset` keep only counts (section 9). Defaults: `udp_answer_limit` effectively 3, no `a_record_limit`.
+`subset` keep only counts (section 9); which instances of a `subset` answer survive is not recorded. Defaults: `udp_answer_limit` effectively 3, no `a_record_limit`.
 
 | Variant | Config | Observations |
 |---|---|---|
-| `udp5` | `udp_answer_limit = 5` | `big` (20 instances) over UDP without EDNS: A and ANY and TXT 5 records; SRV 4 records with 4 additional (the SRV answer is also cut by size, not just count); TCP and EDNS UDP unaffected (20, SRV 20 + 20 A) |
+| `udp5` | `udp_answer_limit = 5` | `big` (20 instances) over UDP without EDNS: A, ANY and TXT 5 records; SRV 4 records with 4 additional; TCP and EDNS UDP unaffected (20, SRV 20 + 20 A) |
 | `a4` | `a_record_limit = 4` | A and ANY answers capped at 4 over TCP and over EDNS UDP; UDP without EDNS stays at 3 (the lower of the two limits); SRV is not capped (20 over TCP and EDNS); instances below the limit (`web`, 3) untouched |
-| `both` | `udp_answer_limit = 10`, `a_record_limit = 6` | UDP A, ANY: 6; TCP and EDNS A: 6; SRV UDP: 4 (cut by message size, not by 10); SRV TCP and EDNS: 20. So the effective limit for UDP without EDNS is the lower of the two |
+| `both` | `udp_answer_limit = 10`, `a_record_limit = 6` | UDP A, ANY: 6; TCP and EDNS A: 6; SRV UDP: 4 (not 6 and not 10); SRV TCP and EDNS: 20. So the effective limit for UDP without EDNS is the lower of the two |
 | `trunc` | `enable_truncate = true` | the same cuts as the default (3 records of 20 for A, SRV, ANY over UDP without EDNS), now with TC=1; TCP and EDNS UDP still full with TC=0; answers that fit (`web`) have TC=0 |
 | `passing` | `only_passing = true` | `hc.service.consul` (A, SRV, ANY) returns only `hc-1`: the warning instance is dropped; `allcrit` unchanged (NXDOMAIN); prepared queries with their own settings (`hc-pq`) unchanged; node lookups unchanged |
 | `ttl` | `node_ttl = "5s"`, `service_ttl = { "*" = "10s", "web" = "20s" }`, `soa { min_ttl = 30, refresh = 111, retry = 222, expire = 333 }`, `enable_additional_node_meta_txt = false` | node answers TTL 5 (A, and the TXT records of a node TXT query); `web` records TTL 20, all other services (`hc`, `cn`, `v6svc`) 10, over A, SRV, ANY, UDP and TCP; the prepared query's own TTL (`ttl-pq`, 7) wins; NS records TTL 5 (node TTL, owner `consul.`); the SOA record has TTL 30 and `minimum` 30, also in the authority section of NXDOMAIN answers, `refresh`/`retry`/`expire` as configured. Node meta TXT in the additional section is absent: `web-1.node.consul A` has 0 additional records (default: 2), `web.service.consul SRV` 3 additional (default 5), a TXT query for the node still answers its meta |
+
+Counts for `big.service.consul` over UDP without EDNS (answer records; SRV also shows additional records), from the `variant-*.jsonl` recordings:
+
+| Variant | `udp_answer_limit` | `a_record_limit` | A | ANY | TXT | SRV (answer / additional) |
+|---|---|---|---|---|---|---|
+| `a4`, `trunc`, `passing`, `ttl` | default | none (`a4`: 4) | 3 | 3 | 3 | 3 / 3 |
+| `udp5` | 5 | none | 5 | 5 | 5 | 4 / 4 |
+| `both` | 10 | 6 | 6 | 6 | 6 | 4 / 4 |
+
+A, ANY and TXT follow the count (the lower of the two limits). The SRV cut is *open*: it is 3 at the default and 4 at limits 5 and 10, so it
+is not simply the limit. A size-based cut is a hypothesis, not recorded. The experiment that would settle it: the same `udp_answer_limit` (say 10) with
+longer and shorter instance or tag names (the 20 `big-N` instances differ only in the node name), checking whether the SRV count moves with the name length.
 
 Not tried (*open*): the other `dns_config` keys (`allow_stale`, `max_stale`, `use_cache`, `cache_max_age`, `recursors`,
 `recursor_timeout`, `disable_compression`, `soa.*` beyond the above, `prefer_namespace`), the top-level `domain` and `alt_domain`,

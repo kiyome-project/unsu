@@ -16,6 +16,7 @@ CONSUL=docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab90
 TMP=$(mktemp -d)
 rmvar() { for f in "$HERE"/variants/*.hcl; do podman rm -f "unsu-dnsvar-$(basename "$f" .hcl)" >/dev/null 2>&1 || true; done; }
 trap 'rmvar; "$ROOT/dev" compose --profile reference down -v >/dev/null 2>&1; rm -rf "$TMP"' EXIT
+trap 'exit 1' INT TERM # so the EXIT trap also runs when interrupted
 mkdir -p "$OUT"
 
 run() { # $1 = run number
