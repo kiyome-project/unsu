@@ -38,3 +38,5 @@ Teardown: sh fixtures/server/teardown.sh removes the containers m4t3-* (tools, s
 networks unsu_m4t3, unsu_m4t3b, unsu_m4t3c. Done at the end of each round.
 
 Reproduction: see docs/protocol/server.md section 12.
+
+Not kept (transcribed in docs/protocol/server.md, not committed): the output of the scripts/ss.py StableSince runs and of run SM (session_ttl_min = 30s on cluster A).

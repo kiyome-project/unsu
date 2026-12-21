@@ -45,7 +45,7 @@ CLI flags: `-config-file=<path>` (repeatable; JSON or HCL by extension), `-confi
 | Warnings | observed | `bootstrap_expect = 1` warns "same as Bootstrap mode"; `bootstrap_expect = 2` warns about no failure tolerance. |
 | Both `service` and `services` | observed | Valid in one JSON file. |
 
-Reload: `SIGHUP`, `consul reload` and `PUT /v1/agent/reload` (spec 03) reload a subset; with `auto_reload_config = true` or `-auto-reload-config` the agent watches the files. Docs say not all changes are respected. Reloadable (docs, "Reloadable configurations"): ACL tokens, bootstrapped config entries, global registry config, health check definitions, discard check output, HTTP client address, log level, metric prefix filter, node metadata, `raft_snapshot_threshold`, `raft_snapshot_interval`, `raft_trailing_logs`, RPC rate limits, reporting, HTTP max connections per client, service definitions, TLS configuration (only when TLS is already enabled; `verify_incoming`, `verify_outgoing`, `verify_server_hostname`, `ca_file`, `ca_path` are not applied by auto-reload), license, watches.
+Reload: `SIGHUP`, `consul reload` and `PUT /v1/agent/reload` (spec 03) reload a subset; with `auto_reload_config = true` or `-auto-reload-config` the agent watches the files. Docs say not all changes are respected. Reloadable (docs, the reloadable-configurations section of the agent page, paraphrased): ACL tokens, bootstrapped config entries, global registry config, health check definitions, discard check output, HTTP client address, log level, metric prefix filter, node metadata, `raft_snapshot_threshold`, `raft_snapshot_interval`, `raft_trailing_logs`, RPC rate limits, reporting, HTTP max connections per client, service definitions, TLS configuration (only when TLS is already enabled; `verify_incoming`, `verify_outgoing`, `verify_server_hostname`, `ca_file`, `ca_path` are not applied by auto-reload), license, watches.
 
 ## 4. Keys used by the reference and capture configs
 
@@ -60,7 +60,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `bind_addr` | address or go-sockaddr template | `0.0.0.0` | not stated | Internal cluster traffic, TCP and UDP. Template must resolve to a single address. |
 | `client_addr` | address or template | `127.0.0.1` | not stated | HTTP and DNS (and gRPC) interfaces. Used: `0.0.0.0`. |
 | `retry_join` | list of string | none | not stated | IPv4, IPv6 or DNS names, or go-discover strings. Tried in order until one succeeds. |
-| `log_level` | string | `info` | yes (docs: "can be changed during a config reload") | `trace`, `debug`, `info`, `warn`, `error`. Used: `"INFO"` upper case. Observed: `consul validate` accepts `"INFO"` and also `"bogus"`, so validate does not check the value; case handling at agent start is *open* (the configs are used by the reference cluster, not verified here). |
+| `log_level` | string | `info` | yes (docs, general page: reloadable by a config reload; paraphrase) | `trace`, `debug`, `info`, `warn`, `error`. Used: `"INFO"` upper case. Observed: `consul validate` accepts `"INFO"` and also `"bogus"`, so validate does not check the value; case handling at agent start is *open* (the configs are used by the reference cluster, not verified here). |
 | `enable_script_checks` | bool | `false` | not stated | Remote-execution risk. Used: `false`. |
 | `enable_local_script_checks` | bool | not stated | not stated | Allows script checks only from config files. Used: `false`. |
 | `ports.grpc` | int | `-1` (disabled); 8502 in `-dev` | not stated | Used: 8502 in `reference/client.hcl`. |
@@ -74,7 +74,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 |---|---|---|---|---|
 | `node_name` | string | hostname | not stated | No whitespace or quotes. |
 | `node_id` | string (36 chars) | generated, persisted | not stated | |
-| `node_meta` | map | none | yes (docs list "node metadata") | |
+| `node_meta` | map | none | yes (docs list node metadata as reloadable; paraphrase) | |
 | `disable_host_node_id` | bool | `false` | not stated | |
 | `primary_datacenter` | string | not stated | not stated | Required to enable ACLs. |
 | `domain` | string | `consul.` | not stated | |
@@ -89,7 +89,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `autopilot.cleanup_dead_servers` | bool | `true` | not stated | Applied at bootstrap only. |
 | `autopilot.last_contact_threshold` | duration | `200ms` | not stated | |
 | `autopilot.max_trailing_logs` | int | `250` | not stated | |
-| `autopilot.min_quorum` | int | none | not stated | |
+| `autopilot.min_quorum` | int | 0 | not stated | 0 is the recorded `MinQuorum` of `GET /v1/operator/autopilot/configuration` (`fixtures/api/recorded/operator-autopilot.json`, `http-api.md` section 7.4; the `DebugConfig` golden agrees) |
 | `autopilot.server_stabilization_time` | duration | `10s` | not stated | |
 | `encrypt` | string (base64, 32 bytes per docs; 16, 24 or 32 observed) | none | not stated | Persisted after first start; later values ignored. Where and how: section 9.6. |
 | `encrypt_verify_incoming`, `encrypt_verify_outgoing` | bool | `true` | not stated | |
@@ -125,7 +125,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `acl.enable_key_list_policy` | bool | `false` | not stated |
 | `acl.enable_token_replication` | bool | not stated | not stated |
 | `acl.enable_token_persistence` | bool | not stated | not stated |
-| `acl.tokens.initial_management` | string | none | not stated (docs: "ACL tokens" reloadable) |
+| `acl.tokens.initial_management` | string | none | not stated (docs list ACL tokens as reloadable; paraphrase) |
 | `acl.tokens.default`, `.agent`, `.agent_recovery`, `.config_file_service_registration`, `.dns`, `.replication` | string | `agent` and `dns` fall back to `default`; others none | token set: yes (docs) |
 | `acl.tokens.master`, `.agent_master` | string | none | deprecated aliases (since 1.11) |
 
@@ -246,7 +246,7 @@ Everything here is docs plus the black-box image of section 1; each row says whi
 
 | Source | Licence | Used for |
 |---|---|---|
-| https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/{raft,general,encryption,address,bootstrap,join,node,serf,gossip,dns} and https://developer.hashicorp.com/consul/commands/agent, read 2026-12-21 (v2.1.x). The pages were read through a summarising fetch tool; wording below is paraphrase except where quoted | public documentation | documented defaults, constraints and reloadability |
+| https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/{raft,general,encryption,address,bootstrap,join,node,serf,gossip,dns} and https://developer.hashicorp.com/consul/commands/agent, read 2026-12-21 (v2.1.x). The pages were read through a summarising fetch tool; wording below is paraphrase throughout (no exact page text was confirmed) | public documentation | documented defaults, constraints and reloadability |
 | `consul agent -h` of the pinned image (`fixtures/cli/golden/help-agent.stdout`, identical to a fresh run) | black box (CR-2) | flag names and help text |
 | `consul validate` and `consul agent` runs of the pinned image in `--network none` containers, and one server on a private `--internal` network, as `fixtures/config/record.sh` | black box (CR-2) | validation texts, `DebugConfig`, files in the data directory |
 | `docs/protocol/licenses.md` | project | Licence rules; no 2.x source and no 1.16.1 source was opened for this section |
@@ -259,7 +259,7 @@ No release notes or changelogs were read. Where docs and observation differ, bot
 
 | Key | Type | Docs default | Observed default | Validation (observed) | Reloadable |
 |---|---|---|---|---|---|
-| `raft_protocol` (flag `-raft-protocol`) | int | not stated; "Equivalent to the `-raft-protocol` command-line flag" | `RaftProtocol` 3 | 3 valid, also on a client; 2 and 4: `raft_protocol version N is not supported by this version of Consul` (validate `rp2`, `rp4`; start `raft-protocol-bad`); string: decode error `'raft_protocol' expected type 'int'` | not stated |
+| `raft_protocol` (flag `-raft-protocol`) | int | not stated; the raft page calls it equivalent to the `-raft-protocol` flag (paraphrase) | `RaftProtocol` 3 | 3 valid, also on a client; 2 and 4: `raft_protocol version N is not supported by this version of Consul` (validate `rp2`, `rp4`; start `raft-protocol-bad`); string: decode error `'raft_protocol' expected type 'int'` | not stated |
 | `raft_snapshot_threshold` | int | 16384 | `RaftSnapshotThreshold` 16384 | string: decode error `expected type 'int'` | yes, `consul reload` or SIGHUP (docs) |
 | `raft_snapshot_interval` | duration | `30s` | `RaftSnapshotInterval` `30s` | | yes (docs) |
 | `raft_trailing_logs` | int | 10000 | `RaftTrailingLogs` **10240** | | yes (docs) |
@@ -304,7 +304,7 @@ Note on `node_id`: `DisableHostNodeID` is `true` in `DebugConfig` of a server (d
 | `raft_logstore.backend` default | `wal` | `DebugConfig` says `"default"`; the data directory of a server with no setting holds `raft/wal/` (`wal-meta.db` and a `.wal` segment) and no `raft.db` |
 | `session_ttl_min` default | `10s` | `DebugConfig` `0s`; the HTTP API refuses a TTL below 10s or above 24h, `Invalid Session TTL '9000000000', must be between [10s=24h0m0s]`, and accepts `10s` and `24h` (reference cluster, `PUT /v1/session/create`; not in a golden file). With `session_ttl_min = "11s"` set, `DebugConfig` shows `11s`; the effect on the accepted range was not tested |
 | `reconnect_timeout` | default 72h, at least 8h | `DebugConfig` `0s` unset; `1h` is accepted by `validate` and at start |
-| `raft_multiplier` 0 | "default 5 when omitted or 0" | an explicit 0 is refused by `validate` and at start |
+| `raft_multiplier` 0 | the raft page gives the default 5 when omitted or 0 (paraphrase) | an explicit 0 is refused by `validate` and at start |
 | `encrypt` length | 32 bytes | 16, 24 or 32 bytes are accepted at start |
 | WAN `gossip_nodes` default | 4 | `GossipWANGossipNodes` 3 on a server (`server.json`) |
 | `disable_host_node_id` default | `false` | `DisableHostNodeID` `true` on a server and on the reference client (the client was read ad hoc) |
@@ -324,11 +324,11 @@ Note on `node_id`: `DisableHostNodeID` is `true` in `DebugConfig` of a server (d
 | `-hcl` beats a flag and a file, whatever the order | `prec-hcl-flag`, `prec-flag-hcl`, `prec-hcl-before-flag`: `hcldc`; `prec-hcl-file-flag`: `NodeName` `hclnode` against flag `flagnode` and file `filenode` |
 | The reference compose files list `retry_join` twice | The image's wrapper script adds `-config-dir=/consul/config` (visible in `ps`), which holds `server.hcl`, and the compose command also passes `-config-file=` for the same file, so `RetryJoinLAN` has six entries on the reference servers. `fixtures/config/record.sh` runs with `--entrypoint consul` to avoid it |
 
-The docs state only "Command-line arguments take precedence over configuration files" (section 3) and that `-hcl` is "appended to the configuration". The `-hcl` over flag rule is observation only.
+The docs state only that command-line arguments take precedence over configuration files (the agent page, section 3) and that `-hcl` is appended to the configuration (paraphrases). The `-hcl` over flag rule is observation only.
 
 ### 9.5 What `-dev` sets
 
-`golden/dev.json` (agent `consul agent -dev -node=n1 -node-id=...`, no network) against `golden/server.json` (a server with the reference `server.hcl`, `-data-dir=/tmp/d`, on an internal network at 10.89.241.11). Docs: "Enable development server mode"; "does not write any data to disk".
+`golden/dev.json` (agent `consul agent -dev -node=n1 -node-id=...`, no network) against `golden/server.json` (a server with the reference `server.hcl`, `-data-dir=/tmp/d`, on an internal network at 10.89.241.11). Docs (agent page, paraphrase): dev mode is a development server mode that writes no data to disk.
 
 Fields that differ because of `-dev`, with the server value:
 
@@ -355,12 +355,12 @@ All other `DebugConfig` fields are equal (42 top-level `DebugConfig` keys differ
 
 ### 9.6 `encrypt` and the keyring files
 
-`golden/keyring.txt` (test keys made from the fixed text `unsu-test-key-not-a-secret-0000N`).
+`golden/keyring.txt` (test keys made from the fixed text `unsu-test-key-not-a-secret-0000N`). `cfg/validate/enc2.json` also uses a test key (`unsu-test-key-not-a-secret-00003`); its golden is unchanged.
 
 - First start with `-encrypt=K1` writes `<data_dir>/serf/local.keyring` (LAN) and `<data_dir>/serf/remote.keyring` (WAN). Each is a JSON array of the base64 keys, no trailing newline, mode 600; the `serf` directory is mode 700 (`local.snapshot` and `remote.snapshot` are 644).
 - A later start with `-encrypt=K2`: warning `keyring doesn't include key provided with -encrypt, using keyring` once for `keyring=LAN` and once for `keyring=WAN`; the files and `consul keyring -list` still show only K1. The start banner prints `Gossip Encryption: true`.
 - A later start with no `-encrypt`: the keyring is still loaded (`consul keyring -list` shows K1 for LAN and WAN) although the banner prints `Gossip Encryption: false`. Whether the node then encrypts its gossip is *open* (needs two gossiping nodes; gossip.md section 5 is the place).
-- `-disable-keyring-file` with `-encrypt`: no keyring files are written; the key is in use for that run (`keyring -list` shows it; the banner says true) and gone on the next start (docs: "Any installed keys will be lost on shutdown").
+- `-disable-keyring-file` with `-encrypt`: no keyring files are written; the key is in use for that run (`keyring -list` shows it; the banner says true) and gone on the next start (docs, encryption page, paraphrase: installed keys are lost on shutdown).
 - `encrypt_verify_incoming` and `encrypt_verify_outgoing` default to `true` (docs, and `StaticRuntimeConfig` in `dev.json`).
 - Keys never appear in `/v1/agent/self`: `EncryptKey` is `"hidden"`.
 
@@ -401,8 +401,8 @@ Operator-facing lines seen in the logs of the reference servers (`[WARN]`, `[INF
 
 ## 11. Open items (server subset)
 
-- Tombstone GC period: value and trigger (task 3). No config key found (section 9.2).
-- Effects not exercised: `reconnect_timeout` on a failed member, `leave_on_terminate` and `skip_leave_on_interrupt` on SIGTERM and SIGINT, `session_ttl_min` on the accepted TTL range.
+- Tombstone GC period: value and trigger (task 3). No config key found (section 9.2). *Closed by `server.md` section 7 (tombstone TTL fixed at 15 min, 30 s rounding).*
+- Effects not exercised: `reconnect_timeout` on a failed member, `leave_on_terminate` and `skip_leave_on_interrupt` on SIGTERM and SIGINT, `session_ttl_min` on the accepted TTL range. *`reconnect_timeout` and `session_ttl_min` are observed in `server.md` sections 5.3 and 6.1 (runs RP, SM); `leave_on_terminate` and `skip_leave_on_interrupt` remain open.*
 - Whether the gossip keyring loaded without `-encrypt` encrypts traffic (section 9.6).
 - The reference cluster logs `raft log verifier` lines (routine started on the leader, `verification checksum OK` on all servers) although `RaftLogStoreConfig.Verification.Enabled` is `false`.
 - Which interface `advertise_addr` takes when `bind_addr` is `0.0.0.0` and the host has several; `addresses.*` and `client_addr` templates.

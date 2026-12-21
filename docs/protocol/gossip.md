@@ -81,7 +81,7 @@ Encoding as in ronin section 6 (`0xff` + msgpack `map[string]string`, 512-byte l
 | `grpc_port` | absent | | absent | gRPC plaintext port | servers, if port > 0; observed absent: the 2.1.1 default is -1 (`GRPCPort`) |
 | `wan_join_port` | `8302` | | absent | WAN Serf port | LAN pool of a server only |
 | `bootstrap` | `1` | | `1` | server runs in bootstrap mode | observed with `-bootstrap-expect=1`, which the agent logs as equivalent to bootstrap |
-| `expect` | absent | | absent | `bootstrap_expect` value | when it is non-zero; not observed (only value 1 tried) |
+| `expect` | absent | | absent | `bootstrap_expect` value | when it is non-zero; not observed (only value 1 tried; now observed in `server.md` section 3: tag `expect = "N"` with `bootstrap_expect` N) |
 | `nonvoter`, `read_replica` | not seen | | | both `1` | read replicas; from v1.16.1, not observed |
 | `use_tls` | not seen | | | `1` | internal RPC CA configured; from v1.16.1 |
 | `rc_tm` | not seen | | | duration string | advertised reconnect timeout; from v1.16.1 |
@@ -597,8 +597,7 @@ Closed by this work: the anti-entropy interval, the leave and force-leave intent
 
 - **Not observed in 2.1.1, taken from library or v1.16.1 values** (section 9): indirect probe peers (3), suspicion maximum multiplier (6), awareness maximum (8), TCP stream timeout (10 s, 30 s), gossip-to-the-dead window (30 s, 60 s), tombstone timeout (24 h), reap interval (15 s), leave propagate delay (3 s), queue depth limits, UDP budget (1400 bytes), dead node reclaim (30 s). The 2.1.1 reconnect timeout shows `0s` in the agent config (unset) and the 72 h value comes from v1.16.1.
 - **Server-side name conflict with name resolution on or off in the WAN pool** was not probed; the LAN client (on) and LAN server (off) were observed.
-- **Required M4b follow-ups (source-only until a capture exists).** Each needs a fixture captured from 2.1.1 before `kiyome-gossip` claims byte-exact interop: an encrypted datagram; an encrypted stream; a labelled datagram and stream; the UDP gossip datagrams suspect, alive, dead, indirectPing, nack, the compound ping+suspect, and Serf user-event, query and queryResponse (including the msgpack width of the query `Timeout`). Until then those layouts rest on v0.7.0 and Serf v0.11.0 source alone.
-- **Wire bytes not yet captured:** encrypted packets and streams, labelled traffic, suspect, alive and dead messages, indirect pings and nacks, user events and queries as sent on UDP (the payload layout of an event is known from push/pull only), the msgpack width of the query `Timeout`, a ping-plus-suspect compound, a push/pull between members with `Join` true. These follow v0.7.0 and Serf v0.11.0 source and the observed framing; verify with a capture before relying on a byte-exact layout.
+- **Required M4b follow-ups (source-only until a capture exists).** Each needs a fixture captured from 2.1.1 before `kiyome-gossip` claims byte-exact interop: an encrypted datagram; an encrypted stream; a labelled datagram and stream; the UDP gossip datagrams suspect, alive, dead, indirectPing, nack, the compound ping+suspect, and Serf user-event, query and queryResponse (including the msgpack width of the query `Timeout`; the payload layout of an event is known from push/pull only); a push/pull between members with `Join` true. Until then those layouts rest on v0.7.0 and Serf v0.11.0 source and the observed framing alone.
 - **Event filters.** The encoding of node, service and tag filters in the `consul:event:` payload, and the special name `_rexec` (section 5).
 - **Tags.** Whether `ap` is a Serf tag in 2.1.1 (section 4) and the `acls` value with ACLs enabled; the exact set of tags a server needs to be accepted into the LAN and WAN pools.
 - **Segments and partitions** in 2.1.1 CE (section 2).
@@ -610,7 +609,7 @@ Closed by this work: the anti-entropy interval, the leave and force-leave intent
 
 **17.1 Tag fixtures.** *Reconstructed* from the task report and the flags named above; the original shell history was not kept, so each step marked (r) is rebuilt, not copied. Image: `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`.
 
-1. `podman network create unsu-gossip` (private; publish no ports, leave `reference` and ports 8500/8600 alone).
+1. `podman network create --internal unsu-gossip` (private, no egress; publish no ports, leave `reference` and ports 8500/8600 alone).
 2. dc1 server: `podman run -d --network unsu-gossip --name server1 <image> agent -server -bootstrap-expect=1 -node=server1 -datacenter=dc1 -client=0.0.0.0` (r). `-bootstrap-expect=1` yields tag `bootstrap=1` and no `expect` tag.
 3. dc2 server `server2` (`-datacenter=dc2`, same flags), then, once server2 answers (poll `consul members` in a short loop), `consul join -wan server1` from it (r). dc1 client: `agent -retry-join=server1 -node=client1` (r).
 4. Wait until `consul members` shows all members alive and the WAN pool holds both servers (r).
@@ -620,10 +619,12 @@ Closed by this work: the anti-entropy interval, the leave and force-leave intent
 
 **17.2 Wire probes and timings (2026-12-21).** Not reconstructed: these commands were run as written.
 
-1. `podman network create --internal --subnet 10.89.242.0/24 unsu-gossip-obs`. Image `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`. Start the agents with `podman run -d --name <n> --network unsu-gossip-obs --ip <ip> docker.io/hashicorp/consul:2.1.1 agent [-server -bootstrap-expect=1] -node=<n> -bind=<ip> -advertise=<ip> -client=0.0.0.0 -data-dir=/tmp/d -log-level=trace [-retry-join=<server ip>] [-datacenter=dc2]`. Join dc2 with `consul join -wan <dc1 server ip>`.
+1. `podman network create --internal --subnet 10.89.242.0/24 unsu-gossip-obs`. Image `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04`. Start the agents with `podman run -d --name <n> --network unsu-gossip-obs --ip <ip> docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 agent [-server -bootstrap-expect=1] -node=<n> -bind=<ip> -advertise=<ip> -client=0.0.0.0 -data-dir=/tmp/d -log-level=trace [-retry-join=<server ip>] [-datacenter=dc2]`. Join dc2 with `consul join -wan <dc1 server ip>`.
 2. Framing and push/pull: run `fixtures/wire/gossip/consul-2.1.1-wire/probe-udp-frames.py <target> <own ip> <target node name>` and `probe-pushpull.py <target>` with `python -I` in a `python:3.15-slim` container started with `--network unsu-gossip-obs --ip <free ip>`; decode with `decode-pushpull.py`.
 3. Failure timing: `podman kill` a client, wait 14 s, read the other agents' logs for `Suspect <node> has failed` and `Marking <node> as failed`, `podman start` it and wait for `consul members` to show it alive. Kill-to-dead is the host clock time taken just before `podman kill` subtracted from the agent log timestamp (same host, millisecond resolution) of the `Marking ... as failed` line. Repeat 8 times; the figures in section 10.5 reads the log lines of two observers. Reconnect spacing: leave a member dead for 200 s and read `attempting reconnect` and `forgoing reconnect` lines.
 4. Push/pull spacing: `Initiating push/pull sync` lines in each agent's log, watched for about 7 minutes (13:57 to 14:04 UTC; 12 LAN and 5 WAN gaps on the first server).
 5. Leave and force-leave: `consul leave` on a client; `consul force-leave [-prune] <node>` on a server after a `podman kill`.
 6. Name conflict: a second agent with another member's `-node` name, as client and as server, on a free IP.
 7. `podman rm -f` every container and `podman network rm unsu-gossip-obs`.
+
+**Evidence status.** The raw agent logs of these runs (failure timings of section 10.5, push/pull and reconnect spacing, the leave and name-conflict logs of section 13) were not kept and the containers are gone; the figures and log lines quoted in this document are *transcribed, not committed*. Only the wire captures of `fixtures/wire/gossip/consul-2.1.1-wire/` are committed. Re-run the steps above to regenerate them.
