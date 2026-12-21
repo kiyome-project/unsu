@@ -40,6 +40,13 @@
       "automerge": false
     },
     {
+      "description": "regex is pinned: its compiled size decides a template's size limit, so it moves only with a cluster-wide upgrade (FSM-1), never alone.",
+      "matchPackageNames": [
+        "regex"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Spikes are throwaway; do not bump their manifests (matchFileNames keeps the default ignorePaths).",
       "matchFileNames": [
         "spikes/**"
