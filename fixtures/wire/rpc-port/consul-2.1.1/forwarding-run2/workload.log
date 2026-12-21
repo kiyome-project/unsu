@@ -1,0 +1,52 @@
+leader server-3, probing follower server-1
+# 16:24:17 1. HTTP to the client agent, curl stops after 3 s, so the RPC is a blocking query that never completes
+index 1
+# 16:24:17 GET /v1/kv/map/x?index=1
+# 16:24:21 GET /v1/kv/map/x?index=1&wait=90s
+# 16:24:25 GET /v1/kv/map/x?index=1&wait=20m
+# 16:24:30 GET /v1/kv/map/x?index=1&wait=0
+# 16:24:34 GET /v1/kv/map/x?index=1&wait=1h
+# 16:24:38 GET /v1/kv/map/x?wait=30s
+# 16:24:39 GET /v1/kv/map/x?index=0&wait=30s
+# 16:24:40 GET /v1/kv/map/x?index=1&wait=500ms
+# 16:24:42 1b. the same queries on a catalog list (a read that is not by key)
+# 16:24:42 GET /v1/catalog/nodes?index=1&wait=90s
+# 16:24:43 GET /v1/catalog/nodes?index=1
+# 16:24:45 1c. a stale read and a consistent read
+# 16:24:55 2.1 storm of 40 concurrent blocking HTTP queries (different keys, wait 8s each)
+# 16:25:06 2.2 storm of 40 concurrent blocking HTTP queries (different keys, wait 8s each)
+# 16:25:17 2.3 storm of 100 concurrent blocking HTTP queries (different keys, wait 8s each)
+# 16:25:27 2.4 storm of 100 concurrent blocking HTTP queries (different keys, wait 8s each)
+# 16:25:38 2.5 storm of 200 concurrent blocking HTTP queries (different keys, wait 8s each)
+# 16:25:49 3. five sequential reads
+# 16:25:53 4. calls to follower server-1 (server port), recorded on the leader as its connections from the follower
+write 0: 0.019 s Error=''; write 1: 0.091 s Error=''; write 2: 0.028 s Error=''; read 0: 0.045 s Error=''; read 1: 0.004 s Error=''; blocking read on its own stream (stream 1) while the writes ran on stream 3: (4.039026295999065, '{"Error": "", "Seq": 1, "ServiceMethod": "KVS.Get"}', 50)
+write 0: 0.025 s Error=''; write 1: 0.032 s Error=''; write 2: 0.027 s Error=''; read 0: 0.047 s Error=''; read 1: 0.050 s Error=''; blocking read on its own stream (stream 1) while the writes ran on stream 3: (4.2197335658129305, '{"Error": "", "Seq": 1, "ServiceMethod": "KVS.Get"}', 50)
+20 parallel sessions, one write each: max 0.062 s; errors ['']
+KVS.Get {"Key":"seq/1","AllowStale":true}: 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 75, "KnownLeader":
+KVS.Get {"Key":"seq/1"}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 75, "KnownLeader": true, "LastContact" ...
+KVS.Get {"Key":"seq/1","RequireConsistent":true}: 0.046 s; header {"Error": "", "Seq": 3, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 75, "KnownL
+Status.Leader : 0.000 s; header {"Error": "", "Seq": 4, "ServiceMethod": "Status.Leader"}; body "10.89.237.13:8300"
+Catalog.ListNodes : 0.001 s; header {"Error": "", "Seq": 5, "ServiceMethod": "Catalog.ListNodes"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 29, "KnownLeader": true, "LastContact": 0, "Node
+# 16:26:05 connections to the leader's port 8300 seen by the leader (netstat, after the workload)
+tcp        0      0 10.89.237.13:8300       10.89.237.13:44388      ESTABLISHED 
+tcp        0      0 10.89.237.13:8300       10.89.237.13:45254      ESTABLISHED 
+tcp        0      0 10.89.237.13:8300       10.89.237.13:34485      ESTABLISHED 
+tcp        0      0 10.89.237.13:34485      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:41198      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:41200      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:44388      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:44396      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:45250      10.89.237.13:8300       TIME_WAIT   
+tcp        0      0 10.89.237.13:45254      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:45951      10.89.237.13:8300       TIME_WAIT   
+tcp        0      0 10.89.237.13:8300       10.89.237.13:41198      ESTABLISHED 
+tcp        0      0 10.89.237.13:35169      10.89.237.12:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:37241      10.89.237.12:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:37725      10.89.237.12:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:56533      10.89.237.12:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:8300       10.89.237.13:44396      ESTABLISHED 
+tcp        0      0 10.89.237.13:40561      10.89.237.11:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:42377      10.89.237.11:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:55327      10.89.237.11:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:8300       10.89.237.13:41200      ESTABLISHED 

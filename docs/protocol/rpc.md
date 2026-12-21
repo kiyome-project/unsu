@@ -1,6 +1,6 @@
 # Consul RPC wire protocol
 
-Status: Phase 1 M2, 2026-12-21 (task 7: section 5.1 maps every Phase 1 HTTP route to its RPC method from a new capture, section 3.1 is an observed error reply, section 4 settles floats, section 6 gains an observed snapshot restore, section 8.7 is the first byte `0x55`; the rest keeps its Phase 0 draft text of 2026-12-20). Covers connection types, yamux multiplexing, msgpack-RPC framing, codec settings, the methods seen in one client agent to server capture, the snapshot stream connection, and (section 8, M6) what else arrives on the server RPC port: internal gRPC (`0x08`), server-to-server connections, `0x03` TLS and native TLS with ALPN. Per-method schemas beyond the observed field names, blocking-query behaviour, the Raft transport framing and the gossip stream type are *open* (marked below).
+Status: Phase 1 M4a, 2026-12-21 (task 4: section 9 is new, the server-side rules observed on 2.1.1: error replies of the RPC layer, no leader and `rpc_hold_timeout`, forwarding, blocking over RPC, a client agent's streams, the restore half-close; sections 6 and 7 updated. M2 task 7: section 5.1 maps every Phase 1 HTTP route to its RPC method from a new capture, section 3.1 is an observed error reply, section 4 settles floats, section 6 gains an observed snapshot restore, section 8.7 is the first byte `0x55`; the rest keeps its Phase 0 draft text of 2026-12-20). Covers connection types, yamux multiplexing, msgpack-RPC framing, codec settings, the methods seen in one client agent to server capture, the snapshot stream connection, and (section 8, M6) what else arrives on the server RPC port: internal gRPC (`0x08`), server-to-server connections, `0x03` TLS and native TLS with ALPN. Per-method schemas beyond the observed field names, blocking-query behaviour, the Raft transport framing and the gossip stream type are *open* (marked below).
 
 ## Sources (CR-1)
 
@@ -19,8 +19,10 @@ Status: Phase 1 M2, 2026-12-21 (task 7: section 5.1 maps every Phase 1 HTTP rout
 | Probe log `fixtures/wire/rpc-port/consul-2.1.1/probe-0x55.log` (`fixtures/wire/capture-rpc-port.sh probe55`, `fixtures/wire/probe-0x55.py`; same image, run twice) | observed | Section 8.7 |
 | `hashicorp/consul` at tag v1.16.1 (MPL-2.0, each file carries `SPDX-License-Identifier: MPL-2.0`): `agent/consul/{status,catalog,health,kvs,session,txn,coordinate,prepared_query,operator_raft,operator_autopilot}_endpoint.go` (method signatures only), `agent/structs/{structs,prepared_query,operator,txn}.go` (field lists of the request and reply structs), `proto/private/pboperator/operator.proto` | MPL-2.0 | Section 5.1: struct names, and the comparison of the observed field names with the v1.16.1 fields |
 | Go standard library, vendored `golang.org/x/net/http2/hpack` Huffman tables (`tables.go`, BSD-3-Clause, read from the dev image's Go tree) | BSD-3-Clause | Decoding the Huffman strings of the recorded gRPC headers (section 5.1) |
+| Black-box probes of 2.1.1 servers on a private `--internal` network, 2026-12-21: `fixtures/wire/rpc-port/rpc_probe.py` (own msgpack and yamux code, Python standard library), `rpc-behaviour.sh`, output in `fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/` (runs `errors-E1/E2`, `L-limits-*`, `S-slow-*`, `A0` to `A7`, `B-long-*`, `B2` to `B6`, `E-restore*`; same image) | observed | Section 9 (9.2, 9.3, 9.5, 9.7) |
+| Recordings on the accepting server of a client agent's and a follower's connections, three runs: `fixtures/wire/rpc-port/capture-forwarding.sh`, `tapproxy.py` (timestamping recorder), `decode_tap.py`, `storm_stats.py`, decoded output in `fixtures/wire/rpc-port/consul-2.1.1/forwarding*/` (same image) | observed | Section 9 (9.4, 9.5 mapping of `wait`, 9.6) |
 
-Nothing at v2.1.1 outside the captures and the binary's build info was read. The v1.16.1 structs are a base: the 2.1.1 wire shape was checked against the capture, and every difference is listed in section 5.
+Section 9 rests on observation only: no Consul, `net/rpc`, yamux or msgpack source was read for it, so it adds no licence row. Nothing at v2.1.1 outside the captures, the probes and the binary's build info was read. The v1.16.1 structs are a base: the 2.1.1 wire shape was checked against the capture, and every difference is listed in section 5.
 
 ## 1. Connection types by first byte
 
@@ -60,7 +62,7 @@ Observed: the client opens streams 1 and 3 with a window-update frame carrying S
 
 This capture contains client-to-server calls only; the server opened no streams. Server-opened calls to a client agent are *open*.
 
-Streams are reused for sequential calls and are not one-per-call: 20 calls ran over stream 1 and 2 over stream 3 (22 requests in all). The client agent keeps a separate stream for its blocking query: stream 3 carried two `Operator.FeatureGateGet` requests, the first answered at once (index 8), the second sent with `MinQueryIndex` 8 and `MaxQueryTime` 60 s and unanswered when the capture ended. `Seq` is one counter for the whole session: 1 on stream 1, 2 and 3 on stream 3, 4 to 22 on stream 1.
+Streams are reused for sequential calls and are not one-per-call: 20 calls ran over stream 1 and 2 over stream 3 (22 requests in all). The client agent keeps a separate stream for its blocking query: stream 3 carried two `Operator.FeatureGateGet` requests, the first answered at once (index 8), the second sent with `MinQueryIndex` 8 and `MaxQueryTime` 60 s and unanswered when the capture ended. `Seq` is one counter for the whole session: 1 on stream 1, 2 and 3 on stream 3, 4 to 22 on stream 1. Idle-stream reuse (at most 32 kept), the number of concurrent streams, and the keepalive pings every 30 s: section 9.4 and 9.6.
 
 ## 3. msgpack-RPC framing
 
@@ -78,6 +80,8 @@ Header keys are sorted byte-wise, so the response header writes `Error` first. T
 Three error replies were captured (`PreparedQuery.Get` of an unknown query ID; `Operator.RaftRemovePeerByID` and `Operator.RaftRemovePeerByAddress` with an ID or address that is not in the Raft configuration). In each, the response header carries a non-empty `Error` string and the body that follows is the **empty map `0x80`**, even for a method whose success reply is a large struct (`PreparedQuery.Get`). The first, as bytes: `83 a5 "Error" af "Query not found" a3 "Seq" 46 ad "ServiceMethod" b1 "PreparedQuery.Get" 80` (Seq 70 in the committed run; header keys stay sorted, section 3). The yamux stream stays open and carries the next call. The `Error` text is the bare message; the HTTP answer of the same call adds the prefix `rpc error making call: ` (`workload.log`: 404 `rpc error making call: Query not found`; 500 for the two Raft removals). A "not found" that is not an error is a normal reply: `Session.Renew` of an unknown ID has an empty `Error` and `Sessions` nil (HTTP 404), and `KVS.Get` of a missing key has `Entries` nil.
 
 `POST /v1/operator/raft/transfer-leader` is not a msgpack-RPC call (section 5.1); its failures are gRPC statuses.
+
+Errors of the RPC layer itself (unknown service or method, ill-formed `ServiceMethod`, undecodable header or body) and whether the stream stays open: section 9.2.
 
 Build info of the 2.1.1 binary (`go version -m`, Go go1.26.11): `github.com/hashicorp/yamux v0.1.2`, `github.com/hashicorp/go-msgpack/v2 v2.1.5`, `github.com/hashicorp/consul-net-rpc v0.0.0-20260422052036-0160352460d6`. v1.16.1 required yamux `v0.0.0-20211028200310-0bc27b27de87` and consul-net-rpc `v0.0.0-20221205195236-156cfab66a69` (with its own `go-msgpack/codec`).
 
@@ -206,15 +210,17 @@ Observed on `conns/001`, a `consul snapshot save`:
 
 Restore, observed on `rpc/consul-2.1.1-phase1/conns/002` (`PUT /v1/snapshot`): the client sends `0x05`, a header map with the same four keys and `Op` 1 (45 bytes in all), then the archive bytes at once (equal to the file `snapshot.snap` of that directory, which is the archive `conns/001` saved: both byte for byte). The server answers with one header of the same shape as in step 2 (104 bytes: `Error` empty, `Index` 0, `KnownLeader` false); nothing follows it. Whether the client half-closes after the archive is not visible in the recording (v1.16.1 below). The archive (57 records after the header) holds the cluster's throwaway Connect CA EC private key (type 14), as do the same bytes in `conns/001` and `conns/002`; see `secrets` in the PROVENANCE.
 
-From v1.16.1 (not observed): the server may forward the request to the leader (unless `AllowStale`) or to another datacenter. For `SnapshotRestore` the client half-closes its write side after the archive; the server restores, then answers with the response header. A non-empty `Error` in the header means failure. Restore with `AllowStale` is refused. All operations need a management-level ACL token when ACLs are on (v1.16.1).
+Half-close, observed on 2.1.1 (section 9.7, `E-restore*`): with the client's write side half-closed after the archive the server restores and answers in 0.04 to 0.05 s; **without the half-close it never answers** (nothing in 150 s); a half-close after half the archive gets the `Error` `failed to read snapshot file: failed to read or write snapshot data: unexpected EOF` in 0.00 s.
+
+From v1.16.1 (not observed): the server may forward the request to the leader (unless `AllowStale`) or to another datacenter. For `SnapshotRestore` the client half-closes its write side after the archive; the server restores, then answers with the response header (confirmed above). A non-empty `Error` in the header means failure. Restore with `AllowStale` is refused. All operations need a management-level ACL token when ACLs are on (v1.16.1).
 
 ## 7. Open items
 
 - Inner type byte of a `0x03` connection and the `0x07` flow on 2.1.1 (encrypted; v1.16.1 only, section 8.4). Native TLS from a real Consul dialer (only probes were observed; v1.16.1 uses it for WAN federation through mesh gateways).
 - Types `0x00`, `0x06`, `0x09` on 2.1.1; the Raft transport framing after `0x01`; gossip transports.
 - Why a nft rule in the dialling client agent's namespace (`fixtures/wire/capture.sh`) does not redirect the client's `0x08` connection (section 8.6).
-- Server-opened streams to client agents.
-- Blocking-query wake-ups and `NotModified` replies (error replies are settled: section 3.1).
+- Server-opened streams to client agents (none seen in any recording of section 9 either).
+- Blocking-query wake-ups over RPC (a write that wakes a blocked RPC read; the timing, clamp, default, jitter and `NotModified` are settled in section 9.5, the error replies in section 3.1 and 9.2). The rest of section 9.9.
 - The success reply of `OperatorService/TransferLeader` (section 5.1): the capture has a single server, so every call failed. Its request and reply messages are from v1.16.1's `.proto`; the 2.1.1 messages were not decoded beyond the request's field 1.
 - The first byte `0x55` against a Consul Enterprise server (section 8.7): only the community image was available, and v1.16.1 offers an unknown byte to an Enterprise hook before closing.
 - Reply field lists of `AutopilotConfig`, `AutopilotHealthReply` and the autopilot library `State` against v1.16.1 (section 5.1: names observed, not compared).
@@ -312,3 +318,137 @@ What it means for unsu (WIRE-005, reverse side):
 - Inside `0x03` TLS the byte reaches the type dispatch and is refused as unknown (`unrecognized RPC byte`), on both TLS-configured servers, with or without a client certificate when `verify_incoming` is unset. With `verify_incoming` a missing client certificate fails earlier.
 - A second server in the same group (`0x01` and `0x09` from a Go server arriving at an unsu server) is the other half of WIRE-005 and is not covered here.
 - *Open:* Consul Enterprise (v1.16.1 offers an unknown byte to an Enterprise hook before closing; no Enterprise image was used), and what a Go server logs for `0x55` after native TLS with an ALPN name (not probed: the negotiated name replaces the type byte, section 8.4).
+
+## 9. Server-side rules: no leader, forwarding, blocking, errors, restore (M4a task 4)
+
+Every fact here is an observation of Consul 2.1.1 as a black box, from hand-built msgpack-RPC sent to port 8300 and from recordings made on the accepting server. No Consul source was read for this section and no source licence applies (the Sources table has the rows). Where a fact is *open* it says so. Runs are named after the files in `fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/` (one probe output per file; reproduction in 9.8), run on 2026-12-21; `n` is the number of samples, and each probe was run twice or more. Times are wall-clock seconds measured by the probe from the send of the request to the reply header. Durations on the wire are nanoseconds.
+
+### 9.1 Method
+
+- A probe container on a private `--internal` podman network (static server addresses `10.89.236.11` to `.13`, `bootstrap_expect` 3, `datacenter` `unsu-ref`, no ACLs, nothing published, no agent with egress) runs `fixtures/wire/rpc-port/rpc_probe.py`: Python standard library only, its own msgpack and yamux code, no unsu code. It sends `0x04`, opens yamux streams (window-update SYN, section 2), answers pings, and sends a header map and a body map by hand. Strings are written in the old raw form, unsigned integers in unsigned forms (section 4).
+- The recordings of 9.5 and 9.6 use an nft redirect in each server's namespace and a timestamping proxy (`tapproxy.py`, decoded by `decode_tap.py` and `storm_stats.py`), the method of section 8 with timestamps.
+- Servers were stopped with `podman stop` (a clean shutdown) or `podman kill` (the address then answers nothing: "no route to host"). Behaviour for a crashed process whose host still answers with a TCP reset may differ in the minute after a leader dies (9.3).
+
+### 9.2 Errors at the RPC layer (extra item (a) of ruling R2)
+
+The request header is a msgpack map (section 3). Two kinds of failure were observed. The bytes of an error reply are as in section 3.1: header `Error`, `Seq`, `ServiceMethod`, then the body as the empty map `0x80`.
+
+**Kind 1: an error reply, then the server ends that stream.** The header has `Seq` and `ServiceMethod` of the request (as parsed), the body is `80`. After the reply the server half-closes the stream (a yamux FIN; no RST, no GoAway). A further request on the same stream is not answered; the session and a new stream are unaffected (run `errors-E1`, `errors-E2`, 26 cases each, equal outcomes; the same texts are in the server log as `[ERROR] agent.server.rpc: RPC error: conn=from=... error="..."`, `errors-E*.server-log.txt`).
+
+| Request | `Error` text (exact) |
+|---|---|
+| Unknown service, `Foo.Bar` | `rpc: can't find service Foo.Bar` |
+| Known service, unknown method: `Status.Nope`, `KVS.Nope` | `rpc: can't find method Status.Nope` (the full `ServiceMethod`) |
+| No dot: `StatusLeader` | `rpc: service/method request ill-formed: StatusLeader` |
+| `ServiceMethod` empty string, nil, or missing from the header; header map with a nil key | `rpc: service/method request ill-formed: ` (ends with a space; the reply header has `ServiceMethod` `""`; `Seq` is the request's, or 0 when the header had none or a nil key) |
+| `Status.` (empty method) | `rpc: can't find method Status.` |
+| `.Leader` (empty service) | `rpc: can't find service .Leader` |
+| `Status.Leader.X` | `rpc: can't find service Status.Leader.X` |
+| `status.leader` (lower case) | `rpc: can't find service status.leader` (names are case-sensitive) |
+| Body is a string | `codec.decoder: Only encoded map or array can be decoded into a struct. (valueType: 6)` |
+| Body is an integer (5) | `codec.decoder: Only encoded map or array can be decoded into a struct. (valueType: 2)` |
+| Body is an array `[1, 2]` | `codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 1, dec: 1` |
+| A body field of the wrong type (`Datacenter: 5`; `Key: 5` for `KVS.Get`) | `codec.decoder: readContainerLen: Unrecognized descriptor byte: hex: 5, dec: 5` (the byte is the first byte of the offending value) |
+| Body is the unused byte `0xc1` | `codec.decoder: currentEncodedType: Undeciphered descriptor: Unrecognized descriptor byte: hex: c1, dec: 193` |
+| Body map announces more pairs than it holds (truncated) | `i/o deadline reached`, **5.00 s** after the header (`errors-E*`, `S-slow-*`) |
+| Body is nil (`c0`) | **no error**: an empty request, answered normally (`Status.Leader` answered) |
+
+The body error texts come from the msgpack decoder and vary with the byte (`hex: 1`, `hex: 5`): a client cannot rely on them, only on the prefix `codec.decoder: `.  The same decoder errors in the *header* get no reply at all (next paragraph).
+
+**Kind 2: no reply at all.** The header itself cannot be decoded into the request header struct. The server sends nothing and half-closes the stream (FIN) at once; the session and other streams stay. The server log has `RPC error: ... error="rpc: server cannot decode request: <decoder text>"`. Observed for: `ServiceMethod` an integer (`... readContainerLen: Unrecognized descriptor byte: hex: 7, dec: 7`); `Seq` a string (`... Unhandled single-byte unsigned integer value: Unrecognized descriptor byte: a1`); a header that is a string, an array, or the byte `0xc1` (`... Only encoded map or array can be decoded into a struct. (valueType: 6)`, `... readContainerLen: ... hex: 1`, and for `0xc1` `rpc: request header exceeds maximum allowed size`); and a header map larger than **512 bytes**.
+
+**Header limit.** With a `ServiceMethod` string of n bytes the header is n + 23 bytes (raw16 string, 4-byte key `Seq`): 489 bytes (header 512) is read and answered with the ill-formed error, 490 bytes (header 513) and up (500, 1000, 1 MiB) gets kind 2 (`L-limits-1`, `L-limits-2`, and a bisection run, `h450` to `h495`). The 512 is a header cap, not a body cap.
+
+**Not errors of this layer** (the stream stays open and carries the next call, as section 3.1): an error the endpoint returns (`No path to datacenter` for an unknown `Datacenter` string, 0.001 s; `No cluster leader`, 9.3), and a request with `Seq` missing from the header (answered normally, reply `Seq` 0, the next call on the stream is answered; `errors-E*`).
+
+**Body size and time.** No body size limit was found. A `Status.Leader` body with a `Datacenter` string of 64 KiB, 1 MiB, 4 MiB, 16 MiB, 20 MiB and 32 MiB (`L-limits-1`, `-2`, `L-limits-big-1`, `-2`) was read in every run and answered `No path to datacenter`, and the same stream carried the next call. The reading has a deadline: **5 s from the end of the header** to the end of the body. A body that arrives later gets `i/o deadline reached` and the stream ends (kind 1). Evidence (`S-slow-1`, `S-slow-2`, n=2): header then a pause of 3 s or 4.5 s then the body is answered; a pause of 6 s fails at 5.00 s. A stream that is idle **before** the header (8 s, and a blocking query held for 10 minutes) is not cut by this deadline. Bodies of 48 MiB to 64 MiB (`L-limits-big-*`: `b50331648`, `b58000000`, `b64000000`, `b67000000`, `b67108864`) failed with `i/o deadline reached` at 5.25 to 5.40 s in both runs, which also loaded the host with a second cluster. In an earlier run on an idle host (terminal transcription, not saved) 48 MiB was accepted after 2.6 s, 58 000 000 bytes after 3.7 s and 67 000 000 bytes after 5.5 s (answered `No path to datacenter`), while 67 108 800 bytes and more failed at 5.2 s. So the failure follows the sender's speed: it is the 5 s deadline, and no size limit was found up to 67 MB (only the probe's sending speed bounded the test).
+
+### 9.3 No leader (`performance.rpc_hold_timeout`)
+
+State for the numbers below: three servers, two stopped (`podman stop`) for a minute or more, the third probed (`A2-no-leader`, `A3-*`), or a server started alone with `bootstrap_expect` 2 and so never elected (`A4-*`, `A6-*`). Every server in these states is a follower or candidate; Raft was trying elections.
+
+| Call on a server with no leader | Result |
+|---|---|
+| Write (`KVS.Apply`, `Session.Apply`), default read (`KVS.Get`, `Catalog.ListNodes`, `Health.ServiceNodes`), consistent read (`RequireConsistent`) | Held, then `Error` **`No cluster leader`** with the empty-map body, stream stays open (A2, A3, A4, n = 11 or 12 per call; no other text) |
+| `Status.Leader` | Answered at once: `Error` `""` and the body the **empty string** `""` (A2 pass 2, A6 x2; A2 pass 1, three seconds after the stop, still returned the dead leader's address) |
+| `Status.Peers` | Answered at once: the list of the Raft peers the server knows (three addresses on the 3-server cluster, `[]` on the never-elected server) |
+| Stale read (`AllowStale`) on a follower that **has data** | Answered at once from local state with **`KnownLeader` false** and `LastContact` = nanoseconds since the follower last heard from a leader: 45 596 938 178 (45.6 s) in A2 pass 1 and 113 735 643 937 (113.7 s) in pass 2, 68 s later and 68.1 s apart: it counts up |
+| Stale read on a server that **never had a leader** (no Raft state) | **Not** answered locally: held, then `No cluster leader` (10.29 and 12.08 s for `KVS.Get`, 7.62 and 9.62 s for `Catalog.ListNodes`, A6) |
+
+**Hold time.** The call is held at least `rpc_hold_timeout` and then answered with the error; the delay is not exactly the timeout.
+
+| Run | `rpc_hold_timeout` | n | min | median | max |
+|---|---|---|---|---|---|
+| `A3-write`, `A3-read-default`, `A3-listnodes-default` (columns in this order; 3-server cluster, 2 down) | default 7 s | 12 each | 7.40 / 7.31 / 8.95 | 8.9 / 10.1 / 10.7 | 14.3 / 12.3 / 18.5 |
+| `A4-solo-default-read`, `A4-solo-default-write` (never elected) | default 7 s | 12 and 11 | 7.07 / 7.57 | 8.5 / 8.9 | 13.5 / 14.4 |
+| `A4-solo-hold3-read`, `A4-solo-hold3-write` (config `performance { rpc_hold_timeout = "3s" }`) | 3 s | 12 each | 3.03 / 3.39 | 4.05 / 4.32 | 6.40 / 8.05 |
+
+So the minimum equals the configured hold (7 s, or 3 s) and the setting is honoured; the extra time (up to 11 s over 7 s, up to 5 s over 3 s, one 8.05 s sample) varies per call and its source is *open* (no jitter formula can be given from these runs; mean extra 2.1 to 4.6 s at 7 s and 1.2 to 1.6 s at 3 s). A write and a read wait alike. The 12th sample of `A4-solo-default-write` is the probe losing its connection when its server container was removed and is not counted (n = 11).
+
+**Just after the leader dies** (a leader is lost with a quorum left, `A5a`, `A5b`: `podman kill` of the leader, then calls on a follower, 3 servers, 2 remain). For about 10 s the follower still believes in the old leader: `Status.Leader` answered the dead leader's address, a stale read answered with `KnownLeader` **true** and `LastContact` 10 252 592 381 (10.25 s) in A5a. A write was forwarded to the dead address and failed after 9.62 s (A5a), 9.82 s (A5b) and 6.84 s (A2 pass 1, when two servers stopped) with `Error` **`rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection`**. Calls right after that behaved differently in the two runs: in A5a two calls (a write and a default read) failed at once, 0.000 s, with `Error` **`Raft leader not found in server lookup mapping`**; in A5b the next write succeeded after 1.14 s (election finished) and `Status.Leader` then showed the new leader. These two texts occur during a leader change, not in steady state. The 10 s of staleness may be an effect of the killed container's address not answering (the dial waits), so it is *open* whether a TCP reset shortens it.
+
+### 9.4 Forwarding
+
+Source: the recordings of the leader's port from the follower address (`forwarding/summary.txt`, `forwarding/follower-to-leader-messages.txt`, run 1; `forwarding-run2/`, run 2), `A0-with-leader`, `A7-maxstale-*`.
+
+- **Which calls are forwarded.** On a follower, a default read, a consistent read (`RequireConsistent`) and every write are forwarded to the leader; an `AllowStale` read is answered **locally**. Evidence: the client agent's 293 forwarded `KVS.Get` requests in run 1 are all `AllowStale` false, and the agent's own `?stale` blocking read never appeared on the follower-to-leader connection; a stale read right after a write on a follower returned `Entries` null and `Index` 1 while a default read returned the entry (index 111; A0), so the stale read is the follower's local copy; stale reads on a follower kept answering with `LastContact` > 0 with `MaxStaleDuration` 1 ns, 1 ms, 2 s and 10 s (A7, n = 5 per run, 2 runs), so `MaxStaleDuration` did not make the follower forward. *Open:* in run 1 two of the client agent's stale calls were forwarded (both `Catalog.NodeServiceList`, `AllowStale` true, `MaxStaleDuration` 2 s, at 2.5 s and 14.1 s after the connection opened); the probe could not reproduce a forwarded stale read, so the rule behind them is unknown.
+- **One session per follower and leader.** A follower holds **one** `0x04` yamux connection to the leader (`s3-from-11/000`: one file for the pair in run 1; run 2 has one per follower) and forwards every call on it. A new stream is opened for each call that is in flight at once, and an idle stream is reused for the next call: in run 1, 158 streams carried 391 requests on that connection; the client agent's burst of 150 concurrent blocking queries (9.6) became 150 concurrent forwarded streams, and in run 2 (200 queries) 201 requests were in flight on the one connection with no refusal, GoAway or RST. 20 sessions that each sent one write to the follower at once became 20 concurrent streams on that connection (all answered within 0.1 s, `par 20`). A blocking read on one stream does not delay writes on another stream of the same client session (`mix`: writes answered in 0.011 to 0.095 s while a 4 s blocking read was pending; n = 2 in run 1, 2 in run 2).
+- **The same connection also carries the follower's own calls** to the leader: `Status.RaftStats` every 2 s and the client agent's sync calls (section 8.3). The yamux session pings: **both sides send a ping (SYN) every 30 s** with an opaque value that counts 0, 1, ...; the peer answers with an ACK of the same value (`ping flags=1`, then `flags=2`; seen at 30.0 s and 60.0 s on the follower connection and on the client agent connection).
+- **The forwarded request is the client's request**: `MaxQueryTime`, `MinQueryIndex` and `AllowStale` arrive at the leader unchanged (for example `MaxQueryTime` 8 000 000 000 and 1 200 000 000 000 forwarded as sent). The follower numbers the requests with its own `Seq` (the `Seq` of the follower connection counts all calls on it: 12, 13, 16, 17, ...), not the client's `Seq`.
+
+### 9.5 Blocking queries over RPC (`MaxQueryTime`, `MinQueryIndex`, `AllowNotModifiedResponse`)
+
+**The server applies the rules**, not the client agent. The agent copies the HTTP `wait` into `MaxQueryTime` without clamping (recorded: `?wait=20m` is 1 200 000 000 000, `?wait=1h` is 3 600 000 000 000, `?wait=90s` is 90 000 000 000, `?wait=500ms` is 500 000 000; no `wait` and `wait=0` are both `MaxQueryTime` 0; `?index=N` is `MinQueryIndex` N; `?stale` is `AllowStale` true, `?consistent` is `RequireConsistent` true; run `forwarding/client-agent-messages.txt`), and the rules of `http-api.md` 3.4.1 hold for a probe that sends the fields itself, on a leader-forwarded read and on a stale read answered by a follower.
+
+| Run | `MaxQueryTime` sent | Replies after (s) | Result |
+|---|---|---|---|
+| `B-long-default-mqt0-1`, `-2`; `B-long-stale-mqt0-1`, `-2` (n = 4; default = forwarded to the leader, stale = local) | 0 | 306.8, 305.9; 308.5, 306.7 | The default wait is **300 s** plus 5.9 to 8.5 s (bound 300/16 = 18.75 s) |
+| `B-long-*-mqt11m-*` (n = 4) | 660 000 000 000 (11 m) | 610.7, 628.5; 627.0, 619.3 | **Clamped to 600 s**, extra 10.7 to 28.5 s (bound 600/16 = 37.5 s) |
+| `B-long-*-mqt20m-*` (n = 4) | 1 200 000 000 000 (20 m) | 610.3, 624.1; 616.3, 635.5 | Clamped to 600 s, extra 10.3 to 35.5 s |
+| `B3-jitter-1s` (n = 40) | 1 000 000 000 | min 1.003, median 1.031, max 1.064 | between `MaxQueryTime` and `MaxQueryTime` + 1/16 (1.0625) plus about 2 ms |
+| `B3-jitter-5s` (n = 12) | 5 000 000 000 | min 5.047, median 5.165, max 5.307 | bound 5.3125 |
+
+The jitter is a random addition of 0 to `MaxQueryTime`/16 to the clamped wait, as over HTTP. Whether its base is the clamped wait or the requested one is still *not decided* by these runs: all eight clamped samples (11 m and 20 m) are below 600/16 = 37.5 s (the largest 35.5 s); a requested-wait base would allow up to 75 s for 20 m, and four samples all below half the bound have probability 1/16. The numbers favour the clamped base.
+
+- **`MinQueryIndex` 0** returns at once with the current index, with or without a `MaxQueryTime` (`B2-minindex0-1`, `-2`: `KVS.Get` 0.001 to 0.006 s, `Catalog.ListNodes` 0.002 s, 2 calls each in 2 runs). An index **behind** the current one returns at once (`Catalog.ListNodes` with `MinQueryIndex` 1: 0.005 s and 0.002 s in `B2-*`, 0.001 s in `B4-*`). An index **ahead** of the current one blocks for the wait and returns the current index (`mix`: `MinQueryIndex` 2^40, `MaxQueryTime` 4 s: 4.04 to 4.25 s, n = 4, `Index` 44 and 50).
+- **`AllowNotModifiedResponse`**. When it is true, the request blocks the whole wait with `MinQueryIndex` equal to the current index and nothing changed, the reply has **`NotModified` true**, `Index` equal to `MinQueryIndex`, `KnownLeader` true and **the payload field nil** (`Nodes` null for `Catalog.ListNodes`, `Services` null for `Catalog.ListServices`; `B4-notmodified-1`, `-2`, 2.00 to 2.09 s for a 2 s wait, 4 calls). With the flag false, the same call returns the full payload and `NotModified` false. A call whose `MinQueryIndex` is behind the current index answers at once with the full payload and `NotModified` false (B4). Only **`Catalog.ListNodes` and `Catalog.ListServices`** returned `NotModified` true; the other methods tried ignored the flag and answered the full reply after the wait with `NotModified` false: `KVS.Get`, `KVS.List`, `KVS.ListKeys`, `Health.ServiceNodes`, `Catalog.ServiceNodes`, `Catalog.NodeServices`, `Health.NodeChecks`, `Health.ChecksInState`, `Session.List`, `Coordinate.ListNodes`, `PreparedQuery.List` (`B5-*`, 2 runs, equal); `Catalog.NodeServiceList`, `Internal.ServiceDump`, `Internal.NodeDump`, `Internal.NodeInfo`, `Intention.List`, `Catalog.ServiceList`, `Health.ServiceChecks`, `Catalog.GatewayServices` (`B6-*`, 2 runs, equal). Two further calls of `B6` (`ConfigEntry.List`, `ConfigEntry.ListAll`) were not blocked by index and are not interpreted. Methods other than these 21 were not tried. A write that wakes a blocked RPC read was not run (the HTTP wake-ups are in `http-api.md` 3.4.2).
+
+### 9.6 Streams of a client agent (extra item (b) of ruling R2)
+
+Source: `forwarding/summary.txt` (run 1) and `forwarding-run2/summary.txt` (run 2): a Go client agent on the `reference`-like cluster, with N blocking HTTP queries sent to the agent at once (`curl ... /v1/kv/stormK/I?index=1&wait=8s`, different keys, so N concurrent `KVS.Get` blocking reads).
+
+- The agent opens **one stream per call that is in flight** on one `0x04` connection, and sends a request on the new stream at once. Bursts of 60, 60 and 150 (run 1), 40, 40, 100, 100 and 193 (run 2; of the 200 curl processes of the last burst 193 requests fell into the burst) and 60 and 60 (run 3) were each carried on as many distinct streams as there were requests, all sent within 0.014 to 0.081 s, with no refusal, no GoAway, no RST and no error reply. The highest number of requests without a reply on one agent connection was **159** (run 1) and **201** (run 2); stream ids reached 431 in run 1. **No upper limit on concurrent streams was seen** up to 201.
+- The agent **keeps at most 32 idle streams for reuse** and closes the others. After a burst, the next burst reused at most 32 streams and opened the rest as new streams: run 1, bursts of 60 (0 reused), 60 (32 reused, 28 new), 150 (32 reused, 118 new); run 2, 40 (0), 40 (31 reused, 9 new), 100 (32 reused, 68 new), 100 (32, 68), 193 (32 reused, 161 new); run 3, 60 (1, 59), 60 (32, 28). Run 3 recorded the closes: the client sent a FIN for 57 of its 97 streams (28 + 28 + 1) and no RST; the server answered each FIN with its own (`forwarding-run3/summary.txt`).
+- Sequential calls reuse the same stream (section 2): after the bursts, five sequential reads ran on one stream.
+- A call whose HTTP client has gone (curl stopped after 3 s) keeps its stream busy until the server replies (`MaxQueryTime`), so abandoned blocking queries hold streams too: in the first part of run 1 each abandoned blocking read took a new stream (streams 5, 7, 9, 11).
+- The client agent normally holds **one** `0x04` connection and one `0x08` connection to one server (run 1: `s1-from-31/000` is `0x08`, `001` is `0x04`); a second short `0x04` connection to another server appeared in run 2 (`s3-from-31/001`, 4 requests in 10.9 s, then no traffic).
+- The agent pings the server every 30 s on its connection and answers the server's ping (9.4).
+
+What this means for `max_streams` (not a fact, for the unsu ruling): a server should accept at least the number of blocking queries the agents' HTTP clients can have open at once, plus a margin. The agent has no stream cap of its own that these runs reached (largest 201 in flight on one connection, no refusal), so the cap is the server's choice, and a follower's forwarding connection carries the sum of its clients' concurrent calls (201 on one connection with a single client agent).
+
+### 9.7 Snapshot restore: half-close (`0x05`, `Op` 1)
+
+Probe: `0x05`, the 45-byte header with `Op` 1 (section 6), then the 4326-byte archive of `fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap`, on a single-server cluster (`E-restore`, `E-restore-hold150`, n = 2 per mode).
+
+| What the client does after the archive | Server |
+|---|---|
+| Half-closes its write side (TCP FIN) | Restores (`restored user snapshot` in the log) and answers one header of the shape of section 6 step 2 (104 bytes, `Error` `""`, `Index` 0, `KnownLeader` false) after **0.04 to 0.05 s**, then closes |
+| Sends the whole archive and does **not** half-close | **No reply and no close**: nothing within 25 s (n = 2) and nothing within 150 s (n = 1, `E-restore-hold150`); the server waits for the end of the stream |
+| Half-closes after half the archive | Answers after 0.00 s with a 189-byte header whose `Error` is **`failed to read snapshot file: failed to read or write snapshot data: unexpected EOF`**, then closes; the server log has `[ERROR] agent.server: Failed to close snapshot decompressor: error="unexpected EOF"` (n = 2) |
+
+So the end of the archive is the end of the stream: the server needs the half-close to answer. This settles the open question of section 6 for 2.1.1 (section 6 had it from v1.16.1 only). 
+
+### 9.8 Reproduction
+
+- `fixtures/wire/rpc-port/rpc-behaviour.sh up | probe N ARGS | solo N | single | stop N | start N | down` builds the networks and runs `rpc_probe.py` (scenarios `errors`, `limits`, `slow`, `calls`, `block`, `mix`, `par`, `restore`); the file names above are the outputs of those scenarios, with the call lists named in the first line of each file.
+- `fixtures/wire/rpc-port/capture-forwarding.sh [OUTDIR]` runs 9.4 and 9.6 (set `STORM="40 40 100"` to change the burst sizes). Only the decoded summaries of the three runs (and the message lists of run 1) are committed; the raw recordings are about 2.7 MB per run and the script regenerates them.
+- Raw per-run output (second runs equal the first apart from times and addresses) is in the files named in the sections above.
+
+### 9.9 What the settled facts leave *open*
+
+- The extra hold time beyond `rpc_hold_timeout` (up to +11 s at 7 s) and whether its distribution is a jitter or a retry artefact.
+- Whether a follower that finds its leader dead by a TCP reset (not an unreachable address) answers `No cluster leader` sooner than the 6.8 to 9.8 s of 9.3, and when the two leader-change texts appear.
+- The rule that forwarded two stale `Catalog.NodeServiceList` calls of the client agent (9.4).
+- Whether the base of the jitter is the clamped or the requested wait (9.5).
+- `NotModified` for methods other than the 21 tried; `AllowNotModifiedResponse` on a woken (not timed-out) query.
+- The agent's idle-stream limit of 32 as a configuration value, and whether it depends on the connection (only one agent version was observed).

@@ -1,0 +1,6 @@
+# A6 run 1: a server that never had a leader (bootstrap_expect 2, alone), 16:24:00
+Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body ""
+Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body []
+KVS.Get {"Key":"a0","AllowStale":true}: 10.291 s; header {"Error": "No cluster leader", "Seq": 3, "ServiceMethod": "KVS.Get"}; body {}
+Catalog.ListNodes {"AllowStale":true}: 7.622 s; header {"Error": "No cluster leader", "Seq": 4, "ServiceMethod": "Catalog.ListNodes"}; body {}
+Status.Leader : 0.001 s; header {"Error": "", "Seq": 5, "ServiceMethod": "Status.Leader"}; body ""

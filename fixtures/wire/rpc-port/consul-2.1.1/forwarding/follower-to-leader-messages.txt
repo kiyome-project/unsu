@@ -1,0 +1,1166 @@
+    0.0083 c2s stream 1 msg Status.RaftStats Seq=12
+    0.0083 c2s stream 1 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+    0.0092 s2c stream 1 msg Status.RaftStats Seq=12 Error=''
+    1.9985 c2s stream 1 msg Status.RaftStats Seq=13
+    1.9985 c2s stream 1 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+    1.9990 s2c stream 1 msg Status.RaftStats Seq=13 Error=''
+    2.4775 c2s stream 1 msg Catalog.NodeServiceList Seq=16
+    2.4775 c2s stream 1 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=True keys=16
+    2.5185 s2c stream 1 msg Catalog.NodeServiceList Seq=16 Error=''
+    2.6064 c2s stream 1 msg Catalog.Register Seq=17
+    2.6064 c2s stream 1 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=15
+    2.6596 s2c stream 1 msg Catalog.Register Seq=17 Error=''
+    3.5375 c2s stream 1 msg ConnectCA.Roots Seq=18
+    3.5375 c2s stream 1 body MaxQueryTime=600000000000 MinQueryIndex=0 AllowStale=False keys=16
+    3.5383 s2c stream 1 msg ConnectCA.Roots Seq=18 Error=''
+    3.5391 c2s stream 1 msg ConnectCA.Roots Seq=19
+    3.5391 c2s stream 1 body MaxQueryTime=600000000000 MinQueryIndex=11 AllowStale=False keys=16
+    3.5400 c2s stream 3 msg ConnectCA.Sign Seq=20
+    3.5400 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=3
+    3.5997 s2c stream 3 msg ConnectCA.Sign Seq=20 Error=''
+    3.9983 c2s stream 3 msg Status.RaftStats Seq=21
+    3.9983 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+    3.9988 s2c stream 3 msg Status.RaftStats Seq=21 Error=''
+    4.7415 c2s stream 3 msg Operator.RaftGetConfiguration Seq=24
+    4.7415 c2s stream 3 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=16
+    4.7421 s2c stream 3 msg Operator.RaftGetConfiguration Seq=24 Error=''
+    5.9990 c2s stream 3 msg Status.RaftStats Seq=26
+    5.9990 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+    5.9996 s2c stream 3 msg Status.RaftStats Seq=26 Error=''
+    7.9987 c2s stream 3 msg Status.RaftStats Seq=29
+    7.9987 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+    7.9991 s2c stream 3 msg Status.RaftStats Seq=29 Error=''
+    9.9984 c2s stream 3 msg Status.RaftStats Seq=33
+    9.9984 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+    9.9990 s2c stream 3 msg Status.RaftStats Seq=33 Error=''
+   11.9982 c2s stream 3 msg Status.RaftStats Seq=34
+   11.9982 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   11.9988 s2c stream 3 msg Status.RaftStats Seq=34 Error=''
+   12.1824 c2s stream 3 msg Coordinate.Update Seq=37
+   12.1824 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=5
+   12.2301 s2c stream 3 msg Coordinate.Update Seq=37 Error=''
+   12.7995 c2s stream 3 msg Coordinate.Update Seq=38
+   12.7995 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=5
+   12.7998 s2c stream 3 msg Coordinate.Update Seq=38 Error=''
+   13.9982 c2s stream 3 msg Status.RaftStats Seq=39
+   13.9982 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   13.9986 s2c stream 3 msg Status.RaftStats Seq=39 Error=''
+   14.0750 c2s stream 3 msg Catalog.NodeServiceList Seq=42
+   14.0750 c2s stream 3 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=True keys=16
+   14.0757 s2c stream 3 msg Catalog.NodeServiceList Seq=42 Error=''
+   14.0763 c2s stream 3 msg Catalog.Register Seq=43
+   14.0763 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=15
+   14.1278 s2c stream 3 msg Catalog.Register Seq=43 Error=''
+   15.9986 c2s stream 3 msg Status.RaftStats Seq=45
+   15.9986 c2s stream 3 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   15.9991 s2c stream 3 msg Status.RaftStats Seq=45 Error=''
+   16.9511 c2s stream 3 msg Operator.RaftGetConfiguration Seq=47
+   16.9511 c2s stream 3 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=16
+   16.9982 s2c stream 3 msg Operator.RaftGetConfiguration Seq=47 Error=''
+   17.2303 c2s stream 3 msg KVS.Get Seq=48
+   17.2303 c2s stream 3 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   17.2743 s2c stream 3 msg KVS.Get Seq=48 Error=''
+   17.4442 c2s stream 3 msg KVS.Get Seq=49
+   17.4442 c2s stream 3 body MaxQueryTime=0 MinQueryIndex=1 AllowStale=False keys=14
+   17.9983 c2s stream 5 msg Status.RaftStats Seq=52
+   17.9983 c2s stream 5 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   17.9988 s2c stream 5 msg Status.RaftStats Seq=52 Error=''
+   19.9990 c2s stream 5 msg Status.RaftStats Seq=55
+   19.9990 c2s stream 5 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   19.9996 s2c stream 5 msg Status.RaftStats Seq=55 Error=''
+   21.6233 c2s stream 5 msg KVS.Get Seq=56
+   21.6233 c2s stream 5 body MaxQueryTime=90000000000 MinQueryIndex=1 AllowStale=False keys=14
+   21.9982 c2s stream 7 msg Status.RaftStats Seq=59
+   21.9982 c2s stream 7 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   21.9987 s2c stream 7 msg Status.RaftStats Seq=59 Error=''
+   23.9983 c2s stream 7 msg Status.RaftStats Seq=60
+   23.9983 c2s stream 7 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   23.9988 s2c stream 7 msg Status.RaftStats Seq=60 Error=''
+   25.8116 c2s stream 7 msg KVS.Get Seq=63
+   25.8116 c2s stream 7 body MaxQueryTime=1200000000000 MinQueryIndex=1 AllowStale=False keys=14
+   25.9987 c2s stream 9 msg Status.RaftStats Seq=66
+   25.9987 c2s stream 9 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   25.9992 s2c stream 9 msg Status.RaftStats Seq=66 Error=''
+   27.9982 c2s stream 9 msg Status.RaftStats Seq=67
+   27.9982 c2s stream 9 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   27.9987 s2c stream 9 msg Status.RaftStats Seq=67 Error=''
+   29.9986 c2s stream 9 msg Status.RaftStats Seq=70
+   29.9986 c2s stream 9 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   30.0011 c2s stream 11 msg KVS.Get Seq=73
+   30.0011 c2s stream 11 body MaxQueryTime=0 MinQueryIndex=1 AllowStale=False keys=14
+   30.0097 s2c stream 9 msg Status.RaftStats Seq=70 Error=''
+   31.9983 c2s stream 9 msg Status.RaftStats Seq=75
+   31.9983 c2s stream 9 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   31.9986 s2c stream 9 msg Status.RaftStats Seq=75 Error=''
+   33.6263 c2s stream 9 msg Coordinate.Update Seq=77
+   33.6263 c2s stream 9 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=5
+   33.6702 s2c stream 9 msg Coordinate.Update Seq=77 Error=''
+   33.9993 c2s stream 9 msg Status.RaftStats Seq=80
+   33.9993 c2s stream 9 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   34.0461 s2c stream 9 msg Status.RaftStats Seq=80 Error=''
+   34.1810 c2s stream 9 msg KVS.Get Seq=81
+   34.1810 c2s stream 9 body MaxQueryTime=3600000000000 MinQueryIndex=1 AllowStale=False keys=14
+   34.2687 c2s stream 13 msg Coordinate.Update Seq=82
+   34.2687 c2s stream 13 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=5
+   34.2691 s2c stream 13 msg Coordinate.Update Seq=82 Error=''
+   35.9989 c2s stream 13 msg Status.RaftStats Seq=84
+   35.9989 c2s stream 13 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   35.9994 s2c stream 13 msg Status.RaftStats Seq=84 Error=''
+   37.9987 c2s stream 13 msg Status.RaftStats Seq=88
+   37.9987 c2s stream 13 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   37.9993 s2c stream 13 msg Status.RaftStats Seq=88 Error=''
+   38.4142 c2s stream 13 msg KVS.Get Seq=89
+   38.4142 c2s stream 13 body MaxQueryTime=30000000000 MinQueryIndex=0 AllowStale=False keys=14
+   38.4147 s2c stream 13 msg KVS.Get Seq=89 Error=''
+   39.6066 c2s stream 13 msg KVS.Get Seq=90
+   39.6066 c2s stream 13 body MaxQueryTime=30000000000 MinQueryIndex=0 AllowStale=False keys=14
+   39.6069 s2c stream 13 msg KVS.Get Seq=90 Error=''
+   39.9983 c2s stream 13 msg Status.RaftStats Seq=92
+   39.9983 c2s stream 13 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   40.0421 s2c stream 13 msg Status.RaftStats Seq=92 Error=''
+   40.7784 c2s stream 13 msg KVS.Get Seq=94
+   40.7784 c2s stream 13 body MaxQueryTime=500000000 MinQueryIndex=1 AllowStale=False keys=14
+   41.3110 s2c stream 13 msg KVS.Get Seq=94 Error=''
+   41.9982 c2s stream 13 msg Status.RaftStats Seq=95
+   41.9982 c2s stream 13 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   41.9986 s2c stream 13 msg Status.RaftStats Seq=95 Error=''
+   42.5012 c2s stream 13 msg Catalog.ListNodes Seq=98
+   42.5012 c2s stream 13 body MaxQueryTime=90000000000 MinQueryIndex=1 AllowStale=False keys=16
+   42.5016 s2c stream 13 msg Catalog.ListNodes Seq=98 Error=''
+   43.7141 c2s stream 13 msg Catalog.ListNodes Seq=99
+   43.7141 c2s stream 13 body MaxQueryTime=0 MinQueryIndex=1 AllowStale=False keys=16
+   43.7147 s2c stream 13 msg Catalog.ListNodes Seq=99 Error=''
+   43.9986 c2s stream 13 msg Status.RaftStats Seq=102
+   43.9986 c2s stream 13 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   44.0420 s2c stream 13 msg Status.RaftStats Seq=102 Error=''
+   45.9983 c2s stream 13 msg Status.RaftStats Seq=104
+   45.9983 c2s stream 13 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   45.9988 s2c stream 13 msg Status.RaftStats Seq=104 Error=''
+   47.9991 c2s stream 13 msg Status.RaftStats Seq=106
+   47.9991 c2s stream 13 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   48.0421 s2c stream 13 msg Status.RaftStats Seq=106 Error=''
+   49.0871 c2s stream 13 msg KVS.Get Seq=109
+   49.0871 c2s stream 13 body MaxQueryTime=90000000000 MinQueryIndex=1 AllowStale=False keys=14
+   49.9988 c2s stream 15 msg Status.RaftStats Seq=112
+   49.9988 c2s stream 15 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   49.9991 s2c stream 15 msg Status.RaftStats Seq=112 Error=''
+   50.2788 c2s stream 15 msg Coordinate.Update Seq=113
+   50.2788 c2s stream 15 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=5
+   50.3220 s2c stream 15 msg Coordinate.Update Seq=113 Error=''
+   51.9982 c2s stream 15 msg Status.RaftStats Seq=114
+   51.9982 c2s stream 15 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   52.0460 s2c stream 15 msg Status.RaftStats Seq=114 Error=''
+   53.9982 c2s stream 15 msg Status.RaftStats Seq=118
+   53.9982 c2s stream 15 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   53.9986 s2c stream 15 msg Status.RaftStats Seq=118 Error=''
+   55.2800 c2s stream 15 msg KVS.Get Seq=120
+   55.2800 c2s stream 15 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.2800 c2s stream 17 msg KVS.Get Seq=121
+   55.2800 c2s stream 17 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.2800 c2s stream 19 msg KVS.Get Seq=122
+   55.2800 c2s stream 19 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.2838 c2s stream 21 msg KVS.Get Seq=123
+   55.2838 c2s stream 21 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3268 c2s stream 23 msg KVS.Get Seq=124
+   55.3268 c2s stream 23 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3268 c2s stream 25 msg KVS.Get Seq=125
+   55.3268 c2s stream 25 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3268 c2s stream 27 msg KVS.Get Seq=126
+   55.3268 c2s stream 27 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3268 c2s stream 29 msg KVS.Get Seq=127
+   55.3268 c2s stream 29 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3269 c2s stream 31 msg KVS.Get Seq=128
+   55.3269 c2s stream 31 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3269 c2s stream 33 msg KVS.Get Seq=129
+   55.3269 c2s stream 33 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3269 c2s stream 35 msg KVS.Get Seq=130
+   55.3269 c2s stream 35 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3269 c2s stream 37 msg KVS.Get Seq=132
+   55.3269 c2s stream 37 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3269 c2s stream 39 msg KVS.Get Seq=131
+   55.3269 c2s stream 39 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3279 c2s stream 41 msg KVS.Get Seq=133
+   55.3279 c2s stream 41 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3281 c2s stream 43 msg KVS.Get Seq=134
+   55.3281 c2s stream 43 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3281 c2s stream 91 msg KVS.Get Seq=135
+   55.3281 c2s stream 91 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3282 c2s stream 93 msg KVS.Get Seq=136
+   55.3282 c2s stream 93 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3282 c2s stream 45 msg KVS.Get Seq=139
+   55.3282 c2s stream 45 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3282 c2s stream 95 msg KVS.Get Seq=137
+   55.3282 c2s stream 95 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3282 c2s stream 47 msg KVS.Get Seq=138
+   55.3282 c2s stream 47 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3283 c2s stream 51 msg KVS.Get Seq=140
+   55.3283 c2s stream 51 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3283 c2s stream 55 msg KVS.Get Seq=141
+   55.3283 c2s stream 55 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3283 c2s stream 53 msg KVS.Get Seq=142
+   55.3283 c2s stream 53 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3285 c2s stream 89 msg KVS.Get Seq=145
+   55.3285 c2s stream 89 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3285 c2s stream 101 msg KVS.Get Seq=146
+   55.3285 c2s stream 101 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3287 c2s stream 49 msg KVS.Get Seq=144
+   55.3287 c2s stream 49 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3287 c2s stream 61 msg KVS.Get Seq=143
+   55.3287 c2s stream 61 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3287 c2s stream 57 msg KVS.Get Seq=147
+   55.3287 c2s stream 57 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3287 c2s stream 59 msg KVS.Get Seq=148
+   55.3287 c2s stream 59 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3287 c2s stream 63 msg KVS.Get Seq=149
+   55.3287 c2s stream 63 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3287 c2s stream 65 msg KVS.Get Seq=150
+   55.3287 c2s stream 65 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3289 c2s stream 67 msg KVS.Get Seq=151
+   55.3289 c2s stream 67 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3289 c2s stream 97 msg KVS.Get Seq=153
+   55.3289 c2s stream 97 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3290 c2s stream 71 msg KVS.Get Seq=155
+   55.3290 c2s stream 71 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3291 c2s stream 105 msg KVS.Get Seq=152
+   55.3291 c2s stream 105 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3293 c2s stream 107 msg KVS.Get Seq=156
+   55.3293 c2s stream 107 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3293 c2s stream 83 msg KVS.Get Seq=158
+   55.3293 c2s stream 83 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3293 c2s stream 69 msg KVS.Get Seq=157
+   55.3293 c2s stream 69 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3293 c2s stream 99 msg KVS.Get Seq=154
+   55.3293 c2s stream 99 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3293 c2s stream 73 msg KVS.Get Seq=160
+   55.3293 c2s stream 73 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3302 c2s stream 103 msg KVS.Get Seq=166
+   55.3302 c2s stream 103 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3302 c2s stream 111 msg KVS.Get Seq=167
+   55.3302 c2s stream 111 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3302 c2s stream 77 msg KVS.Get Seq=159
+   55.3302 c2s stream 77 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3302 c2s stream 85 msg KVS.Get Seq=161
+   55.3302 c2s stream 85 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3302 c2s stream 81 msg KVS.Get Seq=165
+   55.3302 c2s stream 81 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3303 c2s stream 109 msg KVS.Get Seq=168
+   55.3303 c2s stream 109 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3304 c2s stream 75 msg KVS.Get Seq=163
+   55.3304 c2s stream 75 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3304 c2s stream 87 msg KVS.Get Seq=164
+   55.3304 c2s stream 87 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3304 c2s stream 79 msg KVS.Get Seq=162
+   55.3304 c2s stream 79 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3304 c2s stream 113 msg KVS.Get Seq=169
+   55.3304 c2s stream 113 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3304 c2s stream 115 msg KVS.Get Seq=170
+   55.3304 c2s stream 115 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3305 c2s stream 119 msg KVS.Get Seq=171
+   55.3305 c2s stream 119 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3305 c2s stream 121 msg KVS.Get Seq=172
+   55.3305 c2s stream 121 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3305 c2s stream 127 msg KVS.Get Seq=173
+   55.3305 c2s stream 127 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3305 c2s stream 125 msg KVS.Get Seq=175
+   55.3305 c2s stream 125 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3305 c2s stream 129 msg KVS.Get Seq=176
+   55.3305 c2s stream 129 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3306 c2s stream 117 msg KVS.Get Seq=174
+   55.3306 c2s stream 117 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3306 c2s stream 123 msg KVS.Get Seq=177
+   55.3306 c2s stream 123 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3306 c2s stream 131 msg KVS.Get Seq=178
+   55.3306 c2s stream 131 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.3306 c2s stream 133 msg KVS.Get Seq=179
+   55.3306 c2s stream 133 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   55.9981 c2s stream 135 msg Status.RaftStats Seq=182
+   55.9981 c2s stream 135 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   55.9986 s2c stream 135 msg Status.RaftStats Seq=182 Error=''
+   57.9980 c2s stream 135 msg Status.RaftStats Seq=185
+   57.9980 c2s stream 135 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   57.9985 s2c stream 135 msg Status.RaftStats Seq=185 Error=''
+   59.9985 c2s stream 135 msg Status.RaftStats Seq=187
+   59.9985 c2s stream 135 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   59.9990 s2c stream 135 msg Status.RaftStats Seq=187 Error=''
+   61.1516 c2s stream 135 msg Coordinate.Update Seq=189
+   61.1516 c2s stream 135 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=5
+   61.1519 s2c stream 135 msg Coordinate.Update Seq=189 Error=''
+   61.9992 c2s stream 135 msg Status.RaftStats Seq=192
+   61.9992 c2s stream 135 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   61.9996 s2c stream 135 msg Status.RaftStats Seq=192 Error=''
+   63.3052 s2c stream 21 msg KVS.Get Seq=123 Error=''
+   63.3271 s2c stream 15 msg KVS.Get Seq=120 Error=''
+   63.3665 s2c stream 19 msg KVS.Get Seq=122 Error=''
+   63.3818 s2c stream 95 msg KVS.Get Seq=137 Error=''
+   63.3876 s2c stream 103 msg KVS.Get Seq=166 Error=''
+   63.3960 s2c stream 113 msg KVS.Get Seq=169 Error=''
+   63.4039 s2c stream 17 msg KVS.Get Seq=121 Error=''
+   63.4226 s2c stream 107 msg KVS.Get Seq=156 Error=''
+   63.4334 s2c stream 111 msg KVS.Get Seq=167 Error=''
+   63.4367 s2c stream 101 msg KVS.Get Seq=146 Error=''
+   63.4368 s2c stream 61 msg KVS.Get Seq=143 Error=''
+   63.4368 s2c stream 131 msg KVS.Get Seq=178 Error=''
+   63.4445 s2c stream 117 msg KVS.Get Seq=174 Error=''
+   63.4477 s2c stream 45 msg KVS.Get Seq=139 Error=''
+   63.4581 s2c stream 85 msg KVS.Get Seq=161 Error=''
+   63.4581 s2c stream 25 msg KVS.Get Seq=125 Error=''
+   63.4743 s2c stream 125 msg KVS.Get Seq=175 Error=''
+   63.4834 s2c stream 75 msg KVS.Get Seq=163 Error=''
+   63.4937 s2c stream 81 msg KVS.Get Seq=165 Error=''
+   63.4988 s2c stream 41 msg KVS.Get Seq=133 Error=''
+   63.5009 s2c stream 57 msg KVS.Get Seq=147 Error=''
+   63.5269 s2c stream 39 msg KVS.Get Seq=131 Error=''
+   63.5301 s2c stream 27 msg KVS.Get Seq=126 Error=''
+   63.5303 s2c stream 115 msg KVS.Get Seq=170 Error=''
+   63.5423 s2c stream 77 msg KVS.Get Seq=159 Error=''
+   63.5455 s2c stream 59 msg KVS.Get Seq=148 Error=''
+   63.5466 s2c stream 29 msg KVS.Get Seq=127 Error=''
+   63.5590 s2c stream 65 msg KVS.Get Seq=150 Error=''
+   63.5661 s2c stream 83 msg KVS.Get Seq=158 Error=''
+   63.5702 s2c stream 129 msg KVS.Get Seq=176 Error=''
+   63.5744 s2c stream 97 msg KVS.Get Seq=153 Error=''
+   63.5744 s2c stream 23 msg KVS.Get Seq=124 Error=''
+   63.5848 s2c stream 133 msg KVS.Get Seq=179 Error=''
+   63.5848 s2c stream 67 msg KVS.Get Seq=151 Error=''
+   63.6012 s2c stream 43 msg KVS.Get Seq=134 Error=''
+   63.6076 s2c stream 71 msg KVS.Get Seq=155 Error=''
+   63.6087 s2c stream 49 msg KVS.Get Seq=144 Error=''
+   63.6098 s2c stream 69 msg KVS.Get Seq=157 Error=''
+   63.6198 s2c stream 37 msg KVS.Get Seq=132 Error=''
+   63.6291 s2c stream 127 msg KVS.Get Seq=173 Error=''
+   63.6444 s2c stream 31 msg KVS.Get Seq=128 Error=''
+   63.6608 s2c stream 35 msg KVS.Get Seq=130 Error=''
+   63.6694 s2c stream 53 msg KVS.Get Seq=142 Error=''
+   63.7218 s2c stream 119 msg KVS.Get Seq=171 Error=''
+   63.7227 s2c stream 93 msg KVS.Get Seq=136 Error=''
+   63.7320 s2c stream 33 msg KVS.Get Seq=129 Error=''
+   63.7350 s2c stream 63 msg KVS.Get Seq=149 Error=''
+   63.7411 s2c stream 79 msg KVS.Get Seq=162 Error=''
+   63.7543 s2c stream 51 msg KVS.Get Seq=140 Error=''
+   63.7825 s2c stream 89 msg KVS.Get Seq=145 Error=''
+   63.7848 s2c stream 105 msg KVS.Get Seq=152 Error=''
+   63.7848 s2c stream 55 msg KVS.Get Seq=141 Error=''
+   63.7929 s2c stream 91 msg KVS.Get Seq=135 Error=''
+   63.8151 s2c stream 123 msg KVS.Get Seq=177 Error=''
+   63.8151 s2c stream 47 msg KVS.Get Seq=138 Error=''
+   63.8183 s2c stream 73 msg KVS.Get Seq=160 Error=''
+   63.8336 s2c stream 121 msg KVS.Get Seq=172 Error=''
+   63.8346 s2c stream 99 msg KVS.Get Seq=154 Error=''
+   63.8378 s2c stream 109 msg KVS.Get Seq=168 Error=''
+   63.8592 s2c stream 87 msg KVS.Get Seq=164 Error=''
+   63.9990 c2s stream 87 msg Status.RaftStats Seq=193
+   63.9990 c2s stream 87 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   64.0423 s2c stream 87 msg Status.RaftStats Seq=193 Error=''
+   65.9982 c2s stream 87 msg Status.RaftStats Seq=197
+   65.9982 c2s stream 87 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   66.0419 s2c stream 87 msg Status.RaftStats Seq=197 Error=''
+   66.1303 c2s stream 109 msg KVS.Get Seq=200
+   66.1303 c2s stream 109 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1303 c2s stream 99 msg KVS.Get Seq=201
+   66.1303 c2s stream 99 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 87 msg KVS.Get Seq=199
+   66.1305 c2s stream 87 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 121 msg KVS.Get Seq=202
+   66.1305 c2s stream 121 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 73 msg KVS.Get Seq=203
+   66.1305 c2s stream 73 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 123 msg KVS.Get Seq=204
+   66.1305 c2s stream 123 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 47 msg KVS.Get Seq=205
+   66.1305 c2s stream 47 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 91 msg KVS.Get Seq=206
+   66.1305 c2s stream 91 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 105 msg KVS.Get Seq=207
+   66.1305 c2s stream 105 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 55 msg KVS.Get Seq=208
+   66.1305 c2s stream 55 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 89 msg KVS.Get Seq=209
+   66.1305 c2s stream 89 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 51 msg KVS.Get Seq=210
+   66.1305 c2s stream 51 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 79 msg KVS.Get Seq=211
+   66.1305 c2s stream 79 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 63 msg KVS.Get Seq=212
+   66.1305 c2s stream 63 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 33 msg KVS.Get Seq=213
+   66.1305 c2s stream 33 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 93 msg KVS.Get Seq=214
+   66.1305 c2s stream 93 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 119 msg KVS.Get Seq=215
+   66.1305 c2s stream 119 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 53 msg KVS.Get Seq=216
+   66.1305 c2s stream 53 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 35 msg KVS.Get Seq=217
+   66.1305 c2s stream 35 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 31 msg KVS.Get Seq=218
+   66.1305 c2s stream 31 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 127 msg KVS.Get Seq=219
+   66.1305 c2s stream 127 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 37 msg KVS.Get Seq=220
+   66.1305 c2s stream 37 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 69 msg KVS.Get Seq=221
+   66.1305 c2s stream 69 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 49 msg KVS.Get Seq=222
+   66.1305 c2s stream 49 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 71 msg KVS.Get Seq=223
+   66.1305 c2s stream 71 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 43 msg KVS.Get Seq=224
+   66.1305 c2s stream 43 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 133 msg KVS.Get Seq=225
+   66.1305 c2s stream 133 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 67 msg KVS.Get Seq=226
+   66.1305 c2s stream 67 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 23 msg KVS.Get Seq=227
+   66.1305 c2s stream 23 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 97 msg KVS.Get Seq=228
+   66.1305 c2s stream 97 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 129 msg KVS.Get Seq=229
+   66.1305 c2s stream 129 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 83 msg KVS.Get Seq=230
+   66.1305 c2s stream 83 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 65 msg KVS.Get Seq=231
+   66.1305 c2s stream 65 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 29 msg KVS.Get Seq=232
+   66.1305 c2s stream 29 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 59 msg KVS.Get Seq=233
+   66.1305 c2s stream 59 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 77 msg KVS.Get Seq=234
+   66.1305 c2s stream 77 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 27 msg KVS.Get Seq=235
+   66.1305 c2s stream 27 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 115 msg KVS.Get Seq=236
+   66.1305 c2s stream 115 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 39 msg KVS.Get Seq=237
+   66.1305 c2s stream 39 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 57 msg KVS.Get Seq=238
+   66.1305 c2s stream 57 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 75 msg KVS.Get Seq=241
+   66.1305 c2s stream 75 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 81 msg KVS.Get Seq=240
+   66.1305 c2s stream 81 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 41 msg KVS.Get Seq=239
+   66.1305 c2s stream 41 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 125 msg KVS.Get Seq=242
+   66.1305 c2s stream 125 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 85 msg KVS.Get Seq=243
+   66.1305 c2s stream 85 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 25 msg KVS.Get Seq=244
+   66.1305 c2s stream 25 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 61 msg KVS.Get Seq=247
+   66.1305 c2s stream 61 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1305 c2s stream 101 msg KVS.Get Seq=248
+   66.1305 c2s stream 101 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 131 msg KVS.Get Seq=249
+   66.1308 c2s stream 131 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 111 msg KVS.Get Seq=250
+   66.1308 c2s stream 111 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 107 msg KVS.Get Seq=251
+   66.1308 c2s stream 107 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 17 msg KVS.Get Seq=252
+   66.1308 c2s stream 17 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 113 msg KVS.Get Seq=253
+   66.1308 c2s stream 113 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 117 msg KVS.Get Seq=246
+   66.1308 c2s stream 117 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 95 msg KVS.Get Seq=255
+   66.1308 c2s stream 95 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 103 msg KVS.Get Seq=254
+   66.1308 c2s stream 103 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 19 msg KVS.Get Seq=256
+   66.1308 c2s stream 19 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 45 msg KVS.Get Seq=245
+   66.1308 c2s stream 45 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1308 c2s stream 21 msg KVS.Get Seq=258
+   66.1308 c2s stream 21 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   66.1309 c2s stream 15 msg KVS.Get Seq=257
+   66.1309 c2s stream 15 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   67.9986 c2s stream 135 msg Status.RaftStats Seq=260
+   67.9986 c2s stream 135 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   67.9989 s2c stream 135 msg Status.RaftStats Seq=260 Error=''
+   69.9983 c2s stream 135 msg Status.RaftStats Seq=262
+   69.9983 c2s stream 135 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   69.9988 s2c stream 135 msg Status.RaftStats Seq=262 Error=''
+   71.9984 c2s stream 135 msg Status.RaftStats Seq=267
+   71.9984 c2s stream 135 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   71.9988 s2c stream 135 msg Status.RaftStats Seq=267 Error=''
+   73.9982 c2s stream 135 msg Status.RaftStats Seq=268
+   73.9982 c2s stream 135 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   74.0420 s2c stream 135 msg Status.RaftStats Seq=268 Error=''
+   74.1826 s2c stream 87 msg KVS.Get Seq=199 Error=''
+   74.1826 s2c stream 63 msg KVS.Get Seq=212 Error=''
+   74.1874 s2c stream 37 msg KVS.Get Seq=220 Error=''
+   74.1874 s2c stream 127 msg KVS.Get Seq=219 Error=''
+   74.2128 s2c stream 99 msg KVS.Get Seq=201 Error=''
+   74.2196 s2c stream 85 msg KVS.Get Seq=243 Error=''
+   74.2249 s2c stream 111 msg KVS.Get Seq=250 Error=''
+   74.2250 s2c stream 67 msg KVS.Get Seq=226 Error=''
+   74.2401 s2c stream 39 msg KVS.Get Seq=237 Error=''
+   74.2443 s2c stream 75 msg KVS.Get Seq=241 Error=''
+   74.2565 s2c stream 101 msg KVS.Get Seq=248 Error=''
+   74.2706 s2c stream 23 msg KVS.Get Seq=227 Error=''
+   74.2724 s2c stream 43 msg KVS.Get Seq=224 Error=''
+   74.2885 s2c stream 61 msg KVS.Get Seq=247 Error=''
+   74.3028 s2c stream 51 msg KVS.Get Seq=210 Error=''
+   74.3078 s2c stream 109 msg KVS.Get Seq=200 Error=''
+   74.3384 s2c stream 47 msg KVS.Get Seq=205 Error=''
+   74.3557 s2c stream 123 msg KVS.Get Seq=204 Error=''
+   74.3566 s2c stream 81 msg KVS.Get Seq=240 Error=''
+   74.3730 s2c stream 119 msg KVS.Get Seq=215 Error=''
+   74.3748 s2c stream 57 msg KVS.Get Seq=238 Error=''
+   74.3787 s2c stream 19 msg KVS.Get Seq=256 Error=''
+   74.3819 s2c stream 55 msg KVS.Get Seq=208 Error=''
+   74.3901 s2c stream 97 msg KVS.Get Seq=228 Error=''
+   74.4118 s2c stream 65 msg KVS.Get Seq=231 Error=''
+   74.4268 s2c stream 69 msg KVS.Get Seq=221 Error=''
+   74.4409 s2c stream 27 msg KVS.Get Seq=235 Error=''
+   74.4582 s2c stream 45 msg KVS.Get Seq=245 Error=''
+   74.4613 s2c stream 17 msg KVS.Get Seq=252 Error=''
+   74.4624 s2c stream 113 msg KVS.Get Seq=253 Error=''
+   74.4776 s2c stream 83 msg KVS.Get Seq=230 Error=''
+   74.4858 s2c stream 93 msg KVS.Get Seq=214 Error=''
+   74.4940 s2c stream 115 msg KVS.Get Seq=236 Error=''
+   74.4941 s2c stream 59 msg KVS.Get Seq=233 Error=''
+   74.4942 s2c stream 77 msg KVS.Get Seq=234 Error=''
+   74.4992 s2c stream 131 msg KVS.Get Seq=249 Error=''
+   74.5024 s2c stream 15 msg KVS.Get Seq=257 Error=''
+   74.5278 s2c stream 121 msg KVS.Get Seq=202 Error=''
+   74.5289 s2c stream 105 msg KVS.Get Seq=207 Error=''
+   74.5361 s2c stream 125 msg KVS.Get Seq=242 Error=''
+   74.5372 s2c stream 41 msg KVS.Get Seq=239 Error=''
+   74.5462 s2c stream 117 msg KVS.Get Seq=246 Error=''
+   74.5525 s2c stream 25 msg KVS.Get Seq=244 Error=''
+   74.5607 s2c stream 133 msg KVS.Get Seq=225 Error=''
+   74.5657 s2c stream 29 msg KVS.Get Seq=232 Error=''
+   74.5848 s2c stream 73 msg KVS.Get Seq=203 Error=''
+   74.5849 s2c stream 49 msg KVS.Get Seq=222 Error=''
+   74.6002 s2c stream 91 msg KVS.Get Seq=206 Error=''
+   74.6004 s2c stream 31 msg KVS.Get Seq=218 Error=''
+   74.6074 s2c stream 35 msg KVS.Get Seq=217 Error=''
+   74.6209 s2c stream 53 msg KVS.Get Seq=216 Error=''
+   74.6249 s2c stream 21 msg KVS.Get Seq=258 Error=''
+   74.6261 s2c stream 89 msg KVS.Get Seq=209 Error=''
+   74.6371 s2c stream 33 msg KVS.Get Seq=213 Error=''
+   74.6371 s2c stream 107 msg KVS.Get Seq=251 Error=''
+   74.6433 s2c stream 71 msg KVS.Get Seq=223 Error=''
+   74.6544 s2c stream 79 msg KVS.Get Seq=211 Error=''
+   74.6566 s2c stream 95 msg KVS.Get Seq=255 Error=''
+   74.6730 s2c stream 129 msg KVS.Get Seq=229 Error=''
+   74.6770 s2c stream 103 msg KVS.Get Seq=254 Error=''
+   75.6208 c2s stream 103 msg Coordinate.Update Seq=271
+   75.6208 c2s stream 103 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=5
+   75.6620 s2c stream 103 msg Coordinate.Update Seq=271 Error=''
+   75.9986 c2s stream 103 msg Status.RaftStats Seq=272
+   75.9986 c2s stream 103 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   75.9990 s2c stream 103 msg Status.RaftStats Seq=272 Error=''
+   76.8973 c2s stream 103 msg KVS.Get Seq=275
+   76.8973 c2s stream 103 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9432 c2s stream 129 msg KVS.Get Seq=276
+   76.9432 c2s stream 129 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9432 c2s stream 95 msg KVS.Get Seq=277
+   76.9432 c2s stream 95 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9432 c2s stream 79 msg KVS.Get Seq=278
+   76.9432 c2s stream 79 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9432 c2s stream 71 msg KVS.Get Seq=279
+   76.9432 c2s stream 71 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9433 c2s stream 33 msg KVS.Get Seq=280
+   76.9433 c2s stream 33 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9433 c2s stream 107 msg KVS.Get Seq=281
+   76.9433 c2s stream 107 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9433 c2s stream 89 msg KVS.Get Seq=282
+   76.9433 c2s stream 89 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9433 c2s stream 21 msg KVS.Get Seq=283
+   76.9433 c2s stream 21 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9433 c2s stream 53 msg KVS.Get Seq=284
+   76.9433 c2s stream 53 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9434 c2s stream 35 msg KVS.Get Seq=285
+   76.9434 c2s stream 35 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9434 c2s stream 31 msg KVS.Get Seq=286
+   76.9434 c2s stream 31 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9434 c2s stream 91 msg KVS.Get Seq=287
+   76.9434 c2s stream 91 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9434 c2s stream 73 msg KVS.Get Seq=288
+   76.9434 c2s stream 73 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9434 c2s stream 49 msg KVS.Get Seq=289
+   76.9434 c2s stream 49 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9434 c2s stream 29 msg KVS.Get Seq=290
+   76.9434 c2s stream 29 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9434 c2s stream 133 msg KVS.Get Seq=291
+   76.9434 c2s stream 133 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9434 c2s stream 25 msg KVS.Get Seq=292
+   76.9434 c2s stream 25 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9434 c2s stream 117 msg KVS.Get Seq=293
+   76.9434 c2s stream 117 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9440 c2s stream 41 msg KVS.Get Seq=294
+   76.9440 c2s stream 41 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9440 c2s stream 125 msg KVS.Get Seq=295
+   76.9440 c2s stream 125 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9440 c2s stream 105 msg KVS.Get Seq=296
+   76.9440 c2s stream 105 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9440 c2s stream 121 msg KVS.Get Seq=297
+   76.9440 c2s stream 121 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9440 c2s stream 15 msg KVS.Get Seq=298
+   76.9440 c2s stream 15 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9440 c2s stream 131 msg KVS.Get Seq=299
+   76.9440 c2s stream 131 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9440 c2s stream 77 msg KVS.Get Seq=300
+   76.9440 c2s stream 77 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9440 c2s stream 115 msg KVS.Get Seq=301
+   76.9440 c2s stream 115 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 59 msg KVS.Get Seq=302
+   76.9441 c2s stream 59 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 93 msg KVS.Get Seq=303
+   76.9441 c2s stream 93 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 83 msg KVS.Get Seq=304
+   76.9441 c2s stream 83 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 113 msg KVS.Get Seq=305
+   76.9441 c2s stream 113 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 17 msg KVS.Get Seq=306
+   76.9441 c2s stream 17 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 45 msg KVS.Get Seq=307
+   76.9441 c2s stream 45 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 27 msg KVS.Get Seq=308
+   76.9441 c2s stream 27 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 69 msg KVS.Get Seq=309
+   76.9441 c2s stream 69 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 65 msg KVS.Get Seq=310
+   76.9441 c2s stream 65 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 97 msg KVS.Get Seq=311
+   76.9441 c2s stream 97 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 55 msg KVS.Get Seq=312
+   76.9441 c2s stream 55 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 19 msg KVS.Get Seq=313
+   76.9441 c2s stream 19 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 57 msg KVS.Get Seq=314
+   76.9441 c2s stream 57 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 119 msg KVS.Get Seq=315
+   76.9441 c2s stream 119 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 81 msg KVS.Get Seq=316
+   76.9441 c2s stream 81 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 123 msg KVS.Get Seq=317
+   76.9441 c2s stream 123 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 47 msg KVS.Get Seq=318
+   76.9441 c2s stream 47 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 51 msg KVS.Get Seq=320
+   76.9441 c2s stream 51 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 109 msg KVS.Get Seq=319
+   76.9441 c2s stream 109 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 61 msg KVS.Get Seq=321
+   76.9441 c2s stream 61 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 23 msg KVS.Get Seq=323
+   76.9441 c2s stream 23 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 43 msg KVS.Get Seq=322
+   76.9441 c2s stream 43 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 101 msg KVS.Get Seq=324
+   76.9441 c2s stream 101 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 75 msg KVS.Get Seq=325
+   76.9441 c2s stream 75 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 39 msg KVS.Get Seq=326
+   76.9441 c2s stream 39 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 67 msg KVS.Get Seq=327
+   76.9441 c2s stream 67 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 111 msg KVS.Get Seq=328
+   76.9441 c2s stream 111 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 85 msg KVS.Get Seq=329
+   76.9441 c2s stream 85 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 99 msg KVS.Get Seq=330
+   76.9441 c2s stream 99 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 37 msg KVS.Get Seq=331
+   76.9441 c2s stream 37 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 127 msg KVS.Get Seq=332
+   76.9441 c2s stream 127 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 87 msg KVS.Get Seq=333
+   76.9441 c2s stream 87 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 63 msg KVS.Get Seq=334
+   76.9441 c2s stream 63 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 135 msg KVS.Get Seq=335
+   76.9441 c2s stream 135 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 137 msg KVS.Get Seq=336
+   76.9441 c2s stream 137 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 139 msg KVS.Get Seq=337
+   76.9441 c2s stream 139 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 143 msg KVS.Get Seq=338
+   76.9441 c2s stream 143 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 147 msg KVS.Get Seq=339
+   76.9441 c2s stream 147 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 153 msg KVS.Get Seq=341
+   76.9441 c2s stream 153 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 141 msg KVS.Get Seq=340
+   76.9441 c2s stream 141 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 149 msg KVS.Get Seq=343
+   76.9441 c2s stream 149 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 157 msg KVS.Get Seq=344
+   76.9441 c2s stream 157 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 151 msg KVS.Get Seq=345
+   76.9441 c2s stream 151 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 161 msg KVS.Get Seq=346
+   76.9441 c2s stream 161 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9441 c2s stream 163 msg KVS.Get Seq=347
+   76.9441 c2s stream 163 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9443 c2s stream 145 msg KVS.Get Seq=348
+   76.9443 c2s stream 145 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9443 c2s stream 155 msg KVS.Get Seq=342
+   76.9443 c2s stream 155 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9443 c2s stream 165 msg KVS.Get Seq=349
+   76.9443 c2s stream 165 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9443 c2s stream 167 msg KVS.Get Seq=350
+   76.9443 c2s stream 167 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9443 c2s stream 169 msg KVS.Get Seq=351
+   76.9443 c2s stream 169 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9444 c2s stream 171 msg KVS.Get Seq=352
+   76.9444 c2s stream 171 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9444 c2s stream 173 msg KVS.Get Seq=353
+   76.9444 c2s stream 173 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9444 c2s stream 175 msg KVS.Get Seq=354
+   76.9444 c2s stream 175 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9444 c2s stream 177 msg KVS.Get Seq=355
+   76.9444 c2s stream 177 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9444 c2s stream 179 msg KVS.Get Seq=356
+   76.9444 c2s stream 179 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9444 c2s stream 181 msg KVS.Get Seq=357
+   76.9444 c2s stream 181 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9444 c2s stream 183 msg KVS.Get Seq=358
+   76.9444 c2s stream 183 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9444 c2s stream 185 msg KVS.Get Seq=359
+   76.9444 c2s stream 185 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9445 c2s stream 187 msg KVS.Get Seq=360
+   76.9445 c2s stream 187 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9445 c2s stream 189 msg KVS.Get Seq=361
+   76.9445 c2s stream 189 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9445 c2s stream 191 msg KVS.Get Seq=362
+   76.9445 c2s stream 191 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9445 c2s stream 193 msg KVS.Get Seq=363
+   76.9445 c2s stream 193 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 195 msg KVS.Get Seq=364
+   76.9449 c2s stream 195 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 197 msg KVS.Get Seq=365
+   76.9449 c2s stream 197 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 199 msg KVS.Get Seq=366
+   76.9449 c2s stream 199 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 201 msg KVS.Get Seq=367
+   76.9449 c2s stream 201 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 203 msg KVS.Get Seq=368
+   76.9449 c2s stream 203 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 205 msg KVS.Get Seq=369
+   76.9449 c2s stream 205 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 207 msg KVS.Get Seq=370
+   76.9449 c2s stream 207 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 209 msg KVS.Get Seq=371
+   76.9449 c2s stream 209 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 211 msg KVS.Get Seq=372
+   76.9449 c2s stream 211 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 213 msg KVS.Get Seq=373
+   76.9449 c2s stream 213 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 215 msg KVS.Get Seq=374
+   76.9449 c2s stream 215 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 217 msg KVS.Get Seq=375
+   76.9449 c2s stream 217 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 219 msg KVS.Get Seq=376
+   76.9449 c2s stream 219 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 221 msg KVS.Get Seq=377
+   76.9449 c2s stream 221 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 223 msg KVS.Get Seq=378
+   76.9449 c2s stream 223 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 227 msg KVS.Get Seq=379
+   76.9449 c2s stream 227 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 225 msg KVS.Get Seq=380
+   76.9449 c2s stream 225 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   76.9449 c2s stream 159 msg KVS.Get Seq=381
+   76.9449 c2s stream 159 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0038 c2s stream 229 msg KVS.Get Seq=382
+   77.0038 c2s stream 229 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0046 c2s stream 237 msg KVS.Get Seq=383
+   77.0046 c2s stream 237 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0048 c2s stream 243 msg KVS.Get Seq=386
+   77.0048 c2s stream 243 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0050 c2s stream 241 msg KVS.Get Seq=387
+   77.0050 c2s stream 241 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0050 c2s stream 233 msg KVS.Get Seq=385
+   77.0050 c2s stream 233 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0052 c2s stream 239 msg KVS.Get Seq=388
+   77.0052 c2s stream 239 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0052 c2s stream 271 msg KVS.Get Seq=389
+   77.0052 c2s stream 271 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0053 c2s stream 245 msg KVS.Get Seq=390
+   77.0053 c2s stream 245 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0053 c2s stream 247 msg KVS.Get Seq=391
+   77.0053 c2s stream 247 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0053 c2s stream 235 msg KVS.Get Seq=392
+   77.0053 c2s stream 235 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0053 c2s stream 231 msg KVS.Get Seq=384
+   77.0053 c2s stream 231 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0057 c2s stream 267 msg KVS.Get Seq=393
+   77.0057 c2s stream 267 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0057 c2s stream 275 msg KVS.Get Seq=396
+   77.0057 c2s stream 275 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0057 c2s stream 273 msg KVS.Get Seq=395
+   77.0057 c2s stream 273 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0057 c2s stream 259 msg KVS.Get Seq=394
+   77.0057 c2s stream 259 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0058 c2s stream 285 msg KVS.Get Seq=398
+   77.0058 c2s stream 285 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0058 c2s stream 287 msg KVS.Get Seq=399
+   77.0058 c2s stream 287 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0058 c2s stream 269 msg KVS.Get Seq=397
+   77.0058 c2s stream 269 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0058 c2s stream 281 msg KVS.Get Seq=401
+   77.0058 c2s stream 281 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0058 c2s stream 249 msg KVS.Get Seq=402
+   77.0058 c2s stream 249 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0058 c2s stream 277 msg KVS.Get Seq=404
+   77.0058 c2s stream 277 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0058 c2s stream 279 msg KVS.Get Seq=400
+   77.0058 c2s stream 279 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0059 c2s stream 283 msg KVS.Get Seq=403
+   77.0059 c2s stream 283 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0059 c2s stream 263 msg KVS.Get Seq=405
+   77.0059 c2s stream 263 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0059 c2s stream 261 msg KVS.Get Seq=407
+   77.0059 c2s stream 261 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0059 c2s stream 265 msg KVS.Get Seq=406
+   77.0059 c2s stream 265 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0060 c2s stream 289 msg KVS.Get Seq=408
+   77.0060 c2s stream 289 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0060 c2s stream 299 msg KVS.Get Seq=409
+   77.0060 c2s stream 299 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0060 c2s stream 301 msg KVS.Get Seq=410
+   77.0060 c2s stream 301 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0060 c2s stream 293 msg KVS.Get Seq=411
+   77.0060 c2s stream 293 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0060 c2s stream 295 msg KVS.Get Seq=412
+   77.0060 c2s stream 295 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0060 c2s stream 303 msg KVS.Get Seq=413
+   77.0060 c2s stream 303 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0060 c2s stream 297 msg KVS.Get Seq=414
+   77.0060 c2s stream 297 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0061 c2s stream 291 msg KVS.Get Seq=415
+   77.0061 c2s stream 291 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0061 c2s stream 305 msg KVS.Get Seq=416
+   77.0061 c2s stream 305 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0061 c2s stream 307 msg KVS.Get Seq=417
+   77.0061 c2s stream 307 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0061 c2s stream 309 msg KVS.Get Seq=418
+   77.0061 c2s stream 309 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0061 c2s stream 311 msg KVS.Get Seq=419
+   77.0061 c2s stream 311 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0061 c2s stream 257 msg KVS.Get Seq=421
+   77.0061 c2s stream 257 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0062 c2s stream 313 msg KVS.Get Seq=420
+   77.0062 c2s stream 313 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0062 c2s stream 251 msg KVS.Get Seq=422
+   77.0062 c2s stream 251 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0062 c2s stream 253 msg KVS.Get Seq=423
+   77.0062 c2s stream 253 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.0062 c2s stream 255 msg KVS.Get Seq=424
+   77.0062 c2s stream 255 body MaxQueryTime=8000000000 MinQueryIndex=1 AllowStale=False keys=14
+   77.9983 c2s stream 315 msg Status.RaftStats Seq=427
+   77.9983 c2s stream 315 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   77.9989 s2c stream 315 msg Status.RaftStats Seq=427 Error=''
+   79.9986 c2s stream 315 msg Status.RaftStats Seq=429
+   79.9986 c2s stream 315 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   80.0419 s2c stream 315 msg Status.RaftStats Seq=429 Error=''
+   81.9988 c2s stream 315 msg Status.RaftStats Seq=433
+   81.9988 c2s stream 315 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   82.0422 s2c stream 315 msg Status.RaftStats Seq=433 Error=''
+   82.0966 c2s stream 315 msg Coordinate.Update Seq=434
+   82.0966 c2s stream 315 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=5
+   82.0970 s2c stream 315 msg Coordinate.Update Seq=434 Error=''
+   83.9987 c2s stream 315 msg Status.RaftStats Seq=437
+   83.9987 c2s stream 315 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   83.9991 s2c stream 315 msg Status.RaftStats Seq=437 Error=''
+   84.9328 s2c stream 103 msg KVS.Get Seq=275 Error=''
+   84.9477 s2c stream 213 msg KVS.Get Seq=373 Error=''
+   84.9569 s2c stream 155 msg KVS.Get Seq=342 Error=''
+   84.9580 s2c stream 117 msg KVS.Get Seq=293 Error=''
+   84.9612 s2c stream 21 msg KVS.Get Seq=283 Error=''
+   84.9644 s2c stream 199 msg KVS.Get Seq=366 Error=''
+   84.9655 s2c stream 141 msg KVS.Get Seq=340 Error=''
+   84.9666 s2c stream 159 msg KVS.Get Seq=381 Error=''
+   84.9792 s2c stream 19 msg KVS.Get Seq=313 Error=''
+   84.9851 s2c stream 119 msg KVS.Get Seq=315 Error=''
+   84.9863 s2c stream 47 msg KVS.Get Seq=318 Error=''
+   84.9865 s2c stream 15 msg KVS.Get Seq=298 Error=''
+   84.9956 s2c stream 73 msg KVS.Get Seq=288 Error=''
+   85.0021 s2c stream 215 msg KVS.Get Seq=374 Error=''
+   85.0061 s2c stream 121 msg KVS.Get Seq=297 Error=''
+   85.0063 s2c stream 85 msg KVS.Get Seq=329 Error=''
+   85.0072 s2c stream 81 msg KVS.Get Seq=316 Error=''
+   85.0104 s2c stream 125 msg KVS.Get Seq=295 Error=''
+   85.0114 s2c stream 221 msg KVS.Get Seq=377 Error=''
+   85.0137 s2c stream 23 msg KVS.Get Seq=323 Error=''
+   85.0212 s2c stream 161 msg KVS.Get Seq=346 Error=''
+   85.0212 s2c stream 183 msg KVS.Get Seq=358 Error=''
+   85.0262 s2c stream 137 msg KVS.Get Seq=336 Error=''
+   85.0315 s2c stream 157 msg KVS.Get Seq=344 Error=''
+   85.0387 s2c stream 79 msg KVS.Get Seq=278 Error=''
+   85.0397 s2c stream 91 msg KVS.Get Seq=287 Error=''
+   85.0470 s2c stream 127 msg KVS.Get Seq=332 Error=''
+   85.0479 s2c stream 249 msg KVS.Get Seq=402 Error=''
+   85.0511 s2c stream 311 msg KVS.Get Seq=419 Error=''
+   85.0535 s2c stream 65 msg KVS.Get Seq=310 Error=''
+   85.0605 s2c stream 189 msg KVS.Get Seq=361 Error=''
+   85.0750 s2c stream 237 msg KVS.Get Seq=383 Error=''
+   85.0759 s2c stream 205 msg KVS.Get Seq=369 Error=''
+   85.0770 s2c stream 261 msg KVS.Get Seq=407 Error=''
+   85.0782 s2c stream 139 msg KVS.Get Seq=337 Error=''
+   85.0824 s2c stream 243 msg KVS.Get Seq=386 Error=''
+   85.0834 s2c stream 245 msg KVS.Get Seq=390 Error=''
+   85.0845 s2c stream 43 msg KVS.Get Seq=322 Error=''
+   85.0856 s2c stream 25 msg KVS.Get Seq=292 Error=''
+   85.0867 s2c stream 129 msg KVS.Get Seq=276 Error=''
+   85.0899 s2c stream 97 msg KVS.Get Seq=311 Error=''
+   85.0951 s2c stream 175 msg KVS.Get Seq=354 Error=''
+   85.0963 s2c stream 197 msg KVS.Get Seq=365 Error=''
+   85.1032 s2c stream 287 msg KVS.Get Seq=399 Error=''
+   85.1098 s2c stream 113 msg KVS.Get Seq=305 Error=''
+   85.1109 s2c stream 231 msg KVS.Get Seq=384 Error=''
+   85.1115 s2c stream 211 msg KVS.Get Seq=372 Error=''
+   85.1128 s2c stream 307 msg KVS.Get Seq=417 Error=''
+   85.1149 s2c stream 225 msg KVS.Get Seq=380 Error=''
+   85.1194 s2c stream 27 msg KVS.Get Seq=308 Error=''
+   85.1237 s2c stream 241 msg KVS.Get Seq=387 Error=''
+   85.1258 s2c stream 313 msg KVS.Get Seq=420 Error=''
+   85.1291 s2c stream 83 msg KVS.Get Seq=304 Error=''
+   85.1322 s2c stream 271 msg KVS.Get Seq=389 Error=''
+   85.1363 s2c stream 179 msg KVS.Get Seq=356 Error=''
+   85.1445 s2c stream 167 msg KVS.Get Seq=350 Error=''
+   85.1549 s2c stream 235 msg KVS.Get Seq=392 Error=''
+   85.1549 s2c stream 279 msg KVS.Get Seq=400 Error=''
+   85.1588 s2c stream 93 msg KVS.Get Seq=303 Error=''
+   85.1660 s2c stream 303 msg KVS.Get Seq=413 Error=''
+   85.1686 s2c stream 63 msg KVS.Get Seq=334 Error=''
+   85.1690 s2c stream 31 msg KVS.Get Seq=286 Error=''
+   85.1690 s2c stream 203 msg KVS.Get Seq=368 Error=''
+   85.1719 s2c stream 123 msg KVS.Get Seq=317 Error=''
+   85.1720 s2c stream 275 msg KVS.Get Seq=396 Error=''
+   85.1751 s2c stream 171 msg KVS.Get Seq=352 Error=''
+   85.1751 s2c stream 77 msg KVS.Get Seq=300 Error=''
+   85.1762 s2c stream 45 msg KVS.Get Seq=307 Error=''
+   85.1804 s2c stream 151 msg KVS.Get Seq=345 Error=''
+   85.1869 s2c stream 67 msg KVS.Get Seq=327 Error=''
+   85.1890 s2c stream 273 msg KVS.Get Seq=395 Error=''
+   85.1890 s2c stream 89 msg KVS.Get Seq=282 Error=''
+   85.1953 s2c stream 193 msg KVS.Get Seq=363 Error=''
+   85.1953 s2c stream 259 msg KVS.Get Seq=394 Error=''
+   85.1963 s2c stream 281 msg KVS.Get Seq=401 Error=''
+   85.2135 s2c stream 107 msg KVS.Get Seq=281 Error=''
+   85.2308 s2c stream 101 msg KVS.Get Seq=324 Error=''
+   85.2318 s2c stream 301 msg KVS.Get Seq=410 Error=''
+   85.2328 s2c stream 169 msg KVS.Get Seq=351 Error=''
+   85.2340 s2c stream 283 msg KVS.Get Seq=403 Error=''
+   85.2372 s2c stream 185 msg KVS.Get Seq=359 Error=''
+   85.2393 s2c stream 75 msg KVS.Get Seq=325 Error=''
+   85.2466 s2c stream 99 msg KVS.Get Seq=330 Error=''
+   85.2466 s2c stream 263 msg KVS.Get Seq=405 Error=''
+   85.2476 s2c stream 297 msg KVS.Get Seq=414 Error=''
+   85.2519 s2c stream 239 msg KVS.Get Seq=388 Error=''
+   85.2601 s2c stream 135 msg KVS.Get Seq=335 Error=''
+   85.2632 s2c stream 55 msg KVS.Get Seq=312 Error=''
+   85.2653 s2c stream 217 msg KVS.Get Seq=375 Error=''
+   85.2676 s2c stream 269 msg KVS.Get Seq=397 Error=''
+   85.2739 s2c stream 253 msg KVS.Get Seq=423 Error=''
+   85.2767 s2c stream 255 msg KVS.Get Seq=424 Error=''
+   85.2873 s2c stream 209 msg KVS.Get Seq=371 Error=''
+   85.2906 s2c stream 207 msg KVS.Get Seq=370 Error=''
+   85.2925 s2c stream 59 msg KVS.Get Seq=302 Error=''
+   85.2925 s2c stream 293 msg KVS.Get Seq=411 Error=''
+   85.2968 s2c stream 133 msg KVS.Get Seq=291 Error=''
+   85.3021 s2c stream 61 msg KVS.Get Seq=321 Error=''
+   85.3086 s2c stream 71 msg KVS.Get Seq=279 Error=''
+   85.3086 s2c stream 309 msg KVS.Get Seq=418 Error=''
+   85.3152 s2c stream 187 msg KVS.Get Seq=360 Error=''
+   85.3152 s2c stream 299 msg KVS.Get Seq=409 Error=''
+   85.3192 s2c stream 219 msg KVS.Get Seq=376 Error=''
+   85.3203 s2c stream 57 msg KVS.Get Seq=314 Error=''
+   85.3213 s2c stream 49 msg KVS.Get Seq=289 Error=''
+   85.3251 s2c stream 149 msg KVS.Get Seq=343 Error=''
+   85.3261 s2c stream 267 msg KVS.Get Seq=393 Error=''
+   85.3262 s2c stream 95 msg KVS.Get Seq=277 Error=''
+   85.3335 s2c stream 111 msg KVS.Get Seq=328 Error=''
+   85.3386 s2c stream 247 msg KVS.Get Seq=391 Error=''
+   85.3386 s2c stream 87 msg KVS.Get Seq=333 Error=''
+   85.3467 s2c stream 37 msg KVS.Get Seq=331 Error=''
+   85.3489 s2c stream 153 msg KVS.Get Seq=341 Error=''
+   85.3489 s2c stream 143 msg KVS.Get Seq=338 Error=''
+   85.3581 s2c stream 233 msg KVS.Get Seq=385 Error=''
+   85.3612 s2c stream 165 msg KVS.Get Seq=349 Error=''
+   85.3623 s2c stream 227 msg KVS.Get Seq=379 Error=''
+   85.3655 s2c stream 69 msg KVS.Get Seq=309 Error=''
+   85.3661 s2c stream 33 msg KVS.Get Seq=280 Error=''
+   85.3704 s2c stream 105 msg KVS.Get Seq=296 Error=''
+   85.3725 s2c stream 177 msg KVS.Get Seq=355 Error=''
+   85.3736 s2c stream 17 msg KVS.Get Seq=306 Error=''
+   85.3800 s2c stream 277 msg KVS.Get Seq=404 Error=''
+   85.3844 s2c stream 223 msg KVS.Get Seq=378 Error=''
+   85.3845 s2c stream 41 msg KVS.Get Seq=294 Error=''
+   85.3855 s2c stream 145 msg KVS.Get Seq=348 Error=''
+   85.3917 s2c stream 305 msg KVS.Get Seq=416 Error=''
+   85.3929 s2c stream 181 msg KVS.Get Seq=357 Error=''
+   85.3930 s2c stream 265 msg KVS.Get Seq=406 Error=''
+   85.3933 s2c stream 163 msg KVS.Get Seq=347 Error=''
+   85.3968 s2c stream 173 msg KVS.Get Seq=353 Error=''
+   85.4003 s2c stream 257 msg KVS.Get Seq=421 Error=''
+   85.4023 s2c stream 131 msg KVS.Get Seq=299 Error=''
+   85.4054 s2c stream 51 msg KVS.Get Seq=320 Error=''
+   85.4067 s2c stream 251 msg KVS.Get Seq=422 Error=''
+   85.4067 s2c stream 147 msg KVS.Get Seq=339 Error=''
+   85.4099 s2c stream 195 msg KVS.Get Seq=364 Error=''
+   85.4106 s2c stream 191 msg KVS.Get Seq=362 Error=''
+   85.4129 s2c stream 29 msg KVS.Get Seq=290 Error=''
+   85.4148 s2c stream 229 msg KVS.Get Seq=382 Error=''
+   85.4223 s2c stream 109 msg KVS.Get Seq=319 Error=''
+   85.4234 s2c stream 39 msg KVS.Get Seq=326 Error=''
+   85.4277 s2c stream 201 msg KVS.Get Seq=367 Error=''
+   85.4307 s2c stream 115 msg KVS.Get Seq=301 Error=''
+   85.4368 s2c stream 53 msg KVS.Get Seq=284 Error=''
+   85.4399 s2c stream 35 msg KVS.Get Seq=285 Error=''
+   85.4482 s2c stream 285 msg KVS.Get Seq=398 Error=''
+   85.4656 s2c stream 289 msg KVS.Get Seq=408 Error=''
+   85.5278 s2c stream 295 msg KVS.Get Seq=412 Error=''
+   85.5340 s2c stream 291 msg KVS.Get Seq=415 Error=''
+   85.9989 c2s stream 203 msg Status.RaftStats Seq=440
+   85.9989 c2s stream 203 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   86.0461 s2c stream 203 msg Status.RaftStats Seq=440 Error=''
+   87.7375 c2s stream 203 msg KVS.Get Seq=441
+   87.7375 c2s stream 203 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   87.7783 s2c stream 203 msg KVS.Get Seq=441 Error=''
+   87.9238 c2s stream 203 msg KVS.Get Seq=442
+   87.9238 c2s stream 203 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   87.9242 s2c stream 203 msg KVS.Get Seq=442 Error=''
+   87.9986 c2s stream 203 msg Status.RaftStats Seq=445
+   87.9986 c2s stream 203 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   88.0418 s2c stream 203 msg Status.RaftStats Seq=445 Error=''
+   88.0853 c2s stream 203 msg KVS.Get Seq=446
+   88.0853 c2s stream 203 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   88.1261 s2c stream 203 msg KVS.Get Seq=446 Error=''
+   88.2903 c2s stream 203 msg KVS.Get Seq=447
+   88.2903 c2s stream 203 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   88.2908 s2c stream 203 msg KVS.Get Seq=447 Error=''
+   88.4655 c2s stream 203 msg KVS.Get Seq=448
+   88.4655 c2s stream 203 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   88.5102 s2c stream 203 msg KVS.Get Seq=448 Error=''
+   89.9983 c2s stream 203 msg Status.RaftStats Seq=450
+   89.9983 c2s stream 203 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   90.0119 s2c stream 203 msg Status.RaftStats Seq=450 Error=''
+   90.8036 c2s stream 203 msg KVS.Get Seq=452
+   90.8036 c2s stream 203 body MaxQueryTime=4000000000 MinQueryIndex=1099511627776 AllowStale=False keys=14
+   91.3040 c2s stream 31 msg KVS.Apply Seq=453
+   91.3040 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   91.3138 s2c stream 31 msg KVS.Apply Seq=453 Error=''
+   91.3149 c2s stream 31 msg KVS.Apply Seq=454
+   91.3149 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   91.3694 s2c stream 31 msg KVS.Apply Seq=454 Error=''
+   91.3705 c2s stream 31 msg KVS.Apply Seq=455
+   91.3705 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   91.4217 s2c stream 31 msg KVS.Apply Seq=455 Error=''
+   91.4230 c2s stream 31 msg KVS.Get Seq=456
+   91.4230 c2s stream 31 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   91.4663 s2c stream 31 msg KVS.Get Seq=456 Error=''
+   91.5111 c2s stream 31 msg KVS.Get Seq=457
+   91.5111 c2s stream 31 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   91.5543 s2c stream 31 msg KVS.Get Seq=457 Error=''
+   91.9983 c2s stream 31 msg Status.RaftStats Seq=459
+   91.9983 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   91.9987 s2c stream 31 msg Status.RaftStats Seq=459 Error=''
+   93.9984 c2s stream 31 msg Status.RaftStats Seq=461
+   93.9984 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   93.9988 s2c stream 31 msg Status.RaftStats Seq=461 Error=''
+   95.0488 s2c stream 203 msg KVS.Get Seq=452 Error=''
+   95.4365 c2s stream 203 msg KVS.Get Seq=464
+   95.4365 c2s stream 203 body MaxQueryTime=4000000000 MinQueryIndex=1099511627776 AllowStale=False keys=14
+   95.9373 c2s stream 31 msg KVS.Apply Seq=465
+   95.9373 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   95.9463 s2c stream 31 msg KVS.Apply Seq=465 Error=''
+   95.9474 c2s stream 31 msg KVS.Apply Seq=466
+   95.9474 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   95.9982 c2s stream 63 msg Status.RaftStats Seq=467
+   95.9982 c2s stream 63 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   95.9983 s2c stream 31 msg KVS.Apply Seq=466 Error=''
+   95.9992 s2c stream 63 msg Status.RaftStats Seq=467 Error=''
+   96.0432 c2s stream 31 msg KVS.Apply Seq=470
+   96.0432 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   96.0944 s2c stream 31 msg KVS.Apply Seq=470 Error=''
+   96.0955 c2s stream 31 msg KVS.Get Seq=471
+   96.0955 c2s stream 31 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   96.1381 s2c stream 31 msg KVS.Get Seq=471 Error=''
+   96.1396 c2s stream 31 msg KVS.Get Seq=472
+   96.1396 c2s stream 31 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+   96.1822 s2c stream 31 msg KVS.Get Seq=472 Error=''
+   97.9991 c2s stream 31 msg Status.RaftStats Seq=474
+   97.9991 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+   97.9995 s2c stream 31 msg Status.RaftStats Seq=474 Error=''
+   99.6116 s2c stream 203 msg KVS.Get Seq=464 Error=''
+   99.9782 c2s stream 203 msg KVS.Apply Seq=476
+   99.9782 c2s stream 203 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9792 c2s stream 31 msg KVS.Apply Seq=477
+   99.9792 c2s stream 31 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9800 c2s stream 63 msg KVS.Apply Seq=478
+   99.9800 c2s stream 63 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9800 c2s stream 303 msg KVS.Apply Seq=479
+   99.9800 c2s stream 303 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9816 c2s stream 93 msg KVS.Apply Seq=480
+   99.9816 c2s stream 93 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9822 c2s stream 235 msg KVS.Apply Seq=481
+   99.9822 c2s stream 235 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9823 c2s stream 279 msg KVS.Apply Seq=482
+   99.9823 c2s stream 279 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9830 c2s stream 167 msg KVS.Apply Seq=483
+   99.9830 c2s stream 167 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9846 c2s stream 179 msg KVS.Apply Seq=484
+   99.9846 c2s stream 179 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9846 c2s stream 271 msg KVS.Apply Seq=485
+   99.9846 c2s stream 271 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9852 c2s stream 83 msg KVS.Apply Seq=486
+   99.9852 c2s stream 83 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9869 c2s stream 313 msg KVS.Apply Seq=487
+   99.9869 c2s stream 313 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9876 c2s stream 241 msg KVS.Apply Seq=488
+   99.9876 c2s stream 241 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9878 c2s stream 27 msg KVS.Apply Seq=489
+   99.9878 c2s stream 27 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9879 c2s stream 225 msg KVS.Apply Seq=490
+   99.9879 c2s stream 225 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9882 c2s stream 307 msg KVS.Apply Seq=491
+   99.9882 c2s stream 307 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9886 c2s stream 211 msg KVS.Apply Seq=492
+   99.9886 c2s stream 211 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9889 c2s stream 231 msg KVS.Apply Seq=493
+   99.9889 c2s stream 231 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9893 c2s stream 113 msg KVS.Apply Seq=494
+   99.9893 c2s stream 113 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9894 c2s stream 287 msg KVS.Apply Seq=495
+   99.9894 c2s stream 287 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=4
+   99.9985 c2s stream 197 msg Status.RaftStats Seq=496
+   99.9985 c2s stream 197 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+  100.0221 s2c stream 197 msg Status.RaftStats Seq=496 Error=''
+  100.0328 s2c stream 203 msg KVS.Apply Seq=476 Error=''
+  100.0329 s2c stream 93 msg KVS.Apply Seq=480 Error=''
+  100.0748 s2c stream 63 msg KVS.Apply Seq=478 Error=''
+  100.0748 s2c stream 241 msg KVS.Apply Seq=488 Error=''
+  100.0748 s2c stream 279 msg KVS.Apply Seq=482 Error=''
+  100.0748 s2c stream 303 msg KVS.Apply Seq=479 Error=''
+  100.0748 s2c stream 179 msg KVS.Apply Seq=484 Error=''
+  100.0749 s2c stream 31 msg KVS.Apply Seq=477 Error=''
+  100.0749 s2c stream 271 msg KVS.Apply Seq=485 Error=''
+  100.0749 s2c stream 235 msg KVS.Apply Seq=481 Error=''
+  100.0749 s2c stream 211 msg KVS.Apply Seq=492 Error=''
+  100.0749 s2c stream 167 msg KVS.Apply Seq=483 Error=''
+  100.0749 s2c stream 113 msg KVS.Apply Seq=494 Error=''
+  100.0749 s2c stream 225 msg KVS.Apply Seq=490 Error=''
+  100.0749 s2c stream 83 msg KVS.Apply Seq=486 Error=''
+  100.0749 s2c stream 27 msg KVS.Apply Seq=489 Error=''
+  100.0749 s2c stream 231 msg KVS.Apply Seq=493 Error=''
+  100.0752 s2c stream 313 msg KVS.Apply Seq=487 Error=''
+  100.0752 s2c stream 307 msg KVS.Apply Seq=491 Error=''
+  100.0752 s2c stream 287 msg KVS.Apply Seq=495 Error=''
+  100.4325 c2s stream 307 msg KVS.Get Seq=499
+  100.4325 c2s stream 307 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+  100.4746 s2c stream 307 msg KVS.Get Seq=499 Error=''
+  100.4758 c2s stream 307 msg KVS.Get Seq=500
+  100.4758 c2s stream 307 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=14
+  100.5192 s2c stream 307 msg KVS.Get Seq=500 Error=''
+  100.5214 c2s stream 307 msg Catalog.ListNodes Seq=501
+  100.5214 c2s stream 307 body MaxQueryTime=0 MinQueryIndex=0 AllowStale=False keys=16
+  100.5219 s2c stream 307 msg Catalog.ListNodes Seq=501 Error=''
+  101.9980 c2s stream 307 msg Status.RaftStats Seq=504
+  101.9980 c2s stream 307 body MaxQueryTime=None MinQueryIndex=None AllowStale=None keys=0
+  101.9985 s2c stream 307 msg Status.RaftStats Seq=504 Error=''

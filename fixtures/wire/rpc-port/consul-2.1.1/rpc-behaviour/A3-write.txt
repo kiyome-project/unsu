@@ -1,0 +1,13 @@
+16:03:00
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 9.264 s; header {"Error": "No cluster leader", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 11.530 s; header {"Error": "No cluster leader", "Seq": 2, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 7.519 s; header {"Error": "No cluster leader", "Seq": 3, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 9.753 s; header {"Error": "No cluster leader", "Seq": 4, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 7.864 s; header {"Error": "No cluster leader", "Seq": 5, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.890 s; header {"Error": "No cluster leader", "Seq": 6, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.919 s; header {"Error": "No cluster leader", "Seq": 7, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 14.283 s; header {"Error": "No cluster leader", "Seq": 8, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 10.214 s; header {"Error": "No cluster leader", "Seq": 9, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 7.401 s; header {"Error": "No cluster leader", "Seq": 10, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.782 s; header {"Error": "No cluster leader", "Seq": 11, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a2","Value":"dg=="}}: 8.462 s; header {"Error": "No cluster leader", "Seq": 12, "ServiceMethod": "KVS.Apply"}; body {}

@@ -1,0 +1,43 @@
+leader server-3, probing follower server-1
+# 16:20:38 1. HTTP to the client agent, curl stops after 3 s, so the RPC is a blocking query that never completes
+index 1
+# 16:20:38 GET /v1/kv/map/x?index=1
+# 16:20:42 GET /v1/kv/map/x?index=1&wait=90s
+# 16:20:46 GET /v1/kv/map/x?index=1&wait=20m
+# 16:20:51 GET /v1/kv/map/x?index=1&wait=0
+# 16:20:55 GET /v1/kv/map/x?index=1&wait=1h
+# 16:20:59 GET /v1/kv/map/x?wait=30s
+# 16:21:00 GET /v1/kv/map/x?index=0&wait=30s
+# 16:21:01 GET /v1/kv/map/x?index=1&wait=500ms
+# 16:21:03 1b. the same queries on a catalog list (a read that is not by key)
+# 16:21:03 GET /v1/catalog/nodes?index=1&wait=90s
+# 16:21:04 GET /v1/catalog/nodes?index=1
+# 16:21:06 1c. a stale read and a consistent read
+# 16:21:16 2.1 storm of 60 concurrent blocking HTTP queries (different keys, wait 8s each)
+# 16:21:27 2.2 storm of 60 concurrent blocking HTTP queries (different keys, wait 8s each)
+# 16:21:38 2.3 storm of 150 concurrent blocking HTTP queries (different keys, wait 8s each)
+# 16:21:48 3. five sequential reads
+# 16:21:51 4. calls to follower server-1 (server port), recorded on the leader as its connections from the follower
+write 0: 0.011 s Error=''; write 1: 0.056 s Error=''; write 2: 0.052 s Error=''; read 0: 0.088 s Error=''; read 1: 0.045 s Error=''; blocking read on its own stream (stream 1) while the writes ran on stream 3: (4.246827647089958, '{"Error": "", "Seq": 1, "ServiceMethod": "KVS.Get"}', 44)
+write 0: 0.011 s Error=''; write 1: 0.095 s Error=''; write 2: 0.053 s Error=''; read 0: 0.044 s Error=''; read 1: 0.044 s Error=''; blocking read on its own stream (stream 1) while the writes ran on stream 3: (4.176363593898714, '{"Error": "", "Seq": 1, "ServiceMethod": "KVS.Get"}', 44)
+20 parallel sessions, one write each: max 0.099 s; errors ['']
+KVS.Get {"Key":"seq/1","AllowStale":true}: 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 68, "KnownLeader":
+KVS.Get {"Key":"seq/1"}: 0.043 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 68, "KnownLeader": true, "LastContact" ...
+KVS.Get {"Key":"seq/1","RequireConsistent":true}: 0.045 s; header {"Error": "", "Seq": 3, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 68, "KnownL
+Status.Leader : 0.001 s; header {"Error": "", "Seq": 4, "ServiceMethod": "Status.Leader"}; body "10.89.237.13:8300"
+Catalog.ListNodes : 0.002 s; header {"Error": "", "Seq": 5, "ServiceMethod": "Catalog.ListNodes"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 29, "KnownLeader": true, "LastContact": 0, "Node
+# 16:22:03 connections to the leader's port 8300 seen by the leader (netstat, after the workload)
+tcp        0      0 10.89.237.13:34725      10.89.237.11:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:47709      10.89.237.11:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:51861      10.89.237.11:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:37538      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:37554      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:37761      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:8300       10.89.237.13:54951      ESTABLISHED 
+tcp        0      0 10.89.237.13:54951      10.89.237.13:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:8300       10.89.237.13:37554      ESTABLISHED 
+tcp        0      0 10.89.237.13:32833      10.89.237.12:8300       ESTABLISHED 
+tcp        0    170 10.89.237.13:43787      10.89.237.12:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:57745      10.89.237.12:8300       ESTABLISHED 
+tcp        0      0 10.89.237.13:8300       10.89.237.13:37761      ESTABLISHED 
+tcp        0      0 10.89.237.13:8300       10.89.237.13:37538      ESTABLISHED 

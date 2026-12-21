@@ -1,0 +1,12 @@
+# B4 run 2
+Catalog.ListNodes {"AllowNotModifiedResponse":true}: 0.002 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Catalog.ListNodes"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 27, "KnownLeader": true, "LastContact": 0, "Nodes": [{"Address": "10.89.236.11", "CreateIndex": 14, "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000001", "Locality": null, "Meta": {"consul-network-segment": "", "consul-version": "2.1.... (1355 chars)
+## Catalog.ListNodes AllowNotModifiedResponse=true, MinQueryIndex = current index, MaxQueryTime 2 s
+Catalog.ListNodes MinQueryIndex=27 MaxQueryTime=2000000000: 2.062 s; Error=''; Index=27; body {"Backend": 0, "ConsistencyLevel": "", "Index": 27, "KnownLeader": true, "LastContact": 0, "Nodes": null, "NotModified": true, "ResultsFilteredByACLs": false}
+## Catalog.ListNodes AllowNotModifiedResponse=false, MinQueryIndex = current index, MaxQueryTime 2 s
+Catalog.ListNodes MinQueryIndex=27 MaxQueryTime=2000000000: 2.006 s; Error=''; Index=27; body {"Backend": 0, "ConsistencyLevel": "", "Index": 27, "KnownLeader": true, "LastContact": 0, "Nodes": [{"Address": "10.89.236.11", "CreateIndex": 14, "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-... (1355 chars)
+## Catalog.ListServices AllowNotModifiedResponse=true, MinQueryIndex = current index, MaxQueryTime 2 s
+Catalog.ListServices MinQueryIndex=17 MaxQueryTime=2000000000: 2.091 s; Error=''; Index=17; body {"Backend": 0, "ConsistencyLevel": "", "Index": 17, "KnownLeader": true, "LastContact": 0, "NotModified": true, "ResultsFilteredByACLs": false, "Services": null}
+## Catalog.ListServices AllowNotModifiedResponse=false, MinQueryIndex = current index, MaxQueryTime 2 s
+Catalog.ListServices MinQueryIndex=17 MaxQueryTime=2000000000: 2.002 s; Error=''; Index=17; body {"Backend": 0, "ConsistencyLevel": "", "Index": 17, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false, "Services": {"consul": []}}
+## MinQueryIndex 1 (behind), AllowNotModifiedResponse true
+Catalog.ListNodes MinQueryIndex=1 MaxQueryTime=2000000000: 0.002 s; Error=''; Index=27; body {"Backend": 0, "ConsistencyLevel": "", "Index": 27, "KnownLeader": true, "LastContact": 0, "Nodes": [{"Address": "10.89.236.11", "CreateIndex": 14, "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-... (13

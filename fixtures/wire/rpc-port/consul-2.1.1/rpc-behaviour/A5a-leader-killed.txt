@@ -1,0 +1,7 @@
+# A5a: leader server-2 killed (podman kill) at t=0 (16:07:53); probes to follower server-1 (3 servers, 2 remain: quorum)
+Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.236.12:8300"
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a5","Value":"dg=="}}: 9.620 s; header {"Error": "rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection", "Seq": 2, "Servi... (143 chars); body {}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"a5","Value":"dg=="}}: 0.000 s; header {"Error": "Raft leader not found in server lookup mapping", "Seq": 3, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Get {"Key":"a5"}: 0.000 s; header {"Error": "Raft leader not found in server lookup mapping", "Seq": 4, "ServiceMethod": "KVS.Get"}; body {}
+KVS.Get {"Key":"a5","AllowStale":true}: 0.000 s; header {"Error": "", "Seq": 5, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 111, "KnownLeader": true, "LastContact": 10252592381, "NotModified": false, "ResultsFilteredByACLs": false}
+Status.Leader : 0.000 s; header {"Error": "", "Seq": 6, "ServiceMethod": "Status.Leader"}; body "10.89.236.12:8300"

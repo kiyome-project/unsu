@@ -1,0 +1,1 @@
+restore nohalfclose: archive 4326 bytes (sent 4326), all sent after 0.001 s; 0 reply bytes after 150.10 s; server still silent / open when the probe gave up; reply null

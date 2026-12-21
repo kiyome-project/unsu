@@ -1,0 +1,11 @@
+# B6 run 1: more methods, same procedure as B5
+Catalog.NodeServiceList MinQueryIndex=26 MaxQueryTime=1000000000: 1.033 s; Error=''; Index=26; NotModified=False; KnownLeader=True; payload nil: []
+Internal.ServiceDump MinQueryIndex=140 MaxQueryTime=1000000000: 1.008 s; Error=''; Index=140; NotModified=False; KnownLeader=True; payload nil: ['ImportedNodes']
+Internal.NodeDump MinQueryIndex=140 MaxQueryTime=1000000000: 1.019 s; Error=''; Index=140; NotModified=False; KnownLeader=True; payload nil: ['ImportedDump']
+Internal.NodeInfo MinQueryIndex=140 MaxQueryTime=1000000000: 1.054 s; Error=''; Index=140; NotModified=False; KnownLeader=True; payload nil: ['ImportedDump']
+ConfigEntry.List MinQueryIndex=0 MaxQueryTime=1000000000: 0.001 s; Error=''; Index='\x00�service-defaults��Backend\x00�ConsistencyLevel��Entries��Index\x0c�Kind�service-defaults�KnownLeaderëLastContact\x00�NotModifiedµResultsFilteredByACLs�'; NotModified=-; KnownLeader=-; payload nil: -
+ConfigEntry.ListAll MinQueryIndex=0 MaxQueryTime=1000000000: 0.001 s; Error=''; Index='\x00��Backend\x00�ConsistencyLevel��Index\x0c�KnownLeaderëLastContact\x00�NotModifiedµResultsFilteredByACLs�'; NotModified=-; KnownLeader=-; payload nil: -
+Intention.List MinQueryIndex=12 MaxQueryTime=1000000000: 1.018 s; Error=''; Index=12; NotModified=False; KnownLeader=True; payload nil: []
+Catalog.ServiceList MinQueryIndex=17 MaxQueryTime=1000000000: 1.044 s; Error=''; Index=17; NotModified=False; KnownLeader=True; payload nil: []
+Health.ServiceChecks MinQueryIndex=140 MaxQueryTime=1000000000: 1.011 s; Error=''; Index=140; NotModified=False; KnownLeader=True; payload nil: ['HealthChecks']
+Catalog.GatewayServices MinQueryIndex=1 MaxQueryTime=1000000000: 1.054 s; Error=''; Index=1; NotModified=False; KnownLeader=True; payload nil: []
