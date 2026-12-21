@@ -351,6 +351,8 @@ fn check_critical_invalidates_sessions_using_it() {
     assert_eq!(ids(&snap), ["no-check"]);
 }
 
+const N: u64 = 3000;
+
 // req: KV-001
 #[test]
 fn destroying_a_session_with_many_locks_delays_exactly_those_keys() {
@@ -359,7 +361,6 @@ fn destroying_a_session_with_many_locks_delays_exactly_those_keys() {
     let mut s = sess("s1", "n1", "release", &[]);
     s.lock_delay = 5_000_000_000;
     open(&mut store, 2, s);
-    const N: u64 = 3000;
     for i in 0..N {
         lock(&mut store, 3 + i, &format!("many/{i}"), "s1");
     }
