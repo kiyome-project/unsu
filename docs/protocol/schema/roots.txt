@@ -1,6 +1,8 @@
 # Root types of the extraction: the request and reply structs of the RPC
 # methods in ../rpc.md section 5 and the snapshot record values present in
-# ../snapshot.md section 5. Names are v1.16.1 agent/structs declarations.
+# ../snapshot.md section 5. Names are v1.16.1 agent/structs declarations. The support
+# records IndexEntry and ChunkingState (types 16, 29) are not agent/structs types: they
+# are defined in the overlay, not rooted here.
 # RPC (rpc.md section 5)
 NodeSpecificRequest
 IndexedNodeServiceList

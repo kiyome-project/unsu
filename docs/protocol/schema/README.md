@@ -24,7 +24,8 @@ Machine-readable facts about Consul's wire types: type names, field names as the
 | `hashicorp/consul` v2.1.1 `api/` (own `LICENSE` blob `7c5baa4`, MPL-2.0, `../licenses.md`): `agent.go`, `health.go`, `operator_feature_gate.go` | MPL-2.0 | Go types of overlay fields the capture shows nil or zero; `FeatureGate` |
 | `hashicorp/consul` v1.16.1 `agent/structs` `connect_proxy_config.go` (`ConnectProxyConfig.MarshalJSON`) and `structs.go` (`HealthCheckDefinition.MarshalJSON`), `types/area.go`, `go.mod` (`require` lines of `hashicorp/raft` v1.5.0 and `hashicorp/serf` v0.10.1) | MPL-2.0 | Custom JSON encoding of two types (section 4); `types.AreaID`; the dependency versions below |
 | `hashicorp/raft` v1.5.0 `configuration.go` and `hashicorp/serf` v0.10.1 `serf/serf.go`, `coordinate/coordinate.go` (both `LICENSE` files opened: MPL-2.0) | MPL-2.0 | `raft.ServerID`, `raft.ServerAddress`, `serf.MemberStatus`, `coordinate.Coordinate` (section 3) |
-| `hashicorp/consul` v2.1.1 `api/catalog.go`, `api/txn.go` (same `LICENSE` blob as above) | MPL-2.0 | `catalog.go`: no `ServiceAI` or `ServicePorts` field on its service type (so their Go types stay opaque); `txn.go`: the five `Op` string types |
+| `hashicorp/consul` v2.1.1 `api/catalog.go`, `api/txn.go`, `api/operator_raft.go` (same `LICENSE` blob as above) | MPL-2.0 | `catalog.go`: no `ServiceAI` or `ServicePorts` field on its service type (so their Go types stay opaque); `txn.go`: the five `Op` string types; `operator_raft.go`: `TransferLeaderResponse` |
+| `hashicorp/consul` v2.1.1 `api/agent.go` (`AgentService`, `AgentMember`, `AgentWeights`, `ServicePort`, `AgentServiceConnect*`, `AgentServiceChecksInfo`, the `Agent.Self` and `Agent.Host` signatures), `api/health.go` (`HealthCheck`, `HealthCheckDefinition` with its `MarshalJSON`) | MPL-2.0 | The overlay block "api package shapes" and the disabled `api.HealthCheck*` types (section 7) |
 | `fixtures/wire/rpc/consul-2.1.1-phase1/` (`conns/000.*`, `snapshot.snap`; same image digest as below) and `../rpc.md` section 5.1, `../snapshot.md` section 5 | observed / project document | Roots; `samples.toml` types of the Phase 1 RPC methods and snapshot records |
 | `fixtures/api/recorded/*.json` (20 recordings of the reference image, `../http-api.md` section 6) | observed | `samples.toml` `[json]` types; every JSON fact of section 4 that cites a recording |
 | Build info of `/bin/consul' in the pinned 2.1.1 image (`go version -m`, as in `../rpc.md`) | observed | go-raftchunking v0.7.0 in 2.1.1 |
@@ -81,7 +82,7 @@ The extractor follows only types declared in `agent/structs`. These referenced t
 | `serf.MemberStatus` | `int` (hashicorp/serf v0.10.1 `serf/serf.go`) | Integer |
 | `coordinate.Coordinate` | struct of `Vec` []float64, `Error`, `Adjustment`, `Height` float64, no tags (hashicorp/serf v0.10.1 `coordinate/coordinate.go`) | Four keys, as in the `Coordinate.Update` capture and `/v1/coordinate/nodes` |
 | `time.Duration` | int64 nanoseconds | Integer in msgpack (`../rpc.md` section 4). In JSON it is an integer too, except where a custom encoder writes a string (section 4, *open*) |
-| `time.Time` (`CARoot.NotBefore`, `NotAfter`, `RotatedOutAt`; `FederationState.UpdatedAt`; `Intention.CreatedAt`, `UpdatedAt`; `*time.Time` in `SourceIntention`) | Go `time.Time` | Raw string of binary time bytes in msgpack (`../snapshot.md` section 6; layout observed: 15 bytes, version `01`, seconds, nanoseconds, offset; zero time `af 01`, 12 zero bytes, then `ff ff`); an RFC 3339 string in JSON |
+| `time.Time` (`CARoot.NotBefore`, `NotAfter`, `RotatedOutAt`; `FederationState.UpdatedAt`; `Intention.CreatedAt`, `UpdatedAt`; `*time.Time` in `SourceIntention`) | Go `time.Time` | Raw string of binary time bytes in msgpack (`../snapshot.md` section 6; layout observed: 15 bytes, version `01`, seconds, nanoseconds, offset; zero time `af 01`, 12 zero bytes, then `ff ff`); a string in JSON; no recorded `agent/structs` response carries a populated `time.Time`, so its JSON layout is *open* (section 4, "JSON encoding rules") |
 
 Snapshot record values of types 16 and 29 are not in `agent/structs`; the overlay defines them (`IndexEntry`, `ChunkingState`, `ChunkInfo`).
 
@@ -96,6 +97,36 @@ Snapshot record values of types 16 and 29 are not in `agent/structs`; the overla
   - `ConnectProxyConfig.TransparentProxy` and `AccessLogs` are marked: `ConnectProxyConfig.MarshalJSON` (`connect_proxy_config.go`) writes them only when their `IsZero` is false, and they are absent from every recorded `ServiceProxy`. `IsZero` is not Go's zero test, so a non-zero value that `IsZero` rejects is *open*.
   - 2.1.1 additions: `NodeService.AI`, `NodeService.Ports`, `ConnectProxyConfig.LocalServicePorts` are omitempty in JSON (api v2.1.1 tags, and absent from every recorded service object); `HealthCheckDefinition.SessionName` likewise (api v2.1.1 `api/health.go` tag); `HealthCheckDefinition.TCPUseTLS` is omitted in JSON when false (absent from all 80 recorded `Definition` objects, which are all `{}`; no tag read, a `true` value never recorded, *open*); `ServiceNode.ServiceAI` and `ServicePorts` are `null` in JSON (31 objects), so not omitempty.
 - **Two JSON encoders in the closure are custom** (v1.16.1 `agent/structs`): `ConnectProxyConfig.MarshalJSON` (above) and `HealthCheckDefinition.MarshalJSON` (`structs.go`), which writes `Interval`, `Timeout` and `DeregisterCriticalServiceAfter` as duration strings and omits them when zero. The schema types them `time.Duration` (an integer), which is right for msgpack and wrong for a non-empty JSON value; every recorded `Definition` is `{}`, so `schema-check` cannot tell. *Open* (section 6). `Intention.MarshalJSON` (`intention.go`) also exists; no Phase 1 recording reaches it.
+
+### JSON encoding rules
+
+Each rule below is what the recordings show; none is taken from the Go source unless named. `time.Time` and `Seperator` have no recording and are marked *open*.
+
+- **`[]byte` is a base64 string, nil is `null`.** `DirEntry.Value` is `"YWxwaGE="` for the bytes `alpha` (`kv/get-a`) and `null` for an empty value (`kv/get-empty`, the key was written with an empty body). Request bodies of `PUT /v1/txn` carry `Value` as base64 too (`txn/set-and-get`); a `set` result carries `Value: null` (same step).
+- **A nil slice or map is `null`; an empty one is `[]` or `{}`.** Registered through the catalog without them: `Meta: null`, `TaggedAddresses: null` (`catalog/nodes-after`, `catalog/node-ext1`), `Tags: []` for a service registered with an empty tag list (`catalog/node-ext1`). Agent-local data uses `{}` (`agent/services{db}.Meta`, `agent/services-empty`). An empty result list is `[]` (`catalog/service-unknown`, `session/node-unknown`); `TxnResponse.Errors` is `null` on success and `Results` is `[]` for a delete-only list (`txn/delete-ops-ok`).
+- **Nullable struct replies are `null`.** `GET /v1/catalog/node/<unknown>` and `GET /v1/agent/members?wan=true` on a client agent answer a literal `null` with `Content-Type: application/json`; the schema types them `*NodeServices` and `[]*AgentMember`.
+- **An empty body is not `null`.** Writes with no payload (`PUT /v1/agent/service/register`, `/agent/check/*`, `/agent/maintenance`, `PUT /v1/coordinate/update`, `PUT` and `DELETE /v1/query/:id`, `DELETE /v1/operator/raft/peer`, `OPTIONS`) answer `Content-Type: application/json; charset=utf-8` and, per `../http-api.md` section 3.1, `Content-Length: 0`; the recorder stores both an empty body and a literal `null` as `null`, so the two are told apart by that header (30 recorded 200 steps carry the charset header and one, `PUT /v1/snapshot`, `application/octet-stream`; 2 carry plain `application/json` with a null body, the two `null` replies above). `samples.toml` types the first group `-` ("empty body") and the second by route.
+- **`uint64` indexes and counters are JSON numbers.** The recorder replaces `CreateIndex`, `ModifyIndex`, `LockIndex` and `Index` values with `<index:n>`/`<volatile>` placeholders; the unmasked ones are numbers: `CreateIndex: 0` in `agent/checks-critical`, `Flags: 42`, `LockIndex: 0` in `kv/get-a`, `LastContact: 0` in `txn/empty`. `schema-check` accepts a placeholder where the schema has an integer.
+- **Durations**: see the table below.
+- **`time.Time`: *open*.** The only RFC 3339 string in the recordings is `Config.BuildDate` of `agent-node/self` (`2026-11-30T11:31:51Z`), which is a plain string field. No `agent/structs` response in `fixtures/api/recorded/` carries a populated `time.Time` (the session and coordinate objects of Phase 1 have none), so the JSON layout of `time.Time` is unobserved; the `schema-check` rule for the zero time (`0001-01-01T00:00:00...`) is the checker's, not a recording's.
+- **`Seperator`: *open*.** `KeyListRequest.Seperator` is the msgpack wire key (`../rpc.md` section 5.1; no `json` tag on it in v1.16.1, so it has no JSON rename). No JSON body carries this struct: the HTTP parameter is `separator` (`kv/get-keys-separator`), spelt correctly.
+
+### JSON duration encodings
+
+Per field and direction. "ns" is an integer count of nanoseconds. In msgpack a `time.Duration` field is an integer (`../rpc.md` section 4); a `string` field stays a string.
+
+| Field (Go type) | Request (input) | Reply (output) | Evidence |
+|---|---|---|---|
+| `Session.LockDelay` (`time.Duration`) | string: `"5s"`, `"0s"`; an integer is *open* | integer ns: `15000000000` | `session/create-full`, `txn/session-create` (requests); `session/info-defaults`, `session/list`, `session/renew-ttl` (replies) |
+| `Session.TTL` (`string`) | string `"60s"` | string `"60s"`, or `""` when none | `session/create-full`; `session/info-defaults`, `session/info-full` |
+| `HealthCheckDefinition.Interval`, `Timeout`, `DeregisterCriticalServiceAfter` (`time.Duration`, agent/structs, `/v1/health/*`, `/v1/catalog/node/*`) | not recorded | duration strings, left out when zero (recorded `Definition` is `{}` in all 80 objects); the omission and the string form are `HealthCheckDefinition.MarshalJSON` of v1.16.1 `structs.go` | `health/*`; section 4 above. A non-zero value was never recorded: *open* |
+| `HealthCheck.Interval`, `Timeout` (`/v1/agent/checks`, `/v1/health/*`, `/v1/txn` check results) | not recorded | strings: `""`, or `"0s"` for agent checks | `agent/checks-critical`, `health/checks-web`, `txn/check` |
+| api `HealthCheckDefinition.Interval`, `Timeout`, `DeregisterCriticalServiceAfter` (`/v1/agent/health/service/id/:id`) | not recorded | strings `"0s"`, never left out | `agent/health-passing`; api v2.1.1 `health.go` `MarshalJSON` |
+| `AutopilotConfig.LastContactThreshold`, `ServerStabilizationTime` (`/v1/operator/autopilot/configuration`) | strings `"300ms"`, `"20s"` | strings `"200ms"`, `"10s"` (so those six recordings are `-` in `samples.toml`) | `operator-autopilot/configuration-written` and its request; `configuration-default` |
+| `QueryDNSOptions.TTL` (`string`, prepared queries) | string `"10s"`, `"30s"` | string, or `""` | the `query` scenario (requests and replies) |
+| agent service and check registration `TTL` | string `"30s"`, `"1h"` | not echoed as a duration | the `agent` scenario (requests) |
+| `QueryMeta.LastContact` (`time.Duration`) | n/a | integer ns | `txn/empty` (`0`); masked elsewhere |
+| autopilot state `LastContact`, `StableSince`, `LastTerm` | n/a | masked in the recording: *open* | `operator-autopilot/state` |
 
 ## 5. Deriving the overlay
 
@@ -119,7 +150,8 @@ For kiyome-crates (implementation side; this directory does not change it):
 - **`[types.X.change]` cannot set `only`** (`kiyome-xtask` `Change` has `omitempty`, `omitempty_in`, `type`). Five types are redefined in full instead (section 4).
 - **A field type cannot differ by format.** `time.Duration` is an integer in msgpack and a string in JSON for `HealthCheckDefinition` (section 4) and for the autopilot configuration (`"LastContactThreshold": "200ms"`, `"ServerStabilizationTime": "10s"` in the HTTP answer, integers in the RPC reply; the six `operator-autopilot/configuration-*` recordings are `"-"` for this reason). Needed: a per-format `type`.
 - The checker reads `fixtures/cli/recorded/` as JSON recordings (`steps[].exchanges[]`, the format of ronin's CLI recordings). unsu's CLI golden output is not in that format, so it lives in `fixtures/cli/golden/` (renamed in M2 for this reason). `samples.toml` has no `[cli]` section.
-- **The extractor reads one directory.** The `api` package shapes the agent routes return (`/v1/agent/*`, `[json]` `"-"`, section 7) and the autopilot library `State` need a second source directory or a root outside `agent/structs`.
+- **The extractor reads one directory.** The `api` package shapes of the agent routes are hand-written overlay types (section 7); the autopilot library `State` and the api types behind `AgentService` fields that no recording shows (`Upstream`, `MeshGatewayConfig`, ...) stay opaque. A second source directory (`api/`) would let the extractor derive them.
+- **Package-qualified type names** (also for `api.HealthCheck` and `api.HealthCheckDefinition`, the api shape of `/v1/agent/health/service/id/:id`): disabled in the overlay until kiyome-crates v0.2.2 is pinned (it generates `ApiX`).
 - The workspace pins kiyome-crates v0.2.0 (`Cargo.toml`); the M2 task brief assumed v0.2.1.
 
 For the protocol team:
@@ -128,11 +160,11 @@ For the protocol team:
 - Snapshot record types absent from both snapshots: types 3 (`Session`) and 7 (`PreparedQuery`) are rooted and mapped in `samples.toml` but no snapshot sample has them; ACL objects, config entries, peerings (`../snapshot.md` section 7) have no roots.
 - Integer width of `ServiceSpecificRequest.HealthFilterType`.
 - JSON of the types in section 4 marked *open* (`Upstream.MeshGateway`, `IsZero`, `TCPUseTLS` true).
-- The `Operator.AutopilotState` reply and `/v1/operator/autopilot/state` (autopilot library `State`) and the `api` shapes of section 7 have no schema type.
+- The `Operator.AutopilotState` reply and `/v1/operator/autopilot/state` (autopilot library `State`) have no schema type. The `AgentService` fields no recording shows (`Proxy` internals, `Upstreams`, `AI`, `Locality`) are opaque or assumed (section 7).
 
 ## 7. JSON mapping (`samples.toml` `[json]`)
 
-Every recording of `fixtures/api/recorded/` is listed with its step name; the checker looks at steps with status 200 and a non-text body only (424 steps). 359 are typed from the route (path and method), 65 are `"-"`:
+Every recording of `fixtures/api/recorded/` is listed with its step name; the checker looks at steps with status 200 and a non-text body only (424 steps). 381 are typed from the route (path and method), 43 are `"-"`:
 
 | Route (response) | Type | Count of `"-"` and why |
 |---|---|---|
@@ -147,10 +179,11 @@ Every recording of `fixtures/api/recorded/` is listed with its step name; the ch
 | `PUT /v1/txn` | `TxnResponse`; `TxnReadResponse` for the empty-list request (its answer carries the `QueryMeta` keys, the others do not) | |
 | `GET /v1/operator/{raft/configuration,autopilot/health}` | `RaftConfigurationResponse`, `AutopilotHealthReply` | |
 | `GET /v1/status/peers` | `[]string` | |
-| `/v1/agent/*` (19) | `"-"` | The agent routes return a different shape from `agent/structs`: an agent check `Definition` has `TCPUseTLS` and `Timeout` `"0s"` (`agent.json`) where the `/v1/health` `Definition` is `{}`. The shapes are the `api` package types of v2.1.1 (`api/agent.go`), outside the extracted directory. *Open* (section 6, one source directory) |
-| bodies with no content (32): `PUT` routes answered `null`, `DELETE /v1/query/*`, `PUT /v1/query/*`, `GET /v1/catalog/node/<unknown>`, `/v1/agent/members?wan` | `"-"` | JSON `null` carries no field |
+| `GET /v1/agent/{self,host}` | `map[string]interface{}` | |
+| `GET /v1/agent/members` (`?wan` answers `null`), `GET /v1/agent/{services,service/:id,checks,health/service/id/:id}` | `[]*AgentMember`, `map[string]*AgentService`, `*AgentService`, `map[string]*HealthCheck`, `*AgentServiceChecksInfo` | The agent routes answer with the `api` package shapes (overlay block "api package shapes", from v2.1.1 `api/agent.go`): the recorded services carry `Datacenter` and `ContentHash`, which `NodeService` lacks. `agent/checks` entries fit the `agent/structs` `HealthCheck`. `AgentServiceChecksInfo.Checks` is opaque in the live schema: its entries have the api `HealthCheck` shape (strings for the three definition durations, no omitted keys), which needs the disabled `api.HealthCheck` types. `self` and `host` are the `map[string]...` the api client decodes; their values are masked in the recordings |
+| `POST /v1/operator/raft/transfer-leader` | `TransferLeaderResponse` | `{"Success": bool}` |
+| empty bodies (30 steps): the `PUT` routes of `/v1/agent`, `/v1/coordinate/update`, `PUT` and `DELETE /v1/query/:id`, `DELETE /v1/operator/raft/peer`, `PUT /v1/snapshot` | `"-"` | Content-Length 0 (`application/json; charset=utf-8`), not a JSON `null` (section 4, "JSON encoding rules"). The two real `null` replies, `GET /v1/catalog/node/<unknown>` and `GET /v1/agent/members?wan`, are typed `*NodeServices` and `[]*AgentMember` |
 | `GET /v1/operator/autopilot/configuration` (6) | `"-"` | durations are strings in JSON (section 6) |
 | `GET /v1/operator/autopilot/state` | `"-"` | autopilot library type, outside `agent/structs` |
-| `POST /v1/operator/raft/transfer-leader` | `"-"` | `{"Success": ...}` of the `api` package |
 | `GET /v1/snapshot` (2) | `"-"` | the recorder's summary of the archive, not the response |
 | 4 steps: `GET /` (UI text), `GET /v1/catalog/datacenters?pretty`, `GET /v1/kv/app/a?raw` (the value), `OPTIONS /v1/status/leader` | `"-"` | the recording stores a non-compact text body as `{"raw": ...}`, so the pretty-printed list is not a list there; `OPTIONS` has an empty body |

@@ -116,74 +116,55 @@
 # API recordings: "<scenario>/<step>", the 200 responses with a JSON body (the check skips other statuses and text bodies).
 # "-" marks a body the schema does not type; the comment above it gives the reason (README.md section 7).
 [json]
-# api package type, outside agent/structs
-"agent-node/self" = "-"
-# api package type, outside agent/structs
-"agent-node/members" = "-"
-# empty body
-"agent-node/members-wan" = "-"
-# api package type, outside agent/structs
-"agent-self/self" = "-"
-# api package type, outside agent/structs
-"agent-self/members-client" = "-"
-# api package type, outside agent/structs
-"agent-self/members-server" = "-"
-# api package type, outside agent/structs
-"agent-self/members-segment-all" = "-"
-# api package type, outside agent/structs
-"agent-self/members-filter-none" = "-"
-# api package type, outside agent/structs
-"agent-self/host" = "-"
-# api package type, outside agent/structs
-"agent/services-empty" = "-"
-# api package type, outside agent/structs
-"agent/checks-empty" = "-"
-# empty body
+"agent-node/self" = "map[string]interface{}"
+"agent-node/members" = "[]*AgentMember"
+"agent-node/members-wan" = "[]*AgentMember"
+"agent-self/self" = "map[string]interface{}"
+"agent-self/members-client" = "[]*AgentMember"
+"agent-self/members-server" = "[]*AgentMember"
+"agent-self/members-segment-all" = "[]*AgentMember"
+"agent-self/members-filter-none" = "[]*AgentMember"
+"agent-self/host" = "map[string]interface{}"
+"agent/services-empty" = "map[string]*AgentService"
+"agent/checks-empty" = "map[string]*HealthCheck"
+# empty body (Content-Length 0, content-type with charset)
 "agent/register" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/register-second" = "-"
-# api package type, outside agent/structs
-"agent/services" = "-"
-# api package type, outside agent/structs
-"agent/services-filter" = "-"
-# api package type, outside agent/structs
-"agent/service-one" = "-"
-# api package type, outside agent/structs
-"agent/checks-critical" = "-"
-# empty body
+"agent/services" = "map[string]*AgentService"
+"agent/services-filter" = "map[string]*AgentService"
+"agent/service-one" = "*AgentService"
+"agent/checks-critical" = "map[string]*HealthCheck"
+# empty body (Content-Length 0, content-type with charset)
 "agent/check-pass" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/check-warn" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/check-update" = "-"
-# api package type, outside agent/structs
-"agent/health-passing" = "-"
-# empty body
+"agent/health-passing" = "*AgentServiceChecksInfo"
+# empty body (Content-Length 0, content-type with charset)
 "agent/check-fail" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/check-pass-again" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/service-maintenance-on" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/check-register" = "-"
-# api package type, outside agent/structs
-"agent/checks" = "-"
-# empty body
+"agent/checks" = "map[string]*HealthCheck"
+# empty body (Content-Length 0, content-type with charset)
 "agent/node-maintenance-on" = "-"
-# api package type, outside agent/structs
-"agent/checks-in-maintenance" = "-"
-# empty body
+"agent/checks-in-maintenance" = "map[string]*HealthCheck"
+# empty body (Content-Length 0, content-type with charset)
 "agent/node-maintenance-off" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/service-maintenance-off" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/check-deregister" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/deregister-web" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "agent/deregister-db" = "-"
-# api package type, outside agent/structs
-"agent/services-after" = "-"
+"agent/services-after" = "map[string]*AgentService"
 "catalog/register-ext1" = "bool"
 "catalog/register-ext1-second-service" = "bool"
 "catalog/register-ext2" = "bool"
@@ -197,8 +178,7 @@
 "catalog/service-web-filter" = "ServiceNodes"
 "catalog/service-unknown" = "ServiceNodes"
 "catalog/node-ext1" = "*NodeServices"
-# empty body
-"catalog/node-unknown" = "-"
+"catalog/node-unknown" = "*NodeServices"
 "catalog/node-services-ext1" = "*NodeServiceList"
 "catalog/datacenters" = "[]string"
 "catalog/deregister-check" = "bool"
@@ -237,12 +217,12 @@
 "coordinate-cluster/node-server1" = "Coordinates"
 "coordinate-cluster/nodes-stale" = "Coordinates"
 "coordinate/register-ext1" = "bool"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "coordinate/update-ext1" = "-"
 "coordinate/node-ext1" = "Coordinates"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "coordinate/update-ghost" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "coordinate/update-ext1-again" = "-"
 "coordinate/node-ext1-replaced" = "Coordinates"
 "coordinate/node-ext1-stale" = "Coordinates"
@@ -379,7 +359,7 @@
 "index-tables/query-create-queries" = "PreparedQueries"
 "index-tables/query-create-kv-prefix" = "DirEntries"
 "index-tables/query-create-kv-a" = "DirEntries"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "index-tables/w-query-delete" = "-"
 "index-tables/query-delete-nodes" = "Nodes"
 "index-tables/query-delete-service" = "ServiceNodes"
@@ -450,11 +430,11 @@
 "near-node-meta/register-ext1" = "bool"
 "near-node-meta/register-ext2" = "bool"
 "near-node-meta/register-ext3" = "bool"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "near-node-meta/coord-ext1" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "near-node-meta/coord-ext2" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "near-node-meta/coord-ext3" = "-"
 "near-node-meta/coord-wait-ext1" = "Coordinates"
 "near-node-meta/coord-wait-ext2" = "Coordinates"
@@ -500,18 +480,17 @@
 "operator-autopilot/state" = "-"
 "operator-raft/configuration" = "RaftConfigurationResponse"
 "operator-raft/configuration-stale" = "RaftConfigurationResponse"
-# api package type
-"operator-raft/transfer-leader" = "-"
-# empty body
+"operator-raft/transfer-leader" = "TransferLeaderResponse"
+# empty body (Content-Length 0, content-type with charset)
 "operator-raft/peer-remove-server-3" = "-"
 "query/register-ext1" = "bool"
 "query/register-ext2" = "bool"
 "query/register-ext3" = "bool"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "query/coord-ext1" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "query/coord-ext2" = "-"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "query/coord-ext3" = "-"
 "query/coord-wait-ext1" = "Coordinates"
 "query/coord-wait-ext2" = "Coordinates"
@@ -520,13 +499,13 @@
 "query/create-q1" = "map[string]string"
 "query/list-one" = "PreparedQueries"
 "query/get-q1" = "PreparedQueries"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "query/update-q1" = "-"
 "query/get-q1-updated" = "PreparedQueries"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "query/update-q1-body-id" = "-"
 "query/get-q1-body-id" = "PreparedQueries"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "query/delete-q1" = "-"
 "query/list-after-delete" = "PreparedQueries"
 "query/create-all" = "map[string]string"
@@ -588,13 +567,12 @@
 # recorder summary of the archive
 "snapshot/save-stale" = "-"
 "snapshot/nodes-before-restore" = "Nodes"
-# empty body
+# empty body (Content-Length 0, content-type with charset)
 "snapshot/restore" = "-"
 "snapshot/nodes-after-restore" = "Nodes"
 "status/peers" = "[]string"
 "status/catalog-nodes" = "Nodes"
-# api package type, outside agent/structs
-"status/members" = "-"
+"status/members" = "[]*AgentMember"
 "txn/set-and-get" = "TxnResponse"
 "txn/read-index" = "DirEntries"
 "txn/cas-and-check-index" = "TxnResponse"

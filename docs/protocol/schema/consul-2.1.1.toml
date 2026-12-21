@@ -172,6 +172,162 @@ fields = [
 #   { name = "Height", wire = "Height", type = "float64" },
 # ]
 
+# ---------------------------------------------------------------- api package shapes (HTTP agent routes)
+# The agent routes (/v1/agent/*) and POST /v1/operator/raft/transfer-leader answer with the
+# api package's shapes (hashicorp/consul v2.1.1 api/, MPL-2.0), not agent/structs types: the
+# recorded service entries carry Datacenter and ContentHash, which NodeService lacks. Names
+# have no agent/structs namesake. omitempty comes from the `json` tags of api/. Fields whose
+# api type is a struct that also exists in agent/structs under another definition, or that no
+# recording shows, are "interface{}" (opaque). agent/checks needs no entry: its recorded
+# entries fit agent/structs HealthCheck. These types occur in JSON only.
+
+[types.AgentWeights]
+evidence = "api v2.1.1 api/agent.go: AgentWeights {Passing, Warning int}; recorded as Weights of every agent service"
+fields = [
+  { name = "Passing", wire = "Passing", type = "int" },
+  { name = "Warning", wire = "Warning", type = "int" },
+]
+
+[types.ServicePort]
+evidence = "api v2.1.1 api/agent.go: ServicePort {Name string, Port int, Default bool}; not recorded"
+fields = [
+  { name = "Name", wire = "Name", type = "string" },
+  { name = "Port", wire = "Port", type = "int" },
+  { name = "Default", wire = "Default", type = "bool" },
+]
+
+[types.AgentService]
+evidence = "api v2.1.1 api/agent.go: AgentService; recorded by agent/services, agent/service-one, agent/health-passing (Service)"
+fields = [
+  { name = "Kind", wire = "Kind", type = "string", omitempty = true, evidence = "api ServiceKind is a string type; json omitempty" },
+  { name = "ID", wire = "ID", type = "string" },
+  { name = "Service", wire = "Service", type = "string" },
+  { name = "Tags", wire = "Tags", type = "[]string" },
+  { name = "Meta", wire = "Meta", type = "map[string]string" },
+  { name = "Port", wire = "Port", type = "int" },
+  { name = "Ports", wire = "Ports", type = "[]ServicePort", omitempty = true, evidence = "json omitempty; not recorded" },
+  { name = "Address", wire = "Address", type = "string" },
+  { name = "SocketPath", wire = "SocketPath", type = "string", omitempty = true },
+  { name = "TaggedAddresses", wire = "TaggedAddresses", type = "map[string]ServiceAddress", omitempty = true, evidence = "value type: agent/structs ServiceAddress {Address, Port}, the same two keys in agent/services{db}" },
+  { name = "Weights", wire = "Weights", type = "AgentWeights" },
+  { name = "EnableTagOverride", wire = "EnableTagOverride", type = "bool" },
+  { name = "CreateIndex", wire = "CreateIndex", type = "uint64", omitempty = true },
+  { name = "ModifyIndex", wire = "ModifyIndex", type = "uint64", omitempty = true },
+  { name = "ContentHash", wire = "ContentHash", type = "string", omitempty = true, evidence = "present in agent/service-one only (single lookup)" },
+  { name = "Proxy", wire = "Proxy", type = "*AgentServiceConnectProxyConfig", omitempty = true },
+  { name = "Connect", wire = "Connect", type = "*AgentServiceConnect", omitempty = true },
+  { name = "PeerName", wire = "PeerName", type = "string", omitempty = true },
+  { name = "AI", wire = "AI", type = "interface{}", omitempty = true, evidence = "api *AgentServiceAI (nested role blocks), not recorded" },
+  { name = "Namespace", wire = "Namespace", type = "string", omitempty = true },
+  { name = "Partition", wire = "Partition", type = "string", omitempty = true },
+  { name = "Datacenter", wire = "Datacenter", type = "string", omitempty = true, evidence = "api comment: only ever returned; present in every recorded entry" },
+  { name = "Locality", wire = "Locality", type = "*Locality", omitempty = true, evidence = "the api type was not read; agent/structs Locality assumed (open); not recorded" },
+]
+
+[types.AgentServiceConnect]
+evidence = "api v2.1.1 api/agent.go: AgentServiceConnect; not recorded"
+fields = [
+  { name = "Native", wire = "Native", type = "bool", omitempty = true },
+  { name = "SidecarService", wire = "SidecarService", type = "interface{}", omitempty = true, evidence = "api *AgentServiceRegistration, not recorded" },
+]
+
+[types.AgentServiceConnectProxyConfig]
+evidence = "api v2.1.1 api/agent.go: AgentServiceConnectProxyConfig; not recorded (no proxy service in the Phase 1 recordings)"
+fields = [
+  { name = "EnvoyExtensions", wire = "EnvoyExtensions", type = "interface{}", omitempty = true, evidence = "api []EnvoyExtension (api type unread)" },
+  { name = "DestinationServiceName", wire = "DestinationServiceName", type = "string", omitempty = true },
+  { name = "DestinationServiceID", wire = "DestinationServiceID", type = "string", omitempty = true },
+  { name = "LocalServiceAddress", wire = "LocalServiceAddress", type = "string", omitempty = true },
+  { name = "LocalServicePort", wire = "LocalServicePort", type = "int", omitempty = true },
+  { name = "LocalServicePorts", wire = "LocalServicePorts", type = "[]ServicePort", omitempty = true },
+  { name = "LocalServiceSocketPath", wire = "LocalServiceSocketPath", type = "string", omitempty = true },
+  { name = "Mode", wire = "Mode", type = "string", omitempty = true, evidence = "api ProxyMode is a string type" },
+  { name = "TransparentProxy", wire = "TransparentProxy", type = "interface{}", omitempty = true, evidence = "api *TransparentProxyConfig (api type unread)" },
+  { name = "Config", wire = "Config", type = "map[string]interface{}", omitempty = true },
+  { name = "Upstreams", wire = "Upstreams", type = "interface{}", omitempty = true, evidence = "api []Upstream: differs from agent/structs Upstream (api Upstream has CentrallyConfigured and DestinationPeer ...)" },
+  { name = "MeshGateway", wire = "MeshGateway", type = "interface{}", omitempty = true, evidence = "api MeshGatewayConfig (api type unread)" },
+  { name = "Expose", wire = "Expose", type = "interface{}", omitempty = true, evidence = "api ExposeConfig (api type unread)" },
+  { name = "AccessLogs", wire = "AccessLogs", type = "interface{}", omitempty = true, evidence = "api *AccessLogsConfig (api type unread)" },
+]
+
+[types.AgentServiceChecksInfo]
+evidence = "api v2.1.1 api/agent.go: AgentServiceChecksInfo; recorded by agent/health-passing (GET /v1/agent/health/service/id/:id)"
+fields = [
+  { name = "AggregatedStatus", wire = "AggregatedStatus", type = "string" },
+  { name = "Service", wire = "Service", type = "*AgentService" },
+  { name = "Checks", wire = "Checks", type = "interface{}", evidence = "list of api HealthCheck (api.HealthCheck below, disabled): its Definition has the api shape, which differs from agent/structs HealthCheckDefinition" },
+]
+
+[types.AgentMember]
+evidence = "api v2.1.1 api/agent.go: AgentMember; recorded by GET /v1/agent/members (Tags and Name masked in the recordings)"
+fields = [
+  { name = "Name", wire = "Name", type = "string" },
+  { name = "Addr", wire = "Addr", type = "string" },
+  { name = "Port", wire = "Port", type = "uint16" },
+  { name = "Tags", wire = "Tags", type = "map[string]string" },
+  { name = "Status", wire = "Status", type = "int", evidence = "serf member status as an integer, 1 alive" },
+  { name = "ProtocolMin", wire = "ProtocolMin", type = "uint8" },
+  { name = "ProtocolMax", wire = "ProtocolMax", type = "uint8" },
+  { name = "ProtocolCur", wire = "ProtocolCur", type = "uint8" },
+  { name = "DelegateMin", wire = "DelegateMin", type = "uint8" },
+  { name = "DelegateMax", wire = "DelegateMax", type = "uint8" },
+  { name = "DelegateCur", wire = "DelegateCur", type = "uint8" },
+]
+
+[types.TransferLeaderResponse]
+evidence = "hashicorp/consul v2.1.1 api/operator_raft.go: TransferLeaderResponse {Success bool}; recorded by operator-raft/transfer-leader"
+fields = [
+  { name = "Success", wire = "Success", type = "bool" },
+]
+
+# api package types that collide with an agent/structs name (HealthCheck, HealthCheckDefinition),
+# so they need the qualified form: disabled for the same reason as the block above (open). Tested
+# enabled with AgentServiceChecksInfo.Checks typed `[]*api.HealthCheck`: schema-check is clean.
+#
+# [types."api.HealthCheck"]
+# evidence = "hashicorp/consul v2.1.1 api/health.go: HealthCheck; recorded as agent/health-passing Checks[]: no Interval or Timeout at this level (unlike agent/structs HealthCheck), CreateIndex and ModifyIndex always present"
+# fields = [
+#   { name = "Node", wire = "Node", type = "string" },
+#   { name = "CheckID", wire = "CheckID", type = "string" },
+#   { name = "Name", wire = "Name", type = "string" },
+#   { name = "Status", wire = "Status", type = "string" },
+#   { name = "Notes", wire = "Notes", type = "string" },
+#   { name = "Output", wire = "Output", type = "string" },
+#   { name = "ServiceID", wire = "ServiceID", type = "string" },
+#   { name = "ServiceName", wire = "ServiceName", type = "string" },
+#   { name = "ServiceTags", wire = "ServiceTags", type = "[]string" },
+#   { name = "Type", wire = "Type", type = "string" },
+#   { name = "Namespace", wire = "Namespace", type = "string", omitempty = true },
+#   { name = "Partition", wire = "Partition", type = "string", omitempty = true },
+#   { name = "ExposedPort", wire = "ExposedPort", type = "int" },
+#   { name = "PeerName", wire = "PeerName", type = "string", omitempty = true },
+#   { name = "Definition", wire = "Definition", type = "api.HealthCheckDefinition" },
+#   { name = "CreateIndex", wire = "CreateIndex", type = "uint64" },
+#   { name = "ModifyIndex", wire = "ModifyIndex", type = "uint64" },
+# ]
+#
+# [types."api.HealthCheckDefinition"]
+# evidence = "hashicorp/consul v2.1.1 api/health.go: HealthCheckDefinition with its MarshalJSON: the three durations are strings in JSON (\"0s\" in agent/health-passing); the three *Duration fields are json:\"-\""
+# fields = [
+#   { name = "HTTP", wire = "HTTP", type = "string" },
+#   { name = "Header", wire = "Header", type = "map[string][]string" },
+#   { name = "Method", wire = "Method", type = "string" },
+#   { name = "Body", wire = "Body", type = "string" },
+#   { name = "TLSServerName", wire = "TLSServerName", type = "string" },
+#   { name = "TLSSkipVerify", wire = "TLSSkipVerify", type = "bool" },
+#   { name = "TCP", wire = "TCP", type = "string" },
+#   { name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool" },
+#   { name = "UDP", wire = "UDP", type = "string" },
+#   { name = "GRPC", wire = "GRPC", type = "string" },
+#   { name = "OSService", wire = "OSService", type = "string" },
+#   { name = "GRPCUseTLS", wire = "GRPCUseTLS", type = "bool" },
+#   { name = "SessionName", wire = "SessionName", type = "string", omitempty = true },
+#   { name = "Interval", wire = "Interval", type = "string", evidence = "api ReadableDuration, written as a duration string" },
+#   { name = "Timeout", wire = "Timeout", type = "string", evidence = "as Interval" },
+#   { name = "DeregisterCriticalServiceAfter", wire = "DeregisterCriticalServiceAfter", type = "string", evidence = "as Interval" },
+# ]
+#
+
 # ---------------------------------------------------------------- JSON facts (README section 4)
 # json tags of v1.16.1 agent/structs, which msgpack ignores. Generated by a scratch script
 # from the struct tags (132 fields); the five `json:"-"` fields need `only`, which a `change`
