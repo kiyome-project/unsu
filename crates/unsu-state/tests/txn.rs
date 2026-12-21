@@ -10,6 +10,7 @@
 
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
+use std::cell::Cell;
 use unsu_state::{Data, KvRead, Snapshot, Store, Table, WatchKey, write};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -614,32 +615,68 @@ fn direct(w: &mut unsu_state::Write<'_>, m: &M) -> bool {
     }
 }
 
-proptest! {
-    // req: TXN-001
-    #[test]
-    fn txn_matches_sequential_writes_with_checks_sessions_and_locks(
-        batches in proptest::collection::vec(proptest::collection::vec(m_op(), 1..8), 1..16)
-    ) {
-        let mut store = Store::new();
-        let mut oracle = Store::new();
-        for (i, batch) in batches.iter().enumerate() {
-            let index = i as u64 + 1;
-            let before = store.snapshot();
-            let mut expected_ok = true;
-            let mut w = write(&mut oracle, index).unwrap();
-            for m in batch {
-                expected_ok &= direct(&mut w, m);
+// req: TXN-001
+#[test]
+fn txn_matches_sequential_writes_with_checks_sessions_and_locks() {
+    use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
+    let strategy = proptest::collection::vec(proptest::collection::vec(m_op(), 1..8), 1..16);
+    let mut runner = TestRunner::new_with_rng(
+        Config::with_cases(256),
+        TestRng::deterministic_rng(RngAlgorithm::ChaCha),
+    );
+    // Locks taken, delays armed and batches committed over the whole run.
+    let (locks, delays, commits) = (Cell::new(0usize), Cell::new(0usize), Cell::new(0usize));
+    runner
+        .run(&strategy, |batches| {
+            let mut store = Store::new();
+            let mut oracle = Store::new();
+            // Sessions need their node and check to exist.
+            for s in [&mut store, &mut oracle] {
+                run(s, 1, vec![node("set", "n0"), check("set", "n0", "c0", "")]).unwrap();
             }
-            let oracle_snap = if expected_ok { Some(w.commit()) } else { None };
+            for (i, batch) in batches.iter().enumerate() {
+                let index = i as u64 + 2;
+                let now = index * 1_000_000_000; // a 5 s lock delay spans several batches
+                let before = store.snapshot();
+                let mut expected_ok = true;
+                let mut w = write(&mut oracle, index).unwrap();
+                w.set_now(now);
+                for m in batch {
+                    expected_ok &= direct(&mut w, m);
+                }
+                let oracle_snap = if expected_ok { Some(w.commit()) } else { None };
 
-            let ops = batch.iter().map(to_op).collect();
-            if let Ok((_, snap)) = run(&mut store, index, ops) {
-                prop_assert!(expected_ok);
-                prop_assert!(same(&snap, &oracle_snap.unwrap()));
-            } else {
-                prop_assert!(!expected_ok);
-                prop_assert!(same(&store.snapshot(), &before));
+                let ops = batch.iter().map(to_op).collect();
+                let mut w = write(&mut store, index).unwrap();
+                w.set_now(now);
+                if w.txn(&req(ops)).is_ok() {
+                    let snap = w.commit();
+                    prop_assert!(expected_ok);
+                    let o = oracle_snap.unwrap();
+                    prop_assert!(same(&snap, &o));
+                    for k in ["l0", "l1"] {
+                        let d = snap.kv_lock_delayed(k, now);
+                        prop_assert_eq!(d, o.kv_lock_delayed(k, now));
+                        delays.set(delays.get() + usize::from(d));
+                    }
+                    commits.set(commits.get() + 1);
+                    locks.set(
+                        locks.get()
+                            + batch
+                                .iter()
+                                .filter(|m| matches!(m, M::Lock("lock", ..)))
+                                .count(),
+                    );
+                } else {
+                    drop(w);
+                    prop_assert!(!expected_ok);
+                    prop_assert!(same(&store.snapshot(), &before));
+                }
             }
-        }
-    }
+            Ok(())
+        })
+        .unwrap();
+    let (locks, delays, commits) = (locks.get(), delays.get(), commits.get());
+    eprintln!("coverage: locks={locks} delays={delays} commits={commits}");
+    assert!(locks >= 10 && delays >= 5 && commits >= 300); // deterministic run; floors keep it from going vacuous
 }
