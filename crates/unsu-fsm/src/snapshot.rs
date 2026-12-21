@@ -18,7 +18,7 @@ use kiyome_codec::Options;
 use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use unsu_state::{KvRead, Restore, index_records};
+use unsu_state::{KvRead, Restore, Snapshot, index_records};
 use unsu_structs::{Coordinates, IndexEntry};
 
 use crate::apply::{Fsm, MessageType};
@@ -86,6 +86,17 @@ pub enum SnapshotError {
     /// A stored object that does not encode.
     #[error("encoding a snapshot record: {0}")]
     Encode(kiyome_codec::Error),
+    /// The `state.bin` header's `LastIndex` is above `meta.json`'s `Index`.
+    // ruling: `snapshot.md` §4 says they are equal, but the Phase 1 wire capture has LastIndex 49
+    // under Index 50, so a lower header is accepted; the docs record no behaviour for a higher
+    // one, which unsu rejects: the FSM cannot have applied past the snapshot's Raft index.
+    #[error("state.bin LastIndex {header} is above meta.json Index {meta}")]
+    IndexMismatch {
+        /// `LastIndex` of the `state.bin` header.
+        header: u64,
+        /// `Index` of `meta.json`.
+        meta: u64,
+    },
     /// The restored state cannot be installed (index 0).
     #[error(transparent)]
     Install(#[from] kiyome_state::Error),
@@ -138,6 +149,71 @@ fn put<T: Serialize>(bin: &mut Vec<u8>, kind: MessageType, value: &T) -> Result<
     Ok(())
 }
 
+/// Writes `snap` as a snapshot archive to `out`; [`Fsm::save`] with the point-in-time state
+/// given, so a caller can take the [`Snapshot`] on the apply path and write it elsewhere.
+///
+/// # Errors
+/// As [`Fsm::save`].
+pub fn save_snapshot<W: Write>(
+    snap: &Snapshot,
+    out: W,
+    meta: &SnapshotMeta,
+    mtime: u64,
+) -> Result<W, SnapshotError> {
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, meta.index).map_err(SnapshotError::Encode)?;
+    let opaque = |bin: &mut Vec<u8>, kinds: &[u8]| {
+        for &kind in kinds {
+            for (_, raw) in snap.opaque_records().filter(|(k, _)| *k == kind) {
+                StateBin::write_record(bin, kind, raw);
+            }
+        }
+    };
+    opaque(&mut bin, &BEFORE_CATALOG);
+    for r in snap.register_records() {
+        put(&mut bin, M::Register, &r)?;
+    }
+    for c in snap.coordinates() {
+        put(&mut bin, M::CoordinateBatchUpdate, &[&**c])?;
+    }
+    for s in snap.sessions() {
+        put(&mut bin, M::Session, &**s)?;
+    }
+    opaque(&mut bin, &AFTER_SESSIONS);
+    for e in snap.kv_list("").0 {
+        put(&mut bin, M::Kvs, &*e)?;
+    }
+    for t in snap.tombstones() {
+        put(&mut bin, M::Tombstone, &**t)?;
+    }
+    for q in snap.prepared_queries() {
+        put(&mut bin, M::PreparedQuery, &**q)?;
+    }
+    if let Some(a) = snap.autopilot_config() {
+        put(&mut bin, M::Autopilot, &**a)?;
+    }
+    let (early, metadata): (Vec<_>, Vec<_>) = snap
+        .system_metadata_entries()
+        .partition(|e| e.key == FEATURE_GATES_STATE);
+    for e in early {
+        put(&mut bin, M::SystemMetadata, &**e)?;
+    }
+    opaque(&mut bin, &AFTER_AUTOPILOT);
+    for e in metadata {
+        put(&mut bin, M::SystemMetadata, &**e)?;
+    }
+    for e in index_records(snap) {
+        put::<IndexEntry>(&mut bin, M::Index, &e)?;
+    }
+    opaque(&mut bin, &AFTER_INDEX);
+    if snap.opaque_records().any(|(k, _)| k == CHUNKING) {
+        opaque(&mut bin, &[CHUNKING]);
+    } else {
+        StateBin::write_record(&mut bin, CHUNKING, EMPTY_CHUNKING_STATE);
+    }
+    Ok(kiyome_snapshot::write_archive(out, meta, &bin, mtime)?)
+}
+
 impl Fsm {
     /// Writes the current state as a snapshot archive to `out` and returns
     /// `out`. `meta` is the Raft metadata (its `Size` is filled in and its
@@ -164,59 +240,7 @@ impl Fsm {
         meta: &SnapshotMeta,
         mtime: u64,
     ) -> Result<W, SnapshotError> {
-        let snap = self.snapshot();
-        let mut bin = Vec::new();
-        StateBin::write_header(&mut bin, meta.index).map_err(SnapshotError::Encode)?;
-        let opaque = |bin: &mut Vec<u8>, kinds: &[u8]| {
-            for &kind in kinds {
-                for (_, raw) in snap.opaque_records().filter(|(k, _)| *k == kind) {
-                    StateBin::write_record(bin, kind, raw);
-                }
-            }
-        };
-        opaque(&mut bin, &BEFORE_CATALOG);
-        for r in snap.register_records() {
-            put(&mut bin, M::Register, &r)?;
-        }
-        for c in snap.coordinates() {
-            put(&mut bin, M::CoordinateBatchUpdate, &[&**c])?;
-        }
-        for s in snap.sessions() {
-            put(&mut bin, M::Session, &**s)?;
-        }
-        opaque(&mut bin, &AFTER_SESSIONS);
-        for e in snap.kv_list("").0 {
-            put(&mut bin, M::Kvs, &*e)?;
-        }
-        for t in snap.tombstones() {
-            put(&mut bin, M::Tombstone, &**t)?;
-        }
-        for q in snap.prepared_queries() {
-            put(&mut bin, M::PreparedQuery, &**q)?;
-        }
-        if let Some(a) = snap.autopilot_config() {
-            put(&mut bin, M::Autopilot, &**a)?;
-        }
-        let (early, metadata): (Vec<_>, Vec<_>) = snap
-            .system_metadata_entries()
-            .partition(|e| e.key == FEATURE_GATES_STATE);
-        for e in early {
-            put(&mut bin, M::SystemMetadata, &**e)?;
-        }
-        opaque(&mut bin, &AFTER_AUTOPILOT);
-        for e in metadata {
-            put(&mut bin, M::SystemMetadata, &**e)?;
-        }
-        for e in index_records(&snap) {
-            put::<IndexEntry>(&mut bin, M::Index, &e)?;
-        }
-        opaque(&mut bin, &AFTER_INDEX);
-        if snap.opaque_records().any(|(k, _)| k == CHUNKING) {
-            opaque(&mut bin, &[CHUNKING]);
-        } else {
-            StateBin::write_record(&mut bin, CHUNKING, EMPTY_CHUNKING_STATE);
-        }
-        Ok(kiyome_snapshot::write_archive(out, meta, &bin, mtime)?)
+        save_snapshot(&self.snapshot(), out, meta, mtime)
     }
 
     /// Replaces the state with a snapshot archive's, at the archive's
@@ -235,7 +259,13 @@ impl Fsm {
     /// index 0. The store is then unchanged.
     pub fn restore<R: Read>(&mut self, input: R) -> Result<SnapshotMeta, SnapshotError> {
         let archive = kiyome_snapshot::read_archive_with_limits(input, self.restore_limits)?;
-        let (_, records) = StateBin::parse(&archive.state_bin)?;
+        let (last_index, records) = StateBin::parse(&archive.state_bin)?;
+        if last_index > archive.meta.index {
+            return Err(SnapshotError::IndexMismatch {
+                header: last_index,
+                meta: archive.meta.index,
+            });
+        }
         let mut r = Restore::new();
         for rec in records {
             let rec = rec?;

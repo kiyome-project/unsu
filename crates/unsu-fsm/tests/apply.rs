@@ -11,7 +11,7 @@ use kiyome_codec::Options;
 use kiyome_testkit::wire::{self, Message};
 use serde::Serialize;
 use unsu_fsm::{Applied, ApplyError, Fsm, IGNORE_UNKNOWN_FLAG, MessageType};
-use unsu_state::KvRead;
+use unsu_state::{Data, KvRead};
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, Coordinate, CoordinateUpdateRequest, DirEntry,
     KVSRequest, Node, Session, SessionRequest, SystemMetadataEntry, SystemMetadataRequest,
@@ -385,4 +385,61 @@ fn type_table_is_indexed_by_id() {
     for id in 0..=43 {
         assert_eq!(MessageType::from_id(id).unwrap().id(), id);
     }
+}
+
+// req: FSM-1
+#[test]
+fn replicas_with_different_clocks_hold_equal_state() {
+    let entries = {
+        let reg = unsu_structs::RegisterRequest {
+            node: "n1".into(),
+            address: "192.0.2.1".into(),
+            ..Default::default()
+        };
+        let session = |op: &str| {
+            entry(
+                3,
+                &enc(&SessionRequest {
+                    op: op.into(),
+                    session: Session {
+                        id: "s1".into(),
+                        node: "n1".into(),
+                        lock_delay: 15_000_000_000,
+                        ..Session::default()
+                    },
+                    ..SessionRequest::default()
+                }),
+            )
+        };
+        vec![
+            entry(0, &enc(&reg)),
+            session("create"),
+            kvs("lock", "l", "s1"),
+            session("destroy"),
+        ]
+    };
+    let run = |now: u64| {
+        let mut fsm = Fsm::new();
+        for (i, e) in entries.iter().enumerate() {
+            fsm.apply(i as u64 + 1, now, e).unwrap();
+        }
+        fsm.snapshot()
+    };
+    let (a, b) = (run(1_000), run(9_000_000_000_000));
+    // Lock delays are replica-local and outside equality; everything else matches.
+    assert_eq!(Data::clone(&a), Data::clone(&b));
+}
+
+// req: STS-1
+#[test]
+fn a_held_snapshot_is_unchanged_by_later_commits() {
+    let mut fsm = Fsm::new();
+    fsm.apply(1, 0, &kvs("set", "a", "")).unwrap();
+    let old = fsm.snapshot();
+    fsm.apply(2, 0, &kvs("set", "b", "")).unwrap();
+    fsm.apply(3, 0, &kvs("delete", "a", "")).unwrap();
+    assert_eq!(old.index(), 1);
+    assert!(old.kv_get("a").0.is_some() && old.kv_get("b").0.is_none());
+    let now = fsm.snapshot();
+    assert!(now.kv_get("a").0.is_none() && now.kv_get("b").0.is_some());
 }
