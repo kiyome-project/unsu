@@ -7,6 +7,11 @@
 # Profiles:
 #   reference   Consul 2.1.1, datacenter unsu-ref: 3 servers + 1 client.
 #               The client publishes HTTP :8500, DNS :8600 and gRPC :8502 on 127.0.0.1 only. No ACLs, TLS or gossip encryption.
+#               Isolation: the agents join by static IP on the internal network `ref` (unsu_ref,
+#               10.89.240.0/24), never by name, so a failed name lookup cannot fall through to the
+#               host's DNS search domains and reach a real cluster on the LAN. The servers have no
+#               route out; only the client is also on `default`, for the published ports.
+#               Recorders join unsu_ref and use the client's address 10.89.240.31.
 #               Wait for it with devenv/reference/ready.sh.
 
 name: unsu
@@ -25,6 +30,9 @@ services:
     volumes:
       - ./reference/server.hcl:/consul/config/server.hcl:ro,Z
       - consul-server-1-data:/consul/data
+    networks:
+      ref:
+        ipv4_address: 10.89.240.11
 
   consul-server-2:
     profiles: ["reference"]
@@ -34,6 +42,9 @@ services:
     volumes:
       - ./reference/server.hcl:/consul/config/server.hcl:ro,Z
       - consul-server-2-data:/consul/data
+    networks:
+      ref:
+        ipv4_address: 10.89.240.12
 
   consul-server-3:
     profiles: ["reference"]
@@ -43,6 +54,9 @@ services:
     volumes:
       - ./reference/server.hcl:/consul/config/server.hcl:ro,Z
       - consul-server-3-data:/consul/data
+    networks:
+      ref:
+        ipv4_address: 10.89.240.13
 
   consul-client:
     profiles: ["reference"]
@@ -57,6 +71,17 @@ services:
       - "127.0.0.1:8600:8600/tcp"
       - "127.0.0.1:8600:8600/udp"
       - "127.0.0.1:8502:8502"
+    networks:
+      ref:
+        ipv4_address: 10.89.240.31
+      default: {}
+networks:
+  ref:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.240.0/24
+  default: {}
 volumes:
   consul-server-1-data:
   consul-server-2-data:

@@ -12,14 +12,15 @@ OUT=${1:-fixtures/api/recorded}
 down() { "$ROOT/dev" compose --profile reference down -v >/dev/null 2>&1 || true; }
 trap down EXIT
 trap 'exit 130' INT TERM
-# Compose project `unsu` (name: in devenv/compose.yaml) names the network unsu_default.
-NET=$(sed -n 's/^name: *//p' "$ROOT/devenv/compose.yaml")_default
+# Compose project `unsu` (name: in devenv/compose.yaml) names the internal network unsu_ref;
+# the client agent is 10.89.240.31 there (static, so no name lookup can leave the host).
+NET=$(sed -n 's/^name: *//p' "$ROOT/devenv/compose.yaml")_ref
 for scenario in "$@"; do
     file="fixtures/api/scenarios/$(basename "$scenario")"
     down
     "$ROOT/dev" compose --profile reference up -d >/dev/null
     sh "$ROOT/devenv/reference/ready.sh"
-    NETWORK=$NET "$ROOT/dev" cargo xtask fixtures record --target http://consul-client:8500 \
+    NETWORK=$NET "$ROOT/dev" cargo xtask fixtures record --target http://10.89.240.31:8500 \
         --out "$OUT" "$file"
     down
 done
