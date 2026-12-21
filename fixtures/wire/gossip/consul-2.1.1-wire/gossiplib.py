@@ -90,6 +90,26 @@ def compress_msg(msg):
 def uncompress_msg(m):  # m starts with type byte 9
     body, _ = dec(m, 1); return lzw(body['Buf'])
 
+def lzw_lit_wide(data, shift=0, eof=True):
+    """Literal-only LZW stream with the code width a Go decoder expects (gossip.md 8.4): the decoder adds one table slot per code
+    including the first after a clear, widens when that count reaches 1<<width, and stops growing at 12 bits. `shift` moves the
+    switch points (test of a wrong decoder); eof=False leaves out code 257."""
+    acc = nb = 0; out = bytearray(); hi = 257; width = 9
+    def put(c, w):
+        nonlocal acc, nb
+        acc |= c << nb; nb += w
+        while nb >= 8: out.append(acc & 255); acc >>= 8; nb -= 8
+    put(256, 9)
+    for b in data:
+        put(b, width)
+        hi = min(hi + 1, 4095) if width == 12 else hi + 1
+        if hi + shift >= (1 << width) and width < 12: width += 1
+    if eof: put(257, width)
+    if nb: out.append(acc & 255)
+    return bytes(out)
+def compress_msg_wide(msg, **kw):
+    return bytes([9]) + mmap([('Algo', b'\x00'), ('Buf', raw(lzw_lit_wide(msg, **kw)))])
+
 # ---- AES-GCM ----
 def _sbox():
     s = [0] * 256; p = q = 1
@@ -148,6 +168,7 @@ def gcm_seal(key, nonce, pt, aad):
     tag = int.from_bytes(_enc_block(rk, j0), 'big') ^ _ghash(h, aad, bytes(ct))
     return bytes(ct) + tag.to_bytes(16, 'big')
 def gcm_open(key, nonce, sealed, aad):
+    # The tag comparison below is NOT constant-time and the cipher is pure Python: for the capture probes and tests only, never for production.
     ct, tag = sealed[:-16], sealed[-16:]
     pt = _ctr(key, nonce, ct)
     if gcm_seal(key, nonce, pt, aad)[-16:] != tag: raise ValueError('auth failed')  # re-seal and compare tags
@@ -215,5 +236,8 @@ def show(v):
 if __name__ == '__main__':  # self-check: NIST GCM test case 2 (zero key, zero IV, one zero block)
     s = gcm_seal(bytes(16), bytes(12), bytes(16), b'')
     assert s.hex() == '0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf', s.hex()
+    # AES-256: GCM specification (McGrew and Viega, 'The Galois/Counter Mode of Operation') test case 14, listed again in NIST's GCM test vectors: zero key (32 bytes), zero IV, one zero block
+    s = gcm_seal(bytes(32), bytes(12), bytes(16), b'')
+    assert s.hex() == 'cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919', s.hex()
     k = TEST_KEY; assert unseal(k, seal(k, b'hello', b'aad'), b'aad') == b'hello' and unseal(k, seal(k, b'hello', b'a', 0), b'a') == b'hello'
     print('ok')

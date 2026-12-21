@@ -1,0 +1,87 @@
+K1=dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE= K2=dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI=
+## after first start with -encrypt K1
+-- serf/local.keyring: 600 48 bytes
+["dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="]<end>
+   [   "   d   W   5   z   d   S   1   0   Z   X   N   0   L   W
+   t   l   e   S   1   u   b   3   Q   t   Y   S   1   z   Z   W
+   N   y   Z   X   Q   t   M   D   A   w   M   D   E   =   "   ]
+-- serf/remote.keyring: 600 48 bytes
+["dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="]<end>
+   [   "   d   W   5   z   d   S   1   0   Z   X   N   0   L   W
+   t   l   e   S   1   u   b   3   Q   t   Y   S   1   z   Z   W
+   N   y   Z   X   Q   t   M   D   A   w   M   D   E   =   "   ]
+==> Installing new gossip encryption key...
+## after consul keyring -install K2
+-- serf/local.keyring: 600 102 bytes
+[
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=",
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI="
+]<end>
+   [  \n           "   d   W   5   z   d   S   1   0   Z   X   N
+   0   L   W   t   l   e   S   1   u   b   3   Q   t   Y   S   1
+   z   Z   W   N   y   Z   X   Q   t   M   D   A   w   M   D   E
+   =   "   ,  \n           "   d   W   5   z   d   S   1   0   Z
+-- serf/remote.keyring: 600 102 bytes
+[
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=",
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI="
+]<end>
+   [  \n           "   d   W   5   z   d   S   1   0   Z   X   N
+   0   L   W   t   l   e   S   1   u   b   3   Q   t   Y   S   1
+   z   Z   W   N   y   Z   X   Q   t   M   D   A   w   M   D   E
+   =   "   ,  \n           "   d   W   5   z   d   S   1   0   Z
+==> Changing primary gossip encryption key...
+## after consul keyring -use K2
+-- serf/local.keyring: 600 102 bytes
+[
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI=",
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="
+]<end>
+   [  \n           "   d   W   5   z   d   S   1   0   Z   X   N
+   0   L   W   t   l   e   S   1   u   b   3   Q   t   Y   S   1
+   z   Z   W   N   y   Z   X   Q   t   M   D   A   w   M   D   I
+   =   "   ,  \n           "   d   W   5   z   d   S   1   0   Z
+-- serf/remote.keyring: 600 102 bytes
+[
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI=",
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="
+]<end>
+   [  \n           "   d   W   5   z   d   S   1   0   Z   X   N
+   0   L   W   t   l   e   S   1   u   b   3   Q   t   Y   S   1
+   z   Z   W   N   y   Z   X   Q   t   M   D   A   w   M   D   I
+   =   "   ,  \n           "   d   W   5   z   d   S   1   0   Z
+==> Removing gossip encryption key...
+## after consul keyring -remove K1
+-- serf/local.keyring: 600 52 bytes
+[
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI="
+]<end>
+   [  \n           "   d   W   5   z   d   S   1   0   Z   X   N
+   0   L   W   t   l   e   S   1   u   b   3   Q   t   Y   S   1
+   z   Z   W   N   y   Z   X   Q   t   M   D   A   w   M   D   I
+   =   "  \n   ]
+-- serf/remote.keyring: 600 52 bytes
+[
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI="
+]<end>
+   [  \n           "   d   W   5   z   d   S   1   0   Z   X   N
+   0   L   W   t   l   e   S   1   u   b   3   Q   t   Y   S   1
+   z   Z   W   N   y   Z   X   Q   t   M   D   A   w   M   D   I
+   =   "  \n   ]
+## after restart of the agent (the -encrypt flag is still on its command line)
+-- serf/local.keyring: 600 52 bytes
+[
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI="
+]<end>
+   [  \n           "   d   W   5   z   d   S   1   0   Z   X   N
+   0   L   W   t   l   e   S   1   u   b   3   Q   t   Y   S   1
+   z   Z   W   N   y   Z   X   Q   t   M   D   A   w   M   D   I
+   =   "  \n   ]
+-- serf/remote.keyring: 600 52 bytes
+[
+  "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDI="
+]<end>
+   [  \n           "   d   W   5   z   d   S   1   0   Z   X   N
+   0   L   W   t   l   e   S   1   u   b   3   Q   t   Y   S   1
+   z   Z   W   N   y   Z   X   Q   t   M   D   A   w   M   D   I
+   =   "  \n   ]

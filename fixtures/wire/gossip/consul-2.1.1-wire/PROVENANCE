@@ -50,3 +50,9 @@ consul_version = "Consul v2.1.1"
 #   status-poll.txt (member list of server1 every change, host seconds then name/status pairs), status-final.txt, replay-{1..4}-*.txt (the `/v1/event/list` of each agent: name and LTime), log-*.txt (agent log lines matching event, serf, memberlist, reconnect or snapshot).
 # Varies per run: nonces (all sealed bytes), event and query ids and uuids, node ids, timestamps, which retry-join agent replays which missed event (see gossip.md 13.6). Stable: the framing, field order and widths, the ack bytes, the status values.
 # probe-serf.py, decode-serf.py and capture-serf.sh were written for this task; gossiplib.py is unchanged. Keys and ids are test values; nothing secret. Not normalised.
+
+# ---- Fix round 1 (2026-12-21) ----
+# capture-keyring.sh (run twice: keyring-cases.txt at top level and in run2/): serf/local.keyring and serf/remote.keyring after first start with -encrypt, consul keyring -install, -use, -remove, and a restart. Agent keyring1 10.89.246.40.
+# probe-malformed.py gained the LZW cases (width switch, full table, missing end code) and gossiplib.py lzw_lit_wide/compress_msg_wide; malformed-cases.txt in both runs was re-recorded with them.
+# Python image pinned by digest in the capture scripts: docker.io/library/python:3.15-slim@sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20.
+# Self-checks: python -I gossiplib.py (AES-128 and AES-256 GCM vectors), python -I decode-serf.py --selfcheck (45-byte queryResponse ack, Timeout d3 int64).

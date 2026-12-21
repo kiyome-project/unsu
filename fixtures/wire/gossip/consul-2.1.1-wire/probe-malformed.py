@@ -51,3 +51,19 @@ for name, kw in alives:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.sendto(pkt, (target, 8301)); s.close(); time.sleep(2)
         st = members().get(nm)
         log('%s [%s] node %s' % (name, rep, nm), pkt, 'accepted (member listed, Status %s)' % st if st is not None else 'not listed')
+
+# LZW cases (gossip.md 8.4): a compress message whose literal-only stream is padded to a given size by trailing bytes after the ping body
+# (trailing bytes are ignored, section 8.8). Accepted = an ackResp returns.
+def lz(name, pkt):
+    for rep in 'ab':
+        r = dgram(pkt); L, M = g.decode_packet(r) if r else ([], [])
+        log('%s [%s]' % (name, rep), pkt[:80] + b'...' if len(pkt) > 80 else pkt, 'ack' if any(k == 'ackResp' for k, _ in M) else 'no reply', 'request length %d' % len(pkt))
+pad = lambda n: P() + b'\xff' * (n - len(P()))
+lz('lzw control: 9-bit literals, end code', g.compress_msg(P()))
+lz('lzw: no end code (257), 9-bit', bytes([9]) + g.mmap([('Algo', b'\x00'), ('Buf', g.raw(g.lzw_lit_wide(P(), eof=False)))]))
+lz('lzw: 300 literals, width 10 from the 256th code', g.compress_msg_wide(pad(300)))
+lz('lzw: 300 literals, width switch one code early', g.compress_msg_wide(pad(300), shift=1))
+lz('lzw: 300 literals, width switch one code late', g.compress_msg_wide(pad(300), shift=-1))
+lz('lzw: 1100 literals (width 11), end code', g.compress_msg_wide(pad(1100)))
+lz('lzw: 5000 literals (table full at 12 bits, no clear), end code', g.compress_msg_wide(pad(5000)))
+lz('lzw: 5000 literals, no end code', bytes([9]) + g.mmap([('Algo', b'\x00'), ('Buf', g.raw(g.lzw_lit_wide(pad(5000), eof=False)))]))

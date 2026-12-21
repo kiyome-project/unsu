@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # M4b task 2 capture run: Serf datagrams (user event, query, queryResponse, relay), member status numbers and old-event replay against Consul 2.1.1.
+# This script uses the subnet 10.89.248.0/24 (capture.sh and capture-malformed.sh share 10.89.246.0/24); two runs of the same subnet cannot run concurrently.
 # Usage: capture-serf.sh <outdir>   (run it twice with two outdirs)
 # Isolation: a podman --internal network (no egress), static IPs, no published ports; everything removed on exit.
 set -euo pipefail
 OUT=$(realpath "$1"); HERE=$(cd "$(dirname "$0")" && pwd)
 CONSUL=docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
-PY=docker.io/library/python:3.15-slim
+PY=docker.io/library/python:3.15-slim@sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20
 NET=unsu-gossip-cap4b2; P=10.89.248
 KEY=$(python3 -I -c "import base64;print(base64.b64encode(b'unsu-test-key-not-a-secret-00001').decode())")
 NODES="server1 client1 client2 client3 client4 probe s1 c1 c2 c3 c4 c5 d1 d2"
 cleanup() { jobs -p | xargs -r kill 2>/dev/null || true; for n in $NODES; do podman rm -f "$n" >/dev/null 2>&1 || true; done; podman network rm "$NET" >/dev/null 2>&1 || true; }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cleanup
 podman network create --internal --subnet $P.0/24 "$NET" >/dev/null
 mkdir -p "$OUT"
