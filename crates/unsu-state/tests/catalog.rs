@@ -22,8 +22,8 @@ use unsu_state::{
 };
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DeregisterRequest, DirEntry, HealthCheck, IndexEntry, KVSRequest, NodeService, RegisterRequest,
-    Session, SessionRequest,
+    Coordinate, DeregisterRequest, DirEntry, HealthCheck, IndexEntry, KVSRequest, NodeService,
+    PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceQuery, Session, SessionRequest,
 };
 
 fn root() -> &'static Path {
@@ -768,6 +768,14 @@ enum Op {
         delete: bool,
     },
     SessionDestroy(u8),
+    /// A query `q{id}`, bound to the session `x{session}` or to none.
+    QueryCreate {
+        id: u8,
+        session: Option<u8>,
+    },
+    QueryDelete(u8),
+    /// A coordinate update for node `n{node}`.
+    Coordinate(u8),
     /// `lock` or `unlock` of key `k{key}` by session `x{session}`.
     Kv {
         op: &'static str,
@@ -808,6 +816,10 @@ fn op() -> impl Strategy<Value = Op> {
             }
         ),
         (0..3u8).prop_map(Op::SessionDestroy),
+        (0..3u8, proptest::option::of(0..3u8))
+            .prop_map(|(id, session)| Op::QueryCreate { id, session }),
+        (0..3u8).prop_map(Op::QueryDelete),
+        (0..3u8).prop_map(Op::Coordinate),
         (
             prop::sample::select(&["lock", "unlock", "set", "delete"][..]),
             0..3u8,
@@ -825,6 +837,7 @@ fn address(addr: bool) -> String {
 }
 
 /// Applies `op` and its effect on the node addresses to `model`.
+#[allow(clippy::too_many_lines, reason = "one arm per op")]
 fn run(w: &mut Write<'_>, op: &Op, model: &mut Addresses) -> Result<(), StateError> {
     match op {
         Op::Register {
@@ -911,6 +924,40 @@ fn run(w: &mut Write<'_>, op: &Op, model: &mut Addresses) -> Result<(), StateErr
                 ..SessionRequest::default()
             })
             .map(drop),
+        Op::QueryCreate { id, session } => w
+            .prepared_query_apply(&PreparedQueryRequest {
+                op: "create".into(),
+                query: Some(Box::new(PreparedQuery {
+                    id: query_id(*id),
+                    name: format!("q{id}"),
+                    session: session.map(|s| format!("x{s}")).unwrap_or_default(),
+                    service: ServiceQuery {
+                        service: "web".into(),
+                        ..ServiceQuery::default()
+                    },
+                    ..PreparedQuery::default()
+                })),
+                ..PreparedQueryRequest::default()
+            })
+            .map(drop),
+        Op::QueryDelete(id) => w
+            .prepared_query_apply(&PreparedQueryRequest {
+                op: "delete".into(),
+                query: Some(Box::new(PreparedQuery {
+                    id: query_id(*id),
+                    ..PreparedQuery::default()
+                })),
+                ..PreparedQueryRequest::default()
+            })
+            .map(drop),
+        Op::Coordinate(n) => {
+            w.coordinate_batch_update(&[Coordinate {
+                node: format!("n{n}"),
+                coord: Some(Box::default()),
+                ..Coordinate::default()
+            }]);
+            Ok(())
+        }
         Op::Kv { op, key, session } => w
             .kvs_apply(&KVSRequest {
                 op: (*op).into(),
@@ -923,6 +970,31 @@ fn run(w: &mut Write<'_>, op: &Op, model: &mut Addresses) -> Result<(), StateErr
                 ..KVSRequest::default()
             })
             .map(drop),
+    }
+}
+
+fn query_id(n: u8) -> String {
+    format!("00000000-0000-0000-0000-{n:012}")
+}
+
+/// No query is bound to a session that does not exist, none is missing from
+/// its name, and every coordinate belongs to a node in the catalog.
+fn check_queries(snap: &Snapshot) {
+    for q in snap.prepared_queries() {
+        assert!(
+            q.session.is_empty() || snap.session(&q.session).is_some(),
+            "{} bound to the gone session {}",
+            q.name,
+            q.session
+        );
+        assert_eq!(snap.prepared_query(&q.name).map(|f| &f.id), Some(&q.id));
+    }
+    for c in snap.coordinates() {
+        assert!(
+            snap.node(&c.node).is_some(),
+            "coordinate of the gone {}",
+            c.node
+        );
     }
 }
 
@@ -1059,6 +1131,7 @@ proptest! {
                 let snap = w.commit();
                 check_indexes(&snap);
                 check_sessions(&snap);
+                check_queries(&snap);
                 let got: Addresses =
                     snap.nodes().map(|n| (n.node.clone(), n.address.clone())).collect();
                 prop_assert_eq!(&got, &next);

@@ -1,0 +1,431 @@
+//! Prepared queries: CRUD, validation with the recorded texts, name
+//! templates and the session binding (PQ-001; `http-api.md` §7.2).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only
+
+use kiyome_state::WatchSet;
+use unsu_state::{Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write};
+use unsu_structs::{
+    PreparedQuery, PreparedQueryRequest, QueryFailoverOptions, QueryTemplateOptions,
+    RegisterRequest, ServiceQuery, Session, SessionRequest,
+};
+
+fn apply<T>(
+    store: &mut Store,
+    index: u64,
+    f: impl FnOnce(&mut Write<'_>) -> Result<T, StateError>,
+) -> Result<(T, Snapshot), StateError> {
+    let mut w = write(store, index).unwrap();
+    let out = f(&mut w)?;
+    Ok((out, w.commit()))
+}
+
+/// A 36-character query ID.
+fn id(n: u8) -> String {
+    format!("00000000-0000-0000-0000-{n:012}")
+}
+
+fn query(n: u8, name: &str, service: &str) -> PreparedQuery {
+    PreparedQuery {
+        id: id(n),
+        name: name.into(),
+        service: ServiceQuery {
+            service: service.into(),
+            ..ServiceQuery::default()
+        },
+        ..PreparedQuery::default()
+    }
+}
+
+fn template(mut q: PreparedQuery, regexp: &str) -> PreparedQuery {
+    q.template = QueryTemplateOptions {
+        r#type: "name_prefix_match".into(),
+        regexp: regexp.into(),
+        ..QueryTemplateOptions::default()
+    };
+    q
+}
+
+fn req(op: &str, q: PreparedQuery) -> PreparedQueryRequest {
+    PreparedQueryRequest {
+        op: op.into(),
+        query: Some(Box::new(q)),
+        ..PreparedQueryRequest::default()
+    }
+}
+
+fn run(store: &mut Store, index: u64, op: &str, q: PreparedQuery) -> Result<Snapshot, StateError> {
+    apply(store, index, |w| w.prepared_query_apply(&req(op, q))).map(|(_, s)| s)
+}
+
+fn err(store: &mut Store, index: u64, op: &str, q: PreparedQuery) -> String {
+    run(store, index, op, q).unwrap_err().to_string()
+}
+
+/// A node `n1` with a session `s1` on it.
+fn session(store: &mut Store, index: u64) {
+    apply(store, index, |w| {
+        w.ensure_registration(&RegisterRequest {
+            node: "n1".into(),
+            address: "192.0.2.51".into(),
+            ..RegisterRequest::default()
+        })?;
+        w.session_apply(&SessionRequest {
+            op: "create".into(),
+            session: Session {
+                id: "s1".into(),
+                node: "n1".into(),
+                ..Session::default()
+            },
+            ..SessionRequest::default()
+        })
+    })
+    .unwrap();
+}
+
+// req: PQ-001
+#[test]
+fn query_create_get_update_delete() {
+    let mut store = Store::new();
+    let (got, snap) = apply(&mut store, 5, |w| {
+        w.prepared_query_apply(&req("create", query(1, "web", "web")))
+    })
+    .unwrap();
+    assert_eq!(got, id(1));
+    let q = snap.prepared_query(&id(1)).unwrap();
+    assert_eq!((q.create_index, q.modify_index), (5, 5));
+    assert_eq!(snap.table_index_for(&[Table::PreparedQueries]), 5);
+    // By ID, and by exact name.
+    assert_eq!(snap.prepared_query("web").unwrap().id, id(1));
+    assert!(snap.prepared_query("nope").is_none());
+
+    let mut watch = WatchSet::new();
+    watch.key(&WatchKey::Query(id(1)));
+
+    // An update replaces the query and keeps CreateIndex.
+    let mut upd = query(1, "web2", "web");
+    upd.service.only_passing = true;
+    upd.create_index = 99; // ignored: the stored one stays
+    let snap = run(&mut store, 6, "update", upd).unwrap();
+    let q = snap.prepared_query(&id(1)).unwrap();
+    assert_eq!(
+        (q.create_index, q.modify_index, q.name.as_str()),
+        (5, 6, "web2")
+    );
+    assert!(q.service.only_passing);
+    assert!(snap.prepared_query("web").is_none());
+    assert_eq!(snap.prepared_query("web2").unwrap().id, id(1));
+    assert!(watch.changed_after(&snap, 5));
+    assert_eq!(snap.prepared_queries().count(), 1);
+
+    // An identical update changes nothing.
+    let same = snap.prepared_query(&id(1)).unwrap().as_ref().clone();
+    let snap = run(&mut store, 7, "update", same).unwrap();
+    assert_eq!(snap.table_index_for(&[Table::PreparedQueries]), 6);
+
+    // A delete carries the ID and nothing else.
+    let del = PreparedQuery {
+        id: id(1),
+        ..PreparedQuery::default()
+    };
+    let (got, snap) = apply(&mut store, 8, |w| {
+        w.prepared_query_apply(&req("delete", del))
+    })
+    .unwrap();
+    assert_eq!(got, "");
+    assert!(snap.prepared_query(&id(1)).is_none());
+    assert!(snap.prepared_query("web2").is_none());
+    assert_eq!(snap.prepared_queries().count(), 0);
+    assert_eq!(snap.table_index_for(&[Table::PreparedQueries]), 8);
+
+    assert_eq!(
+        err(&mut store, 9, "frobnicate", query(1, "x", "web")),
+        "unknown prepared query operation: frobnicate"
+    );
+    // A request without a Query is an empty one.
+    let none = PreparedQueryRequest {
+        op: "create".into(),
+        ..PreparedQueryRequest::default()
+    };
+    let e = apply(&mut store, 9, |w| w.prepared_query_apply(&none)).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "Invalid prepared query: Must be bound to a session"
+    );
+}
+
+// req: PQ-001
+#[test]
+fn query_name_must_be_unique() {
+    let mut store = Store::new();
+    run(&mut store, 1, "create", query(1, "all", "web")).unwrap();
+    assert_eq!(
+        err(&mut store, 2, "create", query(2, "all", "db")),
+        "name 'all' aliases an existing query name"
+    );
+    // Also on update, and a query keeps its own name.
+    run(&mut store, 2, "create", query(2, "other", "db")).unwrap();
+    assert_eq!(
+        err(&mut store, 3, "update", query(2, "all", "db")),
+        "name 'all' aliases an existing query name"
+    );
+    run(&mut store, 3, "update", query(1, "all", "cache")).unwrap();
+    // A name may not be another query's ID.
+    assert_eq!(
+        err(&mut store, 4, "create", query(3, &id(1), "db")),
+        format!("name '{}' aliases an existing query name", id(1))
+    );
+    // Queries without a name do not collide.
+    let mut a = query(4, "", "db");
+    a.session = "s1".into();
+    session(&mut store, 4);
+    run(&mut store, 5, "create", a.clone()).unwrap();
+    a.id = id(5);
+    run(&mut store, 6, "create", a).unwrap();
+    // A failed write leaves the state as it was.
+    assert_eq!(store.snapshot().prepared_queries().count(), 4);
+    assert_eq!(
+        store.snapshot().table_index_for(&[Table::PreparedQueries]),
+        6
+    );
+}
+
+// req: PQ-001
+#[test]
+fn query_validation_texts() {
+    let mut store = Store::new();
+    session(&mut store, 1);
+    let bare = PreparedQuery {
+        id: id(1),
+        ..PreparedQuery::default()
+    };
+    assert_eq!(
+        err(&mut store, 2, "create", bare.clone()),
+        "Invalid prepared query: Must be bound to a session"
+    );
+    let named = PreparedQuery {
+        name: "n".into(),
+        ..bare.clone()
+    };
+    assert_eq!(
+        err(&mut store, 2, "create", named),
+        "Invalid prepared query: Must provide a Service name to query"
+    );
+    let mut q = query(1, "n", "web");
+    q.service.failover = QueryFailoverOptions {
+        nearest_n: -1,
+        ..QueryFailoverOptions::default()
+    };
+    assert_eq!(
+        err(&mut store, 2, "create", q),
+        "Invalid prepared query: Bad NearestN '-1', must be >= 0"
+    );
+    let mut q = query(1, "n", "web");
+    q.session = "nosuch".into();
+    assert_eq!(
+        err(&mut store, 2, "create", q),
+        "invalid session \"nosuch\""
+    );
+
+    let mut q = template(query(1, "bad", "web"), "");
+    q.template.r#type = "x".into();
+    assert_eq!(
+        err(&mut store, 2, "create", q),
+        "failed compiling template: Bad Template.Type 'x'"
+    );
+    assert_eq!(
+        err(
+            &mut store,
+            2,
+            "create",
+            template(query(1, "bad", "web"), "(")
+        ),
+        "failed compiling template: Bad Regexp: error parsing regexp: missing closing ): `(`"
+    );
+    assert_eq!(
+        err(
+            &mut store,
+            2,
+            "create",
+            template(query(1, "bad", "web"), ")")
+        ),
+        "failed compiling template: Bad Regexp: error parsing regexp: unexpected ): `)`"
+    );
+    let e = err(
+        &mut store,
+        2,
+        "create",
+        template(query(1, "bad", "web"), "a{2,1}"),
+    );
+    assert!(
+        e.starts_with("failed compiling template: Bad Regexp: error parsing regexp: "),
+        "{e}"
+    );
+    // A valid regexp and a bound session pass.
+    let mut q = template(query(1, "geo-", "${name.suffix}"), "^geo-(.*)$");
+    q.session = "s1".into();
+    run(&mut store, 2, "create", q).unwrap();
+
+    // One template without a name.
+    run(&mut store, 3, "create", template(query(2, "", "x"), "")).unwrap();
+    assert_eq!(
+        err(&mut store, 4, "create", template(query(3, "", "y"), "")),
+        "a query template with an empty name already exists"
+    );
+    // A create needs a fresh ID.
+    assert_eq!(
+        err(&mut store, 4, "create", query(1, "z", "web")),
+        format!("invalid prepared query ID '{}'", id(1))
+    );
+    let mut q = query(1, "z", "web");
+    q.id = String::new();
+    assert_eq!(
+        err(&mut store, 4, "create", q),
+        "invalid prepared query ID ''"
+    );
+}
+
+// req: PQ-001
+#[test]
+fn query_update_and_delete_need_an_existing_id() {
+    let mut store = Store::new();
+    let gone = format!("Cannot modify non-existent prepared query: '{}'", id(7));
+    assert_eq!(err(&mut store, 1, "update", query(7, "a", "web")), gone);
+    assert_eq!(err(&mut store, 1, "delete", query(7, "", "")), gone);
+    let name = err(
+        &mut store,
+        1,
+        "update",
+        query(1, "a", "web").tap(|q| q.id = "q1".into()),
+    );
+    assert_eq!(
+        name,
+        "Prepared Query lookup failed: failed prepared query lookup: index error: UUID must be 36 characters"
+    );
+}
+
+trait Tap: Sized {
+    fn tap(mut self, f: impl FnOnce(&mut Self)) -> Self {
+        f(&mut self);
+        self
+    }
+}
+impl Tap for PreparedQuery {}
+
+// req: PQ-001
+#[test]
+fn template_lookup_by_prefix() {
+    let mut store = Store::new();
+    for (n, name) in [(1, "geo-"), (2, "geo-db-"), (3, ""), (4, "plain")] {
+        let q = if name == "plain" {
+            query(n, name, "web")
+        } else {
+            template(query(n, name, "web"), "")
+        };
+        run(&mut store, u64::from(n), "create", q).unwrap();
+    }
+    let snap = store.snapshot();
+    let t = |name: &str| snap.query_template_for(name).map(|q| q.name.clone());
+    // Longest prefix wins; the empty name is the catch-all, last.
+    assert_eq!(t("geo-db-1").as_deref(), Some("geo-db-"));
+    assert_eq!(t("geo-web").as_deref(), Some("geo-"));
+    assert_eq!(t("geo-").as_deref(), Some("geo-"));
+    assert_eq!(t("geo").as_deref(), Some(""));
+    assert_eq!(t("anything").as_deref(), Some(""));
+    // A static query is not a template, though its name is a prefix.
+    assert_eq!(t("plain-x").as_deref(), Some(""));
+
+    run(&mut store, 5, "delete", query(3, "", "")).unwrap();
+    let snap = store.snapshot();
+    assert_eq!(snap.query_template_for("anything"), None);
+    assert!(snap.query_template_for("geo-x").is_some());
+}
+
+// req: PQ-001
+#[test]
+fn session_end_deletes_bound_queries() {
+    let mut store = Store::new();
+    session(&mut store, 1);
+    let mut bound = query(1, "b", "web");
+    bound.session = "s1".into();
+    run(&mut store, 2, "create", bound).unwrap();
+    run(&mut store, 3, "create", query(2, "free", "web")).unwrap();
+    let mut watch = WatchSet::new();
+    watch.key(&WatchKey::Query(id(1)));
+
+    let ((), snap) = apply(&mut store, 4, |w| {
+        w.invalidate_session("s1");
+        Ok(())
+    })
+    .unwrap();
+    assert!(snap.prepared_query(&id(1)).is_none());
+    assert!(snap.prepared_query("b").is_none());
+    assert!(snap.prepared_query(&id(2)).is_some());
+    assert_eq!(snap.table_index_for(&[Table::PreparedQueries]), 4);
+    assert!(watch.changed_after(&snap, 3));
+
+    // Rebinding by update moves the binding; destroy through the session op.
+    session_again(&mut store, 5);
+    let mut q = query(2, "free", "web");
+    q.session = "s1".into();
+    run(&mut store, 6, "update", q).unwrap();
+    let snap = store.snapshot();
+    assert_eq!(snap.prepared_query(&id(2)).unwrap().session, "s1");
+    let destroy = SessionRequest {
+        op: "destroy".into(),
+        session: Session {
+            id: "s1".into(),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    };
+    let (_, snap) = apply(&mut store, 7, |w| w.session_apply(&destroy)).unwrap();
+    assert_eq!(snap.prepared_queries().count(), 0);
+
+    // An update that unbinds leaves the query when the session goes.
+    session_again(&mut store, 8);
+    let mut q = query(3, "again", "web");
+    q.session = "s1".into();
+    run(&mut store, 9, "create", q).unwrap();
+    run(&mut store, 10, "update", query(3, "again", "web")).unwrap();
+    let ((), snap) = apply(&mut store, 11, |w| {
+        w.invalidate_session("s1");
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(snap.prepared_queries().count(), 1);
+
+    // Deleting a bound query clears the binding index (no stale entry kills a later one).
+    session_again(&mut store, 12);
+    let mut q = query(4, "x", "web");
+    q.session = "s1".into();
+    run(&mut store, 13, "create", q).unwrap();
+    run(&mut store, 14, "delete", query(4, "", "")).unwrap();
+    let ((), snap) = apply(&mut store, 15, |w| {
+        w.invalidate_session("s1");
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(snap.table_index_for(&[Table::PreparedQueries]), 14);
+}
+
+/// A session `s1` on the existing node `n1`.
+fn session_again(store: &mut Store, index: u64) {
+    apply(store, index, |w| {
+        w.session_apply(&SessionRequest {
+            op: "create".into(),
+            session: Session {
+                id: "s1".into(),
+                node: "n1".into(),
+                ..Session::default()
+            },
+            ..SessionRequest::default()
+        })
+    })
+    .unwrap();
+}

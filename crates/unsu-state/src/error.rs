@@ -67,4 +67,34 @@ pub enum StateError {
     /// A session naming a check that is critical.
     #[error("Check '{0}' is in critical state")]
     CriticalCheck(String),
+    /// A prepared query that fails the checks `http-api.md` §7.2 records
+    /// ("Invalid prepared query: ..."): the part after the colon.
+    #[error("Invalid prepared query: {0}")]
+    InvalidQuery(String),
+    /// A prepared query template that does not compile.
+    #[error("failed compiling template: {0}")]
+    BadTemplate(String),
+    /// A query name another query already has, or an existing query's ID.
+    #[error("name '{0}' aliases an existing query name")]
+    QueryNameAliases(String),
+    /// A second template with an empty name.
+    #[error("a query template with an empty name already exists")]
+    QueryTemplateEmptyName,
+    /// An update or delete of a query that does not exist.
+    #[error("Cannot modify non-existent prepared query: '{0}'")]
+    QueryNotFound(String),
+    /// An update or delete naming a query by something that is not an ID.
+    #[error(
+        "Prepared Query lookup failed: failed prepared query lookup: index error: UUID must be 36 characters"
+    )]
+    QueryLookup,
+    // ruling: a query create needs an ID that is not empty and not taken, as for sessions — the
+    // endpoint picks it before the Raft apply and no text is recorded, so this one is unsu's.
+    /// A query create with an empty or taken ID.
+    #[error("invalid prepared query ID '{0}'")]
+    InvalidQueryId(String),
+    // ruling: an entry needs a key — no text is recorded for system metadata, this one is unsu's.
+    /// A system metadata write without an entry or with an empty key.
+    #[error("system metadata needs a key")]
+    MissingMetadataKey,
 }
