@@ -1,0 +1,62 @@
+# Agent self, members and host on the client agent.
+# Routes: https://developer.hashicorp.com/consul/api-docs/agent (Consul v2.1.x)
+# `Config`, `Member`, `Meta` and `xDS` of /v1/agent/self are stable on the pinned client agent and recorded in full.
+# `Coord` and the measured leaves of `Stats` (goroutines, CPU counts, serf clocks and queue lengths) vary
+# and are masked leaf by leaf, so the shape of `Stats` stays. `DebugConfig` (the whole resolved configuration)
+# is masked: it belongs to docs/protocol/config.md.
+# /v1/agent/host reports the machine the agent runs on; its values would put the host into the repository, so
+# every top-level value is masked and only its key set is kept (the nested keys are in docs/protocol/http-api.md).
+# Members come back in map order; `?filter=` (accepted on this route) picks one member each.
+name = "agent-self"
+description = "agent self (Config, Member, Stats shape), members filtered per node, host key set"
+
+[normalize]
+headers = ["content-type", "x-consul-default-acl-policy"]
+volatile_keys = ["DebugConfig", "Vec", "Error", "Adjustment", "Height", "goroutines", "cpu_count", "max_procs", "event_time", "member_time", "query_time", "event_queue", "intent_queue", "query_queue", "health_score", "Memory", "CPU", "Host", "Disk", "CollectionTime"]
+
+[[step]]
+name = "self"
+path = "/v1/agent/self"
+expect_status = 200
+
+[[step]]
+name = "members-client"
+path = "/v1/agent/members?filter=Name%20%3D%3D%20%22client-1%22"
+expect_status = 200
+
+[[step]]
+name = "members-server"
+path = "/v1/agent/members?filter=Name%20%3D%3D%20%22server-1%22"
+expect_status = 200
+
+[[step]]
+name = "members-segment-all"
+path = "/v1/agent/members?segment=_all&filter=Name%20%3D%3D%20%22client-1%22"
+expect_status = 200
+
+[[step]]
+name = "members-filter-none"
+path = "/v1/agent/members?filter=Name%20%3D%3D%20%22nope%22"
+expect_status = 200
+
+[[step]]
+name = "members-filter-bad"
+path = "/v1/agent/members?filter=Nope%20%3D%3D%201"
+expect_status = 500
+
+[[step]]
+name = "host"
+path = "/v1/agent/host"
+expect_status = 200
+
+[[step]]
+name = "host-put"
+method = "PUT"
+path = "/v1/agent/host"
+expect_status = 405
+
+[[step]]
+name = "self-put"
+method = "PUT"
+path = "/v1/agent/self"
+expect_status = 405

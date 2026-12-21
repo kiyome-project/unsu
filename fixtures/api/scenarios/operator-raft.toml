@@ -1,0 +1,96 @@
+# Operator Raft routes: configuration, peer (DELETE), transfer-leader.
+# Routes: https://developer.hashicorp.com/consul/api-docs/operator/raft (Consul v2.1.x)
+# `Servers` of the configuration lists the three servers in map order and each entry holds the leader flag and
+# the last log index, so the list is masked; its shape is in docs/protocol/http-api.md section 7 (curl).
+# Removing a server and transferring leadership change the cluster, so those two run last; each scenario
+# starts on a fresh cluster, so nothing leaks. Which server leads varies between runs: the leader's identity
+# is never recorded.
+name = "operator-raft"
+description = "operator raft configuration, peer removal errors and success, transfer-leader errors"
+
+[normalize]
+headers = ["content-type", "x-consul-default-acl-policy"]
+volatile_keys = ["Servers"]
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "configuration"
+path = "/v1/operator/raft/configuration"
+expect_status = 200
+
+[[step]]
+name = "configuration-stale"
+path = "/v1/operator/raft/configuration?stale"
+expect_status = 200
+
+[[step]]
+name = "configuration-dc-unknown"
+path = "/v1/operator/raft/configuration?dc=nope"
+expect_status = 500
+
+[[step]]
+name = "configuration-post"
+method = "POST"
+path = "/v1/operator/raft/configuration"
+expect_status = 405
+
+[[step]]
+name = "peer-no-selector"
+method = "DELETE"
+path = "/v1/operator/raft/peer"
+expect_status = 400
+
+[[step]]
+name = "peer-both-selectors"
+method = "DELETE"
+path = "/v1/operator/raft/peer?id=nope&address=1.2.3.4:8300"
+expect_status = 400
+
+[[step]]
+name = "peer-unknown-id"
+method = "DELETE"
+path = "/v1/operator/raft/peer?id=nope"
+expect_status = 500
+
+[[step]]
+name = "peer-unknown-address"
+method = "DELETE"
+path = "/v1/operator/raft/peer?address=1.2.3.4:8300"
+expect_status = 500
+
+[[step]]
+name = "peer-get"
+path = "/v1/operator/raft/peer?id=nope"
+expect_status = 405
+
+[[step]]
+name = "transfer-leader-unknown"
+method = "POST"
+path = "/v1/operator/raft/transfer-leader?id=nope"
+expect_status = 500
+
+[[step]]
+name = "transfer-leader-get"
+path = "/v1/operator/raft/transfer-leader"
+expect_status = 405
+
+[[step]]
+name = "transfer-leader-put"
+method = "PUT"
+path = "/v1/operator/raft/transfer-leader?id=nope"
+expect_status = 405
+
+# Without `id` a server is chosen: the answer does not name it.
+[[step]]
+name = "transfer-leader"
+method = "POST"
+path = "/v1/operator/raft/transfer-leader"
+expect_status = 200
+
+# Removing a server by address is accepted whether it follows or leads (the answer is empty). Last step:
+# the cluster has two voters afterwards.
+[[step]]
+name = "peer-remove-server-3"
+method = "DELETE"
+path = "/v1/operator/raft/peer?address=10.89.240.13:8300"
+expect_status = 200

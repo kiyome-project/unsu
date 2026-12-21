@@ -1,0 +1,53 @@
+# Coordinate lists of the whole cluster: datacenters, nodes.
+# Routes: https://developer.hashicorp.com/consul/api-docs/coordinate (Consul v2.1.x)
+# Every agent publishes a coordinate whose numbers change between runs, so the numbers are masked and the
+# shape stays. The list is read once all four LAN nodes have one (they appear a few seconds after start).
+# The WAN list (`Coordinates`) holds the three servers in map order, so it is masked whole; its shape is in
+# docs/protocol/http-api.md section 7 (curl).
+name = "coordinate-cluster"
+description = "coordinate datacenters (WAN pool) and nodes (LAN), numbers masked"
+
+[normalize]
+headers = ["content-type", "x-consul-knownleader", "x-consul-query-backend", "x-consul-default-acl-policy"]
+volatile_keys = ["Vec", "Error", "Adjustment", "Height", "Coordinates"]
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "datacenters"
+path = "/v1/coordinate/datacenters"
+expect_status = 200
+wait = { pointer = "/0/Datacenter", equals = "unsu-ref" }
+
+[[step]]
+name = "nodes"
+path = "/v1/coordinate/nodes"
+expect_status = 200
+wait = { pointer = "/3/Node", equals = "server-3" }
+
+# `filter` is accepted and ignored on this route: all four nodes come back.
+[[step]]
+name = "nodes-filter-ignored"
+path = "/v1/coordinate/nodes?filter=Node%20%3D%3D%20%22server-1%22"
+expect_status = 200
+
+[[step]]
+name = "nodes-segment-unknown"
+path = "/v1/coordinate/nodes?segment=seg1"
+expect_status = 200
+
+[[step]]
+name = "nodes-dc-unknown"
+path = "/v1/coordinate/nodes?dc=nope"
+expect_status = 500
+
+[[step]]
+name = "node-server1"
+path = "/v1/coordinate/node/server-1"
+expect_status = 200
+
+[[step]]
+name = "nodes-stale"
+path = "/v1/coordinate/nodes?stale"
+expect_status = 200
+# A follower may lag behind the leader: wait for all four nodes.
+wait = { pointer = "/3/Node", equals = "server-3" }

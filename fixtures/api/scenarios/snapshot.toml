@@ -1,0 +1,83 @@
+# Snapshot routes: GET (save) and PUT (restore). Body bytes are not recorded: a saved archive is recorded as
+# its shape (files, meta.json keys, version, whether the sums match), a restore as status and headers.
+# Routes: https://developer.hashicorp.com/consul/api-docs/snapshot (Consul v2.1.x)
+# The restore uses the archive of the RPC capture (fixtures/wire/rpc/consul-2.1.1/snapshot.snap), taken from another
+# cluster, so a restore replaces this cluster's catalog with that cluster's: ext-1 is gone afterwards. The restore
+# runs last because the cluster is not meaningful after it. `X-Consul-Index` (the Raft index of the snapshot, and the catalog's on the reads) moves with background writes, so it is not recorded.
+name = "snapshot"
+description = "snapshot save (shape only), stale save, errors, restore (garbage, empty, valid), state after restore"
+
+[normalize]
+index_keys = ["CreateIndex", "ModifyIndex"]
+headers = ["content-type", "x-consul-knownleader", "x-consul-lastcontact", "x-consul-query-backend", "x-consul-default-acl-policy"]
+volatile_keys = ["x-consul-lastcontact"]
+volatile_patterns = ['(rpc error making call: )+']
+
+[[step]]
+name = "register-ext1"
+method = "PUT"
+path = "/v1/catalog/register"
+body = '{"Node": "ext-1", "Address": "192.0.2.51", "Service": {"ID": "web1", "Service": "web", "Port": 80}}'
+expect_status = 200
+
+[[step]]
+name = "save"
+path = "/v1/snapshot"
+archive = true
+expect_status = 200
+
+[[step]]
+name = "save-stale"
+path = "/v1/snapshot?stale"
+archive = true
+expect_status = 200
+
+[[step]]
+name = "save-dc-unknown"
+path = "/v1/snapshot?dc=nope"
+expect_status = 500
+
+[[step]]
+name = "save-post"
+method = "POST"
+path = "/v1/snapshot"
+expect_status = 405
+
+[[step]]
+name = "save-delete"
+method = "DELETE"
+path = "/v1/snapshot"
+expect_status = 405
+
+[[step]]
+name = "restore-garbage"
+method = "PUT"
+path = "/v1/snapshot"
+body = 'garbage'
+expect_status = 500
+
+[[step]]
+name = "restore-empty"
+method = "PUT"
+path = "/v1/snapshot"
+expect_status = 500
+
+# A restore to an unknown datacenter is 500 too, but its text depends on how fast the upload is cut off
+# ("No path to datacenter" or "failed to half close snapshot connection: ..."), so it is not recorded.
+
+[[step]]
+name = "nodes-before-restore"
+path = "/v1/catalog/nodes?filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200
+
+[[step]]
+name = "restore"
+method = "PUT"
+path = "/v1/snapshot"
+body_file = "fixtures/wire/rpc/consul-2.1.1/snapshot.snap"
+expect_status = 200
+
+[[step]]
+name = "nodes-after-restore"
+path = "/v1/catalog/nodes?filter=Node%20matches%20%22ext-.*%22"
+expect_status = 200

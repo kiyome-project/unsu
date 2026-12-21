@@ -1,0 +1,495 @@
+{
+  "scenario": "coordinate",
+  "steps": [
+    {
+      "name": "register-ext1",
+      "request": {
+        "body": {
+          "Address": "192.0.2.51",
+          "Node": "ext-1"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-before-update",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ext-1"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "update-ext1",
+      "request": {
+        "body": {
+          "Coord": {
+            "Adjustment": 0,
+            "Error": 1.5,
+            "Height": 0.0001,
+            "Vec": [
+              0.5,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "Node": "ext-1",
+          "Segment": ""
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-ext1",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ext-1"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": 0,
+              "Error": 1.5,
+              "Height": 0.0001,
+              "Vec": [
+                0.5,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Node": "ext-1",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "update-ghost",
+      "request": {
+        "body": {
+          "Coord": {
+            "Adjustment": 0,
+            "Error": 1.5,
+            "Height": 0.0001,
+            "Vec": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "Node": "ghost"
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "update-ext1-again",
+      "request": {
+        "body": {
+          "Coord": {
+            "Adjustment": 0.25,
+            "Error": 2.5,
+            "Height": 0.001,
+            "Vec": [
+              1,
+              2,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "Node": "ext-1"
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-ext1-replaced",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ext-1"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": 0.25,
+              "Error": 2.5,
+              "Height": 0.001,
+              "Vec": [
+                1,
+                2,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Node": "ext-1",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-ext1-stale",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ext-1?stale"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": 0.25,
+              "Error": 2.5,
+              "Height": 0.001,
+              "Vec": [
+                1,
+                2,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Node": "ext-1",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-ghost",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ghost"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "node-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/nope"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "update-short-vec",
+      "request": {
+        "body": {
+          "Coord": {
+            "Adjustment": 0,
+            "Error": 1.5,
+            "Height": 0.0001,
+            "Vec": [
+              0.1
+            ]
+          },
+          "Node": "ext-1"
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": {
+          "text": "<volatile>incompatible coordinate"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "update-bad-json",
+      "request": {
+        "body": {
+          "text": "bad"
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": {
+          "text": "Request decode failed: invalid character 'b' looking for beginning of value"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "update-bad-type",
+      "request": {
+        "body": {
+          "Coord": {
+            "Error": "x",
+            "Vec": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "Node": "ext-1"
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": {
+          "text": "Request decode failed: json: cannot unmarshal string into Go struct field Coordinate.Coord.Error of type float64"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "update-empty-body",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": {
+          "text": "Request decode failed: EOF"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "update-dc-unknown",
+      "request": {
+        "body": {
+          "Coord": {},
+          "Node": "ext-1"
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "<volatile>No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "node-dc-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ext-1?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "<volatile>No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "false",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "update-post",
+      "request": {
+        "body": {},
+        "method": "POST",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": {
+          "text": "method POST not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "node-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/coordinate/node/ext-1"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "nodes-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/coordinate/nodes"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "datacenters-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/coordinate/datacenters"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    }
+  ]
+}
