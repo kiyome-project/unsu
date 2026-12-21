@@ -65,12 +65,12 @@ for x, y in zip(a, b):
     assert x == y, f"recordings differ for {x['query']}"
 import glob, os
 for f in sorted(glob.glob(f"{t}/var-*.1")):
-    a, b = load(os.path.basename(f)), load(os.path.basename(f)[:-1] + "2")
-    assert len(a) == len(b)
-    for x, y in zip(a, b):
+    va, vb = load(os.path.basename(f)), load(os.path.basename(f)[:-1] + "2")
+    assert len(va) == len(vb)
+    for x, y in zip(va, vb):
         x.pop("response_hex", None); y.pop("response_hex", None)
         assert x == y, f"variant recordings differ for {os.path.basename(f)}: {x['query']}"
-    print(f"{os.path.basename(f)[4:-2]}: {len(a)} records agree")
+    print(f"{os.path.basename(f)[4:-2]}: {len(va)} records agree")
 assert load("ordering.1") == load("ordering.2"), "orderings differ"
 print(f"queries: {len(a)} records agree after normalisation; {same_hex} byte-identical raw responses")
 PY

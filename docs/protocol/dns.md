@@ -1,8 +1,10 @@
 # DNS interface
 
-Status: Phase 0 draft (2026-12-20). Covers DNS-001 and DNS-002 (lookup forms, record types, negative answers) for the
-default `dns_config` of Consul 2.1.1, observed as a black box. DNS-003 (configuration), DNS-005 (ACLs) and
-the forms that need extra setup are *open* (section 10). Facts and tables only; no source was read.
+Status: Phase 1 M2, 2026-12-21 (Phase 0 draft 2026-12-20). Covers DNS-001 and DNS-002 (lookup forms, record types,
+negative answers) for the default `dns_config` of Consul 2.1.1, and in sections 10 and 11 the prepared-query
+templates, the `.dc` form, PTR, health filtering and the `dns_config` variants of DNS-003 (answer limits,
+`enable_truncate`, `only_passing`, TTLs, SOA, node-meta TXT), all observed as a black box. DNS-005 (ACLs) and the forms that
+need extra setup are *open* (section 12). Facts and tables only; no source was read.
 
 ## 1. Sources (CR-1)
 
@@ -10,11 +12,13 @@ the forms that need extra setup are *open* (section 10). Facts and tables only; 
 |---|---|---|
 | Public DNS docs for v2.1.x: <https://developer.hashicorp.com/consul/docs/services/discovery/dns-overview>, `dns-static-lookups`, `dns-configuration` | public documentation | the names of the lookup forms, which record types to try |
 | Reference binary `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04` (profile `reference`, datacenter `unsu-ref`, domain `consul.`, default `dns_config`) | black box | every byte and field in this document |
+| Public docs, prepared-query templates: <https://developer.hashicorp.com/consul/api-docs/query> and the `dns_config` reference of the agent configuration page | public documentation | the template variable names (`${name.full}`, `${name.prefix}`, `${name.suffix}`, `${match(N)}`) and the `dns_config` key names tried in section 11 |
+| Variant client agents: the same reference image, one per `fixtures/dns/variants/*.hcl`, joined by static IP on `unsu_ref` (section 12) | black box | every observation in sections 10 and 11 |
 | RFC 1035, RFC 2782, RFC 6891 | IETF | wire format of messages, SRV, EDNS0 |
 | DNS client: `docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d` (python:3.15-slim) running `fixtures/dns/query.py` | PSF licence (tool only) | sending queries and decoding responses |
 
-No Consul source file was used. Nothing here is derived from the public docs beyond names of query forms;
-all behaviour is observed. Recordings: `fixtures/dns/` (section 9).
+No Consul source file was used. Nothing here is derived from the public docs beyond names of query forms,
+template variables and configuration keys; all behaviour is observed. Recordings: `fixtures/dns/` (section 9).
 
 ## 2. Transport and message framing
 
@@ -46,7 +50,8 @@ Names inside answers always carry the datacenter: SRV targets are `<node>.node.u
 Test data (`fixtures/dns/setup.sh`): nodes with fixed addresses, `web` on three nodes (tags `primary`/`v1`,
 `secondary`/`v1`, `secondary`/`v2`, the third with a service address override `10.9.1.3`), a node with an
 IPv6 address, a node whose address is a hostname, a service with tagged addresses, a Connect-native
-service, 20-instance service `big`, and the prepared query `web-pq` (service `web`, tag `v1`).
+service, 20-instance service `big`, and the prepared query `web-pq` (service `web`, tag `v1`). `setup.sh` registers every prepared query used
+(`web-pq`, `ttl-pq`, `hc-pq`, `allcrit-pq` and three templates, section 10); no query is created by hand.
 
 | Form | Name | Result |
 |---|---|---|
@@ -128,7 +133,7 @@ So without EDNS, answers are cut to 3 records and TC stays 0. The public static-
 (<https://developer.hashicorp.com/consul/docs/services/discovery/dns-static-lookups>) says that over UDP
 Consul truncates the results without setting the truncate bit, that TCP results are not truncated, and that
 for services with more than 500 instances the complete list may not be retrievable; the 3-record cut looks like a record-count limit, not a
-byte-size limit. The documented likely cause is `udp_answer_limit` (a separate key from `a_record_limit`; see config.md): it limits UDP answers to queries under 512 bytes, which matches the SRV cut on UDP but not on TCP. This is unconfirmed until a DNS-003 recording varies the key (*open*). That the 3 records are a random subset of the 20 was
+byte-size limit. The cause is `udp_answer_limit` (default effectively 3; a separate key from `a_record_limit`, see config.md): the `udp5`, `a4` and `both` variants of section 11 confirm that raising it raises the UDP cut for A, ANY and TXT, and that it does not apply over TCP or EDNS. The SRV cut also depends on message size (4 records at limit 5 and 10). That the 3 records are a random subset of the 20 was
 seen during development but is *not recorded*: the fixtures keep only counts for these queries (*open*). Smaller answers
 (`web`, 3 instances) are returned whole in every transport.
 
@@ -152,6 +157,7 @@ two recordings differ. Outputs (`fixtures/dns/recorded/`):
   `request_hex`, `response_hex` (raw bytes of the first run), `decoded` (header flags, question, answer,
   authority, additional).
 - `ordering.jsonl`: the orderings seen (section 8).
+- `variant-NAME.jsonl`: `variants.txt` against the variant client NAME (section 11), same record format.
 
 Normalisation rules (applied to `decoded`; `normalise.py`):
 
@@ -162,7 +168,7 @@ Normalisation rules (applied to `decoded`; `normalise.py`):
 | Compose network addresses (`10.89.0.0/16`: NS glue A records, the client node `client-1`) | replaced by `<compose-ip>`. Assumption: `devenv/compose.yaml` does not pin the subnet; podman gave `10.89.x.x` here. On another subnet the masking rule in `normalise.py` must change |
 | Record order within a section | sorted (the server shuffles) |
 | Queries flagged `subset` (UDP answer cut to a random subset) | only the record counts of answer and additional are kept |
-| `response_hex` | not compared between runs: record order and SOA serial change the bytes. Of 112 queries, 42 were byte-identical across the two runs |
+| `response_hex` | not compared between runs: record order and SOA serial change the bytes. Of 180 queries, 67 were byte-identical across the two runs |
 
 The test data uses fixed addresses outside the compose network (`10.9.0.0/16`, `fd00::5`,
 `203.0.113.9`), so answers need no further masking. Recorded twice: the two recordings agree after
@@ -173,14 +179,84 @@ Example, raw response for `web-1.node.consul A` (UDP, ID `0x1234`): the header i
 0a090001`, followed by two TXT records (`zone=a`, `rack=r1`; order varies). The decoded form is in
 `queries.jsonl`.
 
-## 10. *Open*
+## 10. Prepared queries, `.dc`, PTR and health (Phase 1 M2)
 
-- *open* The `.dc` form (`<node>.node.<dc>.dc.consul`) was not queried.
-- *open* DNS-003: every `dns_config` key (TTLs, `udp_answer_limit`, `a_record_limit`, `enable_truncate`,
-  `only_passing`, recursors, `soa`, `alt_domain`, compression) was left at default; no recording varies them.
+Recorded in `queries.jsonl` against the default `dns_config`; data from `setup.sh`.
+
+**Prepared query forms.** `<query>.query[.<dc>].consul`: `web-pq`, `web-pq.query.unsu-ref.consul`, `_web-pq._tcp.query.consul`
+(RFC 2782 form, `_tcp` ignored; SRV and A answer like the plain name) and `WEB-PQ.QUERY.CONSUL` (case-insensitive,
+the question case is echoed) all answer the same two `v1` instances. A tag label in front (`v1.web-pq.query.consul`),
+an unknown datacenter (`otherdc`), an unknown query and the `.dc` suffix on a query name (`web-pq.query.unsu-ref.dc.consul`) are NXDOMAIN with SOA.
+The type asked is ignored for TXT and ANY: both return the A records. A query's `DNS.TTL` (`ttl-pq`, `7s`) becomes
+the TTL (7) of every record in the answer, A and SRV, while services keep TTL 0. `OnlyPassing` in the query (`hc-pq`)
+drops the warning instance even though the agent default keeps it (section 11). A query whose service has only critical
+instances (`allcrit-pq`) is NXDOMAIN with SOA, for A and SRV.
+
+**Templates** (`setup.sh`; type `name_prefix_match`):
+
+| Template (query name) | Lookup | Result |
+|---|---|---|
+| `svc-`, service `${match(1)}`, regexp `^svc-(.*)$` | `svc-web.query.consul` | the instances of `web` (A and SRV); `svc-hc` the two non-critical `hc` instances; `svc-nosuch`, `svc-` (empty match) and `svc` (name shorter than the prefix) NXDOMAIN |
+| `tag-`, service `web`, tag `${name.suffix}` | `tag-v1.query.consul` | the `v1` instances of `web`; `tag-primary` one instance; `tag-nosuchtag` NXDOMAIN |
+| empty name (catch-all), service `${name.full}` | `web.query.consul`, `web.query.unsu-ref.consul` | the instances of service `web` (A and SRV, all three); `v6svc.query.consul AAAA` answers `fd00::5`; `anything.query.consul` NXDOMAIN |
+
+A name that matches a template is answered exactly like the query it expands to (same SRV targets and additional
+records). Which template wins when several match (the longest prefix, observed only for the prefixes above) and
+failover (`Failover.NearestN`, `Datacenters`) are *open*.
+
+**`.dc` form.** `<node>.node.<dc>.dc.consul` and `<service>.service.<dc>.dc.consul` answer like the same names without
+`.dc` (`web-1.node.unsu-ref.dc.consul` A: `10.9.0.1` plus the meta TXT in additional; TXT: the two meta records;
+`primary.web.service.unsu-ref.dc.consul`, `nat.connect.unsu-ref.dc.consul` and `0a090001.addr.unsu-ref.dc.consul` answer too).
+Unknown datacenter (`otherdc.dc`): NXDOMAIN with SOA. `unsu-ref.dc.consul` SOA answers (as any name under the domain), A is NXDOMAIN.
+`web-1.node.unsu-ref.dc` without the domain is REFUSED. The plain `<dc>` label forms (`web.service.unsu-ref.consul`,
+`primary.web.service.unsu-ref.consul`, `_web._tcp.service.unsu-ref.consul`, `0a090001.addr.unsu-ref.consul`) work too.
+The `.dc` suffix is not accepted for prepared queries (above).
+
+**PTR.** Every PTR answer is a single record, TTL 0, AA=1:
+
+| Address | Answer |
+|---|---|
+| IPv4 node address (`10.9.0.1`, `10.9.3.3`, the agents `10.89.240.31`/`.11`) | `<node>.node.unsu-ref.consul.`; nodes found by address are also answered when their instances are critical (`hc-3`, `allcrit-1`) |
+| IPv4 service address (`10.9.1.3`) | `web.service.unsu-ref.consul.` |
+| IPv6 node address `fd00::5` | `v6-1.node.unsu-ref.consul.` (nibble-reversed `ip6.arpa` name) |
+| IPv6 service address `fd00::6` | `v6addr.service.unsu-ref.consul.` |
+| unknown address, a partial zone (`9.10.in-addr.arpa`, `in-addr.arpa`) | NXDOMAIN with SOA |
+
+The type asked is ignored: `1.0.9.10.in-addr.arpa` queried as A answers the same PTR; the labels `IN-ADDR.ARPA` match in upper case.
+A node address that is also a service address (none here) was not tried (*open*).
+
+**Health (default `only_passing = false`).** `hc` has four instances: passing (`hc-1`), warning (`hc-2`), critical
+service check (`hc-3`) and a node with a critical node check (`hc-4`). `hc.service.consul` (A, SRV, ANY, UDP and TCP) returns `hc-1` and `hc-2`:
+critical instances and instances on a node with a critical node check are excluded, warning ones are kept. A tag filter on
+a service with the data (`primary.hc.service.consul`) is NXDOMAIN. `allcrit.service.consul` (all instances critical) is NXDOMAIN with SOA for
+A, SRV and ANY. Node lookups ignore health: `hc-1`, `hc-3` and `hc-4` `.node.consul` all answer their address.
+
+## 11. `dns_config` variants (DNS-003)
+
+Variants run as extra client agents of the same reference cluster, one per `fixtures/dns/variants/NAME.hcl`
+(container `unsu-dnsvar-NAME`, node `variant-NAME`, static IP from the file's `bind_addr` in `10.89.240.32` to `.37` on `unsu_ref` only,
+no published ports), recorded by `record.sh` and queried with `fixtures/dns/variants.txt` (40 queries, listing of
+section 9). Recordings: `recorded/variant-NAME.jsonl`. The reference client is unchanged. Queries marked
+`subset` keep only counts (section 9). Defaults: `udp_answer_limit` effectively 3, no `a_record_limit`.
+
+| Variant | Config | Observations |
+|---|---|---|
+| `udp5` | `udp_answer_limit = 5` | `big` (20 instances) over UDP without EDNS: A and ANY and TXT 5 records; SRV 4 records with 4 additional (the SRV answer is also cut by size, not just count); TCP and EDNS UDP unaffected (20, SRV 20 + 20 A) |
+| `a4` | `a_record_limit = 4` | A and ANY answers capped at 4 over TCP and over EDNS UDP; UDP without EDNS stays at 3 (the lower of the two limits); SRV is not capped (20 over TCP and EDNS); instances below the limit (`web`, 3) untouched |
+| `both` | `udp_answer_limit = 10`, `a_record_limit = 6` | UDP A, ANY: 6; TCP and EDNS A: 6; SRV UDP: 4 (cut by message size, not by 10); SRV TCP and EDNS: 20. So the effective limit for UDP without EDNS is the lower of the two |
+| `trunc` | `enable_truncate = true` | the same cuts as the default (3 records of 20 for A, SRV, ANY over UDP without EDNS), now with TC=1; TCP and EDNS UDP still full with TC=0; answers that fit (`web`) have TC=0 |
+| `passing` | `only_passing = true` | `hc.service.consul` (A, SRV, ANY) returns only `hc-1`: the warning instance is dropped; `allcrit` unchanged (NXDOMAIN); prepared queries with their own settings (`hc-pq`) unchanged; node lookups unchanged |
+| `ttl` | `node_ttl = "5s"`, `service_ttl = { "*" = "10s", "web" = "20s" }`, `soa { min_ttl = 30, refresh = 111, retry = 222, expire = 333 }`, `enable_additional_node_meta_txt = false` | node answers TTL 5 (A, and the TXT records of a node TXT query); `web` records TTL 20, all other services (`hc`, `cn`, `v6svc`) 10, over A, SRV, ANY, UDP and TCP; the prepared query's own TTL (`ttl-pq`, 7) wins; NS records TTL 5 (node TTL, owner `consul.`); the SOA record has TTL 30 and `minimum` 30, also in the authority section of NXDOMAIN answers, `refresh`/`retry`/`expire` as configured. Node meta TXT in the additional section is absent: `web-1.node.consul A` has 0 additional records (default: 2), `web.service.consul SRV` 3 additional (default 5), a TXT query for the node still answers its meta |
+
+Not tried (*open*): the other `dns_config` keys (`allow_stale`, `max_stale`, `use_cache`, `cache_max_age`, `recursors`,
+`recursor_timeout`, `disable_compression`, `soa.*` beyond the above, `prefer_namespace`), the top-level `domain` and `alt_domain`,
+`node_ttl` with node PTR, per-service TTL on a prepared-query answer without its own TTL, and the interaction of `a_record_limit` with `udp_answer_limit` above 10.
+
+## 12. Open items
+
+- *open* DNS-003: the keys not varied in section 11 (recursors, `alt_domain`, compression, staleness and cache keys).
 - *open* Lookup forms not recorded: `ingress`, `virtual` with a virtual IP, peer lookups (`.peer`),
-  `alt_domain`, and prepared-query templates, failover and `${name.full}` forms.
-- *open* Health filtering (`only_passing`, critical instances are excluded) not recorded.
-- *open* TC bit and TCP retry: TC was never set; `enable_truncate` not tried.
+  `alt_domain`, and prepared-query failover and template precedence (section 10).
+- *open* TCP retry after TC=1 (client behaviour); the TC cut with `enable_truncate` in the `trunc` variant is recorded (section 11).
 - *open* Malformed queries, other opcodes/classes, ACL-filtered lookups (DNS-005), `ports.dns = -1` (DNS-006).
 - *open* Remote datacenter lookups (a WAN-federated setup).

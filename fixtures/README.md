@@ -16,8 +16,9 @@ Consul source code. Recording is protocol-team work (CR-3, `CONTRIBUTING.md`).
 | `wire/capture-rpc-port.sh` | Records `wire/rpc-port/consul-2.1.1/` (see "RPC port capture") |
 | `wire/rpc-port/EVIDENCE.txt` | Development observations without committed captures (client-side DNAT gap, native TLS without ALPN) |
 | `feature-delta/probe.sh`, `feature-delta/consul-2.1.1.txt` | CE edition and surface probe of dev-mode agents (CLI command lists, edition errors, start-up warnings, the RPC method list) for `docs/protocol/feature-delta.md` (OQ-07); no network, containers removed on exit |
-| `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
-| `dns/recorded/queries.jsonl`, `dns/recorded/ordering.jsonl` | Raw request/response hex plus decoded form per query; orderings seen over repeats |
+| `dns/setup.sh`, `dns/queries.txt`, `dns/shuffle.txt`, `dns/variants.txt`, `dns/query.py`, `dns/normalise.py`, `dns/record.sh` | DNS recordings: registers test data and prepared queries, queries the client agent's DNS port (UDP and TCP) from a pinned python image, normalises, records twice |
+| `dns/variants/*.hcl` | `dns_config` variants: each file configures one extra client agent (static IP on `unsu_ref`, no ports) that `dns/record.sh` starts and removes |
+| `dns/recorded/queries.jsonl`, `dns/recorded/ordering.jsonl`, `dns/recorded/variant-*.jsonl` | Raw request/response hex plus decoded form per query; orderings seen over repeats |
 
 `status`, `kv-smoke` and the capture proved the tools in M3. The HTTP API core scenarios (M4 Task 7) and the Phase 1 groups (coordinate, prepared queries, operator raft and autopilot, snapshot, agent self/members/host, `near` and `node-meta`) are described in `docs/protocol/http-api.md`; section 6 there lists the covered routes. The remaining groups (ACL, config entries, connect, event, peering, ...) are not recorded yet.
 
