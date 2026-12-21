@@ -14,3 +14,5 @@ overlay = "docs/protocol/schema/consul-2.1.1.toml"
 output = "crates/unsu-structs/src/generated.rs"
 title = "Consul wire types"
 wire_corpus = "fixtures/wire/rpc"
+# Consul writes positive signed integers in unsigned forms (kiyome_codec::Options::consul()).
+codec = "consul"
