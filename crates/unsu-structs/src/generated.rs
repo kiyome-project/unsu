@@ -4466,7 +4466,7 @@ pub fn reencode_msgpack(
         bytes: &[u8],
     ) -> Result<Vec<u8>, kiyome_codec::Error> {
         let value: T = kiyome_codec::from_slice(bytes)?;
-        kiyome_codec::to_vec(&value)
+        kiyome_codec::to_vec_with(&value, kiyome_codec::Options::consul())
     }
     Some(match type_name {
         "AccessLogsConfig" => go::<AccessLogsConfig>(bytes),
