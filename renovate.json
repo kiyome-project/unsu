@@ -40,9 +40,11 @@
       "automerge": false
     },
     {
-      "description": "regex is pinned: its compiled size decides a template's size limit, so it moves only with a cluster-wide upgrade (FSM-1), never alone.",
+      "description": "regex, regex-automata and regex-syntax are pinned: their compiled size and parser decide a template's size limit, so they move only with a cluster-wide upgrade (FSM-1), never alone.",
       "matchPackageNames": [
-        "regex"
+        "regex",
+        "regex-automata",
+        "regex-syntax"
       ],
       "enabled": false
     },
