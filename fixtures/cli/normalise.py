@@ -1,5 +1,5 @@
 """Normalises one recorded CLI stream (stdin to stdout). Usage: python3 -I normalise.py KIND
-KIND: text (default), table (sort data rows), peers, apstate, info. Rules are in docs/protocol/cli.md section 12."""
+KIND: text (default), table (sort data rows), peers, apstate, info. Rules are in docs/protocol/cli.md section 7."""
 import re
 import sys
 

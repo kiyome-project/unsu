@@ -30,7 +30,7 @@ Per case NAME the recorder writes in `fixtures/cli/recorded/`:
 
 189 cases. Groups by name prefix: `help-*` and `usage-*` (sections 4 and 5), `members*`, `catalog-*`, `services-*`, `kv-*`, `lock-*`, `autopilot-*`, `raft-*`, `snapshot-*`, `info`, `version*`, `validate-*`. Cases run in file order on one cluster, so later cases see the state of earlier ones (`kv-get-recurse-after-delete` follows `kv-delete-recurse`). The order of `record.sh` is part of the recording.
 
-Determinism: the whole recording was made twice, each time from a freshly created cluster, and `diff -r` of the two directories is empty (it was also empty for three runs before the last two cases were added). A consumer compares its own output to a golden file after applying the same normalisation (section 7).
+Determinism: the whole recording was made twice, each time from a freshly created cluster, and `diff -r` of the two directories is empty (three earlier runs, made before the last three `help-license`, `help-namespace` and `help-partition` cases were added, were also identical). A consumer compares its own output to a golden file after applying the same normalisation (section 7).
 
 `info` and `version` are recorded but differ by design (OQ-03, `docs/spec/12-decisions.md`): `unsu` reports compat version 2.1.1 and its own version separately, and its revision, build date and Go runtime lines cannot equal the reference's. Their golden files fix the format, not the values.
 
@@ -78,7 +78,7 @@ From the commands page (section 1); "docs" marks a statement made only there.
 | `CONSUL_GRPC_ADDR` | like `CONSUL_HTTP_ADDR` for the agent's gRPC listener (docs) |
 | `CONSUL_NAMESPACE` | Enterprise only: use one namespace (docs) |
 
-Docs: "CLI flags always take precedence over environment variables". The spec (CLI-002) also names `CONSUL_GRPC_CACERT`; the commands page does not, and no `-h` text does, so its meaning is *open*. None of these variables was exercised by a recorded run: precedence between `-token-file`, `-token` and the variables, `CONSUL_HTTP_AUTH` and `CONSUL_HTTP_SSL_VERIFY` are *open* until a later task records them. The docs page also states that the CLI offers opt-in shell autocompletion installed with `consul -autocomplete-install`; not probed (*open*).
+Docs: "CLI flags always take precedence over environment variables". None of these variables was exercised by a recorded run: precedence between `-token-file`, `-token` and the variables, `CONSUL_HTTP_AUTH` and `CONSUL_HTTP_SSL_VERIFY` are *open* until a later task records them. The docs page also states that the CLI offers opt-in shell autocompletion installed with `consul -autocomplete-install`; not probed (*open*).
 
 ## 4. Exit codes and usage errors
 
@@ -141,7 +141,7 @@ Usage `consul members [options]`. Flags: `-detailed`, `-filter=<string>`, `-part
 - Plain (`members`): a table, columns `Node Address Status Type Build Protocol DC Partition Segment`, two-space-or-more padding, one row per member; servers have segment `<all>`, clients `<default>`, partition `default`; address is the gossip address with port 8301; `Build` is `2.1.1` (the build tag is cut at the colon).
 - `-detailed`: columns `Node Address Status Tags`; Tags is the comma-separated, key-sorted Serf tag set (`acls=0,ap=default,build=2.1.1:294ca169,dc=unsu-ref,...`), consistent with `docs/protocol/gossip.md`.
 - `-status=alive`: same table; `-filter='Name=="server-1"'`: only that row. An empty match prints nothing and exits 2 (section 4).
-- Row order differs between runs, so recordings sort rows (section 7). Whether an order is guaranteed is *open*.
+- The golden files sort the rows (section 7) and do not constrain row order; Consul's order is *open*.
 
 ### 6.2 catalog
 
@@ -164,7 +164,7 @@ Docs: both act on the local agent; `[FILE...]` are service definition files in H
 | `deregister -id=web-1` again | stderr `Error deregistering service "": Unexpected response code: 404 (Unknown service ID "web-1". Ensure that the service ID is passed, not the service name.)`, exit 1 (the quoted name is empty in this path) |
 | `deregister` | stderr `Service deregistration requires at least one argument or -id.`, exit 1 |
 
-`catalog-services-after-register` and `-after-deregister` show the effect (`fweb f` and `web a,b` rows appear, then go). Registering with `-kind=bogus` and with `-socket` is *open* (not recorded; `-kind` is accepted without checks in a probe outside the recording).
+`catalog-services-after-register` and `-after-deregister` show the effect (`fweb f` and `web a,b` rows appear, then go). Registration with `-kind`, `-socket` and `-tagged-address` is *open*: not recorded. One unrecorded probe registered a service with an arbitrary `-kind` value without an error; nothing is fixed about validation.
 
 ### 6.4 kv
 
@@ -231,7 +231,7 @@ Docs: `get-config` shows the configuration, `set-config` modifies it, `state` sh
 
 Docs: `list-peers -stale`; `remove-peer -address="IP:port"` or `-id`; `transfer-leader -id=...` ("If empty, leadership transfers to a random server agent"); the return code indicates success or failure.
 
-- `list-peers`: header `Node ID Address State Voter RaftProtocol Commit Index Trails Leader By`; rows (leader first in raw runs, then followers; sorted in the recording); `Voter` is `true`, `RaftProtocol` `3`; the leader's `Trails Leader By` is `-` and a follower's is `N commits`. `-stale` accepted.
+- `list-peers`: header `Node ID Address State Voter RaftProtocol Commit Index Trails Leader By`; rows (order not constrained, section 7); `Voter` is `true`, `RaftProtocol` `3`; the leader's `Trails Leader By` is `-` and a follower's is `N commits`. `-stale` accepted.
 - `transfer-leader -id=<follower>` and `transfer-leader` (no ID): stdout `Success`, exit 0. Unknown ID: stderr `Error transfering leadership: Failed to transfer leadership Unexpected response code: 500 (Could not find address for server id nope)`, exit 1 (the misspelling is part of the text).
 - `remove-peer -id=<server-3 id>`: stdout `Removed peer with id "00000000-0000-4000-8000-000000000003"`, exit 0; the list then has two rows. Neither flag: stderr `Error removing peer: an address or id is required for the peer to remove`, exit 1. Unknown `-id`: stderr `Error removing peer: Unexpected response code: 500 (rpc error making call: id "nope" was not found in the Raft configuration)`, exit 1; unknown `-address`: the same with `address "1.2.3.4:8300" was not found in the Raft configuration`. The `rpc error making call: ` prefix repeats once or twice, by which server the agent forwarded to (normalised, section 7).
 - The recorder pins the leader to `server-1` (an unrecorded `transfer-leader`) before `remove-peer`, so the removed and remaining servers are the same on every run.
@@ -259,7 +259,7 @@ Docs: `save [options] FILE`, `restore [options] FILE`, `inspect [options] FILE`.
 | `inspect` of a file that is not a snapshot | | `Error reading snapshot: failed to decompress snapshot: gzip: invalid header` | 1 |
 | `inspect -format=bogus` | | `Error outputting enhanced snapshot data: Unknown format: bogus` | 1 |
 
-`-append-filename`: the docs name `version,dc,node,status`; `-h` names only `version` and `dc`. A run with `node,status` (outside the recording) kept the plain name, so only `version` and `dc` are fixed here; `node` and `status` are *open*. The index in the save line is masked. `inspect.txt` and `inspect.json` of Task 5 are byte-identical to `snapshot-inspect.stdout` and `snapshot-inspect-json.stdout` (verified with `cmp`).
+`-append-filename`: the docs name `version,dc,node,status`; `-h` names only `version` and `dc`. Only `version` and `dc` are recorded. `node` and `status` are *open*: one unrecorded probe with `node,status` did not change the file name; no fixture backs it.
 
 ### 6.9 info, version
 
@@ -299,11 +299,11 @@ Only parse and decode errors are recorded. Semantic validation errors (the agent
 
 Not masked, because they were identical in every run: node IPs (the network is static), node IDs, the datacenter name, the build and revision strings, the Go runtime version in `info`, and the numbers inside `snapshot inspect` of the committed archive. A node ID listed with the `Failure Tolerance` line in `autopilot state` is also stable (pinned IDs).
 
-The sorting rules hide whether Consul orders its tables. Raw runs: `members` and `catalog nodes` printed rows by node name (`client-1`, `server-1`, ...) in the runs seen but this is not guaranteed (*open*); `list-peers` printed the leader first.
+The golden files sort table rows (`members*`, `catalog nodes*`, `catalog services*`, `operator raft list-peers`), so they do not constrain the row order of those commands; an implementation may print any order. What order Consul prints is *open*. Unrecorded observation only: `members` and `catalog nodes` printed rows by node name in the runs seen, and `list-peers` printed the leader first.
 
 ## 8. Open items
 
-1. Environment variable effects (precedence, `CONSUL_HTTP_AUTH`, `CONSUL_HTTP_SSL_VERIFY`, `CONSUL_GRPC_ADDR`, `CONSUL_GRPC_CACERT`, `CONSUL_NAMESPACE` on OSS) are documented, not recorded; autocomplete not probed.
+1. Environment variable effects (precedence, `CONSUL_HTTP_AUTH`, `CONSUL_HTTP_SSL_VERIFY`, `CONSUL_GRPC_ADDR`, `CONSUL_NAMESPACE` on OSS) are documented, not recorded; `CONSUL_GRPC_CACERT` is named by the spec (CLI-002) but by neither the commands page nor any `-h` text, so its meaning is open; autocomplete not probed.
 2. Exit code 2 for `members -wan` on a client agent and for an empty `-status` match: cause unknown.
 3. `lock`: how child words are joined or split; `-name`, `-pass-stdin`, `CONSUL_LOCK_HELD`, `-monitor-retry` and semaphore keys while held.
 4. `kv`: `put -acquire/-release/-session`, `get -keys -separator` semantics, `import @file`.
