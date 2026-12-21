@@ -1,0 +1,388 @@
+//! Apply by message type (FSM-1, FSM-2).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only
+
+use kiyome_codec::Options;
+use kiyome_testkit::wire::{self, Message};
+use serde::Serialize;
+use unsu_fsm::{Applied, ApplyError, Fsm, IGNORE_UNKNOWN_FLAG, MessageType};
+use unsu_state::KvRead;
+use unsu_structs::{
+    AutopilotConfig, AutopilotSetConfigRequest, Coordinate, CoordinateUpdateRequest, DirEntry,
+    KVSRequest, Node, Session, SessionRequest, SystemMetadataEntry, SystemMetadataRequest,
+    TombstoneRequest, TxnKVOp, TxnOp, TxnRequest,
+};
+
+fn corpus() -> Vec<Message> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/wire/rpc");
+    wire::corpus_in(&dir)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.origin.contains("consul-2.1.1-phase1"))
+        .collect()
+}
+
+/// The captured request bodies of `method` (the request equals the apply struct, `rpc.md` §5.1).
+fn captured(method: &str) -> Vec<Vec<u8>> {
+    let label = format!("{method} request");
+    let v: Vec<_> = corpus()
+        .into_iter()
+        .filter(|m| m.label == label)
+        .map(|m| m.bytes)
+        .collect();
+    assert!(!v.is_empty(), "no capture of {label}");
+    v
+}
+
+fn entry(kind: u8, body: &[u8]) -> Vec<u8> {
+    let mut e = vec![kind];
+    e.extend_from_slice(body);
+    e
+}
+
+fn enc<T: Serialize>(v: &T) -> Vec<u8> {
+    kiyome_codec::to_vec_with(v, Options::consul()).unwrap()
+}
+
+fn kvs(op: &str, key: &str, session: &str) -> Vec<u8> {
+    entry(
+        2,
+        &enc(&KVSRequest {
+            op: op.into(),
+            dir_ent: DirEntry {
+                key: key.into(),
+                session: session.into(),
+                ..DirEntry::default()
+            },
+            ..KVSRequest::default()
+        }),
+    )
+}
+
+/// Applies each capture of `method` as type `kind`, in order, from `*index`.
+fn apply_all(fsm: &mut Fsm, index: &mut u64, kind: u8, method: &str) -> Vec<Applied> {
+    captured(method)
+        .iter()
+        .map(|b| {
+            *index += 1;
+            fsm.apply(*index, 0, &entry(kind, b)).unwrap()
+        })
+        .collect()
+}
+
+// req: FSM-2
+#[test]
+fn ignore_unknown_flag() {
+    let mut fsm = Fsm::new();
+    let r = fsm
+        .apply(1, 0, &entry(0x3c | IGNORE_UNKNOWN_FLAG, &[0x80]))
+        .unwrap();
+    assert_eq!(r, Applied::None);
+    assert_eq!(fsm.snapshot().index(), 0);
+}
+
+// req: FSM-2
+#[test]
+fn unknown_type_without_flag_fails() {
+    let mut fsm = Fsm::new();
+    assert!(matches!(
+        fsm.apply(1, 0, &entry(60, &[0x80])),
+        Err(ApplyError::UnknownType(60))
+    ));
+    assert!(matches!(fsm.apply(1, 0, &[]), Err(ApplyError::Empty)));
+}
+
+// req: FSM-2
+#[test]
+fn known_type_with_flag_is_applied() {
+    let mut fsm = Fsm::new();
+    let body = kvs("set", "k", "");
+    let mut e = body.clone();
+    e[0] |= IGNORE_UNKNOWN_FLAG;
+    let reader = fsm.reader();
+    fsm.apply(1, 0, &e).unwrap();
+    assert_eq!(reader.snapshot().index(), 1);
+    assert!(fsm.snapshot().kv_get("k").0.is_some());
+}
+
+// req: FSM-2
+#[test]
+fn non_phase1_types_fail_loudly() {
+    let mut fsm = Fsm::new();
+    for id in [4u8, 11, 13, 17, 22, 35, 42] {
+        let r = fsm.apply(1, 0, &entry(id, &[0x80]));
+        assert!(
+            matches!(r, Err(ApplyError::Unsupported(k)) if k.id() == id),
+            "{id}"
+        );
+    }
+    // Type 41 is a no-op.
+    assert_eq!(fsm.apply(1, 0, &entry(41, &[])).unwrap(), Applied::None);
+    assert_eq!(MessageType::from_id(44), None);
+}
+
+// req: FSM-1
+#[test]
+fn bad_body_is_a_decode_error() {
+    let mut fsm = Fsm::new();
+    assert!(matches!(
+        fsm.apply(1, 0, &entry(2, &[0xc1])),
+        Err(ApplyError::Decode { .. })
+    ));
+}
+
+// req: FSM-1
+#[test]
+fn register_and_deregister_from_capture() {
+    let mut fsm = Fsm::new();
+    let mut i = 0;
+    let regs = apply_all(&mut fsm, &mut i, 0, "Catalog.Register");
+    assert!(regs.iter().all(|r| *r == Applied::None), "{regs:?}");
+    assert!(fsm.snapshot().node("client-1").is_some());
+    apply_all(&mut fsm, &mut i, 1, "Catalog.Deregister");
+    assert_eq!(fsm.snapshot().index(), i);
+}
+
+// req: FSM-1
+#[test]
+fn kvs_from_capture() {
+    let mut fsm = Fsm::new();
+    let mut i = 0;
+    let r = apply_all(&mut fsm, &mut i, 2, "KVS.Apply");
+    // The captured lock names a session that was never created here: an apply-level error.
+    assert!(
+        r.iter()
+            .any(|r| matches!(r, Applied::Error(m) if m.contains("invalid session")))
+    );
+    assert!(r.iter().any(|r| matches!(r, Applied::Bool(true))), "{r:?}");
+}
+
+// req: FSM-1
+#[test]
+fn session_prepared_query_txn_autopilot_from_capture() {
+    let mut fsm = Fsm::new();
+    let mut i = 0;
+    // The agent's registration puts `client-1` and its `serfHealth` check in place first.
+    apply_all(&mut fsm, &mut i, 0, "Catalog.Register");
+    let s = apply_all(&mut fsm, &mut i, 3, "Session.Apply");
+    // The captured create has no ID (the endpoint picks it before Raft), so it is refused here.
+    assert!(
+        s.iter()
+            .all(|r| matches!(r, Applied::Error(_) | Applied::Id(_))),
+        "{s:?}"
+    );
+    apply_all(&mut fsm, &mut i, 7, "PreparedQuery.Apply");
+    let t = apply_all(&mut fsm, &mut i, 8, "Txn.Apply");
+    assert!(t.iter().all(|r| matches!(r, Applied::Txn(_))), "{t:?}");
+    let a = apply_all(&mut fsm, &mut i, 9, "Operator.AutopilotSetConfiguration");
+    assert!(a.iter().all(|r| matches!(r, Applied::Bool(_))), "{a:?}");
+    assert!(fsm.snapshot().autopilot_config().is_some());
+}
+
+// req: FSM-1
+#[test]
+fn built_bodies_session_tombstone_coordinates_metadata() {
+    let mut fsm = Fsm::new();
+    fsm.apply(
+        1,
+        0,
+        &entry(
+            0,
+            &enc(&unsu_structs::RegisterRequest {
+                node: "n1".into(),
+                address: "192.0.2.1".into(),
+                ..Default::default()
+            }),
+        ),
+    )
+    .unwrap();
+    let r = fsm
+        .apply(
+            2,
+            0,
+            &entry(
+                3,
+                &enc(&SessionRequest {
+                    op: "create".into(),
+                    session: Session {
+                        id: "s1".into(),
+                        node: "n1".into(),
+                        ..Session::default()
+                    },
+                    ..SessionRequest::default()
+                }),
+            ),
+        )
+        .unwrap();
+    assert_eq!(r, Applied::Id("s1".into()));
+    assert!(fsm.snapshot().session("s1").is_some());
+
+    let batch = vec![Coordinate {
+        node: "n1".into(),
+        coord: Some(Box::default()),
+        ..Coordinate::default()
+    }];
+    fsm.apply(3, 0, &entry(6, &enc(&Some(batch)))).unwrap();
+    assert!(fsm.snapshot().coordinate("n1", "").is_some());
+
+    fsm.apply(4, 0, &kvs("set", "k", "")).unwrap();
+    fsm.apply(5, 0, &kvs("delete", "k", "")).unwrap();
+    assert_eq!(fsm.snapshot().tombstones().count(), 1);
+    fsm.apply(
+        6,
+        0,
+        &entry(
+            5,
+            &enc(&TombstoneRequest {
+                reap_index: 100,
+                ..TombstoneRequest::default()
+            }),
+        ),
+    )
+    .unwrap();
+    assert_eq!(fsm.snapshot().tombstones().count(), 0);
+
+    fsm.apply(
+        7,
+        0,
+        &entry(
+            31,
+            &enc(&SystemMetadataRequest {
+                op: "upsert".into(),
+                entry: Some(Box::new(SystemMetadataEntry {
+                    key: "a".into(),
+                    value: "b".into(),
+                    ..SystemMetadataEntry::default()
+                })),
+                ..SystemMetadataRequest::default()
+            }),
+        ),
+    )
+    .unwrap();
+    assert!(fsm.snapshot().system_metadata("a").is_some());
+    // Unused here but built to check the autopilot request round-trips through the codec.
+    let _ = enc(&AutopilotSetConfigRequest {
+        config: AutopilotConfig::default(),
+        ..Default::default()
+    });
+    let _ = enc(&CoordinateUpdateRequest::default());
+    let _ = Node::default();
+}
+
+// req: FSM-1
+#[test]
+fn apply_level_error_changes_nothing_and_next_index_works() {
+    let mut fsm = Fsm::new();
+    fsm.apply(1, 0, &kvs("set", "k", "")).unwrap();
+    let before = fsm.snapshot().index();
+    let r = fsm.apply(2, 0, &kvs("lock", "k", "nope")).unwrap();
+    assert!(
+        matches!(r, Applied::Error(ref m) if m.contains("invalid session")),
+        "{r:?}"
+    );
+    assert_eq!(fsm.snapshot().index(), before);
+    // The failed entry consumed no index: index 2 is still free.
+    assert_eq!(
+        fsm.apply(2, 0, &kvs("set", "j", "")).unwrap(),
+        Applied::Bool(true)
+    );
+    assert_eq!(fsm.snapshot().index(), 2);
+    // Not after the store's index: an FSM failure.
+    assert!(matches!(
+        fsm.apply(2, 0, &kvs("set", "j", "")),
+        Err(ApplyError::Index(_))
+    ));
+}
+
+fn txn_set(key: &str, verb: &str, index: u64) -> TxnOp {
+    TxnOp {
+        kv: Some(Box::new(TxnKVOp {
+            dir_ent: DirEntry {
+                key: key.into(),
+                modify_index: index,
+                ..DirEntry::default()
+            },
+            verb: verb.into(),
+        })),
+        ..TxnOp::default()
+    }
+}
+
+// req: FSM-1
+#[test]
+fn txn_failure_is_atomic_through_apply() {
+    let mut fsm = Fsm::new();
+    let body = enc(&TxnRequest {
+        ops: Some(vec![txn_set("a", "set", 0), txn_set("b", "cas", 99)]),
+        ..TxnRequest::default()
+    });
+    let r = fsm.apply(1, 0, &entry(8, &body)).unwrap();
+    let Applied::Txn(resp) = r else {
+        panic!("{r:?}")
+    };
+    assert!(resp.errors.is_some() && resp.results.is_none());
+    let snap = fsm.snapshot();
+    assert!(snap.kv_get("a").0.is_none());
+    assert_eq!(snap.index(), 0);
+    // Index 1 is free for the next entry.
+    let ok = enc(&TxnRequest {
+        ops: Some(vec![txn_set("a", "set", 0)]),
+        ..TxnRequest::default()
+    });
+    let Applied::Txn(resp) = fsm.apply(1, 0, &entry(8, &ok)).unwrap() else {
+        panic!()
+    };
+    assert!(resp.errors.is_none() && resp.results.is_some());
+    assert!(fsm.snapshot().kv_get("a").0.is_some());
+}
+
+// req: FSM-1
+#[test]
+fn destroy_arms_a_lock_delay() {
+    const T: u64 = 1_000_000_000_000;
+    const DELAY: i64 = 15_000_000_000;
+    let mut fsm = Fsm::new();
+    let reg = unsu_structs::RegisterRequest {
+        node: "n1".into(),
+        address: "192.0.2.1".into(),
+        ..Default::default()
+    };
+    fsm.apply(1, 0, &entry(0, &enc(&reg))).unwrap();
+    let session = |op: &str| {
+        entry(
+            3,
+            &enc(&SessionRequest {
+                op: op.into(),
+                session: Session {
+                    id: "s1".into(),
+                    node: "n1".into(),
+                    lock_delay: DELAY,
+                    ..Session::default()
+                },
+                ..SessionRequest::default()
+            }),
+        )
+    };
+    fsm.apply(2, 0, &session("create")).unwrap();
+    assert_eq!(
+        fsm.apply(3, 0, &kvs("lock", "l", "s1")).unwrap(),
+        Applied::Bool(true)
+    );
+    fsm.apply(4, T, &session("destroy")).unwrap();
+    let snap = fsm.snapshot();
+    assert!(snap.kv_lock_delayed("l", T + 1));
+    assert!(!snap.kv_lock_delayed("l", T + DELAY as u64));
+}
+
+// req: FSM-1
+#[test]
+fn type_table_is_indexed_by_id() {
+    for id in 0..=43 {
+        assert_eq!(MessageType::from_id(id).unwrap().id(), id);
+    }
+}

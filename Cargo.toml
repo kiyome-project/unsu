@@ -21,6 +21,7 @@ kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag
 kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.3.1" }
 
 # workspace crates
+unsu-state = { path = "crates/unsu-state" }
 unsu-structs = { path = "crates/unsu-structs" }
 
 # runtime

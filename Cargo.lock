@@ -1279,6 +1279,15 @@ version = "0.1.0"
 [[package]]
 name = "unsu-fsm"
 version = "0.1.0"
+dependencies = [
+ "kiyome-codec",
+ "kiyome-state",
+ "kiyome-testkit",
+ "serde",
+ "thiserror",
+ "unsu-state",
+ "unsu-structs",
+]
 
 [[package]]
 name = "unsu-grpc"
