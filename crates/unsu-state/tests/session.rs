@@ -350,3 +350,35 @@ fn check_critical_invalidates_sessions_using_it() {
     .unwrap();
     assert_eq!(ids(&snap), ["no-check"]);
 }
+
+// req: KV-001
+#[test]
+fn destroying_a_session_with_many_locks_delays_exactly_those_keys() {
+    let mut store = Store::new();
+    node(&mut store, 1, "n1", "passing");
+    let mut s = sess("s1", "n1", "release", &[]);
+    s.lock_delay = 5_000_000_000;
+    open(&mut store, 2, s);
+    const N: u64 = 3000;
+    for i in 0..N {
+        lock(&mut store, 3 + i, &format!("many/{i}"), "s1");
+    }
+    let destroy = SessionRequest {
+        op: "destroy".into(),
+        session: Session {
+            id: "s1".into(),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    };
+    let (_, snap) = apply(&mut store, 4000, |w| {
+        w.set_now(1_000);
+        w.session_apply(&destroy)
+    })
+    .unwrap();
+    for i in 0..N {
+        assert!(snap.kv_lock_delayed(&format!("many/{i}"), 1_000));
+        assert_eq!(holder(&snap, &format!("many/{i}")).as_deref(), Some(""));
+    }
+    assert!(!snap.kv_lock_delayed("many/3000", 1_000));
+}

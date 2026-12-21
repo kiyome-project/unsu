@@ -238,6 +238,19 @@ impl Write<'_> {
         self.touch(Table::Tombstones, &[]);
     }
 
+    /// Drops the lock delays that are over at this write's time; run once per invalidation.
+    // ruling: pruning by `now` is replica-local: `lock_delays` is outside `Data` equality and
+    // snapshots, and reads compare `now < until` regardless.
+    pub(crate) fn prune_lock_delays(&mut self) {
+        let now = self.now();
+        let delays = &mut self.data_mut().lock_delays;
+        *delays = delays
+            .iter()
+            .filter(|(_, u)| **u > now)
+            .map(|(k, u)| (k.clone(), *u))
+            .collect();
+    }
+
     /// Frees `held` from its invalidated session: deletes it (with a
     /// tombstone) if `delete`, else clears its `Session`. A non-zero `delay`
     /// (nanoseconds) starts its lock delay at this write's time.
@@ -253,21 +266,8 @@ impl Write<'_> {
             self.put_kv(freed, Some(held));
         }
         if delay > 0 {
-            let now = self.now();
-            let until = now.saturating_add(delay);
-            let delays = &mut self.data_mut().lock_delays;
-            // shortcut: O(n) in the live delays per lock drop; keep a deadline-ordered index
-            // when sessions with many held keys make this show.
-            // Expired entries would pile up: no read of them is ever made again.
-            let expired: Vec<String> = delays
-                .iter()
-                .filter(|(_, u)| **u <= now)
-                .map(|(k, _)| k.clone())
-                .collect();
-            for k in expired {
-                delays.remove(&k);
-            }
-            delays.insert(held.key.clone(), until);
+            let until = self.now().saturating_add(delay);
+            self.data_mut().lock_delays.insert(held.key.clone(), until);
         }
     }
 
@@ -316,43 +316,22 @@ mod tests {
 
     // req: KV-001
     #[test]
-    fn lock_delays_drop_expired_entries_on_insert() {
+    fn prune_lock_delays_keeps_only_running_delays() {
         let mut store = Store::new();
         let mut w = write(&mut store, 1).unwrap();
         w.set_now(100);
-        for k in ["a", "b"] {
-            w.drop_lock(
-                &DirEntry {
-                    key: k.into(),
-                    ..DirEntry::default()
-                },
-                false,
-                50,
-            );
-        }
-        assert_eq!(w.data().lock_delays.len(), 2);
-        // At 150 both are over (`until <= now`); only the new one stays.
-        w.set_now(150);
-        w.drop_lock(
-            &DirEntry {
-                key: "c".into(),
+        for (k, d) in [("a", 50), ("b", 50), ("c", 100)] {
+            let held = DirEntry {
+                key: k.into(),
                 ..DirEntry::default()
-            },
-            false,
-            10,
-        );
+            };
+            w.drop_lock(&held, false, d);
+        }
+        assert_eq!(w.data().lock_delays.len(), 3);
+        // At 150 `a` and `b` are over (`until <= now`); `c` still runs.
+        w.set_now(150);
+        w.prune_lock_delays();
         let keys: Vec<_> = w.data().lock_delays.keys().cloned().collect();
         assert_eq!(keys, ["c"]);
-        // One still running is kept.
-        w.set_now(155);
-        w.drop_lock(
-            &DirEntry {
-                key: "d".into(),
-                ..DirEntry::default()
-            },
-            false,
-            10,
-        );
-        assert_eq!(w.data().lock_delays.len(), 2);
     }
 }
