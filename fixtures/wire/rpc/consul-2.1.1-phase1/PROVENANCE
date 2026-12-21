@@ -6,3 +6,4 @@ consul_version = "Consul v2.1.1"
 dev_image = "ghcr.io/kiyome-project/kiyome-dev@sha256:c8287067b82283c761851d4fcf9e859c8ed1d6e76fd74b93e78429c95b639492"
 kiyome_xtask = "v0.2.0"
 podman = "5.4.2"
+# Fix round 1 (2026-12-21): a further end-to-end run of `capture.sh phase1` (83 calls, direct/000 present) had the same 54 workload-caused calls in the same order as this capture (agent sync, FeatureGateGet and own Coordinate.Update calls ignored); no difference. That run was discarded.

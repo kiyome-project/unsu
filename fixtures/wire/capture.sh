@@ -35,7 +35,7 @@ SWAPPED=
 . "$HERE/../swap.sh"
 
 cleanup() {
-    podman rm -f -t 0 "$SERVER" "$PROXY" "$CLIENT" "$NFT" "$DIRECT" "$DIRECT-nft" >/dev/null 2>&1 || true
+    podman rm -f -t 0 --depend "$SERVER" "$PROXY" "$CLIENT" "$NFT" "$DIRECT" "$DIRECT-nft" >/dev/null 2>&1 || true
     podman network rm -f "$NET" >/dev/null 2>&1 || true
     if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
     swap_restore

@@ -1,6 +1,6 @@
 # 0x55 probes (capture-rpc-port.sh probe55, wire/probe-0x55.py). Image docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (Consul v2.1.1); probes run from ghcr.io/kiyome-project/kiyome-dev@sha256:c8287067b82283c761851d4fcf9e859c8ed1d6e76fd74b93e78429c95b639492.
 # One probe per line: what it sent, then what the server did. 'log:' lines are the server's agent.server.rpc lines written during the probe (other agent lines omitted).
-# TLS keys were generated at run time and deleted. Timings are one run; the held connection is given up at 20 s.
+# TLS keys were generated at run time and deleted. The probes were run twice with the same outcomes (this file is one run, close times vary by up to 0.1 s); the held connection is given up at 20 s.
 ## no-TLS-server
 0x55 first byte: 0x55 sent at 0.0 s; server closed (FIN / close_notify) at 0.0 s; bytes received: 0
     log: <time> [ERROR] agent.server.rpc: unrecognized RPC byte: byte=85 conn=from=10.89.232.2:43374

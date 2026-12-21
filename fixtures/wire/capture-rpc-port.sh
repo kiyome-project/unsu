@@ -146,7 +146,7 @@ EOF
     {
         echo "# 0x55 probes (capture-rpc-port.sh probe55, wire/probe-0x55.py). Image $CONSUL_IMAGE ($(podman run --rm "$CONSUL_IMAGE" version | head -n 1)); probes run from $DEV_IMAGE."
         echo "# One probe per line: what it sent, then what the server did. 'log:' lines are the server's agent.server.rpc lines written during the probe (other agent lines omitted)."
-        echo "# TLS keys were generated at run time and deleted. Timings are one run; the held connection is given up at 20 s."
+        echo "# TLS keys were generated at run time and deleted. The probes were run twice with the same outcomes (this file is one run, close times vary by up to 0.1 s); the held connection is given up at 20 s."
     } >"$TMP/probe-0x55.log"
     one() { # server, ip, label, probe arguments...: one probe, then the server log lines it caused
         local srv=$1 ip=$2 label=$3 n
