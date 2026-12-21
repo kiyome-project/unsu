@@ -384,10 +384,9 @@ impl Write<'_> {
     /// [`StateError::MissingNodeRegistration`] if the node does not exist,
     /// [`StateError::UnknownServiceForCheck`] if the service does not.
     ///
-    /// Within a transaction Consul checks a check's service binding against
+    /// Within a transaction a check's service binding is validated against
     /// the state before the transaction (`http-api.md` §4.7: `unknown
-    /// service ID "svc1"` for a service set earlier in the same one), so Task
-    /// 5 must validate against the pre-transaction snapshot.
+    /// service ID "svc1"` for a service set earlier in the same one).
     // ruling: a check keeps the ServiceName and ServiceTags it was written with when its service
     // later changes — no recording shows a bound check after a service update.
     pub fn ensure_check(&mut self, mut check: HealthCheck) -> Result<(), StateError> {
