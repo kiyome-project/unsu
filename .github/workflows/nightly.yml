@@ -46,7 +46,7 @@ jobs:
 
   reference-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       # The runner also has Docker's compose plugin, which podman would pick and which needs a daemon.
       PODMAN_COMPOSE_PROVIDER: podman-compose
@@ -60,8 +60,10 @@ jobs:
         run: ./dev compose --profile reference up -d
       - name: Wait for readiness
         run: devenv/reference/ready.sh --timeout 120
-      - name: Interop tests on the internal network
-        run: NETWORK=unsu_ref ./dev cargo nextest run -p unsu-rpc --run-ignored only
+      - name: Build interop tests (default network, needs egress)
+        run: ./dev cargo nextest run -p unsu-rpc --no-run
+      - name: Interop tests on the internal network (offline)
+        run: NETWORK=unsu_ref ./dev cargo nextest run -p unsu-rpc --run-ignored only --offline
       - name: Tear down
         if: always()
         run: ./dev compose --profile reference down -v
