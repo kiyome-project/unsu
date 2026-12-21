@@ -54,7 +54,7 @@ header   : msgpack map {LastIndex: uint}          (capture: 81 a9 "LastIndex" 1e
 record*  : [type u8][msgpack value]
 ```
 
-- `LastIndex` equals `Index` in `meta.json`.
+- `LastIndex` equals `Index` in `meta.json` in two of the three committed snapshots (`fixtures/wire/rpc/consul-2.1.1`: 30 and 30; `fixtures/snapshot/consul-2.1.1`: 55 and 55). In `fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap` the header says 49 and `meta.json` says 50 (verified from the bytes, `81 a9 "LastIndex" 31`). A reader must therefore accept `LastIndex` ≤ `Index`; why they differ is *open*.
 - The type byte is a raw byte, not part of a msgpack value. The value that follows is one msgpack value; maps are keyed by Go field name (see `rpc.md` for the msgpack rules).
 - The capture parses to exactly the end of file with this framing (42 records after the header).
 - Record order in the capture: 0 x5, 2, 5, 5, 9, 31 (first SystemMetadata, `feature-gates-state`), 13, 14, 15, 30, 31 x4, 16 x23, 29.
