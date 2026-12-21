@@ -6682,6 +6682,47 @@ impl GoZero for SystemMetadataEntry {
     }
 }
 
+/// Go `SystemMetadataOp` (`system_metadata.go`): `string`.
+pub type SystemMetadataOp = String;
+
+/// Go `SystemMetadataRequest` (`system_metadata.go`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct SystemMetadataRequest {
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Entry`, Go type `*SystemMetadataEntry`.
+    #[serde(rename = "Entry")]
+    pub entry: Option<Box<SystemMetadataEntry>>,
+    /// Wire key `Op`, Go type `SystemMetadataOp`.
+    #[serde(rename = "Op")]
+    pub op: SystemMetadataOp,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+}
+
+impl Serialize for SystemMetadataRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("SystemMetadataRequest", 4)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Entry", &self.entry)?;
+        st.serialize_field("Op", &self.op)?;
+        st.serialize_field("Token", &self.token)?;
+        st.end()
+    }
+}
+
+impl GoZero for SystemMetadataRequest {
+    fn is_go_zero(&self) -> bool {
+        self.datacenter.is_go_zero()
+            && self.entry.is_go_zero()
+            && self.op.is_go_zero()
+            && self.token.is_go_zero()
+    }
+}
+
 /// Go `TombstoneOp` (`structs.go`): `string`.
 pub type TombstoneOp = String;
 
@@ -7750,6 +7791,7 @@ pub fn reencode_msgpack(
         "SnapshotResponse" => go::<SnapshotResponse>(bytes),
         "SourceIntention" => go::<SourceIntention>(bytes),
         "SystemMetadataEntry" => go::<SystemMetadataEntry>(bytes),
+        "SystemMetadataRequest" => go::<SystemMetadataRequest>(bytes),
         "TombstoneRequest" => go::<TombstoneRequest>(bytes),
         "TransferLeaderResponse" => go::<TransferLeaderResponse>(bytes),
         "TransparentProxyConfig" => go::<TransparentProxyConfig>(bytes),

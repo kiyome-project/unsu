@@ -1,7 +1,7 @@
 # Wire schema facts extracted by devenv/schema-extract from hashicorp/consul v1.16.1 agent/structs (MPL-2.0).
 # Generated; do not edit. Deltas for later versions live in separate overlay files.
 source = "hashicorp/consul v1.16.1 agent/structs"
-roots = ["NodeSpecificRequest", "IndexedNodeServiceList", "IndexedHealthChecks", "RegisterRequest", "DeregisterRequest", "DCSpecificRequest", "IndexedServices", "ServiceSpecificRequest", "IndexedCheckServiceNodes", "KVSRequest", "KeyRequest", "IndexedDirEntries", "SessionRequest", "TxnRequest", "TxnResponse", "SnapshotRequest", "SnapshotResponse", "DirEntry", "AutopilotConfig", "CARoot", "CAConsulProviderState", "CAConfiguration", "FederationStateRequest", "SystemMetadataEntry", "DatacentersRequest", "IndexedNodes", "IndexedServiceNodes", "IndexedNodeServices", "ChecksInStateRequest", "KeyListRequest", "IndexedKeyList", "SessionSpecificRequest", "IndexedSessions", "DatacenterMap", "IndexedCoordinates", "CoordinateUpdateRequest", "PreparedQueryRequest", "IndexedPreparedQueries", "PreparedQuerySpecificRequest", "PreparedQueryExecuteRequest", "PreparedQueryExecuteResponse", "PreparedQueryExplainResponse", "RaftConfigurationResponse", "RaftRemovePeerRequest", "AutopilotSetConfigRequest", "AutopilotHealthReply", "Session", "Coordinates", "PreparedQuery", "TombstoneRequest", "TxnReadResponse"]
+roots = ["NodeSpecificRequest", "IndexedNodeServiceList", "IndexedHealthChecks", "RegisterRequest", "DeregisterRequest", "DCSpecificRequest", "IndexedServices", "ServiceSpecificRequest", "IndexedCheckServiceNodes", "KVSRequest", "KeyRequest", "IndexedDirEntries", "SessionRequest", "TxnRequest", "TxnResponse", "SnapshotRequest", "SnapshotResponse", "DirEntry", "AutopilotConfig", "CARoot", "CAConsulProviderState", "CAConfiguration", "FederationStateRequest", "SystemMetadataEntry", "DatacentersRequest", "IndexedNodes", "IndexedServiceNodes", "IndexedNodeServices", "ChecksInStateRequest", "KeyListRequest", "IndexedKeyList", "SessionSpecificRequest", "IndexedSessions", "DatacenterMap", "IndexedCoordinates", "CoordinateUpdateRequest", "PreparedQueryRequest", "IndexedPreparedQueries", "PreparedQuerySpecificRequest", "PreparedQueryExecuteRequest", "PreparedQueryExecuteResponse", "PreparedQueryExplainResponse", "RaftConfigurationResponse", "RaftRemovePeerRequest", "AutopilotSetConfigRequest", "AutopilotHealthReply", "Session", "Coordinates", "PreparedQuery", "TombstoneRequest", "SystemMetadataRequest", "TxnReadResponse"]
 
 [types.AccessLogsConfig]
 file = "connect_proxy_config.go"
@@ -2554,6 +2554,28 @@ type = "string"
 [[types.SystemMetadataEntry.fields]]
 embedded = true
 type = "RaftIndex"
+
+[types.SystemMetadataOp]
+file = "system_metadata.go"
+underlying = "string"
+
+[types.SystemMetadataRequest]
+file = "system_metadata.go"
+[[types.SystemMetadataRequest.fields]]
+name = "Datacenter"
+wire = "Datacenter"
+type = "string"
+[[types.SystemMetadataRequest.fields]]
+name = "Op"
+wire = "Op"
+type = "SystemMetadataOp"
+[[types.SystemMetadataRequest.fields]]
+name = "Entry"
+wire = "Entry"
+type = "*SystemMetadataEntry"
+[[types.SystemMetadataRequest.fields]]
+embedded = true
+type = "WriteRequest"
 
 [types.TombstoneOp]
 file = "structs.go"
