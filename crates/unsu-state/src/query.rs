@@ -12,6 +12,9 @@ use crate::watch::WatchKey;
 
 /// A UUID's length: the ID lookup of an update or delete rejects anything else.
 const ID_LEN: usize = 36;
+const MAX_REGEXP_LEN: usize = 4096;
+const REGEXP_SIZE_LIMIT: usize = 1 << 20;
+const REGEXP_NEST_LIMIT: u32 = 250;
 const NAME_PREFIX_MATCH: &str = "name_prefix_match";
 
 fn is_template(q: &PreparedQuery) -> bool {
@@ -170,8 +173,20 @@ impl Write<'_> {
                     t.r#type
                 )));
             }
+            // ruling: the apply runs on every replica, so compiling must be bounded and must
+            // decide alike everywhere: a length cap, a compiled-size limit and a nesting limit,
+            // all pure functions of the pattern. The cap and the text are unsu's; Go has no such
+            // limit recorded.
+            if t.regexp.len() > MAX_REGEXP_LEN {
+                return Err(StateError::BadTemplate(format!(
+                    "Bad Regexp: pattern longer than {MAX_REGEXP_LEN} bytes"
+                )));
+            }
             if !t.regexp.is_empty() {
-                regex::Regex::new(&t.regexp)
+                regex::RegexBuilder::new(&t.regexp)
+                    .size_limit(REGEXP_SIZE_LIMIT)
+                    .nest_limit(REGEXP_NEST_LIMIT)
+                    .build()
                     .map_err(|e| StateError::BadTemplate(go_regexp_error(&t.regexp, &e)))?;
             }
         }

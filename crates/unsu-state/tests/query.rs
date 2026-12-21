@@ -429,3 +429,123 @@ fn session_again(store: &mut Store, index: u64) {
     })
     .unwrap();
 }
+
+// req: PQ-001
+#[test]
+fn oversized_template_regexp_is_rejected() {
+    let mut store = Store::new();
+    let long = "a".repeat(4097);
+    assert_eq!(
+        err(
+            &mut store,
+            1,
+            "create",
+            template(query(1, "t", "web"), &long)
+        ),
+        "failed compiling template: Bad Regexp: pattern longer than 4096 bytes"
+    );
+    // At the cap it is judged by the compiled size: this one exceeds 1 MiB.
+    let big = "(a{100}){100}".to_owned() + &"b?".repeat(100);
+    let big = format!("(({big}){{100}}){{100}}");
+    assert!(big.len() <= 4096);
+    let e = err(
+        &mut store,
+        1,
+        "create",
+        template(query(1, "t", "web"), &big),
+    );
+    assert!(
+        e.starts_with("failed compiling template: Bad Regexp: "),
+        "{e}"
+    );
+    // Deep nesting is refused too.
+    let deep = format!("{}a{}", "(".repeat(300), ")".repeat(300));
+    let e = err(
+        &mut store,
+        1,
+        "create",
+        template(query(1, "t", "web"), &deep),
+    );
+    assert!(
+        e.starts_with("failed compiling template: Bad Regexp: "),
+        "{e}"
+    );
+    assert_eq!(store.snapshot().prepared_queries().count(), 0);
+}
+
+fn bound(store: &mut Store, index: u64, session: &str) {
+    let mut q = query(1, "b", "web");
+    q.session = session.into();
+    run(store, index, "create", q).unwrap();
+}
+
+/// Sessions `s1` (on `serfHealth`) and a bound query exist at index 3.
+fn with_check_session(store: &mut Store) {
+    let r = RegisterRequest {
+        node: "n1".into(),
+        address: "192.0.2.51".into(),
+        check: Some(Box::new(unsu_structs::HealthCheck {
+            check_id: "serfHealth".into(),
+            status: "passing".into(),
+            ..unsu_structs::HealthCheck::default()
+        })),
+        ..RegisterRequest::default()
+    };
+    apply(store, 1, |w| w.ensure_registration(&r)).unwrap();
+    apply(store, 2, |w| {
+        w.session_apply(&SessionRequest {
+            op: "create".into(),
+            session: Session {
+                id: "s1".into(),
+                node: "n1".into(),
+                node_checks: Some(vec!["serfHealth".into()]),
+                ..Session::default()
+            },
+            ..SessionRequest::default()
+        })
+    })
+    .unwrap();
+    bound(store, 3, "s1");
+}
+
+fn gone_at(snap: &Snapshot, index: u64) {
+    assert!(snap.prepared_query(&id(1)).is_none());
+    assert_eq!(snap.table_index_for(&[Table::PreparedQueries]), index);
+}
+
+// req: PQ-001, CAT-001
+#[test]
+fn node_delete_check_delete_and_critical_check_delete_bound_queries() {
+    let mut store = Store::new();
+    with_check_session(&mut store);
+    let ((), snap) = apply(&mut store, 4, |w| {
+        w.delete_node("n1");
+        Ok(())
+    })
+    .unwrap();
+    gone_at(&snap, 4);
+
+    let mut store = Store::new();
+    with_check_session(&mut store);
+    let ((), snap) = apply(&mut store, 4, |w| {
+        w.delete_check("n1", "serfHealth");
+        Ok(())
+    })
+    .unwrap();
+    gone_at(&snap, 4);
+
+    let mut store = Store::new();
+    with_check_session(&mut store);
+    let r = RegisterRequest {
+        node: "n1".into(),
+        skip_node_update: true,
+        check: Some(Box::new(unsu_structs::HealthCheck {
+            check_id: "serfHealth".into(),
+            status: "critical".into(),
+            ..unsu_structs::HealthCheck::default()
+        })),
+        ..RegisterRequest::default()
+    };
+    let ((), snap) = apply(&mut store, 4, |w| w.ensure_registration(&r)).unwrap();
+    gone_at(&snap, 4);
+}
