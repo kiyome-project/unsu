@@ -10,23 +10,35 @@
 //!   `NodeServices(node)` and table `Services`; a delete also table
 //!   `Checks`, a rename also `ServiceChecks` of the old and the new name;
 //! - a check write or delete: `NodeChecks(node)`, `ServiceChecks(name)` of
-//!   its service as it is now (none for a node check) and table `Checks`.
+//!   its service as it is now (none for a node check) and table `Checks`;
+//! - a KV write or delete: `KvKey(key)` of each key and table `Kvs`; a
+//!   delete also table `Tombstones`, as does a reap (only);
+//! - a session create or invalidation: `Session(id)` and table `Sessions`;
+//!   the keys it frees as a KV write.
 //!
 //! What each read watches, so that every move of the index it reports comes
 //! with a touch it hears:
 //! - `catalog/nodes`: table `Nodes`. Its reported index (`Nodes`, `Services`)
 //!   also moves on service writes without a wake, as recorded (run W3).
 //! - `catalog/services`: table `Services`.
-//! - `catalog/service/:name`: `ServiceName(name)`, `ServiceChecks(name)` and
-//!   `Node(n)` for each node in its result; with an empty result also tables
-//!   `Nodes` and `Services` (the name reports the service-kind and
-//!   extinction entries then, [`Data::service_index`](crate::Data::service_index)).
-//! - `health/service/:name`: as `catalog/service/:name`, plus
-//!   `NodeChecks(n)` for each node in its result (it carries node checks).
+//! - `catalog/service/:name` and `health/service/:name`:
+//!   `ServiceName(name)`, `ServiceChecks(name)`, and `Node(n)` and
+//!   `NodeChecks(n)` for each node in its result (a node check moves the
+//!   name's entry and touches only `NodeChecks(n)`); with an empty result
+//!   also tables `Nodes` and `Services` (the name reports the service-kind
+//!   and extinction entries then,
+//!   [`Data::service_index`](crate::Data::service_index)).
 //! - `catalog/node/:n`, `catalog/node-services/:n`: `Node(n)`,
 //!   `NodeServices(n)` and `NodeChecks(n)` (the node's entry moves on all
 //!   three).
 //! - `health/state/:s`, `health/node/:n`, `health/checks/:s`: table `Checks`.
+//! - `kv/:key` of an existing key: `KvKey(key)`; of a missing key, and every
+//!   prefix read (`?recurse`, `?keys`): table `Kvs` (a missing key or empty
+//!   prefix reports the table's index; for a prefix with entries a write
+//!   elsewhere is a spurious wake: the re-run finds the same index, as W2
+//!   saw no answer).
+//! - `session/list`, `info/:id`, `node/:n`: table `Sessions` (they report
+//!   its index).
 //!
 //! The HTTP blocking loop blocks with
 //! [`Reader::watch`](kiyome_state::Reader::watch) on the index of the

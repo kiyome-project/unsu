@@ -18,9 +18,13 @@ use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde_json::Value;
 use unsu_state::{
-    IndexKey, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write,
+    IndexKey, KvRead, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write,
 };
-use unsu_structs::{DeregisterRequest, HealthCheck, IndexEntry, NodeService, RegisterRequest};
+use unsu_structs::go::Bytes;
+use unsu_structs::{
+    DeregisterRequest, DirEntry, HealthCheck, IndexEntry, KVSRequest, NodeService, RegisterRequest,
+    Session, SessionRequest,
+};
 
 fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -575,8 +579,8 @@ fn rename_wakes_service_checks_readers() {
     assert!(fired(&mut watch));
 }
 
-/// The index a catalog or health route of `http-api.md` §3.4.2 reports, by
-/// path; `None` for other routes.
+/// The index a catalog, health, session or KV route of `http-api.md`
+/// §3.4.2 reports, by path; `None` for other routes.
 fn reported(snap: &Snapshot, path: &str) -> Option<u64> {
     let name = |prefix: &str| path.strip_prefix(prefix).map(|n| snap.service_index(n));
     if path.starts_with("/v1/catalog/nodes") {
@@ -585,10 +589,61 @@ fn reported(snap: &Snapshot, path: &str) -> Option<u64> {
     if path.starts_with("/v1/health/state/") {
         return Some(snap.table_index_for(&[Table::Checks]));
     }
+    if path.starts_with("/v1/session/") {
+        return Some(snap.table_index_for(&[Table::Sessions]));
+    }
+    if let Some(key) = path.strip_prefix("/v1/kv/") {
+        return Some(match key.strip_suffix("?recurse") {
+            Some(prefix) => snap.kv_list(prefix).1,
+            None => snap.kv_get(key).1,
+        });
+    }
     name("/v1/catalog/service/").or_else(|| name("/v1/health/service/"))
 }
 
-// req: BQ-2, CAT-001
+/// The recorded KV or session write `method path body` as a state write;
+/// the session is `sx` on `client-1`.
+fn kv_or_session(w: &mut Write<'_>, method: &str, path: &str, body: &Value) -> bool {
+    let session = |op: &str| SessionRequest {
+        op: op.into(),
+        session: Session {
+            id: "sx".into(),
+            node: "client-1".into(),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    };
+    if path == "/v1/session/create" {
+        return w.session_apply(&session("create")).unwrap() == "sx";
+    }
+    if path.starts_with("/v1/session/destroy/") {
+        return w.session_apply(&session("destroy")).is_ok();
+    }
+    let Some(key) = path.strip_prefix("/v1/kv/") else {
+        return false;
+    };
+    let (key, acquire) = key
+        .split_once("?acquire=")
+        .map_or((key, false), |(k, _)| (k, true));
+    let op = match (method, acquire) {
+        ("DELETE", _) => "delete",
+        (_, true) => "lock",
+        _ => "set",
+    };
+    w.kvs_apply(&KVSRequest {
+        op: op.into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            session: if acquire { "sx" } else { "" }.into(),
+            value: body["text"].as_str().map(|t| Bytes(t.as_bytes().to_vec())),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    })
+    .unwrap()
+}
+
+// req: BQ-2, CAT-001, KV-001
 #[test]
 fn indexes_follow_the_reported_index_table() {
     let text =
@@ -618,15 +673,33 @@ fn indexes_follow_the_reported_index_table() {
         }
         index += 1;
         let body = req["body"].clone();
-        // KV, session and query writes stand in as writes to other tables.
-        apply(&mut store, index, |w| match path {
-            "/v1/catalog/register" => w.ensure_registration(&serde_json::from_value(body).unwrap()),
-            "/v1/catalog/deregister" => w.deregister(&serde_json::from_value(body).unwrap()),
-            _ => Ok(()),
+        let method = req["method"].as_str().unwrap();
+        // Query writes stand in as writes to other tables.
+        apply(&mut store, index, |w| {
+            if index == 1 {
+                // The session's node, written with the warm-up.
+                w.ensure_registration(&RegisterRequest {
+                    node: "client-1".into(),
+                    address: "192.0.2.2".into(),
+                    ..RegisterRequest::default()
+                })?;
+            }
+            match path {
+                "/v1/catalog/register" => {
+                    w.ensure_registration(&serde_json::from_value(body).unwrap())
+                }
+                "/v1/catalog/deregister" => w.deregister(&serde_json::from_value(body).unwrap()),
+                _ if path.starts_with("/v1/query") => Ok(()),
+                _ => {
+                    assert!(kv_or_session(w, method, path, &body), "{path}");
+                    Ok(())
+                }
+            }
         })
         .unwrap();
     }
-    assert_eq!(reads.len(), 17 * 4);
+    // Nodes, service, health service, checks, sessions and three KV reads.
+    assert_eq!(reads.len(), 17 * 8);
     for (rank_a, ours_a, a) in &reads {
         for (rank_b, ours_b, b) in &reads {
             assert_eq!(
@@ -687,6 +760,20 @@ enum Op {
     DeregisterNode(u8),
     DeregisterService(u8, u8),
     DeregisterCheck(u8, u8),
+    /// A session `x{id}` on a node, using one of its checks or none.
+    SessionCreate {
+        id: u8,
+        node: u8,
+        check: Option<u8>,
+        delete: bool,
+    },
+    SessionDestroy(u8),
+    /// `lock` or `unlock` of key `k{key}` by session `x{session}`.
+    Kv {
+        op: &'static str,
+        key: u8,
+        session: u8,
+    },
 }
 
 const STATUSES: [&str; 3] = ["passing", "warning", "critical"];
@@ -712,6 +799,21 @@ fn op() -> impl Strategy<Value = Op> {
         (0..3u8).prop_map(Op::DeregisterNode),
         (0..3u8, 0..3u8).prop_map(|(n, s)| Op::DeregisterService(n, s)),
         (0..3u8, 0..3u8).prop_map(|(n, c)| Op::DeregisterCheck(n, c)),
+        (0..3u8, 0..3u8, proptest::option::of(0..3u8), any::<bool>()).prop_map(
+            |(id, node, check, delete)| Op::SessionCreate {
+                id,
+                node,
+                check,
+                delete
+            }
+        ),
+        (0..3u8).prop_map(Op::SessionDestroy),
+        (
+            prop::sample::select(&["lock", "unlock", "set", "delete"][..]),
+            0..3u8,
+            0..3u8
+        )
+            .prop_map(|(op, key, session)| Op::Kv { op, key, session }),
     ]
 }
 
@@ -781,6 +883,76 @@ fn run(w: &mut Write<'_>, op: &Op, model: &mut Addresses) -> Result<(), StateErr
             check_id: format!("c{c}"),
             ..DeregisterRequest::default()
         }),
+        Op::SessionCreate {
+            id,
+            node,
+            check,
+            delete,
+        } => w
+            .session_apply(&SessionRequest {
+                op: "create".into(),
+                session: Session {
+                    id: format!("x{id}"),
+                    node: format!("n{node}"),
+                    behavior: if *delete { "delete" } else { "release" }.into(),
+                    node_checks: check.map(|c| vec![format!("c{c}")]),
+                    ..Session::default()
+                },
+                ..SessionRequest::default()
+            })
+            .map(drop),
+        Op::SessionDestroy(id) => w
+            .session_apply(&SessionRequest {
+                op: "destroy".into(),
+                session: Session {
+                    id: format!("x{id}"),
+                    ..Session::default()
+                },
+                ..SessionRequest::default()
+            })
+            .map(drop),
+        Op::Kv { op, key, session } => w
+            .kvs_apply(&KVSRequest {
+                op: (*op).into(),
+                dir_ent: DirEntry {
+                    key: format!("k{key}"),
+                    session: format!("x{session}"),
+                    value: Some(Bytes(vec![*session])),
+                    ..DirEntry::default()
+                },
+                ..KVSRequest::default()
+            })
+            .map(drop),
+    }
+}
+
+/// No lock is held by a session that does not exist, and every session's
+/// node and checks exist, none of them critical.
+fn check_sessions(snap: &Snapshot) {
+    for e in snap.kv_list("").0 {
+        assert!(
+            e.session.is_empty() || snap.session(&e.session).is_some(),
+            "{} held by the gone session {}",
+            e.key,
+            e.session
+        );
+    }
+    let mut by_node = 0;
+    for node in snap.nodes() {
+        by_node += snap.node_sessions(&node.node).count();
+    }
+    assert_eq!(by_node, snap.sessions().count(), "node_sessions");
+    for s in snap.sessions() {
+        assert!(snap.node(&s.node).is_some(), "{} on a gone node", s.id);
+        assert!(snap.node_sessions(&s.node).any(|t| t.id == s.id));
+        for c in s.node_checks.iter().flatten() {
+            let check = snap.node_checks(&s.node).find(|k| k.check_id == *c);
+            assert!(
+                check.is_some_and(|k| k.status != "critical"),
+                "{} uses {c}: {check:?}",
+                s.id
+            );
+        }
     }
 }
 
@@ -872,7 +1044,7 @@ fn check_indexes(snap: &Snapshot) {
 }
 
 proptest! {
-    // req: STS-2, CAT-001
+    // req: STS-2, CAT-001, KV-001
     #[test]
     fn secondary_indexes_agree_with_primary(
         groups in proptest::collection::vec(proptest::collection::vec(op(), 1..=3), 1..30)
@@ -886,6 +1058,7 @@ proptest! {
             if ops.iter().try_for_each(|op| run(&mut w, op, &mut next)).is_ok() {
                 let snap = w.commit();
                 check_indexes(&snap);
+                check_sessions(&snap);
                 let got: Addresses =
                     snap.nodes().map(|n| (n.node.clone(), n.address.clone())).collect();
                 prop_assert_eq!(&got, &next);

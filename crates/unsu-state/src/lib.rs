@@ -8,7 +8,8 @@
 //!   it changed (STS-3). Dropping it discards the entry.
 //! - A read reports the index of the tables it reads
 //!   ([`TableIndexFor::table_index_for`]) or of a named [`IndexKey`] entry
-//!   ([`Data::service_index`]), as `http-api.md` §3.4.2 records per route.
+//!   ([`Data::service_index`]), as `http-api.md` §3.4.2 records per route;
+//!   KV reads report theirs through [`KvRead`].
 //!
 //! Stored objects are the `unsu-structs` wire types, kept as `Arc`s and
 //! replaced whole on write.
@@ -16,10 +17,13 @@
 mod catalog;
 mod data;
 mod error;
+mod kv;
+mod session;
 mod table;
 mod watch;
 
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
 pub use error::StateError;
+pub use kv::KvRead;
 pub use table::{IndexKey, Table};
 pub use watch::WatchKey;

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use unsu_structs::{DeregisterRequest, HealthCheck, Node, NodeService, RegisterRequest};
+use unsu_structs::{DeregisterRequest, DirEntry, HealthCheck, Node, NodeService, RegisterRequest};
 
 use crate::data::{Data, Index, Key, Write};
 use crate::error::StateError;
@@ -28,6 +28,9 @@ where
         .map(|(_, v)| v)
 }
 
+/// The check status that invalidates the sessions using the check.
+pub(crate) const CRITICAL: &str = "critical";
+
 fn key(node: &str, id: &str) -> Key {
     (node.to_owned(), id.to_owned())
 }
@@ -44,7 +47,7 @@ fn service_id(service: &NodeService) -> &str {
 }
 
 /// The objects that carry `CreateIndex` and `ModifyIndex`.
-trait Indexed: PartialEq {
+pub(crate) trait Indexed: PartialEq {
     fn indexes(&self) -> (u64, u64);
     fn set_indexes(&mut self, create: u64, modify: u64);
 }
@@ -62,12 +65,12 @@ macro_rules! indexed {
         }
     )*};
 }
-indexed!(Node, NodeService, HealthCheck);
+indexed!(Node, NodeService, HealthCheck, DirEntry);
 
 /// Sets `new`'s indexes for a write at `index` that replaces `old`. False if
 /// `new` equals `old`: an identical write changes nothing and moves no index
 /// (`http-api.md` §3.4.2, "the same register sent again moved nothing").
-fn stamp<T: Indexed>(new: &mut T, old: Option<&T>, index: u64) -> bool {
+pub(crate) fn stamp<T: Indexed>(new: &mut T, old: Option<&T>, index: u64) -> bool {
     let (create, modify) = old.map_or((index, index), Indexed::indexes);
     new.set_indexes(create, modify);
     if old == Some(&*new) {
@@ -361,7 +364,8 @@ impl Write<'_> {
 
     /// Writes `check` on its node, bound to the node's service `ServiceID`
     /// if that is set: the check takes the service's name and tags. An
-    /// identical check is not written.
+    /// identical check is not written. A check written as critical
+    /// invalidates the sessions using it.
     ///
     /// # Errors
     /// [`StateError::MissingNodeRegistration`] if the node does not exist,
@@ -412,12 +416,18 @@ impl Write<'_> {
             check.service_id.clone(),
             check.check_id.clone(),
         ));
+        let critical = check.status == CRITICAL;
+        let (node, id) = (check.node.clone(), check.check_id.clone());
         data.checks.insert(k, Arc::new(check));
         self.touch(Table::Checks, &keys);
+        if critical {
+            self.invalidate_check_sessions(&node, &id);
+        }
         Ok(())
     }
 
-    /// Removes the node `name` with its services and checks.
+    /// Removes the node `name` with its services and checks, and
+    /// invalidates its sessions.
     pub fn delete_node(&mut self, name: &str) {
         if self.data().node(name).is_none() {
             return;
@@ -437,6 +447,14 @@ impl Write<'_> {
             .collect();
         for id in checks {
             self.delete_check(name, &id);
+        }
+        let sessions: Vec<String> = self
+            .data()
+            .node_sessions(name)
+            .map(|s| s.id.clone())
+            .collect();
+        for id in sessions {
+            self.invalidate_session(&id);
         }
         let data = self.data_mut();
         data.nodes.remove(name);
@@ -479,7 +497,8 @@ impl Write<'_> {
         self.set_entry(IndexKey::ServiceKind);
     }
 
-    /// Removes the check `id` of `node`.
+    /// Removes the check `id` of `node` and invalidates the sessions using
+    /// it.
     pub fn delete_check(&mut self, node: &str, id: &str) {
         let Some(old) = self.data_mut().checks.remove(&key(node, id)) else {
             return;
@@ -489,6 +508,7 @@ impl Write<'_> {
         let mut keys = vec![WatchKey::NodeChecks(node.to_owned())];
         keys.extend(self.service_checks_key(&old));
         self.touch(Table::Checks, &keys);
+        self.invalidate_check_sessions(node, id);
     }
 
     /// The `ServiceChecks` key a bound check's change touches: its service's
