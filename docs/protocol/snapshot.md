@@ -13,7 +13,7 @@ Status: Phase 1 M2 task 5, 2026-12-21 (sections 5, 5.1, 5.2, 8, 9 and the open l
 | `hashicorp/consul` v1.16.1, `agent/consul/fsm/commands_oss.go`, `fsm.go` (the apply registration list, the apply and restore dispatch) | MPL-2.0 | Which IDs have an apply handler, which request struct each decodes, the ignore-unknown rule, the restore rejection of unknown IDs |
 | `fixtures/snapshot/consul-2.1.1/snapshot.snap`, `oracle.json`, `oracle.raw.json`, `inspect.txt`, `inspect.json` (Phase 1 recording; image digest in `PROVENANCE`; `consul snapshot inspect` run in the reference client container) | observed | Counts, record order, field values and the SNAP-001 oracle of section 8 |
 
-No file at v1.16.5 or later, and no BUSL path at v2.1.1, was read. Record field names are read from the capture itself, not from source. Go type names in sections 5 and 5.2 are quoted as names of wire shapes (what a message decodes into); no code or comment text is copied.
+No file at v1.16.5 or later, and no BUSL path at v2.1.1, was read. Record field names are read from the capture itself, not from source. Go type names in sections 5 and 5.2 are quoted as names of wire shapes (what a message decodes into); no code or comment text is copied. The log and error strings quoted in section 5.1 are runtime messages taken from the v1.16.1 source; they were not observed on 2.1.1.
 
 ## 1. Archive
 
@@ -111,7 +111,7 @@ IDs and names are the v1.16.1 message-type constants (`agent/structs/structs.go`
 | 42 | ResourceOperationType | Resource | opaque bytes handed to the resource storage backend | opaque bytes, one per resource | no |
 | 43 | UpdateVirtualIPRequestType | UpdateManualVirtualIPRequestType | ServiceVirtualIP | not persisted | no |
 
-The v1.16.1 source comment says these constants are stored in snapshots and "entries must only ever be added", so an ID never changes meaning. 4 and 10 are named but have no working handler in OSS; 41 is a Raft log marker. The ID list ends at 43 in v1.16.1.
+The v1.16.1 source marks the constants as stored in snapshots: IDs are append-only, so an ID never changes meaning. 4 and 10 are named but have no working handler in OSS; 41 is a Raft log marker. The ID list ends at 43 in v1.16.1.
 
 **IDs seen in 2.1.1 data that v1.16.1 lacks: none so far.** Every type byte in both captures (0, 2, 3, 5, 6, 7, 9, 13, 14, 15, 16, 29, 30, 31) is in the table. Whether 2.1.1 defines IDs above 43 is *open (2.x)*: the black-box data cannot show an ID the server never wrote, and no 2.x source is allowed. Do not assume 2.1.1 stops at 43.
 
@@ -228,10 +228,16 @@ Normalisation (written out in `populate.sh`):
 1. Session and query IDs (random UUIDs) become `<session:NAME>` and `<query:NAME>`, also where an ID is a KV `Session` value or part of a route name.
 2. `CreateIndex` and `ModifyIndex` become `"<index>"`. Raw indexes depend on how many agent-driven writes happen during the run.
 3. Every `Coord` object becomes `"<coord>"`. Vivaldi values change with every probe.
-4. The lists of sessions, queries and coordinates are sorted by `Name` or `Node`, and so are the tag lists of `/v1/catalog/services`, because their server order is not stable. All other arrays keep the order of the server.
+4. Only these arrays are sorted: the lists of sessions and queries (by `Name`), the coordinate lists (by `Node`) and the tag lists of `/v1/catalog/services`, because their server order is not stable. Every other array keeps the server's order, and an implementation must reproduce that order.
 5. Object keys are sorted (`jq -S`).
 
-`LockIndex`, `Flags`, `Session` links, check output and statuses, tags and metadata are kept as returned. Determinism evidence: three fresh-cluster runs (the cluster taken down with `-v` and brought up each time) gave a byte-identical `oracle.json`. The `Index` field of the query execute responses reads 1 in all runs and stays as is. Not covered: the raw oracle and the snapshot are one cluster's state at slightly different moments, so only coordinate values and `serfHealth` timing can differ between them; the raw indexes of everything the script wrote match the snapshot (checked for the KV key `app/config/b`, ModifyIndex 26, and the sessions, CreateIndex 23 and 24).
+`LockIndex`, `Flags`, `Session` links, check output and statuses, tags and metadata are kept as returned. Determinism evidence: three fresh-cluster runs (the cluster taken down with `-v` and brought up each time) gave a byte-identical `oracle.json`. The oracle compares response bodies only: headers such as `X-Consul-Index` are not recorded, and the `Index` field of the query execute responses reads 1 in all runs and is kept as returned. Not covered: the raw oracle and the snapshot are one cluster's state at slightly different moments, so only coordinate values and `serfHealth` timing can differ between them; the raw indexes of everything the script wrote match the snapshot (checked for the KV key `app/config/b`, ModifyIndex 26, and the sessions, CreateIndex 23 and 24).
+
+Gaps of the oracle:
+- `geo-db/execute` returns `Nodes: []` because no instance carries the tag `db`, so the template substitution is checked only through the stored `Service` and `/explain`. *Open*: a template execute with a non-empty result is not recorded.
+- Phase 1 read routes not in the oracle: `/v1/catalog/connect/*`, `/v1/health/connect/*`, `/v1/catalog/node-services/*`, `/v1/coordinate/node/*`, `/v1/kv/*?raw`.
+
+Secrets: `snapshot.snap` contains the reference cluster's throwaway Connect CA EC private key (type 14, section 6). The cluster was destroyed after recording, so the key protects nothing; secret scanners may flag it. ACLs are off: the snapshot and the oracle hold no ACL tokens or SecretIDs.
 
 ## 9. `snapshot inspect`
 

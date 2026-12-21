@@ -9,3 +9,4 @@ snapshot = "GET /v1/snapshot on the client agent (HTTP API), taken right after t
 inspect = "podman exec unsu_consul-client_1 consul snapshot inspect [-format=json] /tmp/snapshot.snap (file copied into the client container)"
 podman = "5.4.2"
 oracle_determinism = "oracle.json from three fresh-cluster runs is byte-identical"
+secrets = "snapshot.snap holds the cluster's throwaway Connect CA EC private key (type 14); the cluster is destroyed after recording; secret scanners may flag it; ACLs off, no ACL tokens or SecretIDs"
