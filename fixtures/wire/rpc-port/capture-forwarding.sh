@@ -12,7 +12,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
 OUT=${1:-$HERE/consul-2.1.1/forwarding}
 CONSUL_IMAGE=$(sed -n 's/^ *image: \(docker.io\/hashicorp\/consul:[^ ]*\).*$/\1/p' "$ROOT/devenv/compose.yaml" | head -n 1)
-PROBE_IMAGE=${PROBE_IMAGE:-localhost/kiyome-dev:1.99.0-local} # any image with python3
+# PROBE_IMAGE defaults to a local-only image (built by ./dev image build); any image with python3 works.
+PROBE_IMAGE=${PROBE_IMAGE:-localhost/kiyome-dev:1.99.0-local}
 NET=${NET:-unsu-m4t4b}
 P=${P:-10.89.237}
 PFX=${PFX:-m4t4b}
@@ -26,6 +27,7 @@ cleanup() {
 trap cleanup EXIT
 cleanup
 mkdir -p "$OUT"
+case "$OUT" in */fixtures/wire/rpc-port/*|/tmp/*) ;; *) echo "refusing OUTDIR $OUT (not under fixtures/wire/rpc-port or /tmp)" >&2; exit 2 ;; esac
 rm -rf "${OUT:?}"/*
 podman network create --internal --subnet "$P.0/24" "$NET" >/dev/null
 

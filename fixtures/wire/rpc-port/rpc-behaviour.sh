@@ -9,7 +9,8 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 CONSUL_IMAGE=$(sed -n 's/^ *image: \(docker.io\/hashicorp\/consul:[^ ]*\).*$/\1/p' "$ROOT/devenv/compose.yaml" | head -n 1)
-PROBE_IMAGE=${PROBE_IMAGE:-localhost/kiyome-dev:1.99.0-local} # any image with python3
+# PROBE_IMAGE defaults to a local-only image (built by ./dev image build); any image with python3 works.
+PROBE_IMAGE=${PROBE_IMAGE:-localhost/kiyome-dev:1.99.0-local}
 NET=${NET:-unsu-m4t4}
 P=${P:-10.89.236}
 PFX=${PFX:-m4t4}
@@ -42,6 +43,11 @@ probe() { # server-index, rpc_probe.py arguments...
     podman run --rm --network "$NET" -v "$ROOT/fixtures/wire/rpc-port/rpc_probe.py:/probe.py:ro,z" \
         -e HOLD=${HOLD:-25} -v "${MOUNT:-/dev/null}:/mnt/file:ro,z" --entrypoint python3 "$PROBE_IMAGE" -I /probe.py "$P.$s" "$@"
 }
+# a failed `up` cleans up after itself; probe/solo/single leave the cluster for the next call
+case "${1:-}" in
+    up) trap '[ $? -eq 0 ] || down' EXIT ;;
+    *) ;;
+esac
 case "${1:-}" in
     up) shift; up "$@" ;;
     down) down ;;
