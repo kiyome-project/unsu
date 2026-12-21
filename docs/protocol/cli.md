@@ -8,8 +8,8 @@ Status: Phase 1 M2, 2026-12-21. Task 4 of the M2 protocol plan. Covers the OSS c
 |---|---|---|
 | Public docs, read 2026-12-21: <https://developer.hashicorp.com/consul/commands> | public docs | Environment variable list and meanings, exit-code statement, autocomplete, command list |
 | Public docs, read 2026-12-21: `.../consul/commands/` pages `lock`, `members`, `catalog/nodes`, `catalog/services`, `catalog/datacenters`, `services/register`, `services/deregister`, `kv/get`, `kv/put`, `kv/delete`, `kv/export`, `kv/import`, `operator/raft`, `operator/autopilot`, `snapshot/save`, `snapshot/restore`, `snapshot/inspect`, `info`, `version`, `validate` | public docs | Command descriptions, usage lines, documented flags, documented exit codes (sections 5 and 6) |
-| `consul <command> -h` output of the pinned image `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04` (black box), recorded as `fixtures/cli/recorded/help-*` | observed | Command and subcommand lists, flag names, flag defaults, HTTP flag to environment variable mapping |
-| Runs of the same image's `consul` binary against the `reference` compose profile (section 2), recorded in `fixtures/cli/recorded/` by `fixtures/cli/record.sh` | observed | Every output, error text and exit code in sections 4 to 6 |
+| `consul <command> -h` output of the pinned image `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04` (black box), recorded as `fixtures/cli/golden/help-*` | observed | Command and subcommand lists, flag names, flag defaults, HTTP flag to environment variable mapping |
+| Runs of the same image's `consul` binary against the `reference` compose profile (section 2), recorded in `fixtures/cli/golden/` by `fixtures/cli/record.sh` | observed | Every output, error text and exit code in sections 4 to 6 |
 | `fixtures/snapshot/consul-2.1.1/snapshot.snap` (Task 5, `docs/protocol/snapshot.md`) and its `inspect.txt` and `inspect.json` | observed | Input of the `snapshot inspect` cases; the recordings here are byte-identical to Task 5's files |
 | `docs/protocol/licenses.md`; `fixtures/feature-delta/consul-2.1.1.txt` | project | Licence rules; the plain command list was cross-checked against it |
 
@@ -19,7 +19,7 @@ No Consul source was read, and no release notes or changelogs. The CLI source of
 
 `fixtures/cli/record.sh [OUTDIR]` takes the `reference` cluster (three servers, one client agent `client-1` at 10.89.240.31, datacenter `unsu-ref`, internal network `unsu_ref`) down with `-v`, brings it up, waits with `devenv/reference/ready.sh`, runs every case once against the client agent and takes the cluster down again. A case runs `podman exec unsu_consul-client_1 consul ...`, so the agent address is the container's own default (`http://localhost:8500`; no flag is passed). `validate` needs no agent: it runs in a throw-away container with `--network none` and the committed files of `fixtures/cli/config/` mounted read-only at `/c`. No agent sits on a network with egress.
 
-Per case NAME the recorder writes in `fixtures/cli/recorded/`:
+Per case NAME the recorder writes in `fixtures/cli/golden/`:
 
 | File | Content |
 |---|---|
@@ -132,7 +132,7 @@ Notes:
 
 ## 6. Core commands
 
-All output is the normalised form (section 7). Texts are quoted exactly as recorded; trailing newline behaviour is that of the files. Case names are file stems in `fixtures/cli/recorded/`.
+All output is the normalised form (section 7). Texts are quoted exactly as recorded; trailing newline behaviour is that of the files. Case names are file stems in `fixtures/cli/golden/`.
 
 ### 6.1 members
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Records the `consul` CLI core (docs/protocol/cli.md) against the Consul 2.1.1 reference cluster.
-#   fixtures/cli/record.sh [OUTDIR]     # OUTDIR defaults to fixtures/cli/recorded
+#   fixtures/cli/record.sh [OUTDIR]     # OUTDIR defaults to fixtures/cli/golden
 # Takes the reference cluster down (-v) and up again, waits for it, runs every case once, then takes it
 # down. Per case NAME it writes OUTDIR/NAME.{cmd,stdout,stderr,code} (+ .stdin when stdin was fed),
 # the streams normalised by fixtures/cli/normalise.py. Record twice and `diff -r` the two directories.
@@ -11,7 +11,7 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HERE=$ROOT/fixtures/cli
-OUT=${1:-$HERE/recorded}
+OUT=${1:-$HERE/golden}
 CLIENT=unsu_consul-client_1
 IMAGE=$(sed -n 's/^ *image: \(docker.io\/hashicorp\/consul:[^ ]*\).*$/\1/p' "$ROOT/devenv/compose.yaml" | head -n 1)
 SNAP=$ROOT/fixtures/snapshot/consul-2.1.1/snapshot.snap
