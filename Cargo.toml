@@ -13,13 +13,13 @@ publish = false
 
 [workspace.dependencies]
 # shared crates (kiyome-crates), pinned by tag
-kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.4.0" }
-kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.4.0" }
-kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.4.0" }
-kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.4.0" }
-kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.4.0" }
-kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.4.0" }
-kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.4.0" }
+kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
+kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.5.0" }
 
 # workspace crates
 unsu-state = { path = "crates/unsu-state" }

@@ -714,8 +714,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-codec"
-version = "0.4.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.4.0#51633cfb7cb9e7eb11c997a834b4c82e8a0f6bbb"
+version = "0.5.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.5.0#f7026f76eb95d54b2cc315f41182bfde96c825a1"
 dependencies = [
  "serde",
  "thiserror",
@@ -723,8 +723,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-core"
-version = "0.4.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.4.0#51633cfb7cb9e7eb11c997a834b4c82e8a0f6bbb"
+version = "0.5.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.5.0#f7026f76eb95d54b2cc315f41182bfde96c825a1"
 dependencies = [
  "getrandom 0.4.4",
  "jiff",
@@ -736,8 +736,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-gotypes"
-version = "0.4.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.4.0#51633cfb7cb9e7eb11c997a834b4c82e8a0f6bbb"
+version = "0.5.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.5.0#f7026f76eb95d54b2cc315f41182bfde96c825a1"
 dependencies = [
  "base64 0.22.1",
  "indexmap",
@@ -748,8 +748,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-rpc"
-version = "0.4.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.4.0#51633cfb7cb9e7eb11c997a834b4c82e8a0f6bbb"
+version = "0.5.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.5.0#f7026f76eb95d54b2cc315f41182bfde96c825a1"
 dependencies = [
  "kiyome-codec",
  "rustls",
@@ -764,8 +764,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-snapshot"
-version = "0.4.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.4.0#51633cfb7cb9e7eb11c997a834b4c82e8a0f6bbb"
+version = "0.5.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.5.0#f7026f76eb95d54b2cc315f41182bfde96c825a1"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -779,8 +779,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-state"
-version = "0.4.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.4.0#51633cfb7cb9e7eb11c997a834b4c82e8a0f6bbb"
+version = "0.5.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.5.0#f7026f76eb95d54b2cc315f41182bfde96c825a1"
 dependencies = [
  "arc-swap",
  "imbl",
@@ -789,8 +789,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-testkit"
-version = "0.4.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.4.0#51633cfb7cb9e7eb11c997a834b4c82e8a0f6bbb"
+version = "0.5.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.5.0#f7026f76eb95d54b2cc315f41182bfde96c825a1"
 dependencies = [
  "flate2",
  "jiff",
@@ -803,8 +803,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-xtask"
-version = "0.4.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.4.0#51633cfb7cb9e7eb11c997a834b4c82e8a0f6bbb"
+version = "0.5.0"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.5.0#f7026f76eb95d54b2cc315f41182bfde96c825a1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
