@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -18,8 +18,11 @@ Status: Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: 
 | Recording of 2026-12-21: `fixtures/api/recorded/index-tables.json`, from `fixtures/api/scenarios/index-tables.toml` (recorded twice, equal under `fixtures diff`) | observed | The rank table of 3.4.2 |
 | Consul HTTP API overview page, <https://developer.hashicorp.com/consul/api-docs/api-structure>, and the agent configuration reference (the documented 30 s read/write figure of `feature-delta.md` API-008) | public docs | Only the figure "30 s" that the observed timeouts of 3.4.5 are compared with. The figure was taken from `feature-delta.md` (Phase 0), not re-read on the page in M2 task 2; which page states it is *open* until checked. |
 | `fixtures/wire/rpc/consul-2.1.1/snapshot.snap` | observed (project fixture, reference binary) | Input of the restore step in `snapshot` |
+| `hashicorp/consul-template` tag v0.43.1, `hashicorp/envconsul` tag v0.14.1, `hashicorp/terraform-provider-consul` tag v2.24.0, `hashicorp/consul-k8s` tag v2.1.1 (source tarballs via `gh api repos/<repo>/tarball/<tag>`), whole trees searched with grep for `v1/internal`, `.Internal()` and `internal/` route names | MPL-2.0 (each tag's `LICENSE` file opened first: consul-template "Copyright (c) 2014 HashiCorp", envconsul "Copyright IBM Corp. 2014, 2026", terraform-provider-consul "Copyright (c) 2023 HashiCorp", consul-k8s "Copyright (c) 2018 HashiCorp"; all "Mozilla Public License" 2.0) | Section 8.1: which of these tools call `/v1/internal/*`. Facts only, no code copied. GitHub code search (`gh api search/code`, default branch) found no hit in these four repositories and was confirmed by the tag greps. |
+| `hashicorp/consul` `api/internal.go` and `api/content_type.go`, and a grep over all 100 files of `api/` at tag v2.1.1 (`gh api repos/hashicorp/consul/contents/api?ref=v2.1.1`) | MPL-2.0 (`api/LICENSE` blob `7c5baa4`, `licenses.md`) | Section 8.1: the only internal route the Go `api` package calls, its method and body keys |
+| curl probes of 2026-12-21 against the reference cluster, `GET`/`PUT` on `/v1/internal/*` (task 8; the cluster was stopped by another agent partway through, the remaining probes are *open*) | observed | Section 8.2. Not fixtures. |
 
-No Consul source was read for this document, in Phase 0 or in Phase 1 M2: not the MPL `api/` package at v2.1.1, not v1.16.1 `agent/structs`, and nothing else. `docs/protocol/licenses.md` lists what is allowed. Field sets, names and values are in the recordings; they are the reference for `compat-api` (spec 04 section 1, API-001 to API-004, API-006, BQ-1, BQ-2). This document records the conventions they share and the behaviour that is easy to get wrong.
+No Consul source was read for this document, in Phase 0 or in Phase 1 M2, apart from the MPL `api/` package at v2.1.1 (`internal.go`, `content_type.go`, and a grep over the directory) for section 8: not v1.16.1 `agent/structs`, and nothing else. `docs/protocol/licenses.md` lists what is allowed. Field sets, names and values are in the recordings; they are the reference for `compat-api` (spec 04 section 1, API-001 to API-004, API-006, BQ-1, BQ-2). This document records the conventions they share and the behaviour that is easy to get wrong.
 
 ## 2. Recording procedure
 
@@ -308,7 +311,7 @@ Field sets are in the recordings; only behaviour is listed.
 - *open:* Warning (429) status of agent health, gzip q-values and deflate, `Content-Length` versus chunked encoding (the recordings do not keep it).
 - *open:* `?dc=` against a second datacenter, `connect` and `ingress` health routes, `/v1/catalog/gateway-services` and the `catalog` Connect variants. (`?near=` and `?node-meta=` on catalog and health: section 7.7.)
 - *Open:* the status and body of `PUT /v1/coordinate/update` without `Coord` are unknown, because the reference process crashes instead of answering. Implementers answer an error and stay up; the exact status and text are not specified here. (section 7.1)
-- *open:* Events, config entries, ACLs, peering, the remaining operator routes (`keyring`, `usage`, `utilization`, `autopilot/state` on a cluster with non-voters), `/v1/snapshot` under ACLs, and the internal and UI routes (API-010) are separate documents. Prepared queries, coordinates, operator Raft and Autopilot and the snapshot are section 7.
+- *open:* Events, config entries, ACLs, peering, the remaining operator routes (`keyring`, `usage`, `utilization`, `autopilot/state` on a cluster with non-voters), `/v1/snapshot` under ACLs, and the UI routes beyond the internal inventory are separate documents; the `/v1/internal/*` inventory is section 8. Prepared queries, coordinates, operator Raft and Autopilot and the snapshot are section 7.
 - *open:* 409 metadata fields in txn errors (3.7).
 
 ## 6. Phase 1 route list
@@ -416,3 +419,53 @@ This table defines the **covered routes** for P1-Q3: a route is covered when a s
 - `?node-meta=key:value` filters on node metadata: on `/v1/health/service/:service`, `/v1/health/checks/:service` and `/v1/health/state/:state` as on the catalog routes of `catalog`; repeating the parameter requires all pairs (`rack:r1` and `zone:z` gave only the node that has both). No match is 200 `[]`. A malformed value (`bad`, no colon) is **not an error**: 200 `[]` on both `/v1/health/service/:service` and `/v1/catalog/nodes`. `/v1/health/node/:node` ignores the parameter (the node's checks come back whatever it says).
 - `/v1/health/service/:service` entries keep the order the sort gave; each entry's `Checks` list holds the service's checks and the node's checks as in 4.4.
 - *Open:* `?near` on `/v1/health/connect/:service`, `/v1/health/ingress/:service`, `/v1/catalog/connect/:service`; `near=_ip`; a tie between nodes of equal distance; nodes with no coordinate mixed with nodes that have one.
+
+## 8. `/v1/internal/*` inventory (OQ-09)
+
+Status: Phase 1 M2 task 8, 2026-12-21. Sources: the four ecosystem repositories and `api/` listed in section 1 (all MPL-2.0), and curl probes of the reference cluster. Facts only.
+
+### 8.1 Routes the ecosystem calls
+
+| Tool (tag, licence) | Hit | Route | File (path in the repo at that tag) |
+|---|---|---|---|
+| Go `api` package, `hashicorp/consul` v2.1.1 (MPL-2.0) | defines the client call | `PUT /v1/internal/service-virtual-ip`; request body keys `Service` (string), `ManualVIPs` (list of strings); response `{"Found": bool, "UnassignedFrom": [{"ServiceName": {...}, "Peer": string}]}`; `requireOK` so any non-200 is an error | `api/internal.go` |
+| Go `api` package v2.1.1 | content-type rule | The client sets `Content-Type: application/json` on requests that have a body except GET, DELETE and any path starting `/v1/internal` | `api/content_type.go` |
+| consul-k8s v2.1.1 (MPL-2.0) | calls the `api` method above, with the service's cluster IP as the single manual VIP, namespace and partition in the write options | `PUT /v1/internal/service-virtual-ip` | `control-plane/connect-inject/controllers/endpoints/endpoints_controller.go`; `control-plane/controllers/configentries/configentry_controller.go` (for service router and splitter entries) |
+| consul-template v0.43.1 (MPL-2.0) | no Consul internal route; the only `internal/` hit is a Vault path (`sys/internal/ui/mounts/`) | none | `dependency/vault_common.go` |
+| envconsul v0.14.1 (MPL-2.0) | none | none | n/a |
+| terraform-provider-consul v2.24.0 (MPL-2.0) | none | none | n/a |
+
+So the ecosystem inventory is **one route**: `PUT /v1/internal/service-virtual-ip` (consul-k8s transparent proxy, through the Go `api` package). The Consul UI is not an ecosystem tool for this purpose (API-010: unsu's UI does not depend on these routes).
+
+### 8.2 What the reference answers (curl, Consul 2.1.1, no ACLs; not fixtures)
+
+The route names probed come from the project's own prior knowledge of the public UI and API surface, not from a source read in this task; routes the reference answers that are missing from this list are *open*.
+
+| Route | Method | Answer |
+|---|---|---|
+| `/v1/internal/service-virtual-ip` | PUT `{}` | 200 `{"Found":false,"UnassignedFrom":null}`; GET is 405 `Allow: OPTIONS,PUT` |
+| `/v1/internal/ui/nodes` | GET | 200 JSON list of nodes with `Services` and `Checks`; PUT 405 `Allow: OPTIONS,GET` |
+| `/v1/internal/ui/node/:node` | GET | 200 JSON object (one node) |
+| `/v1/internal/ui/services` | GET | 200 JSON list: `Name`, `Datacenter`, `Tags`, `Nodes`, `ExternalSources`, `InstanceCount` and check counts |
+| `/v1/internal/ui/catalog-overview` | GET | 200 `{"Nodes":[{"Total","Passing","Warning","Critical"}],"Services":[...], ...}` |
+| `/v1/internal/ui/exported-services` | GET | 500 `rpc error making call: must provide PeerName` (no parameters) |
+| `/v1/internal/ui/gateway-services-nodes/:service`, `/v1/internal/ui/gateway-intentions/:service` | GET | 200 `[]` for an unknown name |
+| `/v1/internal/ui/service-topology/:service` | GET | 400 `Missing service kind` without `?kind=`; with `?kind=` not probed (*open*) |
+| `/v1/internal/ui/metrics-proxy/:service/...` | GET | 404 `UI is not enabled` (needs the UI configuration) |
+| `/v1/internal/ui/oidc-auth-methods` | GET, PUT | 404 `Invalid URL path: not a recognized HTTP API endpoint` (the route is absent here) |
+| `/v1/internal/acl/authorize` | GET, PUT | 405 `Allow: OPTIONS,POST` (route exists; POST body not probed, *open*) |
+| `/v1/internal/federation-states` | GET | 200 JSON list: `Datacenter`, `UpdatedAt`, `PrimaryModifyIndex`, ...; PUT 405 `Allow: OPTIONS,GET` |
+| `/v1/internal/federation-state/:dc` | GET | 404 with an empty body for `dc1` (not a known datacenter); PUT 405 `Allow: OPTIONS,GET` |
+| `/v1/internal/federation-states/mesh-gateways` | GET | 500 during cluster shutdown; answer on a healthy cluster *open* |
+| any other `/v1/internal/*` (for example `/v1/internal/nope`) | GET, PUT | 404 `Invalid URL path: not a recognized HTTP API endpoint` |
+
+### 8.3 Decision for unsu (OQ-09, API-010)
+
+- Implement `PUT /v1/internal/service-virtual-ip` (consul-k8s needs it for transparent proxy; Phase 1 may answer the shape above with `Found: false` until the virtual IP table exists, *open* for the table's semantics).
+- Every other `/v1/internal/*` route answers 404 with the unknown-path text of 3.6. The UI routes in 8.2 are not called by any listed tool; unsu's UI (Phase 3) uses its own API.
+
+### 8.4 Open
+
+- *open:* the probes stopped when the reference cluster was shut down by another agent: `ui/service-topology` with `kind`, `acl/authorize` POST, `federation-states/mesh-gateways` on a healthy cluster, and `PUT service-virtual-ip` with a populated body (`ManualVIPs`), a malformed body and an empty body. None is recorded as a fixture.
+- *open:* ecosystem tools not in the task list (consul-esm, consul-replicate, consul-api-gateway, consul-dataplane, `consul` CLI itself, Nomad) were not searched. Consul's own agents (BUSL) were not read.
+- *open:* whether the licences hold at other tags of the four repositories (only the tags above were opened).
