@@ -15,4 +15,6 @@ workspace = true
 kiyome-core.workspace = true
 kiyome-gossip.workspace = true
 kiyome-testkit.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["net"] }
 tokio-util.workspace = true

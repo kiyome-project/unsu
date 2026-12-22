@@ -13,6 +13,14 @@
 #               route out: the 127.0.0.1 ports go through `reference-ports`, a socat forwarder.
 #               Recorders join unsu_ref and use the client's address 10.89.240.31.
 #               Wait for it with devenv/reference/ready.sh.
+#   gossip      Consul 2.1.1 for the kiyome-gossip interop tests (crates/unsu-agent/tests/gossip_reference.rs):
+#               gossip-server (dc gossip), gossip-server-heal (dc gossip-heal) and gossip-server-enc
+#               (dc gossip-enc, gossip encryption with the M4b-Q14 test key), each a one-server pool,
+#               and gossip-joiner, a dc gossip client that retry-joins the test container.
+#               Isolation: as `reference`, on its own internal network `gossip` (unsu_gossip,
+#               10.89.244.0/24) with static IPs and joins by IP only. No port is published and there
+#               is no forwarder: the tests run on that network at 10.89.244.50
+#               (NETWORK=unsu_gossip IP=10.89.244.50 ./dev ...). Each agent's HTTP is on its own :8500.
 
 name: unsu
 
@@ -92,15 +100,72 @@ services:
       ref:
         ipv4_address: 10.89.240.40
       default: {}
+
+  gossip-server:
+    profiles: ["gossip"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: gossip-server
+    command: ["agent", "-node=gossip-server", "-node-id=00000000-0000-4000-8000-000000000011", "-config-file=/consul/config/server.hcl"]
+    volumes:
+      - ./gossip/server.hcl:/consul/config/server.hcl:ro,Z
+      - gossip-server-data:/consul/data
+    networks:
+      gossip:
+        ipv4_address: 10.89.244.11
+
+  gossip-server-heal:
+    profiles: ["gossip"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: gossip-server-heal
+    command: ["agent", "-node=gossip-server-heal", "-node-id=00000000-0000-4000-8000-000000000012", "-config-file=/consul/config/server-heal.hcl"]
+    volumes:
+      - ./gossip/server-heal.hcl:/consul/config/server-heal.hcl:ro,Z
+      - gossip-server-heal-data:/consul/data
+    networks:
+      gossip:
+        ipv4_address: 10.89.244.12
+
+  gossip-server-enc:
+    profiles: ["gossip"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: gossip-server-enc
+    command: ["agent", "-node=gossip-server-enc", "-node-id=00000000-0000-4000-8000-000000000021", "-config-file=/consul/config/server-enc.hcl"]
+    volumes:
+      - ./gossip/server-enc.hcl:/consul/config/server-enc.hcl:ro,Z
+      - gossip-server-enc-data:/consul/data
+    networks:
+      gossip:
+        ipv4_address: 10.89.244.21
+
+  gossip-joiner:
+    profiles: ["gossip"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: gossip-joiner
+    command: ["agent", "-node=gossip-joiner", "-node-id=00000000-0000-4000-8000-000000000031", "-config-file=/consul/config/joiner.hcl"]
+    volumes:
+      - ./gossip/joiner.hcl:/consul/config/joiner.hcl:ro,Z
+      - gossip-joiner-data:/consul/data
+    networks:
+      gossip:
+        ipv4_address: 10.89.244.31
 networks:
   ref:
     internal: true
     ipam:
       config:
         - subnet: 10.89.240.0/24
+  gossip:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.244.0/24
   default: {}
 volumes:
   consul-server-1-data:
   consul-server-2-data:
   consul-server-3-data:
   consul-client-data:
+  gossip-server-data:
+  gossip-server-heal-data:
+  gossip-server-enc-data:
+  gossip-joiner-data:

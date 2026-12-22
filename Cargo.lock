@@ -1620,6 +1620,8 @@ dependencies = [
  "kiyome-core",
  "kiyome-gossip",
  "kiyome-testkit",
+ "serde_json",
+ "tokio",
  "tokio-util",
 ]
 
