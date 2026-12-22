@@ -23,8 +23,11 @@ usage: m4c_probe.py HOST SCENARIO [ARGS...]
   order CALL...                    like calls (a new stream per call), but prints Error, Index and the node names of the
                                    reply's Nodes / ServiceNodes / Coordinates list, in order
   typedcalls CALL...               like calls (a new stream per call), but prints the reply body with msgpack formats
+  untilset FIELD CALL1 CALL2       sends CALL1, then CALL2 every 0.25 s (each on a new stream) until FIELD of its reply is
+                                   not nil, or 20 s; prints the time of each change of the reply's Index and the end
   mkbad SRC OUTDIR                 writes the refused 0x05 archives of item r, built from the archive SRC, to OUTDIR
-  snap: env SNAPDC sets the header's Datacenter; OP other than 0 sends FILE as a restore does
+  snap: env SNAPDC (when not empty) sets the header's Datacenter; OP other than 0 sends FILE as a restore does
+  (m4c-probes.sh passes HOLD, HC, SNAPDC and FRESH into the probe container; nothing else reaches it)
   stub UPSTREAM LISTEN FAIL        server stub for a client agent: relays msgpack-RPC to UPSTREAM:8300 but answers
                                    Operator.FeatureGateGet itself with the unknown-method error when FAIL is 1;
                                    any first byte other than 0x04 is piped through unchanged
@@ -95,7 +98,7 @@ def calls(host, *specs):
 
 
 def snap_header(stale, op, pad):
-    return enc({"AllowStale": bool(stale), "Datacenter": os.environ.get("SNAPDC", DC), "Op": op, "Token": "t" * pad})
+    return enc({"AllowStale": bool(stale), "Datacenter": os.environ.get("SNAPDC") or DC, "Op": op, "Token": "t" * pad})
 
 
 def snap(host, op, stale, path, pad="0"):
@@ -550,6 +553,30 @@ def typedcalls(host, *specs):
     s.close()
 
 
+def untilset(host, field, first, then):
+    s = Session(host)
+    method, _, js = first.partition("=")
+    h, b, dt = s.call(s.open(), method, body_of(js), 1, timeout=10)
+    print(f"{method} {js}: {dt:.3f} s; header {full(h)}; body {full(b)}", flush=True)
+    t0, last, n = time.monotonic(), None, 1
+    method, _, js = then.partition("=")
+    while True:
+        n += 1
+        h, b, _ = s.call(s.open(), method, body_of(js), n, timeout=10)
+        el = time.monotonic() - t0
+        idx = b.get("Index") if isinstance(b, dict) else None
+        val = b.get(field) if isinstance(b, dict) else None
+        if idx != last:
+            print(f"{el:6.2f} s after the reply: {method} Index {idx}, {field} {'set' if val is not None else 'nil'}", flush=True)
+            last = idx
+        if val is not None or el > 20:
+            print(f"{el:6.2f} s after the reply: {method} {js}: {'set' if val is not None else 'still nil, gave up'}; "
+                  f"body {full(b)}", flush=True)
+            break
+        time.sleep(0.25)
+    s.close()
+
+
 def mkbad(_host, src, out):
     """Archives for item r: empty, 100 zero bytes, a gzip of 1 KiB that is no tar, SRC with one hex digit of the state.bin
     line of SHA256SUMS changed, SRC with a type-99 record (byte 0x63, value {}) after the last record of state.bin
@@ -593,4 +620,4 @@ if __name__ == "__main__":
     host, scen, *rest = sys.argv[1:]
     {"calls": calls, "snap": snap, "snaphdr": snaphdr, "stub": stub, "meta": meta, "sized": sized,
      "conns": conns, "block": block, "firstleader": firstleader, "order": order, "typedcalls": typedcalls,
-     "mkbad": mkbad}[scen](host, *rest)
+     "mkbad": mkbad, "untilset": untilset}[scen](host, *rest)

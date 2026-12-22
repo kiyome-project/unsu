@@ -74,8 +74,9 @@ leader_wait() { # NAME
 peers() { podman exec "$PFX-$1" consul operator raft list-peers; }
 leader_ip() { peers "$1" | awk '$4=="leader"{split($3,a,":"); print a[1]}'; }
 follower_ip() { peers "$1" | awk '$4=="follower"{split($3,a,":"); print a[1]; exit}'; }
-probe() { # IP SCENARIO ARGS...
-    podman run --rm --network "$NET" --ip "$P.50" -e HOLD="${HOLD:-60}" -e HC="${HC:-0}" -v "$RP/rpc_probe.py:/probe/rpc_probe.py:ro,z" \
+probe() { # IP SCENARIO ARGS...; the probe's own variables HOLD HC SNAPDC FRESH are passed into the container
+    podman run --rm --network "$NET" --ip "$P.50" -e HOLD="${HOLD:-60}" -e HC="${HC:-0}" -e SNAPDC="${SNAPDC:-}" \
+        -e FRESH="${FRESH:-0}" -v "$RP/rpc_probe.py:/probe/rpc_probe.py:ro,z" \
         -v "$HERE/m4c_probe.py:/probe/m4c_probe.py:ro,z" -v "$WORK:/work:z" --entrypoint python3 "$PROBE_IMAGE" \
         -I /probe/m4c_probe.py "$@" || echo "(probe exit $?)"
 }
@@ -487,6 +488,15 @@ item_o() {
     done
     note "o6. Coordinate.ListNodes with MinQueryIndex = its current Index, MaxQueryTime 10 s, on the leader (twice)"
     probe "$L" block Coordinate.ListNodes '{}' 10000000000 current 2
+    note "o7. a valid Coordinate.Update for registered nodes (o-node, then o-node2) on the leader; Coordinate.Node every 0.25 s"
+    note "    until it lists the node (at most 20 s)"
+    reg '{"Node":"o-node2","Address":"192.0.2.6"}'
+    local n
+    for n in o-node o-node2; do
+        raftidx "$LN"
+        probe "$L" untilset Coordinates "$(coord $n 0.3)" "Coordinate.Node={\"Node\":\"$n\"}"
+        raftidx "$LN"
+    done
 }
 
 item_p() {
@@ -512,7 +522,7 @@ item_p() {
     note "the removed server's own view, and list-peers on the leader"
     probe "$F" calls Status.Leader Status.Peers 'Operator.RaftGetConfiguration={"AllowStale":true}'
     peers "$LN"
-    note "p3. 60 s after the removal"
+    note "p3. about 55 s after the removal"
     sleep 45
     peers "$LN"
     probe "$L" calls Status.Peers
@@ -554,6 +564,7 @@ item_q() {
         Operator.AutopilotGetConfiguration
 }
 
+logkeep() { grep -E '^([0-9]{4}-[0-9]{2}-[0-9]{2}T|panic: )' || true; } # log lines with a timestamp, and the panic line; nothing else (no stack)
 anypeers() { # list-peers on the first server that answers
     local i
     for i in 1 2 3; do peers "s$i" 2>/dev/null && return; done
@@ -570,13 +581,15 @@ item_r() {
     cluster3
     local f
     for f in r-empty.bin r-zero100.bin r-gzip-notar.bin r-badsum.snap r-padded.snap r-repack.snap dc-other:r-phase1.snap \
-        op2:r-phase1.snap r-type99.snap; do
-        note "r1. restore on the leader: $f"
+        save-dc-other r-phase1.snap op2:r-phase1.snap r-type99.snap; do
+        note "r1. on the leader: $f"
         L=$(anypeers | awk '$4=="leader"{split($3,a,":"); print a[1]}')
         LN=s${L##*.1}
         raftidx "$LN"
         case $f in
             dc-other:*) SNAPDC=other probe "$L" snap 1 0 "/work/${f#*:}" ;;
+            save-dc-other) SNAPDC=other probe "$L" snap 0 0 "/work/r-save-other.snap"
+                if [ -s "$WORK/r-save-other.snap" ]; then tar -xzOf "$WORK/r-save-other.snap" meta.json; fi ;;
             op2:*) probe "$L" snap 2 0 "/work/${f#*:}" ;;
             *) probe "$L" snap 1 0 "/work/$f" ;;
         esac
@@ -590,9 +603,9 @@ item_r() {
     done
     note "the old leader $LN after the type-99 restore: container state, the last lines of its log"
     podman inspect -f '{{.State.Status}} exit code {{.State.ExitCode}}' "$PFX-$LN"
-    podman logs "$PFX-$LN" 2>&1 | tail -n 25 | grep -vE '^(goroutine |github.com/|created by|[[:space:]])' | cut -c1-400 # the panic's goroutine stack is left out
+    podman logs "$PFX-$LN" 2>&1 | logkeep | tail -n 12 | cut -c1-400
     note "earlier ERROR, WARN and snapshot lines of that log"
-    podman logs "$PFX-$LN" 2>&1 | grep -E '\[(ERROR|WARN)\]|snapshot' | grep -vE 'update check|checkpoint|controller-runtime|v2_exports' | tail -n 40 | cut -c1-300 || true
+    podman logs "$PFX-$LN" 2>&1 | logkeep | grep -E '\[(ERROR|WARN)\]|snapshot|^panic: ' | grep -vE 'update check|checkpoint|controller-runtime|v2_exports' | tail -n 40 | cut -c1-300 || true
     note "the two other servers 15 s later"
     sleep 15
     anypeers
@@ -601,7 +614,7 @@ item_r() {
     sleep 30
     podman inspect -f '{{.State.Status}} exit code {{.State.ExitCode}}' "$PFX-$LN"
     anypeers
-    podman logs --since 35s "$PFX-$LN" 2>&1 | grep -E '\[(ERROR|WARN)\]|panic|snapshot' | grep -vE 'update check|checkpoint' | tail -n 10 | cut -c1-300 || true
+    podman logs --since 35s "$PFX-$LN" 2>&1 | logkeep | grep -E '\[(ERROR|WARN)\]|^panic: |snapshot' | grep -vE 'update check|checkpoint' | tail -n 10 | cut -c1-300 || true
     L=$(anypeers | awk '$4=="leader"{split($3,a,":"); print a[1]}')
     LN=s${L##*.1}
     local k

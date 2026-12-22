@@ -1,4 +1,4 @@
-# 15:49:59 r0. the refused archives, built from rpc/consul-2.1.1-phase1/snapshot.snap (no network)
+# 16:21:33 r0. the refused archives, built from rpc/consul-2.1.1-phase1/snapshot.snap (no network)
 r-padded.snap: members ['meta.json', 'state.bin', 'SHA256SUMS']
 r-repack.snap: members ['meta.json', 'state.bin', 'SHA256SUMS']
 r-badsum.snap: SHA256SUMS '4fa29e6d36c2293f03e982c00fd2e1d1ad8eb47bb28cffd8d67515ac39b99808  meta.json\n07fea3a08b76333fbab1ca5f3847d08244d1651a5d63aaa2fa8e19adcf70d2e1  state.bin\n'
@@ -11,157 +11,173 @@ r-type99.snap: members ['meta.json', 'state.bin', 'SHA256SUMS']
 4325 r-padded.snap
 4326 r-phase1.snap
 4306 r-repack.snap
+4463 r-save1.snap
+4529 r-save2.snap
 4311 r-type99.snap
 100 r-zero100.bin
 Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
-server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  leader    true   3             27            -
-server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             27            0 commits
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  leader    true   3             27            -
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  follower  true   3             27            0 commits
 server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             27            0 commits
-# 15:50:14 leader 10.89.235.11, follower 10.89.235.12
-# 15:50:14 r1. restore on the leader: r-empty.bin
-s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+# 16:21:49 leader 10.89.235.12, follower 10.89.235.11
+# 16:21:49 r1. on the leader: r-empty.bin
+s2 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
 restore of 0 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "failed to decompress snapshot: EOF", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
-s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
-s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
-m4c3-s1 Up 19 seconds;m4c3-s2 Up 18 seconds;m4c3-s3 Up 18 seconds;
-server-1 leader server-2 follower server-3 follower 
-# 15:50:18 r1. restore on the leader: r-zero100.bin
-s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+s2 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+s2 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+m4c3-s1 Up 19 seconds;m4c3-s2 Up 19 seconds;m4c3-s3 Up 19 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:21:53 r1. on the leader: r-zero100.bin
+s2 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
 restore of 100 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "failed to decompress snapshot: gzip: invalid header", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
-s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
-s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
-m4c3-s1 Up 22 seconds;m4c3-s2 Up 21 seconds;m4c3-s3 Up 21 seconds;
-server-1 leader server-2 follower server-3 follower 
-# 15:50:21 r1. restore on the leader: r-gzip-notar.bin
-s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
+s2 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+s2 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
+m4c3-s1 Up 22 seconds;m4c3-s2 Up 22 seconds;m4c3-s3 Up 22 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:21:56 r1. on the leader: r-gzip-notar.bin
+s2 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
 restore of 29 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "failed to read snapshot file: failed reading snapshot: archive/tar: invalid tar header", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
-s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
-s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
-m4c3-s1 Up 26 seconds;m4c3-s2 Up 25 seconds;m4c3-s3 Up 25 seconds;
-server-1 leader server-2 follower server-3 follower 
-# 15:50:25 r1. restore on the leader: r-badsum.snap
-s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
+s2 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
+s2 raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 
+m4c3-s1 Up 26 seconds;m4c3-s2 Up 26 seconds;m4c3-s3 Up 26 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:22:00 r1. on the leader: r-badsum.snap
+s2 raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 
 restore of 4306 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "failed to read snapshot file: failed checking integrity of snapshot: hash check failed for \"state.bin\"", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
-s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
-s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
-m4c3-s1 Up 29 seconds;m4c3-s2 Up 28 seconds;m4c3-s3 Up 28 seconds;
-server-1 leader server-2 follower server-3 follower 
-# 15:50:28 r1. restore on the leader: r-padded.snap
-s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
+s2 raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 
+s2 raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 
+m4c3-s1 Up 29 seconds;m4c3-s2 Up 29 seconds;m4c3-s3 Up 29 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:22:03 r1. on the leader: r-padded.snap
+s2 raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 
 restore of 4325 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "3072 unread uncompressed bytes remain", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
-s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
-s1 raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 
-m4c3-s1 Up 33 seconds;m4c3-s2 Up 32 seconds;m4c3-s3 Up 32 seconds;
-server-1 leader server-2 follower server-3 follower 
-# 15:50:32 r1. restore on the leader: r-repack.snap
-s1 raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 
-restore of 4306 bytes AllowStale=False header 44 bytes: reply header after 0.10 s, 0 bytes after it, server closed after 0.10 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
-s1 raft:  applied_index = 53  commit_index = 53  last_log_index = 53  last_snapshot_index = 51 
-s1 raft:  applied_index = 53  commit_index = 53  last_log_index = 53  last_snapshot_index = 51 
-m4c3-s1 Up 36 seconds;m4c3-s2 Up 35 seconds;m4c3-s3 Up 35 seconds;
-server-1 leader server-2 follower server-3 follower 
-# 15:50:35 r1. restore on the leader: dc-other:r-phase1.snap
-s1 raft:  applied_index = 53  commit_index = 53  last_log_index = 53  last_snapshot_index = 51 
-restore of 4326 bytes AllowStale=False header 44 bytes: reply header after 0.15 s, 0 bytes after it, server closed after 0.15 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
-s1 raft:  applied_index = 56  commit_index = 56  last_log_index = 56  last_snapshot_index = 54 
-s1 raft:  applied_index = 56  commit_index = 56  last_log_index = 56  last_snapshot_index = 54 
-m4c3-s1 Up 40 seconds;m4c3-s2 Up 39 seconds;m4c3-s3 Up 39 seconds;
-server-1 leader server-2 follower server-3 follower 
-# 15:50:39 r1. restore on the leader: op2:r-phase1.snap
-s1 raft:  applied_index = 56  commit_index = 56  last_log_index = 56  last_snapshot_index = 54 
+s2 raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 
+s2 raft:  applied_index = 30  commit_index = 30  last_log_index = 30  last_snapshot_index = 0 
+m4c3-s1 Up 33 seconds;m4c3-s2 Up 33 seconds;m4c3-s3 Up 33 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:22:07 r1. on the leader: r-repack.snap
+s2 raft:  applied_index = 30  commit_index = 30  last_log_index = 30  last_snapshot_index = 0 
+restore of 4306 bytes AllowStale=False header 44 bytes: reply header after 0.14 s, 0 bytes after it, server closed after 0.14 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+s2 raft:  applied_index = 53  commit_index = 53  last_log_index = 53  last_snapshot_index = 51 
+s2 raft:  applied_index = 53  commit_index = 53  last_log_index = 53  last_snapshot_index = 51 
+m4c3-s1 Up 36 seconds;m4c3-s2 Up 36 seconds;m4c3-s3 Up 36 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:22:10 r1. on the leader: dc-other:r-phase1.snap
+s2 raft:  applied_index = 53  commit_index = 53  last_log_index = 53  last_snapshot_index = 51 
+restore of 4326 bytes AllowStale=False header 41 bytes: reply header after 0.01 s, 0 bytes after it, error Connection reset by peer after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No path to datacenter", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+s2 raft:  applied_index = 53  commit_index = 53  last_log_index = 53  last_snapshot_index = 51 
+s2 raft:  applied_index = 53  commit_index = 53  last_log_index = 53  last_snapshot_index = 51 
+m4c3-s1 Up 39 seconds;m4c3-s2 Up 39 seconds;m4c3-s3 Up 39 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:22:14 r1. on the leader: save-dc-other
+s2 raft:  applied_index = 53  commit_index = 53  last_log_index = 53  last_snapshot_index = 51 
+save AllowStale=False header 41 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No path to datacenter", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+s2 raft:  applied_index = 54  commit_index = 54  last_log_index = 54  last_snapshot_index = 51 
+s2 raft:  applied_index = 54  commit_index = 54  last_log_index = 54  last_snapshot_index = 51 
+m4c3-s1 Up 43 seconds;m4c3-s2 Up 43 seconds;m4c3-s3 Up 43 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:22:17 r1. on the leader: r-phase1.snap
+s2 raft:  applied_index = 54  commit_index = 54  last_log_index = 54  last_snapshot_index = 51 
+restore of 4326 bytes AllowStale=False header 44 bytes: reply header after 0.18 s, 0 bytes after it, server closed after 0.18 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+s2 raft:  applied_index = 57  commit_index = 57  last_log_index = 57  last_snapshot_index = 55 
+s2 raft:  applied_index = 58  commit_index = 58  last_log_index = 58  last_snapshot_index = 55 
+m4c3-s1 Up 47 seconds;m4c3-s2 Up 47 seconds;m4c3-s3 Up 47 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:22:21 r1. on the leader: op2:r-phase1.snap
+s2 raft:  applied_index = 58  commit_index = 58  last_log_index = 58  last_snapshot_index = 55 
 restore (Op 2) of 4326 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, error Connection reset by peer after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "unrecognized snapshot op 2", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
-s1 raft:  applied_index = 56  commit_index = 56  last_log_index = 56  last_snapshot_index = 54 
-s1 raft:  applied_index = 56  commit_index = 56  last_log_index = 56  last_snapshot_index = 54 
-m4c3-s1 Up 43 seconds;m4c3-s2 Up 42 seconds;m4c3-s3 Up 42 seconds;
-server-1 leader server-2 follower server-3 follower 
-# 15:50:42 r1. restore on the leader: r-type99.snap
-s1 raft:  applied_index = 56  commit_index = 56  last_log_index = 56  last_snapshot_index = 54 
+s2 raft:  applied_index = 58  commit_index = 58  last_log_index = 58  last_snapshot_index = 55 
+s2 raft:  applied_index = 58  commit_index = 58  last_log_index = 58  last_snapshot_index = 55 
+m4c3-s1 Up 50 seconds;m4c3-s2 Up 50 seconds;m4c3-s3 Up 50 seconds;
+server-2 leader server-1 follower server-3 follower 
+# 16:22:24 r1. on the leader: r-type99.snap
+s2 raft:  applied_index = 59  commit_index = 59  last_log_index = 59  last_snapshot_index = 55 
 restore of 4311 bytes AllowStale=False header 44 bytes: reply header after - s, 0 bytes after it, server closed after 0.04 s; archive starts -; reply null
-s1 raft: Error: can only create exec sessions on running containers: container state improper
+s2 raft: Error: can only create exec sessions on running containers: container state improper
 
-s1 raft: Error: can only create exec sessions on running containers: container state improper
+s2 raft: Error: can only create exec sessions on running containers: container state improper
 
-m4c3-s1 Exited (2) 2 seconds ago;m4c3-s2 Up 45 seconds;m4c3-s3 Up 45 seconds;
-server-1 follower server-2 follower server-3 leader 
-# 15:50:53 the old leader s1 after the type-99 restore: container state, the last lines of its log
+m4c3-s1 Up 53 seconds;m4c3-s2 Exited (2) 2 seconds ago;m4c3-s3 Up 53 seconds;
+
+# 16:22:36 the old leader s2 after the type-99 restore: container state, the last lines of its log
 exited exit code 2
-2026-12-22T15:50:36.644Z [INFO]  agent.leader: started routine: routine="virtual IP version check"
-2026-12-22T15:50:36.644Z [INFO]  agent.leader: started routine: routine="config entry controllers"
-2026-12-22T15:50:36.645Z [INFO]  agent.leader: started routine: routine="raft log verifier"
-2026-12-22T15:50:36.645Z [INFO]  agent.leader: stopping routine: routine="virtual IP version check"
-2026-12-22T15:50:36.645Z [INFO]  agent.leader: stopped routine: routine="virtual IP version check"
-2026-12-22T15:50:36.666Z [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-000000000003 10.89.235.13:8300}"
-2026-12-22T15:50:43.519Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-57-1797954643519.tmp
-2026-12-22T15:50:43.532Z [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-51-1797954632918
-2026-12-22T15:50:43.532Z [INFO]  agent.server.raft: copied to local snapshot: bytes=13448
-2026-12-22T15:50:43.536Z [INFO]  agent.server.raft: snapshot restore progress: id=2-57-1797954643519 last-index=57 last-term=2 size-in-bytes=13448 read-bytes=13447 percent-complete="99.99%"
-panic: failed to restore snapshot: failed to restore snapshot 2-57-1797954643519: msg type <99> is a Consul Enterprise log entry. Consul CE cannot restore it
-
-# 15:50:54 earlier ERROR, WARN and snapshot lines of that log
-2026-12-22T15:49:59.857Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
-2026-12-22T15:49:59.864Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
-2026-12-22T15:50:05.346Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
-2026-12-22T15:50:32.918Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-51-1797954632918.tmp
-2026-12-22T15:50:32.940Z [INFO]  agent.server.raft: copied to local snapshot: bytes=13446
-2026-12-22T15:50:32.946Z [INFO]  agent.server.raft: snapshot restore progress: id=2-51-1797954632918 last-index=51 last-term=2 size-in-bytes=13446 read-bytes=13446 percent-complete="100.00%"
-2026-12-22T15:50:32.950Z [ERROR] agent.server.raft: failed to get log: index=29 error="log not found"
-2026-12-22T15:50:32.951Z [INFO]  agent.server.raft: restored user snapshot: index=51
-2026-12-22T15:50:32.959Z [ERROR] agent.server.raft: failed to get log: index=29 error="log not found"
-2026-12-22T15:50:32.959Z [ERROR] agent.server.raft: failed to get log: index=29 error="log not found"
-2026-12-22T15:50:32.959Z [INFO]  agent.server.raft: opening snapshot: id=2-51-1797954632918
-2026-12-22T15:50:32.959Z [INFO]  agent.server.raft: installing snapshot on: peer=00000000-0000-4000-8000-000000000003 id=2-51-1797954632918 size=13446
-2026-12-22T15:50:33.001Z [ERROR] agent.server.raft: failed to get log: index=29 error="log not found"
-2026-12-22T15:50:33.002Z [INFO]  agent.server.raft: opening snapshot: id=2-51-1797954632918
-2026-12-22T15:50:33.002Z [INFO]  agent.server.raft: installing snapshot on: peer=00000000-0000-4000-8000-000000000002 id=2-51-1797954632918 size=13446
-2026-12-22T15:50:33.005Z [ERROR] agent.server: error performing anti-entropy sync of federation state: error="context canceled"
-2026-12-22T15:50:36.506Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-54-1797954636506.tmp
-2026-12-22T15:50:36.519Z [INFO]  agent.server.raft: copied to local snapshot: bytes=13446
-2026-12-22T15:50:36.521Z [INFO]  agent.server.raft: snapshot restore progress: id=2-54-1797954636506 last-index=54 last-term=2 size-in-bytes=13446 read-bytes=13446 percent-complete="100.00%"
-2026-12-22T15:50:36.526Z [INFO]  agent.server.raft: restored user snapshot: index=54
-2026-12-22T15:50:36.533Z [ERROR] agent.server.raft: failed to get log: index=53 error="log not found"
-2026-12-22T15:50:36.533Z [ERROR] agent.server.raft: failed to get log: index=53 error="log not found"
-2026-12-22T15:50:36.592Z [ERROR] agent.server.raft: failed to get log: index=53 error="log not found"
-2026-12-22T15:50:36.592Z [INFO]  agent.server.raft: opening snapshot: id=2-54-1797954636506
-2026-12-22T15:50:36.593Z [INFO]  agent.server.raft: installing snapshot on: peer=00000000-0000-4000-8000-000000000002 id=2-54-1797954636506 size=13446
-2026-12-22T15:50:36.619Z [ERROR] agent.server.raft: failed to get log: index=53 error="log not found"
-2026-12-22T15:50:36.620Z [INFO]  agent.server.raft: opening snapshot: id=2-54-1797954636506
-2026-12-22T15:50:36.620Z [INFO]  agent.server.raft: installing snapshot on: peer=00000000-0000-4000-8000-000000000003 id=2-54-1797954636506 size=13446
-2026-12-22T15:50:36.644Z [ERROR] agent.server: error performing anti-entropy sync of federation state: error="context canceled"
-2026-12-22T15:50:43.519Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-57-1797954643519.tmp
-2026-12-22T15:50:43.532Z [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-51-1797954632918
-2026-12-22T15:50:43.532Z [INFO]  agent.server.raft: copied to local snapshot: bytes=13448
-2026-12-22T15:50:43.536Z [INFO]  agent.server.raft: snapshot restore progress: id=2-57-1797954643519 last-index=57 last-term=2 size-in-bytes=13448 read-bytes=13447 percent-complete="99.99%"
-panic: failed to restore snapshot: failed to restore snapshot 2-57-1797954643519: msg type <99> is a Consul Enterprise log entry. Consul CE cannot restore it
-# 15:50:54 the two other servers 15 s later
+2026-12-22T16:22:18.424Z [INFO]  agent.leader: started routine: routine="CA root expiration metric"
+2026-12-22T16:22:18.424Z [INFO]  agent.leader: started routine: routine="CA signing expiration metric"
+2026-12-22T16:22:18.424Z [INFO]  agent.leader: started routine: routine="virtual IP version check"
+2026-12-22T16:22:18.424Z [INFO]  agent.leader: started routine: routine="config entry controllers"
+2026-12-22T16:22:18.424Z [INFO]  agent.leader: started routine: routine="raft log verifier"
+2026-12-22T16:22:18.424Z [INFO]  agent.leader: stopping routine: routine="virtual IP version check"
+2026-12-22T16:22:18.424Z [INFO]  agent.leader: stopped routine: routine="virtual IP version check"
+2026-12-22T16:22:25.234Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-60-1797956545234.tmp
+2026-12-22T16:22:25.246Z [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-51-1797956527834
+2026-12-22T16:22:25.246Z [INFO]  agent.server.raft: copied to local snapshot: bytes=13448
+2026-12-22T16:22:25.250Z [INFO]  agent.server.raft: snapshot restore progress: id=2-60-1797956545234 last-index=60 last-term=2 size-in-bytes=13448 read-bytes=13447 percent-complete="99.99%"
+panic: failed to restore snapshot: failed to restore snapshot 2-60-1797956545234: msg type <99> is a Consul Enterprise log entry. Consul CE cannot restore it
+# 16:22:36 earlier ERROR, WARN and snapshot lines of that log
+2026-12-22T16:21:34.624Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+2026-12-22T16:21:34.630Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-22T16:21:40.842Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-22T16:22:07.834Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-51-1797956527834.tmp
+2026-12-22T16:22:07.847Z [INFO]  agent.server.raft: copied to local snapshot: bytes=13446
+2026-12-22T16:22:07.853Z [INFO]  agent.server.raft: snapshot restore progress: id=2-51-1797956527834 last-index=51 last-term=2 size-in-bytes=13446 read-bytes=13446 percent-complete="100.00%"
+2026-12-22T16:22:07.858Z [INFO]  agent.server.raft: restored user snapshot: index=51
+2026-12-22T16:22:07.864Z [ERROR] agent.server.raft: failed to get log: index=30 error="log not found"
+2026-12-22T16:22:07.864Z [ERROR] agent.server.raft: failed to get log: index=30 error="log not found"
+2026-12-22T16:22:07.920Z [ERROR] agent.server.raft: failed to get log: index=30 error="log not found"
+2026-12-22T16:22:07.921Z [INFO]  agent.server.raft: opening snapshot: id=2-51-1797956527834
+2026-12-22T16:22:07.921Z [INFO]  agent.server.raft: installing snapshot on: peer=00000000-0000-4000-8000-000000000001 id=2-51-1797956527834 size=13446
+2026-12-22T16:22:07.958Z [ERROR] agent.server.raft: failed to get log: index=30 error="log not found"
+2026-12-22T16:22:07.959Z [INFO]  agent.server.raft: opening snapshot: id=2-51-1797956527834
+2026-12-22T16:22:07.959Z [INFO]  agent.server.raft: installing snapshot on: peer=00000000-0000-4000-8000-000000000003 id=2-51-1797956527834 size=13446
+2026-12-22T16:22:07.963Z [ERROR] agent.server: error performing anti-entropy sync of federation state: error="context canceled"
+2026-12-22T16:22:18.263Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-55-1797956538263.tmp
+2026-12-22T16:22:18.276Z [INFO]  agent.server.raft: copied to local snapshot: bytes=13446
+2026-12-22T16:22:18.279Z [INFO]  agent.server.raft: snapshot restore progress: id=2-55-1797956538263 last-index=55 last-term=2 size-in-bytes=13446 read-bytes=13446 percent-complete="100.00%"
+2026-12-22T16:22:18.284Z [INFO]  agent.server.raft: restored user snapshot: index=55
+2026-12-22T16:22:18.292Z [ERROR] agent.server.raft: failed to get log: index=54 error="log not found"
+2026-12-22T16:22:18.292Z [ERROR] agent.server.raft: failed to get log: index=54 error="log not found"
+2026-12-22T16:22:18.363Z [ERROR] agent.server.raft: failed to get log: index=54 error="log not found"
+2026-12-22T16:22:18.364Z [INFO]  agent.server.raft: opening snapshot: id=2-55-1797956538263
+2026-12-22T16:22:18.364Z [INFO]  agent.server.raft: installing snapshot on: peer=00000000-0000-4000-8000-000000000003 id=2-55-1797956538263 size=13446
+2026-12-22T16:22:18.371Z [ERROR] agent.server.raft: failed to get log: index=54 error="log not found"
+2026-12-22T16:22:18.372Z [INFO]  agent.server.raft: opening snapshot: id=2-55-1797956538263
+2026-12-22T16:22:18.372Z [INFO]  agent.server.raft: installing snapshot on: peer=00000000-0000-4000-8000-000000000001 id=2-55-1797956538263 size=13446
+2026-12-22T16:22:18.423Z [ERROR] agent.server: error performing anti-entropy sync of federation state: error="context canceled"
+2026-12-22T16:22:25.234Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-60-1797956545234.tmp
+2026-12-22T16:22:25.246Z [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-51-1797956527834
+2026-12-22T16:22:25.246Z [INFO]  agent.server.raft: copied to local snapshot: bytes=13448
+2026-12-22T16:22:25.250Z [INFO]  agent.server.raft: snapshot restore progress: id=2-60-1797956545234 last-index=60 last-term=2 size-in-bytes=13448 read-bytes=13447 percent-complete="99.99%"
+panic: failed to restore snapshot: failed to restore snapshot 2-60-1797956545234: msg type <99> is a Consul Enterprise log entry. Consul CE cannot restore it
+# 16:22:36 the two other servers 15 s later
 Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
-server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             67            0 commits
-server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  leader    true   3             67            -
-# 15:51:09 start the old leader's container again; 30 s later
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  follower  true   3             68            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  leader    true   3             68            -
+# 16:22:51 start the old leader's container again; 30 s later
 running exit code 0
 Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
-server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             77            0 commits
-server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  leader    true   3             77            -
-server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  follower  true   3             77            0 commits
-2026-12-22T15:51:09.765Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
-2026-12-22T15:51:09.771Z [INFO]  agent.server.raft: starting restore from snapshot: id=2-57-1797954643519 last-index=57 last-term=2 size-in-bytes=13448
-2026-12-22T15:51:09.774Z [INFO]  agent.server.raft: snapshot restore progress: id=2-57-1797954643519 last-index=57 last-term=2 size-in-bytes=13448 read-bytes=13447 percent-complete="99.99%"
-2026-12-22T15:51:09.774Z [ERROR] agent.server.raft: failed to restore snapshot: id=2-57-1797954643519 last-index=57 last-term=2 size-in-bytes=13448 error="msg type <99> is a Consul Enterprise log entry. Consul CE cannot restore it"
-2026-12-22T15:51:09.774Z [INFO]  agent.server.raft: starting restore from snapshot: id=2-54-1797954636506 last-index=54 last-term=2 size-in-bytes=13446
-2026-12-22T15:51:09.776Z [INFO]  agent.server.raft: snapshot restore progress: id=2-54-1797954636506 last-index=54 last-term=2 size-in-bytes=13446 read-bytes=13446 percent-complete="100.00%"
-2026-12-22T15:51:09.776Z [INFO]  agent.server.raft: restored from snapshot: id=2-54-1797954636506 last-index=54 last-term=2 size-in-bytes=13446
-2026-12-22T15:51:09.780Z [WARN]  agent.server.memberlist.wan: memberlist: Refuting a suspect message (from: server-1.unsu-ref)
-2026-12-22T15:51:09.780Z [WARN]  agent.server.memberlist.lan: memberlist: Refuting a suspect message (from: server-1)
-2026-12-22T15:51:09.795Z [WARN]  agent.server.raft: failed to get previous log: previous-index=68 last-index=56 error="log not found"
-# 15:51:40 r2. save 1 on the leader 10.89.235.13; consul info right after it; meta.json of the archive
-save AllowStale=False header 44 bytes: reply header after 0.03 s, 4502 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 78, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  follower  true   3             78            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  leader    true   3             78            -
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             78            0 commits
+2026-12-22T16:22:51.715Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+2026-12-22T16:22:51.722Z [INFO]  agent.server.raft: starting restore from snapshot: id=2-60-1797956545234 last-index=60 last-term=2 size-in-bytes=13448
+2026-12-22T16:22:51.724Z [INFO]  agent.server.raft: snapshot restore progress: id=2-60-1797956545234 last-index=60 last-term=2 size-in-bytes=13448 read-bytes=13447 percent-complete="99.99%"
+2026-12-22T16:22:51.725Z [ERROR] agent.server.raft: failed to restore snapshot: id=2-60-1797956545234 last-index=60 last-term=2 size-in-bytes=13448 error="msg type <99> is a Consul Enterprise log entry. Consul CE cannot restore it"
+2026-12-22T16:22:51.725Z [INFO]  agent.server.raft: starting restore from snapshot: id=2-55-1797956538263 last-index=55 last-term=2 size-in-bytes=13446
+2026-12-22T16:22:51.726Z [INFO]  agent.server.raft: snapshot restore progress: id=2-55-1797956538263 last-index=55 last-term=2 size-in-bytes=13446 read-bytes=13446 percent-complete="100.00%"
+2026-12-22T16:22:51.726Z [INFO]  agent.server.raft: restored from snapshot: id=2-55-1797956538263 last-index=55 last-term=2 size-in-bytes=13446
+2026-12-22T16:22:51.730Z [WARN]  agent.server.memberlist.wan: memberlist: Refuting a suspect message (from: server-2.unsu-ref)
+2026-12-22T16:22:51.731Z [WARN]  agent.server.memberlist.lan: memberlist: Refuting a suspect message (from: server-2)
+2026-12-22T16:22:51.743Z [WARN]  agent.server.raft: failed to get previous log: previous-index=69 last-index=59 error="log not found"
+# 16:23:22 r2. save 1 on the leader 10.89.235.13; consul info right after it; meta.json of the archive
+save AllowStale=False header 44 bytes: reply header after 0.03 s, 4519 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 78, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
 s3 raft:  applied_index = 78  commit_index = 78  last_log_index = 78  last_snapshot_index = 78 
-{"Version":1,"ID":"3-78-1797954700543","Index":78,"Term":3,"Peers":"k7ExMC44OS4yMzUuMTI6ODMwMLExMC44OS4yMzUuMTM6ODMwMLExMC44OS4yMzUuMTE6ODMwMA==","Configuration":{"Servers":[{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000002","Address":"10.89.235.12:8300"},{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000003","Address":"10.89.235.13:8300"},{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000001","Address":"10.89.235.11:8300"}]},"ConfigurationIndex":76,"Size":15316}
-# 15:51:40 three writes (KVS.Apply set) on the leader
+{"Version":1,"ID":"3-78-1797956602522","Index":78,"Term":3,"Peers":"k7ExMC44OS4yMzUuMTE6ODMwMLExMC44OS4yMzUuMTM6ODMwMLExMC44OS4yMzUuMTI6ODMwMA==","Configuration":{"Servers":[{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000001","Address":"10.89.235.11:8300"},{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000003","Address":"10.89.235.13:8300"},{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000002","Address":"10.89.235.12:8300"}]},"ConfigurationIndex":75,"Size":15316}
+# 16:23:22 three writes (KVS.Apply set) on the leader
 KVS.Apply {"Op":"set","DirEnt":{"Key":"r/1","Value":"dg=="}}: 0.010 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body false
 KVS.Apply {"Op":"set","DirEnt":{"Key":"r/2","Value":"dg=="}}: 0.007 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.Apply"}; body false
-KVS.Apply {"Op":"set","DirEnt":{"Key":"r/3","Value":"dg=="}}: 0.015 s; header {"Error": "", "Seq": 3, "ServiceMethod": "KVS.Apply"}; body false
+KVS.Apply {"Op":"set","DirEnt":{"Key":"r/3","Value":"dg=="}}: 0.006 s; header {"Error": "", "Seq": 3, "ServiceMethod": "KVS.Apply"}; body false
 s3 raft:  applied_index = 81  commit_index = 81  last_log_index = 81  last_snapshot_index = 78 
-# 15:51:41 r2. save 2 on the leader 10.89.235.13; consul info right after it; meta.json of the archive
-save AllowStale=False header 44 bytes: reply header after 0.03 s, 4540 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 81, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+# 16:23:23 r2. save 2 on the leader 10.89.235.13; consul info right after it; meta.json of the archive
+save AllowStale=False header 44 bytes: reply header after 0.03 s, 4554 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 81, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
 s3 raft:  applied_index = 81  commit_index = 81  last_log_index = 81  last_snapshot_index = 81 
-{"Version":1,"ID":"3-81-1797954701877","Index":81,"Term":3,"Peers":"k7ExMC44OS4yMzUuMTI6ODMwMLExMC44OS4yMzUuMTM6ODMwMLExMC44OS4yMzUuMTE6ODMwMA==","Configuration":{"Servers":[{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000002","Address":"10.89.235.12:8300"},{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000003","Address":"10.89.235.13:8300"},{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000001","Address":"10.89.235.11:8300"}]},"ConfigurationIndex":76,"Size":15538}
+{"Version":1,"ID":"3-81-1797956603867","Index":81,"Term":3,"Peers":"k7ExMC44OS4yMzUuMTE6ODMwMLExMC44OS4yMzUuMTM6ODMwMLExMC44OS4yMzUuMTI6ODMwMA==","Configuration":{"Servers":[{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000001","Address":"10.89.235.11:8300"},{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000003","Address":"10.89.235.13:8300"},{"Suffrage":0,"ID":"00000000-0000-4000-8000-000000000002","Address":"10.89.235.12:8300"}]},"ConfigurationIndex":75,"Size":15538}

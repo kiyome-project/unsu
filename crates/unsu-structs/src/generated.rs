@@ -577,7 +577,7 @@ impl GoZero for AutopilotConfig {
     }
 }
 
-/// Go `AutopilotHealthReply` (`autopilot.go`).
+/// Go `AutopilotHealthReply`.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct AutopilotHealthReply {
@@ -610,7 +610,7 @@ impl GoZero for AutopilotHealthReply {
     }
 }
 
-/// Go `AutopilotServerHealth` (`autopilot.go`).
+/// Go `AutopilotServerHealth`.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct AutopilotServerHealth {
@@ -911,7 +911,7 @@ impl GoZero for AutopilotStateServerInfo {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct AutopilotStateServerStats {
-    /// Wire key `LastContact`, Go type `int`.
+    /// Wire key `LastContact`, Go type `time.Duration`.
     #[serde(rename = "LastContact")]
     pub last_contact: i64,
     /// Wire key `LastIndex`, Go type `uint64`.
