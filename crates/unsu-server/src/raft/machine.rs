@@ -358,9 +358,25 @@ impl Machine {
         &self,
         archive: &[u8],
     ) -> Result<kiyome_snapshot::SnapshotMeta, MachineError> {
-        // ruling: M4c-Q115: the raw archive within the bound of an install and the ceiling of
-        // the apply, before it is read.
-        let len = u64::try_from(archive.len()).unwrap_or(u64::MAX);
+        self.check_len(u64::try_from(archive.len()).unwrap_or(u64::MAX))?;
+        let meta = prepare_restore(archive, self.limits)?.meta().clone();
+        // ruling: M4c-Q114: so `base` stays at most 2^63 (Q36) and `log index + base` cannot
+        // overflow. The tables' own indexes are taken as they are and enter no sum (a lock's
+        // `LockIndex` saturates).
+        if meta.index >= 1 << 63 {
+            return Err(MachineError::IndexTooLarge(meta.index));
+        }
+        check_end(archive, raw_bound(self.limits))?;
+        Ok(meta)
+    }
+
+    /// Refuses a user archive of `len` raw bytes over the bound of an install or the ceiling of
+    /// the apply, before it is read (ruling M4c-Q115).
+    ///
+    /// # Errors
+    /// `TooLarge` of the `archive` over the bound, [`MachineError::ArchiveTooLarge`] over the
+    /// ceiling.
+    pub fn check_len(&self, len: u64) -> Result<(), MachineError> {
         let bound = raw_bound(self.limits);
         if len > bound {
             let e = SnapshotError::TooLarge {
@@ -372,15 +388,39 @@ impl Machine {
         if len > raw_ceiling() {
             return Err(MachineError::ArchiveTooLarge(raw_ceiling()));
         }
-        let meta = prepare_restore(archive, self.limits)?.meta().clone();
-        // ruling: M4c-Q114: so `base` stays at most 2^63 (Q36) and `log index + base` cannot
-        // overflow. The tables' own indexes are taken as they are and enter no sum (a lock's
-        // `LockIndex` saturates).
-        if meta.index >= 1 << 63 {
-            return Err(MachineError::IndexTooLarge(meta.index));
-        }
-        check_end(archive, bound)?;
-        Ok(meta)
+        Ok(())
+    }
+
+    /// The most raw bytes of a user archive [`check_len`](Self::check_len) accepts.
+    #[must_use]
+    pub fn user_bound(&self) -> u64 {
+        raw_bound(self.limits).min(raw_ceiling())
+    }
+
+    /// A Consul archive of the latest state and its store index, which is the archive's
+    /// `Index` (ruling M4c-Q93, `rpc.md` §6). The state is taken under the lock and written
+    /// outside it; call it off the async workers. It builds no Raft snapshot.
+    ///
+    /// # Errors
+    /// [`MachineError::Snapshot`] when the archive cannot be written.
+    pub fn save_user(&self) -> Result<(Vec<u8>, u64), MachineError> {
+        let (snap, meta) = {
+            let inner = lock(&self.inner);
+            let meta = Meta {
+                last_log_id: inner.applied,
+                last_membership: inner.membership.clone(),
+                snapshot_id: String::new(),
+            };
+            (inner.fsm.snapshot(), meta)
+        };
+        let index = snap.index();
+        let millis = u64::try_from(self.clock.now().as_millisecond()).unwrap_or(0);
+        let archive = archive_meta(&meta, index, millis);
+        // The tar mtime is the ID's time, as for the node's own snapshots (M4c-Q31).
+        Ok((
+            save_snapshot(&snap, Vec::new(), &archive, millis / 1000)?,
+            index,
+        ))
     }
 
     /// The open staging of a user restore, as its ID and length (ruling M4c-Q91).

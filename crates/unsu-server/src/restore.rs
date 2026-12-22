@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::OwnedMutexGuard;
 use unsu_fsm::Applied;
 use unsu_structs::go::duration::format_go;
 
@@ -50,9 +51,21 @@ impl Server {
     /// [`RestoreError`]: another restore runs here, the archive is refused, an entry is not
     /// committed, or the restore applied with an error or not in time.
     pub async fn restore(&self, archive: Vec<u8>) -> Result<Committed, RestoreError> {
-        let Ok(slot) = Arc::clone(&self.0.snapshot_op).try_lock_owned() else {
-            return Err(RestoreError::Busy);
-        };
+        let slot = self.snapshot_slot().ok_or(RestoreError::Busy)?;
+        self.restore_in(slot, archive).await
+    }
+
+    /// The one snapshot operation of this server (ruling M4c-Q102); `None` while another runs.
+    pub(crate) fn snapshot_slot(&self) -> Option<OwnedMutexGuard<()>> {
+        Arc::clone(&self.0.snapshot_op).try_lock_owned().ok()
+    }
+
+    /// [`restore`](Self::restore) with the snapshot slot already taken.
+    pub(crate) async fn restore_in(
+        &self,
+        slot: OwnedMutexGuard<()>,
+        archive: Vec<u8>,
+    ) -> Result<Committed, RestoreError> {
         let machine = self.0.machine.clone();
         // ruling: M4c-Q92: the proposer's limits, before any part. The check owns the slot
         // (Q102), so a caller that goes away does not free it while the check runs.

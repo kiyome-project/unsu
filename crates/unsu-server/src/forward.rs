@@ -2,6 +2,7 @@
 //! Q72, Q73).
 
 use std::future::Future;
+use std::io;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,7 +10,7 @@ use std::time::Duration;
 
 use kiyome_codec::Options;
 use kiyome_raft::openraft::{BasicNode, RaftMetrics, ServerState};
-use kiyome_rpc::{CallError, ClientTls, HeldReply, Net, Pool, PoolConfig, Preamble};
+use kiyome_rpc::{BoxIo, CallError, ClientTls, HeldReply, Net, Pool, PoolConfig, Preamble};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_config::{Config, RpcTls};
@@ -51,6 +52,14 @@ pub(crate) trait Forward: Send + Sync {
 
     /// Drops the sessions to `addr`, if it is the leader last called (ruling M4c-Q82).
     fn forget(&self, addr: &str);
+
+    /// Opens a connection of type `byte` to `addr` with the pools' preamble (TLS when it is
+    /// on), within `limits.rpc_handshake_timeout` (ruling M4c-Q38).
+    fn dial<'a>(
+        &'a self,
+        addr: &'a str,
+        byte: u8,
+    ) -> Pin<Box<dyn Future<Output = io::Result<BoxIo>> + Send + 'a>>;
 }
 
 /// The forwarding sessions to the leader, for the leader last called: one for calls (ruling
@@ -146,6 +155,20 @@ impl<N: Net> Forward for Forwarder<N> {
         if pools.as_ref().is_some_and(|p| p.addr == addr) {
             *pools = None;
         }
+    }
+
+    fn dial<'a>(
+        &'a self,
+        addr: &'a str,
+        byte: u8,
+    ) -> Pin<Box<dyn Future<Output = io::Result<BoxIo>> + Send + 'a>> {
+        let p = Preamble {
+            tls: self.cfg.preamble.tls.clone(),
+            byte,
+        };
+        Box::pin(
+            async move { kiyome_rpc::dial(&self.net, addr, &p, self.cfg.connect_timeout).await },
+        )
     }
 }
 

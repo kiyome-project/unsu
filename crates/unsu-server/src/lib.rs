@@ -57,6 +57,11 @@
 //!   archive's bound of 16 GiB and 3 MiB, plus a staging of 4 GiB; ruling M4c-Q117), which it
 //!   buffers in memory: the unauthenticated Raft of M4c-Q48 is the cause, and TLS with
 //!   `verify_server_hostname` the defence.
+//! - **One snapshot operation per server** (rulings M4c-Q37, Q102). A `0x05` client that keeps
+//!   its connection open holds the server's one snapshot slot, sending a byte at least every
+//!   `limits.rpc_client_timeout`, so other saves and restores there are refused meanwhile.
+//!   `0x05` headers of up to 4 MiB being read share the `0x04` listener budget, so many large
+//!   headers at once can refuse `0x04` calls until they are read.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
@@ -72,6 +77,7 @@ mod propose;
 pub mod raft;
 mod restore;
 mod server;
+mod snapshot_conn;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]
 mod support;

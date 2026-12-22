@@ -18,6 +18,14 @@ pub const NO_PATH: &str = "No path to datacenter";
 pub const NO_LEADER: &str = "No cluster leader";
 /// `rpc.md` §9.4: the prefix a follower puts on the leader's error, once.
 pub const FORWARDED: &str = "rpc error making call: ";
+/// The largest `0x05` request header read: Consul answered headers up to exactly 4 MiB
+/// (`rpc.md` §9.11). A larger one closes the connection without a reply.
+// ruling: M4c-Q37
+pub const SNAPSHOT_HEADER_MAX: usize = 4 << 20;
+/// `rpc.md` §9.11: the `0x05` reply to a restore with `AllowStale`.
+pub const STALE_RESTORE: &str = "stale not allowed for restore";
+/// `rpc.md` §9.7: the prefix of a `0x05` restore whose archive does not read.
+pub const SNAPSHOT_READ_FAILED: &str = "failed to read snapshot file: ";
 
 /// A decoded request: one variant per [`Method`], holding its `rpc.md` §5.1 request struct.
 #[derive(Debug, Clone, PartialEq)]

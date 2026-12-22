@@ -33,12 +33,15 @@ use kiyome_rpc::{
 use kiyome_testkit::{FakeClock, SeededRng, SeqIdGen};
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use serde::Serialize;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_config::{Config, Source, Sources, load};
 use unsu_server::raft::Committed;
 use unsu_server::{Bootstrap, Server, ServerOptions};
-use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
+use unsu_structs::{
+    DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest, SnapshotRequest,
+    SnapshotResponse,
+};
 
 /// The RPC port (`rpc.md` §1: 8300 in the reference cluster).
 pub const PORT: u16 = 8300;
@@ -730,4 +733,83 @@ impl Raw {
         assert_eq!(reply.seq, self.seq);
         Ok((reply.error, self.stream.next().await?.unwrap()))
     }
+}
+
+/// A `0x05` request header (`rpc.md` §6): `Op` 0 saves, 1 restores.
+pub fn snapshot_header(op: i64, allow_stale: bool, datacenter: &str) -> Vec<u8> {
+    enc(&SnapshotRequest {
+        allow_stale,
+        datacenter: datacenter.into(),
+        op,
+        token: String::new(),
+    })
+}
+
+/// Opens a `0x05` connection to `addr` and writes the type byte, `header` and `archive`. A
+/// write the server refused (it reset) is not an error: the reply may still be readable.
+pub async fn snapshot_open(
+    addr: &str,
+    header: &[u8],
+    archive: Option<&[u8]>,
+) -> Result<turmoil::net::TcpStream> {
+    let mut s = turmoil::net::TcpStream::connect(addr).await?;
+    let mut first = vec![0x05];
+    first.extend_from_slice(header);
+    s.write_all(&first).await?;
+    if let Some(a) = archive {
+        let _ = s.write_all(a).await;
+    }
+    Ok(s)
+}
+
+/// Reads `s` to its end: the bytes, and how it ended (`Err` for a reset).
+pub async fn read_all(s: &mut turmoil::net::TcpStream) -> (Vec<u8>, io::Result<()>) {
+    let mut out = Vec::new();
+    let mut buf = vec![0; 64 << 10];
+    loop {
+        match s.read(&mut buf).await {
+            Ok(0) => return (out, Ok(())),
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(e) => return (out, Err(e)),
+        }
+    }
+}
+
+/// The reply that starts `bytes`, and the bytes after it; `Err` when no whole reply came.
+pub async fn snapshot_reply(bytes: &[u8]) -> Result<(SnapshotResponse, Vec<u8>)> {
+    let head = ValueReader::new(bytes, 64 << 10)
+        .next()
+        .await?
+        .ok_or("closed without a reply")?;
+    let reply = kiyome_codec::from_slice(&head)?;
+    Ok((reply, bytes[head.len()..].to_vec()))
+}
+
+/// A `0x05` request: the reply, what followed it, and how the connection ended (`Err` for a
+/// reset).
+pub async fn snapshot_raw(
+    addr: &str,
+    header: &[u8],
+    archive: Option<&[u8]>,
+    half_close: bool,
+) -> Result<(SnapshotResponse, Vec<u8>, io::Result<()>)> {
+    let mut s = snapshot_open(addr, header, archive).await?;
+    if half_close {
+        let _ = s.shutdown().await;
+    }
+    let (bytes, end) = read_all(&mut s).await;
+    let (reply, rest) = snapshot_reply(&bytes).await?;
+    Ok((reply, rest, end))
+}
+
+/// A `0x05` request that ends cleanly: the reply and what followed it to EOF.
+pub async fn snapshot_call(
+    addr: &str,
+    header: &[u8],
+    archive: Option<&[u8]>,
+    half_close: bool,
+) -> Result<(SnapshotResponse, Vec<u8>)> {
+    let (reply, rest, end) = snapshot_raw(addr, header, archive, half_close).await?;
+    end?;
+    Ok((reply, rest))
 }

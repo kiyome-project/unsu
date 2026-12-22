@@ -16,6 +16,7 @@ use unsu_rpc::{Endpoints, Request, Route, RpcRouter, authorize_server_conn, sess
 use crate::Server;
 use crate::raft::UNSU_RAFT_FRAME;
 use crate::server::Inner;
+use crate::snapshot_conn::serve_snapshot;
 
 /// The most `0x55` connections open at once from one peer IP; a peer's Raft sends one request
 /// per connection and few at a time.
@@ -108,8 +109,13 @@ impl Handler<Route> for Serving {
                     tracing::debug!("Raft connection from {peer}: {why}");
                 }
             }
-            // The table refuses these before a handler sees them (ruling M4c-Q19).
-            Route::Snapshot | Route::Grpc => {}
+            Route::Snapshot => {
+                if let Some(inner) = self.server.upgrade() {
+                    serve_snapshot(Server(inner), conn).await;
+                }
+            }
+            // The table refuses it before a handler sees it (ruling M4c-Q19).
+            Route::Grpc => {}
         }
     }
 }
