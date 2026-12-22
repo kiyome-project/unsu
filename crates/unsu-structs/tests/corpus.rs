@@ -41,8 +41,8 @@ const PHASE1_SNAPSHOT_RECORDS: usize = 84;
 const SNAPSHOT_HEADERS: usize = 6;
 /// Error replies (header `Error` set): `"{method} error"`, body `0x80`.
 const ERROR_REPLIES: usize = 3;
-/// `"-"` samples (samples.toml): Go `struct{}` replies, the autopilot `State`, one request.
-const UNTYPED: usize = 25;
+/// `"-"` samples (samples.toml): Go `struct{}` replies and one request (the autopilot `State` reply is typed since M4c-2a Task 14).
+const UNTYPED: usize = 24;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
