@@ -1,18 +1,31 @@
-//! `Session.Get`, `Session.List`, `Session.NodeSessions` and `Session.Renew` (`rpc.md` §5.1).
-//! Each watches table `Sessions` and reports its index (`http-api.md` §3.4.2).
+//! `Session.Get`, `Session.List`, `Session.NodeSessions`, `Session.Renew` and `Session.Apply`
+//! (`rpc.md` §5.1). The reads watch table `Sessions` and report its index (`http-api.md`
+//! §3.4.2).
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use kiyome_rpc::Reply;
+use kiyome_rpc::{ErrorReply, Reply};
+use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{Snapshot, Table, TableIndexFor as _};
+use unsu_structs::go::duration::{format_go, parse_go_signed};
+use unsu_structs::go::quote;
 use unsu_structs::{
-    IndexedSessions, NodeSpecificRequest, QueryMeta, Session, SessionSpecificRequest,
+    IndexedSessions, NodeSpecificRequest, QueryMeta, Session, SessionRequest,
+    SessionSpecificRequest,
 };
 
-use super::WithMeta as _;
 use super::read::query_meta;
+use super::{APPLY_FAILED, WithMeta as _, entry, failed, unexpected};
 use crate::Server;
+
+/// The session TTL bounds without `session_ttl_min` (`server.md` §6.1).
+const TTL_MIN: Duration = Duration::from_secs(10);
+const TTL_MAX: Duration = Duration::from_hours(24);
+
+/// How often a taken session ID is drawn again before the apply is left to refuse it.
+const DRAWS: usize = 16;
 
 /// The sessions `found` in `s`, `None` when there are none, and the `Sessions` index.
 // ruling: M4c-Q77: an empty list is nil, like Q67's KV rule.
@@ -71,8 +84,8 @@ impl Server {
     }
 
     /// The session from this server's state, with `KnownLeader` false and `LastContact` 0 in
-    /// every mode (ruling M4c-Q67, `rpc.md` §9.16 g).
-    // shortcut: answered locally and without blocking; Task 17 sends it through the write lane.
+    /// every mode (ruling M4c-Q67, `rpc.md` §9.16 g). A renew writes nothing; its timer is
+    /// M4d's, and forwarding it to the leader Task 18's.
     pub(super) fn session_renew(&self, r: &SessionSpecificRequest) -> Reply {
         let s = self.reader().snapshot();
         let (sessions, index) = listed(&s, s.session(session_id(r)).into_iter());
@@ -82,6 +95,68 @@ impl Server {
             // ruling: M4c-Q57 (amended): at least 1.
             &query_meta(index.max(1), false, 0, ""),
         )
+    }
+
+    /// Creates a session under a new ID and answers the ID, or destroys one and answers `""`.
+    /// The checks of `server.md` §6.1 refuse a request before its proposal (ruling M4c-Q66).
+    pub(super) async fn session_apply(&self, mut r: SessionRequest) -> Reply {
+        let s = &r.session;
+        // server.md §6.1, in its order.
+        if r.op == "destroy" {
+            if s.id.is_empty() {
+                return Err(ErrorReply::from("Must provide ID".to_owned()));
+            }
+            // rpc.md §9.16 k: an unknown ID answers "" and moves no index.
+            let id = s.id.as_str();
+            let checked = self.propose_checked(entry(MessageType::Session, &r)?, |snap, _| {
+                snap.session(id).map(drop).ok_or(())
+            });
+            return match checked.await.map_err(|e| failed(APPLY_FAILED, e))? {
+                Ok(committed) => answer(committed.applied),
+                Err(()) => encode_reply(Method::SessionApply, &""),
+            };
+        }
+        if r.op == "create" && s.node.is_empty() {
+            return Err(ErrorReply::from("Must provide Node".to_owned()));
+        }
+        if r.op != "create" {
+            let op = quote(&r.op);
+            return Err(ErrorReply::from(format!("Invalid session operation {op}")));
+        }
+        if !matches!(s.behavior.as_str(), "" | "release" | "delete") {
+            let b = &s.behavior;
+            return Err(ErrorReply::from(format!("Invalid Behavior setting '{b}'")));
+        }
+        if !s.ttl.is_empty() {
+            let ttl = parse_go_signed(&s.ttl)
+                .map_err(|e| ErrorReply::from(format!("Session TTL '{}' invalid: {e}", s.ttl)))?;
+            let min = self.0.config.session_ttl_min.unwrap_or(TTL_MIN);
+            let nanos = |d: Duration| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX);
+            if ttl != 0 && !(nanos(min)..=nanos(TTL_MAX)).contains(&ttl) {
+                let (min, max) = (format_go(min), format_go(TTL_MAX));
+                return Err(ErrorReply::from(format!(
+                    "Invalid Session TTL '{ttl}', must be between [{min}={max}]"
+                )));
+            }
+        }
+        // ruling: M4c-Q66: a new ID, drawn again while taken; a given one is ignored.
+        let snap = self.reader().snapshot();
+        r.session.id = std::iter::repeat_with(|| self.0.ids.generate().to_string())
+            .take(DRAWS)
+            .find(|id| snap.session(id).is_none())
+            .unwrap_or_default();
+        let committed = self.propose(entry(MessageType::Session, &r)?).await;
+        answer(committed.map_err(|e| failed(APPLY_FAILED, e))?.applied)
+    }
+}
+
+/// The reply of an applied `Session.Apply`: the ID, or the state's refusal.
+fn answer(applied: Applied) -> Reply {
+    match applied {
+        Applied::Id(id) => encode_reply(Method::SessionApply, &id),
+        // rpc.md §9.12; ruling: M4c-Q65.
+        Applied::Error(text) => Err(failed(APPLY_FAILED, text)),
+        other => Err(unexpected(&other)),
     }
 }
 

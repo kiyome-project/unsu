@@ -98,6 +98,10 @@ pub struct Config {
     pub log_level: String,
     /// `ui_config.enabled`, or the deprecated `ui` (§5.6).
     pub ui: bool,
+    /// `acl.enabled` (§5.3); the server refuses to start with it (ruling M4c-Q75).
+    pub acl_enabled: bool,
+    /// `acl.default_policy` (§5.3), `allow`; `deny` refuses start (ruling M4c-Q75).
+    pub acl_default_policy: String,
 }
 
 /// `ports` (config.md §5.2, §9.2). `-1` disables a listener.
@@ -689,6 +693,8 @@ pub(crate) fn build(
             restore_max_elements: t.num("limits.restore_max_elements", 1 << 22)?,
         },
         session_ttl_min: t.dur("session_ttl_min")?,
+        acl_enabled: t.bool("acl.enabled").unwrap_or(false),
+        acl_default_policy: t.str("acl.default_policy").unwrap_or("allow").to_owned(),
         reconnect_timeout: t.dur("reconnect_timeout")?,
         reconnect_timeout_wan: t.dur("reconnect_timeout_wan")?,
         leave_on_terminate: t.bool("leave_on_terminate").unwrap_or(!server),

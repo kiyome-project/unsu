@@ -33,7 +33,7 @@ use kiyome_raft::openraft::{
 use kiyome_snapshot::{Configuration, Server};
 use unsu_fsm::{Applied, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError, save_snapshot};
 
-use super::{LogEntry, SnapshotBuf, TypeConfig};
+use super::{Committed, LogEntry, SnapshotBuf, TypeConfig};
 
 type Meta = SnapshotMeta<u128, BasicNode>;
 
@@ -519,7 +519,7 @@ impl RaftStateMachine<TypeConfig> for Machine {
         Ok((inner.applied, inner.membership.clone()))
     }
 
-    async fn apply<I>(&mut self, entries: I) -> Result<Vec<Applied>, StorageError<u128>>
+    async fn apply<I>(&mut self, entries: I) -> Result<Vec<Committed>, StorageError<u128>>
     where
         I: IntoIterator<Item = Entry<TypeConfig>> + OptionalSend,
         I::IntoIter: OptionalSend,
@@ -552,7 +552,9 @@ impl RaftStateMachine<TypeConfig> for Machine {
             match applied {
                 Ok(applied) => {
                     inner.applied = Some(log_id);
-                    out.push(applied);
+                    // ruling: M4c-Q64: the store index after the apply.
+                    let index = inner.fsm.snapshot().index();
+                    out.push(Committed { applied, index });
                 }
                 Err(reason) => {
                     self.halt.set(reason.clone());

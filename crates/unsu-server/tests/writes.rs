@@ -1,0 +1,741 @@
+//! The write lane over RPC on one `bootstrap = true` server: `KVS.Apply`, `Session.Apply`,
+//! `Session.Renew` and `Txn.Apply` (`rpc.md` §5.1, §9.12, §9.16 i, k, l; `server.md` §6).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only crate
+
+mod support;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use kiyome_core::IdGen;
+use kiyome_rpc::{CallError, EMPTY_MAP};
+use kiyome_testkit::SeqIdGen;
+use serde::de::DeserializeOwned;
+use support::{Cluster, Opts, Raw, Result, addr, enc, kv_set, register, rpc, sim};
+use unsu_server::ProposeError;
+use unsu_server::raft::MAX_ENTRY;
+use unsu_state::KvRead as _;
+use unsu_structs::go::Bytes;
+use unsu_structs::{
+    DirEntry, IndexedSessions, KVSRequest, Node, Session, SessionRequest, SessionSpecificRequest,
+    TxnError, TxnKVOp, TxnNodeOp, TxnOp, TxnRequest, TxnResponse,
+};
+
+const SECOND: i64 = 1_000_000_000;
+
+fn de<T: DeserializeOwned>(body: &[u8]) -> T {
+    kiyome_codec::from_slice(body).unwrap()
+}
+
+/// The store index of host 1.
+fn index(c: &Cluster) -> u64 {
+    c.server(1).unwrap().reader().snapshot().index()
+}
+
+/// openraft's last log index on host 1.
+fn last_log(c: &Cluster) -> Option<u64> {
+    c.server(1).unwrap().metrics().borrow().last_log_index
+}
+
+/// Starts one server, waits for it to lead, registers node `n1` and opens the test pool.
+async fn up(c: &Cluster) -> Result {
+    c.started().await?;
+    c.wait_leader(&[1]).await?;
+    c.propose(&[1], register("n1")).await?;
+    rpc(&addr(1), "Status.Leader", &EMPTY_MAP).await?;
+    Ok(())
+}
+
+fn kvs(op: &str, key: &str, session: &str, modify_index: u64) -> Vec<u8> {
+    enc(&KVSRequest {
+        op: op.into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            session: session.into(),
+            modify_index,
+            value: Some(Bytes(b"v".to_vec())),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    })
+}
+
+async fn kv_apply(body: &[u8]) -> bool {
+    de(&rpc(&addr(1), "KVS.Apply", body).await.unwrap())
+}
+
+fn session(op: &str, s: Session) -> Vec<u8> {
+    enc(&SessionRequest {
+        op: op.into(),
+        session: s,
+        ..SessionRequest::default()
+    })
+}
+
+/// A session on `node` with `LockDelay` of `secs` seconds.
+fn on(node: &str, secs: i64) -> Session {
+    Session {
+        node: node.into(),
+        lock_delay: secs * SECOND,
+        ..Session::default()
+    }
+}
+
+fn with_ttl(ttl: &str) -> Session {
+    Session {
+        ttl: ttl.into(),
+        ..on("n1", 0)
+    }
+}
+
+async fn create(s: Session) -> String {
+    de(&rpc(&addr(1), "Session.Apply", &session("create", s))
+        .await
+        .unwrap())
+}
+
+async fn destroy(id: &str) -> String {
+    let s = Session {
+        id: id.into(),
+        ..Session::default()
+    };
+    de(&rpc(&addr(1), "Session.Apply", &session("destroy", s))
+        .await
+        .unwrap())
+}
+
+/// The `Error` of a refused call.
+async fn refused(method: &str, body: &[u8]) -> String {
+    match rpc(&addr(1), method, body).await {
+        Err(CallError::Remote(e)) => e,
+        other => panic!("{method}: {other:?}"),
+    }
+}
+
+fn kv_op(verb: &str, key: &str, session: &str, modify_index: u64) -> TxnOp {
+    TxnOp {
+        kv: Some(Box::new(TxnKVOp {
+            verb: verb.into(),
+            dir_ent: DirEntry {
+                key: key.into(),
+                session: session.into(),
+                modify_index,
+                value: Some(Bytes(b"v".to_vec())),
+                ..DirEntry::default()
+            },
+        })),
+        ..TxnOp::default()
+    }
+}
+
+fn txn(ops: Vec<TxnOp>) -> Vec<u8> {
+    enc(&TxnRequest {
+        ops: Some(ops),
+        ..TxnRequest::default()
+    })
+}
+
+async fn txn_apply(body: &[u8]) -> TxnResponse {
+    de(&rpc(&addr(1), "Txn.Apply", body).await.unwrap())
+}
+
+/// The body `f(n)` whose length is `len`, for the `n` that gives it.
+fn sized(len: usize, f: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
+    let mut n = len;
+    for _ in 0..8 {
+        let body = f(n);
+        if body.len() == len {
+            return body;
+        }
+        n = (n + len).checked_sub(body.len()).unwrap();
+    }
+    panic!("no body of {len} bytes");
+}
+
+fn set_of(key: &str, n: usize) -> Vec<u8> {
+    enc(&KVSRequest {
+        op: "set".into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            value: Some(Bytes(vec![b'x'; n])),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    })
+}
+
+fn txn_set_of(key: &str, n: usize) -> Vec<u8> {
+    let mut op = kv_op("set", key, "", 0);
+    op.kv.as_mut().unwrap().dir_ent.value = Some(Bytes(vec![b'x'; n]));
+    txn(vec![op])
+}
+
+fn stored_len(c: &Cluster, key: &str) -> usize {
+    let entry = c.server(1).unwrap().reader().snapshot().kv_get(key).0;
+    entry.unwrap().value.clone().unwrap().0.len()
+}
+
+// req: FSM-2, WIRE-004
+#[test]
+fn propose_answers_the_store_index() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let s = c.server(1).unwrap();
+        let committed = s.propose(kv_set("a", b"1".to_vec())).await?;
+        // ruling: M4c-Q64.
+        assert_eq!(committed.index, s.reader().snapshot().index());
+        assert_eq!(committed.index, s.reader().snapshot().kv_get("a").1);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: KV-001, WIRE-004
+#[test]
+fn kvs_apply_reply_bool_per_op() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        // rpc.md §5.1: `false` for `set` and `delete`.
+        assert!(!kv_apply(&kvs("set", "b/k", "", 0)).await);
+        let modify = c.server(1).unwrap().reader().snapshot().kv_get("b/k").1;
+        // unsu-state `kvs_apply`: `cas` and `delete-cas` answer whether the index matched.
+        assert!(!kv_apply(&kvs("cas", "b/k", "", modify - 1)).await);
+        assert!(kv_apply(&kvs("cas", "b/k", "", modify)).await);
+        let modify = c.server(1).unwrap().reader().snapshot().kv_get("b/k").1;
+        assert!(!kv_apply(&kvs("delete-cas", "b/k", "", modify - 1)).await);
+        assert!(kv_apply(&kvs("delete-cas", "b/k", "", modify)).await);
+        assert!(!kv_apply(&kvs("set", "b/k", "", 0)).await);
+        assert!(!kv_apply(&kvs("delete", "b/k", "", 0)).await);
+        assert!(!kv_apply(&kvs("set", "b/t/1", "", 0)).await);
+        assert!(!kv_apply(&kvs("delete-tree", "b/t/", "", 0)).await);
+        assert_eq!(c.server(1).unwrap().reader().snapshot().kv_list("b/").0, []);
+
+        // rpc.md §5.1: `true` for a `lock` that acquires; the holder's `unlock` too.
+        let (a, b) = (create(on("n1", 0)).await, create(on("n1", 0)).await);
+        assert!(kv_apply(&kvs("lock", "b/l", &a, 0)).await);
+        assert!(!kv_apply(&kvs("lock", "b/l", &b, 0)).await);
+        assert!(!kv_apply(&kvs("unlock", "b/l", &b, 0)).await);
+        assert!(kv_apply(&kvs("unlock", "b/l", &a, 0)).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: KV-001, ARC-7
+#[test]
+fn kvs_lock_in_delay_answers_false_without_proposing() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let (a, b) = (create(on("n1", 10)).await, create(on("n1", 0)).await);
+        assert!(kv_apply(&kvs("lock", "d/k", &a, 0)).await);
+        assert_eq!(destroy(&a).await, "");
+        let (before, log) = (index(&c), last_log(&c));
+        // server.md §6.3: refused by the leader's endpoint before the proposal.
+        assert!(!kv_apply(&kvs("lock", "d/k", &b, 0)).await);
+        assert_eq!((index(&c), last_log(&c)), (before, log));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: KV-001, ARC-7
+#[test]
+fn reacquire_after_release_follows_the_documented_delay() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let clock = c.clock(1);
+        // server.md §6.3 run S2: `?release` sets no delay.
+        let (a, b) = (create(on("n1", 10)).await, create(on("n1", 10)).await);
+        assert!(kv_apply(&kvs("lock", "k", &a, 0)).await);
+        assert!(kv_apply(&kvs("unlock", "k", &a, 0)).await);
+        assert!(kv_apply(&kvs("lock", "k", &b, 0)).await);
+
+        // §6.3: a destroy delays the key for `LockDelay` from the apply.
+        let c3 = create(on("n1", 0)).await;
+        assert_eq!(destroy(&b).await, "");
+        clock.advance(Duration::from_millis(9900));
+        assert!(!kv_apply(&kvs("lock", "k", &c3, 0)).await);
+        clock.advance(Duration::from_millis(100));
+        assert!(kv_apply(&kvs("lock", "k", &c3, 0)).await);
+
+        // §6.3: `LockDelay` 120 s is clamped to 60 s.
+        let d = create(on("n1", 120)).await;
+        assert!(kv_apply(&kvs("lock", "k2", &d, 0)).await);
+        assert_eq!(destroy(&d).await, "");
+        clock.advance(Duration::from_millis(59_900));
+        assert!(!kv_apply(&kvs("lock", "k2", &c3, 0)).await);
+        clock.advance(Duration::from_millis(100));
+        assert!(kv_apply(&kvs("lock", "k2", &c3, 0)).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Draws from `SeqIdGen`, but answers its first ID twice.
+#[derive(Debug, Default)]
+struct RepeatFirst(AtomicU64);
+
+impl IdGen for RepeatFirst {
+    fn generate(&self) -> uuid::Uuid {
+        let n = self.0.fetch_add(1, Ordering::Relaxed);
+        uuid::Uuid::from_u128(u128::from(n.max(1)))
+    }
+}
+
+// req: ARC-7, WIRE-004
+#[test]
+fn session_ids_are_assigned_before_propose() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        // ruling: M4c-Q66: the ID comes from `env.ids()` (SeqIdGen on each host).
+        let expected = SeqIdGen::default();
+        let id = create(on("n1", 0)).await;
+        assert_eq!(id, expected.generate().to_string());
+        let snap = c.server(1).unwrap().reader().snapshot();
+        assert_eq!(snap.session(&id).unwrap().node, "n1");
+        // rpc.md §9.16 k: a given `Session.ID` is replaced by a new one.
+        let given = "6f2a9c1e-0000-4000-8000-000000000001";
+        let id = create(Session {
+            id: given.into(),
+            ..on("n1", 0)
+        })
+        .await;
+        assert_eq!(id, expected.generate().to_string());
+        let snap = c.server(1).unwrap().reader().snapshot();
+        assert!(snap.session(given).is_none());
+        assert!(snap.session(&id).is_some());
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-7
+#[test]
+fn taken_session_ids_are_drawn_again() {
+    // ruling: M4c-Q66: a taken ID is drawn again.
+    let mut sim = sim(60);
+    let opts = Opts {
+        ids: Some(|| Arc::new(RepeatFirst::default())),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        up(&c).await?;
+        let first = create(on("n1", 0)).await;
+        assert_eq!(first, uuid::Uuid::from_u128(1).to_string());
+        let second = create(on("n1", 0)).await;
+        assert_eq!(second, uuid::Uuid::from_u128(2).to_string());
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn session_apply_validates_in_the_documented_order() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let before = index(&c);
+        // server.md §6.1, in its order; each refused before the apply.
+        let rows: Vec<(&str, Session, &str)> = vec![
+            ("destroy", Session::default(), "Must provide ID"),
+            (
+                "create",
+                Session {
+                    behavior: "x".into(),
+                    ..on("", 0)
+                },
+                "Must provide Node",
+            ),
+            (
+                "renew",
+                Session::default(),
+                "Invalid session operation \"renew\"",
+            ),
+            ("", on("n1", 0), "Invalid session operation \"\""),
+            (
+                "create",
+                Session {
+                    behavior: "x".into(),
+                    ttl: "abc".into(),
+                    ..on("n1", 0)
+                },
+                "Invalid Behavior setting 'x'",
+            ),
+            (
+                "create",
+                Session {
+                    ttl: "abc".into(),
+                    ..on("unregistered", 0)
+                },
+                "Session TTL 'abc' invalid: time: invalid duration \"abc\"",
+            ),
+            (
+                "create",
+                with_ttl("5s"),
+                "Invalid Session TTL '5000000000', must be between [10s=24h0m0s]",
+            ),
+            (
+                "create",
+                with_ttl("86401s"),
+                "Invalid Session TTL '86401000000000', must be between [10s=24h0m0s]",
+            ),
+        ];
+        for (op, s, text) in rows {
+            assert_eq!(refused("Session.Apply", &session(op, s)).await, text);
+        }
+        assert_eq!(index(&c), before);
+        for ttl in ["10s", "24h", "0s", ""] {
+            let id = create(with_ttl(ttl)).await;
+            let snap = c.server(1).unwrap().reader().snapshot();
+            assert_eq!(snap.session(&id).unwrap().ttl, ttl);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn session_ttl_min_moves_the_lower_bound() {
+    // server.md §6.1 obs SM: `session_ttl_min` moves the lower bound.
+    let mut sim = sim(60);
+    let opts = Opts {
+        hcl: "session_ttl_min = \"30s\"".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        up(&c).await?;
+        let before = index(&c);
+        assert_eq!(
+            refused("Session.Apply", &session("create", with_ttl("10s"))).await,
+            "Invalid Session TTL '10000000000', must be between [30s=24h0m0s]"
+        );
+        assert_eq!(index(&c), before);
+        create(with_ttl("30s")).await;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn rpc_error_texts_match_http_api() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let unknown = "4f6d2b1a-0000-4000-8000-00000000abcd";
+        let missing_check = Session {
+            checks: Some(vec!["no-such-check".into()]),
+            ..on("n1", 0)
+        };
+        let rows: Vec<(&str, Vec<u8>, String)> = vec![
+            // rpc.md §9.12.
+            (
+                "KVS.Apply",
+                kvs("lock", "e/k", unknown, 0),
+                format!("raft apply failed: invalid session \"{unknown}\""),
+            ),
+            (
+                "Session.Apply",
+                session("create", on("unregistered", 0)),
+                "apply failed: Missing node registration".into(),
+            ),
+            (
+                "Session.Apply",
+                session("create", missing_check),
+                "apply failed: Missing check 'no-such-check' registration".into(),
+            ),
+            // rpc.md §9.16 l.
+            (
+                "KVS.Apply",
+                kvs("frob", "e/k", "", 0),
+                "unknown KV operation: frob".into(),
+            ),
+            (
+                "KVS.Apply",
+                kvs("lock", "e/k", "", 0),
+                "raft apply failed: missing session".into(),
+            ),
+            // rpc.md §9.16 k.
+            (
+                "Session.Apply",
+                session("renew", on("n1", 0)),
+                "Invalid session operation \"renew\"".into(),
+            ),
+        ];
+        let mut raw = Raw::open(&addr(1)).await?;
+        for (method, body, text) in rows {
+            let (before, log) = (index(&c), last_log(&c));
+            let (error, reply) = raw.call(method, &body).await?;
+            assert_eq!(
+                (error.as_str(), reply.as_slice()),
+                (text.as_str(), &[0x80][..])
+            );
+            if text.starts_with("unknown KV") {
+                // ruling: M4c-Q74: refused before the proposal.
+                assert_eq!((index(&c), last_log(&c)), (before, log));
+            }
+            let (error, reply) = raw.call("Status.Leader", &EMPTY_MAP).await?;
+            assert_eq!(
+                (error.as_str(), de::<String>(&reply).as_str()),
+                ("", "s1:8300")
+            );
+        }
+        assert_eq!(
+            c.server(1).unwrap().reader().snapshot().kv_get("e/k").0,
+            None
+        );
+        raw.driver.abort();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: TXN-001, WIRE-004
+#[test]
+fn txn_refusals_are_in_errors_not_the_rpc_error() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        assert!(!kv_apply(&kvs("set", "c/txn", "", 0)).await);
+        let unknown = "4f6d2b1a-0000-4000-8000-00000000abcd";
+        // rpc.md §9.12.
+        for (op, what) in [
+            (
+                kv_op("cas", "c/txn", "", 1),
+                "failed to set key \"c/txn\", index is stale".to_owned(),
+            ),
+            (
+                kv_op("lock", "c/lock", unknown, 0),
+                format!("invalid session \"{unknown}\""),
+            ),
+        ] {
+            let reply = txn_apply(&txn(vec![op])).await;
+            assert_eq!(reply.results, None);
+            assert_eq!(reply.errors, Some(vec![TxnError { op_index: 0, what }]));
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: TXN-001, ARC-7
+#[test]
+fn txn_lock_in_delay_fails_the_transaction() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let (a, b) = (create(on("n1", 8)).await, create(on("n1", 0)).await);
+        assert!(kv_apply(&kvs("lock", "txd/k", &a, 0)).await);
+        assert_eq!(destroy(&a).await, "");
+        let (before, log) = (index(&c), last_log(&c));
+        // server.md §6.3 run TX; ruling: M4c-Q68.
+        let what = "failed to lock key \"txd/k\" due to lock delay".to_owned();
+        let reply = txn_apply(&txn(vec![kv_op("lock", "txd/k", &b, 0)])).await;
+        assert_eq!(reply.results, None);
+        let error = TxnError {
+            op_index: 0,
+            what: what.clone(),
+        };
+        assert_eq!(reply.errors, Some(vec![error]));
+        let reply = txn_apply(&txn(vec![
+            kv_op("set", "txd/other", "", 0),
+            kv_op("lock", "txd/k", &b, 0),
+        ]))
+        .await;
+        assert_eq!(reply.errors, Some(vec![TxnError { op_index: 1, what }]));
+        assert_eq!((index(&c), last_log(&c)), (before, log));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: TXN-001, FSM-2
+#[test]
+fn txn_apply_round_trips_through_the_fsm() {
+    // Task 16 review: a request that decodes at the RPC layer must decode in the FSM too.
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let node = TxnOp {
+            node: Some(Box::new(TxnNodeOp {
+                verb: "set".into(),
+                node: Node {
+                    node: "tn".into(),
+                    address: "192.0.2.7".into(),
+                    ..Node::default()
+                },
+            })),
+            ..TxnOp::default()
+        };
+        let reply = txn_apply(&txn(vec![
+            node,
+            kv_op("set", "t/a", "", 0),
+            kv_op("get", "t/a", "", 0),
+        ]))
+        .await;
+        assert_eq!(reply.errors, None);
+        let results = reply.results.unwrap();
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0].node.as_ref().unwrap().node, "tn");
+        let got = results[2].kv.as_ref().unwrap();
+        assert_eq!(got.value, Some(Bytes(b"v".to_vec())));
+        assert!(c.server(1).unwrap().halted().is_none());
+        let snap = c.server(1).unwrap().reader().snapshot();
+        assert_eq!(snap.node("tn").unwrap().address, "192.0.2.7");
+        assert_eq!(snap.kv_get("t/a").1, got.modify_index);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: TXN-001
+#[test]
+fn txn_over_64_ops_is_refused_before_propose() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let ops = |n: usize| -> Vec<TxnOp> {
+            (0..n)
+                .map(|i| kv_op("set", &format!("x/{i}"), "", 0))
+                .collect()
+        };
+        let (before, log) = (index(&c), last_log(&c));
+        // ruling: M4c-Q76.
+        let error = refused("Txn.Apply", &txn(ops(65))).await;
+        assert!(error.contains("65"), "{error}");
+        assert_eq!((index(&c), last_log(&c)), (before, log));
+        let reply = txn_apply(&txn(ops(64))).await;
+        assert_eq!(reply.errors, None);
+        assert_eq!(reply.results.unwrap().len(), 64);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn session_renew_answers_the_session() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let id = create(on("n1", 0)).await;
+        let unknown = "4f6d2b1a-0000-4000-8000-00000000abcd";
+        for stale in [false, true] {
+            for (asked, found) in [(id.as_str(), true), (unknown, false)] {
+                let body = enc(&SessionSpecificRequest {
+                    session: asked.into(),
+                    session_id: asked.into(),
+                    allow_stale: stale,
+                    ..SessionSpecificRequest::default()
+                });
+                // ruling: M4c-Q67; rpc.md §9.16 g.
+                let reply: IndexedSessions = de(&rpc(&addr(1), "Session.Renew", &body).await?);
+                assert!(!reply.known_leader);
+                assert_eq!(reply.last_contact, 0);
+                match reply.sessions {
+                    Some(list) => assert!(found && list.len() == 1 && list[0].id == id),
+                    None => assert!(!found),
+                }
+            }
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn destroy_of_unknown_session_moves_no_index() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let (before, log) = (index(&c), last_log(&c));
+        // rpc.md §9.16 k; ruling: M4c-Q66.
+        assert_eq!(destroy("4f6d2b1a-0000-4000-8000-00000000abcd").await, "");
+        assert_eq!((index(&c), last_log(&c)), (before, log));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: KV-001, TXN-001
+#[test]
+fn write_size_limits_follow_section_9_16() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        // ruling: M4c-Q69, Q65: above `MAX_ENTRY` (the type byte, then this body).
+        let before = index(&c);
+        let big = sized(MAX_ENTRY, |n| set_of("big", n));
+        assert_eq!(
+            refused("KVS.Apply", &big).await,
+            format!("raft apply failed: {}", ProposeError::TooLarge)
+        );
+        assert_eq!(index(&c), before);
+        // rpc.md §9.16 i: the defaults are not applied over RPC.
+        assert!(!kv_apply(&set_of("v", 524_289)).await);
+        assert_eq!(stored_len(&c, "v"), 524_289);
+        let body = sized(524_289, |n| txn_set_of("t", n));
+        let reply = txn_apply(&body).await;
+        assert_eq!(
+            (reply.errors, reply.results.map(|r| r.len())),
+            (None, Some(1))
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: KV-001, TXN-001
+#[test]
+fn write_size_limits_are_not_applied_over_rpc() {
+    let mut sim = sim(60);
+    let opts = Opts {
+        hcl: "limits {\n  kv_max_value_size = 1024\n  txn_max_req_len = 1024\n}".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        up(&c).await?;
+        assert!(!kv_apply(&set_of("v", 1025)).await);
+        assert_eq!(stored_len(&c, "v"), 1025);
+        let body = sized(1025, |n| txn_set_of("t", n));
+        let reply = txn_apply(&body).await;
+        assert_eq!(
+            (reply.errors, reply.results.map(|r| r.len())),
+            (None, Some(1))
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}

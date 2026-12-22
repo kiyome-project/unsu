@@ -13,6 +13,7 @@
 )] // each test crate uses a different part
 
 use std::collections::BTreeMap;
+use std::future::poll_fn;
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -22,16 +23,20 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use kiyome_codec::Options;
-use kiyome_core::Env;
+use kiyome_core::{Env, IdGen};
 use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
-use kiyome_rpc::{CallError, Net, Pool, PoolConfig, Preamble, TurmoilNet};
+use kiyome_rpc::{
+    CallError, Net, Pool, PoolConfig, Preamble, RequestHeader, ResponseHeader, TurmoilNet,
+    ValueReader,
+};
 use kiyome_testkit::{FakeClock, SeededRng, SeqIdGen};
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use serde::Serialize;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
+use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_config::{Config, Source, Sources, load};
-use unsu_fsm::Applied;
+use unsu_server::raft::Committed;
 use unsu_server::{Bootstrap, Server, ServerOptions};
 use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
 
@@ -180,6 +185,8 @@ pub struct Opts {
     pub offsets: Vec<i64>,
     /// One host without `bootstrap = true` (`Bootstrap::None`).
     pub no_bootstrap: bool,
+    /// Each host's `IdGen`; `SeqIdGen` when missing.
+    pub ids: Option<fn() -> Arc<dyn IdGen>>,
 }
 
 enum Request {
@@ -233,6 +240,7 @@ impl Cluster {
             };
             let cfg = config(cluster.dir(i), &opts.performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
+            let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
             let tap = Some(Arc::clone(&cluster.frames[i - 1]));
             sim.host(host(i), move || {
                 let (c, cfg, members, tap) = (c.clone(), cfg.clone(), members.clone(), tap.clone());
@@ -248,7 +256,7 @@ impl Cluster {
                     let env = Env::new(
                         Arc::new(c.clocks[i - 1].clone()),
                         Arc::new(SeededRng::new(i as u64)),
-                        Arc::new(SeqIdGen::default()),
+                        ids(),
                     );
                     let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
                     let server = Server::start(TapNet(tap), listener, opts, env).await?;
@@ -332,12 +340,12 @@ impl Cluster {
     }
 
     /// Proposes `entry` through the leader of `among`, retrying across leader changes.
-    pub async fn propose(&self, among: &[usize], entry: Vec<u8>) -> Result<Applied> {
+    pub async fn propose(&self, among: &[usize], entry: Vec<u8>) -> Result<Committed> {
         for _ in 0..200 {
             if let Some(s) = self.leader(among).and_then(|l| self.server(l))
-                && let Ok(applied) = s.propose(entry.clone()).await
+                && let Ok(committed) = s.propose(entry.clone()).await
             {
-                return Ok(applied);
+                return Ok(committed);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -571,4 +579,54 @@ fn leaf(issuer: &Issuer<'static, KeyPair>, name: &str) -> (rcgen::Certificate, K
         ExtendedKeyUsagePurpose::ClientAuth,
     ];
     (params.signed_by(&key, issuer).unwrap(), key)
+}
+
+/// One raw `0x04` stream, to see an error reply's body and reuse the stream.
+pub struct Raw {
+    stream: ValueReader<tokio_util::compat::Compat<yamux::Stream>>,
+    pub driver: tokio::task::JoinHandle<()>,
+    seq: u64,
+}
+
+impl Raw {
+    pub async fn open(addr: &str) -> Result<Self> {
+        let preamble = Preamble {
+            tls: None,
+            byte: 0x04,
+        };
+        let io = kiyome_rpc::dial(&TurmoilNet, addr, &preamble, Duration::from_secs(5)).await?;
+        let mut conn =
+            yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
+        let stream = poll_fn(|cx| conn.poll_new_outbound(cx)).await?;
+        let driver = tokio::spawn(poll_fn(move |cx| {
+            loop {
+                match conn.poll_next_inbound(cx) {
+                    Poll::Ready(Some(Ok(_))) => {}
+                    Poll::Ready(_) => return Poll::Ready(()),
+                    Poll::Pending => return Poll::Pending,
+                }
+            }
+        }));
+        Ok(Self {
+            stream: ValueReader::new(stream.compat(), 64 << 20),
+            driver,
+            seq: 0,
+        })
+    }
+
+    /// The reply's `Error` and its body.
+    pub async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
+        self.seq += 1;
+        let head = RequestHeader {
+            seq: self.seq,
+            service_method: method.into(),
+        };
+        let mut bytes = kiyome_codec::to_vec_with(&head, Options::consul())?;
+        bytes.extend_from_slice(body);
+        self.stream.get_mut().write_all(&bytes).await?;
+        self.stream.get_mut().flush().await?;
+        let reply: ResponseHeader = kiyome_codec::from_slice(&self.stream.next().await?.unwrap())?;
+        assert_eq!(reply.seq, self.seq);
+        Ok((reply.error, self.stream.next().await?.unwrap()))
+    }
 }

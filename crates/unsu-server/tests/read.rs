@@ -7,17 +7,15 @@
 mod support;
 
 use std::collections::BTreeMap;
-use std::future::poll_fn;
-use std::task::Poll;
 use std::time::Duration;
 
-use kiyome_rpc::{EMPTY_MAP, RequestHeader, ResponseHeader, TurmoilNet, ValueReader};
+use kiyome_rpc::EMPTY_MAP;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use support::{Cluster, Opts, Result, TICK, addr, enc, kv_set, register, rpc, session_create, sim};
-use tokio::io::AsyncWriteExt as _;
+use support::{
+    Cluster, Opts, Raw, Result, TICK, addr, enc, kv_set, register, rpc, session_create, sim,
+};
 use tokio::time::Instant;
-use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_state::{KvRead as _, Table};
 use unsu_structs::{
     DCSpecificRequest, DirEntry, IndexedDirEntries, IndexedKeyList, IndexedSessions, KVSRequest,
@@ -308,56 +306,6 @@ fn session_reads_match_the_state() {
     sim.run().unwrap();
 }
 
-/// One raw `0x04` stream to host 1, to see an error reply's body and reuse the stream.
-struct Raw {
-    stream: ValueReader<tokio_util::compat::Compat<yamux::Stream>>,
-    driver: tokio::task::JoinHandle<()>,
-    seq: u64,
-}
-
-impl Raw {
-    async fn open() -> Result<Self> {
-        let preamble = kiyome_rpc::Preamble {
-            tls: None,
-            byte: 0x04,
-        };
-        let io = kiyome_rpc::dial(&TurmoilNet, &addr(1), &preamble, Duration::from_secs(5)).await?;
-        let mut conn =
-            yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
-        let stream = poll_fn(|cx| conn.poll_new_outbound(cx)).await?;
-        let driver = tokio::spawn(poll_fn(move |cx| {
-            loop {
-                match conn.poll_next_inbound(cx) {
-                    Poll::Ready(Some(Ok(_))) => {}
-                    Poll::Ready(_) => return Poll::Ready(()),
-                    Poll::Pending => return Poll::Pending,
-                }
-            }
-        }));
-        Ok(Self {
-            stream: ValueReader::new(stream.compat(), 1 << 20),
-            driver,
-            seq: 0,
-        })
-    }
-
-    /// The reply's `Error` and its body.
-    async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
-        self.seq += 1;
-        let head = RequestHeader {
-            seq: self.seq,
-            service_method: method.into(),
-        };
-        let mut bytes = kiyome_codec::to_vec_with(&head, kiyome_codec::Options::consul())?;
-        bytes.extend_from_slice(body);
-        self.stream.get_mut().write_all(&bytes).await?;
-        self.stream.get_mut().flush().await?;
-        let reply: ResponseHeader = de(&self.stream.next().await?.unwrap());
-        assert_eq!(reply.seq, self.seq);
-        Ok((reply.error, self.stream.next().await?.unwrap()))
-    }
-}
-
 /// `KVS.Apply` `set` without the `Datacenter` key.
 #[derive(Serialize)]
 struct ApplyNoDc {
@@ -388,7 +336,7 @@ fn another_datacenter_answers_no_path() {
             })
         };
         // rpc.md §9.2: an endpoint error with the body `80`; the stream carries the next call.
-        let mut raw = Raw::open().await?;
+        let mut raw = Raw::open(&addr(1)).await?;
         for (method, body) in [
             ("Status.Leader", dc("dc2")),
             ("Status.Peers", dc("dc2")),

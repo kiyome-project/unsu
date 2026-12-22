@@ -1,12 +1,12 @@
 //! `KVS.Get`, `KVS.List`, `KVS.ListKeys` and `KVS.Apply` (`rpc.md` §5.1).
 
-use kiyome_rpc::Reply;
+use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{KvRead as _, Table, WatchKey};
 use unsu_structs::{IndexedDirEntries, IndexedKeyList, KVSRequest, KeyListRequest, KeyRequest};
 
-use super::WithMeta as _;
+use super::{RAFT_APPLY_FAILED, WithMeta as _, entry, failed, unexpected};
 use crate::Server;
 
 /// `None` for an empty list (ruling M4c-Q67).
@@ -71,13 +71,44 @@ impl Server {
     }
 
     /// The state's bool for `cas`, `delete-cas`, `lock` and `unlock`, `false` for the rest
-    /// (`rpc.md` §5.1; `unsu-state` `kvs_apply`).
+    /// (`rpc.md` §5.1; `unsu-state` `kvs_apply`). A `lock` of a key in its lock delay answers
+    /// `false` without a proposal (`server.md` §6.3; ruling M4c-Q68).
     pub(super) async fn kvs_apply(&self, r: &KVSRequest) -> Reply {
-        let applied = self.apply(MessageType::Kvs, r).await?;
-        let passed = matches!(r.op.as_str(), "cas" | "delete-cas" | "lock" | "unlock");
-        encode_reply(
-            Method::KvsApply,
-            &(passed && applied == Applied::Bool(true)),
-        )
+        let op = r.op.as_str();
+        // ruling: M4c-Q74: refused bare, before the proposal (rpc.md §9.16 l).
+        if !matches!(
+            op,
+            "set" | "cas" | "delete" | "delete-cas" | "delete-tree" | "lock" | "unlock"
+        ) {
+            return Err(ErrorReply::from(format!("unknown KV operation: {op}")));
+        }
+        let entry = entry(MessageType::Kvs, r)?;
+        let committed = if op == "lock" {
+            // ruling: M4c-Q63: checked on the latest state, at the entry's time.
+            let key = r.dir_ent.key.as_str();
+            let checked = self.propose_checked(entry, |s, now| {
+                if s.kv_lock_delayed(key, now) {
+                    Err(())
+                } else {
+                    Ok(())
+                }
+            });
+            match checked.await.map_err(|e| failed(RAFT_APPLY_FAILED, e))? {
+                Ok(committed) => committed,
+                Err(()) => return encode_reply(Method::KvsApply, &false),
+            }
+        } else {
+            let proposed = self.propose(entry).await;
+            proposed.map_err(|e| failed(RAFT_APPLY_FAILED, e))?
+        };
+        match committed.applied {
+            Applied::Bool(b) => {
+                let passed = matches!(op, "cas" | "delete-cas" | "lock" | "unlock");
+                encode_reply(Method::KvsApply, &(passed && b))
+            }
+            // rpc.md §9.12; ruling: M4c-Q65.
+            Applied::Error(text) => Err(failed(RAFT_APPLY_FAILED, text)),
+            other => Err(unexpected(&other)),
+        }
     }
 }

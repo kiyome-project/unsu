@@ -39,6 +39,9 @@ pub enum StateError {
         /// The request's `Op`.
         op: String,
     },
+    /// A lock with an empty `Session` (`rpc.md` §9.16 l).
+    #[error("missing session")]
+    MissingSession,
     /// A lock or unlock naming a session that does not exist.
     #[error("invalid session {}", quote(.0))]
     InvalidSession(String),

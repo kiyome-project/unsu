@@ -5,15 +5,16 @@
 mod kvs;
 mod read;
 mod session;
+mod txn;
 
 use kiyome_codec::Options;
 use kiyome_rpc::{ErrorReply, Reply};
 use kiyome_state::WatchSet;
 use serde::Serialize;
 use unsu_fsm::{Applied, MessageType};
-use unsu_rpc::{Method, NO_PATH, Request, encode_reply, status_leader_reply, status_peers_reply};
+use unsu_rpc::{NO_PATH, Request, status_leader_reply, status_peers_reply};
 use unsu_state::{Snapshot, Table};
-use unsu_structs::{QueryMeta, TxnResponse};
+use unsu_structs::QueryMeta;
 
 use crate::Server;
 use read::{WithMeta, block, query_meta, wait_time};
@@ -38,20 +39,8 @@ impl Server {
             Request::SessionList(r) => self.session_list(&r).await,
             Request::SessionNodeSessions(r) => self.node_sessions(&r).await,
             Request::SessionRenew(r) => self.session_renew(&r),
-            Request::SessionApply(r) => {
-                let id = match self.apply(MessageType::Session, &r).await? {
-                    Applied::Id(id) => id,
-                    _ => String::new(),
-                };
-                encode_reply(Method::SessionApply, &id)
-            }
-            Request::TxnApply(r) => {
-                let txn = match self.apply(MessageType::Txn, &r).await? {
-                    Applied::Txn(txn) => txn,
-                    _ => TxnResponse::default(),
-                };
-                encode_reply(Method::TxnApply, &txn)
-            }
+            Request::SessionApply(r) => self.session_apply(*r).await,
+            Request::TxnApply(r) => self.txn_apply(&r).await,
         }
     }
 
@@ -76,22 +65,29 @@ impl Server {
         // mode. ruling: M4c-Q57: `LastContact` stays 0 until stale reads (Task 18).
         (answer, query_meta(index, known_leader, 0, ""))
     }
+}
 
-    /// Proposes `request` as an entry of `kind` and gives what applying it answered.
-    // shortcut: no write lane, endpoint checks, session IDs or error prefixes; Task 17 adds them.
-    async fn apply<T: Serialize>(
-        &self,
-        kind: MessageType,
-        request: &T,
-    ) -> Result<Applied, ErrorReply> {
-        let mut entry = vec![kind.id()];
-        let body = kiyome_codec::to_vec_with(request, Options::consul())
-            .map_err(|e| ErrorReply::from(e.to_string()))?;
-        entry.extend(body);
-        match self.propose(entry).await {
-            Ok(Applied::Error(e)) => Err(ErrorReply::from(e)),
-            Ok(applied) => Ok(applied),
-            Err(e) => Err(ErrorReply::from(e.to_string())),
-        }
-    }
+/// The prefix of a state refusal of `KVS.Apply` (`rpc.md` §9.12; ruling M4c-Q65).
+pub(crate) const RAFT_APPLY_FAILED: &str = "raft apply failed: ";
+/// The prefix of a state refusal of `Session.Apply` (`rpc.md` §9.12; ruling M4c-Q65).
+pub(crate) const APPLY_FAILED: &str = "apply failed: ";
+
+/// The Raft entry of `request`: the type byte, then its msgpack body.
+fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<u8>, ErrorReply> {
+    let mut entry = vec![kind.id()];
+    let body = kiyome_codec::to_vec_with(request, Options::consul())
+        .map_err(|e| ErrorReply::from(e.to_string()))?;
+    entry.extend(body);
+    Ok(entry)
+}
+
+/// `prefix` and `e`, as an endpoint error.
+fn failed(prefix: &str, e: impl std::fmt::Display) -> ErrorReply {
+    ErrorReply::from(format!("{prefix}{e}"))
+}
+
+/// An answer the apply of the method's entry never gives.
+fn unexpected(applied: &Applied) -> ErrorReply {
+    // unsu text
+    ErrorReply::from(format!("unexpected apply answer: {applied:?}"))
 }

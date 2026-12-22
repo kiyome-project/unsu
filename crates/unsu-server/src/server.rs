@@ -99,6 +99,9 @@ pub enum StartError {
     /// The address other servers would reach this one at is unspecified (ruling M4c-Q50).
     #[error("{0}")]
     Advertise(String),
+    /// The config turns ACLs on, which unsu does not have yet (ruling M4c-Q75).
+    #[error("{0}")]
+    Acl(String),
 }
 
 impl ServerOptions {
@@ -192,6 +195,22 @@ fn refuse_verify_without_material(t: &unsu_config::Tls) -> Result<(), StartError
     )))
 }
 
+/// Refuses a config that turns ACLs on: unsu has none yet, so it would serve data the operator
+/// meant to protect (ruling M4c-Q75, fail closed).
+fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
+    let set = if cfg.acl_enabled {
+        "acl.enabled = true"
+    } else if cfg.acl_default_policy == "deny" {
+        "acl.default_policy = \"deny\""
+    } else {
+        return Ok(());
+    };
+    // ruling: M4c-Q75. unsu text
+    Err(StartError::Acl(format!(
+        "{set} is set, but unsu has no ACLs yet: remove it to start"
+    )))
+}
+
 /// The node ID of `configured`, else of the `node-id` file in `data_dir`, else a new one.
 fn node_id(configured: Option<&str>, data_dir: &Path, ids: &dyn IdGen) -> Result<u128, StartError> {
     let parse = |text: &str| {
@@ -257,6 +276,11 @@ pub(crate) struct Inner {
     /// The jitter of blocking reads (ruling M4c-Q58, ARC-7).
     pub(crate) rng: Arc<dyn Rng>,
     pub(crate) config: Arc<Config>,
+    /// Session IDs (ruling M4c-Q66, ARC-7).
+    pub(crate) ids: Arc<dyn IdGen>,
+    /// The write lane (ruling M4c-Q63): `propose` holds a read guard until its entry applied,
+    /// `propose_checked` the write guard.
+    pub(crate) lane: tokio::sync::RwLock<()>,
     pub(crate) propose_timeout: Duration,
     leadership: watch::Receiver<Option<u64>>,
     stop: CancellationToken,
@@ -282,8 +306,9 @@ impl Server {
     ///
     /// # Errors
     /// [`StartError`] when the data directory, the log or the snapshots cannot be opened,
-    /// openraft refuses to start or to initialise, or the config sets a TLS verify flag and
-    /// `opts.tls` is `None` ([`StartError::TlsMaterial`]).
+    /// openraft refuses to start or to initialise, the config turns ACLs on
+    /// ([`StartError::Acl`]), or the config sets a TLS verify flag and `opts.tls` is `None`
+    /// ([`StartError::TlsMaterial`]).
     pub async fn start<N: Net>(
         net: N,
         listener: N::Listener,
@@ -291,6 +316,7 @@ impl Server {
         env: Env,
     ) -> Result<Self, StartError> {
         let cfg = Arc::clone(&opts.config);
+        refuse_acls(&cfg)?;
         // ruling: M4c-Q47: also for options not built by `from_config` (review B M1).
         if opts.tls.is_none() {
             refuse_verify_without_material(&cfg.tls.internal_rpc)?;
@@ -347,6 +373,8 @@ impl Server {
             clock: Arc::clone(env.clock()),
             rng: Arc::clone(env.rng()),
             config: Arc::clone(&cfg),
+            ids: Arc::clone(env.ids()),
+            lane: tokio::sync::RwLock::new(()),
             propose_timeout: opts.propose_timeout,
             stop: CancellationToken::new(),
             listener: Mutex::new(None),

@@ -12,13 +12,25 @@ pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter
 pub use snapshot_buf::SnapshotBuf;
 
 use kiyome_raft::openraft::BasicNode;
+use serde::{Deserialize, Serialize};
 use unsu_fsm::Applied;
+
+/// What a committed entry answers: the apply's answer and the store index it applied at
+/// (ruling M4c-Q64). An entry that takes no store index (an [`Applied::Error`], a blank or
+/// membership entry) answers the store index at the time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Committed {
+    /// What applying the entry answered.
+    pub applied: Applied,
+    /// The store index after the apply.
+    pub index: u64,
+}
 
 kiyome_raft::openraft::declare_raft_types!(
     /// The Raft types of unsu's log. Node IDs are server UUIDs.
     pub TypeConfig:
         D = LogEntry,
-        R = Applied,
+        R = Committed,
         NodeId = u128,
         Node = BasicNode,
         SnapshotData = SnapshotBuf,

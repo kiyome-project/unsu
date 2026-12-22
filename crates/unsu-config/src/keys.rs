@@ -100,8 +100,8 @@ const KEYS: &[Key] = &[
     Key("addresses.grpc", Ty::Any, I),
     Key("addresses.grpc_tls", Ty::Any, I),
     // §5.3: acl
-    Key("acl.enabled", Ty::Bool, I),
-    Key("acl.default_policy", Ty::Str, I),
+    Key("acl.enabled", Ty::Bool, U),
+    Key("acl.default_policy", Ty::Str, U),
     Key("acl.down_policy", Ty::Str, I),
     Key("acl.policy_ttl", Ty::Dur, I),
     Key("acl.role_ttl", Ty::Dur, I),
