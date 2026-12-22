@@ -1,0 +1,27 @@
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.234.11:8300  follower  true   3             27            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.234.13:8300  follower  true   3             27            0 commits
+server-2  00000000-0000-4000-8000-000000000002  10.89.234.12:8300  leader    true   3             27            -
+# 11:35:38 leader 10.89.234.12, follower 10.89.234.11
+# 11:35:38 h. Datacenter "" and Datacenter left out, on 10.89.234.12 (leader)
+Status.Leader {"Datacenter":""}: 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.234.12:8300"
+Status.Leader {"-Datacenter":1}: 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Leader"}; body "10.89.234.12:8300"
+Status.Peers {"Datacenter":""}: 0.000 s; header {"Error": "", "Seq": 3, "ServiceMethod": "Status.Peers"}; body ["10.89.234.11:8300", "10.89.234.13:8300", "10.89.234.12:8300"]
+Status.Peers {"-Datacenter":1}: 0.001 s; header {"Error": "", "Seq": 4, "ServiceMethod": "Status.Peers"}; body ["10.89.234.11:8300", "10.89.234.13:8300", "10.89.234.12:8300"]
+KVS.Get {"Key":"h/k","Datacenter":""}: 0.000 s; header {"Error": "", "Seq": 5, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+KVS.Get {"Key":"h/k","-Datacenter":1}: 0.000 s; header {"Error": "", "Seq": 6, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"h/k","Value":"v1"},"Datacenter":""}: 0.004 s; header {"Error": "", "Seq": 7, "ServiceMethod": "KVS.Apply"}; body false
+KVS.Apply {"Op":"set","DirEnt":{"Key":"h/k","Value":"v2"},"-Datacenter":1}: 0.002 s; header {"Error": "", "Seq": 8, "ServiceMethod": "KVS.Apply"}; body false
+KVS.Get {"Key":"h/k"}: 0.000 s; header {"Error": "", "Seq": 9, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": [{"CreateIndex": 28, "Flags": 0, "Key": "h/k", "LockIndex": 0, "ModifyIndex": 29, "Session": "", "Value": "v2"}], "Index": 29, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+Status.Leader {"Datacenter":"other"}: 0.000 s; header {"Error": "No path to datacenter", "Seq": 10, "ServiceMethod": "Status.Leader"}; body {}
+# 11:35:39 h. Datacenter "" and Datacenter left out, on 10.89.234.11 (follower)
+Status.Leader {"Datacenter":""}: 0.000 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.234.12:8300"
+Status.Leader {"-Datacenter":1}: 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Leader"}; body "10.89.234.12:8300"
+Status.Peers {"Datacenter":""}: 0.000 s; header {"Error": "", "Seq": 3, "ServiceMethod": "Status.Peers"}; body ["10.89.234.11:8300", "10.89.234.12:8300", "10.89.234.13:8300"]
+Status.Peers {"-Datacenter":1}: 0.000 s; header {"Error": "", "Seq": 4, "ServiceMethod": "Status.Peers"}; body ["10.89.234.11:8300", "10.89.234.12:8300", "10.89.234.13:8300"]
+KVS.Get {"Key":"h/k","Datacenter":""}: 0.001 s; header {"Error": "", "Seq": 5, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": [{"CreateIndex": 28, "Flags": 0, "Key": "h/k", "LockIndex": 0, "ModifyIndex": 29, "Session": "", "Value": "v2"}], "Index": 29, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+KVS.Get {"Key":"h/k","-Datacenter":1}: 0.001 s; header {"Error": "", "Seq": 6, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": [{"CreateIndex": 28, "Flags": 0, "Key": "h/k", "LockIndex": 0, "ModifyIndex": 29, "Session": "", "Value": "v2"}], "Index": 29, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+KVS.Apply {"Op":"set","DirEnt":{"Key":"h/k","Value":"v1"},"Datacenter":""}: 0.004 s; header {"Error": "", "Seq": 7, "ServiceMethod": "KVS.Apply"}; body false
+KVS.Apply {"Op":"set","DirEnt":{"Key":"h/k","Value":"v2"},"-Datacenter":1}: 0.002 s; header {"Error": "", "Seq": 8, "ServiceMethod": "KVS.Apply"}; body false
+KVS.Get {"Key":"h/k"}: 0.001 s; header {"Error": "", "Seq": 9, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": [{"CreateIndex": 28, "Flags": 0, "Key": "h/k", "LockIndex": 0, "ModifyIndex": 31, "Session": "", "Value": "v2"}], "Index": 31, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+Status.Leader {"Datacenter":"other"}: 0.001 s; header {"Error": "No path to datacenter", "Seq": 10, "ServiceMethod": "Status.Leader"}; body {}

@@ -17,3 +17,16 @@ driver = "m4c-probes.sh ITEM RUN (items a, b, c, d, ef; runs 1 and 2 of each)"
 # in M4c-ef-*, raw and decoded.
 # Runs: M4c-b-1 and M4c-d-1 were taken a second time after a script fix (save half-close variant, teardown
 # order); the files hold the complete reruns. No unsu code was used.
+
+# M4c-2 task 14 (files M4c-g-* to M4c-n-*), docs/protocol/rpc.md section 9.16 and schema/consul-2.1.1.toml
+# (AutopilotState* types).
+m4c2_captured = "2026-12-22T11:34Z to 11:43Z"
+m4c2_driver = "NET=unsu-m4c2 P=10.89.234 PFX=m4c2 m4c-probes.sh ITEM RUN (items g, h, i, j, k, l, m, n; runs 1 and 2 of each)"
+# Same consul, probe and podman versions as above. Isolation as above: one --internal network (unsu-m4c2,
+# 10.89.234.0/24), static addresses, joins by address, nothing published; the probe only on that network.
+# Items m and g (part g0) decode rpc/consul-2.1.1-phase1/conns/000 in the probe image with --network none.
+# All containers (prefix m4c2-) and the network were removed after each run.
+# Reruns: M4c-i-* and M4c-j-* hold the second take of both runs. The first take of i read the 512 KiB value back
+# with KVS.Get, which stalls in the probe (it sends no yamux window updates); the rerun checks a key list and
+# the stored length over HTTP and adds HTTP controls. The rerun of j adds a Catalog.ListNodes control.
+# No snapshot archive, key or token is in these files. No unsu code was used.

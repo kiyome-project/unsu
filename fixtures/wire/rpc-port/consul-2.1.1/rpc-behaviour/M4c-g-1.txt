@@ -1,0 +1,278 @@
+# 11:34:08 g0. query meta of every reply in rpc/consul-2.1.1-phase1 conns/000 (recording, no new run)
+Seq 1 Catalog.NodeServiceList (request AllowStale): Error ''; Index=21 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 2 Operator.FeatureGateGet (request AllowStale): Error ''; Index=8 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 3 Status.Leader (request default): Error ''; no query meta (body str)
+Seq 4 Status.Peers (request default): Error ''; no query meta (body list)
+Seq 5 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 6 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 7 Operator.FeatureGateGet (request AllowStale): Error ''; Index=8 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 8 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 9 Catalog.Deregister (request default): Error ''; no query meta (body dict, keys )
+Seq 10 Health.NodeChecks (request AllowStale): Error ''; Index=23 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 11 Catalog.NodeServiceList (request AllowStale): Error ''; Index=21 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 12 Health.NodeChecks (request AllowStale): Error ''; Index=23 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 13 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 14 Coordinate.Update (request default): Error ''; no query meta (body dict, keys )
+Seq 15 Catalog.Deregister (request default): Error ''; no query meta (body dict, keys )
+Seq 16 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 17 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 18 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 19 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 20 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 21 Catalog.Deregister (request default): Error ''; no query meta (body dict, keys )
+Seq 22 Coordinate.Update (request default): Error ''; no query meta (body dict, keys )
+Seq 23 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 24 Catalog.Register (request default): Error ''; no query meta (body dict, keys )
+Seq 25 Catalog.ListDatacenters (request default): Error ''; no query meta (body list)
+Seq 26 Catalog.ListNodes (request default): Error ''; Index=37 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 27 Catalog.ListNodes (request default): Error ''; Index=37 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 28 Catalog.ListServices (request default): Error ''; Index=37 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 29 Catalog.ListServices (request default): Error ''; Index=37 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 30 Catalog.ListNodes (request AllowStale): Error ''; Index=37 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 31 Catalog.ServiceNodes (request default): Error ''; Index=37 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 32 Catalog.ServiceNodes (request default): Error ''; Index=37 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 33 Catalog.NodeServices (request default): Error ''; Index=36 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 34 Catalog.NodeServiceList (request default): Error ''; Index=36 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 35 Health.NodeChecks (request default): Error ''; Index=36 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 36 Health.ServiceChecks (request default): Error ''; Index=36 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 37 Health.ServiceNodes (request default): Error ''; Index=37 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 38 Health.ServiceNodes (request default): Error ''; Index=37 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 39 Health.ChecksInState (request default): Error ''; Index=36 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 40 Health.ChecksInState (request default): Error ''; Index=36 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 41 KVS.Apply (request default): Error ''; no query meta (body bool)
+Seq 42 KVS.Get (request default): Error ''; Index=38 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 43 KVS.List (request default): Error ''; Index=38 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 44 KVS.ListKeys (request default): Error ''; Index=38 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 45 KVS.Get (request RequireConsistent): Error ''; Index=38 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 46 KVS.Apply (request default): Error ''; no query meta (body bool)
+Seq 47 KVS.Get (request default): Error ''; Index=39 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 48 Session.Apply (request default): Error ''; no query meta (body str)
+Seq 49 Session.Renew (request default): Error ''; Index=40 KnownLeader=false LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 50 Session.Get (request default): Error ''; Index=40 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 51 Session.List (request default): Error ''; Index=40 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 52 Session.NodeSessions (request default): Error ''; Index=40 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 53 KVS.Apply (request default): Error ''; no query meta (body bool)
+Seq 54 Session.Apply (request default): Error ''; no query meta (body str)
+Seq 55 Session.Renew (request default): Error ''; Index=42 KnownLeader=false LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 56 KVS.Apply (request default): Error ''; no query meta (body bool)
+Seq 57 Txn.Apply (request default): Error ''; no query meta (body dict, keys Errors,Results)
+Seq 58 Coordinate.ListDatacenters (request default): Error ''; no query meta (body list)
+Seq 59 Coordinate.ListNodes (request default): Error ''; Index=45 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 60 Coordinate.Node (request default): Error ''; Index=45 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 61 Coordinate.Update (request default): Error ''; no query meta (body dict, keys )
+Seq 62 Coordinate.Node (request default): Error ''; Index=46 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 63 PreparedQuery.Apply (request default): Error ''; no query meta (body str)
+Seq 64 PreparedQuery.List (request default): Error ''; Index=47 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 65 PreparedQuery.Get (request default): Error ''; Index=47 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 66 PreparedQuery.Apply (request default): Error ''; no query meta (body str)
+Seq 67 PreparedQuery.Execute (request default): Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 68 PreparedQuery.Execute (request default): Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 69 PreparedQuery.Explain (request default): Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+Seq 70 PreparedQuery.Get (request default): Error 'Query not found'; no query meta (body dict, keys )
+Seq 71 PreparedQuery.Apply (request default): Error ''; no query meta (body str)
+Seq 72 Operator.RaftGetConfiguration (request default): Error ''; no query meta (body dict, keys Index,Servers)
+Seq 73 Operator.RaftRemovePeerByID (request default): Error 'id "00000000-0000-4000-8000-0000000000ff" was not found in the Raft configuration'; no query meta (body dict, keys )
+Seq 74 Operator.RaftRemovePeerByAddress (request default): Error 'address "192.0.2.99:8300" was not found in the Raft configuration'; no query meta (body dict, keys )
+Seq 75 Operator.AutopilotGetConfiguration (request default): Error ''; no query meta (body dict, keys CleanupDeadServers,CreateIndex,DisableUpgradeMigration,LastContactThreshold,MaxTrailingLogs,MinQuorum,ModifyIndex,RedundancyZoneTag,ServerStabilizationTime,UpgradeVersionTag)
+Seq 76 Operator.AutopilotSetConfiguration (request default): Error ''; no query meta (body bool)
+Seq 77 Operator.ServerHealth (request default): Error ''; no query meta (body dict, keys FailureTolerance,Healthy,Servers)
+Seq 78 Operator.AutopilotState (request default): Error ''; no query meta (body dict, keys Ext,FailureTolerance,Healthy,Leader,Servers,Voters)
+Seq 80 Catalog.Deregister (request default): Error ''; no query meta (body dict, keys )
+Seq 81 Catalog.Deregister (request default): Error ''; no query meta (body dict, keys )
+Seq 82 Catalog.Deregister (request default): Error ''; no query meta (body dict, keys )
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-3  00000000-0000-4000-8000-000000000003  10.89.234.13:8300  follower  true   3             27            0 commits
+server-1  00000000-0000-4000-8000-000000000001  10.89.234.11:8300  leader    true   3             27            -
+server-2  00000000-0000-4000-8000-000000000002  10.89.234.12:8300  follower  true   3             27            0 commits
+# 11:34:20 leader 10.89.234.11, follower 10.89.234.13
+# 11:34:20 g1. state for the reads (over HTTP on server-1): node g-node with service web and a check, key g/k,
+# 11:34:20     a session on server-1, a prepared query
+true
+true
+# 11:34:20 session 3ef5fa37-a835-210d-bbae-4f9963dd36ee, query c820157a-2880-1627-fccf-594bcb9e1a60
+# 11:34:23 g2. default reads on 10.89.234.11 (leader)
+default Status.Leader : 0.000 s; Error ''; no query meta (body str)
+default Status.Peers : 0.000 s; Error ''; no query meta (body list)
+default Catalog.ListDatacenters : 0.000 s; Error ''; no query meta (body list)
+default Catalog.ListNodes : 0.000 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Catalog.ListServices : 0.000 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Catalog.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Catalog.NodeServices {"Node":"g-node"}: 0.000 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Catalog.NodeServiceList {"Node":"g-node"}: 0.000 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Health.NodeChecks {"Node":"g-node"}: 0.000 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Health.ServiceChecks {"ServiceName":"web"}: 0.000 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Health.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Health.ChecksInState {"State":"any"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default KVS.Get {"Key":"g/k"}: 0.000 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default KVS.List {"Key":"g/"}: 0.000 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default KVS.ListKeys {"Prefix":"g/"}: 0.000 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Session.Get {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.000 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Session.List : 0.000 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Session.NodeSessions {"Node":"server-1"}: 0.000 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Session.Renew {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.000 s; Error ''; Index=30 KnownLeader=false LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Coordinate.ListDatacenters : 0.000 s; Error ''; no query meta (body list)
+default Coordinate.ListNodes : 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Coordinate.Node {"Node":"server-1"}: 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default PreparedQuery.List : 0.000 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default PreparedQuery.Get {"QueryID":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.000 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default PreparedQuery.Execute {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default PreparedQuery.Explain {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Operator.RaftGetConfiguration : 0.000 s; Error ''; no query meta (body dict, keys Index,Servers)
+default Operator.AutopilotGetConfiguration : 0.000 s; Error ''; no query meta (body dict, keys CleanupDeadServers,CreateIndex,DisableUpgradeMigration,LastContactThreshold,MaxTrailingLogs,MinQuorum,ModifyIndex,RedundancyZoneTag,ServerStabilizationTime,UpgradeVersionTag)
+default Operator.ServerHealth : 0.000 s; Error ''; no query meta (body dict, keys FailureTolerance,Healthy,Servers)
+default Operator.AutopilotState : 0.001 s; Error ''; no query meta (body dict, keys Ext,FailureTolerance,Healthy,Leader,Servers,Voters)
+# 11:34:24 g2. stale reads on 10.89.234.11 (leader)
+stale Status.Leader : 0.000 s; Error ''; no query meta (body str)
+stale Status.Peers : 0.001 s; Error ''; no query meta (body list)
+stale Catalog.ListDatacenters : 0.001 s; Error ''; no query meta (body list)
+stale Catalog.ListNodes : 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Catalog.ListServices : 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Catalog.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Catalog.NodeServices {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Catalog.NodeServiceList {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Health.NodeChecks {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Health.ServiceChecks {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Health.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Health.ChecksInState {"State":"any"}: 0.002 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale KVS.Get {"Key":"g/k"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale KVS.List {"Key":"g/"}: 0.000 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale KVS.ListKeys {"Prefix":"g/"}: 0.000 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Session.Get {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.000 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Session.List : 0.000 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Session.NodeSessions {"Node":"server-1"}: 0.000 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Session.Renew {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.000 s; Error ''; Index=30 KnownLeader=false LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Coordinate.ListDatacenters : 0.001 s; Error ''; no query meta (body list)
+stale Coordinate.ListNodes : 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Coordinate.Node {"Node":"server-1"}: 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale PreparedQuery.List : 0.001 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale PreparedQuery.Get {"QueryID":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale PreparedQuery.Execute {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale PreparedQuery.Explain {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Operator.RaftGetConfiguration : 0.001 s; Error ''; no query meta (body dict, keys Index,Servers)
+stale Operator.AutopilotGetConfiguration : 0.000 s; Error ''; no query meta (body dict, keys CleanupDeadServers,CreateIndex,DisableUpgradeMigration,LastContactThreshold,MaxTrailingLogs,MinQuorum,ModifyIndex,RedundancyZoneTag,ServerStabilizationTime,UpgradeVersionTag)
+stale Operator.ServerHealth : 0.001 s; Error ''; no query meta (body dict, keys FailureTolerance,Healthy,Servers)
+stale Operator.AutopilotState : 0.001 s; Error ''; no query meta (body dict, keys Ext,FailureTolerance,Healthy,Leader,Servers,Voters)
+# 11:34:24 g2. consistent reads on 10.89.234.11 (leader)
+consistent Status.Leader : 0.001 s; Error ''; no query meta (body str)
+consistent Status.Peers : 0.001 s; Error ''; no query meta (body list)
+consistent Catalog.ListDatacenters : 0.001 s; Error ''; no query meta (body list)
+consistent Catalog.ListNodes : 0.002 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Catalog.ListServices : 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Catalog.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Catalog.NodeServices {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Catalog.NodeServiceList {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Health.NodeChecks {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Health.ServiceChecks {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Health.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Health.ChecksInState {"State":"any"}: 0.002 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent KVS.Get {"Key":"g/k"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent KVS.List {"Key":"g/"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent KVS.ListKeys {"Prefix":"g/"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Session.Get {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Session.List : 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Session.NodeSessions {"Node":"server-1"}: 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Session.Renew {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.000 s; Error ''; Index=30 KnownLeader=false LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Coordinate.ListDatacenters : 0.000 s; Error ''; no query meta (body list)
+consistent Coordinate.ListNodes : 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Coordinate.Node {"Node":"server-1"}: 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent PreparedQuery.List : 0.001 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent PreparedQuery.Get {"QueryID":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent PreparedQuery.Execute {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent PreparedQuery.Explain {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Operator.RaftGetConfiguration : 0.000 s; Error ''; no query meta (body dict, keys Index,Servers)
+consistent Operator.AutopilotGetConfiguration : 0.000 s; Error ''; no query meta (body dict, keys CleanupDeadServers,CreateIndex,DisableUpgradeMigration,LastContactThreshold,MaxTrailingLogs,MinQuorum,ModifyIndex,RedundancyZoneTag,ServerStabilizationTime,UpgradeVersionTag)
+consistent Operator.ServerHealth : 0.000 s; Error ''; no query meta (body dict, keys FailureTolerance,Healthy,Servers)
+consistent Operator.AutopilotState : 0.001 s; Error ''; no query meta (body dict, keys Ext,FailureTolerance,Healthy,Leader,Servers,Voters)
+# 11:34:25 g2. default reads on 10.89.234.13 (follower)
+default Status.Leader : 0.000 s; Error ''; no query meta (body str)
+default Status.Peers : 0.000 s; Error ''; no query meta (body list)
+default Catalog.ListDatacenters : 0.000 s; Error ''; no query meta (body list)
+default Catalog.ListNodes : 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Catalog.ListServices : 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Catalog.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Catalog.NodeServices {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Catalog.NodeServiceList {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Health.NodeChecks {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Health.ServiceChecks {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Health.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Health.ChecksInState {"State":"any"}: 0.002 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default KVS.Get {"Key":"g/k"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default KVS.List {"Key":"g/"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default KVS.ListKeys {"Prefix":"g/"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Session.Get {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Session.List : 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Session.NodeSessions {"Node":"server-1"}: 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Session.Renew {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.001 s; Error ''; Index=30 KnownLeader=false LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Coordinate.ListDatacenters : 0.001 s; Error ''; no query meta (body list)
+default Coordinate.ListNodes : 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Coordinate.Node {"Node":"server-1"}: 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default PreparedQuery.List : 0.001 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default PreparedQuery.Get {"QueryID":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default PreparedQuery.Execute {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.002 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default PreparedQuery.Explain {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+default Operator.RaftGetConfiguration : 0.001 s; Error ''; no query meta (body dict, keys Index,Servers)
+default Operator.AutopilotGetConfiguration : 0.001 s; Error ''; no query meta (body dict, keys CleanupDeadServers,CreateIndex,DisableUpgradeMigration,LastContactThreshold,MaxTrailingLogs,MinQuorum,ModifyIndex,RedundancyZoneTag,ServerStabilizationTime,UpgradeVersionTag)
+default Operator.ServerHealth : 0.001 s; Error ''; no query meta (body dict, keys FailureTolerance,Healthy,Servers)
+default Operator.AutopilotState : 0.001 s; Error ''; no query meta (body dict, keys Ext,FailureTolerance,Healthy,Leader,Servers,Voters)
+# 11:34:25 g2. stale reads on 10.89.234.13 (follower)
+stale Status.Leader : 0.001 s; Error ''; no query meta (body str)
+stale Status.Peers : 0.000 s; Error ''; no query meta (body list)
+stale Catalog.ListDatacenters : 0.001 s; Error ''; no query meta (body list)
+stale Catalog.ListNodes : 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=4514022 ConsistencyLevel="" Backend=0 NotModified=false
+stale Catalog.ListServices : 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=5770704 ConsistencyLevel="" Backend=0 NotModified=false
+stale Catalog.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=6483419 ConsistencyLevel="" Backend=0 NotModified=false
+stale Catalog.NodeServices {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=7556300 ConsistencyLevel="" Backend=0 NotModified=false
+stale Catalog.NodeServiceList {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=8543972 ConsistencyLevel="" Backend=0 NotModified=false
+stale Health.NodeChecks {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=9519880 ConsistencyLevel="" Backend=0 NotModified=false
+stale Health.ServiceChecks {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=10548074 ConsistencyLevel="" Backend=0 NotModified=false
+stale Health.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=11566499 ConsistencyLevel="" Backend=0 NotModified=false
+stale Health.ChecksInState {"State":"any"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=12610437 ConsistencyLevel="" Backend=0 NotModified=false
+stale KVS.Get {"Key":"g/k"}: 0.000 s; Error ''; Index=29 KnownLeader=true LastContact=13852365 ConsistencyLevel="" Backend=0 NotModified=false
+stale KVS.List {"Key":"g/"}: 0.000 s; Error ''; Index=29 KnownLeader=true LastContact=14354052 ConsistencyLevel="" Backend=0 NotModified=false
+stale KVS.ListKeys {"Prefix":"g/"}: 0.000 s; Error ''; Index=29 KnownLeader=true LastContact=14730862 ConsistencyLevel="" Backend=0 NotModified=false
+stale Session.Get {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=15136818 ConsistencyLevel="" Backend=0 NotModified=false
+stale Session.List : 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=15824203 ConsistencyLevel="" Backend=0 NotModified=false
+stale Session.NodeSessions {"Node":"server-1"}: 0.000 s; Error ''; Index=30 KnownLeader=true LastContact=16480619 ConsistencyLevel="" Backend=0 NotModified=false
+stale Session.Renew {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.000 s; Error ''; Index=30 KnownLeader=false LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+stale Coordinate.ListDatacenters : 0.000 s; Error ''; no query meta (body list)
+stale Coordinate.ListNodes : 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=17896875 ConsistencyLevel="" Backend=0 NotModified=false
+stale Coordinate.Node {"Node":"server-1"}: 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=18249586 ConsistencyLevel="" Backend=0 NotModified=false
+stale PreparedQuery.List : 0.000 s; Error ''; Index=31 KnownLeader=true LastContact=18525567 ConsistencyLevel="" Backend=0 NotModified=false
+stale PreparedQuery.Get {"QueryID":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.000 s; Error ''; Index=31 KnownLeader=true LastContact=18813130 ConsistencyLevel="" Backend=0 NotModified=false
+stale PreparedQuery.Execute {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=19088738 ConsistencyLevel="" Backend=0 NotModified=false
+stale PreparedQuery.Explain {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.000 s; Error ''; Index=1 KnownLeader=true LastContact=19430000 ConsistencyLevel="" Backend=0 NotModified=false
+stale Operator.RaftGetConfiguration : 0.000 s; Error ''; no query meta (body dict, keys Index,Servers)
+stale Operator.AutopilotGetConfiguration : 0.000 s; Error ''; no query meta (body dict, keys CleanupDeadServers,CreateIndex,DisableUpgradeMigration,LastContactThreshold,MaxTrailingLogs,MinQuorum,ModifyIndex,RedundancyZoneTag,ServerStabilizationTime,UpgradeVersionTag)
+stale Operator.ServerHealth : 0.000 s; Error ''; no query meta (body dict, keys FailureTolerance,Healthy,Servers)
+stale Operator.AutopilotState : 0.000 s; Error ''; no query meta (body dict, keys Ext,FailureTolerance,Healthy,Leader,Servers,Voters)
+# 11:34:25 g2. consistent reads on 10.89.234.13 (follower)
+consistent Status.Leader : 0.000 s; Error ''; no query meta (body str)
+consistent Status.Peers : 0.000 s; Error ''; no query meta (body list)
+consistent Catalog.ListDatacenters : 0.000 s; Error ''; no query meta (body list)
+consistent Catalog.ListNodes : 0.002 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Catalog.ListServices : 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Catalog.ServiceNodes {"ServiceName":"web"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Catalog.NodeServices {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Catalog.NodeServiceList {"Node":"g-node"}: 0.001 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Health.NodeChecks {"Node":"g-node"}: 0.002 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Health.ServiceChecks {"ServiceName":"web"}: 0.003 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Health.ServiceNodes {"ServiceName":"web"}: 0.002 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Health.ChecksInState {"State":"any"}: 0.002 s; Error ''; Index=28 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent KVS.Get {"Key":"g/k"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent KVS.List {"Key":"g/"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent KVS.ListKeys {"Prefix":"g/"}: 0.001 s; Error ''; Index=29 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Session.Get {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Session.List : 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Session.NodeSessions {"Node":"server-1"}: 0.001 s; Error ''; Index=30 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Session.Renew {"SessionID":"3ef5fa37-a835-210d-bbae-4f9963dd36ee","Session":"3ef5fa37-a835-210d-bbae-4f9963dd36ee"}: 0.001 s; Error ''; Index=30 KnownLeader=false LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Coordinate.ListDatacenters : 0.001 s; Error ''; no query meta (body list)
+consistent Coordinate.ListNodes : 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Coordinate.Node {"Node":"server-1"}: 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent PreparedQuery.List : 0.001 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent PreparedQuery.Get {"QueryID":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=31 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent PreparedQuery.Execute {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.002 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent PreparedQuery.Explain {"QueryIDOrName":"c820157a-2880-1627-fccf-594bcb9e1a60"}: 0.001 s; Error ''; Index=1 KnownLeader=true LastContact=0 ConsistencyLevel="" Backend=0 NotModified=false
+consistent Operator.RaftGetConfiguration : 0.001 s; Error ''; no query meta (body dict, keys Index,Servers)
+consistent Operator.AutopilotGetConfiguration : 0.001 s; Error ''; no query meta (body dict, keys CleanupDeadServers,CreateIndex,DisableUpgradeMigration,LastContactThreshold,MaxTrailingLogs,MinQuorum,ModifyIndex,RedundancyZoneTag,ServerStabilizationTime,UpgradeVersionTag)
+consistent Operator.ServerHealth : 0.001 s; Error ''; no query meta (body dict, keys FailureTolerance,Healthy,Servers)
+consistent Operator.AutopilotState : 0.001 s; Error ''; no query meta (body dict, keys Ext,FailureTolerance,Healthy,Leader,Servers,Voters)

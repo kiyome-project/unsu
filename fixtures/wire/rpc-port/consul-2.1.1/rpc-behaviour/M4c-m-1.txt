@@ -1,0 +1,49 @@
+# 11:34:00 m. Operator.AutopilotState reply of rpc/consul-2.1.1-phase1 conns/000 with msgpack formats (recording, no new run)
+Seq 78 Operator.AutopilotState (request default): Error ''; no query meta (body dict, keys Ext,FailureTolerance,Healthy,Leader,Servers,Voters)
+{
+ "(fmt)": "fixmap",
+ "Ext": "nil null",
+ "FailureTolerance": "positive fixint 0",
+ "Healthy": "true true",
+ "Leader": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+ "Servers": {
+  "(fmt)": "fixmap",
+  "00000000-0000-4000-8000-000000000001": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bafb1a3035d37c0000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.231.10:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+    "IsLeader": "true true",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-1\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"leader\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "positive fixint 0",
+    "LastIndex": "positive fixint 46",
+    "LastTerm": "positive fixint 2"
+   }
+  }
+ },
+ "Voters": [
+  "(fmt) fixarray",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000001\""
+ ]
+}
+Seq 80 Catalog.Deregister (request default): Error ''; no query meta (body dict, keys )

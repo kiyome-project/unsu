@@ -1,0 +1,16 @@
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-3  00000000-0000-4000-8000-000000000003  10.89.234.13:8300  leader    true   3             27            -
+server-1  00000000-0000-4000-8000-000000000001  10.89.234.11:8300  follower  true   3             27            0 commits
+server-2  00000000-0000-4000-8000-000000000002  10.89.234.12:8300  follower  true   3             27            0 commits
+# 11:39:10 leader 10.89.234.13, follower 10.89.234.11
+# 11:39:10 l. on the leader: KVS.Apply Op frob; Op lock with Session ""
+s3 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+KVS.Apply {"Op":"frob","DirEnt":{"Key":"l/k","Value":"v"}}: 0.001 s; header {"Error": "unknown KV operation: frob", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Get {"Key":"l/k"}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+s3 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+KVS.Apply {"Op":"lock","DirEnt":{"Key":"l/k","Value":"v","Session":""}}: 0.067 s; header {"Error": "raft apply failed: missing session", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body {}
+KVS.Get {"Key":"l/k"}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": null, "Index": 1, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+s3 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
+# 11:39:12 control: one KVS.Apply set
+KVS.Apply {"Op":"set","DirEnt":{"Key":"l/k","Value":"v"}}: 0.004 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body false
+s3 raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 

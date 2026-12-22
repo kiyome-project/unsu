@@ -1,0 +1,16 @@
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-2  00000000-0000-4000-8000-000000000002  10.89.234.12:8300  follower  true   3             25            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.234.13:8300  follower  true   3             25            0 commits
+server-1  00000000-0000-4000-8000-000000000001  10.89.234.11:8300  leader    true   3             25            -
+# 11:38:53 leader 10.89.234.11, follower 10.89.234.12
+# 11:38:53 k. on the leader: create with Session.ID 3b681a1b-aec4-405b-954f-038f8c270229; destroy of the unknown ID c430a745-2067-4644-a2e6-a1a1e480d587; Op renew (unknown ID, then the created one)
+s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+Session.Apply {"Op":"create","Session":{"ID":"3b681a1b-aec4-405b-954f-038f8c270229","Node":"server-1","Name":"k"}}: 0.006 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Session.Apply"}; body "9c62a42f-9b2f-bd02-472b-bdf997a66a2c"
+Session.Get {"SessionID":"3b681a1b-aec4-405b-954f-038f8c270229","Session":"3b681a1b-aec4-405b-954f-038f8c270229"}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Session.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 28, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false, "Sessions": null}
+Session.List : 0.001 s; header {"Error": "", "Seq": 3, "ServiceMethod": "Session.List"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 28, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false, "Sessions": [{"Behavior": "release", "Checks": null, "CreateIndex": 28, "ID": "9c62a42f-9b2f-bd02-472b-bdf997a66a2c", "LockDelay": 0, "ModifyIndex": 28, "Name": "k", "Node": "server-1", "NodeChecks": null, "ServiceChecks": null, "TTL": ""}]}
+s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
+Session.Apply {"Op":"destroy","Session":{"ID":"c430a745-2067-4644-a2e6-a1a1e480d587"}}: 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Session.Apply"}; body ""
+s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
+Session.Apply {"Op":"renew","Session":{"ID":"c430a745-2067-4644-a2e6-a1a1e480d587","Node":"server-1"}}: 0.001 s; header {"Error": "Invalid session operation \"renew\"", "Seq": 1, "ServiceMethod": "Session.Apply"}; body {}
+Session.Apply {"Op":"renew","Session":{"ID":"3b681a1b-aec4-405b-954f-038f8c270229","Node":"server-1"}}: 0.001 s; header {"Error": "Invalid session operation \"renew\"", "Seq": 2, "ServiceMethod": "Session.Apply"}; body {}
+s1 raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 

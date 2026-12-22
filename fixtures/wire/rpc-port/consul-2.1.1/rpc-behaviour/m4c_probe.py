@@ -8,6 +8,13 @@ usage: m4c_probe.py HOST SCENARIO [ARGS...]
                                    the header) or 1 restore (FILE sent, then half-close); STALE 0/1 is AllowStale;
                                    PAD pads Token to make the header longer
   snaphdr SIZE...                  0x05 save requests whose header is exactly SIZE bytes (Token padded); no archive kept
+  meta MODE CALL...                M4c-2 (g): like calls, but prints only Error and the query meta of each reply;
+                                   MODE default | stale | consistent sets AllowStale / RequireConsistent
+  sized METHOD JSON SIZE...        M4c-2 (i): one call per SIZE whose msgpack body is exactly SIZE bytes (the string
+                                   "@fill" in JSON is padded with "x")
+  conns C2S S2C [METHOD]           M4c-2 (g, m): decodes a recorded yamux msgpack-RPC connection (no network); lists
+                                   the query meta of every reply, and dumps METHOD's replies with msgpack types
+  In CALL JSON (calls, meta, sized) a key "-K" removes K from the body, and a string "@pad:N" is N bytes of "x".
   stub UPSTREAM LISTEN FAIL        server stub for a client agent: relays msgpack-RPC to UPSTREAM:8300 but answers
                                    Operator.FeatureGateGet itself with the unknown-method error when FAIL is 1;
                                    any first byte other than 0x04 is piped through unchanged
@@ -24,8 +31,37 @@ sys.path.insert(0, "/probe")
 from rpc_probe import DC, Incomplete, Session, dec, enc, qopts  # noqa: E402
 
 
+def short(v):  # long strings print as their length, so padded values stay readable
+    if isinstance(v, str) and len(v) > 200:
+        return f"<{len(v)} bytes>"
+    if isinstance(v, dict):
+        return {k: short(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [short(x) for x in v]
+    return v
+
+
 def full(v):
-    return json.dumps(v, sort_keys=True)
+    return json.dumps(short(v), sort_keys=True)
+
+
+def expand(v):
+    if isinstance(v, str) and v.startswith("@pad:"):
+        return "x" * int(v[5:])
+    if isinstance(v, dict):
+        return {k: expand(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [expand(x) for x in v]
+    return v
+
+
+def body_of(js, extra=None):
+    body = qopts(expand(json.loads(js)) if js else {})
+    body.update(extra or {})
+    for k in [k for k in body if k.startswith("-")]:
+        del body[k]
+        body.pop(k[1:], None)
+    return body
 
 
 def calls(host, *specs):
@@ -33,7 +69,7 @@ def calls(host, *specs):
     sid = s.open()
     for n, spec in enumerate(specs, 1):
         method, _, js = spec.partition("=")
-        body = qopts(json.loads(js) if js else {})
+        body = body_of(js)
         h, b, dt = s.call(sid, method, body, n, timeout=40)
         print(f"{method} {js}: {dt:.3f} s; header {full(h)}; body {full(b)}", flush=True)
         if h is None or (isinstance(h, dict) and h.get("Error")):
@@ -297,6 +333,123 @@ class Downstream:
             self.frame(0, 0, sid, len(rep), rep)
 
 
+META = ("Index", "KnownLeader", "LastContact", "ConsistencyLevel", "Backend", "NotModified")
+
+
+def meta_line(h, b):
+    err = h.get("Error") if isinstance(h, dict) else "(no reply)"
+    if isinstance(b, dict) and "KnownLeader" in b:
+        m = " ".join(f"{k}={json.dumps(b.get(k))}" for k in META)
+    else:
+        m = f"no query meta (body {type(b).__name__}{', keys ' + ','.join(sorted(b)) if isinstance(b, dict) else ''})"
+    return f"Error {err!r}; {m}"
+
+
+def meta(host, mode, *specs):
+    extra = {"default": {}, "stale": {"AllowStale": True}, "consistent": {"RequireConsistent": True}}[mode]
+    s = Session(host)
+    sid = s.open()
+    for n, spec in enumerate(specs, 1):
+        method, _, js = spec.partition("=")
+        h, b, dt = s.call(sid, method, body_of(js, extra), n, timeout=40)
+        print(f"{mode} {method} {js}: {dt:.3f} s; {meta_line(h, b)}", flush=True)
+        if h is None or (isinstance(h, dict) and h.get("Error")):
+            sid = s.open()
+    s.close()
+
+
+def sized(host, method, js, *sizes):
+    s = Session(host)
+    sid = s.open()
+    for n, size in enumerate(map(int, sizes), 1):
+        def mk(k):
+            return body_of(js.replace('"@fill"', json.dumps("x" * k)))
+        k = max(0, size - len(enc(mk(0))) - 5)
+        while len(enc(mk(k))) < size:
+            k += 1
+        body = enc(mk(k))
+        h, b, dt = s.call(sid, method, body, n, timeout=40)
+        print(f"{method} body {len(body)} bytes (wanted {size}; fill {k}): {dt:.3f} s; header {full(h)}; body {full(b)}",
+              flush=True)
+        if h is None or (isinstance(h, dict) and h.get("Error")):
+            sid = s.open()
+    s.close()
+
+
+def typed(b, i=0):
+    """Like dec, but every scalar becomes "<msgpack format> <value>", maps and arrays keep their shape."""
+    c = b[i]
+    if c <= 0x7F:
+        return f"positive fixint {c}", i + 1
+    if c >= 0xE0:
+        return f"negative fixint {c - 256}", i + 1
+    if 0xA0 <= c <= 0xBF or c in (0xD9, 0xDA, 0xDB, 0xC4, 0xC5, 0xC6):
+        name = {0xD9: "str8", 0xDA: "str16 (raw16)", 0xDB: "str32 (raw32)", 0xC4: "bin8", 0xC5: "bin16",
+                0xC6: "bin32"}.get(c, "fixstr")
+        v, j = dec(b, i)
+        if not v.isprintable():  # bytes, not text: show them as hex
+            n = {0xD9: 1, 0xDA: 2, 0xDB: 4, 0xC4: 1, 0xC5: 2, 0xC6: 4}.get(c, 0)
+            return f"{name} hex {bytes(b[i + 1 + n:j]).hex()} ({j - i - 1 - n} bytes)", j
+        return f"{name} {json.dumps(v)}", j
+    if 0x90 <= c <= 0x9F or c == 0xDC or 0x80 <= c <= 0x8F or c == 0xDE:
+        is_map = 0x80 <= c <= 0x8F or c == 0xDE
+        if c in (0xDC, 0xDE):
+            n, j = struct.unpack(">H", b[i + 1:i + 3])[0], i + 3
+        else:
+            n, j = c & 0xF, i + 1
+        if is_map:
+            out = {}
+            for _ in range(n):
+                k, j = dec(b, j)
+                out[k], j = typed(b, j)
+            return {"(fmt)": "fixmap" if c != 0xDE else "map16", **out}, j
+        out = ["(fmt) " + ("fixarray" if c != 0xDC else "array16")]
+        for _ in range(n):
+            x, j = typed(b, j)
+            out.append(x)
+        return out, j
+    names = {0xC0: "nil", 0xC2: "false", 0xC3: "true", 0xCC: "uint8", 0xCD: "uint16", 0xCE: "uint32", 0xCF: "uint64",
+             0xD0: "int8", 0xD1: "int16", 0xD2: "int32", 0xD3: "int64", 0xCA: "float32", 0xCB: "float64"}
+    v, j = dec(b, i)
+    return f"{names[c]} {json.dumps(v)}", j
+
+
+def conns(_host, c2s, s2c, method=""):
+    def streams(path, skip):
+        b, out, i = open(path, "rb").read()[skip:], {}, 0
+        while i + 12 <= len(b):
+            _, typ, _, sid, ln = struct.unpack(">BBHII", b[i:i + 12])
+            i += 12
+            if typ == 0:
+                out.setdefault(sid, bytearray()).extend(b[i:i + ln])
+                i += ln
+        return out
+
+    def values(buf):  # (header, body, raw body bytes) pairs
+        i, out = 0, []
+        while i < len(buf):
+            h, i = dec(buf, i)
+            j = i
+            v, i = dec(buf, i)
+            out.append((h, v, bytes(buf[j:i])))
+        return out
+
+    req = {}
+    for sid, buf in streams(c2s, 1).items():
+        for h, v, _ in values(buf):
+            req[h.get("Seq")] = (h.get("ServiceMethod"), v)
+    rows = []
+    for sid, buf in streams(s2c, 0).items():
+        for h, v, raw in values(buf):
+            rows.append((h.get("Seq"), h.get("ServiceMethod"), h.get("Error"), v, raw))
+    for seq, m, err, v, raw in sorted(rows, key=lambda r: r[0]):
+        r = req.get(seq, (None, {}))[1]
+        mode = ",".join(k for k in ("AllowStale", "RequireConsistent") if isinstance(r, dict) and r.get(k)) or "default"
+        print(f"Seq {seq} {m} (request {mode}): {meta_line({'Error': err}, v)}")
+        if m == method:
+            print(json.dumps(typed(raw)[0], indent=1))
+
+
 def stub(_host, upstream, listen, fail):
     ls = socket.socket()
     ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -321,4 +474,5 @@ def stub(_host, upstream, listen, fail):
 
 if __name__ == "__main__":
     host, scen, *rest = sys.argv[1:]
-    {"calls": calls, "snap": snap, "snaphdr": snaphdr, "stub": stub}[scen](host, *rest)
+    {"calls": calls, "snap": snap, "snaphdr": snaphdr, "stub": stub, "meta": meta, "sized": sized,
+     "conns": conns}[scen](host, *rest)
