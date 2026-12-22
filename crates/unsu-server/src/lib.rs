@@ -18,13 +18,13 @@
 //!   host that reaches port 8300 can read and write KV entries, sessions and transactions over
 //!   `0x04`. A config that turns ACLs on (`acl.enabled`, or an `acl.default_policy` other than
 //!   `allow`) refuses start rather than run open. `verify_incoming` and network ACLs are the defence.
-//! - **Restore limits and installs** (rulings M4c-Q51, M4c-Q53). The node's own snapshot pairs
+//! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
-//!   `verify_server_hostname`); otherwise the install and its receive buffer are held to
-//!   `limits.restore_max_bytes` and `limits.restore_max_elements`. A cluster without verified
-//!   TLS whose state exceeds those limits must raise them to catch up its followers: a refused
-//!   install halts the follower (M4c-Q26).
+//!   `verify_server_hostname`); otherwise the install and its receive buffer are held to the
+//!   cluster-wide apply ceiling (16 GiB of `state.bin`, 2^28 elements, 4 GiB of staging), not
+//!   to the node's own `limits.restore_*`. A cluster without verified TLS whose state grows
+//!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26).
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
@@ -45,7 +45,13 @@
 //! - **Restore disk** (ruling M4c-Q91). A user restore of S bytes is staged on every server
 //!   (the file `staging` in the snapshot directory), a snapshot taken meanwhile keeps a copy
 //!   beside its pair, and the log holds the parts until the next snapshot purges it: about 2 S
-//!   to 3 S of disk per server.
+//!   to 3 S of disk per server. A server that runs out of disk while it stages or decodes
+//!   halts (FSM-2), on that server only.
+//! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up
+//!   to 4 GiB) and decodes up to 16 GiB of `state.bin` on every server, and snapshot builds and
+//!   sends hold a pair's archive and staging in memory. A server with less memory than the
+//!   archive needs is killed by the OOM killer and crash-loops replaying the entry; the
+//!   operator lowers `limits.restore_max_bytes` on every server that can lead.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.

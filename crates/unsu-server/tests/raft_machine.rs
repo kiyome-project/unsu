@@ -846,8 +846,41 @@ async fn install_with_verify_server_hostname_is_unlimited() {
 
 // req: RFT-003, FSM-3, FSM-2
 #[tokio::test]
-async fn install_without_verified_peers_uses_the_restore_limits() {
-    // ruling: M4c-Q53: an unauthenticated peer's snapshot is held to the restore limits.
+async fn follower_with_smaller_limits_installs_a_state_the_leader_accepted() {
+    // ruling: M4c-Q117: an unverified peer's snapshot is held to the cluster-wide apply
+    // ceiling, not to this node's restore limits.
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    let archive = small_archive();
+    let p = thirds(&archive);
+    a.apply(vec![
+        membership(1),
+        part(2, ID, &p, 0),
+        part(3, ID, &p, 1),
+        part(4, ID, &p, 2),
+        restore(5, ID, archive.len()),
+    ])
+    .await
+    .unwrap();
+    let snap = a
+        .get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    let halt = HaltCell::default();
+    let mut b = Machine::open(b_dir.path(), TINY, halt.clone(), clock()).unwrap();
+    b.apply(vec![kv_set(1, "x")]).await.unwrap();
+    transfer(snap, &mut b).await.unwrap();
+    assert_eq!(halt.get(), None);
+    assert_eq!(**b.reader().snapshot(), **a.reader().snapshot());
+    assert_eq!(b.applied(), Some(log_id(5)));
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn install_without_a_staging_drops_an_open_one() {
+    // ruling: M4c-Q104.
     let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut a = open(a_dir.path(), clock());
     a.apply(vec![membership(1), kv_set(2, "a"), kv_set(3, "b")])
@@ -859,29 +892,34 @@ async fn install_without_verified_peers_uses_the_restore_limits() {
         .build_snapshot()
         .await
         .unwrap();
-    let halt = HaltCell::default();
-    let mut b = Machine::open(b_dir.path(), TINY, halt.clone(), clock()).unwrap();
-    b.apply(vec![kv_set(1, "x")]).await.unwrap();
-    b.get_snapshot_builder()
+    let mut b = open(b_dir.path(), clock());
+    let p = thirds(&small_archive());
+    b.apply(vec![part(1, ID, &p, 0)]).await.unwrap();
+    assert!(b.staged().is_some());
+    transfer(snap, &mut b).await.unwrap();
+    assert_eq!(b.staged(), None);
+    assert!(!b_dir.path().join("staging").exists());
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn open_removes_a_leftover_staging() {
+    // ruling: M4c-Q104: the loaded pair has no staging, so none is left.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![kv_set(1, "a")]).await.unwrap();
+    m.get_snapshot_builder()
         .await
         .build_snapshot()
         .await
         .unwrap();
-    let before = pairs(b_dir.path());
-    assert!(transfer(snap, &mut b).await.is_err());
-    // ruling: M4c-Q26: a refused install halts, and nothing is deleted.
-    let reason = halt.get().unwrap();
-    assert!(reason.starts_with("snapshot install refused: "), "{reason}");
-    assert!(reason.contains("limit"), "{reason}");
-    assert_eq!(b.applied(), Some(log_id(1)));
-    assert_eq!(pairs(b_dir.path()), before);
-    // The receive buffer is capped by the limits too (M4c-Q15).
-    let mut buf = b.begin_receiving_snapshot().await.unwrap();
-    // ruling: M4c-Q91: the archive and a staging of the same bound.
-    let cap = 2 * (16 + 2 * 16 + (1 << 20));
-    buf.write_all(&vec![0; cap]).await.unwrap();
-    let err = buf.write_all(&[0]).await.unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::FileTooLarge);
+    let p = thirds(&small_archive());
+    m.apply(vec![part(2, ID, &p, 0)]).await.unwrap();
+    assert!(tmp.path().join("staging").exists());
+    drop(m);
+    let m = open(tmp.path(), clock());
+    assert_eq!(m.staged(), None);
+    assert!(!tmp.path().join("staging").exists());
 }
 
 // req: RFT-003, ARC-6

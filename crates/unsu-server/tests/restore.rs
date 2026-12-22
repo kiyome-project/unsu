@@ -359,3 +359,121 @@ fn archive_with_trailing_bytes_is_refused_before_propose() {
         "3072 unread uncompressed bytes remain".into(),
     );
 }
+
+/// The members of `archive`'s tar, by name and data.
+fn members(archive: &[u8]) -> Vec<(String, Vec<u8>)> {
+    use std::io::Read as _;
+    let mut tar = Vec::new();
+    flate2::read::GzDecoder::new(archive)
+        .read_to_end(&mut tar)
+        .unwrap();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while tar[at..at + 512].iter().any(|&b| b != 0) {
+        let h = &tar[at..at + 512];
+        let name = String::from_utf8(h[..100].split(|&b| b == 0).next().unwrap().to_vec()).unwrap();
+        let size = usize::from_str_radix(
+            std::str::from_utf8(&h[124..135])
+                .unwrap()
+                .trim_matches(['\0', ' ']),
+            8,
+        )
+        .unwrap();
+        out.push((name, tar[at + 512..at + 512 + size].to_vec()));
+        at += 512 + size.next_multiple_of(512);
+    }
+    out
+}
+
+/// A gzip of a tar of `entries` (name, tar type, data), with its two end blocks.
+fn tar_gz(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut tar = Vec::new();
+    for (name, kind, data) in entries {
+        let mut h = [0_u8; 512];
+        h[..name.len()].copy_from_slice(name.as_bytes());
+        h[100..108].copy_from_slice(b"0000600\0");
+        h[108..116].copy_from_slice(b"0000000\0");
+        h[116..124].copy_from_slice(b"0000000\0");
+        h[124..136].copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
+        h[136..148].copy_from_slice(b"00000000000\0");
+        h[148..156].copy_from_slice(b"        ");
+        h[156] = *kind;
+        h[257..263].copy_from_slice(b"ustar\0");
+        h[263..265].copy_from_slice(b"00");
+        let sum: u32 = h.iter().map(|&b| u32::from(b)).sum();
+        h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        tar.extend_from_slice(&h);
+        tar.extend_from_slice(data);
+        tar.resize(tar.len().next_multiple_of(512), 0);
+    }
+    tar.resize(tar.len() + 1024, 0);
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar).unwrap();
+    gz.finish().unwrap()
+}
+
+/// Host 1 restores `archive`, or refuses it before proposing anything.
+fn restored_or_refused(archive: Vec<u8>) -> Result<(), String> {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    let out = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let o = out.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        let before = last_log_index(&s);
+        let r = s.restore(archive).await;
+        if r.is_err() {
+            assert_eq!(last_log_index(&s), before);
+        }
+        *o.lock().unwrap() = Some(r.map(drop).map_err(|e| e.to_string()));
+        Ok(())
+    });
+    sim.run().unwrap();
+    out.lock().unwrap().take().unwrap()
+}
+
+// req: RFT-003, ARC-6, SNAP-001
+#[test]
+fn archive_with_pax_or_extra_members_is_refused_before_propose() {
+    // ruling: M4c-Q116: exactly the three regular files of snapshot.md §1, in order.
+    let m = members(&archive_with(5, &[("k".into(), b"v".to_vec())]));
+    let names: Vec<&str> = m.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["meta.json", "state.bin", "SHA256SUMS"]);
+    let (meta, state, sums) = (&m[0].1[..], &m[1].1[..], &m[2].1[..]);
+    // The rebuilt archive is accepted, so each refusal below is the layout's.
+    restored_or_refused(tar_gz(&[
+        ("meta.json", b'0', meta),
+        ("state.bin", b'0', state),
+        ("SHA256SUMS", b'0', sums),
+    ]))
+    .unwrap();
+    let pax = tar_gz(&[
+        ("meta.json", b'0', meta),
+        ("PaxHeaders/state.bin", b'x', b"18 path=state.bin\n"),
+        ("state.bin", b'0', state),
+        ("SHA256SUMS", b'0', sums),
+    ]);
+    assert_eq!(
+        restored_or_refused(pax).unwrap_err(),
+        "snapshot archive: expected the regular file state.bin, found \"PaxHeaders/state.bin\" of tar type 'x'"
+    );
+    let reordered = tar_gz(&[
+        ("meta.json", b'0', meta),
+        ("SHA256SUMS", b'0', sums),
+        ("state.bin", b'0', state),
+    ]);
+    assert_eq!(
+        restored_or_refused(reordered).unwrap_err(),
+        "snapshot archive: expected the regular file state.bin, found \"SHA256SUMS\" of tar type '0'"
+    );
+    let extra = tar_gz(&[
+        ("meta.json", b'0', meta),
+        ("state.bin", b'0', state),
+        ("SHA256SUMS", b'0', sums),
+        ("extra", b'0', b"x"),
+    ]);
+    assert!(restored_or_refused(extra).is_err());
+}

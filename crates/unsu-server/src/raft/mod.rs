@@ -55,11 +55,13 @@ pub const MAX_ENTRY: usize = (4 << 20) - (64 << 10);
 pub const RESTORE_PART: usize = MAX_ENTRY;
 
 /// The longest user archive that `RestorePart` entries stage, the same on every server (ruling
-/// M4c-Q115).
+/// M4c-Q115). Replicated semantics: servers that disagree on it answer the same entry
+/// differently, so it changes only with a log-format change (M4c-Q11).
 pub const RESTORE_ARCHIVE_CEILING: u64 = 4 << 30;
 
 /// The limits a `Restore` entry is decoded under, the same on every server so that servers
-/// whose `limits` differ cannot diverge (ruling M4c-Q115).
+/// whose `limits` differ cannot diverge (ruling M4c-Q115). Replicated semantics, like
+/// [`RESTORE_ARCHIVE_CEILING`]: it changes only with a log-format change (M4c-Q11).
 pub const APPLY_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
     archive: Limits {
         state_bin: RESTORE_MAX_BYTES_CEILING,

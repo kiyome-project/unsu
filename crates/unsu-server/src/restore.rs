@@ -2,7 +2,7 @@
 //! checks the archive under its own restore limits, then proposes it in `RestorePart` entries
 //! and a `Restore` entry, which every server applies from its own staged copy.
 
-use std::io;
+use std::sync::Arc;
 use std::time::Duration;
 
 use unsu_fsm::Applied;
@@ -50,16 +50,20 @@ impl Server {
     /// [`RestoreError`]: another restore runs here, the archive is refused, an entry is not
     /// committed, or the restore applied with an error or not in time.
     pub async fn restore(&self, archive: Vec<u8>) -> Result<Committed, RestoreError> {
-        let Ok(_slot) = self.0.snapshot_op.try_lock() else {
+        let Ok(slot) = Arc::clone(&self.0.snapshot_op).try_lock_owned() else {
             return Err(RestoreError::Busy);
         };
         let machine = self.0.machine.clone();
-        // ruling: M4c-Q92: the proposer's limits, before any part.
-        let archive =
-            tokio::task::spawn_blocking(move || machine.check_user(&archive).map(|_| archive))
-                .await
-                .map_err(|e| RestoreError::Refused(MachineError::Io(io::Error::other(e))))?
-                .map_err(RestoreError::Refused)?;
+        // ruling: M4c-Q92: the proposer's limits, before any part. The check owns the slot
+        // (Q102), so a caller that goes away does not free it while the check runs.
+        let checked = tokio::task::spawn_blocking(move || {
+            let checked = machine.check_user(&archive).map(|_| archive);
+            (slot, checked)
+        })
+        .await
+        .map_err(|e| RestoreError::Refused(MachineError::Archive(format!("check failed: {e}"))))?;
+        let (_slot, archive) = checked;
+        let archive = archive.map_err(RestoreError::Refused)?;
         let id = self.0.ids.generate().as_u128();
         let mut offset = 0;
         for bytes in archive.chunks(RESTORE_PART) {
@@ -80,10 +84,19 @@ impl Server {
             .0
             .propose_timeout
             .saturating_add(self.0.config.limits.rpc_client_timeout);
+        if let Some(reason) = self.halted() {
+            return Err(RestoreError::Propose(ProposeError::Halted(reason)));
+        }
+        let start = tokio::time::Instant::now();
+        // A deadline that passes while the lane is still held proposed nothing.
+        let Ok(_lane) = tokio::time::timeout(deadline, self.0.lane.read()).await else {
+            return Err(RestoreError::Propose(ProposeError::Timeout));
+        };
+        let left = deadline.saturating_sub(start.elapsed());
         let restore = LogEntry::Restore { id, len: offset };
-        let committed = match self.propose_entry(restore, deadline).await {
-            Err(ProposeError::Timeout) => return Err(RestoreError::NotApplied(deadline)),
-            r => r.map_err(RestoreError::Propose)?,
+        let committed = match tokio::time::timeout(left, self.write_entry(restore)).await {
+            Err(_) => return Err(RestoreError::NotApplied(deadline)),
+            Ok(r) => r.map_err(RestoreError::Propose)?,
         };
         match committed.applied {
             Applied::Error(e) => Err(RestoreError::Applied(e)),
@@ -97,7 +110,6 @@ mod tests {
     #![allow(clippy::unwrap_used)] // test-only
 
     use std::cell::RefCell;
-    use std::sync::Arc;
 
     use tokio::sync::Notify;
 

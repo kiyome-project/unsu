@@ -14,8 +14,9 @@
 //!   pairs are kept. Opening removes leftovers of an interrupted write and
 //!   loads the newest pair that reads, falling back to the older one.
 //! - **User restores (M4c-Q91, Q104).** `RestorePart` entries stage an
-//!   archive in the file `staging`; a `Restore` entry decodes it with no
-//!   limits in `spawn_blocking` and installs it at log index `r` with
+//!   archive in the file `staging`, up to a cluster-wide ceiling; a `Restore`
+//!   entry decodes it under the cluster-wide apply limits (M4c-Q115), not the
+//!   node's own, in `spawn_blocking`, and installs it at log index `r` with
 //!   `base = max(base, A + 1 - r)` for the archive `Index` `A` (M4c-Q36). A
 //!   snapshot taken while a staging is open carries it: its ID ends in
 //!   `-<id as 32 hex digits>-<len>`, the pair keeps `<n>.stage`, and its data
@@ -137,6 +138,11 @@ pub enum MachineError {
     // rpc.md §9.17 r
     #[error("{0} unread uncompressed bytes remain")]
     Unread(u64),
+    /// A user archive whose tar is not exactly the three members of `snapshot.md` §1, as
+    /// regular files in that order (ruling M4c-Q116).
+    // unsu text
+    #[error("snapshot archive: {0}")]
+    Archive(String),
     /// Bytes after the archive's gzip stream (ruling M4c-Q115).
     // unsu text
     #[error("snapshot archive has {0} bytes after its gzip stream")]
@@ -216,11 +222,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Machine {
     /// The machine keeping its snapshots in `dir`, from whose newest
     /// readable snapshot it starts. User restores
-    /// ([`check_user`](Self::check_user)) must stay within `limits`,
-    /// and so must installs from the leader unless
-    /// [`with_verified_peers`](Self::with_verified_peers); its own pairs
-    /// need not (rulings M4c-Q51, M4c-Q53). `clock` dates the snapshots it
-    /// builds.
+    /// ([`check_user`](Self::check_user)) must stay within `limits`;
+    /// installs from the leader stay within the cluster-wide apply ceiling
+    /// unless [`with_verified_peers`](Self::with_verified_peers), and its own
+    /// pairs are not limited (rulings M4c-Q51, Q53, Q117). `clock` dates the
+    /// snapshots it builds.
     ///
     /// # Errors
     /// [`MachineError`] when the directory cannot be read, or no pair in it
@@ -291,19 +297,22 @@ impl Machine {
 
     /// This machine with installs from the leader unlimited when `verified`, that is when every
     /// Raft peer is authenticated as a server (`verify_server_hostname` with TLS); otherwise an
-    /// install and its receive buffer are held to the restore limits (ruling M4c-Q53).
+    /// install and its receive buffer are held to the cluster-wide apply ceiling (rulings
+    /// M4c-Q53, Q117).
     #[must_use]
     pub fn with_verified_peers(mut self, verified: bool) -> Self {
         self.verified_peers = verified;
         self
     }
 
-    /// The limits of an install from the leader (ruling M4c-Q53).
+    /// The limits of an install from the leader (ruling M4c-Q53): the apply ceiling, not this
+    /// node's limits, so a follower with smaller limits takes any state the cluster accepted
+    /// (ruling M4c-Q117).
     fn install_limits(&self) -> RestoreLimits {
         if self.verified_peers {
             NO_RESTORE_LIMITS
         } else {
-            self.limits
+            APPLY_RESTORE_LIMITS
         }
     }
 
@@ -336,8 +345,15 @@ impl Machine {
     /// nothing (rulings M4c-Q51, Q92).
     ///
     /// # Errors
-    /// [`MachineError::Snapshot`] when the archive is refused, and
-    /// [`MachineError::IndexTooLarge`] for an `Index` of 2^63 or more.
+    /// - [`MachineError::Snapshot`] when the archive does not read or is over
+    ///   the limits, a raw length over `state_bin + 2 × small_member + 1 MiB`
+    ///   included (`TooLarge` of the `archive`; ruling M4c-Q115);
+    /// - [`MachineError::ArchiveTooLarge`] over the staging ceiling (Q115);
+    /// - [`MachineError::IndexTooLarge`] for an `Index` of 2^63 or more (Q114);
+    /// - [`MachineError::Unread`] and [`MachineError::AfterGzip`] for bytes
+    ///   after the tar or the gzip stream (Q115);
+    /// - [`MachineError::Archive`] for a tar that is not exactly the three
+    ///   regular files of `snapshot.md` §1 in order (Q116).
     pub fn check_user(
         &self,
         archive: &[u8],
@@ -720,38 +736,71 @@ fn raw_ceiling() -> u64 {
     RESTORE_ARCHIVE_CEILING
 }
 
-/// Refuses bytes after the tar's end blocks (rpc.md §9.17 r) or after the gzip stream of
-/// `archive`, which read as an archive already; `cap` bounds the uncompressed bytes read
-/// after the tar (ruling M4c-Q115).
-fn check_end(archive: &[u8], cap: u64) -> Result<(), MachineError> {
+/// The members of an archive, in order (`snapshot.md` §1).
+const MEMBERS: [&str; 3] = ["meta.json", "state.bin", "SHA256SUMS"];
+
+/// Refuses an `archive` that read as one already unless its tar is exactly [`MEMBERS`] as
+/// regular files and nothing follows the tar's end blocks (rpc.md §9.17 r) or its gzip stream
+/// (rulings M4c-Q115, Q116). Everything it decompresses is capped at `bound` (the members and
+/// the tar's overhead) plus a window of 1 MiB after the tar.
+fn check_end(archive: &[u8], bound: u64) -> Result<(), MachineError> {
+    // ruling: M4c-Q116: one cap on the whole decompressed stream.
+    let cap = bound.saturating_add(1 << 20);
     let mut gz = flate2::bufread::GzDecoder::new(archive);
-    let mut block = [0_u8; 512];
-    // Each header names the bytes of its data, padded to 512; a zero block ends the tar.
-    loop {
-        gz.read_exact(&mut block)?;
-        if block.iter().all(|&b| b == 0) {
-            break;
-        }
-        let size = tar_size(&block).ok_or_else(|| io::Error::other("tar header size"))?;
-        let padded = size
-            .checked_next_multiple_of(512)
-            .ok_or_else(|| io::Error::other("tar header size"))?;
-        if io::copy(&mut (&mut gz).take(padded), &mut io::sink())? != padded {
-            return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
-        }
-    }
-    // Go's tar reader ends at a second zero block.
-    let mut second = Vec::new();
-    (&mut gz).take(512).read_to_end(&mut second)?;
-    let mut unread = io::copy(&mut (&mut gz).take(cap.saturating_add(1)), &mut io::sink())?;
-    if unread > cap {
-        let e = SnapshotError::TooLarge {
+    let mut tar = (&mut gz).take(cap.saturating_add(1));
+    let too_large = || {
+        MachineError::Snapshot(SnapshotError::TooLarge {
             member: "archive",
             limit: cap,
-        };
-        return Err(e.into());
+        })
+    };
+    // An error once the cap is used up is the cap's.
+    let fail = |left: u64, e: io::Error| {
+        if left == 0 {
+            too_large()
+        } else {
+            MachineError::Archive(e.to_string())
+        }
+    };
+    let mut block = [0_u8; 512];
+    for name in MEMBERS {
+        let read = tar.read_exact(&mut block);
+        read.map_err(|e| fail(tar.limit(), e))?;
+        let found = text(&block, 0..100);
+        let kind = block.get(156).copied().unwrap_or(0);
+        // ruling: M4c-Q116: no PAX (`x`, `g`) or GNU (`L`, `K`, `S`) entries, which a reader may
+        // apply to the next member; `0` and NUL are regular files.
+        if !matches!(kind, b'0' | 0) || found != name || !text(&block, 345..500).is_empty() {
+            return Err(MachineError::Archive(format!(
+                "expected the regular file {name}, found {found:?} of tar type {:?}",
+                char::from(kind)
+            )));
+        }
+        let padded = tar_size(&block)
+            .and_then(|size| size.checked_next_multiple_of(512))
+            .ok_or_else(|| MachineError::Archive(format!("{name}: bad tar size")))?;
+        let copied = io::copy(&mut (&mut tar).take(padded), &mut io::sink());
+        if copied.map_err(|e| fail(tar.limit(), e))? != padded {
+            return Err(fail(tar.limit(), io::ErrorKind::UnexpectedEof.into()));
+        }
     }
-    if second.len() < 512 || second.iter().any(|&b| b != 0) {
+    // Go's tar reader ends at two zero blocks.
+    let mut end = Vec::new();
+    let read = (&mut tar).take(1024).read_to_end(&mut end);
+    read.map_err(|e| fail(tar.limit(), e))?;
+    let (first, second) = end.split_at(end.len().min(512));
+    if first.iter().any(|&b| b != 0) {
+        return Err(MachineError::Archive(format!(
+            "a member after {}",
+            MEMBERS.join(", ")
+        )));
+    }
+    let rest = io::copy(&mut tar, &mut io::sink());
+    let mut unread = rest.map_err(|e| fail(tar.limit(), e))?;
+    if tar.limit() == 0 {
+        return Err(too_large());
+    }
+    if second.iter().any(|&b| b != 0) {
         unread = unread.saturating_add(u64::try_from(second.len()).unwrap_or(u64::MAX));
     }
     if unread > 0 {
@@ -763,6 +812,13 @@ fn check_end(archive: &[u8], cap: u64) -> Result<(), MachineError> {
             u64::try_from(n).unwrap_or(u64::MAX),
         )),
     }
+}
+
+/// A NUL-terminated header field.
+fn text(header: &[u8; 512], at: std::ops::Range<usize>) -> String {
+    let field = header.get(at).unwrap_or_default();
+    let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+    String::from_utf8_lossy(field.get(..end).unwrap_or_default()).into_owned()
 }
 
 /// The data size in a tar header: octal, or base-256 when the first byte has its high bit.
@@ -1129,5 +1185,38 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(m.staged(), Some((4, 100)));
         RAW_CEILING.with(|c| c.set(None));
+    }
+
+    // req: ARC-6
+    #[test]
+    fn check_end_bounds_total_decompressed_bytes() {
+        // ruling: M4c-Q116: 32 MiB of zeros after the tar, in about 32 KiB of gzip.
+        let meta = kiyome_snapshot::SnapshotMeta::new(1, 1, 0, Configuration::default(), 0);
+        let archive = Fsm::new().save(Vec::new(), &meta, 0).unwrap();
+        let mut tar = Vec::new();
+        flate2::read::GzDecoder::new(&archive[..])
+            .read_to_end(&mut tar)
+            .unwrap();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&tar).unwrap();
+        let zeros = vec![0; 1 << 20];
+        for _ in 0..32 {
+            gz.write_all(&zeros).unwrap();
+        }
+        let bomb = gz.finish().unwrap();
+        assert!(bomb.len() < 1 << 20, "{}", bomb.len());
+        let bound = 64 << 10;
+        let start = std::time::Instant::now();
+        let err = check_end(&bomb, bound).unwrap_err();
+        assert!(start.elapsed() < Duration::from_secs(2));
+        let cap = bound + (1 << 20);
+        assert!(
+            matches!(
+                err,
+                MachineError::Snapshot(SnapshotError::TooLarge { limit, .. }) if limit == cap
+            ),
+            "{err}"
+        );
+        check_end(&archive, bound).unwrap();
     }
 }
