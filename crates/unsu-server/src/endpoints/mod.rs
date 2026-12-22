@@ -55,14 +55,22 @@ fn no_leader() -> Reply {
     Err(ErrorReply::from(NO_LEADER))
 }
 
-/// The most forwarded blocking reads one client IP has in flight on a follower.
-// ruling: M4c-Q81
-const BLOCKING_PER_IP: usize = 64;
+/// The most forwarded blocking reads one client IP has in flight on a follower: above the 150
+/// to 201 one agent keeps open (`rpc.md` §9.6).
+// ruling: M4c-Q85 (supersedes Q81's count)
+const BLOCKING_PER_IP: usize = 512;
 
-/// The most detached forwarded blocking reads on a follower, all clients together: below the
-/// 256 streams of the forwarding pool (ruling M4c-Q60).
-// ruling: M4c-Q84
-pub(crate) const DETACHED_MAX: usize = 192;
+/// The most detached forwarded blocking reads on a follower, all clients together: the 16
+/// blocking sessions of 256 streams each (`forward::BLOCKING_SESSIONS`).
+// ruling: M4c-Q85 (supersedes Q84's count)
+pub(crate) const DETACHED_MAX: usize = 4096;
+
+/// The most bytes of bodies the detached forwarded blocking reads of a follower keep, all
+/// together. It counts bodies only: while a reply comes back, each read also holds that reply,
+/// which the forwarding pool takes up to its `max_value` of 64 MiB (ruling M4c-Q60), so the
+/// memory can briefly reach that much per read (final review m5).
+// ruling: M4c-Q85
+pub(crate) const DETACHED_BYTES: usize = 64 << 20;
 
 /// The largest body of a forwarded blocking read, which its detached task keeps a copy of.
 // ruling: M4c-Q84
@@ -119,7 +127,7 @@ impl Server {
                                 "a forwarded blocking query body is limited to {DETACHED_BODY_MAX} bytes"
                             )));
                         }
-                        // ruling: M4c-Q81: refused, not queued.
+                        // ruling: M4c-Q81, Q85: refused, not queued.
                         let slot = blocking.map(|_| {
                             IpSlot::take(&self.0.blocking_ips, peer.ip(), BLOCKING_PER_IP)
                         });
@@ -137,27 +145,10 @@ impl Server {
                             // ruling: M4c-Q81 (amended): a blocking read runs detached, holding
                             // its slot and its stream to the leader until the leader answers or
                             // `until` passes, whatever the client does; the client only awaits it.
-                            Some(slot) => {
-                                // ruling: M4c-Q84: refused, not queued.
-                                let Ok(permit) = Arc::clone(&self.0.detached).try_acquire_owned()
-                                else {
-                                    // unsu text
-                                    return Err(ErrorReply::from(format!(
-                                        "more than {DETACHED_MAX} blocking queries forwarded by this server"
-                                    )));
-                                };
-                                let (server, addr, body) = (self.clone(), addr, body.clone());
-                                let detached = tokio::spawn(async move {
-                                    let (_slot, _permit) = (slot, permit);
-                                    // Stopped by `shutdown`, answered as no leader.
-                                    let forwarded =
-                                        server.forward(&addr, method, &body, true, until);
-                                    let run = server.0.stop.run_until_cancelled(forwarded).await;
-                                    run.unwrap_or_else(|| Some(no_leader()))
-                                });
-                                // The task does not panic; a cancelled one answers as no leader.
-                                detached.await.unwrap_or_else(|_| Some(no_leader()))
-                            }
+                            Some(slot) => match self.detached(slot, &addr, method, &body, until) {
+                                Ok(detached) => detached.await,
+                                Err(refused) => return Err(refused),
+                            },
                             None => self.forward(&addr, method, &body, false, until).await,
                         };
                         match forwarded {
@@ -200,6 +191,47 @@ impl Server {
                 return no_leader();
             }
         }
+    }
+
+    /// Runs a forwarded blocking read detached, with its client IP's `slot` and permits for
+    /// its count and its body's bytes, or refuses it at once when either bound is full (rulings
+    /// M4c-Q84, Q85). The future gives what [`forward`](Self::forward) gives.
+    fn detached(
+        &self,
+        slot: IpSlot,
+        addr: &str,
+        method: Method,
+        body: &[u8],
+        until: Instant,
+    ) -> Result<impl Future<Output = Option<Reply>> + use<>, ErrorReply> {
+        let Ok(permit) = Arc::clone(&self.0.detached).try_acquire_owned() else {
+            // unsu text
+            return Err(ErrorReply::from(format!(
+                "more than {DETACHED_MAX} blocking queries forwarded by this server"
+            )));
+        };
+        // The body is at most DETACHED_BODY_MAX, so it fits a u32.
+        let bytes = u32::try_from(body.len()).ok().and_then(|n| {
+            Arc::clone(&self.0.detached_bytes)
+                .try_acquire_many_owned(n)
+                .ok()
+        });
+        let Some(bytes) = bytes else {
+            // unsu text
+            return Err(ErrorReply::from(format!(
+                "more than {DETACHED_BYTES} bytes of blocking queries forwarded by this server"
+            )));
+        };
+        let (server, addr, body) = (self.clone(), addr.to_owned(), body.to_vec());
+        let detached = tokio::spawn(async move {
+            let (_slot, _permit, _bytes) = (slot, permit, bytes);
+            // Stopped by `shutdown`, answered as no leader.
+            let forwarded = server.forward(&addr, method, &body, true, until);
+            let run = server.0.stop.run_until_cancelled(forwarded).await;
+            run.unwrap_or_else(|| Some(no_leader()))
+        });
+        // The task does not panic; a cancelled one answers as no leader.
+        Ok(async move { detached.await.unwrap_or_else(|_| Some(no_leader())) })
     }
 
     /// Whether `ensure_linearizable` confirmed this server's leadership before `deadline`.

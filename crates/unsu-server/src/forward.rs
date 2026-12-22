@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -18,6 +19,12 @@ use crate::server::leading;
 // rpc.md §1: the TLS upgrade byte and the msgpack-RPC yamux session byte.
 const RPC_TLS: u8 = 0x03;
 const RPC_MULTIPLEX_V2: u8 = 0x04;
+
+/// The streams of one forwarding session (ruling M4c-Q60).
+const STREAMS: usize = 256;
+
+/// The most sessions to one leader for blocking reads (ruling M4c-Q85).
+pub(crate) const BLOCKING_SESSIONS: usize = 16;
 
 /// A call to the leader, behind a trait object so `Server` is not generic over the network.
 pub(crate) trait Forward: Send + Sync {
@@ -35,19 +42,61 @@ pub(crate) trait Forward: Send + Sync {
     fn forget(&self, addr: &str);
 }
 
-/// The two forwarding sessions to the leader (ruling M4c-Q60), for the leader last called: a
-/// call to another address drops them (ruling M4c-Q82).
+/// The forwarding sessions to the leader, for the leader last called: one for calls (ruling
+/// M4c-Q60) and up to [`BLOCKING_SESSIONS`] for blocking reads (ruling M4c-Q85). A call to
+/// another address drops them (ruling M4c-Q82).
 pub(crate) struct Forwarder<N: Net> {
     net: N,
     cfg: PoolConfig,
     pools: Mutex<Option<Pools<N>>>,
 }
 
-/// The pools of one leader.
+/// The pools of one leader; each pool holds one session to it.
 struct Pools<N: Net> {
     addr: String,
     calls: Arc<Pool<N>>,
-    blocking: Arc<Pool<N>>,
+    blocking: Vec<Arc<Lane<N>>>,
+}
+
+/// A blocking-read session and its calls in flight.
+struct Lane<N: Net> {
+    pool: Pool<N>,
+    calls: AtomicUsize,
+}
+
+/// One call in flight on a lane, counted until dropped.
+struct InFlight<N: Net>(Arc<Lane<N>>);
+
+impl<N: Net> InFlight<N> {
+    fn new(lane: &Arc<Lane<N>>) -> Self {
+        lane.calls.fetch_add(1, Ordering::Relaxed);
+        Self(Arc::clone(lane))
+    }
+}
+
+impl<N: Net> Drop for InFlight<N> {
+    fn drop(&mut self) {
+        self.0.calls.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+impl<N: Net> Forwarder<N> {
+    /// The lane with the fewest calls in flight; a new one only when every lane is at its
+    /// stream limit and fewer than [`BLOCKING_SESSIONS`] are open (ruling M4c-Q85).
+    fn lane(&self, lanes: &mut Vec<Arc<Lane<N>>>) -> InFlight<N> {
+        let calls = |l: &Arc<Lane<N>>| l.calls.load(Ordering::Relaxed);
+        match lanes.iter().min_by_key(|l| calls(l)) {
+            Some(l) if calls(l) < STREAMS || lanes.len() >= BLOCKING_SESSIONS => InFlight::new(l),
+            _ => {
+                let lane = Arc::new(Lane {
+                    pool: Pool::new(self.net.clone(), self.cfg.clone()),
+                    calls: AtomicUsize::new(0),
+                });
+                lanes.push(Arc::clone(&lane));
+                InFlight::new(&lane)
+            }
+        }
+    }
 }
 
 impl<N: Net> Forward for Forwarder<N> {
@@ -59,21 +108,24 @@ impl<N: Net> Forward for Forwarder<N> {
         blocking: bool,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, CallError>> + Send + 'a>> {
         let mut pools = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
-        let current = match pools.take() {
+        let mut current = match pools.take() {
             Some(p) if p.addr == addr => p,
             _ => Pools {
                 addr: addr.to_owned(),
                 calls: Arc::new(Pool::new(self.net.clone(), self.cfg.clone())),
-                blocking: Arc::new(Pool::new(self.net.clone(), self.cfg.clone())),
+                blocking: Vec::new(),
             },
         };
-        let pool = Arc::clone(if blocking {
-            &current.blocking
+        let call: Pin<Box<dyn Future<Output = _> + Send + 'a>> = if blocking {
+            // Counted from here: a call dropped before it runs is uncounted with it.
+            let lane = self.lane(&mut current.blocking);
+            Box::pin(async move { lane.0.pool.call(addr, method, body).await })
         } else {
-            &current.calls
-        });
+            let pool = Arc::clone(&current.calls);
+            Box::pin(async move { pool.call(addr, method, body).await })
+        };
         *pools = Some(current);
-        Box::pin(async move { pool.call(addr, method, body).await })
+        call
     }
 
     fn forget(&self, addr: &str) {
@@ -96,7 +148,7 @@ pub(crate) fn forwarder<N: Net>(net: N, cfg: &Config, tls: Option<&RpcTls>) -> F
     });
     // ruling: M4c-Q60 (M4-Q4).
     p.max_value = 64 << 20;
-    p.max_streams = 256;
+    p.max_streams = STREAMS;
     p.connect_timeout = cfg.limits.rpc_handshake_timeout;
     p.header_options = Options::consul();
     // ruling: M4c-Q82: each call carries its own deadline, so the pool sets none.

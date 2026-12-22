@@ -25,6 +25,19 @@
 //!   `limits.restore_max_bytes` and `limits.restore_max_elements`. A cluster without verified
 //!   TLS whose state exceeds those limits must raise them to catch up its followers: a refused
 //!   install halts the follower (M4c-Q26).
+//! - **Local blocking reads hold listener budget** (Task 16 review M5). A blocking read served
+//!   on this server (on the leader, or a stale read) keeps its body, up to 4 MiB, charged to
+//!   the `0x04` listener budget of 256 MiB for its whole wait, up to 637.5 s. 64 such reads
+//!   refuse every other `0x04` call on the port, followers' forwarded writes included, until
+//!   one ends; Raft on `0x55` has its own budget. A fix needs kiyome-rpc to release the body's
+//!   permit after decoding.
+//! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
+//!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
+//!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
+//!   flight on one session (`rpc.md` §9.6).
+//! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
+//!   isolated leader, its default reads answer from its own state, as Consul's default mode
+//!   allows. `RequireConsistent` is the defence.
 
 mod endpoints;
 mod forward;
