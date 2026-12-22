@@ -51,6 +51,8 @@ uuid = { version = "1.28.0", features = ["v4"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std"] }
 rustls-webpki = "0.103.17"
 tokio-rustls = "0.26"
+# yamux client in unsu-rpc tests; kiyome-rpc's pin (ADR-0015)
+yamux = "0.14.1"
 zeroize = "1.9.2"
 # async runtime, for the servers and the tests
 tokio = { version = "1.53.3", features = ["rt", "time", "macros", "io-util", "net", "sync", "rt-multi-thread"] }

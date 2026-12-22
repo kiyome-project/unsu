@@ -1,0 +1,293 @@
+//! Replay of recorded Consul 2.1.1 server-port traffic through `dispatch_table()` and the RPC
+//! layer (`rpc.md` §2, §8.5, §9.2; ADR-0015), on turmoil.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only crate
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::net::SocketAddr;
+use std::path::Path;
+
+use kiyome_codec::Value;
+use kiyome_rpc::{Closed, Reply, Router};
+use support::{LONG, Pki, Server, Setup, connect, exchange, sim, stub};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use unsu_rpc::{GO_RAFT_REASON_0X01, Route};
+
+fn data(path: &str) -> Vec<u8> {
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data")
+            .join(path),
+    )
+    .unwrap()
+}
+
+/// One yamux frame (`rpc.md` §2): `(type, flags, stream id, payload)`; stops at an incomplete
+/// frame.
+fn frames(mut buf: &[u8]) -> Vec<(u8, u16, u32, Vec<u8>)> {
+    let mut out = Vec::new();
+    while let Some(h) = buf.get(..12) {
+        let flags = u16::from_be_bytes([h[2], h[3]]);
+        let id = u32::from_be_bytes([h[4], h[5], h[6], h[7]]);
+        let len = u32::from_be_bytes([h[8], h[9], h[10], h[11]]) as usize;
+        let payload = if h[1] == 0 {
+            match buf.get(12..12 + len) {
+                Some(p) => p.to_vec(),
+                None => break,
+            }
+        } else {
+            Vec::new()
+        };
+        buf = &buf[12 + payload.len()..];
+        out.push((h[1], flags, id, payload));
+    }
+    out
+}
+
+/// yamux flag FIN (`rpc.md` §2).
+const FIN: u16 = 4;
+
+/// Per stream: the msgpack values of its data frames, in order, and whether a FIN came.
+fn streams(buf: &[u8]) -> BTreeMap<u32, (Vec<Value>, bool)> {
+    let mut bytes: BTreeMap<u32, (Vec<u8>, bool)> = BTreeMap::new();
+    for (kind, flags, id, payload) in frames(buf) {
+        if id == 0 {
+            continue;
+        }
+        let s = bytes.entry(id).or_default();
+        if kind == 0 {
+            s.0.extend(payload);
+        }
+        s.1 |= flags & FIN != 0;
+    }
+    bytes
+        .into_iter()
+        .map(|(id, (mut rest, fin))| {
+            let mut values = Vec::new();
+            // A value cut off at the end is not decoded yet.
+            while let Ok((v, used)) = kiyome_codec::from_slice_partial::<Value>(rest.as_slice()) {
+                values.push(v);
+                rest.drain(..used);
+            }
+            (id, (values, fin))
+        })
+        .collect()
+}
+
+/// `(Seq, ServiceMethod)` of a header value.
+fn seq_method(v: &Value) -> (u64, String) {
+    (
+        v.get("Seq").and_then(Value::as_u64).unwrap_or_default(),
+        v.get("ServiceMethod")
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_owned(),
+    )
+}
+
+/// `(SYN window updates, data frames, stream ids)` of a `0x04` recording's client side; every
+/// frame is one of the two (`rpc.md` §2).
+fn yamux_counts(c2s: &[u8]) -> Counts {
+    let f = frames(&c2s[1..]);
+    let used: usize = f.iter().map(|(_, _, _, p)| 12 + p.len()).sum();
+    assert_eq!(used, c2s.len() - 1, "ends on a frame boundary");
+    let syn = f
+        .iter()
+        .filter(|(k, fl, ..)| *k == 1 && fl & 1 != 0)
+        .count();
+    let data = f.iter().filter(|(k, ..)| *k == 0).count();
+    assert_eq!(syn + data, f.len());
+    let mut ids: Vec<u32> = f.iter().map(|f| f.2).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    (syn, data, ids)
+}
+
+type Counts = (usize, usize, Vec<u32>);
+
+#[derive(Debug, Clone, Copy)]
+enum Want {
+    Served(Route),
+    Refused(&'static str),
+    TlsHandshake,
+}
+
+/// Answers every call with the empty map.
+#[derive(Clone)]
+struct AllOk;
+
+impl Router for AllOk {
+    fn call(
+        &self,
+        _method: String,
+        _body: Vec<u8>,
+        _peer: SocketAddr,
+    ) -> impl Future<Output = Reply> + Send {
+        std::future::ready(Ok(vec![0x80]))
+    }
+}
+
+// req: WIRE-005
+// req: WIRE-006
+// req: WIRE-007
+// rpc.md §8.5: the 9 recorded connections, routed by dispatch_table().
+#[test]
+fn replays_rpc_port_captures() {
+    use Want::{Refused, Served, TlsHandshake};
+    let not_yet = Refused("not served before M4c-2"); // ruling: M4c-Q19
+    let go_raft = Refused(GO_RAFT_REASON_0X01);
+    // rpc.md §8.5, in capture order: the type byte, the outcome and the c2s yamux counts.
+    let conns: [(&str, u8, Want, Option<Counts>); 9] = [
+        ("plain/client-to-server-2/000", 0x08, not_yet, None),
+        (
+            "plain/client-to-server-2/001",
+            0x04,
+            Served(Route::Rpc),
+            Some((1, 10, vec![1])),
+        ),
+        ("plain/server-1-to-server-2/000", 0x01, go_raft, None),
+        ("plain/server-1-to-server-2/001", 0x01, go_raft, None),
+        (
+            "plain/server-1-to-server-2/002",
+            0x04,
+            Served(Route::Rpc),
+            Some((1, 6, vec![1])),
+        ),
+        (
+            "plain/server-2-to-server-1/000",
+            0x04,
+            Served(Route::Rpc),
+            Some((3, 17, vec![1, 3, 5])),
+        ),
+        ("plain/server-2-to-server-1/001", 0x08, not_yet, None),
+        ("tls/client-to-server/000", 0x03, TlsHandshake, None),
+        ("tls/client-to-server/001", 0x03, TlsHandshake, None),
+    ];
+    let pki = Pki::new();
+    let mut sim = sim();
+    // TLS from a throwaway CA: the recorded keys are gone, so no handshake can finish.
+    let server = Server::start(
+        &mut sim,
+        Setup {
+            cfg: pki.listener(false),
+            ..Setup::new(stub())
+        },
+    );
+    let s = server.clone();
+    sim.client("agent", async move {
+        let (mut syn, mut data_frames) = (0, 0);
+        for (i, (name, byte, want, counts)) in conns.into_iter().enumerate() {
+            let c2s = data(&format!("rpc-port/{name}.c2s"));
+            assert_eq!(c2s[0], byte, "{name}");
+            exchange(&c2s).await;
+            let r = s.wait_reports(i + 1).await.pop().unwrap();
+            match want {
+                Served(route) => assert_eq!((r.route, &r.closed), (Some(route), &None), "{name}"),
+                Refused(reason) => {
+                    assert_eq!(r.route, None, "{name}");
+                    assert_eq!(r.closed, Some(Closed::Refused(reason)), "{name}");
+                }
+                TlsHandshake => {
+                    assert_eq!(r.route, None, "{name}");
+                    assert!(
+                        matches!(r.closed, Some(Closed::Handshake(_))),
+                        "{name}: {r:?}"
+                    );
+                }
+            }
+            if let Some(counts) = counts {
+                let got = yamux_counts(&c2s);
+                assert_eq!(got, counts, "{name}");
+                syn += got.0;
+                data_frames += got.1;
+            }
+        }
+        // rpc.md §8.5 totals: 38 yamux frames client to server.
+        assert_eq!(syn + data_frames, 38);
+        Ok(())
+    });
+    sim.run().unwrap();
+    replays_m3_session();
+}
+
+/// Replays `conns/000` and reads until `done` holds for the server's streams.
+async fn replay_m3(done: impl Fn(&BTreeMap<u32, (Vec<Value>, bool)>) -> bool) -> Vec<u8> {
+    let c2s = data("m3/000.c2s");
+    assert_eq!(c2s[0], 0x04);
+    let mut s = connect().await;
+    s.write_all(&c2s).await.unwrap();
+    // Keep the connection open until the replies are in: a client close ends the session.
+    let mut got = Vec::new();
+    let mut buf = [0u8; 8192];
+    tokio::time::timeout(LONG, async {
+        while !done(&streams(&got)) {
+            let n = s.read(&mut buf).await.unwrap();
+            assert!(n > 0, "server closed early");
+            got.extend_from_slice(&buf[..n]);
+        }
+    })
+    .await
+    .unwrap();
+    got
+}
+
+/// rpc.md §2, §9.2, ruling M4c-Q20: the M3 session through `RpcRouter` answers each stream's
+/// first call `can't find service`, then ends the stream; a router that answers all gets all 22.
+fn replays_m3_session() {
+    let c2s = data("m3/000.c2s");
+    let requests = streams(&c2s[1..]);
+    // rpc.md §2: 22 requests (header and body each) on streams 1 and 3.
+    let headers: BTreeMap<u32, Vec<(u64, String)>> = requests
+        .iter()
+        .map(|(id, (values, _))| (*id, values.iter().step_by(2).map(seq_method).collect()))
+        .collect();
+    assert_eq!(headers.keys().copied().collect::<Vec<_>>(), [1, 3]);
+    assert_eq!(headers.values().map(Vec::len).sum::<usize>(), 22);
+
+    let mut sim = sim();
+    let server = Server::start(&mut sim, Setup::new(stub()));
+    let want = headers.clone();
+    sim.client("agent", async move {
+        let got = replay_m3(|s| s.len() == 2 && s.values().all(|(_, fin)| *fin)).await;
+        for (id, (values, fin)) in streams(&got) {
+            assert!(fin, "stream {id}");
+            // One reply: the header and the empty map.
+            assert_eq!(values.len(), 2, "stream {id}: {values:?}");
+            let (seq, sm) = want[&id][0].clone();
+            assert_eq!(seq_method(&values[0]), (seq, sm.clone()));
+            let error = values[0].get("Error").and_then(Value::as_str).unwrap();
+            assert_eq!(error, format!("rpc: can't find service {sm}"));
+            assert_eq!(kiyome_codec::to_vec(&values[1]).unwrap(), [0x80]);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+    drop(server);
+
+    let mut sim = support::sim();
+    let server = Server::start(&mut sim, Setup::new(AllOk));
+    sim.client("agent", async move {
+        let count = |s: &BTreeMap<u32, (Vec<Value>, bool)>| {
+            s.values().map(|(v, _)| v.len() / 2).sum::<usize>()
+        };
+        let got = replay_m3(|s| count(s) == 22).await;
+        let got: BTreeMap<u32, Vec<(u64, String)>> = streams(&got)
+            .into_iter()
+            .map(|(id, (values, _))| (id, values.iter().step_by(2).map(seq_method).collect()))
+            .collect();
+        // In request order on each stream, each with its request's Seq.
+        assert_eq!(got, headers);
+        Ok(())
+    });
+    sim.run().unwrap();
+    let streams = server.streams.lock().unwrap();
+    assert!(streams.iter().all(|r| r.closed.is_none()), "{streams:?}");
+}

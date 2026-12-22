@@ -2521,9 +2521,19 @@ name = "unsu-rpc"
 version = "0.1.0"
 dependencies = [
  "kiyome-codec",
+ "kiyome-raft",
  "kiyome-rpc",
+ "proptest",
+ "rcgen",
+ "rustls",
+ "rustls-webpki",
  "serde",
+ "tempfile",
  "tokio",
+ "tokio-util",
+ "turmoil",
+ "unsu-structs",
+ "yamux",
 ]
 
 [[package]]

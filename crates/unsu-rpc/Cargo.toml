@@ -11,8 +11,26 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[dev-dependencies]
+[dependencies]
 kiyome-codec.workspace = true
-kiyome-rpc = { workspace = true, features = ["turmoil"] }
+kiyome-raft.workspace = true
+kiyome-rpc.workspace = true
+rustls.workspace = true
+rustls-webpki.workspace = true
 serde.workspace = true
 tokio.workspace = true
+unsu-structs.workspace = true
+
+[dev-dependencies]
+kiyome-rpc = { workspace = true, features = ["turmoil"] }
+proptest.workspace = true
+rcgen.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tokio-util.workspace = true
+turmoil.workspace = true
+yamux.workspace = true
+
+# The rustls-webpki package's library is named `webpki`, which machete does not map.
+[package.metadata.cargo-machete]
+ignored = ["rustls-webpki"]
