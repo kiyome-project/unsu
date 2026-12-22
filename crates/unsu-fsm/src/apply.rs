@@ -8,11 +8,11 @@
 //! unchanged and the next entry may use `index + 1`.
 
 use MessageType as M;
-use kiyome_snapshot::Limits;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use unsu_state::{Reader, Snapshot, Store, Write, write};
 
-use crate::snapshot::DEFAULT_RESTORE_LIMITS;
+use crate::snapshot::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_structs::{
     AutopilotSetConfigRequest, Coordinates, DeregisterRequest, KVSRequest, PreparedQueryRequest,
     RegisterRequest, SessionRequest, SystemMetadataRequest, TombstoneRequest, TxnRequest,
@@ -180,7 +180,7 @@ impl MessageType {
 }
 
 /// What an applied entry answers the submitter with.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Applied {
     /// Nothing to answer (registrations, tombstones, coordinates, metadata,
     /// the no-op checkpoint, a skipped unknown type).
@@ -224,8 +224,8 @@ pub enum ApplyError {
 /// The replicated state machine: the store plus the apply.
 pub struct Fsm {
     pub(crate) store: Store,
-    /// Size limits a restored archive must stay within.
-    pub(crate) restore_limits: Limits,
+    /// Limits a restored archive must stay within.
+    pub(crate) restore_limits: RestoreLimits,
 }
 
 impl Default for Fsm {
@@ -252,7 +252,7 @@ impl Fsm {
     /// [`restore`](Self::restore) reads, instead of
     /// [`DEFAULT_RESTORE_LIMITS`].
     #[must_use]
-    pub fn with_restore_limits(mut self, limits: Limits) -> Self {
+    pub fn with_restore_limits(mut self, limits: RestoreLimits) -> Self {
         self.restore_limits = limits;
         self
     }
