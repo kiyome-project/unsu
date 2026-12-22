@@ -4,8 +4,9 @@
 # Black box, as rpc-behaviour.sh: a private `--internal` podman network, static addresses, joins by address,
 # nothing published, no agent with egress; the probe container sits only on that network.
 # Runs on the host because it starts containers:
-#   m4c-probes.sh ITEM RUN     ITEM a | b | c | d | ef | g ... w; RUN a name (1, 2); writes M4c-ITEM-RUN.txt beside this file
+#   m4c-probes.sh ITEM RUN     ITEM a | b | c | d | ef | g ... x; RUN a name (1, 2); writes M4c-ITEM-RUN.txt beside this file
 # M4c-2 runs use NET=unsu-m4c2 P=10.89.234 PFX=m4c2, M4c-2b runs (items o to w) NET=unsu-m4c3 P=10.89.235 PFX=m4c3
+# The M4c-2b2 run (item x, task 31 Step 0) uses NET=unsu-m4c4 P=10.89.238 PFX=m4c4.
 # (any free private subnet works).
 # WORK (default: a new temp dir) keeps the snapshot archives and the raw tap logs; they are not committed
 # (archives hold the cluster's throwaway CA key, as in rpc/consul-2.1.1-phase1).
@@ -768,8 +769,58 @@ item_w() {
     podman unpause "$PFX-$P2N" >/dev/null || echo "(unpause failed)"
 }
 
+item_x() { # M4c-2b2 task 31 Step 0 (rpc.md 9.18); run with NET=unsu-m4c4 P=10.89.238 PFX=m4c4
+    note "x0. build m4c_h2stub.go (Go standard library) in the dev image, --network none"
+    podman run --rm --network none -v "$WORK:/work:z" -v "$HERE/m4c_h2stub.go:/src/main.go:ro,z" --entrypoint sh "$DEV_IMAGE" -c \
+        'set -e; mkdir -p /tmp/m && cd /tmp/m && cp /src/main.go . && go mod init m4c >/dev/null 2>&1 && CGO_ENABLED=0 go build -o /work/h2stub .'
+    local sub u k n
+    get() { # URL LABEL: one HTTP GET on the client agent, headers and body
+        note "x2. GET $1 on the client agent ($2)"
+        podman exec "$PFX-c" curl -s -m 60 -D - -w '\n(HTTP %{http_code}, %{time_total} s)\n' "http://127.0.0.1:8500$1" |
+            grep -viE '^(date|content-length):'
+    }
+    for sub in 1 0; do
+        note "x1. client agent behind a stub server; SUB=$sub (1: 0x08 Subscribe refused with grpc-status 12, 0: 0x08 relayed)"
+        podman create --name "$PFX-s1" --network "$NET" --ip "$P.11" "$CONSUL_IMAGE" agent -datacenter=$DC -bind="$P.11" \
+            -client=0.0.0.0 -server -bootstrap-expect=1 -node=server-1 -node-id=00000000-0000-4000-8000-000000000001 >/dev/null
+        podman init "$PFX-s1" >/dev/null
+        echo "table ip m4c { chain pre { type nat hook prerouting priority dstnat; ip saddr $P.31 tcp dport 8300 redirect to :8431; }; }" |
+            podman run -i --rm --network "container:$PFX-s1" --cap-add NET_ADMIN --entrypoint nft "$CONSUL_IMAGE" -f -
+        podman run -d --name "$PFX-stub" --network "container:$PFX-s1" -v "$RP/rpc_probe.py:/probe/rpc_probe.py:ro,z" \
+            -v "$HERE/m4c_probe.py:/probe/m4c_probe.py:ro,z" --entrypoint python3 "$PROBE_IMAGE" \
+            -I /probe/m4c_probe.py x stub "$P.11" 8431 0 "$([ $sub = 1 ] && echo 127.0.0.1:8432)" >/dev/null
+        [ $sub = 1 ] && podman run -d --name "$PFX-h2stub" --network "container:$PFX-s1" -v "$WORK:/work:z" \
+            --entrypoint /work/h2stub "$PROBE_IMAGE" 127.0.0.1:8432 "$P.11:8300" >/dev/null
+        podman start "$PFX-s1" >/dev/null
+        leader_wait s1
+        reg '{"Node":"n-web","Address":"192.0.2.9","Service":{"ID":"web","Service":"web","Port":80},"Check":{"CheckID":"c-web","Name":"c-web","ServiceID":"web","Status":"passing"}}'
+        agent c 31 -node=client-1 -node-id=00000000-0000-4000-8000-000000000004 -retry-join="$P.11"
+        sleep 30
+        podman exec "$PFX-c" consul members
+        for k in 1 2; do
+            for u in '/v1/health/service/web?index=1&wait=2s' '/v1/health/service/web?cached'; do get "$u" "call $k"; done
+        done
+        get /v1/health/service/web "extra: no index, not cached"
+        note "x3. 60 s with no call, then the blocking call once more"
+        sleep 60
+        get '/v1/health/service/web?index=1&wait=2s' "call 3, 60 s later"
+        note "x4. for 60 s: the blocking call again, 1 s after each answer (one line per call)"
+        podman exec "$PFX-c" sh -c 'end=$(($(date +%s) + 60)); while [ "$(date +%s)" -lt $end ]; do t=$(date -u +%T)
+            r=$(curl -s -m 60 -D /tmp/h -o /tmp/b -w "HTTP %{http_code} %{time_total} s" "http://127.0.0.1:8500/v1/health/service/web?index=1&wait=2s")
+            printf "%s %s index %s backend %s body %s\n" "$t" "$r" "$(sed -n "s/^X-Consul-Index: *//Ip" /tmp/h | tr -d "\r")" \
+                "$(sed -n "s/^X-Consul-Query-Backend: *//Ip" /tmp/h | tr -d "\r")" "$(head -c 24 /tmp/b)"; sleep 1; done'
+        sleep 5
+        note "stub log (SUB=$sub)"
+        podman logs "$PFX-stub" 2>&1
+        if [ $sub = 1 ]; then note "h2 stub log"; podman logs "$PFX-h2stub" 2>&1; fi
+        note "client agent log (SUB=$sub)"
+        podman logs "$PFX-c" 2>&1
+        for n in c stub h2stub s1; do podman rm -f -t 0 "$PFX-$n" >/dev/null 2>&1 || true; done
+    done
+}
+
 case $ITEM in
-    a | b | c | d | ef | g | h | i | j | k | l | m | n | o | p | q | r | s | t | u | v | w) "item_$ITEM" 2>&1 | tee "$HERE/M4c-$ITEM-$RUN.txt" ;;
+    a | b | c | d | ef | g | h | i | j | k | l | m | n | o | p | q | r | s | t | u | v | w | x) "item_$ITEM" 2>&1 | tee "$HERE/M4c-$ITEM-$RUN.txt" ;;
     *) sed -n '2,8p' "$0"; exit 2 ;;
 esac
 echo "WORK=$WORK"

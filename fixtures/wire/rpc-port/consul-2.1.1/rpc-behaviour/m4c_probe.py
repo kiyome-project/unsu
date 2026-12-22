@@ -28,9 +28,11 @@ usage: m4c_probe.py HOST SCENARIO [ARGS...]
   mkbad SRC OUTDIR                 writes the refused 0x05 archives of item r, built from the archive SRC, to OUTDIR
   snap: env SNAPDC (when not empty) sets the header's Datacenter; OP other than 0 sends FILE as a restore does
   (m4c-probes.sh passes HOLD, HC, SNAPDC and FRESH into the probe container; nothing else reaches it)
-  stub UPSTREAM LISTEN FAIL        server stub for a client agent: relays msgpack-RPC to UPSTREAM:8300 but answers
+  stub UPSTREAM LISTEN FAIL [H2]   server stub for a client agent: relays msgpack-RPC to UPSTREAM:8300 but answers
                                    Operator.FeatureGateGet itself with the unknown-method error when FAIL is 1;
-                                   any first byte other than 0x04 is piped through unchanged
+                                   any first byte other than 0x04 is piped through unchanged, except that with H2
+                                   (HOST:PORT, task 31 item x) a 0x08 connection is piped without its first byte to
+                                   m4c_h2stub.go there
 """
 import json
 import os
@@ -472,7 +474,7 @@ def conns(_host, c2s, s2c, method=""):
             print(json.dumps(typed(raw)[0], indent=1))
 
 
-def stub(_host, upstream, listen, fail):
+def stub(_host, upstream, listen, fail, h2=""):
     ls = socket.socket()
     ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     ls.bind(("0.0.0.0", int(listen)))
@@ -487,6 +489,12 @@ def stub(_host, upstream, listen, fail):
         if first == b"\x04":
             d = Downstream(c, upstream, fail == "1", cn)
             threading.Thread(target=d.run, daemon=True).start()
+        elif first == b"\x08" and h2:
+            host, port = h2.rsplit(":", 1)
+            u = socket.create_connection((host, int(port)))
+            log(f"conn {cn}: 0x08 piped to the h2 stub {h2}")
+            threading.Thread(target=pipe, args=(c, u), daemon=True).start()
+            threading.Thread(target=pipe, args=(u, c), daemon=True).start()
         else:
             u = socket.create_connection((upstream, 8300))
             u.sendall(first)
