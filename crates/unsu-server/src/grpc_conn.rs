@@ -47,7 +47,8 @@ const UNIMPLEMENTED: u8 = 12;
 pub(crate) const RELAYS_MAX: usize = 4;
 
 /// The authorities [`Server::grpc_authorities`] keeps.
-// shortcut: a test hook, so only the latest are kept; a real one would count per peer.
+// shortcut: a test hook, so only the latest are kept and nothing counts per peer; upgrade if
+// anything other than tests reads it.
 const AUTHORITIES_KEPT: usize = 64;
 
 /// A call's answer: the response head, the body (one gRPC message or none), and the trailers.
