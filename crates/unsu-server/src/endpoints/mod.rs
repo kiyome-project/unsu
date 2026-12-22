@@ -24,7 +24,7 @@ use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
 
 use crate::forward::Leader;
-use crate::listen::{IpSlot, WaitedSlot, wait_slot};
+use crate::listen::{IpSlot, NoSlot, WriteSlot};
 use crate::{ProposeError, Server};
 use read::{WithMeta, block, longest_wait, query_meta, wait_time};
 
@@ -77,9 +77,18 @@ pub(crate) const DETACHED_MAX: usize = 4096;
 pub(crate) const DETACHED_BYTES: usize = 64 << 20;
 
 /// The most writes one client IP has in flight on this server, served or forwarded; more wait
-/// for a slot. Members of the Raft configuration are not counted.
+/// for a slot.
 // ruling: M4c-Q110 (amended)
 const WRITES_PER_IP: usize = 64;
+
+/// The most writes a member of the Raft configuration has in flight on this server: a follower
+/// forwards all its clients' writes from its own IP.
+// ruling: M4c-Q113
+const WRITES_PER_MEMBER: usize = 256;
+
+/// The most writes that wait for a slot of one IP; more are refused.
+// ruling: M4c-Q113
+const WRITES_WAITING_PER_IP: usize = 256;
 
 /// The most writes served on this server at once, all clients together; more wait.
 // ruling: M4c-Q110 (amended)
@@ -160,15 +169,23 @@ impl Server {
                         let extra = blocking
                             .map_or(self.0.propose_timeout, |o| longest_wait(o.max_query_time));
                         let until = deadline + extra;
-                        // ruling: M4c-Q110 (amended): a write waits for its client's slot, held
-                        // until the forward ends; at `until` it ends as a forward timing out.
-                        let _slot = match class {
-                            Class::Write => match self.client_write_slot(peer.ip(), until).await {
-                                Ok(slot) => slot,
-                                Err(()) => return Err(prefixed(CallError::Timeout)),
-                            },
+                        // ruling: M4c-Q110 (amended), Q113: a write waits for its client's slot,
+                        // within the hold, and holds it until the forward ends.
+                        let write_slot = match class {
+                            Class::Write => {
+                                match self.client_write_slot(peer.ip(), deadline).await {
+                                    Ok(slot) => Some(slot),
+                                    Err(Some(refused)) => return Err(refused),
+                                    Err(None) => return no_leader(),
+                                }
+                            }
                             _ => None,
                         };
+                        // ruling: M4c-Q113: the leader may have changed during the wait.
+                        let now = self.leader_of(&self.0.raft.metrics().borrow());
+                        if write_slot.is_some() && now != Some(Leader::Other(addr.clone())) {
+                            continue;
+                        }
                         let forwarded = match slot.flatten() {
                             // ruling: M4c-Q81 (amended), Q89: a blocking read runs detached,
                             // holding its slot and its stream to the leader until the leader
@@ -246,8 +263,10 @@ impl Server {
     ) -> (Served, Body) {
         // Not proposed: the hold's end, as for a write that timed out (review M3).
         let timed_out = || Err(ErrorReply::from(NO_LEADER).into());
-        let Ok(slot) = self.client_write_slot(peer.ip(), deadline).await else {
-            return (timed_out(), body);
+        let slot = match self.client_write_slot(peer.ip(), deadline).await {
+            Ok(slot) => slot,
+            Err(Some(refused)) => return (Err(Refusal::Reply(refused)), body),
+            Err(None) => return (timed_out(), body),
         };
         let permit = Arc::clone(&self.0.writes).acquire_owned();
         let permit = self
@@ -279,26 +298,33 @@ impl Server {
             .unwrap_or_else(|_| (Err(Refusal::Changed), Body::new(Vec::new())))
     }
 
-    /// Waits until `until` for a write slot of client IP `ip` (ruling M4c-Q110 (amended)). A
-    /// member of the Raft configuration takes none: a follower forwards its clients' writes
-    /// from its own IP, and it caps them per client itself. `Err` at `until` or at shutdown.
+    /// Waits until `until` for a write slot of client IP `ip` (rulings M4c-Q110 (amended),
+    /// Q113): one of [`WRITES_PER_IP`], or of [`WRITES_PER_MEMBER`] for a member of the Raft
+    /// configuration, which forwards its clients' writes from its own IP. `Err(None)` at `until`
+    /// or at shutdown; `Err(Some(_))` when [`WRITES_WAITING_PER_IP`] already wait.
     async fn client_write_slot(
         &self,
         ip: IpAddr,
         until: Instant,
-    ) -> Result<Option<WaitedSlot>, ()> {
-        if self.is_member(ip) {
-            return Ok(None);
-        }
-        let slot = wait_slot(&self.0.write_ips, &self.0.write_freed, ip, WRITES_PER_IP);
+    ) -> Result<WriteSlot, Option<ErrorReply>> {
+        let cap = if self.is_member(ip) {
+            WRITES_PER_MEMBER
+        } else {
+            WRITES_PER_IP
+        };
+        let slot = self.0.write_slots.take(ip, cap, WRITES_WAITING_PER_IP);
         match self
             .0
             .stop
             .run_until_cancelled(tokio::time::timeout_at(until, slot))
             .await
         {
-            Some(Ok(slot)) => Ok(Some(slot)),
-            Some(Err(_)) | None => Err(()),
+            Some(Ok(Ok(slot))) => Ok(slot),
+            // unsu text
+            Some(Ok(Err(NoSlot::Full))) => Err(Some(ErrorReply::from(format!(
+                "more than {WRITES_WAITING_PER_IP} writes waiting for this address"
+            )))),
+            Some(Ok(Err(NoSlot::Closed)) | Err(_)) | None => Err(None),
         }
     }
 
@@ -309,7 +335,11 @@ impl Server {
         m.membership_config
             .membership()
             .nodes()
-            .any(|(_, n)| n.addr.parse::<SocketAddr>().is_ok_and(|a| a.ip() == ip))
+            // ruling: M4c-Q113: compared as canonical IPs.
+            .any(|(_, n)| {
+                let a = n.addr.parse::<SocketAddr>();
+                a.is_ok_and(|a| a.ip().to_canonical() == ip.to_canonical())
+            })
     }
 
     /// Runs a forwarded blocking read detached, with its client IP's `slot` and permits for

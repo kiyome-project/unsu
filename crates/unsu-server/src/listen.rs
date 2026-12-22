@@ -9,7 +9,7 @@ use std::time::Duration;
 use kiyome_rpc::rustls::pki_types::ServerName;
 use kiyome_rpc::{Body, Conn, ErrorReply, Handler, ListenerConfig, Reply, serve_session};
 use tokio::io::AsyncReadExt as _;
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{Endpoints, Request, Route, RpcRouter, authorize_server_conn, session_config};
 
@@ -179,6 +179,8 @@ pub(crate) struct IpSlot {
 
 impl IpSlot {
     pub(crate) fn take(ips: &IpSlots, ip: IpAddr, max: usize) -> Option<Self> {
+        // ruling: M4c-Q113: an IPv4-mapped IPv6 source counts as its IPv4 address.
+        let ip = ip.to_canonical();
         let mut open = ips.lock().unwrap_or_else(PoisonError::into_inner);
         let n = open.entry(ip).or_insert(0);
         if *n >= max {
@@ -204,39 +206,116 @@ impl Drop for IpSlot {
     }
 }
 
-/// An [`IpSlot`] that wakes the waiters of [`wait_slot`] once it is free.
-pub(crate) struct WaitedSlot {
-    slot: Option<IpSlot>,
-    freed: Arc<Notify>,
+/// Write slots by client IP (rulings M4c-Q110 (amended), Q113): a semaphore per IP, waited on
+/// in FIFO order, one wake-up per freed slot. An IP's entry goes once no write holds or waits
+/// for one of its slots.
+#[derive(Default)]
+pub(crate) struct WriteSlots(Mutex<HashMap<IpAddr, WriteEntry>>);
+
+/// One IP's slots, and the writes that hold or wait for one.
+struct WriteEntry {
+    slots: Arc<Semaphore>,
+    cap: usize,
+    users: usize,
+    waiting: usize,
 }
 
-impl Drop for WaitedSlot {
+/// A write that holds or waits for a slot of `ip`; dropping it ends that.
+struct WriteUser {
+    slots: Arc<WriteSlots>,
+    ip: IpAddr,
+    waiting: bool,
+}
+
+impl Drop for WriteUser {
     fn drop(&mut self) {
-        // Freed before the wake-up, so a waiter woken finds it.
-        drop(self.slot.take());
-        self.freed.notify_waiters();
+        let mut ips = self.slots.lock();
+        if let Some(e) = ips.get_mut(&self.ip) {
+            e.users -= 1;
+            e.waiting -= usize::from(self.waiting);
+            if e.users == 0 {
+                ips.remove(&self.ip);
+            }
+        }
     }
 }
 
-/// One of at most `max` slots of `ip`, waiting for one to be freed when all are taken.
-pub(crate) async fn wait_slot(
-    ips: &IpSlots,
-    freed: &Arc<Notify>,
-    ip: IpAddr,
-    max: usize,
-) -> WaitedSlot {
-    loop {
-        // Registered before the look, so a slot freed in between still wakes it.
-        let notified = freed.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        if let Some(slot) = IpSlot::take(ips, ip, max) {
-            return WaitedSlot {
-                slot: Some(slot),
-                freed: Arc::clone(freed),
+/// A write slot of a client IP; dropping it frees the slot for the IP's first waiter.
+pub(crate) struct WriteSlot {
+    _permit: OwnedSemaphorePermit,
+    _user: WriteUser,
+}
+
+/// Why no write slot was given.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NoSlot {
+    /// `wait_max` writes already wait for one of the IP's slots.
+    Full,
+    /// The IP's semaphore was closed; it never is.
+    Closed,
+}
+
+impl WriteSlots {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<IpAddr, WriteEntry>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// One of `cap` slots of `ip`, waiting in FIFO order behind at most `wait_max` other
+    /// writes, or [`NoSlot::Full`] at once. `cap` applies when the IP has no entry yet.
+    pub(crate) async fn take(
+        self: &Arc<Self>,
+        ip: IpAddr,
+        cap: usize,
+        wait_max: usize,
+    ) -> Result<WriteSlot, NoSlot> {
+        // ruling: M4c-Q113: an IPv4-mapped IPv6 source counts as its IPv4 address.
+        let ip = ip.to_canonical();
+        let (slots, now, mut user) = {
+            let mut ips = self.lock();
+            let e = ips.entry(ip).or_insert_with(|| WriteEntry {
+                slots: Arc::new(Semaphore::new(cap)),
+                cap,
+                users: 0,
+                waiting: 0,
+            });
+            // A free permit means nobody waits: freed permits go to waiters first.
+            let now = Arc::clone(&e.slots).try_acquire_owned().ok();
+            if now.is_none() {
+                if e.waiting >= wait_max {
+                    return Err(NoSlot::Full);
+                }
+                e.waiting += 1;
+            }
+            e.users += 1;
+            let user = WriteUser {
+                slots: Arc::clone(self),
+                ip,
+                waiting: now.is_none(),
             };
-        }
-        notified.await;
+            (Arc::clone(&e.slots), now, user)
+        };
+        let permit = if let Some(p) = now {
+            p
+        } else {
+            let p = slots.acquire_owned().await.map_err(|_| NoSlot::Closed)?;
+            if let Some(e) = self.lock().get_mut(&ip) {
+                e.waiting -= 1;
+            }
+            user.waiting = false;
+            p
+        };
+        Ok(WriteSlot {
+            _permit: permit,
+            _user: user,
+        })
+    }
+
+    /// The slots held now, all IPs together.
+    pub(crate) fn held(&self) -> usize {
+        self.lock()
+            .values()
+            .map(|e| e.cap - e.slots.available_permits())
+            .sum()
     }
 }
 
@@ -259,5 +338,88 @@ impl Endpoints for Endpoint {
                 None => Err(ErrorReply::from("server stopped")),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv6Addr;
+
+    use super::*;
+
+    const IP: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+
+    // req: ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn slot_waits_are_fifo_and_wake_one() {
+        let slots = Arc::new(WriteSlots::default());
+        let mut held = slots.take(IP, 1, 8).await.unwrap();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let mut waiters = Vec::new();
+        for i in 0..3 {
+            let (s, o) = (Arc::clone(&slots), Arc::clone(&order));
+            waiters.push(tokio::spawn(async move {
+                let slot = s.take(IP, 1, 8).await.unwrap();
+                o.lock().unwrap().push(i);
+                slot
+            }));
+            // Each waiter queues before the next one starts.
+            tokio::task::yield_now().await;
+        }
+        // ruling: M4c-Q113: a freed slot wakes exactly one waiter, the first in line.
+        for (i, waiter) in waiters.into_iter().enumerate() {
+            drop(held);
+            for _ in 0..3 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(*order.lock().unwrap(), (0..=i).collect::<Vec<_>>());
+            assert_eq!(slots.held(), 1);
+            held = waiter.await.unwrap();
+        }
+    }
+
+    // req: ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn waiters_beyond_the_bound_are_refused() {
+        let slots = Arc::new(WriteSlots::default());
+        let _held = slots.take(IP, 1, 2).await.unwrap();
+        let waiters: Vec<_> = (0..2)
+            .map(|_| {
+                let s = Arc::clone(&slots);
+                tokio::spawn(async move { s.take(IP, 1, 2).await.map(drop) })
+            })
+            .collect();
+        tokio::task::yield_now().await;
+        // ruling: M4c-Q113: two wait, the third is refused at once.
+        assert_eq!(slots.take(IP, 1, 2).await.err(), Some(NoSlot::Full));
+        for w in waiters {
+            w.abort();
+        }
+    }
+
+    // req: ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn ipv4_mapped_source_counts_as_ipv4() {
+        let slots = Arc::new(WriteSlots::default());
+        let mapped = IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc000, 0x0201));
+        let _held = slots.take(IP, 1, 0).await.unwrap();
+        // ruling: M4c-Q113: the same IP, so no slot is left and no wait is allowed.
+        assert_eq!(slots.take(mapped, 1, 0).await.err(), Some(NoSlot::Full));
+    }
+
+    // req: ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn unused_entries_are_removed() {
+        let slots = Arc::new(WriteSlots::default());
+        let held = slots.take(IP, 1, 1).await.unwrap();
+        let waiter = {
+            let s = Arc::clone(&slots);
+            tokio::spawn(async move { s.take(IP, 1, 1).await.map(drop) })
+        };
+        tokio::task::yield_now().await;
+        waiter.abort();
+        let _ = waiter.await;
+        drop(held);
+        assert!(slots.lock().is_empty());
     }
 }

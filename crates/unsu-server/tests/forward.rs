@@ -1463,7 +1463,7 @@ fn follower_caps_writes_per_client_before_forwarding() {
 
 // req: WIRE-004, ARC-6
 #[test]
-fn leader_does_not_cap_a_member_ip_per_client() {
+fn member_ip_is_not_held_to_the_client_cap() {
     let mut sim = sim(120);
     let c = Cluster::start(
         &mut sim,
@@ -1496,8 +1496,8 @@ fn leader_does_not_cap_a_member_ip_per_client() {
         rpc(&addr(f), "KVS.Apply", &kvs("set", "warm", "")).await?;
         *shared.lock().unwrap() = Some((f, Vec::new()));
         let mine = sets(f, "t/", 64);
-        // ruling: M4c-Q110 (amended): the follower's IP is a member's, so the leader counts no
-        // client slot for it, and only the server's cap bounds its writes.
+        // ruling: M4c-Q110 (amended), Q113: the follower's IP is a member's, so the leader holds
+        // it to the member cap of 256, not the client cap of 64.
         let mut most = (0, 0);
         loop {
             let (detached, slots) = (s.detached_writes(), s.client_writes());
@@ -1510,8 +1510,8 @@ fn leader_does_not_cap_a_member_ip_per_client() {
             }
             tokio::time::sleep(TICK).await;
         }
-        assert!(most.0 > 64 && most.0 <= 1024, "{most:?}");
-        assert_eq!(most.1, 0);
+        assert!(most.0 > 64 && most.0 <= 256, "{most:?}");
+        assert_eq!(most.0, most.1);
         for w in mine {
             w.await??;
         }
@@ -1607,6 +1607,87 @@ fn detached_writes_stop_at_shutdown() {
             // Answered that the leader changed, or cut with the session.
             assert!(w.await?.is_err());
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn member_ip_is_capped_at_256_writes() {
+    let mut sim = sim(120);
+    let c = Cluster::start(
+        &mut sim,
+        5,
+        &Opts {
+            ip_addrs: true,
+            ..Opts::default()
+        },
+    );
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        c.converged(&c.all()).await?;
+        let f = but(&c, leader)[0];
+        rpc(&addr(f), "KVS.Apply", &kvs("set", "warm", "")).await?;
+        // The leader and one follower apart from the other three: no quorum, so writes wait
+        // for a commit until their hold ends, and the follower keeps forwarding to the leader.
+        let others: Vec<usize> = c
+            .all()
+            .into_iter()
+            .filter(|i| ![leader, f].contains(i))
+            .collect();
+        isolate(leader, &others);
+        isolate(f, &others);
+        let s = c.server(leader).unwrap();
+        // ruling: M4c-Q89, Q109: each cycle's client resets its calls; the writes they started
+        // on the leader run on, holding the follower's member slots.
+        for cycle in 1..=5 {
+            let held = calls(f, "KVS.Apply", &kvs("set", "w", ""), 64);
+            let want = (64 * cycle).min(256);
+            wait_until("the cycle's writes", || s.detached_writes() == want).await?;
+            tokio::time::sleep(20 * TICK).await;
+            // ruling: M4c-Q113: never more than 256 for one member IP.
+            assert_eq!(
+                (s.detached_writes(), s.client_writes()),
+                (want, want),
+                "cycle {cycle}"
+            );
+            for h in held {
+                h.abort();
+            }
+        }
+        wait_until("the writes to end", || s.detached_writes() == 0).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn more_than_256_waiting_writes_per_ip_are_refused() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = cut_off(&c).await?;
+        let s = c.server(leader).unwrap();
+        // 64 hold a slot, 256 wait for one.
+        let held = calls(leader, "KVS.Apply", &kvs("set", "w", ""), 320);
+        wait_until("64 writes", || s.detached_writes() == 64).await?;
+        tokio::time::sleep(20 * TICK).await;
+        // ruling: M4c-Q113: refused at once (unsu text).
+        let (refused, took) = timed(leader, "KVS.Apply", &kvs("set", "w", "")).await;
+        let text = "more than 256 writes waiting for this address";
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == text),
+            "{refused:?}"
+        );
+        assert!(took <= AT_ONCE, "{took:?}");
+        // Each ends with its hold.
+        for h in held {
+            assert!(h.await?.is_err());
+        }
+        assert_eq!(s.client_writes(), 0);
         Ok(())
     });
     sim.run().unwrap();

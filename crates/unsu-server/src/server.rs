@@ -27,7 +27,7 @@ use unsu_rpc::{Endpoints, LISTENER_BUDGET, RaftConnector, Request, dispatch_tabl
 use unsu_structs::go::quote;
 
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
-use crate::listen::{IpSlots, Serving, listener_config};
+use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
@@ -300,10 +300,9 @@ pub(crate) struct Inner {
     pub(crate) detached: Arc<Semaphore>,
     /// Permits for the bytes of their bodies, one per byte (ruling M4c-Q85).
     pub(crate) detached_bytes: Arc<Semaphore>,
-    /// Writes served or forwarded here by client IP, the wake-up of those waiting for a slot,
-    /// and the permits of the writes served here (ruling M4c-Q110 (amended)).
-    pub(crate) write_ips: IpSlots,
-    pub(crate) write_freed: Arc<tokio::sync::Notify>,
+    /// Writes served or forwarded here by client IP, and the permits of the writes served
+    /// here (rulings M4c-Q110 (amended), Q113).
+    pub(crate) write_slots: Arc<WriteSlots>,
     pub(crate) writes: Arc<Semaphore>,
     /// The reads inside `block` now.
     pub(crate) blocking_reads: AtomicUsize,
@@ -417,8 +416,7 @@ impl Server {
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
             detached_bytes: Arc::new(Semaphore::new(crate::endpoints::DETACHED_BYTES)),
-            write_ips: IpSlots::default(),
-            write_freed: Arc::default(),
+            write_slots: Arc::default(),
             writes: Arc::new(Semaphore::new(crate::endpoints::WRITES_MAX)),
             blocking_reads: AtomicUsize::new(0),
             listener_budget: Arc::new(Semaphore::new(LISTENER_BUDGET)),
@@ -502,16 +500,11 @@ impl Server {
         crate::endpoints::WRITES_MAX - self.0.writes.available_permits()
     }
 
-    /// The writes holding a client IP's slot on this server, served here or forwarded (ruling
-    /// M4c-Q110 (amended)).
+    /// The writes holding an IP's slot on this server, served here or forwarded (rulings
+    /// M4c-Q110 (amended), Q113).
     #[must_use]
     pub fn client_writes(&self) -> usize {
-        let ips = self
-            .0
-            .write_ips
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        ips.values().sum()
+        self.0.write_slots.held()
     }
 
     /// The reads waiting in a blocking query on this server now.
