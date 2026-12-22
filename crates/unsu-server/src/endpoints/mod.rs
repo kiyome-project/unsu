@@ -6,7 +6,7 @@ mod read;
 mod session;
 mod txn;
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -24,7 +24,7 @@ use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
 
 use crate::forward::Leader;
-use crate::listen::IpSlot;
+use crate::listen::{IpSlot, WaitedSlot, wait_slot};
 use crate::{ProposeError, Server};
 use read::{WithMeta, block, longest_wait, query_meta, wait_time};
 
@@ -76,12 +76,13 @@ pub(crate) const DETACHED_MAX: usize = 4096;
 // ruling: M4c-Q85
 pub(crate) const DETACHED_BYTES: usize = 64 << 20;
 
-/// The most writes served on this server that one client IP has in flight.
-// ruling: M4c-Q110
+/// The most writes one client IP has in flight on this server, served or forwarded; more wait
+/// for a slot. Members of the Raft configuration are not counted.
+// ruling: M4c-Q110 (amended)
 const WRITES_PER_IP: usize = 64;
 
-/// The most writes in flight on this server, all clients together.
-// ruling: M4c-Q110
+/// The most writes served on this server at once, all clients together; more wait.
+// ruling: M4c-Q110 (amended)
 pub(crate) const WRITES_MAX: usize = 1024;
 
 /// The largest body of a forwarded blocking read, which its detached task keeps a copy of.
@@ -159,6 +160,15 @@ impl Server {
                         let extra = blocking
                             .map_or(self.0.propose_timeout, |o| longest_wait(o.max_query_time));
                         let until = deadline + extra;
+                        // ruling: M4c-Q110 (amended): a write waits for its client's slot, held
+                        // until the forward ends; at `until` it ends as a forward timing out.
+                        let _slot = match class {
+                            Class::Write => match self.client_write_slot(peer.ip(), until).await {
+                                Ok(slot) => slot,
+                                Err(()) => return Err(prefixed(CallError::Timeout)),
+                            },
+                            _ => None,
+                        };
                         let forwarded = match slot.flatten() {
                             // ruling: M4c-Q81 (amended), Q89: a blocking read runs detached,
                             // holding its slot and its stream to the leader until the leader
@@ -186,8 +196,9 @@ impl Server {
                     Some(Leader::Me) => !consistent || self.linearizable(deadline).await,
                 };
             if here && class != Class::Write {
-                // ruling: M4c-Q111: answered here, so the raw bytes go; a body still charged
-                // stays for its charge (M4c-Q88).
+                // ruling: M4c-Q111 (partial): answered here, so the raw bytes of a released
+                // body go. A body still charged keeps its bytes too: `Body` cannot keep a
+                // charge without them, and M4c-Q88 keeps the charge until the call ends.
                 let _charged = (body.charged() > 0).then_some(body);
                 // Only a write proposes, so no other call is routed again.
                 return self.serve(&request).await.map_err(|r| match r {
@@ -199,7 +210,7 @@ impl Server {
                 // Review M3: a write ends with the hold. A write still queued on a backlogged
                 // but healthy leader at the hold's end answers `No cluster leader` too, not the
                 // Q30 text: one hold per call.
-                let (served, back) = self.detached_write(&request, body, peer, deadline).await?;
+                let (served, back) = self.detached_write(&request, body, peer, deadline).await;
                 body = back;
                 let ended = Instant::now() >= deadline;
                 match served {
@@ -219,9 +230,12 @@ impl Server {
     }
 
     /// Serves the write `request` in a task of its own, so a reset that drops the call does not
-    /// drop the write (ruling M4c-Q109). The task holds its client IP's slot, a permit of the
-    /// server's and `body`, whose charge lives until the write ends; either bound full refuses
-    /// it at once (ruling M4c-Q110). It ends with the hold, and at shutdown as
+    /// drop the write (ruling M4c-Q109).
+    ///
+    /// First it waits, until `deadline`, for its client IP's slot and a permit of the server's
+    /// (ruling M4c-Q110 (amended)). Until it holds both it is an ordinary call: a reset drops
+    /// it, and its body keeps its charge. Then the task holds the slots and `body`, whose charge
+    /// lives until the write ends. It ends with the hold, and at shutdown as
     /// [`Refusal::Changed`]. Gives the write's answer and `body` back.
     async fn detached_write(
         &self,
@@ -229,19 +243,21 @@ impl Server {
         body: Body,
         peer: SocketAddr,
         deadline: Instant,
-    ) -> Result<(Served, Body), ErrorReply> {
-        // ruling: M4c-Q110
-        let Some(slot) = IpSlot::take(&self.0.write_ips, peer.ip(), WRITES_PER_IP) else {
-            // unsu text
-            return Err(ErrorReply::from(format!(
-                "more than {WRITES_PER_IP} writes in flight for this address"
-            )));
+    ) -> (Served, Body) {
+        // Not proposed: the hold's end, as for a write that timed out (review M3).
+        let timed_out = || Err(ErrorReply::from(NO_LEADER).into());
+        let Ok(slot) = self.client_write_slot(peer.ip(), deadline).await else {
+            return (timed_out(), body);
         };
-        let Ok(permit) = Arc::clone(&self.0.writes).try_acquire_owned() else {
-            // unsu text
-            return Err(ErrorReply::from(format!(
-                "more than {WRITES_MAX} writes in flight on this server"
-            )));
+        let permit = Arc::clone(&self.0.writes).acquire_owned();
+        let permit = self
+            .0
+            .stop
+            .run_until_cancelled(tokio::time::timeout_at(deadline, permit))
+            .await;
+        // The permits are never closed.
+        let Some(Ok(Ok(permit))) = permit else {
+            return (timed_out(), body);
         };
         let (this, request) = (self.clone(), Arc::clone(request));
         // ruling: M4c-Q109: not dropped with the call, so the lane stays in order.
@@ -257,10 +273,43 @@ impl Server {
             (served, body)
         });
         // The task does not panic; a cancelled one (the runtime stopped) may have proposed, so
-        // it is not routed again.
+        // it is not routed again; its body is gone with it.
         write
             .await
-            .map_err(|_| ErrorReply::from(format!("{FORWARDED}{LEADER_CHANGED}")))
+            .unwrap_or_else(|_| (Err(Refusal::Changed), Body::new(Vec::new())))
+    }
+
+    /// Waits until `until` for a write slot of client IP `ip` (ruling M4c-Q110 (amended)). A
+    /// member of the Raft configuration takes none: a follower forwards its clients' writes
+    /// from its own IP, and it caps them per client itself. `Err` at `until` or at shutdown.
+    async fn client_write_slot(
+        &self,
+        ip: IpAddr,
+        until: Instant,
+    ) -> Result<Option<WaitedSlot>, ()> {
+        if self.is_member(ip) {
+            return Ok(None);
+        }
+        let slot = wait_slot(&self.0.write_ips, &self.0.write_freed, ip, WRITES_PER_IP);
+        match self
+            .0
+            .stop
+            .run_until_cancelled(tokio::time::timeout_at(until, slot))
+            .await
+        {
+            Some(Ok(slot)) => Ok(Some(slot)),
+            Some(Err(_)) | None => Err(()),
+        }
+    }
+
+    /// Whether `ip` is the IP of a node of the Raft configuration.
+    fn is_member(&self, ip: IpAddr) -> bool {
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        m.membership_config
+            .membership()
+            .nodes()
+            .any(|(_, n)| n.addr.parse::<SocketAddr>().is_ok_and(|a| a.ip() == ip))
     }
 
     /// Runs a forwarded blocking read detached, with its client IP's `slot` and permits for

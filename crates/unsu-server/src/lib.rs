@@ -33,11 +33,6 @@
 //!   included, until one ends; Raft on `0x55` has its own budget. Released bodies and decoded
 //!   requests are outside the budget: up to 4 MiB of released bodies per session of 1024
 //!   streams.
-//! - **Writes in flight per client** (ruling M4c-Q110). A write served here runs to its end
-//!   whatever the client does (M4c-Q109); one client IP may have 64 of them in flight and the
-//!   server 1024, and the excess is refused. Followers forward their clients' writes from
-//!   their own IP, so a follower with more than 64 writes in flight to the leader at once has
-//!   the rest refused.
 //! - **Forwarded replies after their charge** (ruling M4c-Q112). A forwarded blocking read's
 //!   reply leaves the reply budget when it is handed to kiyome-rpc to write. A client that
 //!   does not read keeps those replies in memory until its session ends: up to 512 reads per

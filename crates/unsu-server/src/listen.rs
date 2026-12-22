@@ -9,7 +9,7 @@ use std::time::Duration;
 use kiyome_rpc::rustls::pki_types::ServerName;
 use kiyome_rpc::{Body, Conn, ErrorReply, Handler, ListenerConfig, Reply, serve_session};
 use tokio::io::AsyncReadExt as _;
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{Endpoints, Request, Route, RpcRouter, authorize_server_conn, session_config};
 
@@ -201,6 +201,42 @@ impl Drop for IpSlot {
                 open.remove(&self.ip);
             }
         }
+    }
+}
+
+/// An [`IpSlot`] that wakes the waiters of [`wait_slot`] once it is free.
+pub(crate) struct WaitedSlot {
+    slot: Option<IpSlot>,
+    freed: Arc<Notify>,
+}
+
+impl Drop for WaitedSlot {
+    fn drop(&mut self) {
+        // Freed before the wake-up, so a waiter woken finds it.
+        drop(self.slot.take());
+        self.freed.notify_waiters();
+    }
+}
+
+/// One of at most `max` slots of `ip`, waiting for one to be freed when all are taken.
+pub(crate) async fn wait_slot(
+    ips: &IpSlots,
+    freed: &Arc<Notify>,
+    ip: IpAddr,
+    max: usize,
+) -> WaitedSlot {
+    loop {
+        // Registered before the look, so a slot freed in between still wakes it.
+        let notified = freed.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if let Some(slot) = IpSlot::take(ips, ip, max) {
+            return WaitedSlot {
+                slot: Some(slot),
+                freed: Arc::clone(freed),
+            };
+        }
+        notified.await;
     }
 }
 

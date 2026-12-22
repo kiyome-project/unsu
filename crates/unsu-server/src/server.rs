@@ -300,8 +300,10 @@ pub(crate) struct Inner {
     pub(crate) detached: Arc<Semaphore>,
     /// Permits for the bytes of their bodies, one per byte (ruling M4c-Q85).
     pub(crate) detached_bytes: Arc<Semaphore>,
-    /// Writes served here by client IP, and their permits (ruling M4c-Q110).
+    /// Writes served or forwarded here by client IP, the wake-up of those waiting for a slot,
+    /// and the permits of the writes served here (ruling M4c-Q110 (amended)).
     pub(crate) write_ips: IpSlots,
+    pub(crate) write_freed: Arc<tokio::sync::Notify>,
     pub(crate) writes: Arc<Semaphore>,
     /// The reads inside `block` now.
     pub(crate) blocking_reads: AtomicUsize,
@@ -416,6 +418,7 @@ impl Server {
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
             detached_bytes: Arc::new(Semaphore::new(crate::endpoints::DETACHED_BYTES)),
             write_ips: IpSlots::default(),
+            write_freed: Arc::default(),
             writes: Arc::new(Semaphore::new(crate::endpoints::WRITES_MAX)),
             blocking_reads: AtomicUsize::new(0),
             listener_budget: Arc::new(Semaphore::new(LISTENER_BUDGET)),
@@ -497,6 +500,18 @@ impl Server {
     #[must_use]
     pub fn detached_writes(&self) -> usize {
         crate::endpoints::WRITES_MAX - self.0.writes.available_permits()
+    }
+
+    /// The writes holding a client IP's slot on this server, served here or forwarded (ruling
+    /// M4c-Q110 (amended)).
+    #[must_use]
+    pub fn client_writes(&self) -> usize {
+        let ips = self
+            .0
+            .write_ips
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        ips.values().sum()
     }
 
     /// The reads waiting in a blocking query on this server now.

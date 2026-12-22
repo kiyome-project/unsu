@@ -71,6 +71,11 @@ pub fn addr(i: usize) -> String {
     format!("s{i}:{PORT}")
 }
 
+/// Host `i`'s RPC address by its simulated IP, as [`Opts::ip_addrs`] advertises it.
+pub fn ip_addr(i: usize) -> String {
+    format!("{}:{PORT}", turmoil::lookup(host(i)))
+}
+
 /// The node ID of host `i` of `n`: `n + 1 - i`, so ascending node ID is not the host order.
 pub fn node_id(i: usize, n: usize) -> u128 {
     0x0000_0000_0000_4000_8000_0000_0000_0000 | (n + 1 - i) as u128
@@ -205,6 +210,8 @@ pub struct Opts {
     pub ids: Option<fn() -> Arc<dyn IdGen>>,
     /// Overrides `ServerOptions::blocking_reply_budget`.
     pub blocking_reply_budget: Option<usize>,
+    /// Servers advertise [`ip_addr`] rather than [`addr`], so a peer's address names its IP.
+    pub ip_addrs: bool,
 }
 
 enum Request {
@@ -262,6 +269,7 @@ impl Cluster {
             let cfg = config(cluster.dir(i), &opts.performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
             let reply_budget = opts.blocking_reply_budget;
+            let ip_addrs = opts.ip_addrs;
             let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
             let tap = Some((
                 Arc::clone(&cluster.frames[i - 1]),
@@ -272,6 +280,11 @@ impl Cluster {
                 async move {
                     let mut opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
                     opts.rpc_addr = addr(i);
+                    let mut members = members;
+                    if ip_addrs {
+                        opts.rpc_addr = ip_addr(i);
+                        members = (1..=n).map(|j| (node_id(j, n), ip_addr(j))).collect();
+                    }
                     if n > 1 {
                         opts.bootstrap = Bootstrap::Members(members);
                     }
@@ -344,7 +357,8 @@ impl Cluster {
         let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
         for i in among {
             let seen = self.server(*i).and_then(|s| s.leader_addr());
-            if let Some(l) = seen.and_then(|a| among.iter().copied().find(|j| addr(*j) == a)) {
+            let named = |a: &str, j: usize| a == addr(j) || a == ip_addr(j);
+            if let Some(l) = seen.and_then(|a| among.iter().copied().find(|j| named(&a, *j))) {
                 *votes.entry(l).or_default() += 1;
             }
         }
