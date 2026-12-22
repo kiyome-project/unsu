@@ -62,8 +62,9 @@ pub struct Config {
     pub raft_protocol: u8,
     /// `raft_snapshot_threshold` (§9.2).
     pub raft_snapshot_threshold: u64,
-    /// `raft_snapshot_interval` (§9.2).
-    pub raft_snapshot_interval: Duration,
+    /// `raft_snapshot_interval` (§9.2), if set; it has no openraft
+    /// counterpart (ruling M4c-Q13).
+    pub raft_snapshot_interval: Option<Duration>,
     /// `raft_trailing_logs` (§9.2, §9.3: observed 10240).
     pub raft_trailing_logs: u64,
     /// `performance` (§5.7).
@@ -605,7 +606,7 @@ pub(crate) fn build(
         rejoin_after_leave: t.bool("rejoin_after_leave").unwrap_or(false),
         raft_protocol: narrow("raft_protocol", raft_protocol)?,
         raft_snapshot_threshold: t.num("raft_snapshot_threshold", 16384)?,
-        raft_snapshot_interval: t.dur_or("raft_snapshot_interval", Duration::from_secs(30))?,
+        raft_snapshot_interval: t.dur("raft_snapshot_interval")?,
         raft_trailing_logs: t.num("raft_trailing_logs", 10240)?,
         performance: Performance {
             raft_multiplier,

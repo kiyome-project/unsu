@@ -1,0 +1,139 @@
+//! RPC TLS material from `tls.internal_rpc` (config.md §5.4; rpc.md §8.3,
+//! §8.4; ruling M4c-Q22). No error or `Debug` output carries key material
+//! (SEC-004): a file that does not parse is named by its path only.
+
+use std::fmt;
+use std::path::Path;
+use std::sync::Arc;
+
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
+use rustls::server::WebPkiClientVerifier;
+use rustls::{ClientConfig, RootCertStore, ServerConfig};
+
+use crate::config::Config;
+use crate::error::ConfigError;
+use crate::{read_text, refuse};
+
+/// The server and client TLS configs of the RPC port.
+pub struct RpcTls {
+    /// Accepts `0x03` connections; requires a client certificate when
+    /// `verify_incoming` is set.
+    pub server: Arc<ServerConfig>,
+    /// Dials servers, presenting the same certificate, and always checks
+    /// `server_name` (ruling M4c-Q22).
+    pub client: Arc<ClientConfig>,
+    /// `server.<datacenter>.<domain without the trailing dot>` (M4c-Q22).
+    pub server_name: ServerName<'static>,
+    /// `tls.internal_rpc.verify_incoming`.
+    pub verify_incoming: bool,
+    /// `tls.internal_rpc.verify_server_hostname`.
+    pub verify_server_hostname: bool,
+}
+
+impl fmt::Debug for RpcTls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RpcTls")
+            .field("server_name", &self.server_name)
+            .field("verify_incoming", &self.verify_incoming)
+            .field("verify_server_hostname", &self.verify_server_hostname)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The RPC TLS configs of `c`, or `None` unless `tls.internal_rpc` (with
+/// what it inherits) sets both `cert_file` and `key_file`.
+///
+/// # Errors
+/// A file that cannot be read or holds no usable PEM, a missing `ca_file`,
+/// or a certificate and key that do not form a pair.
+pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
+    let t = &c.tls.internal_rpc;
+    let (Some(cert_file), Some(key_file)) = (&t.cert_file, &t.key_file) else {
+        return Ok(None);
+    };
+    let Some(ca_file) = &t.ca_file else {
+        // unsu text
+        return Err(ConfigError::Invalid(
+            "tls.internal_rpc.ca_file must be set with cert_file and key_file".to_owned(),
+        ));
+    };
+    let mut roots = RootCertStore::empty();
+    for der in certs(ca_file)? {
+        roots
+            // unsu text
+            .add(der)
+            .map_err(|e| refuse(ca_file, format!("invalid CA certificate: {e}")))?;
+    }
+    let roots = Arc::new(roots);
+    let chain = certs(cert_file)?;
+    let key = {
+        let text = read_text(key_file)?;
+        // The PEM error can quote the file, so only the path is reported.
+        // unsu text
+        PrivateKeyDer::from_pem_slice(text.as_bytes())
+            .map_err(|_| refuse(key_file, "no valid PEM private key".to_owned()))?
+    };
+    // unsu text
+    let invalid = |e: &dyn fmt::Display| {
+        ConfigError::Invalid(format!(
+            "tls.internal_rpc: {} and {}: {e}",
+            cert_file.display(),
+            key_file.display()
+        ))
+    };
+
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    // rustls has no TLS 1.0 or 1.1, so only `TLSv1_3` narrows the default.
+    let versions = if t.tls_min_version == "TLSv1_3" {
+        &[&rustls::version::TLS13][..]
+    } else {
+        rustls::DEFAULT_VERSIONS
+    };
+    let verifier = if t.verify_incoming {
+        WebPkiClientVerifier::builder_with_provider(Arc::clone(&roots), Arc::clone(&provider))
+            .build()
+            .map_err(|e| invalid(&e))?
+    } else {
+        WebPkiClientVerifier::no_client_auth()
+    };
+    let server = ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_protocol_versions(versions)
+        .map_err(|e| invalid(&e))?
+        .with_client_cert_verifier(verifier)
+        .with_single_cert(chain.clone(), key.clone_key())
+        .map_err(|e| invalid(&e))?;
+    let client = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .map_err(|e| invalid(&e))?
+        .with_root_certificates(roots)
+        .with_client_auth_cert(chain, key)
+        .map_err(|e| invalid(&e))?;
+
+    let name = format!("server.{}.{}", c.datacenter, c.domain.trim_end_matches('.'));
+    let server_name = ServerName::try_from(name.as_str())
+        // unsu text
+        .map_err(|_| ConfigError::Invalid(format!("RPC server name {name} is not a DNS name")))?
+        .to_owned();
+    Ok(Some(RpcTls {
+        server: Arc::new(server),
+        client: Arc::new(client),
+        server_name,
+        verify_incoming: t.verify_incoming,
+        verify_server_hostname: t.verify_server_hostname,
+    }))
+}
+
+/// The PEM certificates of `path`; at least one.
+fn certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, ConfigError> {
+    let text = read_text(path)?;
+    // unsu text
+    let bad = || refuse(path, "no valid PEM certificate".to_owned());
+    let certs = CertificateDer::pem_slice_iter(text.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| bad())?;
+    if certs.is_empty() {
+        return Err(bad());
+    }
+    Ok(certs)
+}

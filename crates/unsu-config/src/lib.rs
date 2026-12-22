@@ -10,7 +10,9 @@ mod error;
 mod flags;
 mod keys;
 mod merge;
+mod runtime;
 mod secret;
+mod tls;
 mod tree;
 
 use std::path::{Path, PathBuf};
@@ -24,7 +26,9 @@ use crate::tree::Map;
 pub use config::{Autopilot, Config, Limits, Performance, Ports, Tls, TlsKeys};
 pub use error::ConfigError;
 pub use flags::Flags;
+pub use runtime::{RaftTimings, RestoreSettings, raft_timings};
 pub use secret::Secret;
+pub use tls::{RpcTls, rpc_tls};
 
 /// One config source, in command-line order (config.md §3). `Debug` prints
 /// only the length of an `-hcl` fragment, which may hold `encrypt` (SEC-004).

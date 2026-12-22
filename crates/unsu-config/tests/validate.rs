@@ -158,7 +158,7 @@ fn rft006_keys_are_accepted() {
     .unwrap();
     let c = &loaded.config;
     assert_eq!(c.raft_snapshot_threshold, 100);
-    assert_eq!(c.raft_snapshot_interval.as_secs(), 5);
+    assert_eq!(c.raft_snapshot_interval.unwrap().as_secs(), 5);
     assert_eq!(c.raft_trailing_logs, 50);
     assert!(loaded.ignored.iter().any(|k| k == "raft_logstore.backend"));
     assert_eq!(
