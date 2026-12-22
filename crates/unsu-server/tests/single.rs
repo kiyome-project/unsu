@@ -748,10 +748,10 @@ fn hand_built_options_without_tls_fail_closed() {
     sim.run().unwrap();
 }
 
-// req: ACL-004
+// req: AGT-001
 #[test]
 fn acl_enabled_refuses_start() {
-    // ruling: M4c-Q75: fail closed until ACLs exist.
+    // ruling: M4c-Q75 (amended): fail closed until ACLs exist; only "allow" or unset starts.
     let mut sim = sim(10);
     sim.client("s1", async move {
         for (hcl, refused) in [
@@ -760,6 +760,19 @@ fn acl_enabled_refuses_start() {
                 "acl {\n  default_policy = \"deny\"\n}",
                 Some("acl.default_policy"),
             ),
+            (
+                "acl {\n  default_policy = \"Deny\"\n}",
+                Some("acl.default_policy"),
+            ),
+            (
+                "acl {\n  default_policy = \"x\"\n}",
+                Some("acl.default_policy"),
+            ),
+            (
+                "acl {\n  enabled = true\n  default_policy = \"allow\"\n}",
+                Some("acl.enabled"),
+            ),
+            ("", None),
             (
                 "acl {\n  enabled = false\n  default_policy = \"allow\"\n}",
                 None,

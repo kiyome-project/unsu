@@ -16,8 +16,8 @@
 //!   with `verify_server_hostname` is the defence: authorization comes before any permit.
 //! - **Unauthenticated RPC data access** (ruling M4c-Q75). Phase 1 has no ACLs (M4-Q11): any
 //!   host that reaches port 8300 can read and write KV entries, sessions and transactions over
-//!   `0x04`. A config that turns ACLs on (`acl.enabled` or `acl.default_policy = "deny"`)
-//!   refuses start rather than run open. `verify_incoming` and network ACLs are the defence.
+//!   `0x04`. A config that turns ACLs on (`acl.enabled`, or an `acl.default_policy` other than
+//!   `allow`) refuses start rather than run open. `verify_incoming` and network ACLs are the defence.
 //! - **Restore limits and installs** (rulings M4c-Q51, M4c-Q53). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with

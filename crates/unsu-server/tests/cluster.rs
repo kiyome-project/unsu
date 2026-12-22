@@ -13,6 +13,8 @@ mod support;
 use std::time::Duration;
 
 use kiyome_core::Clock as _;
+use kiyome_raft::openraft::ServerState;
+use kiyome_rpc::CallError;
 use serde::de::DeserializeOwned;
 use support::{
     Cluster, ELECTION_MIN, Opts, Pki, TICK, addr, call, enc, heal, isolate, kv_set, raw, rpc, sim,
@@ -334,7 +336,9 @@ fn lock_delay_check_sees_every_applied_entry() {
 #[test]
 fn lock_delay_check_waits_for_a_timed_out_entry() {
     // No read guard covers a destroy whose propose timed out; the check still waits for it.
-    lock_after_unapplied_destroy(Some(Duration::from_millis(800)));
+    // The leader stays isolated for the timeout plus 10 ticks, under `ELECTION_MIN`, so the
+    // followers elect no new leader that would drop the destroy.
+    lock_after_unapplied_destroy(Some(ELECTION_MIN * 4 / 5));
 }
 
 /// Session A holds `k` with `LockDelay` 10 s. A's destroy is in the isolated leader's log and
@@ -426,6 +430,102 @@ fn lock_after_unapplied_destroy(timeout: Option<Duration>) {
         }
         let data = c.converged(&c.all()).await?;
         assert_eq!(data.kv_get("k").0.unwrap().session, "");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: KV-001, RFT-001
+#[test]
+fn deposed_leader_does_not_refuse_from_stale_state() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let old = c.wait_leader(&c.all()).await?;
+        let to = addr(old);
+        c.server(old)
+            .unwrap()
+            .propose(raw(
+                0,
+                &enc(&RegisterRequest {
+                    node: "n1".into(),
+                    address: "192.0.2.1".into(),
+                    ..RegisterRequest::default()
+                }),
+            ))
+            .await?;
+        let session = |op: &str, id: &str, lock_delay: i64| {
+            enc(&SessionRequest {
+                op: op.into(),
+                session: Session {
+                    id: id.into(),
+                    node: "n1".into(),
+                    lock_delay,
+                    ..Session::default()
+                },
+                ..SessionRequest::default()
+            })
+        };
+        let lock = |id: &str| {
+            enc(&KVSRequest {
+                op: "lock".into(),
+                dir_ent: DirEntry {
+                    key: "k".into(),
+                    session: id.into(),
+                    ..DirEntry::default()
+                },
+                ..KVSRequest::default()
+            })
+        };
+        let held: String =
+            de(&rpc(&to, "Session.Apply", &session("create", "", 10_000_000_000)).await?);
+        let other: String = de(&rpc(&to, "Session.Apply", &session("create", "", 0)).await?);
+        assert!(de::<bool>(&rpc(&to, "KVS.Apply", &lock(&held)).await?));
+        let destroyed: String =
+            de(&rpc(&to, "Session.Apply", &session("destroy", &held, 0)).await?);
+        assert_eq!(destroyed, "");
+        c.converged(&c.all()).await?;
+
+        // The followers elect a new leader; the old one still believes it leads (ruling
+        // M4c-Q30: openraft 0.9 has no check-quorum step-down).
+        let followers = but(&c, old);
+        isolate(old, &followers);
+        let new = c.wait_leader(&followers).await?;
+        let state = c.server(old).unwrap().metrics().borrow().state;
+        assert_eq!(state, ServerState::Leader);
+
+        // ruling: M4c-Q79: no refusal from its own state, which may be stale; a follower
+        // answers `NotLeader` before any check.
+        let follower = followers.into_iter().find(|i| *i != new).unwrap();
+        let mut checked = false;
+        let r = c
+            .server(follower)
+            .unwrap()
+            .propose_checked(kv_set("k3", b"v".to_vec()), |_, _| {
+                checked = true;
+                Ok::<(), ()>(())
+            })
+            .await;
+        assert!(matches!(r, Err(ProposeError::NotLeader { .. })), "{r:?}");
+        assert!(!checked);
+        let follower = addr(follower);
+        let unknown = session("destroy", "4f6d2b1a-0000-4000-8000-00000000abcd", 0);
+        for (to, method, body, prefix) in [
+            (&to, "KVS.Apply", lock(&other), "raft apply failed: "),
+            (&to, "Session.Apply", unknown.clone(), "apply failed: "),
+            (&follower, "KVS.Apply", lock(&other), "raft apply failed: "),
+            (&follower, "Session.Apply", unknown, "apply failed: "),
+        ] {
+            match rpc(to, method, &body).await {
+                Err(CallError::Remote(e)) => assert!(
+                    e == format!("{prefix}{}", ProposeError::NotLeader { leader: None }),
+                    "{method}: {e}"
+                ),
+                other => panic!("{method}: {other:?}"),
+            }
+        }
+        heal(old, &but(&c, old));
         Ok(())
     });
     sim.run().unwrap();

@@ -5,7 +5,7 @@
 use std::future::Future;
 
 use kiyome_raft::openraft::ServerState;
-use kiyome_raft::openraft::error::{ClientWriteError, RaftError};
+use kiyome_raft::openraft::error::{CheckIsLeaderError, ClientWriteError, RaftError};
 
 use crate::Server;
 use crate::raft::{Committed, LogEntry, MAX_ENTRY};
@@ -75,6 +75,8 @@ impl Server {
             self.applied_all().await?;
             let now = self.now();
             if let Err(e) = check(&self.reader().snapshot(), now) {
+                // ruling: M4c-Q79: a deposed leader must not refuse from stale state.
+                self.confirm_leadership().await?;
                 return Ok(Err(e));
             }
             self.write(entry, now).await.map(Ok)
@@ -109,17 +111,24 @@ impl Server {
             .unwrap_or(Err(ProposeError::Timeout))
     }
 
-    /// On a leader, waits until every entry of its log has applied: entries no guard covers,
-    /// a `propose` that timed out or an earlier term's, come before a check too.
+    /// Waits until every entry of this leader's log has applied: entries no guard covers, a
+    /// `propose` that timed out or an earlier term's, come before a check too. A non-leader
+    /// answers [`ProposeError::NotLeader`] before any check (ruling M4c-Q79).
+    // ruling: M4c-Q63 (amended)
+    // shortcut: a timed-out `propose` that the Raft core has queued but not yet shown in its
+    // metrics is missed; it needs a core stalled for about `propose_timeout`. Upgrade if one is
+    // seen.
     async fn applied_all(&self) -> Result<(), ProposeError> {
         let mut metrics = self.0.raft.metrics();
         loop {
             {
                 let m = metrics.borrow_and_update();
-                // A follower's write is refused as `NotLeader`; it waits for nothing.
-                if m.state != ServerState::Leader
-                    || m.last_applied.map(|id| id.index) >= m.last_log_index
-                {
+                if m.state != ServerState::Leader {
+                    return Err(ProposeError::NotLeader {
+                        leader: self.leader_addr(),
+                    });
+                }
+                if m.last_applied.map(|id| id.index) >= m.last_log_index {
                     return Ok(());
                 }
             }
@@ -127,6 +136,23 @@ impl Server {
                 // unsu text
                 return Err(ProposeError::Raft("raft stopped".to_owned()));
             }
+        }
+    }
+
+    /// Confirms with a quorum that this server still leads; otherwise
+    /// [`ProposeError::NotLeader`] (ruling M4c-Q79).
+    async fn confirm_leadership(&self) -> Result<(), ProposeError> {
+        match self.0.raft.ensure_linearizable().await {
+            Ok(_) => Ok(()),
+            Err(RaftError::APIError(CheckIsLeaderError::ForwardToLeader(f))) => {
+                Err(ProposeError::NotLeader {
+                    leader: f.leader_node.map(|n| n.addr),
+                })
+            }
+            Err(RaftError::APIError(_)) => Err(ProposeError::NotLeader { leader: None }),
+            Err(e) => Err(self
+                .halted()
+                .map_or_else(|| ProposeError::Raft(e.to_string()), ProposeError::Halted)),
         }
     }
 

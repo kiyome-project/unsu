@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_rpc::{Endpoints, RaftConnector, Request, dispatch_table};
+use unsu_structs::go::quote;
 
 use crate::listen::{Serving, listener_config};
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
@@ -195,17 +196,18 @@ fn refuse_verify_without_material(t: &unsu_config::Tls) -> Result<(), StartError
     )))
 }
 
-/// Refuses a config that turns ACLs on: unsu has none yet, so it would serve data the operator
-/// meant to protect (ruling M4c-Q75, fail closed).
+/// Refuses a config that turns ACLs on or sets a policy other than `allow`: unsu has no ACLs
+/// yet, so it would serve data the operator meant to protect (ruling M4c-Q75 (amended), fail
+/// closed: an allow-list).
 fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
     let set = if cfg.acl_enabled {
-        "acl.enabled = true"
-    } else if cfg.acl_default_policy == "deny" {
-        "acl.default_policy = \"deny\""
+        "acl.enabled = true".to_owned()
+    } else if cfg.acl_default_policy != "allow" {
+        format!("acl.default_policy = {}", quote(&cfg.acl_default_policy))
     } else {
         return Ok(());
     };
-    // ruling: M4c-Q75. unsu text
+    // ruling: M4c-Q75 (amended). unsu text
     Err(StartError::Acl(format!(
         "{set} is set, but unsu has no ACLs yet: remove it to start"
     )))

@@ -25,6 +25,7 @@ const TTL_MIN: Duration = Duration::from_secs(10);
 const TTL_MAX: Duration = Duration::from_hours(24);
 
 /// How often a taken session ID is drawn again before the apply is left to refuse it.
+// ruling: M4c-Q78
 const DRAWS: usize = 16;
 
 /// The sessions `found` in `s`, `None` when there are none, and the `Sessions` index.
@@ -86,6 +87,7 @@ impl Server {
     /// The session from this server's state, with `KnownLeader` false and `LastContact` 0 in
     /// every mode (ruling M4c-Q67, `rpc.md` §9.16 g). A renew writes nothing; its timer is
     /// M4d's, and forwarding it to the leader Task 18's.
+    // shortcut: a follower answers from its own state; Task 18 forwards it to the leader.
     pub(super) fn session_renew(&self, r: &SessionSpecificRequest) -> Reply {
         let s = self.reader().snapshot();
         let (sessions, index) = listed(&s, s.session(session_id(r)).into_iter());
@@ -123,6 +125,7 @@ impl Server {
             let op = quote(&r.op);
             return Err(ErrorReply::from(format!("Invalid session operation {op}")));
         }
+        // ruling: M4c-Q80: the Behavior and TTL checks are a create's; a destroy carries neither.
         if !matches!(s.behavior.as_str(), "" | "release" | "delete") {
             let b = &s.behavior;
             return Err(ErrorReply::from(format!("Invalid Behavior setting '{b}'")));

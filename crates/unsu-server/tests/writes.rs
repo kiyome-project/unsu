@@ -354,7 +354,7 @@ fn session_apply_validates_in_the_documented_order() {
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
         up(&c).await?;
-        let before = index(&c);
+        let before = (index(&c), last_log(&c));
         // server.md §6.1, in its order; each refused before the apply.
         let rows: Vec<(&str, Session, &str)> = vec![
             ("destroy", Session::default(), "Must provide ID"),
@@ -369,6 +369,16 @@ fn session_apply_validates_in_the_documented_order() {
             (
                 "renew",
                 Session::default(),
+                "Invalid session operation \"renew\"",
+            ),
+            // The Op check comes before the Behavior and TTL checks.
+            (
+                "renew",
+                Session {
+                    behavior: "x".into(),
+                    ttl: "abc".into(),
+                    ..on("n1", 0)
+                },
                 "Invalid session operation \"renew\"",
             ),
             ("", on("n1", 0), "Invalid session operation \"\""),
@@ -403,7 +413,7 @@ fn session_apply_validates_in_the_documented_order() {
         for (op, s, text) in rows {
             assert_eq!(refused("Session.Apply", &session(op, s)).await, text);
         }
-        assert_eq!(index(&c), before);
+        assert_eq!((index(&c), last_log(&c)), before);
         for ttl in ["10s", "24h", "0s", ""] {
             let id = create(with_ttl(ttl)).await;
             let snap = c.server(1).unwrap().reader().snapshot();
@@ -426,12 +436,12 @@ fn session_ttl_min_moves_the_lower_bound() {
     let c = Cluster::start(&mut sim, 1, &opts);
     sim.client("test", async move {
         up(&c).await?;
-        let before = index(&c);
+        let before = (index(&c), last_log(&c));
         assert_eq!(
             refused("Session.Apply", &session("create", with_ttl("10s"))).await,
             "Invalid Session TTL '10000000000', must be between [30s=24h0m0s]"
         );
-        assert_eq!(index(&c), before);
+        assert_eq!((index(&c), last_log(&c)), before);
         create(with_ttl("30s")).await;
         Ok(())
     });
@@ -695,13 +705,13 @@ fn write_size_limits_follow_section_9_16() {
     sim.client("test", async move {
         up(&c).await?;
         // ruling: M4c-Q69, Q65: above `MAX_ENTRY` (the type byte, then this body).
-        let before = index(&c);
+        let before = (index(&c), last_log(&c));
         let big = sized(MAX_ENTRY, |n| set_of("big", n));
         assert_eq!(
             refused("KVS.Apply", &big).await,
             format!("raft apply failed: {}", ProposeError::TooLarge)
         );
-        assert_eq!(index(&c), before);
+        assert_eq!((index(&c), last_log(&c)), before);
         // rpc.md §9.16 i: the defaults are not applied over RPC.
         assert!(!kv_apply(&set_of("v", 524_289)).await);
         assert_eq!(stored_len(&c, "v"), 524_289);

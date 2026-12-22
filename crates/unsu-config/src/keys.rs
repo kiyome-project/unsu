@@ -332,13 +332,13 @@ pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<
     Ok(())
 }
 
-/// Whether a key segment names a security setting, case ignored: `tls`,
-/// `encrypt*`, `verify_*` or a TLS file (ruling M4c-Q23, amended).
+/// Whether a key segment names a security setting, case ignored: `tls`, `acl`,
+/// `encrypt*`, `verify_*` or a TLS file (rulings M4c-Q23, amended; M4c-Q75, amended).
 fn is_security(segment: &str) -> bool {
     let s = segment.to_ascii_lowercase();
     matches!(
         s.as_str(),
-        "tls" | "ca_file" | "ca_path" | "cert_file" | "key_file"
+        "tls" | "acl" | "ca_file" | "ca_path" | "cert_file" | "key_file"
     ) || s.starts_with("encrypt")
         || s.starts_with("verify_")
 }

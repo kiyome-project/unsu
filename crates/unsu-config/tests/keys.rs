@@ -150,6 +150,13 @@ fn mixed_case_security_key_is_refused() {
             "tls {\n  defaults {\n    Key_File = \"/x\"\n  }\n}",
             "tls.defaults.Key_File",
         ),
+        // ruling: M4c-Q75 (amended): an ignored ACL key would start the server open.
+        ("ACL {\n  enabled = true\n}", "ACL"),
+        ("acl {\n  Enabled = true\n}", "acl.Enabled"),
+        (
+            "acl {\n  Default_Policy = \"deny\"\n}",
+            "acl.Default_Policy",
+        ),
     ] {
         let e = err(&hcl(fragment));
         assert_eq!(

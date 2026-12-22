@@ -100,7 +100,8 @@ pub struct Config {
     pub ui: bool,
     /// `acl.enabled` (§5.3); the server refuses to start with it (ruling M4c-Q75).
     pub acl_enabled: bool,
-    /// `acl.default_policy` (§5.3), `allow`; `deny` refuses start (ruling M4c-Q75).
+    /// `acl.default_policy` (§5.3), `allow`; any other value refuses start (ruling M4c-Q75,
+    /// amended).
     pub acl_default_policy: String,
 }
 
