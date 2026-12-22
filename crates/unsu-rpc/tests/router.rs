@@ -18,8 +18,8 @@ use support::{Calls, LEADER, Stub, TICK, peers, reply, session, stub};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_rpc::{
-    Class, LISTENER_BUDGET, Method, ReadOptions, Request, RpcRouter, decode_body, encode_reply,
-    parse_method, session_config, status_leader_reply, status_peers_reply,
+    Class, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions, Request, RpcRouter, decode_body,
+    encode_reply, parse_method, session_config, status_leader_reply, status_peers_reply,
 };
 use unsu_structs::{DCSpecificRequest, KeyRequest};
 
@@ -315,7 +315,7 @@ async fn requests_reach_the_endpoint_typed() {
     let (_client, mut s, stub) = recorded().await;
     assert_eq!(s.call(1, "KVS.Get", &body).await.0, reply(1, "KVS.Get", ""));
     let seen = stub.0.lock().unwrap();
-    let [(request, raw)] = &seen[..] else {
+    let [(request, raw, _)] = &seen[..] else {
         panic!("{seen:?}")
     };
     let Request::KvsGet(get) = request else {
@@ -334,6 +334,37 @@ async fn requests_reach_the_endpoint_typed() {
     );
     assert_eq!(request.datacenter(), "");
     assert_eq!(*raw, body);
+}
+
+/// A `KVS.Get` body of exactly `len` bytes, padded in its key.
+fn body_of(len: usize) -> Vec<u8> {
+    (len.saturating_sub(512)..len)
+        .map(|k| {
+            kiyome_codec::to_vec(&KeyRequest {
+                key: "k".repeat(k),
+                ..KeyRequest::default()
+            })
+            .unwrap()
+        })
+        .find(|b| b.len() == len)
+        .unwrap()
+}
+
+// req: ARC-6
+// ruling M4c-Q88: a body of at most 64 KiB reaches the endpoint released; a larger one keeps
+// its charge for the call.
+#[tokio::test(start_paused = true)]
+async fn small_bodies_reach_the_endpoint_released() {
+    assert_eq!(RELEASE_BODY_MAX, 64 << 10);
+    let (_client, mut s, stub) = recorded().await;
+    for (seq, len) in [(1, RELEASE_BODY_MAX), (2, RELEASE_BODY_MAX + 1)] {
+        assert_eq!(
+            s.call(seq, "KVS.Get", &body_of(len)).await.0,
+            reply(seq, "KVS.Get", "")
+        );
+    }
+    let charged: Vec<_> = stub.0.lock().unwrap().iter().map(|r| r.2).collect();
+    assert_eq!(charged, [0, RELEASE_BODY_MAX + 1]);
 }
 
 // req: WIRE-004
@@ -363,7 +394,7 @@ async fn nil_body_is_the_default_request() {
     }
     let seen = stub.0.lock().unwrap();
     assert_eq!(seen.len(), want.len());
-    for ((request, raw), (want, m)) in seen.iter().zip(want.iter().zip(Method::ALL)) {
+    for ((request, raw, _), (want, m)) in seen.iter().zip(want.iter().zip(Method::ALL)) {
         assert_eq!(request, want);
         assert_eq!(request.method(), m);
         assert_eq!(raw, &[0xc0]);

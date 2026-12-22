@@ -7,6 +7,7 @@ use std::io::{self, Write as _};
 use std::net::SocketAddr;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -16,16 +17,16 @@ use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::{
     BasicNode, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
 };
-use kiyome_rpc::{ClientTls, Net, Reply};
+use kiyome_rpc::{Body, ClientTls, Net, Reply};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
-use unsu_rpc::{Endpoints, RaftConnector, Request, dispatch_table};
+use unsu_rpc::{Endpoints, LISTENER_BUDGET, RaftConnector, Request, dispatch_table};
 use unsu_structs::go::quote;
 
-use crate::forward::{Forward, forwarder};
+use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 use crate::listen::{IpSlots, Serving, listener_config};
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 
@@ -59,6 +60,8 @@ pub struct ServerOptions {
     pub timings: RaftTimings,
     /// How long [`Server::propose`] waits for the commit (ruling M4c-Q30).
     pub propose_timeout: Duration,
+    /// The bytes that replies to forwarded blocking reads may hold together (ruling M4c-Q90).
+    pub blocking_reply_budget: usize,
 }
 
 /// Why a server did not start.
@@ -150,6 +153,7 @@ impl ServerOptions {
             tls,
             timings: raft_timings(&cfg).0,
             propose_timeout: cfg.performance.rpc_hold_timeout,
+            blocking_reply_budget: BLOCKING_REPLY_BUDGET,
             config: cfg,
         })
     }
@@ -296,6 +300,10 @@ pub(crate) struct Inner {
     pub(crate) detached: Arc<Semaphore>,
     /// Permits for the bytes of their bodies, one per byte (ruling M4c-Q85).
     pub(crate) detached_bytes: Arc<Semaphore>,
+    /// The reads inside `block` now.
+    pub(crate) blocking_reads: AtomicUsize,
+    /// The read budget of `0x04` sessions (ruling M4c-Q33).
+    pub(crate) listener_budget: Arc<Semaphore>,
     /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
     leadership: watch::Receiver<Option<u64>>,
@@ -393,12 +401,19 @@ impl Server {
             ids: Arc::clone(env.ids()),
             lane: tokio::sync::RwLock::new(()),
             propose_timeout: opts.propose_timeout,
-            forward: Arc::new(forwarder(net.clone(), &cfg, opts.tls.as_ref())),
+            forward: Arc::new(forwarder(
+                net.clone(),
+                &cfg,
+                opts.tls.as_ref(),
+                opts.blocking_reply_budget,
+            )),
             last_contact: Mutex::new(None),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
             detached_bytes: Arc::new(Semaphore::new(crate::endpoints::DETACHED_BYTES)),
+            blocking_reads: AtomicUsize::new(0),
+            listener_budget: Arc::new(Semaphore::new(LISTENER_BUDGET)),
             stop: CancellationToken::new(),
             listener: Mutex::new(None),
             runtime: tokio::runtime::Handle::current(),
@@ -406,6 +421,7 @@ impl Server {
         }));
         let serving = Serving::new(
             Arc::downgrade(&server.0),
+            Arc::clone(&server.0.listener_budget),
             Arc::clone(&server.0.raft_budget),
             &cfg,
             opts.tls.as_ref(),
@@ -469,6 +485,18 @@ impl Server {
     #[must_use]
     pub fn detached_reads(&self) -> usize {
         crate::endpoints::DETACHED_MAX - self.0.detached.available_permits()
+    }
+
+    /// The reads waiting in a blocking query on this server now.
+    #[must_use]
+    pub fn blocking_reads(&self) -> usize {
+        self.0.blocking_reads.load(Ordering::Relaxed)
+    }
+
+    /// The free permits of the `0x04` listener budget ([`LISTENER_BUDGET`]).
+    #[must_use]
+    pub fn listener_budget_free(&self) -> usize {
+        self.0.listener_budget.available_permits()
     }
 
     /// The free permits of [`RAFT_BUDGET`]: bytes of incoming Raft frames that may still be
@@ -574,7 +602,7 @@ impl Endpoints for Server {
     fn call(
         &self,
         request: Request,
-        body: Vec<u8>,
+        body: Body,
         peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
         self.handle(request, body, peer)

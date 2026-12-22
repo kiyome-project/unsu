@@ -20,7 +20,8 @@ pub use request::{
     FORWARDED, NO_LEADER, NO_PATH, ReadOptions, Request, decode_request, encode_reply,
 };
 pub use router::{
-    Class, Endpoints, LISTENER_BUDGET, Method, RpcRouter, parse_method, session_config,
+    Class, Endpoints, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, RpcRouter, parse_method,
+    session_config,
 };
 pub use status::{status_leader_reply, status_peers_reply};
 pub use table::{

@@ -203,6 +203,8 @@ pub struct Opts {
     pub no_bootstrap: bool,
     /// Each host's `IdGen`; `SeqIdGen` when missing.
     pub ids: Option<fn() -> Arc<dyn IdGen>>,
+    /// Overrides `ServerOptions::blocking_reply_budget`.
+    pub blocking_reply_budget: Option<usize>,
 }
 
 enum Request {
@@ -259,6 +261,7 @@ impl Cluster {
             };
             let cfg = config(cluster.dir(i), &opts.performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
+            let reply_budget = opts.blocking_reply_budget;
             let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
             let tap = Some((
                 Arc::clone(&cluster.frames[i - 1]),
@@ -274,6 +277,9 @@ impl Cluster {
                     }
                     if let Some(t) = timeout {
                         opts.propose_timeout = t;
+                    }
+                    if let Some(b) = reply_budget {
+                        opts.blocking_reply_budget = b;
                     }
                     let env = Env::new(
                         Arc::new(c.clocks[i - 1].clone()),
@@ -641,8 +647,8 @@ impl Raw {
         })
     }
 
-    /// The reply's `Error` and its body.
-    pub async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
+    /// Sends a call without waiting for its reply.
+    pub async fn send(&mut self, method: &str, body: &[u8]) -> Result {
         self.seq += 1;
         let head = RequestHeader {
             seq: self.seq,
@@ -652,6 +658,18 @@ impl Raw {
         bytes.extend_from_slice(body);
         self.stream.get_mut().write_all(&bytes).await?;
         self.stream.get_mut().flush().await?;
+        Ok(())
+    }
+
+    /// Drops the yamux stream: yamux 0.14.1 then sends RST (flags `0x8`, `rpc.md` §2). The
+    /// session's driver keeps running.
+    pub fn reset(self) {
+        drop(self.stream);
+    }
+
+    /// The reply's `Error` and its body.
+    pub async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
+        self.send(method, body).await?;
         let reply: ResponseHeader = kiyome_codec::from_slice(&self.stream.next().await?.unwrap())?;
         assert_eq!(reply.seq, self.seq);
         Ok((reply.error, self.stream.next().await?.unwrap()))

@@ -560,18 +560,18 @@ pub fn connector(tls: Option<Arc<ClientConfig>>) -> RaftConnector<TurmoilNet> {
 pub const LEADER: &str = "10.0.0.1:8300";
 
 /// Answers `Status.Leader` with [`LEADER`], `Status.Peers` with three addresses and every other
-/// method with the empty map; records each request and raw body it is handed.
+/// method with the empty map; records each request, raw body and charge it is handed.
 #[derive(Debug, Clone, Default)]
 pub struct Stub(pub Arc<Mutex<Seen>>);
 
-/// Each request the stub was handed, with its raw body.
-pub type Seen = Vec<(unsu_rpc::Request, Vec<u8>)>;
+/// Each request the stub was handed, with its raw body and the body's budget charge.
+pub type Seen = Vec<(unsu_rpc::Request, Vec<u8>, usize)>;
 
 impl unsu_rpc::Endpoints for Stub {
     fn call(
         &self,
         request: unsu_rpc::Request,
-        body: Vec<u8>,
+        body: kiyome_rpc::Body,
         _peer: SocketAddr,
     ) -> impl std::future::Future<Output = kiyome_rpc::Reply> + Send {
         let reply = match request.method() {
@@ -579,7 +579,11 @@ impl unsu_rpc::Endpoints for Stub {
             unsu_rpc::Method::StatusPeers => unsu_rpc::status_peers_reply(&peers()),
             _ => vec![0x80],
         };
-        self.0.lock().unwrap().push((request, body));
+        let charged = body.charged();
+        self.0
+            .lock()
+            .unwrap()
+            .push((request, body.into_vec(), charged));
         std::future::ready(Ok(reply))
     }
 }

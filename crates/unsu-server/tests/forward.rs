@@ -822,19 +822,17 @@ fn abandoned_forwarded_read_releases_its_stream() {
         let (leader, f) = up(&c).await?;
         rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
         c.converged(&c.all()).await?;
-        let read = blocked(&c, f, Duration::from_secs(2));
-        let start = Instant::now();
+        let (follower, leading) = (c.server(f).unwrap(), c.server(leader).unwrap());
+        let read = blocked(&c, f, Duration::from_secs(60));
         assert_eq!(abandon(f, &read, Duration::from_millis(200)).await, 0);
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        // ruling: M4c-Q81 (amended): the abandoned reads keep their slots and their streams to
-        // the leader until the leader answers them.
-        let refused = rpc(&addr(f), "KVS.Get", &read).await;
-        assert!(
-            matches!(&refused, Err(CallError::Remote(e)) if e == CAPPED),
-            "{refused:?}"
-        );
-        // The leader answers them after their wait (2 s plus at most 1/16), then they go.
-        tokio::time::sleep_until(start + Duration::from_millis(2_125) + 10 * TICK).await;
+        // ruling: M4c-Q89: the pool resets the dropped calls' streams, so the follower aborts
+        // the reads, which frees their slots, and the leader drops its calls.
+        let start = Instant::now();
+        wait_until("the reads to end on both", || {
+            follower.detached_reads() == 0 && leading.blocking_reads() == 0
+        })
+        .await?;
+        assert!(start.elapsed() <= 10 * TICK, "{:?}", start.elapsed());
         let (reply, took) = timed(f, "KVS.Get", &blocked(&c, f, Duration::from_secs(1))).await;
         reply?;
         assert!(took >= Duration::from_secs(1), "{took:?}");
@@ -870,13 +868,21 @@ fn abandon_cycles_do_not_bypass_the_blocking_cap() {
         rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
         c.converged(&c.all()).await?;
         *shared.lock().unwrap() = Some((f, blocked(&c, f, Duration::from_secs(1))));
+        let (follower, leading) = (c.server(f).unwrap(), c.server(leader).unwrap());
         let read = blocked(&c, f, Duration::from_secs(60));
-        // ruling: M4c-Q81 (amended), Q85: the first 512 hold the cap after their client is gone,
-        // so every later cycle is refused and the leader never serves more than 512 of them.
-        assert_eq!(abandon(f, &read, Duration::from_millis(200)).await, 0);
-        for cycle in 1..=17 {
-            let capped = abandon(f, &read, Duration::from_millis(200)).await;
-            assert_eq!(capped, PER_IP, "cycle {cycle}");
+        // ruling: M4c-Q85, Q89: each cycle's reads end with their client, on the follower and
+        // on the leader, so no cycle adds to the next: the leader never holds more than 512 of
+        // them, besides the other client's one.
+        for cycle in 1..=18 {
+            assert_eq!(
+                abandon(f, &read, Duration::from_millis(200)).await,
+                0,
+                "cycle {cycle}"
+            );
+            wait_until("the cycle's reads to end", || {
+                follower.detached_reads() <= 1 && leading.blocking_reads() <= 1
+            })
+            .await?;
         }
         Ok(())
     });
@@ -1238,6 +1244,130 @@ fn detached_reads_stop_at_shutdown() {
             // Answered `No cluster leader`, or cut with the session.
             assert!(r.await?.is_err());
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn client_reset_cancels_the_forwarded_read_on_the_leader() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let (follower, leading) = (c.server(f).unwrap(), c.server(leader).unwrap());
+        let mut raw = Raw::open(&addr(f)).await?;
+        raw.send("KVS.Get", &blocked(&c, f, Duration::from_secs(30)))
+            .await?;
+        wait_until("the read on both", || {
+            follower.detached_reads() == 1 && leading.blocking_reads() == 1
+        })
+        .await?;
+        // ruling: M4c-Q89: the reset drops the follower's call, its detached read and the
+        // stream to the leader, whose call is dropped in turn.
+        raw.reset();
+        let start = Instant::now();
+        wait_until("the read to end on both", || {
+            follower.detached_reads() == 0 && leading.blocking_reads() == 0
+        })
+        .await?;
+        assert!(start.elapsed() <= 10 * TICK, "{:?}", start.elapsed());
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn blocking_replies_share_the_reply_budget() {
+    let mut sim = sim(120);
+    let c = Cluster::start(
+        &mut sim,
+        3,
+        &Opts {
+            blocking_reply_budget: Some(512 << 10),
+            ..Opts::default()
+        },
+    );
+    sim.client("test", async move {
+        let (_, f) = up(&c).await?;
+        c.propose(&c.all(), kv_set("big", vec![b'x'; 300 << 10]))
+            .await?;
+        c.propose(&c.all(), kv_set("small", vec![b'x'; 100 << 10]))
+            .await?;
+        c.converged(&c.all()).await?;
+        // Behind the index, so the leader answers at once, on a blocking session.
+        let read = |key: &str| get(key, |r| r.min_query_index = 1);
+        // ruling: M4c-Q90: a reply needs up to about twice its size while it is read.
+        let failed = refused(f, "KVS.Get", &read("big")).await;
+        assert_eq!(
+            failed,
+            format!("{PREFIX}RPC reply: buffer budget exhausted")
+        );
+        for _ in 0..2 {
+            let small: IndexedDirEntries = de(&rpc(&addr(f), "KVS.Get", &read("small")).await?);
+            assert_eq!(small.entries.unwrap()[0].key, "small");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, WIRE-006
+#[test]
+fn follower_forwards_over_tls() {
+    let pki = support::Pki::new();
+    let hcl = pki.hcl("verify_incoming = true\n    verify_server_hostname = true");
+    let client = pki.client("client.dc1.consul");
+    let mut sim = sim(120);
+    let c = Cluster::start(
+        &mut sim,
+        3,
+        &Opts {
+            hcl,
+            ..Opts::default()
+        },
+    );
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        c.propose(&c.all(), register("n1")).await?;
+        c.converged(&c.all()).await?;
+        let f = c.all().into_iter().find(|i| *i != leader).unwrap();
+        // rpc.md §1, §8.1: `0x03`, TLS, then the `0x04` session inside.
+        let mut cfg = PoolConfig::new(Preamble {
+            tls: Some(kiyome_rpc::ClientTls {
+                byte: Some(0x03),
+                config: client,
+                server_name: "server.dc1.consul".try_into()?,
+            }),
+            byte: 0x04,
+        });
+        cfg.call_timeout = Duration::from_secs(60);
+        cfg.header_options = kiyome_codec::Options::consul();
+        let pool = Pool::new(TurmoilNet, cfg);
+        let set: bool = de(&pool
+            .call(&addr(f), "KVS.Apply", &kvs("set", "a", ""))
+            .await?);
+        assert!(!set);
+        assert!(has(&c, leader, "a"));
+        c.converged(&c.all()).await?;
+        let index = c.server(f).unwrap().reader().snapshot().kv_get("a").1;
+        let behind = get("a", |r| r.min_query_index = index - 1);
+        let read: IndexedDirEntries = de(&pool.call(&addr(f), "KVS.Get", &behind).await?);
+        assert_eq!(read.entries.unwrap().len(), 1);
+        // rpc.md §8.1: every connection of the follower to the leader starts with `0x03`.
+        let ip = turmoil_ip(f);
+        let from: Vec<u8> = c
+            .accepted(leader)
+            .into_iter()
+            .filter_map(|(p, b)| (p == ip).then_some(b))
+            .collect();
+        assert_ne!(from.len(), 0);
+        assert!(from.iter().all(|b| *b == 0x03), "{from:?}");
         Ok(())
     });
     sim.run().unwrap();

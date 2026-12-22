@@ -25,20 +25,16 @@
 //!   `limits.restore_max_bytes` and `limits.restore_max_elements`. A cluster without verified
 //!   TLS whose state exceeds those limits must raise them to catch up its followers: a refused
 //!   install halts the follower (M4c-Q26).
-//! - **Local blocking reads hold listener budget** (Task 16 review M5). A blocking read served
-//!   on this server (on the leader, or a stale read) keeps its body, up to 4 MiB, charged to
-//!   the `0x04` listener budget of 256 MiB for its whole wait, up to 637.5 s. 64 such reads
-//!   refuse every other `0x04` call on the port, followers' forwarded writes included, until
-//!   one ends; Raft on `0x55` has its own budget. A fix needs kiyome-rpc to release the body's
-//!   permit after decoding.
+//! - **Large request bodies hold listener budget** (ruling M4c-Q88). A body of at most 64 KiB
+//!   is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
+//!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
+//!   637.5 s. 64 blocking reads with bodies near 4 MiB refuse every other `0x04` call on the
+//!   port, followers' forwarded writes included, until one ends; Raft on `0x55` has its own
+//!   budget. Released bodies are outside the budget: up to 64 MiB per session of 1024 streams.
 //! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
 //!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
 //!   flight on one session (`rpc.md` §9.6).
-//! - **Detached read replies** (ruling M4c-Q86). Each reply to a forwarded blocking read is
-//!   at most 16 MiB, but their total is not bounded: one KV change can wake all 4096 detached
-//!   reads at once. A bound needs a reply-byte budget hook in the kiyome-rpc client pool, due
-//!   in its next release before M4c-2b merges.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.

@@ -7,13 +7,11 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use kiyome_rpc::rustls::pki_types::ServerName;
-use kiyome_rpc::{Conn, ErrorReply, Handler, ListenerConfig, Reply, serve_session};
+use kiyome_rpc::{Body, Conn, ErrorReply, Handler, ListenerConfig, Reply, serve_session};
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::Semaphore;
 use unsu_config::{Config, RpcTls};
-use unsu_rpc::{
-    Endpoints, LISTENER_BUDGET, Request, Route, RpcRouter, authorize_server_conn, session_config,
-};
+use unsu_rpc::{Endpoints, Request, Route, RpcRouter, authorize_server_conn, session_config};
 
 use crate::Server;
 use crate::raft::UNSU_RAFT_FRAME;
@@ -66,13 +64,14 @@ pub(crate) struct Serving {
 impl Serving {
     pub(crate) fn new(
         server: Weak<Inner>,
+        budget: Arc<Semaphore>,
         raft_budget: Arc<Semaphore>,
         c: &Config,
         tls: Option<&RpcTls>,
     ) -> Self {
         Self {
             server,
-            budget: Arc::new(Semaphore::new(LISTENER_BUDGET)),
+            budget,
             raft_budget,
             raft_ips: Arc::default(),
             // Without TLS no name is checked.
@@ -213,7 +212,7 @@ impl Endpoints for Endpoint {
     fn call(
         &self,
         request: Request,
-        body: Vec<u8>,
+        body: Body,
         peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
         let server = self.0.upgrade();

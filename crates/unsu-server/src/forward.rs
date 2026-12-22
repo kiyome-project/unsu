@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use kiyome_codec::Options;
 use kiyome_raft::openraft::{BasicNode, RaftMetrics, ServerState};
-use kiyome_rpc::{CallError, ClientTls, Net, Pool, PoolConfig, Preamble};
+use kiyome_rpc::{CallError, ClientTls, HeldReply, Net, Pool, PoolConfig, Preamble};
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_config::{Config, RpcTls};
 
@@ -31,6 +32,11 @@ pub(crate) const BLOCKING_SESSIONS: usize = 16;
 // ruling: M4c-Q86
 const BLOCKING_MAX_VALUE: usize = 16 << 20;
 
+/// The bytes that replies to forwarded blocking reads may hold together, the size of the
+/// listener budget.
+// ruling: M4c-Q90
+pub(crate) const BLOCKING_REPLY_BUDGET: usize = 256 << 20;
+
 /// A call to the leader, behind a trait object so `Server` is not generic over the network.
 pub(crate) trait Forward: Send + Sync {
     /// Calls `method` with the client's `body` on the leader at `addr`; `blocking` for reads
@@ -41,7 +47,7 @@ pub(crate) trait Forward: Send + Sync {
         method: &'a str,
         body: &'a [u8],
         blocking: bool,
-    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, CallError>> + Send + 'a>>;
+    ) -> Pin<Box<dyn Future<Output = Result<HeldReply, CallError>> + Send + 'a>>;
 
     /// Drops the sessions to `addr`, if it is the leader last called (ruling M4c-Q82).
     fn forget(&self, addr: &str);
@@ -53,7 +59,7 @@ pub(crate) trait Forward: Send + Sync {
 pub(crate) struct Forwarder<N: Net> {
     net: N,
     cfg: PoolConfig,
-    /// `cfg` with [`BLOCKING_MAX_VALUE`], for the blocking-read sessions.
+    /// `cfg` with [`BLOCKING_MAX_VALUE`] and the reply budget, for the blocking-read sessions.
     blocking_cfg: PoolConfig,
     pools: Mutex<Option<Pools<N>>>,
 }
@@ -113,7 +119,7 @@ impl<N: Net> Forward for Forwarder<N> {
         method: &'a str,
         body: &'a [u8],
         blocking: bool,
-    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, CallError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<HeldReply, CallError>> + Send + 'a>> {
         let mut pools = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
         let mut current = match pools.take() {
             Some(p) if p.addr == addr => p,
@@ -126,10 +132,10 @@ impl<N: Net> Forward for Forwarder<N> {
         let call: Pin<Box<dyn Future<Output = _> + Send + 'a>> = if blocking {
             // Counted from here: a call dropped before it runs is uncounted with it.
             let lane = self.lane(&mut current.blocking);
-            Box::pin(async move { lane.0.pool.call(addr, method, body).await })
+            Box::pin(async move { lane.0.pool.call_held(addr, method, body).await })
         } else {
             let pool = Arc::clone(&current.calls);
-            Box::pin(async move { pool.call(addr, method, body).await })
+            Box::pin(async move { pool.call_held(addr, method, body).await })
         };
         *pools = Some(current);
         call
@@ -143,8 +149,14 @@ impl<N: Net> Forward for Forwarder<N> {
     }
 }
 
-/// The forwarding pools of ruling M4c-Q60.
-pub(crate) fn forwarder<N: Net>(net: N, cfg: &Config, tls: Option<&RpcTls>) -> Forwarder<N> {
+/// The forwarding pools of ruling M4c-Q60; the blocking-read sessions share `reply_budget`
+/// bytes of replies (ruling M4c-Q90).
+pub(crate) fn forwarder<N: Net>(
+    net: N,
+    cfg: &Config,
+    tls: Option<&RpcTls>,
+    reply_budget: usize,
+) -> Forwarder<N> {
     let mut p = PoolConfig::new(Preamble {
         tls: tls.map(|t| ClientTls {
             byte: Some(RPC_TLS),
@@ -162,6 +174,7 @@ pub(crate) fn forwarder<N: Net>(net: N, cfg: &Config, tls: Option<&RpcTls>) -> F
     p.call_timeout = Duration::MAX;
     let blocking_cfg = PoolConfig {
         max_value: BLOCKING_MAX_VALUE,
+        reply_budget: Some(Arc::new(Semaphore::new(reply_budget))),
         ..p.clone()
     };
     Forwarder {
