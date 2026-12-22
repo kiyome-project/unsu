@@ -31,7 +31,8 @@ pub enum RestoreError {
     /// The `Restore` entry applied with this error on every server; the state is unchanged.
     #[error("{0}")]
     Applied(String),
-    /// The `Restore` entry did not apply within this deadline (ruling M4c-Q101).
+    /// The `Restore` entry did not apply within this deadline (ruling M4c-Q101); its apply
+    /// keeps this server's snapshot slot until it ends.
     // unsu text, ruling M4c-Q101
     #[error(
         "the restore was proposed but did not apply within {}; it may still apply",
@@ -75,7 +76,7 @@ impl Server {
         })
         .await
         .map_err(|e| RestoreError::Refused(MachineError::Archive(format!("check failed: {e}"))))?;
-        let (_slot, archive) = checked;
+        let (slot, archive) = checked;
         let archive = archive.map_err(RestoreError::Refused)?;
         let id = self.0.ids.generate().as_u128();
         let mut offset = 0;
@@ -109,9 +110,18 @@ impl Server {
         };
         let left = deadline.saturating_sub(start.elapsed());
         let restore = LogEntry::Restore { id, len: offset };
-        let committed = match tokio::time::timeout(left, self.write_entry(restore)).await {
-            Err(_) => return Err(RestoreError::NotApplied(deadline)),
-            Ok(r) => r.map_err(RestoreError::Propose)?,
+        // Final review M2: the apply keeps the slot (Q102) past the answer's deadline, as a local
+        // write keeps its slots (Q109), so no other snapshot operation decodes beside it.
+        let this = self.clone();
+        let write = tokio::spawn(async move {
+            let _slot = slot;
+            let write = this.write_entry(restore);
+            this.0.stop.run_until_cancelled(write).await
+        });
+        let committed = match tokio::time::timeout(left, write).await {
+            Ok(Ok(Some(r))) => r.map_err(RestoreError::Propose)?,
+            // The deadline passed, or `shutdown` or the runtime stopped it; it may still apply.
+            Err(_) | Ok(Ok(None) | Err(_)) => return Err(RestoreError::NotApplied(deadline)),
         };
         match committed.applied {
             Applied::Error(e) => Err(RestoreError::Applied(e)),
@@ -130,7 +140,7 @@ mod tests {
 
     use super::*;
     use crate::raft::set_restore_delay;
-    use crate::support::{Cluster, Opts, archive_with, random, sim};
+    use crate::support::{Cluster, Opts, archive_with, random, sim, wait_until};
 
     /// The offset of the part a restore stops before, the signal that it stopped, and the
     /// gate it waits for.
@@ -214,13 +224,18 @@ mod tests {
             // config.md §5.7: `rpc_hold_timeout` 7s and `limits.rpc_client_timeout` 60s.
             let past = propose + s.0.config.limits.rpc_client_timeout + Duration::from_secs(1);
             set_restore_delay(past);
-            let err = s.restore(archive).await.unwrap_err();
+            let err = s.restore(archive.clone()).await.unwrap_err();
             assert!(matches!(err, RestoreError::NotApplied(_)), "{err}");
             assert_eq!(
                 err.to_string(),
                 "the restore was proposed but did not apply within 1m7s; it may still apply"
             );
+            // Final review M2: the apply still holds the slot (ruling M4c-Q102).
+            let busy = s.restore(archive.clone()).await.unwrap_err();
+            assert!(matches!(busy, RestoreError::Busy), "{busy}");
             set_restore_delay(Duration::ZERO);
+            wait_until("the apply to end", || s.snapshot_slot().is_some()).await?;
+            s.restore(archive).await?;
             Ok(())
         });
         sim.run().unwrap();
