@@ -203,6 +203,12 @@ impl Data {
             .filter_map(move |c| self.checks.get(&key(node, c)))
     }
 
+    /// The service of `node` with this ID.
+    #[must_use]
+    pub fn node_service(&self, node: &str, id: &str) -> Option<&Arc<NodeService>> {
+        self.services.get(&key(node, id))
+    }
+
     /// The checks of the instances of the service `name`, by node, service
     /// ID, then check ID. Node checks are not included.
     pub fn service_checks<'a>(
@@ -263,7 +269,7 @@ impl Write<'_> {
             let sid = c.service_id.as_str();
             if !sid.is_empty()
                 && service.map(service_id) != Some(sid)
-                && !self.data().services.contains_key(&key(&req.node, sid))
+                && self.data().node_service(&req.node, sid).is_none()
             {
                 return Err(StateError::UnknownServiceForCheck {
                     service: sid.to_owned(),

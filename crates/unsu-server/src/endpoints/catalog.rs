@@ -185,6 +185,7 @@ fn refusal(text: &str) -> Served {
 
 /// rpc.md §9.12: a `Check` or `Checks` entry whose `ServiceID` is neither the request's
 /// service (its ID, or its name when the ID is empty) nor a service of the node.
+// Final review A-M3: a keyed lookup, as it runs under the write lane.
 fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
     let own = r
         .service
@@ -196,7 +197,7 @@ fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
         .chain(r.checks.iter().flatten())
         .find(|c| {
             let sid = &c.service_id;
-            !sid.is_empty() && own != Some(sid) && !s.node_services(&r.node).any(|x| &x.id == sid)
+            !sid.is_empty() && own != Some(sid) && s.node_service(&r.node, sid).is_none()
         })
         .map(|c| {
             format!(
