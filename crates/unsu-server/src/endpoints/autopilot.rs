@@ -43,6 +43,13 @@ impl Server {
             .map_or_else(autopilot_defaults, |c| (**c).clone());
         // Before the metrics are borrowed (final review I1).
         let (_, contact) = self.contact_meta();
+        // Taken before the term is read (final review B-M2), so two calls that straddle an
+        // election cannot store the older term last.
+        let mut guard = self
+            .0
+            .stable_since
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let term;
         let mut figures: Vec<Figure> = {
             let m = self.0.raft.metrics();
@@ -106,14 +113,10 @@ impl Server {
                 u32::try_from(now.subsec_nanosecond()).unwrap_or(0),
             )
         };
-        let mut guard = self
-            .0
-            .stable_since
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
         let (since_term, stable) = &mut *guard;
-        // ruling: M4c-Q137: a new leader starts from an empty state (server.md §9.2), checked
-        // under the same lock as the figures it gives, so no call sees the old term's times.
+        // ruling: M4c-Q137: a new leader starts from an empty state (server.md §9.2). The term
+        // is read and checked under one hold of the lock, so no call sees the old term's
+        // times.
         if *since_term != term {
             *since_term = term;
             stable.clear();
