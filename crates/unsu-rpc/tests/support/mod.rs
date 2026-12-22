@@ -65,6 +65,58 @@ pub struct Server {
     pub streams: Arc<Mutex<Vec<StreamReport>>>,
     /// Each Raft connection's TLS info and `serve_raft` outcome.
     pub raft: Arc<Mutex<Vec<RaftServed>>>,
+    /// Each `Route::Rpc` session: the bytes the server read after the type byte, and
+    /// `serve_session`'s result.
+    pub sessions: Arc<Mutex<Vec<Session>>>,
+}
+
+/// A served session: the bytes it read and how it ended.
+pub type Session = (Vec<u8>, Result<(), String>);
+
+/// Records every byte read through it.
+struct Tap {
+    io: kiyome_rpc::BoxIo,
+    read: Arc<Mutex<Vec<u8>>>,
+}
+
+impl AsyncRead for Tap {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let r = std::pin::Pin::new(&mut self.io).poll_read(cx, buf);
+        self.read
+            .lock()
+            .unwrap()
+            .extend_from_slice(&buf.filled()[before..]);
+        r
+    }
+}
+
+impl AsyncWrite for Tap {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.io).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.io).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.io).poll_shutdown(cx)
+    }
 }
 
 /// Serves `Route::Rpc` with `router` under `session_config(..)`, and `Route::Raft` with
@@ -85,7 +137,15 @@ impl<R: Router> Handler<Route> for Serving<R> {
                 let mut cfg = session_config(Arc::clone(&self.budget));
                 let streams = Arc::clone(&self.server.streams);
                 cfg.report = Some(Arc::new(move |r| streams.lock().unwrap().push(r)));
-                let _ = serve_session(conn.io, conn.peer, self.router.clone(), cfg).await;
+                let read = Arc::default();
+                let tap = Tap {
+                    io: conn.io,
+                    read: Arc::clone(&read),
+                };
+                let r = serve_session(Box::new(tap), conn.peer, self.router.clone(), cfg).await;
+                let read = std::mem::take(&mut *read.lock().unwrap());
+                let r = r.map_err(|e| e.to_string());
+                self.server.sessions.lock().unwrap().push((read, r));
             }
             (Route::Raft, Some(raft)) => {
                 let tls = conn.tls.clone();

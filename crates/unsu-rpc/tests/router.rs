@@ -185,16 +185,21 @@ fn filters(n: u32) -> Vec<u8> {
 // ruling M4c-Q21: a body is decoded under an absolute budget of 65 536 units.
 #[tokio::test(start_paused = true)]
 async fn body_over_the_element_budget_is_a_decode_error() {
+    const BUDGET: &str = "codec.decoder: input exceeds the decode budget of 65536 units";
     let body = filters(70_000);
     assert!(body.len() < 4 << 20);
     let (_client, mut s) = stream().await;
     let (head, rest) = s.call(1, "Status.Leader", &body).await;
-    assert!(head.error.starts_with("codec.decoder: "), "{head:?}");
+    assert_eq!(head.error, BUDGET);
     assert_eq!(rest, EMPTY_MAP);
     s.fin().await;
-    // Under the budget it decodes.
-    let ok: DCSpecificRequest = decode_body(&filters(1000)).unwrap();
-    assert_eq!(ok.node_meta_filters.unwrap().len(), 1000);
+    // One unit per map entered and per entry: the struct map, its one entry and the filter map
+    // are 3, so 65 533 filters cost exactly 65 536 units and decode; one more does not.
+    let ok: DCSpecificRequest = decode_body(&filters(65_533)).unwrap();
+    assert_eq!(ok.node_meta_filters.unwrap().len(), 65_533);
+    let over = decode_body::<DCSpecificRequest>(&filters(65_534)).unwrap_err();
+    assert_eq!(over.text, BUDGET);
+    assert!(over.end_stream);
 }
 
 // req: WIRE-007

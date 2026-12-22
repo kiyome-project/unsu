@@ -279,7 +279,8 @@ fn raft_connector_writes_0x55_then_the_frame() {
 }
 
 // req: WIRE-006
-// ADR-0015: 0x07 is closed until auto-encrypt is built.
+// ADR-0015: 0x07 is closed until auto-encrypt is built, and the gossip ALPN names are not
+// offered.
 #[test]
 fn auto_encrypt_and_gossip_alpn_are_closed() {
     let pki = Arc::new(Pki::new());
@@ -313,9 +314,11 @@ impl Handler<Route> for Idle {
     async fn handle(&self, _conn: Conn<Route>) {}
 }
 
-/// rpc.md §8.4: an ALPN name the server does not offer (`consul/rpc-gossip`) fails the handshake
-/// with alert 120. On tokio's loopback: turmoil's stream has no vectored write, and tokio-rustls
-/// then drops the alert behind the `ServerHello` (kiyome-rpc `tests/tls.rs`).
+/// An ALPN name the server does not offer fails the handshake with alert 120 (as `h2` and
+/// `foo/bar` on Consul, `rpc.md` §8.4). ADR-0015 leaves `consul/rpc-gossip` out until WAN
+/// federation, so unsu differs from Consul here: Consul negotiates it, then discards the
+/// connection. On tokio's loopback: turmoil's stream has no vectored write, and tokio-rustls then
+/// drops the alert behind the `ServerHello` (kiyome-rpc `tests/tls.rs`).
 #[tokio::main(flavor = "current_thread")]
 async fn gossip_alpn_fails_with_alert_120() {
     let pki = Pki::new();

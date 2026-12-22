@@ -52,7 +52,8 @@ fn frames(mut buf: &[u8]) -> Vec<(u8, u16, u32, Vec<u8>)> {
     out
 }
 
-/// yamux flag FIN (`rpc.md` §2).
+/// yamux flags ACK and FIN (`rpc.md` §2).
+const ACK: u16 = 2;
 const FIN: u16 = 4;
 
 /// Per stream: the msgpack values of its data frames, in order, and whether a FIN came.
@@ -93,12 +94,12 @@ fn seq_method(v: &Value) -> (u64, String) {
     )
 }
 
-/// `(SYN window updates, data frames, stream ids)` of a `0x04` recording's client side; every
-/// frame is one of the two (`rpc.md` §2).
+/// `(SYN window updates, data frames, stream ids)` of a client's yamux bytes (no type byte);
+/// every frame is one of the two (`rpc.md` §2).
 fn yamux_counts(c2s: &[u8]) -> Counts {
-    let f = frames(&c2s[1..]);
+    let f = frames(c2s);
     let used: usize = f.iter().map(|(_, _, _, p)| 12 + p.len()).sum();
-    assert_eq!(used, c2s.len() - 1, "ends on a frame boundary");
+    assert_eq!(used, c2s.len(), "ends on a frame boundary");
     let syn = f
         .iter()
         .filter(|(k, fl, ..)| *k == 1 && fl & 1 != 0)
@@ -112,6 +113,9 @@ fn yamux_counts(c2s: &[u8]) -> Counts {
 }
 
 type Counts = (usize, usize, Vec<u32>);
+
+/// A `0x04` row of rpc.md §8.5: the c2s counts and the s2c window updates with ACK.
+type Session = (Counts, usize);
 
 #[derive(Debug, Clone, Copy)]
 enum Want {
@@ -144,14 +148,15 @@ fn replays_rpc_port_captures() {
     use Want::{Refused, Served, TlsHandshake};
     let not_yet = Refused("not served before M4c-2"); // ruling: M4c-Q19
     let go_raft = Refused(GO_RAFT_REASON_0X01);
-    // rpc.md §8.5, in capture order: the type byte, the outcome and the c2s yamux counts.
-    let conns: [(&str, u8, Want, Option<Counts>); 9] = [
+    // rpc.md §8.5, in capture order: the type byte, the outcome, the c2s yamux counts and the
+    // s2c window updates with ACK.
+    let conns: [(&str, u8, Want, Option<Session>); 9] = [
         ("plain/client-to-server-2/000", 0x08, not_yet, None),
         (
             "plain/client-to-server-2/001",
             0x04,
             Served(Route::Rpc),
-            Some((1, 10, vec![1])),
+            Some(((1, 10, vec![1]), 1)),
         ),
         ("plain/server-1-to-server-2/000", 0x01, go_raft, None),
         ("plain/server-1-to-server-2/001", 0x01, go_raft, None),
@@ -159,13 +164,13 @@ fn replays_rpc_port_captures() {
             "plain/server-1-to-server-2/002",
             0x04,
             Served(Route::Rpc),
-            Some((1, 6, vec![1])),
+            Some(((1, 6, vec![1]), 1)),
         ),
         (
             "plain/server-2-to-server-1/000",
             0x04,
             Served(Route::Rpc),
-            Some((3, 17, vec![1, 3, 5])),
+            Some(((3, 17, vec![1, 3, 5]), 3)),
         ),
         ("plain/server-2-to-server-1/001", 0x08, not_yet, None),
         ("tls/client-to-server/000", 0x03, TlsHandshake, None),
@@ -187,7 +192,20 @@ fn replays_rpc_port_captures() {
         for (i, (name, byte, want, counts)) in conns.into_iter().enumerate() {
             let c2s = data(&format!("rpc-port/{name}.c2s"));
             assert_eq!(c2s[0], byte, "{name}");
-            exchange(&c2s).await;
+            let before = (
+                s.sessions.lock().unwrap().len(),
+                s.streams.lock().unwrap().len(),
+            );
+            let s2c = match &counts {
+                Some(((_, _, ids), _)) => {
+                    replay(&c2s, |got| {
+                        ids.iter()
+                            .all(|id| got.get(id).is_some_and(|(_, fin)| *fin))
+                    })
+                    .await
+                }
+                None => exchange(&c2s).await,
+            };
             let r = s.wait_reports(i + 1).await.pop().unwrap();
             match want {
                 Served(route) => assert_eq!((r.route, &r.closed), (Some(route), &None), "{name}"),
@@ -203,12 +221,13 @@ fn replays_rpc_port_captures() {
                     );
                 }
             }
-            if let Some(counts) = counts {
-                let got = yamux_counts(&c2s);
-                assert_eq!(got, counts, "{name}");
-                syn += got.0;
-                data_frames += got.1;
-            }
+            let Some((counts, acks)) = counts else {
+                assert_eq!(s.sessions.lock().unwrap().len(), before.0, "{name}");
+                continue;
+            };
+            let got = served(name, &c2s, &s2c, (&counts, acks), &s, before);
+            syn += got.0;
+            data_frames += got.1;
         }
         // rpc.md §8.5 totals: 38 yamux frames client to server.
         assert_eq!(syn + data_frames, 38);
@@ -218,12 +237,78 @@ fn replays_rpc_port_captures() {
     replays_m3_session();
 }
 
-/// Replays `conns/000` and reads until `done` holds for the server's streams.
-async fn replay_m3(done: impl Fn(&BTreeMap<u32, (Vec<Value>, bool)>) -> bool) -> Vec<u8> {
-    let c2s = data("m3/000.c2s");
-    assert_eq!(c2s[0], 0x04);
+/// Checks a served `0x04` replay from the server's side: the session read every recorded frame
+/// and ended cleanly, and `s2c` holds one ACK per stream (rpc.md §8.5) and one reply per stream.
+/// `before` is the count of sessions and stream reports before it. Returns the c2s counts.
+fn served(
+    name: &str,
+    c2s: &[u8],
+    s2c: &[u8],
+    (counts, acks): (&Counts, usize),
+    s: &Server,
+    before: (usize, usize),
+) -> Counts {
+    // What the server read: every recorded frame, and the session ended cleanly.
+    let sessions = s.sessions.lock().unwrap();
+    assert_eq!(sessions.len(), before.0 + 1, "{name}");
+    let (read, result) = &sessions[before.0];
+    assert_eq!(result, &Ok(()), "{name}");
+    assert_eq!(read[..], c2s[1..], "{name}");
+    let got = yamux_counts(read);
+    assert_eq!(&got, counts, "{name}");
+    // What it sent. rpc.md §8.5 records one ACK per stream; yamux 0.14.1 sets it on its
+    // first frame of the stream, the reply, where Consul sends a window update (§2). Per
+    // stream: that reply to the first request, `rpc: can't find ...` (M4c-Q20), then an
+    // empty FIN frame; before them one ping (type 2, SYN, stream 0) of yamux's own.
+    let f = frames(s2c);
+    let mut acked: Vec<u32> = f
+        .iter()
+        .filter(|(_, fl, ..)| fl & ACK != 0)
+        .map(|f| f.2)
+        .collect();
+    acked.sort_unstable();
+    assert_eq!(acked.len(), acks, "{name}");
+    assert_eq!(acked, counts.2, "{name}");
+    let pings = f.iter().filter(|(k, ..)| *k == 2).count();
+    assert_eq!(pings, 1, "{name}");
+    assert!(f.iter().all(|(k, ..)| *k == 0 || *k == 2), "{name}");
+    assert_eq!(f.len(), 1 + 2 * counts.2.len(), "{name}");
+    let requests = streams(&c2s[1..]);
+    let replies = streams(s2c);
+    assert_eq!(
+        replies.keys().copied().collect::<Vec<_>>(),
+        counts.2,
+        "{name}"
+    );
+    for (id, (values, fin)) in &replies {
+        assert!(fin, "{name} stream {id}");
+        assert_eq!(values.len(), 2, "{name} stream {id}: {values:?}");
+        let first = seq_method(&requests[id].0[0]);
+        assert_eq!(seq_method(&values[0]), first, "{name} stream {id}");
+        let error = values[0].get("Error").and_then(Value::as_str).unwrap();
+        assert!(error.starts_with("rpc: can't find "), "{name}: {error}");
+        assert_eq!(kiyome_codec::to_vec(&values[1]).unwrap(), [0x80]);
+    }
+    // The server's own stream reports: each stream ended by that reply.
+    let ended: Vec<_> = s.streams.lock().unwrap()[before.1..]
+        .iter()
+        .map(|r| r.closed.as_ref().map(ToString::to_string))
+        .collect();
+    assert_eq!(ended.len(), counts.2.len(), "{name}");
+    for e in ended {
+        assert!(
+            e.is_some_and(|e| e.starts_with("ended by the error reply: rpc: can't find ")),
+            "{name}"
+        );
+    }
+    got
+}
+
+/// Sends a `0x04` recording and reads until `done` holds for the server's streams, then
+/// half-closes (ending the session) and reads to the end. Returns the server's yamux bytes.
+async fn replay(c2s: &[u8], done: impl Fn(&BTreeMap<u32, (Vec<Value>, bool)>) -> bool) -> Vec<u8> {
     let mut s = connect().await;
-    s.write_all(&c2s).await.unwrap();
+    s.write_all(c2s).await.unwrap();
     // Keep the connection open until the replies are in: a client close ends the session.
     let mut got = Vec::new();
     let mut buf = [0u8; 8192];
@@ -236,6 +321,8 @@ async fn replay_m3(done: impl Fn(&BTreeMap<u32, (Vec<Value>, bool)>) -> bool) ->
     })
     .await
     .unwrap();
+    s.shutdown().await.unwrap();
+    let _ = s.read_to_end(&mut got).await;
     got
 }
 
@@ -254,9 +341,9 @@ fn replays_m3_session() {
 
     let mut sim = sim();
     let server = Server::start(&mut sim, Setup::new(stub()));
-    let want = headers.clone();
+    let (want, sent) = (headers.clone(), c2s.clone());
     sim.client("agent", async move {
-        let got = replay_m3(|s| s.len() == 2 && s.values().all(|(_, fin)| *fin)).await;
+        let got = replay(&sent, |s| s.len() == 2 && s.values().all(|(_, fin)| *fin)).await;
         for (id, (values, fin)) in streams(&got) {
             assert!(fin, "stream {id}");
             // One reply: the header and the empty map.
@@ -270,15 +357,19 @@ fn replays_m3_session() {
         Ok(())
     });
     sim.run().unwrap();
-    drop(server);
+    assert_eq!(
+        *server.sessions.lock().unwrap(),
+        [(c2s[1..].to_vec(), Ok(()))]
+    );
 
     let mut sim = support::sim();
     let server = Server::start(&mut sim, Setup::new(AllOk));
+    let sent = c2s.clone();
     sim.client("agent", async move {
         let count = |s: &BTreeMap<u32, (Vec<Value>, bool)>| {
             s.values().map(|(v, _)| v.len() / 2).sum::<usize>()
         };
-        let got = replay_m3(|s| count(s) == 22).await;
+        let got = replay(&sent, |s| count(s) == 22).await;
         let got: BTreeMap<u32, Vec<(u64, String)>> = streams(&got)
             .into_iter()
             .map(|(id, (values, _))| (id, values.iter().step_by(2).map(seq_method).collect()))
@@ -288,6 +379,9 @@ fn replays_m3_session() {
         Ok(())
     });
     sim.run().unwrap();
-    let streams = server.streams.lock().unwrap();
-    assert!(streams.iter().all(|r| r.closed.is_none()), "{streams:?}");
+    // The server read the whole recording, and the session ended cleanly.
+    assert_eq!(
+        *server.sessions.lock().unwrap(),
+        [(c2s[1..].to_vec(), Ok(()))]
+    );
 }

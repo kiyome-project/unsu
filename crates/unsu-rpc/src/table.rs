@@ -57,7 +57,9 @@ const NOT_YET: &str = "not served before M4c-2";
 const NO_AUTO_ENCRYPT: &str = "auto-encrypt is not built";
 
 /// The table of ADR-0015. Every other byte, ALPN name and EOF closes with the byte in the
-/// report; an ALPN name not listed fails the handshake with alert 120 (`rpc.md` §8.4).
+/// report; an ALPN name not listed fails the handshake with alert 120. ADR-0015 leaves
+/// `consul/rpc-single`, `consul/rpc-gossip` and `consul/wan-gossip/*` out until WAN federation,
+/// so they get alert 120 too, where Consul negotiates them (`rpc.md` §8.4).
 #[must_use]
 pub fn dispatch_table() -> DispatchTable<Route> {
     let mut t = DispatchTable::new()
@@ -65,7 +67,7 @@ pub fn dispatch_table() -> DispatchTable<Route> {
         .byte(RPC_TLS_INSECURE, Action::Refuse(NO_AUTO_ENCRYPT))
         .inner(RPC_TLS, Action::Tls)
         .inner(RPC_TLS_INSECURE, Action::Tls)
-        .inner(NATIVE_TLS, Action::Tls)
+        // An inner 0x16 is TLS-in-TLS through `native_tls` already (ADR-0015).
         .native_tls(NATIVE_TLS)
         .alpn(ALPN_RPC_MULTI, Action::Serve(Route::Rpc))
         .alpn(ALPN_RPC_SNAPSHOT, Action::Refuse(NOT_YET))
@@ -75,7 +77,8 @@ pub fn dispatch_table() -> DispatchTable<Route> {
             ALPN_RAFT_FORWARDING,
             Action::Refuse(GO_RAFT_REASON_ALPN_FORWARDING),
         )
-        // rpc.md §8.1: with verify_incoming, 0x07 is the one plain byte still accepted.
+        // rpc.md §8.1: with verify_incoming, 0x07 is the one plain byte still accepted. Inert
+        // while 0x07 is refused (checked first); it takes effect once auto-encrypt serves 0x07.
         .plain_allowed_when_tls_required(RPC_TLS_INSECURE);
     // Inside 0x03 these act as their plain bytes (rpc.md §8.3, §8.4).
     for (b, action) in [
