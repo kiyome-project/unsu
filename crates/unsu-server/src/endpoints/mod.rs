@@ -1,7 +1,9 @@
 //! The RPC endpoints (`rpc.md` §5.1): the datacenter check, the route to the leader
 //! (`rpc.md` §9.3, §9.4), then the method.
 
+mod coordinate;
 mod kvs;
+mod operator;
 mod read;
 mod session;
 mod txn;
@@ -441,6 +443,16 @@ impl Server {
             Request::SessionRenew(r) => Ok(self.session_renew(r)?),
             Request::SessionApply(r) => self.session_apply((**r).clone()).await,
             Request::TxnApply(r) => self.txn_apply(r).await,
+            Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
+            Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),
+            Request::CoordinateListNodes(r) => Ok(self.coordinate_list_nodes(r).await?),
+            Request::CoordinateNode(r) => Ok(self.coordinate_node(r).await?),
+            Request::OperatorRaftGetConfiguration(_) => Ok(self.raft_configuration()?),
+            Request::OperatorRaftRemovePeerById(r) => self.remove_peer(r, true).await,
+            Request::OperatorRaftRemovePeerByAddress(r) => self.remove_peer(r, false).await,
+            Request::OperatorAutopilotGetConfiguration(_) => Ok(self.autopilot_get()?),
+            Request::OperatorAutopilotSetConfiguration(r) => self.autopilot_set(r).await,
+            Request::OperatorFeatureGateGet(r) => Ok(self.feature_gate_get(r).await?),
         }
     }
 

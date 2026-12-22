@@ -38,6 +38,26 @@ pub enum Method {
     SessionNodeSessions,
     /// `Txn.Apply`.
     TxnApply,
+    /// `Coordinate.Update`.
+    CoordinateUpdate,
+    /// `Coordinate.ListDatacenters`.
+    CoordinateListDatacenters,
+    /// `Coordinate.ListNodes`.
+    CoordinateListNodes,
+    /// `Coordinate.Node`.
+    CoordinateNode,
+    /// `Operator.RaftGetConfiguration`.
+    OperatorRaftGetConfiguration,
+    /// `Operator.RaftRemovePeerByID`.
+    OperatorRaftRemovePeerById,
+    /// `Operator.RaftRemovePeerByAddress`.
+    OperatorRaftRemovePeerByAddress,
+    /// `Operator.AutopilotGetConfiguration`.
+    OperatorAutopilotGetConfiguration,
+    /// `Operator.AutopilotSetConfiguration`.
+    OperatorAutopilotSetConfiguration,
+    /// `Operator.FeatureGateGet` (`rpc.md` §9.13).
+    OperatorFeatureGateGet,
 }
 
 /// How a server answers a method (`rpc.md` §9.3, §9.4).
@@ -53,7 +73,7 @@ pub enum Class {
 
 impl Method {
     /// Every method, in `rpc.md` §5.1 order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 22] = [
         Self::StatusLeader,
         Self::StatusPeers,
         Self::KvsApply,
@@ -66,6 +86,16 @@ impl Method {
         Self::SessionList,
         Self::SessionNodeSessions,
         Self::TxnApply,
+        Self::CoordinateUpdate,
+        Self::CoordinateListDatacenters,
+        Self::CoordinateListNodes,
+        Self::CoordinateNode,
+        Self::OperatorRaftGetConfiguration,
+        Self::OperatorRaftRemovePeerById,
+        Self::OperatorRaftRemovePeerByAddress,
+        Self::OperatorAutopilotGetConfiguration,
+        Self::OperatorAutopilotSetConfiguration,
+        Self::OperatorFeatureGateGet,
     ];
 
     /// The `ServiceMethod` name (`rpc.md` §5.1).
@@ -84,6 +114,16 @@ impl Method {
             Self::SessionList => "Session.List",
             Self::SessionNodeSessions => "Session.NodeSessions",
             Self::TxnApply => "Txn.Apply",
+            Self::CoordinateUpdate => "Coordinate.Update",
+            Self::CoordinateListDatacenters => "Coordinate.ListDatacenters",
+            Self::CoordinateListNodes => "Coordinate.ListNodes",
+            Self::CoordinateNode => "Coordinate.Node",
+            Self::OperatorRaftGetConfiguration => "Operator.RaftGetConfiguration",
+            Self::OperatorRaftRemovePeerById => "Operator.RaftRemovePeerByID",
+            Self::OperatorRaftRemovePeerByAddress => "Operator.RaftRemovePeerByAddress",
+            Self::OperatorAutopilotGetConfiguration => "Operator.AutopilotGetConfiguration",
+            Self::OperatorAutopilotSetConfiguration => "Operator.AutopilotSetConfiguration",
+            Self::OperatorFeatureGateGet => "Operator.FeatureGateGet",
         }
     }
 
@@ -91,16 +131,29 @@ impl Method {
     #[must_use]
     pub fn class(self) -> Class {
         match self {
-            Self::StatusLeader | Self::StatusPeers => Class::Status,
+            // ruling: M4c-Q96: `Coordinate.ListDatacenters` too.
+            Self::StatusLeader | Self::StatusPeers | Self::CoordinateListDatacenters => {
+                Class::Status
+            }
             Self::KvsGet
             | Self::KvsList
             | Self::KvsListKeys
             | Self::SessionGet
             | Self::SessionList
-            | Self::SessionNodeSessions => Class::Read,
-            Self::KvsApply | Self::SessionApply | Self::SessionRenew | Self::TxnApply => {
-                Class::Write
-            }
+            | Self::SessionNodeSessions
+            | Self::CoordinateListNodes
+            | Self::CoordinateNode
+            | Self::OperatorRaftGetConfiguration
+            | Self::OperatorAutopilotGetConfiguration
+            | Self::OperatorFeatureGateGet => Class::Read,
+            Self::KvsApply
+            | Self::SessionApply
+            | Self::SessionRenew
+            | Self::TxnApply
+            | Self::CoordinateUpdate
+            | Self::OperatorRaftRemovePeerById
+            | Self::OperatorRaftRemovePeerByAddress
+            | Self::OperatorAutopilotSetConfiguration => Class::Write,
         }
     }
 }

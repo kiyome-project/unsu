@@ -3,10 +3,11 @@
 
 use kiyome_codec::Options;
 use kiyome_rpc::{ErrorReply, Reply};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use unsu_structs::{
-    DCSpecificRequest, KVSRequest, KeyListRequest, KeyRequest, NodeSpecificRequest, SessionRequest,
-    SessionSpecificRequest, TxnRequest,
+    AutopilotSetConfigRequest, CoordinateUpdateRequest, DCSpecificRequest, FeatureGateGetRequest,
+    KVSRequest, KeyListRequest, KeyRequest, NodeSpecificRequest, RaftRemovePeerRequest,
+    SessionRequest, SessionSpecificRequest, TxnRequest,
 };
 
 use crate::decode::decode_body;
@@ -26,6 +27,11 @@ pub const SNAPSHOT_HEADER_MAX: usize = 4 << 20;
 pub const STALE_RESTORE: &str = "stale not allowed for restore";
 /// `rpc.md` §9.7: the prefix of a `0x05` restore whose archive does not read.
 pub const SNAPSHOT_READ_FAILED: &str = "failed to read snapshot file: ";
+
+/// The request of `Coordinate.ListDatacenters`: an empty map `80` (`rpc.md` §5.1); any keys
+/// are ignored.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct EmptyRequest {}
 
 /// A decoded request: one variant per [`Method`], holding its `rpc.md` §5.1 request struct.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +60,26 @@ pub enum Request {
     SessionNodeSessions(Box<NodeSpecificRequest>),
     /// `Txn.Apply`.
     TxnApply(Box<TxnRequest>),
+    /// `Coordinate.Update`.
+    CoordinateUpdate(Box<CoordinateUpdateRequest>),
+    /// `Coordinate.ListDatacenters`.
+    CoordinateListDatacenters(Box<EmptyRequest>),
+    /// `Coordinate.ListNodes`.
+    CoordinateListNodes(Box<DCSpecificRequest>),
+    /// `Coordinate.Node`.
+    CoordinateNode(Box<NodeSpecificRequest>),
+    /// `Operator.RaftGetConfiguration`.
+    OperatorRaftGetConfiguration(Box<DCSpecificRequest>),
+    /// `Operator.RaftRemovePeerByID`.
+    OperatorRaftRemovePeerById(Box<RaftRemovePeerRequest>),
+    /// `Operator.RaftRemovePeerByAddress`.
+    OperatorRaftRemovePeerByAddress(Box<RaftRemovePeerRequest>),
+    /// `Operator.AutopilotGetConfiguration`.
+    OperatorAutopilotGetConfiguration(Box<DCSpecificRequest>),
+    /// `Operator.AutopilotSetConfiguration`.
+    OperatorAutopilotSetConfiguration(Box<AutopilotSetConfigRequest>),
+    /// `Operator.FeatureGateGet`.
+    OperatorFeatureGateGet(Box<FeatureGateGetRequest>),
 }
 
 /// The query options a read acts on (`rpc.md` §9.4, §9.5).
@@ -97,6 +123,16 @@ impl Request {
             Self::SessionList(_) => Method::SessionList,
             Self::SessionNodeSessions(_) => Method::SessionNodeSessions,
             Self::TxnApply(_) => Method::TxnApply,
+            Self::CoordinateUpdate(_) => Method::CoordinateUpdate,
+            Self::CoordinateListDatacenters(_) => Method::CoordinateListDatacenters,
+            Self::CoordinateListNodes(_) => Method::CoordinateListNodes,
+            Self::CoordinateNode(_) => Method::CoordinateNode,
+            Self::OperatorRaftGetConfiguration(_) => Method::OperatorRaftGetConfiguration,
+            Self::OperatorRaftRemovePeerById(_) => Method::OperatorRaftRemovePeerById,
+            Self::OperatorRaftRemovePeerByAddress(_) => Method::OperatorRaftRemovePeerByAddress,
+            Self::OperatorAutopilotGetConfiguration(_) => Method::OperatorAutopilotGetConfiguration,
+            Self::OperatorAutopilotSetConfiguration(_) => Method::OperatorAutopilotSetConfiguration,
+            Self::OperatorFeatureGateGet(_) => Method::OperatorFeatureGateGet,
         }
     }
 
@@ -104,14 +140,25 @@ impl Request {
     #[must_use]
     pub fn datacenter(&self) -> &str {
         match self {
-            Self::StatusLeader(r) | Self::StatusPeers(r) => &r.datacenter,
+            Self::StatusLeader(r)
+            | Self::StatusPeers(r)
+            | Self::CoordinateListNodes(r)
+            | Self::OperatorRaftGetConfiguration(r)
+            | Self::OperatorAutopilotGetConfiguration(r) => &r.datacenter,
             Self::KvsApply(r) => &r.datacenter,
             Self::KvsGet(r) | Self::KvsList(r) => &r.datacenter,
             Self::KvsListKeys(r) => &r.datacenter,
             Self::SessionApply(r) => &r.datacenter,
             Self::SessionRenew(r) | Self::SessionGet(r) | Self::SessionList(r) => &r.datacenter,
-            Self::SessionNodeSessions(r) => &r.datacenter,
+            Self::SessionNodeSessions(r) | Self::CoordinateNode(r) => &r.datacenter,
             Self::TxnApply(r) => &r.datacenter,
+            Self::CoordinateUpdate(r) => &r.datacenter,
+            Self::CoordinateListDatacenters(_) => "",
+            Self::OperatorRaftRemovePeerById(r) | Self::OperatorRaftRemovePeerByAddress(r) => {
+                &r.datacenter
+            }
+            Self::OperatorAutopilotSetConfiguration(r) => &r.datacenter,
+            Self::OperatorFeatureGateGet(r) => &r.datacenter,
         }
     }
 
@@ -122,13 +169,29 @@ impl Request {
             Self::KvsGet(r) | Self::KvsList(r) => read_options!(r),
             Self::KvsListKeys(r) => read_options!(r),
             Self::SessionGet(r) | Self::SessionList(r) => read_options!(r),
-            Self::SessionNodeSessions(r) => read_options!(r),
+            Self::SessionNodeSessions(r) | Self::CoordinateNode(r) => read_options!(r),
+            Self::CoordinateListNodes(r) => read_options!(r),
+            Self::OperatorFeatureGateGet(r) => read_options!(r),
+            // ruling: M4c-Q99: not index-based, so never blocking (rpc.md §9.17 q).
+            Self::OperatorRaftGetConfiguration(r) | Self::OperatorAutopilotGetConfiguration(r) => {
+                Some(ReadOptions {
+                    min_query_index: 0,
+                    max_query_time: 0,
+                    allow_stale: r.allow_stale,
+                    require_consistent: r.require_consistent,
+                })
+            }
             Self::StatusLeader(_)
             | Self::StatusPeers(_)
             | Self::KvsApply(_)
             | Self::SessionApply(_)
             | Self::SessionRenew(_)
-            | Self::TxnApply(_) => None,
+            | Self::TxnApply(_)
+            | Self::CoordinateUpdate(_)
+            | Self::CoordinateListDatacenters(_)
+            | Self::OperatorRaftRemovePeerById(_)
+            | Self::OperatorRaftRemovePeerByAddress(_)
+            | Self::OperatorAutopilotSetConfiguration(_) => None,
         }
     }
 }
@@ -151,6 +214,26 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
         Method::SessionList => Request::SessionList(decode_body(body)?),
         Method::SessionNodeSessions => Request::SessionNodeSessions(decode_body(body)?),
         Method::TxnApply => Request::TxnApply(decode_body(body)?),
+        Method::CoordinateUpdate => Request::CoordinateUpdate(decode_body(body)?),
+        Method::CoordinateListDatacenters => Request::CoordinateListDatacenters(decode_body(body)?),
+        Method::CoordinateListNodes => Request::CoordinateListNodes(decode_body(body)?),
+        Method::CoordinateNode => Request::CoordinateNode(decode_body(body)?),
+        Method::OperatorRaftGetConfiguration => {
+            Request::OperatorRaftGetConfiguration(decode_body(body)?)
+        }
+        Method::OperatorRaftRemovePeerById => {
+            Request::OperatorRaftRemovePeerById(decode_body(body)?)
+        }
+        Method::OperatorRaftRemovePeerByAddress => {
+            Request::OperatorRaftRemovePeerByAddress(decode_body(body)?)
+        }
+        Method::OperatorAutopilotGetConfiguration => {
+            Request::OperatorAutopilotGetConfiguration(decode_body(body)?)
+        }
+        Method::OperatorAutopilotSetConfiguration => {
+            Request::OperatorAutopilotSetConfiguration(decode_body(body)?)
+        }
+        Method::OperatorFeatureGateGet => Request::OperatorFeatureGateGet(decode_body(body)?),
     })
 }
 

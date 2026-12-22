@@ -348,7 +348,8 @@ async fn replay(c2s: &[u8], done: impl Fn(&BTreeMap<u32, (Vec<Value>, bool)>) ->
 }
 
 /// rpc.md §2, §9.2, ruling M4c-Q20: the M3 session through `RpcRouter` answers each stream's
-/// first call `can't find service`, then ends the stream; a router that answers all gets all 22.
+/// calls up to its first one of a service unsu does not serve, `can't find service`, then ends
+/// the stream; a router that answers all gets all 22.
 fn replays_m3_session() {
     let c2s = data("m3/000.c2s");
     let requests = streams(&c2s[1..]);
@@ -364,16 +365,42 @@ fn replays_m3_session() {
     let server = Server::start(&mut sim, Setup::new(stub()));
     let (want, sent) = (headers.clone(), c2s.clone());
     sim.client("agent", async move {
-        let got = replay(&sent, |s| s.len() == 2 && s.values().all(|(_, fin)| *fin)).await;
+        // Per stream: the calls answered before its first refused one (M4c-2b-1 serves
+        // `Operator.FeatureGateGet`), and whether one is refused, which ends the stream.
+        let expected: BTreeMap<u32, (usize, bool)> = want
+            .iter()
+            .map(|(id, calls)| {
+                let ok = |(_, sm): &&(u64, String)| unsu_rpc::parse_method(sm).is_ok();
+                let answered = calls.iter().take_while(ok).count();
+                (*id, (answered, answered < calls.len()))
+            })
+            .collect();
+        let got = replay(&sent, |s| {
+            expected.iter().all(|(id, (answered, refused))| {
+                s.get(id).is_some_and(|(v, fin)| {
+                    v.len() == 2 * (answered + usize::from(*refused)) && (*fin || !refused)
+                })
+            })
+        })
+        .await;
         for (id, (values, fin)) in streams(&got) {
-            assert!(fin, "stream {id}");
-            // One reply: the header and the empty map.
-            assert_eq!(values.len(), 2, "stream {id}: {values:?}");
-            let (seq, sm) = want[&id][0].clone();
-            assert_eq!(seq_method(&values[0]), (seq, sm.clone()));
-            let error = values[0].get("Error").and_then(Value::as_str).unwrap();
-            assert_eq!(error, format!("rpc: can't find service {sm}"));
-            assert_eq!(kiyome_codec::to_vec(&values[1]).unwrap(), [0x80]);
+            let (answered, refused) = expected[&id];
+            assert_eq!(fin, refused, "stream {id}");
+            // Each reply: a header and the stub's empty map.
+            let replies = answered + usize::from(refused);
+            assert_eq!(values.len(), 2 * replies, "stream {id}: {values:?}");
+            for (k, pair) in values.chunks(2).enumerate() {
+                let (seq, sm) = want[&id][k].clone();
+                assert_eq!(seq_method(&pair[0]), (seq, sm.clone()));
+                let error = pair[0].get("Error").and_then(Value::as_str).unwrap();
+                let text = if k < answered {
+                    String::new()
+                } else {
+                    format!("rpc: can't find service {sm}")
+                };
+                assert_eq!(error, text);
+                assert_eq!(kiyome_codec::to_vec(&pair[1]).unwrap(), [0x80]);
+            }
         }
         Ok(())
     });
