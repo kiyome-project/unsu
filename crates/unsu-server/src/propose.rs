@@ -21,6 +21,15 @@ pub enum ProposeError {
         /// The leader's RPC address.
         leader: Option<String>,
     },
+    /// openraft refused the entry once it had it: this server lost its leadership around the
+    /// proposal, and the entry was dropped before the append or truncated after it. The caller
+    /// must not propose it again elsewhere (ruling M4c-Q83).
+    // unsu text
+    #[error("the leader changed after the proposal")]
+    LeaderChanged {
+        /// The leader's RPC address.
+        leader: Option<String>,
+    },
     /// The state machine halted for this reason (FSM-2, ruling M4c-Q26).
     // unsu text
     #[error("the server halted: {0}")]
@@ -161,8 +170,18 @@ impl Server {
         }
     }
 
-    /// Writes `entry`, stamped `now_unix_nanos`, and waits for its apply.
+    /// Writes `entry`, stamped `now_unix_nanos`, and waits for its apply. A non-leader answers
+    /// [`ProposeError::NotLeader`] before openraft sees the entry; openraft's own refusal after
+    /// that is [`ProposeError::LeaderChanged`] (ruling M4c-Q83).
     async fn write(&self, entry: Vec<u8>, now_unix_nanos: u64) -> Result<Committed, ProposeError> {
+        if self.0.raft.metrics().borrow().state != ServerState::Leader {
+            return Err(ProposeError::NotLeader {
+                leader: self.leader_addr(),
+            });
+        }
+        // openraft 0.9.26 answers `ForwardToLeader` both before the append and for an appended
+        // entry that a new leader's log truncated; neither can apply, but the second was
+        // proposed, so it is never routed again.
         let written = self
             .0
             .raft
@@ -174,7 +193,7 @@ impl Server {
         match written {
             Ok(response) => Ok(response.data),
             Err(RaftError::APIError(ClientWriteError::ForwardToLeader(f))) => {
-                Err(ProposeError::NotLeader {
+                Err(ProposeError::LeaderChanged {
                     leader: f.leader_node.map(|n| n.addr),
                 })
             }

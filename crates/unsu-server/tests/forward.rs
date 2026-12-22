@@ -760,6 +760,45 @@ fn forwarded_blocking_reads_per_ip_are_capped() {
     sim.run().unwrap();
 }
 
+/// A client pool of a test host's own: the thread-local one of `support::rpc` serves only one
+/// client host.
+fn own_pool() -> Pool<TurmoilNet> {
+    let mut cfg = PoolConfig::new(Preamble {
+        tls: None,
+        byte: 0x04,
+    });
+    cfg.call_timeout = Duration::from_secs(700);
+    cfg.header_options = kiyome_codec::Options::consul();
+    Pool::new(TurmoilNet, cfg)
+}
+
+/// Sends 64 copies of `read` to `f` from a client of its own, waits `settle`, then drops the
+/// client with whatever is still in flight. Returns how many were answered `CAPPED`.
+async fn abandon(f: usize, read: &[u8], settle: Duration) -> usize {
+    let gone = std::sync::Arc::new(own_pool());
+    let held: Vec<_> = (0..64)
+        .map(|_| {
+            let (gone, read) = (std::sync::Arc::clone(&gone), read.to_vec());
+            tokio::spawn(async move { gone.call(&addr(f), "KVS.Get", &read).await })
+        })
+        .collect();
+    tokio::time::sleep(settle).await;
+    let mut capped = 0;
+    for h in held {
+        if h.is_finished() {
+            let r = h.await.unwrap();
+            assert!(
+                matches!(&r, Err(CallError::Remote(e)) if e == CAPPED),
+                "{r:?}"
+            );
+            capped += 1;
+        } else {
+            h.abort();
+        }
+    }
+    capped
+}
+
 // req: WIRE-004
 #[test]
 fn abandoned_forwarded_read_releases_its_stream() {
@@ -769,36 +808,125 @@ fn abandoned_forwarded_read_releases_its_stream() {
         let (leader, f) = up(&c).await?;
         rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
         c.converged(&c.all()).await?;
-        let read = blocked(&c, f, Duration::from_secs(60));
-        // A client of its own, which goes away with its 64 reads in flight.
-        let mut cfg = PoolConfig::new(Preamble {
-            tls: None,
-            byte: 0x04,
-        });
-        cfg.call_timeout = Duration::from_secs(700);
-        cfg.header_options = kiyome_codec::Options::consul();
-        let gone = std::sync::Arc::new(Pool::new(TurmoilNet, cfg));
-        let held: Vec<_> = (0..64)
-            .map(|_| {
-                let (gone, read) = (std::sync::Arc::clone(&gone), read.clone());
-                tokio::spawn(async move { gone.call(&addr(f), "KVS.Get", &read).await })
-            })
-            .collect();
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        let read = blocked(&c, f, Duration::from_secs(2));
+        let start = Instant::now();
+        assert_eq!(abandon(f, &read, Duration::from_millis(200)).await, 0);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // ruling: M4c-Q81 (amended): the abandoned reads keep their slots and their streams to
+        // the leader until the leader answers them.
         let refused = rpc(&addr(f), "KVS.Get", &read).await;
         assert!(
             matches!(&refused, Err(CallError::Remote(e)) if e == CAPPED),
             "{refused:?}"
         );
-        for h in held {
-            h.abort();
-        }
-        drop(gone);
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        // ruling: M4c-Q81: the session's end dropped its forwarded calls and their slots.
+        // The leader answers them after their wait (2 s plus at most 1/16), then they go.
+        tokio::time::sleep_until(start + Duration::from_millis(2_125) + 10 * TICK).await;
         let (reply, took) = timed(f, "KVS.Get", &blocked(&c, f, Duration::from_secs(1))).await;
         reply?;
         assert!(took >= Duration::from_secs(1), "{took:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The follower and a 1 s blocking read, handed from the test client to the other one.
+type Handoff = std::sync::Arc<std::sync::Mutex<Option<(usize, Vec<u8>)>>>;
+
+// req: WIRE-004
+#[test]
+fn abandon_cycles_do_not_bypass_the_blocking_cap() {
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let shared = Handoff::default();
+    let to_other = std::sync::Arc::clone(&shared);
+    sim.client("other", async move {
+        // Another client IP, reading through the same follower all along.
+        wait_until("the cluster", || to_other.lock().unwrap().is_some()).await?;
+        let (f, read) = to_other.lock().unwrap().clone().unwrap();
+        let pool = own_pool();
+        for _ in 0..5 {
+            let start = Instant::now();
+            pool.call(&addr(f), "KVS.Get", &read).await?;
+            assert!(start.elapsed() >= Duration::from_secs(1));
+        }
+        Ok(())
+    });
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        *shared.lock().unwrap() = Some((f, blocked(&c, f, Duration::from_secs(1))));
+        let read = blocked(&c, f, Duration::from_secs(60));
+        // ruling: M4c-Q81 (amended): the first 64 hold the cap after their client is gone, so
+        // every later cycle is refused and the leader never serves more than 64 of them.
+        assert_eq!(abandon(f, &read, Duration::from_millis(200)).await, 0);
+        for cycle in 1..=17 {
+            let capped = abandon(f, &read, Duration::from_millis(200)).await;
+            assert_eq!(capped, 64, "cycle {cycle}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn silent_session_is_dropped_after_a_timeout() {
+    let mut sim = sim(120);
+    // Elections take 5 to 10 s, so the follower keeps the silent leader.
+    let opts = Opts {
+        performance: "raft_multiplier = 5\nrpc_hold_timeout = \"1s\"".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        warm(&c, f).await?;
+        assert_eq!(sessions_from(&c, leader, f), 2);
+        // The link stays open; the leader's side sends nothing until it is released.
+        turmoil::hold(support::host(leader), support::host(f));
+        let (write, took) = timed(f, "KVS.Apply", &kvs("set", "w", "")).await;
+        let timed_out = format!("{PREFIX}RPC call timed out");
+        assert!(
+            matches!(&write, Err(CallError::Remote(e)) if *e == timed_out),
+            "{write:?}"
+        );
+        at(took, Duration::from_secs(2), Duration::ZERO);
+        turmoil::release(support::host(leader), support::host(f));
+        // ruling: M4c-Q82: the next call dials a new session instead of the silent one.
+        rpc(&addr(f), "KVS.Apply", &kvs("set", "w2", "")).await?;
+        assert_eq!(sessions_from(&c, leader, f), 3, "{:?}", c.accepted(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn proposed_write_is_not_routed_again() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (old, _) = up(&c).await?;
+        let rest = but(&c, old);
+        isolate(old, &rest);
+        let start = Instant::now();
+        let write = tokio::spawn(async move { rpc(&addr(old), "KVS.Apply", &kvs("set", "p", "")).await });
+        let new = c.wait_leader(&rest).await?;
+        support::heal(old, &rest);
+        // ruling: M4c-Q83: the new leader's log truncates the old leader's entry; the write
+        // was proposed, so it is answered and never sent to the new leader.
+        let write = write.await?;
+        assert!(
+            matches!(&write, Err(CallError::Remote(e)) if *e == format!("{PREFIX}the leader changed during the call")),
+            "{write:?}"
+        );
+        assert!(start.elapsed() < HOLD, "{:?}", start.elapsed());
+        let data = c.converged(&c.all()).await?;
+        assert!(data.kv_get("p").0.is_none());
+        assert_eq!(sessions_from(&c, new, old), 0);
         Ok(())
     });
     sim.run().unwrap();

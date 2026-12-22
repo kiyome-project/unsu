@@ -25,11 +25,17 @@ use crate::listen::IpSlot;
 use crate::{ProposeError, Server};
 use read::{WithMeta, block, longest_wait, query_meta, wait_time};
 
-/// Why an endpoint did not answer: the leadership moved under it, so the call is routed
-/// again; its proposal timed out, which at the hold's end is `No cluster leader` (review M3);
-/// or its error reply.
+/// Why an endpoint did not answer:
+/// - `NotLeader`: unsu's own check found no leadership before proposing, so the call is
+///   routed again;
+/// - `Changed`: the leadership was lost after the proposal, so it is never sent again (ruling
+///   M4c-Q83);
+/// - `Timeout`: the proposal timed out, which at the hold's end is `No cluster leader` (review
+///   M3);
+/// - `Reply`: the endpoint's error reply.
 pub(crate) enum Refusal {
     NotLeader,
+    Changed,
     Timeout(ErrorReply),
     Reply(ErrorReply),
 }
@@ -51,6 +57,15 @@ fn no_leader() -> Reply {
 /// The most forwarded blocking reads one client IP has in flight on a follower.
 // ruling: M4c-Q81
 const BLOCKING_PER_IP: usize = 64;
+
+/// A write that may have reached a leader that lost its leadership (rulings M4c-Q82, Q83);
+/// after Consul's prefix (rpc.md §9.4).
+// unsu text
+const LEADER_CHANGED: &str = "the leader changed during the call";
+
+fn leader_changed() -> Reply {
+    Err(ErrorReply::from(format!("{FORWARDED}{LEADER_CHANGED}")))
+}
 
 impl Server {
     /// Answers `request` from `peer`. `body` is the request as it came, kept for forwarding.
@@ -98,18 +113,26 @@ impl Server {
                         let extra = blocking
                             .map_or(self.0.propose_timeout, |o| longest_wait(o.max_query_time));
                         let until = deadline + extra;
-                        match self
-                            .forward(&addr, method, &body, blocking.is_some(), until)
-                            .await
-                        {
-                            Some(reply) => return reply,
-                            // A write may have applied on the old leader: never sent twice.
-                            None if class == Class::Write => {
-                                // unsu text
-                                return Err(ErrorReply::from(format!(
-                                    "{FORWARDED}the leader changed during the call"
-                                )));
+                        let forwarded = match slot.flatten() {
+                            // ruling: M4c-Q81 (amended): a blocking read runs detached, holding
+                            // its slot and its stream to the leader until the leader answers or
+                            // `until` passes, whatever the client does; the client only awaits it.
+                            Some(slot) => {
+                                let (server, addr, body) = (self.clone(), addr, body.clone());
+                                let detached = tokio::spawn(async move {
+                                    let _slot = slot;
+                                    server.forward(&addr, method, &body, true, until).await
+                                });
+                                // The task does not panic; a cancelled one answers as no leader.
+                                detached.await.unwrap_or_else(|_| Some(no_leader()))
                             }
+                            None => self.forward(&addr, method, &body, false, until).await,
+                        };
+                        match forwarded {
+                            Some(reply) => return reply,
+                            // ruling: M4c-Q83: a write may have applied on the old leader, so
+                            // it is never sent twice.
+                            None if class == Class::Write => return leader_changed(),
                             // ruling: M4c-Q82: a read is routed again, under a new hold.
                             None => {
                                 deadline = Instant::now() + hold;
@@ -121,16 +144,21 @@ impl Server {
                     Some(Leader::Me) => !consistent || self.linearizable(deadline).await,
                 };
             if here {
-                // Review M3: a write ends with the hold; a blocking read keeps its own wait.
+                // Review M3: a write ends with the hold; a blocking read keeps its own wait. A
+                // write still queued on a backlogged but healthy leader at the hold's end
+                // answers `No cluster leader` too, not the Q30 text: one hold per call.
                 let served = if class == Class::Write {
                     let served = tokio::time::timeout_at(deadline, self.serve(&request)).await;
                     served.unwrap_or_else(|_| Err(ErrorReply::from(NO_LEADER).into()))
                 } else {
                     self.serve(&request).await
                 };
+                let ended = Instant::now() >= deadline;
                 match served {
                     Ok(reply) => return Ok(reply),
-                    Err(Refusal::Timeout(_)) if Instant::now() >= deadline => return no_leader(),
+                    Err(Refusal::Timeout(_) | Refusal::Changed) if ended => return no_leader(),
+                    // ruling: M4c-Q83: proposed, so not routed again.
+                    Err(Refusal::Changed) => return leader_changed(),
                     Err(Refusal::Timeout(e) | Refusal::Reply(e)) => return Err(e),
                     Err(Refusal::NotLeader) => {}
                 }
@@ -169,6 +197,11 @@ impl Server {
         let changed = self.wait_for(until, |m| (self.leader_of(m) != leader).then_some(()));
         let called: Result<Vec<u8>, CallError> = tokio::select! {
             called = tokio::time::timeout_at(until, call) => {
+                // ruling: M4c-Q82: the session may have gone silent, which the pool, without a
+                // call timeout of its own, does not notice; calls in flight keep the old pools.
+                if called.is_err() {
+                    self.0.forward.forget(addr);
+                }
                 called.unwrap_or(Err(CallError::Timeout))
             }
             Some(()) = changed => {
@@ -246,6 +279,7 @@ fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<u8>, ErrorR
 fn refused(prefix: &str, e: ProposeError) -> Refusal {
     match e {
         ProposeError::NotLeader { .. } => Refusal::NotLeader,
+        ProposeError::LeaderChanged { .. } => Refusal::Changed,
         ProposeError::Timeout => Refusal::Timeout(failed(prefix, e)),
         e => Refusal::Reply(failed(prefix, e)),
     }
