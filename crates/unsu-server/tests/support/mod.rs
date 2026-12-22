@@ -23,7 +23,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use kiyome_codec::Options;
-use kiyome_core::{Env, IdGen};
+use kiyome_core::{Env, IdGen, Rng as _};
 use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
 use kiyome_rpc::{
@@ -212,6 +212,10 @@ pub struct Opts {
     pub blocking_reply_budget: Option<usize>,
     /// Servers advertise [`ip_addr`] rather than [`addr`], so a peer's address names its IP.
     pub ip_addrs: bool,
+    /// Further `performance` lines of host `i` at `i - 1`.
+    pub host_performance: Vec<String>,
+    /// Further top-level HCL of host `i` at `i - 1`.
+    pub host_hcl: Vec<String>,
 }
 
 enum Request {
@@ -257,16 +261,25 @@ impl Cluster {
         };
         let members: BTreeMap<u128, String> = (1..=n).map(|i| (node_id(i, n), addr(i))).collect();
         for i in 1..=n {
+            let hcl = format!(
+                "{}\n{}",
+                opts.hcl,
+                opts.host_hcl.get(i - 1).map_or("", String::as_str)
+            );
             let extra = if n == 1 {
-                format!("bootstrap = {}\n{}", !opts.no_bootstrap, opts.hcl)
+                format!("bootstrap = {}\n{hcl}", !opts.no_bootstrap)
             } else {
                 format!(
-                    "node_id = \"{}\"\n{}",
+                    "node_id = \"{}\"\n{hcl}",
                     uuid::Uuid::from_u128(node_id(i, n)),
-                    opts.hcl
                 )
             };
-            let cfg = config(cluster.dir(i), &opts.performance, &extra);
+            let performance = format!(
+                "{}\n{}",
+                opts.performance,
+                opts.host_performance.get(i - 1).map_or("", String::as_str)
+            );
+            let cfg = config(cluster.dir(i), &performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
             let reply_budget = opts.blocking_reply_budget;
             let ip_addrs = opts.ip_addrs;
@@ -499,6 +512,35 @@ pub fn kv_set(key: &str, value: Vec<u8>) -> Vec<u8> {
         ..KVSRequest::default()
     });
     raw(2, &body)
+}
+
+/// A Consul archive of an `Fsm` that holds the `kv` entries, the last at `index`, saved at
+/// `index` (`snapshot.md` §1).
+pub fn archive_with(index: u64, kv: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut fsm = unsu_fsm::Fsm::new();
+    let first = index + 1 - kv.len() as u64;
+    for (i, (key, value)) in (first..).zip(kv) {
+        fsm.apply(i, 0, &kv_set(key, value.clone())).unwrap();
+    }
+    let meta = kiyome_snapshot::SnapshotMeta::new(
+        1,
+        index,
+        0,
+        kiyome_snapshot::Configuration::default(),
+        0,
+    );
+    fsm.save(Vec::new(), &meta, 0).unwrap()
+}
+
+/// `len` incompressible bytes from a `SeededRng` seeded with `seed`.
+pub fn random(seed: u64, len: usize) -> Vec<u8> {
+    let rng = SeededRng::new(seed);
+    let mut out = Vec::with_capacity(len + 8);
+    while out.len() < len {
+        out.extend_from_slice(&rng.next_u64().to_le_bytes());
+    }
+    out.truncate(len);
+    out
 }
 
 /// Calls `method` on `addr` over a `0x04` session and decodes the reply.

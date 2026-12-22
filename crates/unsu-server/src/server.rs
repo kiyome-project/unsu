@@ -288,6 +288,8 @@ pub(crate) struct Inner {
     /// The write lane (ruling M4c-Q63): `propose` holds a read guard until its entry applied,
     /// `propose_checked` the write guard.
     pub(crate) lane: tokio::sync::RwLock<()>,
+    /// One snapshot operation at a time (ruling M4c-Q102).
+    pub(crate) snapshot_op: tokio::sync::Mutex<()>,
     pub(crate) propose_timeout: Duration,
     /// Calls to the leader (ruling M4c-Q60).
     pub(crate) forward: Arc<dyn Forward>,
@@ -404,6 +406,7 @@ impl Server {
             config: Arc::clone(&cfg),
             ids: Arc::clone(env.ids()),
             lane: tokio::sync::RwLock::new(()),
+            snapshot_op: tokio::sync::Mutex::new(()),
             propose_timeout: opts.propose_timeout,
             forward: Arc::new(forwarder(
                 net.clone(),

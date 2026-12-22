@@ -322,51 +322,132 @@ impl Fsm {
         input: R,
         limits: RestoreLimits,
     ) -> Result<SnapshotMeta, SnapshotError> {
-        let archive = kiyome_snapshot::read_archive_with_limits(input, limits.archive).map_err(
-            |e| match e {
-                // Both follow `limits.restore_max_bytes`; the small members have no key.
-                ArchiveError::TooLarge {
-                    member: member @ ("state.bin" | "archive"),
-                    limit,
-                } => SnapshotError::TooLarge { member, limit },
-                e => SnapshotError::Archive(e),
+        let prepared = prepare_restore(input, limits)?;
+        let meta = prepared.meta.clone();
+        self.install_restore(prepared, meta.index)?;
+        Ok(meta)
+    }
+
+    /// Replaces the state with `prepared`'s at store index `index`; the
+    /// tables take the archive's indexes (ruling M4c-Q36). Every watch
+    /// wakes (BQ-2).
+    ///
+    /// # Errors
+    /// [`SnapshotError::Install`] for index 0; the store is then unchanged.
+    pub fn install_restore(
+        &mut self,
+        prepared: PreparedRestore,
+        index: u64,
+    ) -> Result<(), SnapshotError> {
+        prepared.restore.install(&mut self.store, index)?;
+        Ok(())
+    }
+}
+
+/// An archive decoded off the store by [`prepare_restore`], for
+/// [`Fsm::install_restore`].
+#[derive(Debug)]
+pub struct PreparedRestore {
+    restore: Restore,
+    meta: SnapshotMeta,
+}
+
+impl PreparedRestore {
+    /// The archive's `meta.json`.
+    #[must_use]
+    pub fn meta(&self) -> &SnapshotMeta {
+        &self.meta
+    }
+}
+
+/// Reads, checks and decodes an archive as [`Fsm::restore_within`] does,
+/// without installing it.
+///
+/// # Errors
+/// As [`Fsm::restore`], but for index 0, which only the install refuses.
+pub fn prepare_restore<R: Read>(
+    input: R,
+    limits: RestoreLimits,
+) -> Result<PreparedRestore, SnapshotError> {
+    let archive =
+        kiyome_snapshot::read_archive_with_limits(input, limits.archive).map_err(|e| match e {
+            // Both follow `limits.restore_max_bytes`; the small members have no key.
+            ArchiveError::TooLarge {
+                member: member @ ("state.bin" | "archive"),
+                limit,
+            } => SnapshotError::TooLarge { member, limit },
+            e => SnapshotError::Archive(e),
+        })?;
+    let (last_index, records) = StateBin::parse(&archive.state_bin)?;
+    if last_index > archive.meta.index {
+        return Err(SnapshotError::IndexMismatch {
+            header: last_index,
+            meta: archive.meta.index,
+        });
+    }
+    // ruling: M4c-Q9; this pass allocates nothing, so a state too large to decode is refused
+    // before any record is.
+    let limit = limits.max_elements;
+    let mut budget = Budget::new(limit);
+    for rec in records.clone() {
+        let rec = rec?;
+        // ruling: M4c-Q9 (amended): each record costs one unit besides its elements, so
+        // records of scalars (an opaque `nil`) are counted too.
+        let Some(left) = budget.remaining().checked_sub(1) else {
+            return Err(SnapshotError::Budget { limit });
+        };
+        budget = Budget::new(left);
+        kiyome_codec::from_slice_partial_budget::<IgnoredAny>(rec.raw, &mut budget).map_err(
+            |source| match source {
+                kiyome_codec::Error::Budget { .. } => SnapshotError::Budget { limit },
+                source => SnapshotError::Decode {
+                    kind: rec.kind,
+                    source,
+                },
             },
         )?;
-        let (last_index, records) = StateBin::parse(&archive.state_bin)?;
-        if last_index > archive.meta.index {
-            return Err(SnapshotError::IndexMismatch {
-                header: last_index,
-                meta: archive.meta.index,
-            });
-        }
-        // ruling: M4c-Q9; this pass allocates nothing, so a state too large to decode is refused
-        // before any record is.
-        let limit = limits.max_elements;
-        let mut budget = Budget::new(limit);
-        for rec in records.clone() {
-            let rec = rec?;
-            // ruling: M4c-Q9 (amended): each record costs one unit besides its elements, so
-            // records of scalars (an opaque `nil`) are counted too.
-            let Some(left) = budget.remaining().checked_sub(1) else {
-                return Err(SnapshotError::Budget { limit });
-            };
-            budget = Budget::new(left);
-            kiyome_codec::from_slice_partial_budget::<IgnoredAny>(rec.raw, &mut budget).map_err(
-                |source| match source {
-                    kiyome_codec::Error::Budget { .. } => SnapshotError::Budget { limit },
-                    source => SnapshotError::Decode {
-                        kind: rec.kind,
-                        source,
-                    },
-                },
-            )?;
-        }
-        let mut r = Restore::new();
-        for rec in records {
-            let rec = rec?;
-            restore_record(&mut r, rec.kind, rec.raw)?;
-        }
-        r.install(&mut self.store, archive.meta.index)?;
-        Ok(archive.meta)
+    }
+    let mut restore = Restore::new();
+    for rec in records {
+        let rec = rec?;
+        restore_record(&mut restore, rec.kind, rec.raw)?;
+    }
+    Ok(PreparedRestore {
+        restore,
+        meta: archive.meta,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // test-only
+
+    use unsu_state::Table;
+
+    use super::*;
+
+    /// The Phase 1 wire capture, whose `meta.json` `Index` is 50 (`snapshot.md` §8).
+    const PHASE1: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap"
+    ));
+
+    // req: RFT-003, SNAP-001
+    #[test]
+    fn prepared_restore_installs_at_the_given_index() {
+        let prepared = prepare_restore(PHASE1, NO_RESTORE_LIMITS).unwrap();
+        assert_eq!(prepared.meta().index, 50);
+        let mut fsm = Fsm::new();
+        fsm.install_restore(prepared, 400).unwrap();
+        let snap = fsm.snapshot();
+        assert_eq!(snap.index(), 400);
+        // ruling: M4c-Q36: the tables keep the archive's indexes.
+        let kvs = snap.table_index(Table::Kvs);
+        assert!(kvs > 0 && kvs <= 50, "{kvs}");
+
+        let mut fsm = Fsm::new();
+        assert_eq!(fsm.restore(PHASE1).unwrap().index, 50);
+        assert_eq!(fsm.snapshot().index(), 50);
+        assert_eq!(fsm.snapshot().table_index(Table::Kvs), kvs);
     }
 }

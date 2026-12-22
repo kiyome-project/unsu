@@ -24,7 +24,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_fsm::DEFAULT_RESTORE_LIMITS;
 use unsu_rpc::RaftConnector;
-use unsu_server::raft::{HaltCell, MAX_ENTRY, Machine, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
+use unsu_server::raft::{MAX_ENTRY, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 use unsu_server::{ProposeError, ServerOptions, StartError};
 use unsu_state::KvRead as _;
 
@@ -114,52 +114,58 @@ fn apply_error_halts_the_server() {
     sim.run().unwrap();
 }
 
-/// The Phase 1 snapshot under limits from `hcl`, restored as a user restore
-/// (M4c-2's `0x05`) is.
-fn restore_phase1(hcl: &str) -> (Machine, Result<(), String>) {
-    let tmp = tempfile::tempdir().unwrap();
-    let cfg = config(tmp.path(), "", hcl);
-    let limits = ServerOptions::from_config(cfg, &SeqIdGen::default())
-        .unwrap()
-        .restore_limits();
-    let m = Machine::open(
-        &tmp.path().join("snapshots"),
-        limits,
-        HaltCell::default(),
-        Arc::new(FakeClock::default()),
-    )
-    .unwrap();
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap"
-    );
-    let r = m
-        .restore_user(&std::fs::read(path).unwrap())
-        .map(drop)
-        .map_err(|e| e.to_string());
-    (m, r)
+/// The Phase 1 snapshot restored through [`Server::restore`](unsu_server::Server::restore) on
+/// one server with `hcl`, and the store index after it.
+fn restore_phase1(hcl: &str) -> (u64, Result<(), String>) {
+    let mut sim = sim(60);
+    let opts = Opts {
+        hcl: hcl.into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    let out = Arc::new(std::sync::Mutex::new(None));
+    let o = Arc::clone(&out);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap"
+        );
+        let r = s
+            .restore(std::fs::read(path)?)
+            .await
+            .map(drop)
+            .map_err(|e| e.to_string());
+        *o.lock().unwrap() = Some((s.reader().snapshot().index(), r));
+        Ok(())
+    });
+    sim.run().unwrap();
+    out.lock().unwrap().take().unwrap()
 }
 
 // req: RFT-003, FSM-3
 #[test]
 fn restore_limits_come_from_config() {
     // ruling: M4c-Q10, M4c-Q51.
-    let (m, r) = restore_phase1("limits {\n  restore_max_elements = 10\n}");
+    // ruling: M4c-Q12: a fresh server's store index is 0, so a refusal changed nothing.
+    let (index, r) = restore_phase1("limits {\n  restore_max_elements = 10\n}");
     assert_eq!(
         r.unwrap_err(),
         "snapshot needs more than 10 decoded elements (limits.restore_max_elements)"
     );
-    assert_eq!(m.store_index(), 0);
-    let (m, r) = restore_phase1("limits {\n  restore_max_bytes = 1024\n}");
+    assert_eq!(index, 0);
+    let (index, r) = restore_phase1("limits {\n  restore_max_bytes = 1024\n}");
     assert_eq!(
         r.unwrap_err(),
         "snapshot state.bin is larger than the limit of 1024 bytes (limits.restore_max_bytes)"
     );
-    assert_eq!(m.store_index(), 0);
-
-    let (m, r) = restore_phase1("");
+    assert_eq!(index, 0);
+    // rpc.md §9.10: the restore sits above the archive's `Index`, 50 here.
+    let (index, r) = restore_phase1("");
     r.unwrap();
-    assert!(m.store_index() > 0);
+    assert!(index > 50, "{index}");
     let tmp = tempfile::tempdir().unwrap();
     let defaults = ServerOptions::from_config(config(tmp.path(), "", ""), &SeqIdGen::default())
         .unwrap()

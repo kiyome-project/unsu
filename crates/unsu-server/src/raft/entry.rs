@@ -15,4 +15,21 @@ pub enum LogEntry {
         /// The type byte, then the msgpack body.
         entry: Vec<u8>,
     },
+    /// Bytes of a user restore's archive at `offset`, at most `RESTORE_PART` of them (ruling
+    /// M4c-Q91).
+    RestorePart {
+        /// The restore, from the proposer's `IdGen`.
+        id: u128,
+        /// Where the bytes go in the archive.
+        offset: u64,
+        /// The bytes.
+        bytes: Vec<u8>,
+    },
+    /// Replaces the state with the archive staged for `id`, `len` bytes long (ruling M4c-Q91).
+    Restore {
+        /// The restore.
+        id: u128,
+        /// The archive's length.
+        len: u64,
+    },
 }

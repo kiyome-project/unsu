@@ -1,0 +1,234 @@
+//! User restores through the Raft log in parts (rulings M4c-Q36, Q91, Q92, Q102, Q104), on
+//! turmoil clusters.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only
+
+mod support;
+
+use kiyome_rpc::EMPTY_MAP;
+use kiyome_snapshot::{StateBin, write_archive};
+use serde::de::DeserializeOwned;
+use support::{Cluster, Opts, addr, archive_with, enc, random, rpc, sim};
+use unsu_fsm::Fsm;
+use unsu_server::raft::RESTORE_PART;
+use unsu_server::{RestoreError, Server};
+use unsu_structs::go::Bytes;
+use unsu_structs::{DirEntry, IndexedDirEntries, KVSRequest, KeyRequest};
+
+fn de<T: DeserializeOwned>(body: &[u8]) -> T {
+    kiyome_codec::from_slice(body).unwrap()
+}
+
+fn last_log_index(s: &Server) -> u64 {
+    s.metrics().borrow().last_log_index.unwrap_or(0)
+}
+
+/// An archive of incompressible values above `2 × RESTORE_PART`, so 3 parts.
+fn big_archive() -> Vec<u8> {
+    let kv: Vec<_> = (0..5)
+        .map(|i| (format!("k{i}"), random(i, RESTORE_PART / 2)))
+        .collect();
+    let archive = archive_with(10, &kv);
+    assert!(archive.len() > 2 * RESTORE_PART);
+    archive
+}
+
+/// `n` small entries, the last at `Index` 200.
+fn entries(n: usize) -> Vec<u8> {
+    let kv: Vec<_> = (0..n).map(|i| (format!("e{i}"), b"v".to_vec())).collect();
+    archive_with(200, &kv)
+}
+
+fn parts(archive: &[u8]) -> u64 {
+    archive.len().div_ceil(RESTORE_PART) as u64
+}
+
+fn restored(archive: &[u8]) -> unsu_state::Data {
+    let mut fsm = Fsm::new();
+    fsm.restore(archive).unwrap();
+    (**fsm.snapshot()).clone()
+}
+
+// req: RFT-003, SNAP-001, FSM-2, ARC-7
+#[test]
+fn restore_parts_apply_on_every_server() {
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let s = c.server(l).unwrap();
+        let archive = big_archive();
+        let before = last_log_index(&s);
+        s.restore(archive.clone()).await?;
+        assert_eq!(last_log_index(&s), before + parts(&archive) + 1);
+        let snap = c.converged(&c.all()).await?;
+        assert_eq!(**snap, restored(&archive));
+        for i in c.all() {
+            assert_eq!(c.server(i).unwrap().halted(), None);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-003, SNAP-001
+#[test]
+fn restore_lifts_the_index_above_the_archive() {
+    // rpc.md §9.10, ruling M4c-Q36.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        let archive = archive_with(319, &[("k".into(), b"v".to_vec())]);
+        let committed = s.restore(archive).await?;
+        assert!(committed.index >= 320, "{}", committed.index);
+        let list = KeyRequest {
+            key: String::new(),
+            ..KeyRequest::default()
+        };
+        let listed: IndexedDirEntries = de(&rpc(&addr(1), "KVS.List", &enc(&list)).await?);
+        assert_eq!(listed.index, 319);
+        let set = enc(&KVSRequest {
+            op: "set".into(),
+            dir_ent: DirEntry {
+                key: "next".into(),
+                value: Some(Bytes(b"v".to_vec())),
+                ..DirEntry::default()
+            },
+            ..KVSRequest::default()
+        });
+        rpc(&addr(1), "KVS.Apply", &set).await?;
+        let get = KeyRequest {
+            key: "next".into(),
+            ..KeyRequest::default()
+        };
+        let got: IndexedDirEntries = de(&rpc(&addr(1), "KVS.Get", &enc(&get)).await?);
+        assert_eq!(got.entries.unwrap()[0].create_index, committed.index + 1);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-003, FSM-2, ARC-7
+#[test]
+fn restore_limits_are_checked_before_propose_not_at_apply() {
+    // rulings M4c-Q51, Q92: the proposer's limits, none at apply.
+    let mut sim = sim(300);
+    let limited = "limits {\n  restore_max_elements = 10\n}".to_owned();
+    // Host 1 times out first (config.md §9.7: `raft_multiplier` scales the timeouts), so it
+    // leads; the others carry the limit.
+    let slow = "  raft_multiplier = 5".to_owned();
+    let opts = Opts {
+        host_hcl: vec![String::new(), limited.clone(), limited],
+        host_performance: vec![String::new(), slow.clone(), slow],
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        assert_eq!(c.wait_leader(&c.all()).await?, 1);
+        let archive = entries(100);
+        c.server(1).unwrap().restore(archive.clone()).await?;
+        let snap = c.converged(&c.all()).await?;
+        assert_eq!(**snap, restored(&archive));
+        for i in c.all() {
+            assert_eq!(c.server(i).unwrap().halted(), None);
+        }
+        c.crash(1);
+        let l = c.wait_leader(&[2, 3]).await?;
+        let s = c.server(l).unwrap();
+        let before = last_log_index(&s);
+        let err = s.restore(archive).await.unwrap_err();
+        assert!(matches!(err, RestoreError::Refused(_)), "{err}");
+        assert!(
+            err.to_string().contains("limits.restore_max_elements"),
+            "{err}"
+        );
+        assert_eq!(last_log_index(&s), before);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-003, FSM-2, SNAP-001
+#[test]
+fn restore_with_an_unknown_record_type_is_refused_and_the_server_stays_up() {
+    // rpc.md §9.17 r: Consul's leader panics on this archive; unsu refuses it before proposing.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        let good = kiyome_snapshot::read_archive(&archive_with(5, &[])[..])?;
+        let mut bin = good.state_bin.clone();
+        StateBin::write_record(&mut bin, 99, &[0x80]);
+        let bad = write_archive(Vec::new(), &good.meta, &bin, 0)?;
+        let before = last_log_index(&s);
+        let files = support_files(&c);
+        let err = s.restore(bad).await.unwrap_err();
+        assert!(matches!(err, RestoreError::Refused(_)), "{err}");
+        assert!(err.to_string().contains("99"), "{err}");
+        assert_eq!(last_log_index(&s), before);
+        assert_eq!(support_files(&c), files);
+        assert!(!c.snapshots(1).join("staging").exists());
+        assert_eq!(s.halted(), None);
+        let leader: String = de(&rpc(&addr(1), "Status.Leader", &EMPTY_MAP).await?);
+        assert_eq!(leader, addr(1));
+        let get = KeyRequest {
+            key: "k".into(),
+            ..KeyRequest::default()
+        };
+        rpc(&addr(1), "KVS.Get", &enc(&get)).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The files in host 1's snapshot directory.
+fn support_files(c: &Cluster) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(c.snapshots(1))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+// req: RFT-003
+#[test]
+fn second_restore_is_busy() {
+    // ruling: M4c-Q102.
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let s = c.server(l).unwrap();
+        let first = tokio::spawn({
+            let s = s.clone();
+            async move { s.restore(big_archive()).await }
+        });
+        let before = last_log_index(&s);
+        support::wait_until("the first restore to propose", || {
+            last_log_index(&s) > before || first.is_finished()
+        })
+        .await?;
+        assert!(!first.is_finished());
+        let err = s.restore(entries(1)).await.unwrap_err();
+        assert!(matches!(err, RestoreError::Busy), "{err}");
+        assert_eq!(err.to_string(), "a snapshot restore is already running");
+        first.await??;
+        Ok(())
+    });
+    sim.run().unwrap();
+}

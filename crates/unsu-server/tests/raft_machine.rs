@@ -9,6 +9,8 @@
     clippy::result_large_err
 )] // test-only
 
+mod support;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, SeekFrom};
 use std::os::unix::fs::PermissionsExt as _;
@@ -30,12 +32,13 @@ use kiyome_testkit::FakeClock;
 use serde::Serialize;
 use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, oneshot};
-use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, RestoreLimits, SnapshotError};
+use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, Fsm, RestoreLimits, SnapshotError};
 use unsu_server::raft::{
-    Committed, ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine, MachineError, SnapshotBuf,
-    SnapshotWriter, TypeConfig, UNSU_RAFT_FRAME,
+    Committed, ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine, MachineError, RESTORE_PART,
+    SnapshotBuf, SnapshotWriter, TypeConfig, UNSU_RAFT_FRAME,
 };
 use unsu_state::KvRead as _;
+use unsu_state::Table;
 use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest, TxnResponse};
 
 /// The stamped time of the session entries, in Unix nanoseconds.
@@ -874,7 +877,8 @@ async fn install_without_verified_peers_uses_the_restore_limits() {
     assert_eq!(pairs(b_dir.path()), before);
     // The receive buffer is capped by the limits too (M4c-Q15).
     let mut buf = b.begin_receiving_snapshot().await.unwrap();
-    let cap = 16 + 2 * 16 + (1 << 20);
+    // ruling: M4c-Q91: the archive and a staging of the same bound.
+    let cap = 2 * (16 + 2 * 16 + (1 << 20));
     buf.write_all(&vec![0; cap]).await.unwrap();
     let err = buf.write_all(&[0]).await.unwrap_err();
     assert_eq!(err.kind(), ErrorKind::FileTooLarge);
@@ -918,4 +922,330 @@ async fn one_frame_with_a_huge_offset_is_refused() {
         .map(|()| buf.into_inner().capacity());
     assert!(matches!(err, Ok(c) if c < 1 << 20), "{err:?}");
     assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+/// The ID of the user restores of these tests.
+const ID: u128 = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef;
+
+fn part_at(term: u64, index: u64, id: u128, offset: usize, bytes: &[u8]) -> Entry<TypeConfig> {
+    Entry {
+        log_id: LogId::new(CommittedLeaderId::new(term, NODE_1), index),
+        payload: EntryPayload::Normal(LogEntry::RestorePart {
+            id,
+            offset: offset as u64,
+            bytes: bytes.to_vec(),
+        }),
+    }
+}
+
+/// The `RestorePart` at `index` of `parts[k]`, in term 1.
+fn part(index: u64, id: u128, parts: &[Vec<u8>], k: usize) -> Entry<TypeConfig> {
+    let offset = parts[..k].iter().map(Vec::len).sum();
+    part_at(1, index, id, offset, &parts[k])
+}
+
+fn restore(index: u64, id: u128, len: usize) -> Entry<TypeConfig> {
+    Entry {
+        log_id: log_id(index),
+        payload: EntryPayload::Normal(LogEntry::Restore {
+            id,
+            len: len as u64,
+        }),
+    }
+}
+
+/// `archive` in 3 parts.
+fn thirds(archive: &[u8]) -> Vec<Vec<u8>> {
+    archive
+        .chunks(archive.len().div_ceil(3))
+        .map(<[u8]>::to_vec)
+        .collect()
+}
+
+/// A small archive with `Index` 30.
+fn small_archive() -> Vec<u8> {
+    let kv: Vec<_> = (0..5)
+        .map(|i| (format!("k{i}"), format!("v{i}").into_bytes()))
+        .collect();
+    support::archive_with(30, &kv)
+}
+
+/// An archive of incompressible values, cut into parts of `RESTORE_PART` bytes: 3 of them.
+fn big_parts() -> (Vec<u8>, Vec<Vec<u8>>) {
+    let kv: Vec<_> = (0..5)
+        .map(|i| (format!("k{i}"), support::random(i, RESTORE_PART / 2)))
+        .collect();
+    let archive = support::archive_with(30, &kv);
+    let parts: Vec<_> = archive.chunks(RESTORE_PART).map(<[u8]>::to_vec).collect();
+    assert_eq!(parts.len(), 3);
+    (archive, parts)
+}
+
+fn restored(archive: &[u8]) -> Fsm {
+    let mut fsm = Fsm::new();
+    fsm.restore(archive).unwrap();
+    fsm
+}
+
+fn ends(dir: &Path, ext: &str) -> Vec<String> {
+    pairs(dir)
+        .into_iter()
+        .filter(|n| n.ends_with(ext))
+        .collect()
+}
+
+// req: RFT-003, SNAP-001
+#[tokio::test]
+async fn restore_entry_applies_the_staged_parts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let archive = small_archive();
+    let p = thirds(&archive);
+    m.apply(vec![membership(1), kv_set(2, "old")])
+        .await
+        .unwrap();
+    m.apply(vec![
+        part(3, ID, &p, 0),
+        part(4, ID, &p, 1),
+        part(5, ID, &p, 2),
+    ])
+    .await
+    .unwrap();
+    assert_eq!(m.staged(), Some((ID, archive.len() as u64)));
+    let out = m.apply(vec![restore(6, ID, archive.len())]).await.unwrap();
+    assert_eq!(out[0].applied, Applied::None);
+    assert_eq!(**m.reader().snapshot(), **restored(&archive).snapshot());
+    assert_eq!(m.staged(), None);
+    assert!(!tmp.path().join("staging").exists());
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn parts_out_of_order_or_of_another_id_are_skipped() {
+    // ruling: M4c-Q91.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let archive = small_archive();
+    let p = thirds(&archive);
+    let first = p[0].len();
+    m.apply(vec![part(1, ID, &p, 0)]).await.unwrap();
+    let staged = Some((ID, first as u64));
+    assert_eq!(m.staged(), staged);
+    m.apply(vec![part_at(1, 2, ID, first + 1, &p[1])])
+        .await
+        .unwrap();
+    assert_eq!(m.staged(), staged);
+    m.apply(vec![part_at(1, 3, ID + 1, first, &p[1])])
+        .await
+        .unwrap();
+    assert_eq!(m.staged(), staged);
+    m.apply(vec![part_at(1, 4, ID + 1, 0, &p[1])])
+        .await
+        .unwrap();
+    assert_eq!(m.staged(), Some((ID + 1, p[1].len() as u64)));
+    let out = m.apply(vec![restore(5, ID, first)]).await.unwrap();
+    assert_eq!(
+        out[0].applied,
+        Applied::Error(format!("restore {ID:032x} is not staged"))
+    );
+    assert_eq!(m.staged(), None);
+    assert_eq!(m.store_index(), 0);
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn new_term_drops_an_open_staging() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let p = thirds(&small_archive());
+    m.apply(vec![part(1, ID, &p, 0), part(2, ID, &p, 1)])
+        .await
+        .unwrap();
+    assert!(m.staged().is_some());
+    m.apply(vec![blank(3)]).await.unwrap();
+    assert_eq!(m.staged(), None);
+    assert!(!tmp.path().join("staging").exists());
+    // ruling: M4c-Q104: a part of another term finds nothing staged.
+    m.apply(vec![part(4, ID, &p, 0), part(5, ID, &p, 1)])
+        .await
+        .unwrap();
+    let offset = p[0].len() + p[1].len();
+    m.apply(vec![part_at(2, 6, ID, offset, &p[2])])
+        .await
+        .unwrap();
+    assert_eq!(m.staged(), None);
+}
+
+// req: RFT-003, SNAP-001
+#[tokio::test]
+async fn snapshot_during_staging_carries_the_parts() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    let archive = small_archive();
+    let p = thirds(&archive);
+    let len = (p[0].len() + p[1].len()) as u64;
+    a.apply(vec![
+        membership(1),
+        kv_set(2, "a"),
+        part(3, ID, &p, 0),
+        part(4, ID, &p, 1),
+    ])
+    .await
+    .unwrap();
+    let snap = a
+        .get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    assert!(
+        snap.meta
+            .snapshot_id
+            .ends_with(&format!("-{ID:032x}-{len}")),
+        "{}",
+        snap.meta.snapshot_id
+    );
+    assert_eq!(ends(a_dir.path(), ".stage").len(), 1);
+    // The pair's archive is a Consul archive by itself (SNAP-001).
+    let snap_file = a_dir.path().join(&ends(a_dir.path(), ".snap")[0]);
+    kiyome_snapshot::read_archive(std::fs::File::open(snap_file).unwrap()).unwrap();
+    let mut b = open(b_dir.path(), clock());
+    transfer(snap, &mut b).await.unwrap();
+    assert_eq!(b.staged(), Some((ID, len)));
+    for m in [&mut a, &mut b] {
+        m.apply(vec![part(5, ID, &p, 2), restore(6, ID, archive.len())])
+            .await
+            .unwrap();
+    }
+    assert_eq!(**a.reader().snapshot(), **b.reader().snapshot());
+    assert_eq!(a.store_index(), b.store_index());
+    assert_eq!(**a.reader().snapshot(), **restored(&archive).snapshot());
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn pair_with_staging_reopens_with_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let p = thirds(&small_archive());
+    m.apply(vec![membership(1), part(2, ID, &p, 0), part(3, ID, &p, 1)])
+        .await
+        .unwrap();
+    let staged = m.staged();
+    m.get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    drop(m);
+    let mut m = open(tmp.path(), clock());
+    assert_eq!(m.staged(), staged);
+    let stage = tmp.path().join(&ends(tmp.path(), ".stage")[0]);
+    let before = std::fs::read(&stage).unwrap();
+    m.apply(vec![part(4, ID, &p, 2)]).await.unwrap();
+    assert_eq!(
+        m.staged().unwrap().1,
+        p.iter().map(Vec::len).sum::<usize>() as u64
+    );
+    // ruling: M4c-Q104: the staging is a copy of the pair's.
+    assert_eq!(std::fs::read(&stage).unwrap(), before);
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn build_during_staging_copies_only_the_captured_length() {
+    // ruling: M4c-Q104.
+    let tmp = tempfile::tempdir().unwrap();
+    let (tx, started) = oneshot::channel();
+    let release = Arc::new(Notify::new());
+    let mut m = open(tmp.path(), clock()).with_writer(Arc::new(Gated {
+        started: Mutex::new(Some(tx)),
+        release: release.clone(),
+    }));
+    let (archive, p) = big_parts();
+    m.apply(vec![membership(1), part(2, ID, &p, 0), part(3, ID, &p, 1)])
+        .await
+        .unwrap();
+    let mut builder = m.get_snapshot_builder().await;
+    let build = tokio::spawn(async move { builder.build_snapshot().await });
+    started.await.unwrap();
+    m.apply(vec![part(4, ID, &p, 2)]).await.unwrap();
+    assert_eq!(m.staged(), Some((ID, archive.len() as u64)));
+    release.notify_one();
+    build.await.unwrap().unwrap();
+    let stage = std::fs::read(tmp.path().join(&ends(tmp.path(), ".stage")[0])).unwrap();
+    assert_eq!(stage.len(), 2 * RESTORE_PART);
+    assert_eq!(stage, [&p[0][..], &p[1][..]].concat());
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn stage_files_go_with_their_pairs() {
+    // ruling: M4c-Q104.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let p = thirds(&small_archive());
+    m.apply(vec![membership(1), part(2, ID, &p, 0)])
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        m.get_snapshot_builder()
+            .await
+            .build_snapshot()
+            .await
+            .unwrap();
+    }
+    let stem = |n: &String| n.split('.').next().unwrap().to_owned();
+    let kept: Vec<_> = ends(tmp.path(), ".json").iter().map(stem).collect();
+    let staged: Vec<_> = ends(tmp.path(), ".stage").iter().map(stem).collect();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(staged, kept);
+    drop(m);
+    std::fs::write(tmp.path().join("00000000000000000001.stage"), b"stray").unwrap();
+    let m = open(tmp.path(), clock());
+    assert_eq!(
+        ends(tmp.path(), ".stage")
+            .iter()
+            .map(stem)
+            .collect::<Vec<_>>(),
+        kept
+    );
+    assert!(m.staged().is_some());
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn restore_index_follows_ruling_q36() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let archive = support::archive_with(319, &[("k".into(), b"v".to_vec())]);
+    let p = thirds(&archive);
+    m.apply(vec![membership(1), blank(2), kv_set(3, "a"), blank(4)])
+        .await
+        .unwrap();
+    m.apply(vec![
+        part(5, ID, &p, 0),
+        part(6, ID, &p, 1),
+        part(7, ID, &p, 2),
+    ])
+    .await
+    .unwrap();
+    assert_eq!(m.base(), 0);
+    let out = m.apply(vec![restore(8, ID, archive.len())]).await.unwrap();
+    // ruling: M4c-Q36: base = max(base, A + 1 - r) = 319 + 1 - 8.
+    assert_eq!(m.base(), 312);
+    assert_eq!(m.store_index(), 320);
+    assert_eq!(out[0].index, 320);
+    assert_eq!(m.reader().snapshot().table_index(Table::Kvs), 319);
+    let out = m.apply(vec![kv_set(9, "x")]).await.unwrap();
+    assert_eq!(out[0].index, 321);
+
+    let low = support::archive_with(5, &[("k".into(), b"v".to_vec())]);
+    m.apply(vec![part_at(1, 39, ID + 1, 0, &low)])
+        .await
+        .unwrap();
+    m.apply(vec![restore(40, ID + 1, low.len())]).await.unwrap();
+    assert_eq!(m.base(), 312);
+    assert_eq!(m.store_index(), 352);
+    assert_eq!(m.reader().snapshot().table_index(Table::Kvs), 5);
 }

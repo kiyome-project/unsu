@@ -11,6 +11,9 @@ pub use entry::LogEntry;
 pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
 pub use snapshot_buf::SnapshotBuf;
 
+#[cfg(test)]
+pub(crate) use machine::tests::set_restore_delay;
+
 use kiyome_raft::openraft::BasicNode;
 use serde::{Deserialize, Serialize};
 use unsu_fsm::Applied;
@@ -45,6 +48,9 @@ pub const UNSU_RAFT_FRAME: u32 = 4 << 20;
 /// and the `AppendEntries` header always fits one frame.
 // ruling: M4c-Q18, M4c-Q29
 pub const MAX_ENTRY: usize = (4 << 20) - (64 << 10);
+
+/// The largest `LogEntry::RestorePart` (ruling M4c-Q91).
+pub const RESTORE_PART: usize = MAX_ENTRY;
 
 /// The bytes all incoming Raft frames of one listener may hold together: 16 frames of
 /// [`UNSU_RAFT_FRAME`], apart from the `0x04` sessions' budget. The memory peak is up to

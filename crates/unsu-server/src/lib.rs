@@ -42,16 +42,29 @@
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
 //!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
 //!   flight on one session (`rpc.md` §9.6).
+//! - **Restore disk** (ruling M4c-Q91). A user restore of S bytes is staged on every server
+//!   (the file `staging` in the snapshot directory), a snapshot taken meanwhile keeps a copy
+//!   beside its pair, and the log holds the parts until the next snapshot purges it: about 2 S
+//!   to 3 S of disk per server.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
+
+// The unit tests share the integration tests' turmoil harness, which names this crate.
+#[cfg(test)]
+extern crate self as unsu_server;
 
 mod endpoints;
 mod forward;
 mod listen;
 mod propose;
 pub mod raft;
+mod restore;
 mod server;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
 
 pub use propose::ProposeError;
+pub use restore::RestoreError;
 pub use server::{Bootstrap, Server, ServerOptions, StartError};

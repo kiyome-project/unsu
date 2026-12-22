@@ -1,0 +1,201 @@
+//! User restores through the Raft log in parts (rulings M4c-Q91, Q92, Q101, Q102): the leader
+//! checks the archive under its own restore limits, then proposes it in `RestorePart` entries
+//! and a `Restore` entry, which every server applies from its own staged copy.
+
+use std::io;
+use std::time::Duration;
+
+use unsu_fsm::Applied;
+use unsu_structs::go::duration::format_go;
+
+use crate::raft::{Committed, LogEntry, MachineError, RESTORE_PART};
+use crate::{ProposeError, Server};
+
+/// Why a user restore did not apply.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum RestoreError {
+    /// Another snapshot operation runs on this server (ruling M4c-Q102).
+    // unsu text
+    #[error("a snapshot restore is already running")]
+    Busy,
+    /// The archive does not read, or is over this server's restore limits; nothing was
+    /// proposed (ruling M4c-Q92).
+    #[error(transparent)]
+    Refused(MachineError),
+    /// A part or the `Restore` entry was not committed; a later blank entry or restore drops
+    /// the parts staged so far.
+    #[error(transparent)]
+    Propose(ProposeError),
+    /// The `Restore` entry applied with this error on every server; the state is unchanged.
+    #[error("{0}")]
+    Applied(String),
+    /// The `Restore` entry did not apply within this deadline (ruling M4c-Q101).
+    // unsu text, ruling M4c-Q101
+    #[error(
+        "the restore was proposed but did not apply within {}; it may still apply",
+        format_go(*.0)
+    )]
+    NotApplied(Duration),
+}
+
+impl Server {
+    /// Replaces the state on every server with a user's archive (M4c-2's `0x05`). The archive
+    /// is checked under this server's restore limits, off the async workers, before anything is
+    /// proposed; then it is proposed in parts of [`RESTORE_PART`] bytes, each under
+    /// `propose_timeout`, and the `Restore` entry under `propose_timeout` plus
+    /// `limits.rpc_client_timeout`. Answers the `Restore` entry's commit.
+    ///
+    /// # Errors
+    /// [`RestoreError`]: another restore runs here, the archive is refused, an entry is not
+    /// committed, or the restore applied with an error or not in time.
+    pub async fn restore(&self, archive: Vec<u8>) -> Result<Committed, RestoreError> {
+        let Ok(_slot) = self.0.snapshot_op.try_lock() else {
+            return Err(RestoreError::Busy);
+        };
+        let machine = self.0.machine.clone();
+        // ruling: M4c-Q92: the proposer's limits, before any part.
+        let archive =
+            tokio::task::spawn_blocking(move || machine.check_user(&archive).map(|_| archive))
+                .await
+                .map_err(|e| RestoreError::Refused(MachineError::Io(io::Error::other(e))))?
+                .map_err(RestoreError::Refused)?;
+        let id = self.0.ids.generate().as_u128();
+        let mut offset = 0;
+        for bytes in archive.chunks(RESTORE_PART) {
+            #[cfg(test)]
+            tests::pause(offset).await;
+            let part = LogEntry::RestorePart {
+                id,
+                offset,
+                bytes: bytes.to_vec(),
+            };
+            self.propose_entry(part, self.0.propose_timeout)
+                .await
+                .map_err(RestoreError::Propose)?;
+            offset = offset.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        }
+        // ruling: M4c-Q101: the apply decodes the whole archive on every server.
+        let deadline = self
+            .0
+            .propose_timeout
+            .saturating_add(self.0.config.limits.rpc_client_timeout);
+        let restore = LogEntry::Restore { id, len: offset };
+        let committed = match self.propose_entry(restore, deadline).await {
+            Err(ProposeError::Timeout) => return Err(RestoreError::NotApplied(deadline)),
+            r => r.map_err(RestoreError::Propose)?,
+        };
+        match committed.applied {
+            Applied::Error(e) => Err(RestoreError::Applied(e)),
+            _ => Ok(committed),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // test-only
+
+    use std::cell::RefCell;
+    use std::sync::Arc;
+
+    use tokio::sync::Notify;
+
+    use super::*;
+    use crate::raft::set_restore_delay;
+    use crate::support::{Cluster, Opts, archive_with, random, sim};
+
+    /// The offset of the part a restore stops before, the signal that it stopped, and the
+    /// gate it waits for.
+    type Pause = (u64, Arc<Notify>, Arc<Notify>);
+
+    thread_local! {
+        /// The pause of the restores on this thread.
+        static PAUSE: RefCell<Option<Pause>> = const { RefCell::new(None) };
+    }
+
+    pub(super) async fn pause(offset: u64) {
+        let pause = PAUSE.with(|p| p.borrow().clone());
+        if let Some((_, reached, gate)) = pause.filter(|(at, ..)| *at == offset) {
+            reached.notify_one();
+            gate.notified().await;
+        }
+    }
+
+    fn last_log_index(s: &Server) -> u64 {
+        s.metrics().borrow().last_log_index.unwrap_or(0)
+    }
+
+    // req: RFT-003
+    #[test]
+    fn staging_survives_heartbeats() {
+        // ruling: M4c-Q104: only a new term drops a staging.
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let kv: Vec<_> = (0..5)
+                .map(|i| (format!("k{i}"), random(i, RESTORE_PART / 2)))
+                .collect();
+            let archive = archive_with(10, &kv);
+            let parts = archive.len().div_ceil(RESTORE_PART) as u64;
+            assert_eq!(parts, 3);
+            let (reached, gate) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+            let two = 2 * RESTORE_PART as u64;
+            PAUSE.with(|p| *p.borrow_mut() = Some((two, reached.clone(), gate.clone())));
+            let before = last_log_index(&s);
+            let task = tokio::spawn({
+                let (s, archive) = (s.clone(), archive.clone());
+                async move { s.restore(archive).await }
+            });
+            reached.notified().await;
+            assert_eq!(last_log_index(&s), before + 2);
+            let heartbeat = unsu_config::raft_timings(&s.0.config).0.heartbeat_ms;
+            tokio::time::sleep(Duration::from_millis(10 * heartbeat)).await;
+            for i in c.all() {
+                let staged = c.server(i).unwrap().0.machine.staged();
+                assert_eq!(staged.map(|(_, len)| len), Some(two), "s{i}");
+            }
+            gate.notify_one();
+            task.await??;
+            assert_eq!(last_log_index(&s), before + parts + 1);
+            let snap = c.converged(&c.all()).await?;
+            let mut fresh = unsu_fsm::Fsm::new();
+            fresh.restore(&archive[..])?;
+            assert_eq!(**snap, **fresh.snapshot());
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-003
+    #[test]
+    fn restore_entry_deadline_covers_the_decode() {
+        // ruling: M4c-Q101.
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let archive = archive_with(5, &[("k".into(), b"v".to_vec())]);
+            let propose = s.0.propose_timeout;
+            set_restore_delay(propose + Duration::from_secs(1));
+            s.restore(archive.clone()).await?;
+            // config.md §5.7: `rpc_hold_timeout` 7s and `limits.rpc_client_timeout` 60s.
+            let past = propose + s.0.config.limits.rpc_client_timeout + Duration::from_secs(1);
+            set_restore_delay(past);
+            let err = s.restore(archive).await.unwrap_err();
+            assert!(matches!(err, RestoreError::NotApplied(_)), "{err}");
+            assert_eq!(
+                err.to_string(),
+                "the restore was proposed but did not apply within 1m7s; it may still apply"
+            );
+            set_restore_delay(Duration::ZERO);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+}
