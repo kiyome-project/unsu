@@ -15,12 +15,23 @@ usage: m4c_probe.py HOST SCENARIO [ARGS...]
   conns C2S S2C [METHOD]           M4c-2 (g, m): decodes a recorded yamux msgpack-RPC connection (no network); lists
                                    the query meta of every reply, and dumps METHOD's replies with msgpack types
   In CALL JSON (calls, meta, sized) a key "-K" removes K from the body, and a string "@pad:N" is N bytes of "x".
+  M4c-2b (task 20):
+  CALL may also be sleep=SECONDS (a pause between calls); env FRESH=1 sends each call on a new stream
+  (the probe gives no receive window back, so one stream holds at most 256 KiB of replies)
+  block METHOD JSON MQT MIN [N]    rpc_probe.py's block (MIN=current takes the Index of a first call)
+  firstleader HOST CALL...         polls Status.Leader on HOST every 0.1 s until it names a leader, then sends CALLs to it
+  order CALL...                    like calls (a new stream per call), but prints Error, Index and the node names of the
+                                   reply's Nodes / ServiceNodes / Coordinates list, in order
+  typedcalls CALL...               like calls (a new stream per call), but prints the reply body with msgpack formats
+  mkbad SRC OUTDIR                 writes the refused 0x05 archives of item r, built from the archive SRC, to OUTDIR
+  snap: env SNAPDC sets the header's Datacenter; OP other than 0 sends FILE as a restore does
   stub UPSTREAM LISTEN FAIL        server stub for a client agent: relays msgpack-RPC to UPSTREAM:8300 but answers
                                    Operator.FeatureGateGet itself with the unknown-method error when FAIL is 1;
                                    any first byte other than 0x04 is piped through unchanged
 """
 import json
 import os
+import re
 import socket
 import struct
 import sys
@@ -28,7 +39,7 @@ import threading
 import time
 
 sys.path.insert(0, "/probe")
-from rpc_probe import DC, Incomplete, Session, dec, enc, qopts  # noqa: E402
+from rpc_probe import DC, Incomplete, Session, block, dec, enc, qopts  # noqa: E402
 
 
 def short(v):  # long strings print as their length, so padded values stay readable
@@ -69,6 +80,12 @@ def calls(host, *specs):
     sid = s.open()
     for n, spec in enumerate(specs, 1):
         method, _, js = spec.partition("=")
+        if method == "sleep":
+            time.sleep(float(js))
+            print(f"(slept {js} s)", flush=True)
+            continue
+        if os.environ.get("FRESH") == "1" and n > 1:
+            sid = s.open()
         body = body_of(js)
         h, b, dt = s.call(sid, method, body, n, timeout=40)
         print(f"{method} {js}: {dt:.3f} s; header {full(h)}; body {full(b)}", flush=True)
@@ -78,7 +95,7 @@ def calls(host, *specs):
 
 
 def snap_header(stale, op, pad):
-    return enc({"AllowStale": bool(stale), "Datacenter": DC, "Op": op, "Token": "t" * pad})
+    return enc({"AllowStale": bool(stale), "Datacenter": os.environ.get("SNAPDC", DC), "Op": op, "Token": "t" * pad})
 
 
 def snap(host, op, stale, path, pad="0"):
@@ -87,10 +104,10 @@ def snap(host, op, stale, path, pad="0"):
     t0 = time.monotonic()
     sock = socket.create_connection((host, 8300), timeout=10)
     sock.sendall(b"\x05" + hdr)
-    if op == 1:
+    if op != 0:
         data = open(path, "rb").read()
         sock.sendall(data)
-    if op == 1 or os.environ.get("HC") == "1":
+    if op != 0 or os.environ.get("HC") == "1":
         sock.shutdown(socket.SHUT_WR)
     sock.settimeout(float(os.environ.get("HOLD", 60)))
     got, t_hdr, ended, reply = bytearray(), None, "probe gave up (no close)", None
@@ -117,10 +134,12 @@ def snap(host, op, stale, path, pad="0"):
     if op == 0 and reply is not None and got:
         open(path, "wb").write(got)
     what = ("save" + (" (half-closed after the header)" if os.environ.get("HC") == "1" else "")) if op == 0 \
-        else f"restore of {os.path.getsize(path)} bytes"
+        else f"restore{'' if op == 1 else f' (Op {op})'} of {os.path.getsize(path)} bytes"
     print(f"{what} AllowStale={bool(stale)} header {len(hdr)} bytes: reply header after "
           f"{'-' if t_hdr is None else f'{t_hdr:.2f}'} s, {len(got)} bytes after it, {ended} after {dt:.2f} s; "
           f"archive starts {bytes(got[:3]).hex() or '-'}; reply {full(reply)}", flush=True)
+    if reply is None and got:
+        print(f"  undecoded bytes: {bytes(got).hex()}", flush=True)
 
 
 def snaphdr(host, *sizes):
@@ -472,7 +491,106 @@ def stub(_host, upstream, listen, fail):
             threading.Thread(target=pipe, args=(u, c), daemon=True).start()
 
 
+# ---- M4c-2b (task 20) ----------------------------------------------------------------------------
+def firstleader(host, *specs):
+    t0 = time.monotonic()
+    while True:
+        b = None
+        try:
+            s = Session(host)
+            b = s.call(s.open(), "Status.Leader", qopts(), 1, timeout=2)[1]
+            s.close()
+        except OSError:
+            pass
+        if b:
+            break
+        time.sleep(0.1)
+    print(f"Status.Leader on {host} named {b} after {time.monotonic() - t0:.2f} s of polling", flush=True)
+    calls(b.rsplit(":", 1)[0], *specs)
+
+
+def names(b):
+    for k in ("Nodes", "ServiceNodes", "Coordinates"):
+        if isinstance(b, dict) and isinstance(b.get(k), list):
+            return [x["Node"].get("Node") if isinstance(x.get("Node"), dict) else x.get("Node") for x in b[k]]
+    return None
+
+
+def order(host, *specs):
+    s = Session(host)
+    for n, spec in enumerate(specs, 1):
+        method, _, js = spec.partition("=")
+        h, b, dt = s.call(s.open(), method, body_of(js), n, timeout=40)
+        err = h.get("Error") if isinstance(h, dict) else "(no reply)"
+        idx = b.get("Index") if isinstance(b, dict) else "-"
+        print(f"{method} {js}: {dt:.3f} s; Error {err!r}; Index {idx}; nodes {json.dumps(names(b))}", flush=True)
+    s.close()
+
+
+def typedcalls(host, *specs):
+    s = Session(host)
+    for n, spec in enumerate(specs, 1):
+        method, _, js = spec.partition("=")
+        sid, t = s.open(), time.monotonic()
+        s.send(sid, enc({"Seq": n, "ServiceMethod": method}) + enc(body_of(js)))
+        raw = None
+        with s.cv:
+            while raw is None and time.monotonic() - t < 40 and not s.closed:
+                b = s.bufs.get(sid, bytearray())
+                try:
+                    i = skip(b, 0)
+                    raw = (bytes(b[:i]), bytes(b[i:skip(b, i)]))
+                except Incomplete:
+                    s.cv.wait(1)
+        if raw is None:
+            print(f"{method} {js}: no reply after {time.monotonic() - t:.3f} s", flush=True)
+            continue
+        print(f"{method} {js}: {time.monotonic() - t:.3f} s; header {full(dec(raw[0])[0])}; body with msgpack formats:")
+        print(json.dumps(typed(raw[1])[0], indent=1), flush=True)
+    s.close()
+
+
+def mkbad(_host, src, out):
+    """Archives for item r: empty, 100 zero bytes, a gzip of 1 KiB that is no tar, SRC with one hex digit of the state.bin
+    line of SHA256SUMS changed, SRC with a type-99 record (byte 0x63, value {}) after the last record of state.bin
+    (meta.json Size and both sums made to match), SRC repacked unchanged (control for the repacking), and SRC repacked
+    with tarfile's padding of the tar to a 10 KiB record."""
+    import gzip
+    import hashlib
+    import io
+    import tarfile
+    open(f"{out}/r-empty.bin", "wb").close()
+    open(f"{out}/r-zero100.bin", "wb").write(bytes(100))
+    open(f"{out}/r-gzip-notar.bin", "wb").write(gzip.compress(b"x" * 1024))
+    with tarfile.open(src, "r:gz") as t:
+        members = [(m, t.extractfile(m).read()) for m in t.getmembers()]
+    d = {m.name: data for m, data in members}
+
+    def write(name, files):
+        with tarfile.open(f"{out}/{name}", "w:gz", format=tarfile.USTAR_FORMAT) as t:
+            for m, data in files:
+                m.size = len(data)
+                t.addfile(m, io.BytesIO(data))
+        print(f"{name}: members {[m.name for m, _ in files]}", flush=True)
+
+    write("r-padded.snap", members)  # tarfile pads the tar to a 10 KiB record
+    tarfile.RECORDSIZE = tarfile.BLOCKSIZE  # from here on: no record padding, only the two end blocks
+    write("r-repack.snap", members)
+    lines = d["SHA256SUMS"].decode().splitlines(True)
+    k = next(i for i, ln in enumerate(lines) if ln.rstrip().endswith("state.bin"))
+    lines[k] = ("1" if lines[k][0] == "0" else "0") + lines[k][1:]
+    print(f"r-badsum.snap: SHA256SUMS {''.join(lines)!r}")
+    write("r-badsum.snap", [(m, "".join(lines).encode() if m.name == "SHA256SUMS" else x) for m, x in members])
+    state = d["state.bin"] + b"\x63\x80"
+    meta = re.sub(rb'"Size":\d+', b'"Size":%d' % len(state), d["meta.json"])
+    sums = "".join(f"{hashlib.sha256(x).hexdigest()}  {nm}\n" for nm, x in (("meta.json", meta), ("state.bin", state)))
+    new = {"meta.json": meta, "state.bin": state, "SHA256SUMS": sums.encode()}
+    print(f"r-type99.snap: state.bin {len(d['state.bin'])} -> {len(state)} bytes, meta.json {meta.decode()!r}")
+    write("r-type99.snap", [(m, new[m.name]) for m, _ in members])
+
+
 if __name__ == "__main__":
     host, scen, *rest = sys.argv[1:]
     {"calls": calls, "snap": snap, "snaphdr": snaphdr, "stub": stub, "meta": meta, "sized": sized,
-     "conns": conns}[scen](host, *rest)
+     "conns": conns, "block": block, "firstleader": firstleader, "order": order, "typedcalls": typedcalls,
+     "mkbad": mkbad}[scen](host, *rest)

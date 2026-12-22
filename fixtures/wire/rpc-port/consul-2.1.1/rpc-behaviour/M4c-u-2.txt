@@ -1,0 +1,70 @@
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  leader    true   3             27            -
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  follower  true   3             27            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             27            0 commits
+# 15:57:06 leader 10.89.235.12, follower 10.89.235.11
+# 15:57:06 u1. nodes (registered in this order): u-far x=2.0, u-b x=0.75, u-c (no coordinate), u-src x=0.5, u-a x=0.25,
+# 15:57:06     u-0 (no coordinate); each with service u-svc and a passing check; prepared query u-q for u-svc
+register {"Node":"u-far","Address":"192.0.2.9","Service":{"ID":"u-svc...: 200
+register {"Node":"u-b","Address":"192.0.2.9","Service":{"ID":"u-svc",...: 200
+register {"Node":"u-c","Address":"192.0.2.9","Service":{"ID":"u-svc",...: 200
+register {"Node":"u-src","Address":"192.0.2.9","Service":{"ID":"u-svc...: 200
+register {"Node":"u-a","Address":"192.0.2.9","Service":{"ID":"u-svc",...: 200
+register {"Node":"u-0","Address":"192.0.2.9","Service":{"ID":"u-svc",...: 200
+{"ID":"5ab68f18-2c72-3cda-239d-f09841eeff74"}
+Coordinate.Update {"Node":"u-far","Coord":{"Vec":[2.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"Error":1.5,"Adjustment":0.0,"Height":0.0001}}: 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Coordinate.Update"}; body {}
+Coordinate.Update {"Node":"u-b","Coord":{"Vec":[0.75,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"Error":1.5,"Adjustment":0.0,"Height":0.0001}}: 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Coordinate.Update"}; body {}
+Coordinate.Update {"Node":"u-src","Coord":{"Vec":[0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"Error":1.5,"Adjustment":0.0,"Height":0.0001}}: 0.000 s; header {"Error": "", "Seq": 3, "ServiceMethod": "Coordinate.Update"}; body {}
+Coordinate.Update {"Node":"u-a","Coord":{"Vec":[0.25,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"Error":1.5,"Adjustment":0.0,"Height":0.0001}}: 0.000 s; header {"Error": "", "Seq": 4, "ServiceMethod": "Coordinate.Update"}; body {}
+Coordinate.ListNodes : 0.002 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Coordinate.ListNodes"}; body {"Backend": 0, "ConsistencyLevel": "", "Coordinates": [{"Coord": {"Adjustment": 8.300309875820501e-05, "Error": 0.33435014659245405, "Height": 3.533138477298557e-05, "Vec": [-3.185245057486536e-05, -7.972638870737387e-05, -2.5334420849026345e-05, -5.552194715208095e-06, -5.1787742387711314e-05, -7.512373216818107e-05, 7.604870115734437e-05, -0.0001033598381904689]}, "Node": "server-1", "Partition": "", "Segment": ""}, {"Coord": {"Adjustment": 8.950464363342476e-05, "Error": 0.4840435228758162, "Height": 4.5951627179432915e-05, "Vec": [1.1156239397381101e-05, 0.00013375274168068326, -5.16999780592187e-05, -1.6274732388127372e-05, 0.00011559563873988722, 0.00015679155519399387, -3.7862045980882944e-05, 7.25949124550958e-05]}, "Node": "server-2", "Partition": "", "Segment": ""}, {"Coord": {"Adjustment": 0.00010126718785092689, "Error": 0.2928381697368505, "Height": 7.66418801585668e-05, "Vec": [4.142749874549422e-05, -3.717283509297539e-05, 0.000113577385234009, 3.1472476978946614e-05, -6.236674757627976e-05, -7.597112194681276e-05, -8.396659000841653e-05, 8.598831598261077e-05]}, "Node": "server-3", "Partition": "", "Segment": ""}, {"Coord": {"Adjustment": 0.0, "Error": 1.5, "Height": 0.0001, "Vec": [0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}, "Node": "u-a", "Partition": "", "Segment": ""}, {"Coord": {"Adjustment": 0.0, "Error": 1.5, "Height": 0.0001, "Vec": [0.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}, "Node": "u-b", "Partition": "", "Segment": ""}, {"Coord": {"Adjustment": 0.0, "Error": 1.5, "Height": 0.0001, "Vec": [2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}, "Node": "u-far", "Partition": "", "Segment": ""}, {"Coord": {"Adjustment": 0.0, "Error": 1.5, "Height": 0.0001, "Vec": [0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}, "Node": "u-src", "Partition": "", "Segment": ""}], "Index": 36, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+# 15:57:15 u2. Catalog.ListNodes, Source.Node none, three times
+Catalog.ListNodes {}: 0.001 s; Error ''; Index 33; nodes ["server-1", "server-2", "server-3", "u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Catalog.ListNodes {}: 0.001 s; Error ''; Index 33; nodes ["server-1", "server-2", "server-3", "u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Catalog.ListNodes {}: 0.000 s; Error ''; Index 33; nodes ["server-1", "server-2", "server-3", "u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+# 15:57:16 u2. Catalog.ListNodes, Source.Node u-src, three times
+Catalog.ListNodes {"Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.001 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "server-2", "server-3", "server-1", "u-far", "u-0", "u-c"]
+Catalog.ListNodes {"Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.001 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "server-2", "server-3", "server-1", "u-far", "u-0", "u-c"]
+Catalog.ListNodes {"Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.001 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "server-2", "server-3", "server-1", "u-far", "u-0", "u-c"]
+# 15:57:16 u2. Catalog.ListNodes, Source.Node nobody, three times
+Catalog.ListNodes {"Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.001 s; Error ''; Index 33; nodes ["server-1", "server-2", "server-3", "u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Catalog.ListNodes {"Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.001 s; Error ''; Index 33; nodes ["server-1", "server-2", "server-3", "u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Catalog.ListNodes {"Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.001 s; Error ''; Index 33; nodes ["server-1", "server-2", "server-3", "u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+# 15:57:17 u2. Catalog.ServiceNodes, Source.Node none, three times
+Catalog.ServiceNodes {"ServiceName":"u-svc"}: 0.002 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Catalog.ServiceNodes {"ServiceName":"u-svc"}: 0.002 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Catalog.ServiceNodes {"ServiceName":"u-svc"}: 0.002 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+# 15:57:17 u2. Catalog.ServiceNodes, Source.Node u-src, three times
+Catalog.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.001 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "u-far", "u-0", "u-c"]
+Catalog.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.001 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "u-far", "u-0", "u-c"]
+Catalog.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.001 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "u-far", "u-0", "u-c"]
+# 15:57:18 u2. Catalog.ServiceNodes, Source.Node nobody, three times
+Catalog.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.003 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Catalog.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.002 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Catalog.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.002 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+# 15:57:18 u2. Health.ServiceNodes, Source.Node none, three times
+Health.ServiceNodes {"ServiceName":"u-svc"}: 0.002 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Health.ServiceNodes {"ServiceName":"u-svc"}: 0.002 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Health.ServiceNodes {"ServiceName":"u-svc"}: 0.002 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+# 15:57:20 u2. Health.ServiceNodes, Source.Node u-src, three times
+Health.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.002 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "u-far", "u-0", "u-c"]
+Health.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.006 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "u-far", "u-0", "u-c"]
+Health.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.006 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "u-far", "u-0", "u-c"]
+# 15:57:21 u2. Health.ServiceNodes, Source.Node nobody, three times
+Health.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.002 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Health.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.007 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+Health.ServiceNodes {"ServiceName":"u-svc","Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.004 s; Error ''; Index 33; nodes ["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]
+# 15:57:21 u2. PreparedQuery.Execute, Source.Node none, three times
+PreparedQuery.Execute {"QueryIDOrName":"u-q"}: 0.003 s; Error ''; Index 1; nodes ["u-b", "u-src", "u-a", "u-far", "u-0", "u-c"]
+PreparedQuery.Execute {"QueryIDOrName":"u-q"}: 0.002 s; Error ''; Index 1; nodes ["u-far", "u-b", "u-0", "u-c", "u-src", "u-a"]
+PreparedQuery.Execute {"QueryIDOrName":"u-q"}: 0.002 s; Error ''; Index 1; nodes ["u-a", "u-0", "u-c", "u-far", "u-b", "u-src"]
+# 15:57:22 u2. PreparedQuery.Execute, Source.Node u-src, three times
+PreparedQuery.Execute {"QueryIDOrName":"u-q","Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.003 s; Error ''; Index 1; nodes ["u-src", "u-b", "u-a", "u-far", "u-c", "u-0"]
+PreparedQuery.Execute {"QueryIDOrName":"u-q","Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.002 s; Error ''; Index 1; nodes ["u-src", "u-a", "u-b", "u-far", "u-c", "u-0"]
+PreparedQuery.Execute {"QueryIDOrName":"u-q","Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.002 s; Error ''; Index 1; nodes ["u-src", "u-b", "u-a", "u-far", "u-0", "u-c"]
+# 15:57:22 u2. PreparedQuery.Execute, Source.Node nobody, three times
+PreparedQuery.Execute {"QueryIDOrName":"u-q","Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.006 s; Error ''; Index 1; nodes ["u-a", "u-src", "u-c", "u-far", "u-b", "u-0"]
+PreparedQuery.Execute {"QueryIDOrName":"u-q","Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.008 s; Error ''; Index 1; nodes ["u-src", "u-far", "u-b", "u-a", "u-c", "u-0"]
+PreparedQuery.Execute {"QueryIDOrName":"u-q","Source":{"Datacenter":"unsu-ref","Node":"nobody"}}: 0.005 s; Error ''; Index 1; nodes ["u-src", "u-a", "u-b", "u-0", "u-far", "u-c"]
+# 15:57:23 u3. the same with Source.Node u-src on a follower, stale
+Catalog.ListNodes {"AllowStale":true,"Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.001 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "server-2", "server-3", "server-1", "u-far", "u-0", "u-c"]
+Health.ServiceNodes {"ServiceName":"u-svc","AllowStale":true,"Source":{"Datacenter":"unsu-ref","Node":"u-src"}}: 0.003 s; Error ''; Index 33; nodes ["u-src", "u-a", "u-b", "u-far", "u-0", "u-c"]
