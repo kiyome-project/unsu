@@ -10,7 +10,7 @@ The UI must cover the Consul UI's feature set without an SPA build chain (D-10).
 
 ## Decision
 
-Render HTML on the server with askama templates; use htmx 4 for partial updates and SSE for live data; style with vendored Tabler 1.6. Reuse ronin's layout templates, CSP/CSRF middleware and Playwright helpers. No JS island is needed (Consul has no exec terminal).
+Render HTML on the server with askama templates; use htmx 4 for partial updates and SSE for live data; style with vendored Tabler. Reuse ronin's layout templates, CSP/CSRF middleware and Playwright helpers. No JS island is needed (Consul has no exec terminal).
 
 ## Consequences
 
@@ -27,3 +27,5 @@ Render HTML on the server with askama templates; use htmx 4 for partial updates 
 
 - Port the Consul Ember UI: HashiCorp assets and code are not reusable (CR-6).
 - React/Svelte SPA: duplicate authorisation logic and a JS build chain.
+
+**Note (2026-12-22, user decision, also adopted by ronin):** the UI follows the latest Tabler release and the latest htmx 4.x release instead of fixed versions (currently `@tabler/core` 1.8.5, `@tabler/icons` 3.61.0, `htmx.org` 4.0.2). The exact versions stay pinned in kiyome-crates `devenv/tools.toml` for reproducibility; Renovate raises them and holds htmx to 4.x.
