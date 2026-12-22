@@ -7,5 +7,8 @@ extend-exclude = ["devenv/image.lock", "*.lock"]
 transfering = "transfering"
 identifer = "identifer"
 Seperator = "Seperator"
+# A recorded request line cut off mid-key ("Height"), kept verbatim: fixtures/wire/rpc-port/
+# consul-2.1.1/rpc-behaviour/M4c-o-{1,2}.txt.
+Heigh = "Heigh"
 # Rust crate name (flate2), named in the M4b plan.
 flate = "flate"

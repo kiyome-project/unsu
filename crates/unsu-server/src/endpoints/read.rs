@@ -6,7 +6,10 @@ use std::time::Duration;
 use kiyome_core::Rng;
 use kiyome_state::WatchSet;
 use unsu_state::{Reader, Snapshot, Table};
-use unsu_structs::{IndexedDirEntries, IndexedKeyList, IndexedSessions, QueryMeta};
+use unsu_structs::{
+    FeatureGateGetResponse, IndexedCoordinates, IndexedDirEntries, IndexedKeyList, IndexedSessions,
+    QueryMeta,
+};
 
 /// `rpc.md` §9.5, `http-api.md` §3.4.1: the wait without `MaxQueryTime`, and its cap.
 const DEFAULT_WAIT: u64 = 300_000_000_000;
@@ -114,7 +117,13 @@ macro_rules! with_meta {
     )*};
 }
 
-with_meta!(IndexedDirEntries, IndexedKeyList, IndexedSessions);
+with_meta!(
+    IndexedDirEntries,
+    IndexedKeyList,
+    IndexedSessions,
+    IndexedCoordinates,
+    FeatureGateGetResponse
+);
 
 #[cfg(test)]
 mod tests {

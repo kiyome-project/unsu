@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write as _};
 use std::net::SocketAddr;
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -16,17 +17,17 @@ use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::{
     BasicNode, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
 };
-use kiyome_rpc::{ClientTls, Net, Reply};
+use kiyome_rpc::{Body, ClientTls, Net, Reply};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
-use unsu_rpc::{Endpoints, RaftConnector, Request, dispatch_table};
+use unsu_rpc::{Endpoints, LISTENER_BUDGET, RaftConnector, Request, dispatch_table};
 use unsu_structs::go::quote;
 
-use crate::forward::{Forward, forwarder};
-use crate::listen::{IpSlots, Serving, listener_config};
+use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
+use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
@@ -59,6 +60,8 @@ pub struct ServerOptions {
     pub timings: RaftTimings,
     /// How long [`Server::propose`] waits for the commit (ruling M4c-Q30).
     pub propose_timeout: Duration,
+    /// The bytes that replies to forwarded blocking reads may hold together (ruling M4c-Q90).
+    pub blocking_reply_budget: usize,
 }
 
 /// Why a server did not start.
@@ -150,6 +153,7 @@ impl ServerOptions {
             tls,
             timings: raft_timings(&cfg).0,
             propose_timeout: cfg.performance.rpc_hold_timeout,
+            blocking_reply_budget: BLOCKING_REPLY_BUDGET,
             config: cfg,
         })
     }
@@ -230,7 +234,7 @@ fn node_id(configured: Option<&str>, data_dir: &Path, ids: &dyn IdGen) -> Result
         Ok(text) => parse(&text),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let id = ids.generate();
-            fs::create_dir_all(data_dir)?;
+            private_dir(data_dir)?;
             // Written aside and renamed, so a crash never leaves a short file.
             let tmp = data_dir.join("node-id.tmp");
             let mut f = fs::OpenOptions::new()
@@ -247,6 +251,15 @@ fn node_id(configured: Option<&str>, data_dir: &Path, ids: &dyn IdGen) -> Result
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// Creates `dir` and its missing parents with mode 0700: the Raft log holds user archives, CA
+/// key included, as the snapshot files do (SEC-004, final review M6). An existing one is kept.
+fn private_dir(dir: &Path) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
 }
 
 /// openraft's config from the timings (ruling M4c-Q13, Q29).
@@ -284,6 +297,9 @@ pub(crate) struct Inner {
     /// The write lane (ruling M4c-Q63): `propose` holds a read guard until its entry applied,
     /// `propose_checked` the write guard.
     pub(crate) lane: tokio::sync::RwLock<()>,
+    /// One snapshot operation at a time (ruling M4c-Q102); owned by the operation's blocking
+    /// work too.
+    pub(crate) snapshot_op: Arc<tokio::sync::Mutex<()>>,
     pub(crate) propose_timeout: Duration,
     /// Calls to the leader (ruling M4c-Q60).
     pub(crate) forward: Arc<dyn Forward>,
@@ -296,6 +312,14 @@ pub(crate) struct Inner {
     pub(crate) detached: Arc<Semaphore>,
     /// Permits for the bytes of their bodies, one per byte (ruling M4c-Q85).
     pub(crate) detached_bytes: Arc<Semaphore>,
+    /// Writes served or forwarded here by client IP, and the permits of the writes served
+    /// here (rulings M4c-Q110 (amended), Q113).
+    pub(crate) write_slots: Arc<WriteSlots>,
+    pub(crate) writes: Arc<Semaphore>,
+    /// The reads inside `block` now.
+    pub(crate) blocking_reads: AtomicUsize,
+    /// The read budget of `0x04` sessions (ruling M4c-Q33).
+    pub(crate) listener_budget: Arc<Semaphore>,
     /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
     leadership: watch::Receiver<Option<u64>>,
@@ -347,6 +371,7 @@ impl Server {
             .as_deref()
             .ok_or(StartError::NoDataDir)?
             .join("raft");
+        private_dir(&raft_dir)?;
         let halt = HaltCell::default();
         let machine = Machine::open(
             &raft_dir.join("snapshots"),
@@ -392,13 +417,23 @@ impl Server {
             config: Arc::clone(&cfg),
             ids: Arc::clone(env.ids()),
             lane: tokio::sync::RwLock::new(()),
+            snapshot_op: Arc::default(),
             propose_timeout: opts.propose_timeout,
-            forward: Arc::new(forwarder(net.clone(), &cfg, opts.tls.as_ref())),
+            forward: Arc::new(forwarder(
+                net.clone(),
+                &cfg,
+                opts.tls.as_ref(),
+                opts.blocking_reply_budget,
+            )),
             last_contact: Mutex::new(None),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
             detached_bytes: Arc::new(Semaphore::new(crate::endpoints::DETACHED_BYTES)),
+            write_slots: Arc::default(),
+            writes: Arc::new(Semaphore::new(crate::endpoints::WRITES_MAX)),
+            blocking_reads: AtomicUsize::new(0),
+            listener_budget: Arc::new(Semaphore::new(LISTENER_BUDGET)),
             stop: CancellationToken::new(),
             listener: Mutex::new(None),
             runtime: tokio::runtime::Handle::current(),
@@ -406,6 +441,7 @@ impl Server {
         }));
         let serving = Serving::new(
             Arc::downgrade(&server.0),
+            Arc::clone(&server.0.listener_budget),
             Arc::clone(&server.0.raft_budget),
             &cfg,
             opts.tls.as_ref(),
@@ -469,6 +505,32 @@ impl Server {
     #[must_use]
     pub fn detached_reads(&self) -> usize {
         crate::endpoints::DETACHED_MAX - self.0.detached.available_permits()
+    }
+
+    /// The writes served here that are in flight, each in a task of its own (rulings M4c-Q109,
+    /// Q110).
+    #[must_use]
+    pub fn detached_writes(&self) -> usize {
+        crate::endpoints::WRITES_MAX - self.0.writes.available_permits()
+    }
+
+    /// The writes holding an IP's slot on this server, served here or forwarded (rulings
+    /// M4c-Q110 (amended), Q113).
+    #[must_use]
+    pub fn client_writes(&self) -> usize {
+        self.0.write_slots.held()
+    }
+
+    /// The reads waiting in a blocking query on this server now.
+    #[must_use]
+    pub fn blocking_reads(&self) -> usize {
+        self.0.blocking_reads.load(Ordering::Relaxed)
+    }
+
+    /// The free permits of the `0x04` listener budget ([`LISTENER_BUDGET`]).
+    #[must_use]
+    pub fn listener_budget_free(&self) -> usize {
+        self.0.listener_budget.available_permits()
     }
 
     /// The free permits of [`RAFT_BUDGET`]: bytes of incoming Raft frames that may still be
@@ -574,7 +636,7 @@ impl Endpoints for Server {
     fn call(
         &self,
         request: Request,
-        body: Vec<u8>,
+        body: Body,
         peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
         self.handle(request, body, peer)

@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kiyome_rpc::{BodyDeadline, ErrorReply, Reply, Router, SessionConfig};
+use kiyome_rpc::{Body, BodyDeadline, ErrorReply, Reply, Router, SessionConfig};
 use tokio::sync::Semaphore;
 
 use crate::request::{Request, decode_request};
@@ -38,6 +38,26 @@ pub enum Method {
     SessionNodeSessions,
     /// `Txn.Apply`.
     TxnApply,
+    /// `Coordinate.Update`.
+    CoordinateUpdate,
+    /// `Coordinate.ListDatacenters`.
+    CoordinateListDatacenters,
+    /// `Coordinate.ListNodes`.
+    CoordinateListNodes,
+    /// `Coordinate.Node`.
+    CoordinateNode,
+    /// `Operator.RaftGetConfiguration`.
+    OperatorRaftGetConfiguration,
+    /// `Operator.RaftRemovePeerByID`.
+    OperatorRaftRemovePeerById,
+    /// `Operator.RaftRemovePeerByAddress`.
+    OperatorRaftRemovePeerByAddress,
+    /// `Operator.AutopilotGetConfiguration`.
+    OperatorAutopilotGetConfiguration,
+    /// `Operator.AutopilotSetConfiguration`.
+    OperatorAutopilotSetConfiguration,
+    /// `Operator.FeatureGateGet` (`rpc.md` §9.13).
+    OperatorFeatureGateGet,
 }
 
 /// How a server answers a method (`rpc.md` §9.3, §9.4).
@@ -53,7 +73,7 @@ pub enum Class {
 
 impl Method {
     /// Every method, in `rpc.md` §5.1 order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 22] = [
         Self::StatusLeader,
         Self::StatusPeers,
         Self::KvsApply,
@@ -66,6 +86,16 @@ impl Method {
         Self::SessionList,
         Self::SessionNodeSessions,
         Self::TxnApply,
+        Self::CoordinateUpdate,
+        Self::CoordinateListDatacenters,
+        Self::CoordinateListNodes,
+        Self::CoordinateNode,
+        Self::OperatorRaftGetConfiguration,
+        Self::OperatorRaftRemovePeerById,
+        Self::OperatorRaftRemovePeerByAddress,
+        Self::OperatorAutopilotGetConfiguration,
+        Self::OperatorAutopilotSetConfiguration,
+        Self::OperatorFeatureGateGet,
     ];
 
     /// The `ServiceMethod` name (`rpc.md` §5.1).
@@ -84,6 +114,16 @@ impl Method {
             Self::SessionList => "Session.List",
             Self::SessionNodeSessions => "Session.NodeSessions",
             Self::TxnApply => "Txn.Apply",
+            Self::CoordinateUpdate => "Coordinate.Update",
+            Self::CoordinateListDatacenters => "Coordinate.ListDatacenters",
+            Self::CoordinateListNodes => "Coordinate.ListNodes",
+            Self::CoordinateNode => "Coordinate.Node",
+            Self::OperatorRaftGetConfiguration => "Operator.RaftGetConfiguration",
+            Self::OperatorRaftRemovePeerById => "Operator.RaftRemovePeerByID",
+            Self::OperatorRaftRemovePeerByAddress => "Operator.RaftRemovePeerByAddress",
+            Self::OperatorAutopilotGetConfiguration => "Operator.AutopilotGetConfiguration",
+            Self::OperatorAutopilotSetConfiguration => "Operator.AutopilotSetConfiguration",
+            Self::OperatorFeatureGateGet => "Operator.FeatureGateGet",
         }
     }
 
@@ -91,16 +131,29 @@ impl Method {
     #[must_use]
     pub fn class(self) -> Class {
         match self {
-            Self::StatusLeader | Self::StatusPeers => Class::Status,
+            // ruling: M4c-Q96: `Coordinate.ListDatacenters` too.
+            Self::StatusLeader | Self::StatusPeers | Self::CoordinateListDatacenters => {
+                Class::Status
+            }
             Self::KvsGet
             | Self::KvsList
             | Self::KvsListKeys
             | Self::SessionGet
             | Self::SessionList
-            | Self::SessionNodeSessions => Class::Read,
-            Self::KvsApply | Self::SessionApply | Self::SessionRenew | Self::TxnApply => {
-                Class::Write
-            }
+            | Self::SessionNodeSessions
+            | Self::CoordinateListNodes
+            | Self::CoordinateNode
+            | Self::OperatorRaftGetConfiguration
+            | Self::OperatorAutopilotGetConfiguration
+            | Self::OperatorFeatureGateGet => Class::Read,
+            Self::KvsApply
+            | Self::SessionApply
+            | Self::SessionRenew
+            | Self::TxnApply
+            | Self::CoordinateUpdate
+            | Self::OperatorRaftRemovePeerById
+            | Self::OperatorRaftRemovePeerByAddress
+            | Self::OperatorAutopilotSetConfiguration => Class::Write,
         }
     }
 }
@@ -130,26 +183,44 @@ pub fn parse_method(sm: &str) -> Result<Method, ErrorReply> {
 /// The methods' handlers, implemented by the server.
 pub trait Endpoints: Clone + Send + Sync + 'static {
     /// Answers `request`. `body` is the raw msgpack request body it was decoded from, kept for
-    /// forwarding (ruling M4c-Q55).
+    /// forwarding (ruling M4c-Q55), with its listener-budget charge, if any (ruling M4c-Q88).
+    ///
+    /// The future is dropped when the client resets the stream during the call (ruling
+    /// M4c-Q89), so it must be cancel-safe at every `.await`.
     fn call(
         &self,
         request: Request,
-        body: Vec<u8>,
+        body: Body,
         peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send;
 }
 
 /// The `kiyome_rpc::Router` of port 8300: parses the method and decodes the body, answering the
-/// RPC-layer errors of `rpc.md` §9.2, then calls the endpoint.
+/// RPC-layer errors of `rpc.md` §9.2, then calls the endpoint. A body of at most
+/// [`RELEASE_BODY_MAX`] reaches the endpoint without its listener-budget charge; a larger one
+/// keeps it until the call ends (rulings M4c-Q88, Q111).
 #[derive(Debug, Clone)]
 pub struct RpcRouter<E>(pub E);
 
 impl<E: Endpoints> Router for RpcRouter<E> {
     async fn call(&self, method: String, body: Vec<u8>, peer: SocketAddr) -> Reply {
+        self.call_body(method, Body::new(body), peer).await
+    }
+
+    // ruling: M4c-Q107
+    async fn call_body(&self, method: String, mut body: Body, peer: SocketAddr) -> Reply {
         let request = decode_request(parse_method(&method)?, &body)?;
+        // ruling: M4c-Q88, Q111: a small body holds no listener budget while its call waits.
+        if body.len() <= RELEASE_BODY_MAX {
+            body.release();
+        }
         self.0.call(request, body, peer).await
     }
 }
+
+/// The largest request body whose listener-budget charge is released once decoded (rulings:
+/// M4c-Q88, Q111).
+pub const RELEASE_BODY_MAX: usize = 4 << 10;
 
 /// The listener-wide read budget shared by all sessions, in bytes (ruling: M4c-Q33).
 pub const LISTENER_BUDGET: usize = 256 << 20;

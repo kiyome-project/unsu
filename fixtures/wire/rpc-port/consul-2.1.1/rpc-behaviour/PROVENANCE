@@ -30,3 +30,26 @@ m4c2_driver = "NET=unsu-m4c2 P=10.89.234 PFX=m4c2 m4c-probes.sh ITEM RUN (items 
 # with KVS.Get, which stalls in the probe (it sends no yamux window updates); the rerun checks a key list and
 # the stored length over HTTP and adds HTTP controls. The rerun of j adds a Catalog.ListNodes control.
 # No snapshot archive, key or token is in these files. No unsu code was used.
+
+# M4c-2b task 20 (files M4c-o-* to M4c-w-*), docs/protocol/rpc.md section 9.17.
+m4c2b_captured = "2026-12-22T15:32Z to 16:00Z, o and r again 16:11Z to 16:24Z"
+m4c2b_driver = "NET=unsu-m4c3 P=10.89.235 PFX=m4c3 m4c-probes.sh ITEM RUN (items o, p, q, r, s, t, u, v, w; runs 1 and 2 of each)"
+# Same consul, probe and podman versions as above. Isolation as above: one --internal network (unsu-m4c3, 10.89.235.0/24),
+# static addresses, joins by address, nothing published; the probe only on that network. Item r builds its archives
+# from rpc/consul-2.1.1-phase1/snapshot.snap in the probe image with --network none (m4c_probe.py mkbad).
+# All containers (prefix m4c3-) and the network were removed after each run.
+# Reruns (first takes not committed): o (the firstleader call sent a stray first call), p (the step "25 s later" was
+# added), r (the repacked archives first carried tar record padding; the type-99 restore then stopped the leader and
+# the script, so the item was reordered to end with it), s (a JSON quoting fix), v (the case of a service with neither
+# ID nor name was added). In the first commit M4c-r-1 and M4c-r-2 had the goroutine stack after the leader's panic
+# line removed afterwards; the review-fix runs below keep only allowed log lines in the script itself.
+# No snapshot archive, key or token is in these files: the archives (restored and saved) stay in WORK. No unsu code was used.
+
+# Task 20 review fixes (2026-12-22T16:11Z to 16:24Z, same versions, network and isolation): probe() passed only HOLD and HC
+# into the probe container, so SNAPDC and FRESH did not reach m4c_probe.py in the first commit; it now passes the fixed
+# list HOLD HC SNAPDC FRESH. M4c-o-* and M4c-r-* are new runs of the fixed script (o adds step o7, the delay before a
+# valid coordinate update is readable; r sends Datacenter "other" for real, adds a save with Datacenter "other" and a
+# plain restore of the Phase 1 archive, and keeps log lines by an allow-list: timestamped lines and the "panic: " line).
+# M4c-q-*, M4c-s-* and M4c-t-* are the runs of the first commit: their FRESH=1 calls went on one stream (a new stream
+# only after an error reply); no fact of rpc.md 9.17 depends on fresh streams (every reply there is far below the
+# 256 KiB stream window), so they were not rerun. The other files are unchanged.

@@ -355,9 +355,9 @@ async fn gossip_alpn_fails_with_alert_120() {
 }
 
 // req: WIRE-006
-// ruling M4c-Q19: snapshot and gRPC are refused until M4c-2.
+// ruling M4c-Q19: gRPC is refused until M4c-2; the snapshot stream is served (Task 26).
 #[test]
-fn snapshot_and_grpc_are_refused_before_m4c_2() {
+fn snapshot_is_served_and_grpc_refused() {
     let pki = Arc::new(Pki::new());
     let mut sim = sim();
     let server = Server::start(
@@ -370,14 +370,22 @@ fn snapshot_and_grpc_are_refused_before_m4c_2() {
     let s = server.clone();
     sim.client("agent", async move {
         // rpc.md §1: 0x05 RPCSnapshot, 0x08 RPCGRPC; §8.4: their ALPN names.
-        assert_eq!(exchange(&[0x05]).await, b"");
+        exchange(&[0x05]).await;
+        upgraded(&pki, 0x05).await;
+        native(&pki, "consul/rpc-snapshot").await.unwrap();
         assert_eq!(exchange(&[0x08]).await, b"");
-        assert_eq!(upgraded(&pki, 0x05).await, b"");
         assert_eq!(upgraded(&pki, 0x08).await, b"");
-        assert_eq!(native(&pki, "consul/rpc-snapshot").await.unwrap(), b"");
         assert_eq!(native(&pki, "consul/rpc-grpc").await.unwrap(), b"");
-        for r in s.wait_reports(6).await {
-            assert_eq!(refused(&r), NOT_YET);
+        let r = s.wait_reports(6).await;
+        for r in &r[..3] {
+            assert_eq!(
+                (r.route, &r.closed),
+                (Some(Route::Snapshot), &None),
+                "{r:?}"
+            );
+        }
+        for r in &r[3..] {
+            assert_eq!(refused(r), NOT_YET);
         }
         Ok(())
     });

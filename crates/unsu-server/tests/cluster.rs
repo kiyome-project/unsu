@@ -17,8 +17,8 @@ use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::CallError;
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, ELECTION_MIN, Opts, Pki, TICK, addr, call, enc, heal, isolate, kv_set, raw, rpc, sim,
-    wait_until,
+    Cluster, ELECTION_MIN, Opts, Pki, Raw, TICK, addr, call, enc, heal, isolate, kv_set, raw,
+    register, rpc, sim, wait_until,
 };
 use unsu_server::ProposeError;
 use unsu_server::raft::UNSU_RAFT_FRAME;
@@ -530,6 +530,119 @@ fn deposed_leader_does_not_refuse_from_stale_state() {
         let destroyed: String = de(&rpc(&follower, "Session.Apply", &unknown).await?);
         assert_eq!(destroyed, "");
         heal(old, &but(&c, old));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+fn session_op(op: &str, id: &str, lock_delay: i64) -> Vec<u8> {
+    enc(&SessionRequest {
+        op: op.into(),
+        session: Session {
+            id: id.into(),
+            node: "n1".into(),
+            lock_delay,
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    })
+}
+
+fn kv_op(op: &str, key: &str, id: &str) -> Vec<u8> {
+    enc(&KVSRequest {
+        op: op.into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            session: id.into(),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    })
+}
+
+/// Starts the cluster and puts `k` in a destroyed session's lock delay, on a fake clock that
+/// does not move (server.md §6.3). Returns the leader and a lock of `k` by another session,
+/// which the leader refuses.
+async fn refused_lock(c: &Cluster) -> support::Result<(usize, Vec<u8>)> {
+    c.started().await?;
+    let leader = c.wait_leader(&c.all()).await?;
+    let to = addr(leader);
+    c.propose(&c.all(), register("n1")).await?;
+    let held: String = de(&rpc(
+        &to,
+        "Session.Apply",
+        &session_op("create", "", 10_000_000_000),
+    )
+    .await?);
+    let other: String = de(&rpc(&to, "Session.Apply", &session_op("create", "", 0)).await?);
+    assert!(de::<bool>(
+        &rpc(&to, "KVS.Apply", &kv_op("lock", "k", &held)).await?
+    ));
+    rpc(&to, "Session.Apply", &session_op("destroy", &held, 0)).await?;
+    Ok((leader, kv_op("lock", "k", &other)))
+}
+
+/// Sends 20 copies of the refused `lock` to `to` at once.
+fn refused_locks(to: &str, lock: &[u8]) -> Vec<tokio::task::JoinHandle<bool>> {
+    (0..20)
+        .map(|_| {
+            let (to, body) = (to.to_owned(), lock.to_vec());
+            tokio::spawn(async move { de::<bool>(&rpc(&to, "KVS.Apply", &body).await.unwrap()) })
+        })
+        .collect()
+}
+
+// req: KV-001, ARC-7
+#[test]
+fn refused_writes_hold_the_lane_one_round_each() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, lock) = refused_lock(&c).await?;
+        let to = addr(leader);
+        // `r`: one set alone, on a warm pool.
+        let start = tokio::time::Instant::now();
+        rpc(&to, "KVS.Apply", &kv_op("set", "r", "")).await?;
+        let r = start.elapsed();
+        let locks = refused_locks(&to, &lock);
+        // The locks hold the lane when the set arrives.
+        tokio::time::sleep(2 * TICK).await;
+        let start = tokio::time::Instant::now();
+        rpc(&to, "KVS.Apply", &kv_op("set", "s", "")).await?;
+        let took = start.elapsed();
+        // It queued behind the locks: alone it takes `r`.
+        assert!(took >= 5 * r, "{took:?}, r {r:?}");
+        // ruling: M4c-Q100: each refusal holds the lane for one round.
+        assert!(took <= 22 * r, "{took:?}, r {r:?}");
+        for l in locks {
+            assert!(!l.await?);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: KV-001, ARC-7
+#[test]
+fn write_reset_while_queued_in_the_lane_still_applies() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, lock) = refused_lock(&c).await?;
+        let to = addr(leader);
+        let mut raw = Raw::open(&to).await?;
+        let locks = refused_locks(&to, &lock);
+        // The locks hold the lane when the set arrives.
+        tokio::time::sleep(2 * TICK).await;
+        raw.send("KVS.Apply", &kv_op("set", "s", "")).await?;
+        // ruling: M4c-Q89: the reset drops the call, not the write, which keeps its place in
+        // the lane (M4c-Q63).
+        raw.reset();
+        for l in locks {
+            assert!(!l.await?);
+        }
+        let s = c.server(leader).unwrap();
+        wait_until("the set", || s.reader().snapshot().kv_get("s").0.is_some()).await?;
         Ok(())
     });
     sim.run().unwrap();

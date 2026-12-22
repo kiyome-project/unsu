@@ -1,0 +1,21 @@
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  leader    true   3             26            -
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             26            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             26            0 commits
+# 15:59:07 leader 10.89.235.11, follower 10.89.235.12
+# 15:59:07 v. catalog write refusals on 10.89.235.11 (leader)
+Catalog.Register {"Address":"192.0.2.9"}: 0.000 s; header {"Error": "Must provide node", "Seq": 1, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Register {"Node":"v-node","SkipNodeUpdate":false}: 0.001 s; header {"Error": "Must provide address if SkipNodeUpdate is not set", "Seq": 2, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Register {"Node":"v-node","Address":"192.0.2.9","Service":{"ID":"v-svc","Port":1}}: 0.000 s; header {"Error": "Must provide service name (Service.Service) when service ID is provided", "Seq": 3, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Register {"Node":"v-node","Address":"192.0.2.9","Service":{"Port":1}}: 0.000 s; header {"Error": "service name (Service.Service) is required; both Service ID (Service.ID) and Service Name cannot be empty", "Seq": 4, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Deregister {}: 0.000 s; header {"Error": "Must provide node", "Seq": 5, "ServiceMethod": "Catalog.Deregister"}; body {}
+Catalog.Register {"Node":"v-node","Address":"192.0.2.9","Service":{"ID":"v-svc","Service":"v-svc","Port":1}}: 0.008 s; header {"Error": "", "Seq": 6, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Deregister {"Node":"v-node"}: 0.007 s; header {"Error": "", "Seq": 7, "ServiceMethod": "Catalog.Deregister"}; body {}
+# 15:59:08 v. catalog write refusals on 10.89.235.12 (follower)
+Catalog.Register {"Address":"192.0.2.9"}: 0.001 s; header {"Error": "rpc error making call: Must provide node", "Seq": 1, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Register {"Node":"v-node","SkipNodeUpdate":false}: 0.001 s; header {"Error": "rpc error making call: Must provide address if SkipNodeUpdate is not set", "Seq": 2, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Register {"Node":"v-node","Address":"192.0.2.9","Service":{"ID":"v-svc","Port":1}}: 0.001 s; header {"Error": "rpc error making call: Must provide service name (Service.Service) when service ID is provided", "Seq": 3, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Register {"Node":"v-node","Address":"192.0.2.9","Service":{"Port":1}}: 0.001 s; header {"Error": "rpc error making call: service name (Service.Service) is required; both Service ID (Service.ID) and Service Name cannot be empty", "Seq": 4, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Deregister {}: 0.001 s; header {"Error": "rpc error making call: Must provide node", "Seq": 5, "ServiceMethod": "Catalog.Deregister"}; body {}
+Catalog.Register {"Node":"v-node","Address":"192.0.2.9","Service":{"ID":"v-svc","Service":"v-svc","Port":1}}: 0.010 s; header {"Error": "", "Seq": 6, "ServiceMethod": "Catalog.Register"}; body {}
+Catalog.Deregister {"Node":"v-node"}: 0.018 s; header {"Error": "", "Seq": 7, "ServiceMethod": "Catalog.Deregister"}; body {}

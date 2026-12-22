@@ -11,9 +11,14 @@ pub use entry::LogEntry;
 pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
 pub use snapshot_buf::SnapshotBuf;
 
+#[cfg(test)]
+pub(crate) use machine::tests::set_restore_delay;
+
 use kiyome_raft::openraft::BasicNode;
+use kiyome_snapshot::Limits;
 use serde::{Deserialize, Serialize};
-use unsu_fsm::Applied;
+use unsu_config::{RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING};
+use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, RestoreLimits};
 
 /// What a committed entry answers: the apply's answer and the store index it applied at
 /// (ruling M4c-Q64). An entry that takes no store index (an [`Applied::Error`], a blank or
@@ -45,6 +50,25 @@ pub const UNSU_RAFT_FRAME: u32 = 4 << 20;
 /// and the `AppendEntries` header always fits one frame.
 // ruling: M4c-Q18, M4c-Q29
 pub const MAX_ENTRY: usize = (4 << 20) - (64 << 10);
+
+/// The largest `LogEntry::RestorePart` (ruling M4c-Q91).
+pub const RESTORE_PART: usize = MAX_ENTRY;
+
+/// The longest user archive that `RestorePart` entries stage, the same on every server (ruling
+/// M4c-Q115). Replicated semantics: servers that disagree on it answer the same entry
+/// differently, so it changes only with a log-format change (M4c-Q11).
+pub const RESTORE_ARCHIVE_CEILING: u64 = 4 << 30;
+
+/// The limits a `Restore` entry is decoded under, the same on every server so that servers
+/// whose `limits` differ cannot diverge (ruling M4c-Q115). Replicated semantics, like
+/// [`RESTORE_ARCHIVE_CEILING`]: it changes only with a log-format change (M4c-Q11).
+pub const APPLY_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
+    archive: Limits {
+        state_bin: RESTORE_MAX_BYTES_CEILING,
+        small_member: DEFAULT_RESTORE_LIMITS.archive.small_member,
+    },
+    max_elements: RESTORE_MAX_ELEMENTS_CEILING,
+};
 
 /// The bytes all incoming Raft frames of one listener may hold together: 16 frames of
 /// [`UNSU_RAFT_FRAME`], apart from the `0x04` sessions' budget. The memory peak is up to

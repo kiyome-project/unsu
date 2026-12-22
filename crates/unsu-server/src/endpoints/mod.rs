@@ -1,19 +1,23 @@
 //! The RPC endpoints (`rpc.md` §5.1): the datacenter check, the route to the leader
 //! (`rpc.md` §9.3, §9.4), then the method.
 
+mod coordinate;
 mod kvs;
+mod operator;
 mod read;
 mod session;
 mod txn;
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kiyome_codec::Options;
-use kiyome_rpc::{CallError, ErrorReply, Reply};
+use kiyome_rpc::{Body, CallError, ErrorReply, HeldReply, Reply};
 use kiyome_state::WatchSet;
 use serde::Serialize;
 use tokio::time::Instant;
+use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{
     Class, FORWARDED, Method, NO_LEADER, NO_PATH, Request, status_leader_reply, status_peers_reply,
@@ -22,7 +26,7 @@ use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
 
 use crate::forward::Leader;
-use crate::listen::IpSlot;
+use crate::listen::{IpSlot, NoSlot, WriteSlot};
 use crate::{ProposeError, Server};
 use read::{WithMeta, block, longest_wait, query_meta, wait_time};
 
@@ -50,6 +54,10 @@ impl From<ErrorReply> for Refusal {
 /// An endpoint's answer.
 type Served = Result<Vec<u8>, Refusal>;
 
+/// The leader's answer to a forwarded call; a reply stays charged to the blocking reply budget
+/// (ruling M4c-Q90).
+type Forwarded = Result<HeldReply, ErrorReply>;
+
 /// `rpc.md` §9.3: after the hold, with the empty-map body; the stream stays open.
 fn no_leader() -> Reply {
     Err(ErrorReply::from(NO_LEADER))
@@ -66,11 +74,27 @@ const BLOCKING_PER_IP: usize = 512;
 pub(crate) const DETACHED_MAX: usize = 4096;
 
 /// The most bytes of bodies the detached forwarded blocking reads of a follower keep, all
-/// together. It counts bodies only: while a reply comes back, each read also holds that reply,
-/// which a blocking-read session takes up to its `max_value` of 16 MiB (ruling M4c-Q86), so
-/// the memory can briefly reach that much per read (final review m5).
+/// together. Their replies have a budget of their own (ruling M4c-Q90).
 // ruling: M4c-Q85
 pub(crate) const DETACHED_BYTES: usize = 64 << 20;
+
+/// The most writes one client IP has in flight on this server, served or forwarded; more wait
+/// for a slot.
+// ruling: M4c-Q110 (amended)
+const WRITES_PER_IP: usize = 64;
+
+/// The most writes a member of the Raft configuration has in flight on this server: a follower
+/// forwards all its clients' writes from its own IP.
+// ruling: M4c-Q113
+const WRITES_PER_MEMBER: usize = 256;
+
+/// The most writes that wait for a slot of one IP; more are refused.
+// ruling: M4c-Q113
+const WRITES_WAITING_PER_IP: usize = 256;
+
+/// The most writes served on this server at once, all clients together; more wait.
+// ruling: M4c-Q110 (amended)
+pub(crate) const WRITES_MAX: usize = 1024;
 
 /// The largest body of a forwarded blocking read, which its detached task keeps a copy of.
 // ruling: M4c-Q84
@@ -86,13 +110,19 @@ fn leader_changed() -> Reply {
 }
 
 impl Server {
-    /// Answers `request` from `peer`. `body` is the request as it came, kept for forwarding.
-    pub(crate) async fn handle(&self, request: Request, body: Vec<u8>, peer: SocketAddr) -> Reply {
+    /// Answers `request` from `peer`. `body` is the request as it came, kept for forwarding;
+    /// a call answered here drops it (ruling M4c-Q111).
+    ///
+    /// Dropped when the client resets the stream (ruling M4c-Q89): a write served here runs in
+    /// a task of its own (ruling M4c-Q109), so it keeps its lane guard until its entry applied
+    /// or the hold or `propose_timeout` ends, whichever comes first; a detached read is aborted.
+    pub(crate) async fn handle(&self, request: Request, mut body: Body, peer: SocketAddr) -> Reply {
         // ruling: M4c-Q56: before anything else; empty or missing is local (rpc.md §9.16 h).
         let dc = request.datacenter();
         if !dc.is_empty() && dc != self.0.config.datacenter {
             return Err(ErrorReply::from(NO_PATH.to_owned()));
         }
+        let request = Arc::new(request);
         // ruling: M4c-Q61, Q72: the hold runs from the call's arrival.
         let hold = self.0.config.performance.rpc_hold_timeout;
         let mut deadline = Instant::now() + hold;
@@ -141,10 +171,27 @@ impl Server {
                         let extra = blocking
                             .map_or(self.0.propose_timeout, |o| longest_wait(o.max_query_time));
                         let until = deadline + extra;
+                        // ruling: M4c-Q110 (amended), Q113: a write waits for its client's slot,
+                        // within the hold, and holds it until the forward ends.
+                        let write_slot = match class {
+                            Class::Write => {
+                                match self.client_write_slot(peer.ip(), deadline).await {
+                                    Ok(slot) => Some(slot),
+                                    Err(Some(refused)) => return Err(refused),
+                                    Err(None) => return no_leader(),
+                                }
+                            }
+                            _ => None,
+                        };
+                        // ruling: M4c-Q113: the leader may have changed during the wait.
+                        let now = self.leader_of(&self.0.raft.metrics().borrow());
+                        if write_slot.is_some() && now != Some(Leader::Other(addr.clone())) {
+                            continue;
+                        }
                         let forwarded = match slot.flatten() {
-                            // ruling: M4c-Q81 (amended): a blocking read runs detached, holding
-                            // its slot and its stream to the leader until the leader answers or
-                            // `until` passes, whatever the client does; the client only awaits it.
+                            // ruling: M4c-Q81 (amended), Q89: a blocking read runs detached,
+                            // holding its slot and its stream to the leader until the leader
+                            // answers, `until` passes or the client's call is dropped.
                             Some(slot) => match self.detached(slot, &addr, method, &body, until) {
                                 Ok(detached) => detached.await,
                                 Err(refused) => return Err(refused),
@@ -152,7 +199,8 @@ impl Server {
                             None => self.forward(&addr, method, &body, false, until).await,
                         };
                         match forwarded {
-                            Some(reply) => return reply,
+                            // ruling: M4c-Q90: charged until handed to kiyome-rpc to write.
+                            Some(reply) => return reply.map(HeldReply::into_vec),
                             // ruling: M4c-Q83: a write may have applied on the old leader, so
                             // it is never sent twice.
                             None if class == Class::Write => return leader_changed(),
@@ -166,16 +214,23 @@ impl Server {
                     // ruling: M4c-Q59: a consistent read after a confirmed leadership.
                     Some(Leader::Me) => !consistent || self.linearizable(deadline).await,
                 };
+            if here && class != Class::Write {
+                // ruling: M4c-Q111 (partial): answered here, so the raw bytes of a released
+                // body go. A body still charged keeps its bytes too: `Body` cannot keep a
+                // charge without them, and M4c-Q88 keeps the charge until the call ends.
+                let _charged = (body.charged() > 0).then_some(body);
+                // Only a write proposes, so no other call is routed again.
+                return self.serve(&request).await.map_err(|r| match r {
+                    Refusal::Timeout(e) | Refusal::Reply(e) => e,
+                    Refusal::NotLeader | Refusal::Changed => ErrorReply::from(NO_LEADER),
+                });
+            }
             if here {
-                // Review M3: a write ends with the hold; a blocking read keeps its own wait. A
-                // write still queued on a backlogged but healthy leader at the hold's end
-                // answers `No cluster leader` too, not the Q30 text: one hold per call.
-                let served = if class == Class::Write {
-                    let served = tokio::time::timeout_at(deadline, self.serve(&request)).await;
-                    served.unwrap_or_else(|_| Err(ErrorReply::from(NO_LEADER).into()))
-                } else {
-                    self.serve(&request).await
-                };
+                // Review M3: a write ends with the hold. A write still queued on a backlogged
+                // but healthy leader at the hold's end answers `No cluster leader` too, not the
+                // Q30 text: one hold per call.
+                let (served, back) = self.detached_write(&request, body, peer, deadline).await;
+                body = back;
                 let ended = Instant::now() >= deadline;
                 match served {
                     Ok(reply) => return Ok(reply),
@@ -193,9 +248,106 @@ impl Server {
         }
     }
 
+    /// Serves the write `request` in a task of its own, so a reset that drops the call does not
+    /// drop the write (ruling M4c-Q109).
+    ///
+    /// First it waits, until `deadline`, for its client IP's slot and a permit of the server's
+    /// (ruling M4c-Q110 (amended)). Until it holds both it is an ordinary call: a reset drops
+    /// it, and its body keeps its charge. Then the task holds the slots and `body`, whose charge
+    /// lives until the write ends. It ends with the hold, and at shutdown as
+    /// [`Refusal::Changed`]. Gives the write's answer and `body` back.
+    async fn detached_write(
+        &self,
+        request: &Arc<Request>,
+        body: Body,
+        peer: SocketAddr,
+        deadline: Instant,
+    ) -> (Served, Body) {
+        // Not proposed: the hold's end, as for a write that timed out (review M3).
+        let timed_out = || Err(ErrorReply::from(NO_LEADER).into());
+        let slot = match self.client_write_slot(peer.ip(), deadline).await {
+            Ok(slot) => slot,
+            Err(Some(refused)) => return (Err(Refusal::Reply(refused)), body),
+            Err(None) => return (timed_out(), body),
+        };
+        let permit = Arc::clone(&self.0.writes).acquire_owned();
+        let permit = self
+            .0
+            .stop
+            .run_until_cancelled(tokio::time::timeout_at(deadline, permit))
+            .await;
+        // The permits are never closed.
+        let Some(Ok(Ok(permit))) = permit else {
+            return (timed_out(), body);
+        };
+        let (this, request) = (self.clone(), Arc::clone(request));
+        // ruling: M4c-Q109: not dropped with the call, so the lane stays in order.
+        let write = tokio::spawn(async move {
+            let (_slot, _permit) = (slot, permit);
+            let serve = tokio::time::timeout_at(deadline, this.serve(&request));
+            let served = match this.0.stop.run_until_cancelled(serve).await {
+                Some(Ok(served)) => served,
+                Some(Err(_)) => Err(ErrorReply::from(NO_LEADER).into()),
+                // ruling: M4c-Q110: stopped by `shutdown`; it may have proposed.
+                None => Err(Refusal::Changed),
+            };
+            (served, body)
+        });
+        // The task does not panic; a cancelled one (the runtime stopped) may have proposed, so
+        // it is not routed again; its body is gone with it.
+        write
+            .await
+            .unwrap_or_else(|_| (Err(Refusal::Changed), Body::new(Vec::new())))
+    }
+
+    /// Waits until `until` for a write slot of client IP `ip` (rulings M4c-Q110 (amended),
+    /// Q113): one of [`WRITES_PER_IP`], or of [`WRITES_PER_MEMBER`] for a member of the Raft
+    /// configuration, which forwards its clients' writes from its own IP. `Err(None)` at `until`
+    /// or at shutdown; `Err(Some(_))` when [`WRITES_WAITING_PER_IP`] already wait.
+    async fn client_write_slot(
+        &self,
+        ip: IpAddr,
+        until: Instant,
+    ) -> Result<WriteSlot, Option<ErrorReply>> {
+        let cap = if self.is_member(ip) {
+            WRITES_PER_MEMBER
+        } else {
+            WRITES_PER_IP
+        };
+        let slot = self.0.write_slots.take(ip, cap, WRITES_WAITING_PER_IP);
+        match self
+            .0
+            .stop
+            .run_until_cancelled(tokio::time::timeout_at(until, slot))
+            .await
+        {
+            Some(Ok(Ok(slot))) => Ok(slot),
+            // unsu text
+            Some(Ok(Err(NoSlot::Full))) => Err(Some(ErrorReply::from(format!(
+                "more than {WRITES_WAITING_PER_IP} writes waiting for this address"
+            )))),
+            Some(Ok(Err(NoSlot::Closed)) | Err(_)) | None => Err(None),
+        }
+    }
+
+    /// Whether `ip` is the IP of a node of the Raft configuration.
+    fn is_member(&self, ip: IpAddr) -> bool {
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        m.membership_config
+            .membership()
+            .nodes()
+            // ruling: M4c-Q113: compared as canonical IPs.
+            .any(|(_, n)| {
+                let a = n.addr.parse::<SocketAddr>();
+                a.is_ok_and(|a| a.ip().to_canonical() == ip.to_canonical())
+            })
+    }
+
     /// Runs a forwarded blocking read detached, with its client IP's `slot` and permits for
     /// its count and its body's bytes, or refuses it at once when either bound is full (rulings
-    /// M4c-Q84, Q85). The future gives what [`forward`](Self::forward) gives.
+    /// M4c-Q84, Q85). The future gives what [`forward`](Self::forward) gives; dropping it aborts
+    /// the read, which resets its stream to the leader (ruling M4c-Q89).
     fn detached(
         &self,
         slot: IpSlot,
@@ -203,7 +355,7 @@ impl Server {
         method: Method,
         body: &[u8],
         until: Instant,
-    ) -> Result<impl Future<Output = Option<Reply>> + use<>, ErrorReply> {
+    ) -> Result<impl Future<Output = Option<Forwarded>> + use<>, ErrorReply> {
         let Ok(permit) = Arc::clone(&self.0.detached).try_acquire_owned() else {
             // unsu text
             return Err(ErrorReply::from(format!(
@@ -223,15 +375,18 @@ impl Server {
             )));
         };
         let (server, addr, body) = (self.clone(), addr.to_owned(), body.to_vec());
-        let detached = tokio::spawn(async move {
+        let detached = AbortOnDropHandle::new(tokio::spawn(async move {
             let (_slot, _permit, _bytes) = (slot, permit, bytes);
             // Stopped by `shutdown`, answered as no leader.
             let forwarded = server.forward(&addr, method, &body, true, until);
             let run = server.0.stop.run_until_cancelled(forwarded).await;
-            run.unwrap_or_else(|| Some(no_leader()))
-        });
+            run.unwrap_or_else(|| Some(Err(ErrorReply::from(NO_LEADER))))
+        }));
         // The task does not panic; a cancelled one answers as no leader.
-        Ok(async move { detached.await.unwrap_or_else(|_| Some(no_leader())) })
+        Ok(async move {
+            let done = detached.await;
+            done.unwrap_or_else(|_| Some(Err(ErrorReply::from(NO_LEADER))))
+        })
     }
 
     /// Whether `ensure_linearizable` confirmed this server's leadership before `deadline`.
@@ -243,11 +398,8 @@ impl Server {
     /// The leader's reply to the client's `body`, or the call's failure with one prefix
     /// (`rpc.md` §9.4, ruling M4c-Q60), ended at `until` (ruling M4c-Q82). `None` when this
     /// server sees another leader first: the sessions to `addr` are dropped, and so is the
-    /// call. A client that goes away drops this future too, and with it the stream to the
-    /// leader (ruling M4c-Q81).
-    // shortcut: the leader keeps serving a dropped call until it answers, and a client stream
-    // reset alone does not drop it; both need kiyome-rpc to cancel a router call on a reset
-    // (its next release, ruling M4c-Q81).
+    /// call. A client that goes away or resets its stream drops this future too, and with it
+    /// the stream to the leader, which drops its call in turn (ruling M4c-Q89).
     async fn forward(
         &self,
         addr: &str,
@@ -255,11 +407,11 @@ impl Server {
         body: &[u8],
         blocking: bool,
         until: Instant,
-    ) -> Option<Reply> {
+    ) -> Option<Forwarded> {
         let call = self.0.forward.call(addr, method.name(), body, blocking);
         let leader = Some(Leader::Other(addr.to_owned()));
         let changed = self.wait_for(until, |m| (self.leader_of(m) != leader).then_some(()));
-        let called: Result<Vec<u8>, CallError> = tokio::select! {
+        let called: Result<HeldReply, CallError> = tokio::select! {
             called = tokio::time::timeout_at(until, call) => {
                 // ruling: M4c-Q82: the session may have gone silent, which the pool, without a
                 // call timeout of its own, does not notice; calls in flight keep the old pools.
@@ -291,6 +443,16 @@ impl Server {
             Request::SessionRenew(r) => Ok(self.session_renew(r)?),
             Request::SessionApply(r) => self.session_apply((**r).clone()).await,
             Request::TxnApply(r) => self.txn_apply(r).await,
+            Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
+            Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),
+            Request::CoordinateListNodes(r) => Ok(self.coordinate_list_nodes(r).await?),
+            Request::CoordinateNode(r) => Ok(self.coordinate_node(r).await?),
+            Request::OperatorRaftGetConfiguration(_) => Ok(self.raft_configuration()?),
+            Request::OperatorRaftRemovePeerById(r) => self.remove_peer(r, true).await,
+            Request::OperatorRaftRemovePeerByAddress(r) => self.remove_peer(r, false).await,
+            Request::OperatorAutopilotGetConfiguration(_) => Ok(self.autopilot_get()?),
+            Request::OperatorAutopilotSetConfiguration(r) => self.autopilot_set(r).await,
+            Request::OperatorFeatureGateGet(r) => Ok(self.feature_gate_get(r).await?),
         }
     }
 
@@ -309,10 +471,29 @@ impl Server {
             let (answer, index) = run(s, set);
             (answer, index.max(1))
         };
-        let (answer, index) = block(&self.reader(), min_index, wait, at_least_1).await;
+        let (answer, index) = {
+            let _blocking = Counted::new(&self.0.blocking_reads);
+            block(&self.reader(), min_index, wait, at_least_1).await
+        };
         let (known_leader, last_contact) = self.contact_meta();
         // rpc.md §9.16 g: `ConsistencyLevel` "" in every mode; ruling: M4c-Q62.
         (answer, query_meta(index, known_leader, last_contact, ""))
+    }
+}
+
+/// One in a count, until dropped.
+struct Counted<'a>(&'a AtomicUsize);
+
+impl<'a> Counted<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::Relaxed);
+        Self(count)
+    }
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 

@@ -1,0 +1,677 @@
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  leader    true   3             25            -
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             25            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             25            0 commits
+# 16:00:09 leader 10.89.235.11, follower 10.89.235.12
+# 16:00:09 w1. Operator.ServerHealth and Operator.AutopilotState on the leader, and on a follower (default, then stale)
+Operator.ServerHealth : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Operator.ServerHealth"}; body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "true true",
+ "Servers": [
+  "(fmt) fixarray",
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.11:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+   "LastContact": "positive fixint 0",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "true true",
+   "Name": "fixstr \"server-1\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.12:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+   "LastContact": "uint32 11691522",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"server-2\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.13:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000003\"",
+   "LastContact": "uint32 7133906",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"server-3\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  }
+ ]
+}
+Operator.AutopilotState : 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Operator.AutopilotState"}; body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "Ext": "nil null",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "true true",
+ "Leader": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+ "Servers": {
+  "(fmt)": "fixmap",
+  "00000000-0000-4000-8000-000000000001": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.11:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+    "IsLeader": "true true",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-1\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"leader\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "positive fixint 0",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  },
+  "00000000-0000-4000-8000-000000000002": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.12:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+    "IsLeader": "false false",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-2\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"voter\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "uint32 11691522",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  },
+  "00000000-0000-4000-8000-000000000003": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.13:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000003\"",
+    "IsLeader": "false false",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-3\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"voter\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "uint32 7133906",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  }
+ },
+ "Voters": [
+  "(fmt) fixarray",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000003\""
+ ]
+}
+Operator.ServerHealth : 0.002 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Operator.ServerHealth"}; body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "true true",
+ "Servers": [
+  "(fmt) fixarray",
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.11:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+   "LastContact": "positive fixint 0",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "true true",
+   "Name": "fixstr \"server-1\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.12:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+   "LastContact": "uint32 11691522",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"server-2\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.13:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000003\"",
+   "LastContact": "uint32 7133906",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"server-3\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  }
+ ]
+}
+Operator.AutopilotState : 0.002 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Operator.AutopilotState"}; body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "Ext": "nil null",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "true true",
+ "Leader": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+ "Servers": {
+  "(fmt)": "fixmap",
+  "00000000-0000-4000-8000-000000000003": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.13:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000003\"",
+    "IsLeader": "false false",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-version": "fixstr \"2.1.1\"",
+     "consul-network-segment": "fixstr \"\""
+    },
+    "Name": "fixstr \"server-3\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"voter\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "uint32 7133906",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  },
+  "00000000-0000-4000-8000-000000000001": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.11:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+    "IsLeader": "true true",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-1\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"leader\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "positive fixint 0",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  },
+  "00000000-0000-4000-8000-000000000002": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.12:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+    "IsLeader": "false false",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-2\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"voter\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "uint32 11691522",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  }
+ },
+ "Voters": [
+  "(fmt) fixarray",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000003\""
+ ]
+}
+Operator.ServerHealth {"AllowStale":true}: 0.000 s; header {"Error": "", "Seq": 3, "ServiceMethod": "Operator.ServerHealth"}; body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "true true",
+ "Servers": [
+  "(fmt) fixarray",
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.11:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+   "LastContact": "positive fixint 0",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "true true",
+   "Name": "fixstr \"server-1\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b1ff211270000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.13:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000003\"",
+   "LastContact": "uint32 10883232",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"server-3\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b1ff211270000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.12:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+   "LastContact": "uint32 42781657",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"server-2\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b1ff211270000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  }
+ ]
+}
+Operator.AutopilotState {"AllowStale":true}: 0.000 s; header {"Error": "", "Seq": 4, "ServiceMethod": "Operator.AutopilotState"}; body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "Ext": "nil null",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "true true",
+ "Leader": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+ "Servers": {
+  "(fmt)": "fixmap",
+  "00000000-0000-4000-8000-000000000002": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b1ff211270000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.12:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+    "IsLeader": "false false",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-version": "fixstr \"2.1.1\"",
+     "consul-network-segment": "fixstr \"\""
+    },
+    "Name": "fixstr \"server-2\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"voter\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "uint32 42781657",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  },
+  "00000000-0000-4000-8000-000000000001": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b1ff211270000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.11:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+    "IsLeader": "true true",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-1\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"leader\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "positive fixint 0",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  },
+  "00000000-0000-4000-8000-000000000003": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b1ff211270000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.13:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000003\"",
+    "IsLeader": "false false",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-3\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"voter\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "uint32 10883232",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  }
+ },
+ "Voters": [
+  "(fmt) fixarray",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000003\""
+ ]
+}
+# 16:00:10 w2. the follower 10.89.235.13 paused for 3 s (podman pause), then both calls on the leader and HTTP on the leader
+Operator.ServerHealth : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Operator.ServerHealth"}; body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "true true",
+ "Servers": [
+  "(fmt) fixarray",
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.13:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000003\"",
+   "LastContact": "uint32 7133906",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"server-3\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.11:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+   "LastContact": "positive fixint 0",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "true true",
+   "Name": "fixstr \"server-1\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.235.12:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+   "LastContact": "uint32 63579144",
+   "LastIndex": "positive fixint 25",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"server-2\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  }
+ ]
+}
+Operator.AutopilotState : 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Operator.AutopilotState"}; body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "Ext": "nil null",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "true true",
+ "Leader": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+ "Servers": {
+  "(fmt)": "fixmap",
+  "00000000-0000-4000-8000-000000000001": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.11:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+    "IsLeader": "true true",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-1\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"leader\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "positive fixint 0",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  },
+  "00000000-0000-4000-8000-000000000002": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.12:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+    "IsLeader": "false false",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-version": "fixstr \"2.1.1\"",
+     "consul-network-segment": "fixstr \"\""
+    },
+    "Name": "fixstr \"server-2\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"voter\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "uint32 63579144",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  },
+  "00000000-0000-4000-8000-000000000003": {
+   "(fmt)": "fixmap",
+   "Health": {
+    "(fmt)": "fixmap",
+    "Healthy": "true true",
+    "StableSince": "fixstr hex 010000000ee2bc957b12c82ee30000 (15 bytes)"
+   },
+   "Server": {
+    "(fmt)": "fixmap",
+    "Address": "fixstr \"10.89.235.13:8300\"",
+    "Ext": "nil null",
+    "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000003\"",
+    "IsLeader": "false false",
+    "Meta": {
+     "(fmt)": "fixmap",
+     "consul-network-segment": "fixstr \"\"",
+     "consul-version": "fixstr \"2.1.1\""
+    },
+    "Name": "fixstr \"server-3\"",
+    "NodeStatus": "fixstr \"alive\"",
+    "NodeType": "fixstr \"voter\"",
+    "RaftVersion": "positive fixint 3",
+    "Version": "fixstr \"2.1.1\""
+   },
+   "State": "fixstr \"voter\"",
+   "Stats": {
+    "(fmt)": "fixmap",
+    "LastContact": "uint32 7133906",
+    "LastIndex": "positive fixint 25",
+    "LastTerm": "positive fixint 2"
+   }
+  }
+ },
+ "Voters": [
+  "(fmt) fixarray",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000001\"",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000002\"",
+  "str16 (raw16) \"00000000-0000-4000-8000-000000000003\""
+ ]
+}
+{"Healthy":true,"FailureTolerance":1,"Servers":[{"ID":"00000000-0000-4000-8000-000000000001","Name":"server-1","Address":"10.89.235.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":25,"Healthy":true,"Voter":true,"StableSince":"2026-12-22T15:59:55Z"},{"ID":"00000000-0000-4000-8000-000000000002","Name":"server-2","Address":"10.89.235.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"63.579144ms","LastTerm":2,"LastIndex":25,"Healthy":true,"Voter":true,"StableSince":"2026-12-22T15:59:55Z"},{"ID":"00000000-0000-4000-8000-000000000003","Name":"server-3","Address":"10.89.235.13:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"7.133906ms","LastTerm":2,"LastIndex":25,"Healthy":true,"Voter":true,"StableSince":"2026-12-22T15:59:55Z"}]}
+{"Healthy":true,"FailureTolerance":1,"OptimisticFailureTolerance":1,"Servers":{"00000000-0000-4000-8000-000000000001":{"ID":"00000000-0000-4000-8000-000000000001","Name":"server-1","Address":"10.89.235.11:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"0s","LastTerm":2,"LastIndex":28,"Healthy":true,"StableSince":"2026-12-22T15:59:55.315109091Z","ReadReplica":false,"Status":"leader","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000002":{"ID":"00000000-0000-4000-8000-000000000002","Name":"server-2","Address":"10.89.235.12:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"26.005592ms","LastTerm":2,"LastIndex":28,"Healthy":true,"StableSince":"2026-12-22T15:59:55.315109091Z","ReadReplica":false,"Status":"voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000003":{"ID":"00000000-0000-4000-8000-000000000003","Name":"server-3","Address":"10.89.235.13:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"7.133906ms","LastTerm":2,"LastIndex":25,"Healthy":true,"StableSince":"2026-12-22T15:59:55.315109091Z","ReadReplica":false,"Status":"voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"}},"Leader":"00000000-0000-4000-8000-000000000001","Voters":["00000000-0000-4000-8000-000000000001","00000000-0000-4000-8000-000000000002","00000000-0000-4000-8000-000000000003"]}

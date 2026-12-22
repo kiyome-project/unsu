@@ -7,7 +7,7 @@ use kiyome_rpc::{Action, DispatchTable};
 pub enum Route {
     /// A yamux session of msgpack-RPC streams (`0x04`, ALPN `consul/rpc-multi`).
     Rpc,
-    /// A snapshot save or restore (`0x05`); refused until M4c-2 (ruling: M4c-Q19).
+    /// A snapshot save or restore (`0x05`, ALPN `consul/rpc-snapshot`; `rpc.md` §6).
     Snapshot,
     /// Internal gRPC (`0x08`); refused until M4c-2 (ruling: M4c-Q19).
     Grpc,
@@ -70,7 +70,7 @@ pub fn dispatch_table() -> DispatchTable<Route> {
         // An inner 0x16 is TLS-in-TLS through `native_tls` already (ADR-0015).
         .native_tls(NATIVE_TLS)
         .alpn(ALPN_RPC_MULTI, Action::Serve(Route::Rpc))
-        .alpn(ALPN_RPC_SNAPSHOT, Action::Refuse(NOT_YET))
+        .alpn(ALPN_RPC_SNAPSHOT, Action::Serve(Route::Snapshot))
         .alpn(ALPN_RPC_GRPC, Action::Refuse(NOT_YET))
         .alpn(ALPN_RAFT, Action::Refuse(GO_RAFT_REASON_ALPN_RAFT))
         .alpn(
@@ -84,7 +84,7 @@ pub fn dispatch_table() -> DispatchTable<Route> {
     for (b, action) in [
         (RPC_MULTIPLEX_V2, Action::Serve(Route::Rpc)),
         (RAFT_BYTE, Action::Serve(Route::Raft)),
-        (RPC_SNAPSHOT, Action::Refuse(NOT_YET)),
+        (RPC_SNAPSHOT, Action::Serve(Route::Snapshot)),
         (RPC_GRPC, Action::Refuse(NOT_YET)),
         (RPC_RAFT, Action::Refuse(GO_RAFT_REASON_0X01)),
         (RPC_RAFT_FORWARDING, Action::Refuse(GO_RAFT_REASON_0X09)),

@@ -16,6 +16,7 @@ use support::{
     Cluster, Opts, Raw, Result, TICK, addr, enc, kv_set, register, rpc, session_create, sim,
 };
 use tokio::time::Instant;
+use unsu_rpc::LISTENER_BUDGET;
 use unsu_state::{KvRead as _, Table};
 use unsu_structs::{
     DCSpecificRequest, DirEntry, IndexedDirEntries, IndexedKeyList, IndexedSessions, KVSRequest,
@@ -395,6 +396,52 @@ fn another_datacenter_answers_no_path() {
                 stored.unwrap().value,
                 Some(unsu_structs::go::Bytes(b"v".to_vec()))
             );
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// A blocking `KVS.Get` of `a` with a `Token` of `token` bytes, waiting `wait` on index 2^40.
+fn padded_get(token: usize, wait: Duration) -> Vec<u8> {
+    enc(&KeyRequest {
+        key: "a".into(),
+        token: "t".repeat(token),
+        min_query_index: 1 << 40,
+        max_query_time: nanos(wait),
+        ..KeyRequest::default()
+    })
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn small_request_bodies_release_the_listener_budget() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c, vec![kv_set("a", b"1".to_vec())]).await?;
+        let s = c.server(1).unwrap();
+        let free = || s.listener_budget_free();
+        // ruling: M4c-Q88, Q111: a body of at most 4 KiB is released once decoded.
+        let small = padded_get(1 << 10, Duration::from_secs(30));
+        assert!(small.len() >= 1 << 10);
+        let waiting: Vec<_> = (0..10)
+            .map(|_| {
+                let body = small.clone();
+                tokio::spawn(async move { rpc(&addr(1), "KVS.Get", &body).await })
+            })
+            .collect();
+        support::wait_until("10 blocking reads", || s.blocking_reads() == 10).await?;
+        assert_eq!(free(), LISTENER_BUDGET);
+        // A larger body keeps its charge until its call ends.
+        let big = padded_get(1 << 20, Duration::from_secs(2));
+        let held = tokio::spawn(async move { rpc(&addr(1), "KVS.Get", &big).await });
+        support::wait_until("11 blocking reads", || s.blocking_reads() == 11).await?;
+        assert!(free() <= LISTENER_BUDGET - (1 << 20), "{}", free());
+        held.await??;
+        assert_eq!(free(), LISTENER_BUDGET);
+        for w in waiting {
+            w.abort();
         }
         Ok(())
     });

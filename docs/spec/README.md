@@ -41,7 +41,7 @@
 | D-07 | **Naming:** The binary is `unsu` with no `consul` alias. `CONSUL_*` environment variables, flags and config keys are still honoured. |
 | D-08 | **Platforms:** Linux is the reference for server and agent. CLI and server build for Linux, macOS, Windows. Windows and macOS client agents come in a later phase. |
 | D-09 | **Quality gate:** ≥90 % line / ≥80 % branch coverage per crate, enforced in CI, plus mutation testing on critical crates (as ronin). |
-| D-10 | **UI:** Tabler 1.6 + htmx 4.0, server-rendered, keeping the Consul UI's `/ui/*` URL structure. |
+| D-10 | **UI:** Tabler (latest release) + htmx (latest 4.x), server-rendered, keeping the Consul UI's `/ui/*` URL structure. Exact versions pinned in `devenv/tools.toml` (2026-12-22). |
 | D-11 | **Dependencies:** Use the latest stable versions. Pre-release crates are allowed only with an ADR. Versions move in step with ronin where both use a crate. |
 | D-12 | **Dev tooling:** All dev tools run in a pinned Podman image (used by `./dev`, devcontainer and CI). The host needs only Podman. |
 | D-13 | **Shared code with ronin:** Protocol-neutral crates (injected clock/RNG/IDs and supervisor, go-msgpack codec, Serf/memberlist, yamux RPC framing, openraft + redb glue, MVCC state-store engine, bexpr filter, test kit, `xtask` gates, dev image) are shared with ronin, not forked. They live in the separate repository `kiyome-project/kiyome-crates` with neutral `kiyome-*` crate names; both products pin a version (OQ-05, ADR-0006). |

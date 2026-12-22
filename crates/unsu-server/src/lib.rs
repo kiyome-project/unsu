@@ -17,38 +17,113 @@
 //! - **Unauthenticated RPC data access** (ruling M4c-Q75). Phase 1 has no ACLs (M4-Q11): any
 //!   host that reaches port 8300 can read and write KV entries, sessions and transactions over
 //!   `0x04`. A config that turns ACLs on (`acl.enabled`, or an `acl.default_policy` other than
-//!   `allow`) refuses start rather than run open. `verify_incoming` and network ACLs are the defence.
-//! - **Restore limits and installs** (rulings M4c-Q51, M4c-Q53). The node's own snapshot pairs
+//!   `allow`) refuses start rather than run open. `verify_incoming` and network ACLs are the
+//!   defence.
+//! - **Unauthenticated snapshots** (rulings M4c-Q75, Q121; M4-Q11). Until ACLs exist, any host
+//!   that reaches port 8300 can read the whole state with a `0x05` save (`Op` 0), a Connect CA
+//!   private key included (`rpc.md` §6), and replace it on every server with a `0x05` restore
+//!   (`Op` 1), as in Consul with ACLs off. A config that turns ACLs on refuses start rather
+//!   than run open. `verify_incoming` and network ACLs are the defence.
+//! - **Unauthenticated operator writes** (ruling M4c-Q121). Until ACLs exist, any host that
+//!   reaches port 8300 can remove servers from the Raft membership
+//!   (`Operator.RaftRemovePeerByID`, `ByAddress`) and replace the autopilot configuration
+//!   (`Operator.AutopilotSetConfiguration`), as in Consul with ACLs off. TLS with
+//!   `verify_incoming` is the defence.
+//! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
-//!   `verify_server_hostname`); otherwise the install and its receive buffer are held to
-//!   `limits.restore_max_bytes` and `limits.restore_max_elements`. A cluster without verified
-//!   TLS whose state exceeds those limits must raise them to catch up its followers: a refused
-//!   install halts the follower (M4c-Q26).
-//! - **Local blocking reads hold listener budget** (Task 16 review M5). A blocking read served
-//!   on this server (on the leader, or a stale read) keeps its body, up to 4 MiB, charged to
-//!   the `0x04` listener budget of 256 MiB for its whole wait, up to 637.5 s. 64 such reads
-//!   refuse every other `0x04` call on the port, followers' forwarded writes included, until
-//!   one ends; Raft on `0x55` has its own budget. A fix needs kiyome-rpc to release the body's
-//!   permit after decoding.
+//!   `verify_server_hostname`); otherwise the install is held to the cluster-wide apply
+//!   ceiling (16 GiB of `state.bin`, 2^28 elements, and a staging of at most 4 GiB), not to the
+//!   node's own `limits.restore_*`, and its receive buffer to the archive's bound plus one
+//!   staging, about 20 GiB. A cluster without verified TLS whose state grows
+//!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26). A
+//!   restore accepted at or near the ceiling can re-encode above `APPLY_RESTORE_LIMITS` in the
+//!   leader's own snapshot, so such a follower halts at its next install; keep
+//!   `limits.restore_*` below the ceiling.
+//! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
+//!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
+//!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
+//!   637.5 s, and for a write until the write ends (M4c-Q110). 64 blocking reads with bodies
+//!   near 4 MiB refuse every other `0x04` call on the port, followers' forwarded writes
+//!   included, until one ends; Raft on `0x55` has its own budget. Released bodies and decoded
+//!   requests are outside the budget: up to 4 MiB of released bodies per session of 1024
+//!   streams.
+//! - **Replies after their charge** (ruling M4c-Q112). Every `0x04` reply, served here or
+//!   forwarded, leaves what bounded its call (its write slot and permit, its detached-read
+//!   permits, the reply budget) when its handler returns. kiyome-rpc v0.8.1 then writes it with
+//!   no deadline, holding it twice meanwhile (the body and its framed copy). A client that does
+//!   not read keeps one reply per stream in memory until its session ends: 1024 streams per
+//!   session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100 by default,
+//!   0 for no cap), 102 400 replies per IP, with no cap on sessions per server. A forwarded
+//!   reply is at most 64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a reply served here
+//!   is as large as what it answers. The fix, a reply that keeps its charge until written, a
+//!   session write deadline and the body dropped once framed, needs the next kiyome-rpc release.
+//! - **Write slots** (rulings M4c-Q110 (amended), Q113). A server serves at most 64 writes at
+//!   once per client IP, 256 for the IP of a Raft member, and 1024 in all; up to 256 more per
+//!   IP wait, and a write past those is refused. Clients behind one NAT address share its 64
+//!   slots and 256 waiters, and a follower's clients share its 256 member slots on the leader.
+//!   A member is known only by the source IP of its connection, which must equal the IP of its
+//!   advertised address, so a multi-homed server, or one behind NAT, is held to 64. A write
+//!   whose wait for a slot reaches the hold answers `No cluster leader`, also on a healthy
+//!   cluster.
 //! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
 //!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
-//!   flight on one session (`rpc.md` §9.6).
-//! - **Detached read replies** (ruling M4c-Q86). Each reply to a forwarded blocking read is
-//!   at most 16 MiB, but their total is not bounded: one KV change can wake all 4096 detached
-//!   reads at once. A bound needs a reply-byte budget hook in the kiyome-rpc client pool, due
-//!   in its next release before M4c-2b merges.
+//!   flight on one session (`rpc.md` §9.6). Only the blocking sessions have a reply budget
+//!   (M4c-Q90): the session for other forwarded calls reads replies of up to 64 MiB (M4-Q4) on
+//!   its 256 streams with none, so a follower can hold about 16 GiB of them in flight, up to
+//!   twice that while they are read.
+//! - **Restore disk** (ruling M4c-Q91). A user restore of S bytes is staged on every server
+//!   (the file `staging` in the snapshot directory), a snapshot taken meanwhile keeps a copy
+//!   beside its pair, and the log holds the parts: about 2 S to 3 S of disk per server. A
+//!   server that runs out of disk while it stages or decodes halts (FSM-2), on that server
+//!   only. openraft 0.9.26 purges only entries at least `max_in_snapshot_log_to_keep` behind
+//!   the last snapshot, which unsu sets to `raft_trailing_logs` plus `raft_snapshot_threshold`
+//!   (26 624 by default, M4c-Q49), and a snapshot follows every `raft_snapshot_threshold`
+//!   entries (16 384). So the parts stay until that many later entries are in a snapshot, on a
+//!   quiet cluster indefinitely, and until a snapshot covers the `Restore` entry every restart
+//!   stages and decodes the restore again.
+//! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
+//!   GiB) and decodes up to 16 GiB of `state.bin` on every server, and snapshot builds and sends
+//!   hold a pair's archive and staging in memory. The leader also holds the user's archive until
+//!   its last part is proposed, and a relaying follower until it has sent it on. A server with less
+//!   memory than the archive needs is killed by the OOM killer and crash-loops replaying the entry;
+//!   the operator lowers `limits.restore_max_bytes` on every server that can lead. Without verified
+//!   TLS, any host that reaches port 8300 can send a follower an install of about 20 GiB (the
+//!   archive's bound of 16 GiB and 3 MiB, plus a staging of 4 GiB; ruling M4c-Q117), which it
+//!   buffers in memory: the unauthenticated Raft of M4c-Q48 is the cause, and TLS with
+//!   `verify_server_hostname` the defence.
+//! - **One snapshot operation per server** (rulings M4c-Q37, Q102). A `0x05` client that keeps
+//!   its connection open holds the server's one snapshot slot, sending a byte at least every
+//!   `limits.rpc_client_timeout`, so other saves and restores there are refused meanwhile.
+//!   `0x05` headers of up to 4 MiB being read share the `0x04` listener budget, so many large
+//!   headers at once can refuse `0x04` calls until they are read. The header is read in 1 KiB
+//!   chunks (ruling M4c-Q119), so up to 1 KiB of an archive is read with it: a refused archive
+//!   that fits there closes with a FIN, not the reset Consul's does. A restore keeps the slot
+//!   until its apply ends, past the deadline of its answer (ruling M4c-Q123), so a leader that
+//!   loses quorum while a `Restore` entry is pending, and which openraft 0.9 keeps leader
+//!   (M4c-Q30), refuses every save and restore until the entry is applied or truncated or the
+//!   server restarts.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
+
+// The unit tests share the integration tests' turmoil harness, which names this crate.
+#[cfg(test)]
+extern crate self as unsu_server;
 
 mod endpoints;
 mod forward;
 mod listen;
 mod propose;
 pub mod raft;
+mod restore;
 mod server;
+mod snapshot_conn;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
 
 pub use propose::ProposeError;
+pub use restore::RestoreError;
 pub use server::{Bootstrap, Server, ServerOptions, StartError};

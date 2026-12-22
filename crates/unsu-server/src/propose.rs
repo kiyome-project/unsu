@@ -3,6 +3,7 @@
 //! the write lane (ruling M4c-Q63).
 
 use std::future::Future;
+use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
 use kiyome_raft::openraft::error::{CheckIsLeaderError, ClientWriteError, RaftError};
@@ -58,9 +59,13 @@ impl Server {
     /// not committed within `propose_timeout`, or a Raft failure.
     pub async fn propose(&self, entry: Vec<u8>) -> Result<Committed, ProposeError> {
         self.admit(&entry)?;
-        self.deadline(async {
+        deadline(self.0.propose_timeout, async {
             let _lane = self.0.lane.read().await;
-            self.write(entry, self.now()).await
+            self.write_entry(LogEntry::Fsm {
+                now_unix_nanos: self.now(),
+                entry,
+            })
+            .await
         })
         .await
     }
@@ -79,7 +84,7 @@ impl Server {
         check: impl FnOnce(&unsu_state::Snapshot, u64) -> Result<(), E> + Send,
     ) -> Result<Result<Committed, E>, ProposeError> {
         self.admit(&entry)?;
-        self.deadline(async {
+        deadline(self.0.propose_timeout, async {
             let _lane = self.0.lane.write().await;
             self.applied_all().await?;
             let now = self.now();
@@ -89,7 +94,29 @@ impl Server {
                 self.confirm_leadership(checked).await?;
                 return Ok(Err(e));
             }
-            self.write(entry, now).await.map(Ok)
+            self.write_entry(LogEntry::Fsm {
+                now_unix_nanos: now,
+                entry,
+            })
+            .await
+            .map(Ok)
+        })
+        .await
+    }
+
+    /// Proposes `entry` under the lane's read guard, as [`propose`](Self::propose) does, within
+    /// `timeout`.
+    pub(crate) async fn propose_entry(
+        &self,
+        entry: LogEntry,
+        timeout: Duration,
+    ) -> Result<Committed, ProposeError> {
+        if let Some(reason) = self.halted() {
+            return Err(ProposeError::Halted(reason));
+        }
+        deadline(timeout, async {
+            let _lane = self.0.lane.read().await;
+            self.write_entry(entry).await
         })
         .await
     }
@@ -108,17 +135,6 @@ impl Server {
     /// M4-Q7: the leader's time; before 1970 reads as 0.
     fn now(&self) -> u64 {
         u64::try_from(self.0.clock.now().as_nanosecond()).unwrap_or(0)
-    }
-
-    /// `work`, or [`ProposeError::Timeout`] after `propose_timeout` from the call.
-    // ruling: M4c-Q30: openraft 0.9 has no check-quorum step-down.
-    async fn deadline<T>(
-        &self,
-        work: impl Future<Output = Result<T, ProposeError>>,
-    ) -> Result<T, ProposeError> {
-        tokio::time::timeout(self.0.propose_timeout, work)
-            .await
-            .unwrap_or(Err(ProposeError::Timeout))
     }
 
     /// Waits until every entry of this leader's log has applied: entries no guard covers, a
@@ -176,10 +192,10 @@ impl Server {
         }
     }
 
-    /// Writes `entry`, stamped `now_unix_nanos`, and waits for its apply. A non-leader answers
+    /// Writes `entry` and waits for its apply. A non-leader answers
     /// [`ProposeError::NotLeader`] before openraft sees the entry; openraft's own refusal after
     /// that is [`ProposeError::LeaderChanged`] (ruling M4c-Q83).
-    async fn write(&self, entry: Vec<u8>, now_unix_nanos: u64) -> Result<Committed, ProposeError> {
+    pub(crate) async fn write_entry(&self, entry: LogEntry) -> Result<Committed, ProposeError> {
         // Final review I1: the borrow ends with this statement, before `leader_addr`'s.
         let leads = self.0.raft.metrics().borrow().state == ServerState::Leader;
         if !leads {
@@ -190,14 +206,7 @@ impl Server {
         // openraft 0.9.26 answers `ForwardToLeader` both before the append and for an appended
         // entry that a new leader's log truncated; neither can apply, but the second was
         // proposed, so it is never routed again.
-        let written = self
-            .0
-            .raft
-            .client_write(LogEntry::Fsm {
-                now_unix_nanos,
-                entry,
-            })
-            .await;
+        let written = self.0.raft.client_write(entry).await;
         match written {
             Ok(response) => Ok(response.data),
             Err(RaftError::APIError(ClientWriteError::ForwardToLeader(f))) => {
@@ -211,4 +220,15 @@ impl Server {
                 .map_or_else(|| ProposeError::Raft(e.to_string()), ProposeError::Halted)),
         }
     }
+}
+
+/// `work`, or [`ProposeError::Timeout`] after `timeout` from the call.
+// ruling: M4c-Q30: openraft 0.9 has no check-quorum step-down.
+async fn deadline<T>(
+    timeout: Duration,
+    work: impl Future<Output = Result<T, ProposeError>>,
+) -> Result<T, ProposeError> {
+    tokio::time::timeout(timeout, work)
+        .await
+        .unwrap_or(Err(ProposeError::Timeout))
 }

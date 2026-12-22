@@ -13,16 +13,16 @@ publish = false
 
 [workspace.dependencies]
 # shared crates (kiyome-crates), pinned by tag
-kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
-kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
-kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
-kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
-kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
-kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
-kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
-kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
-kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
-kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
+kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
+kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
+kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
+kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
+kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
+kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
+kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
+kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
+kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.8.1" }
 
 # workspace crates
 unsu-config = { path = "crates/unsu-config" }
@@ -36,6 +36,8 @@ unsu-testkit = { path = "crates/unsu-testkit" }
 # runtime
 anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
+# kiyome-snapshot's gzip; unsu-server reads a user archive to its end (ruling M4c-Q115)
+flate2 = "1.1.10"
 imbl = "7.0.2"
 indexmap = { version = "2.14.2", features = ["serde"] }
 # Pinned (all three: `size_limit` and the pattern parser live in regex-automata and regex-syntax):

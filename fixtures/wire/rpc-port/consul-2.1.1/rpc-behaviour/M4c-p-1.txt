@@ -1,0 +1,77 @@
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  leader    true   3             27            -
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             27            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             27            0 commits
+# 15:36:50 leader 10.89.235.11, follower 10.89.235.12
+# 15:36:50 p1. Raft peer removals that name no peer, on 10.89.235.11 (leader)
+s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+Operator.RaftRemovePeerByID {"ID":"6e393c7c-eb31-44ac-9753-b5cde6003480"}: 0.000 s; header {"Error": "id \"6e393c7c-eb31-44ac-9753-b5cde6003480\" was not found in the Raft configuration", "Seq": 1, "ServiceMethod": "Operator.RaftRemovePeerByID"}; body {}
+Operator.RaftRemovePeerByID {"ID":""}: 0.000 s; header {"Error": "id \"\" was not found in the Raft configuration", "Seq": 2, "ServiceMethod": "Operator.RaftRemovePeerByID"}; body {}
+Operator.RaftRemovePeerByAddress {"Address":"10.89.235.99:8300"}: 0.000 s; header {"Error": "address \"10.89.235.99:8300\" was not found in the Raft configuration", "Seq": 3, "ServiceMethod": "Operator.RaftRemovePeerByAddress"}; body {}
+Operator.RaftRemovePeerByAddress {"Address":""}: 0.000 s; header {"Error": "address \"\" was not found in the Raft configuration", "Seq": 4, "ServiceMethod": "Operator.RaftRemovePeerByAddress"}; body {}
+s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+# 15:36:51 p1. Raft peer removals that name no peer, on 10.89.235.12 (follower)
+s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+Operator.RaftRemovePeerByID {"ID":"6e393c7c-eb31-44ac-9753-b5cde6003480"}: 0.001 s; header {"Error": "rpc error making call: id \"6e393c7c-eb31-44ac-9753-b5cde6003480\" was not found in the Raft configuration", "Seq": 1, "ServiceMethod": "Operator.RaftRemovePeerByID"}; body {}
+Operator.RaftRemovePeerByID {"ID":""}: 0.001 s; header {"Error": "rpc error making call: id \"\" was not found in the Raft configuration", "Seq": 2, "ServiceMethod": "Operator.RaftRemovePeerByID"}; body {}
+Operator.RaftRemovePeerByAddress {"Address":"10.89.235.99:8300"}: 0.001 s; header {"Error": "rpc error making call: address \"10.89.235.99:8300\" was not found in the Raft configuration", "Seq": 3, "ServiceMethod": "Operator.RaftRemovePeerByAddress"}; body {}
+Operator.RaftRemovePeerByAddress {"Address":""}: 0.001 s; header {"Error": "rpc error making call: address \"\" was not found in the Raft configuration", "Seq": 4, "ServiceMethod": "Operator.RaftRemovePeerByAddress"}; body {}
+s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  leader    true   3             27            -
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             27            0 commits
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             27            0 commits
+# 15:36:52 p2. remove the follower 10.89.235.12 (ID 00000000-0000-4000-8000-000000000002) through the leader; configuration and peers 1 s and 10 s later (leader)
+s1 raft:  applied_index = 27  commit_index = 27  last_log_index = 27  last_snapshot_index = 0 
+Operator.RaftRemovePeerByID {"ID":"00000000-0000-4000-8000-000000000002"}: 0.005 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Operator.RaftRemovePeerByID"}; body {}
+(slept 1 s)
+Operator.RaftGetConfiguration : 0.001 s; header {"Error": "", "Seq": 3, "ServiceMethod": "Operator.RaftGetConfiguration"}; body {"Index": 0, "Servers": [{"Address": "10.89.235.11:8300", "ID": "00000000-0000-4000-8000-000000000001", "LastIndex": 29, "Leader": true, "Node": "server-1", "ProtocolVersion": "3", "Voter": true}, {"Address": "10.89.235.13:8300", "ID": "00000000-0000-4000-8000-000000000003", "LastIndex": 29, "Leader": false, "Node": "server-3", "ProtocolVersion": "3", "Voter": true}]}
+Status.Peers : 0.000 s; header {"Error": "", "Seq": 4, "ServiceMethod": "Status.Peers"}; body ["10.89.235.11:8300", "10.89.235.13:8300"]
+(slept 9 s)
+Operator.RaftGetConfiguration : 0.001 s; header {"Error": "", "Seq": 6, "ServiceMethod": "Operator.RaftGetConfiguration"}; body {"Index": 0, "Servers": [{"Address": "10.89.235.11:8300", "ID": "00000000-0000-4000-8000-000000000001", "LastIndex": 30, "Leader": true, "Node": "server-1", "ProtocolVersion": "3", "Voter": true}, {"Address": "10.89.235.13:8300", "ID": "00000000-0000-4000-8000-000000000003", "LastIndex": 30, "Leader": false, "Node": "server-3", "ProtocolVersion": "3", "Voter": true}]}
+Status.Peers : 0.001 s; header {"Error": "", "Seq": 7, "ServiceMethod": "Status.Peers"}; body ["10.89.235.11:8300", "10.89.235.13:8300"]
+s1 raft:  applied_index = 30  commit_index = 30  last_log_index = 30  last_snapshot_index = 0 
+# 15:37:03 the removed server's own view, and list-peers on the leader
+Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body ""
+Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.235.11:8300", "10.89.235.13:8300"]
+Operator.RaftGetConfiguration {"AllowStale":true}: 0.001 s; header {"Error": "", "Seq": 3, "ServiceMethod": "Operator.RaftGetConfiguration"}; body {"Index": 0, "Servers": [{"Address": "10.89.235.11:8300", "ID": "00000000-0000-4000-8000-000000000001", "LastIndex": 30, "Leader": false, "Node": "server-1", "ProtocolVersion": "3", "Voter": true}, {"Address": "10.89.235.13:8300", "ID": "00000000-0000-4000-8000-000000000003", "LastIndex": 30, "Leader": false, "Node": "server-3", "ProtocolVersion": "3", "Voter": true}]}
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  leader    true   3             30            -
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             30            0 commits
+# 15:37:03 p3. 60 s after the removal
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  leader    true   3             36            -
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             36            0 commits
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  false  3             36            0 commits
+Status.Peers : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Peers"}; body ["10.89.235.11:8300", "10.89.235.13:8300", "10.89.235.12:8300"]
+2026-12-22T15:36:34.193Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: server-2 10.89.235.12
+2026-12-22T15:36:34.194Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: server-2.unsu-ref 10.89.235.12
+2026-12-22T15:36:34.194Z [INFO]  agent.server: Handled event for server in area: event=member-join server=server-2.unsu-ref area=wan
+2026-12-22T15:36:34.384Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: server-3 10.89.235.13
+2026-12-22T15:36:34.389Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: server-3.unsu-ref 10.89.235.13
+2026-12-22T15:36:34.389Z [INFO]  agent.server: Handled event for server in area: event=member-join server=server-3.unsu-ref area=wan
+2026-12-22T15:36:35.034Z [INFO]  agent: (LAN) joined: number_of_nodes=3
+2026-12-22T15:36:35.034Z [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=3
+2026-12-22T15:36:40.646Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000002
+2026-12-22T15:36:40.646Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000003
+2026-12-22T15:36:40.650Z [INFO]  agent.server.autopilot: reconciliation now enabled
+2026-12-22T15:36:40.650Z [INFO]  agent.leader: started routine: routine="feature-gate reconciliation"
+2026-12-22T15:36:40.661Z [INFO]  agent.server: member joined, marking health alive: member=server-2 partition=default
+2026-12-22T15:36:40.663Z [INFO]  agent.server: member joined, marking health alive: member=server-3 partition=default
+2026-12-22T15:36:40.665Z [INFO]  agent.server: member joined, marking health alive: member=server-1 partition=default
+2026-12-22T15:36:53.028Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000002 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000001 Address:10.89.235.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000003 Address:10.89.235.13:8300}]"
+2026-12-22T15:36:53.031Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000002 last-index=28
+2026-12-22T15:36:53.032Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000002
+2026-12-22T15:36:53.032Z [WARN]  agent.server.operator: Removed Raft peer with id: peer_id=00000000-0000-4000-8000-000000000002
+2026-12-22T15:37:40.654Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000002
+# 15:37:49 p4. 25 s later, without any action
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  leader    true   3             39            -
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             39            0 commits
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             39            0 commits
+# 15:38:14 p5. restore: restart the removed server's container, wait 30 s
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-1  00000000-0000-4000-8000-000000000001  10.89.235.11:8300  leader    true   3             49            -
+server-3  00000000-0000-4000-8000-000000000003  10.89.235.13:8300  follower  true   3             49            0 commits
+server-2  00000000-0000-4000-8000-000000000002  10.89.235.12:8300  follower  true   3             49            0 commits
+Status.Peers : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Peers"}; body ["10.89.235.11:8300", "10.89.235.13:8300", "10.89.235.12:8300"]

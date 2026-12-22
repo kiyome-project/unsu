@@ -10,7 +10,7 @@
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -19,7 +19,7 @@ use kiyome_codec::Value;
 use kiyome_rpc::{Closed, Reply, Router};
 use support::{LONG, Pki, Server, Setup, connect, exchange, sim, stub};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use unsu_rpc::{GO_RAFT_REASON_0X01, Route};
+use unsu_rpc::{GO_RAFT_REASON_0X01, Method, Route, decode_request};
 
 fn data(path: &str) -> Vec<u8> {
     std::fs::read(
@@ -79,6 +79,27 @@ fn streams(buf: &[u8]) -> BTreeMap<u32, (Vec<Value>, bool)> {
                 rest.drain(..used);
             }
             (id, (values, fin))
+        })
+        .collect()
+}
+
+/// Per stream: the raw bytes of each msgpack value of its data frames, in order; a value cut
+/// off at the end is left out.
+fn raw_values(buf: &[u8]) -> BTreeMap<u32, Vec<Vec<u8>>> {
+    let mut bytes: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
+    for (kind, _, id, payload) in frames(buf) {
+        if id != 0 && kind == 0 {
+            bytes.entry(id).or_default().extend(payload);
+        }
+    }
+    bytes
+        .into_iter()
+        .map(|(id, mut rest)| {
+            let mut values = Vec::new();
+            while let Ok((_, used)) = kiyome_codec::from_slice_partial::<Value>(rest.as_slice()) {
+                values.push(rest.drain(..used).collect());
+            }
+            (id, values)
         })
         .collect()
 }
@@ -327,7 +348,8 @@ async fn replay(c2s: &[u8], done: impl Fn(&BTreeMap<u32, (Vec<Value>, bool)>) ->
 }
 
 /// rpc.md §2, §9.2, ruling M4c-Q20: the M3 session through `RpcRouter` answers each stream's
-/// first call `can't find service`, then ends the stream; a router that answers all gets all 22.
+/// calls up to its first one of a service unsu does not serve, `can't find service`, then ends
+/// the stream; a router that answers all gets all 22.
 fn replays_m3_session() {
     let c2s = data("m3/000.c2s");
     let requests = streams(&c2s[1..]);
@@ -343,16 +365,42 @@ fn replays_m3_session() {
     let server = Server::start(&mut sim, Setup::new(stub()));
     let (want, sent) = (headers.clone(), c2s.clone());
     sim.client("agent", async move {
-        let got = replay(&sent, |s| s.len() == 2 && s.values().all(|(_, fin)| *fin)).await;
+        // Per stream: the calls answered before its first refused one (M4c-2b-1 serves
+        // `Operator.FeatureGateGet`), and whether one is refused, which ends the stream.
+        let expected: BTreeMap<u32, (usize, bool)> = want
+            .iter()
+            .map(|(id, calls)| {
+                let ok = |(_, sm): &&(u64, String)| unsu_rpc::parse_method(sm).is_ok();
+                let answered = calls.iter().take_while(ok).count();
+                (*id, (answered, answered < calls.len()))
+            })
+            .collect();
+        let got = replay(&sent, |s| {
+            expected.iter().all(|(id, (answered, refused))| {
+                s.get(id).is_some_and(|(v, fin)| {
+                    v.len() == 2 * (answered + usize::from(*refused)) && (*fin || !refused)
+                })
+            })
+        })
+        .await;
         for (id, (values, fin)) in streams(&got) {
-            assert!(fin, "stream {id}");
-            // One reply: the header and the empty map.
-            assert_eq!(values.len(), 2, "stream {id}: {values:?}");
-            let (seq, sm) = want[&id][0].clone();
-            assert_eq!(seq_method(&values[0]), (seq, sm.clone()));
-            let error = values[0].get("Error").and_then(Value::as_str).unwrap();
-            assert_eq!(error, format!("rpc: can't find service {sm}"));
-            assert_eq!(kiyome_codec::to_vec(&values[1]).unwrap(), [0x80]);
+            let (answered, refused) = expected[&id];
+            assert_eq!(fin, refused, "stream {id}");
+            // Each reply: a header and the stub's empty map.
+            let replies = answered + usize::from(refused);
+            assert_eq!(values.len(), 2 * replies, "stream {id}: {values:?}");
+            for (k, pair) in values.chunks(2).enumerate() {
+                let (seq, sm) = want[&id][k].clone();
+                assert_eq!(seq_method(&pair[0]), (seq, sm.clone()));
+                let error = pair[0].get("Error").and_then(Value::as_str).unwrap();
+                let text = if k < answered {
+                    String::new()
+                } else {
+                    format!("rpc: can't find service {sm}")
+                };
+                assert_eq!(error, text);
+                assert_eq!(kiyome_codec::to_vec(&pair[1]).unwrap(), [0x80]);
+            }
         }
         Ok(())
     });
@@ -384,4 +432,34 @@ fn replays_m3_session() {
         *server.sessions.lock().unwrap(),
         [(c2s[1..].to_vec(), Ok(()))]
     );
+}
+
+// req: WIRE-004
+// rpc.md §2, §5.1: every recorded request of a method unsu serves decodes to its typed request
+// (Task 15 M4); grows with `Method::ALL`.
+#[test]
+fn capture_bodies_decode_typed() {
+    let c2s = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/wire/rpc/consul-2.1.1-phase1/conns/000.c2s"),
+    )
+    .unwrap();
+    // rpc.md §1: the msgpack-RPC yamux session byte.
+    assert_eq!(c2s[0], 0x04);
+    let served = |sm: &str| Method::ALL.into_iter().find(|m| m.name() == sm);
+    let (mut held, mut decoded) = (BTreeSet::new(), BTreeSet::new());
+    for values in raw_values(&c2s[1..]).values() {
+        // rpc.md §2: a request is its header, then its body.
+        for pair in values.chunks(2) {
+            let (_, sm) = seq_method(&kiyome_codec::from_slice(&pair[0]).unwrap());
+            let Some(m) = served(&sm) else { continue };
+            held.insert(m.name());
+            let Some(body) = pair.get(1) else { continue };
+            let request = decode_request(m, body).unwrap_or_else(|e| panic!("{sm}: {}", e.text));
+            assert_eq!(request.method(), m, "{sm}");
+            decoded.insert(m.name());
+        }
+    }
+    assert_ne!(held.len(), 0);
+    assert_eq!(decoded, held);
 }

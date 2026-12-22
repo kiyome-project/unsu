@@ -70,7 +70,7 @@ Same base and tool versions as ronin's dev image: Debian 13 slim by digest, Node
 
 | Package | Version |
 |---|---|
-| @tabler/core | 1.6.1 (Bootstrap 5.3.8) |
-| @tabler/icons | 3.49.0 |
-| htmx.org | 4.0.0 (exact pin) |
+| @tabler/core | latest release; currently 1.8.5 (Bootstrap 5.3 base) |
+| @tabler/icons | latest release; currently 3.61.0 |
+| htmx.org | latest 4.x release; currently 4.0.2 (exact pin in `devenv/tools.toml`, Renovate holds 4.x) |
 | @playwright/test / @axe-core/playwright (test only) | 1.64.1 / 4.13.0 |

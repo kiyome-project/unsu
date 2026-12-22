@@ -23,7 +23,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use kiyome_codec::Options;
-use kiyome_core::{Env, IdGen};
+use kiyome_core::{Env, IdGen, Rng as _};
 use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
 use kiyome_rpc::{
@@ -33,12 +33,15 @@ use kiyome_rpc::{
 use kiyome_testkit::{FakeClock, SeededRng, SeqIdGen};
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use serde::Serialize;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_config::{Config, Source, Sources, load};
 use unsu_server::raft::Committed;
 use unsu_server::{Bootstrap, Server, ServerOptions};
-use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
+use unsu_structs::{
+    DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest, SnapshotRequest,
+    SnapshotResponse,
+};
 
 /// The RPC port (`rpc.md` §1: 8300 in the reference cluster).
 pub const PORT: u16 = 8300;
@@ -69,6 +72,11 @@ pub fn host(i: usize) -> String {
 
 pub fn addr(i: usize) -> String {
     format!("s{i}:{PORT}")
+}
+
+/// Host `i`'s RPC address by its simulated IP, as [`Opts::ip_addrs`] advertises it.
+pub fn ip_addr(i: usize) -> String {
+    format!("{}:{PORT}", turmoil::lookup(host(i)))
 }
 
 /// The node ID of host `i` of `n`: `n + 1 - i`, so ascending node ID is not the host order.
@@ -203,6 +211,14 @@ pub struct Opts {
     pub no_bootstrap: bool,
     /// Each host's `IdGen`; `SeqIdGen` when missing.
     pub ids: Option<fn() -> Arc<dyn IdGen>>,
+    /// Overrides `ServerOptions::blocking_reply_budget`.
+    pub blocking_reply_budget: Option<usize>,
+    /// Servers advertise [`ip_addr`] rather than [`addr`], so a peer's address names its IP.
+    pub ip_addrs: bool,
+    /// Further `performance` lines of host `i` at `i - 1`.
+    pub host_performance: Vec<String>,
+    /// Further top-level HCL of host `i` at `i - 1`.
+    pub host_hcl: Vec<String>,
 }
 
 enum Request {
@@ -248,17 +264,28 @@ impl Cluster {
         };
         let members: BTreeMap<u128, String> = (1..=n).map(|i| (node_id(i, n), addr(i))).collect();
         for i in 1..=n {
+            let hcl = format!(
+                "{}\n{}",
+                opts.hcl,
+                opts.host_hcl.get(i - 1).map_or("", String::as_str)
+            );
             let extra = if n == 1 {
-                format!("bootstrap = {}\n{}", !opts.no_bootstrap, opts.hcl)
+                format!("bootstrap = {}\n{hcl}", !opts.no_bootstrap)
             } else {
                 format!(
-                    "node_id = \"{}\"\n{}",
+                    "node_id = \"{}\"\n{hcl}",
                     uuid::Uuid::from_u128(node_id(i, n)),
-                    opts.hcl
                 )
             };
-            let cfg = config(cluster.dir(i), &opts.performance, &extra);
+            let performance = format!(
+                "{}\n{}",
+                opts.performance,
+                opts.host_performance.get(i - 1).map_or("", String::as_str)
+            );
+            let cfg = config(cluster.dir(i), &performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
+            let reply_budget = opts.blocking_reply_budget;
+            let ip_addrs = opts.ip_addrs;
             let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
             let tap = Some((
                 Arc::clone(&cluster.frames[i - 1]),
@@ -269,11 +296,19 @@ impl Cluster {
                 async move {
                     let mut opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
                     opts.rpc_addr = addr(i);
+                    let mut members = members;
+                    if ip_addrs {
+                        opts.rpc_addr = ip_addr(i);
+                        members = (1..=n).map(|j| (node_id(j, n), ip_addr(j))).collect();
+                    }
                     if n > 1 {
                         opts.bootstrap = Bootstrap::Members(members);
                     }
                     if let Some(t) = timeout {
                         opts.propose_timeout = t;
+                    }
+                    if let Some(b) = reply_budget {
+                        opts.blocking_reply_budget = b;
                     }
                     let env = Env::new(
                         Arc::new(c.clocks[i - 1].clone()),
@@ -338,7 +373,8 @@ impl Cluster {
         let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
         for i in among {
             let seen = self.server(*i).and_then(|s| s.leader_addr());
-            if let Some(l) = seen.and_then(|a| among.iter().copied().find(|j| addr(*j) == a)) {
+            let named = |a: &str, j: usize| a == addr(j) || a == ip_addr(j);
+            if let Some(l) = seen.and_then(|a| among.iter().copied().find(|j| named(&a, *j))) {
                 *votes.entry(l).or_default() += 1;
             }
         }
@@ -479,6 +515,35 @@ pub fn kv_set(key: &str, value: Vec<u8>) -> Vec<u8> {
         ..KVSRequest::default()
     });
     raw(2, &body)
+}
+
+/// A Consul archive of an `Fsm` that holds the `kv` entries, the last at `index`, saved at
+/// `index` (`snapshot.md` §1).
+pub fn archive_with(index: u64, kv: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut fsm = unsu_fsm::Fsm::new();
+    let first = index + 1 - kv.len() as u64;
+    for (i, (key, value)) in (first..).zip(kv) {
+        fsm.apply(i, 0, &kv_set(key, value.clone())).unwrap();
+    }
+    let meta = kiyome_snapshot::SnapshotMeta::new(
+        1,
+        index,
+        0,
+        kiyome_snapshot::Configuration::default(),
+        0,
+    );
+    fsm.save(Vec::new(), &meta, 0).unwrap()
+}
+
+/// `len` incompressible bytes from a `SeededRng` seeded with `seed`.
+pub fn random(seed: u64, len: usize) -> Vec<u8> {
+    let rng = SeededRng::new(seed);
+    let mut out = Vec::with_capacity(len + 8);
+    while out.len() < len {
+        out.extend_from_slice(&rng.next_u64().to_le_bytes());
+    }
+    out.truncate(len);
+    out
 }
 
 /// Calls `method` on `addr` over a `0x04` session and decodes the reply.
@@ -641,8 +706,8 @@ impl Raw {
         })
     }
 
-    /// The reply's `Error` and its body.
-    pub async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
+    /// Sends a call without waiting for its reply.
+    pub async fn send(&mut self, method: &str, body: &[u8]) -> Result {
         self.seq += 1;
         let head = RequestHeader {
             seq: self.seq,
@@ -652,8 +717,99 @@ impl Raw {
         bytes.extend_from_slice(body);
         self.stream.get_mut().write_all(&bytes).await?;
         self.stream.get_mut().flush().await?;
+        Ok(())
+    }
+
+    /// Drops the yamux stream: yamux 0.14.1 then sends RST (flags `0x8`, `rpc.md` §2). The
+    /// session's driver keeps running.
+    pub fn reset(self) {
+        drop(self.stream);
+    }
+
+    /// The reply's `Error` and its body.
+    pub async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
+        self.send(method, body).await?;
         let reply: ResponseHeader = kiyome_codec::from_slice(&self.stream.next().await?.unwrap())?;
         assert_eq!(reply.seq, self.seq);
         Ok((reply.error, self.stream.next().await?.unwrap()))
     }
+}
+
+/// A `0x05` request header (`rpc.md` §6): `Op` 0 saves, 1 restores.
+pub fn snapshot_header(op: i64, allow_stale: bool, datacenter: &str) -> Vec<u8> {
+    enc(&SnapshotRequest {
+        allow_stale,
+        datacenter: datacenter.into(),
+        op,
+        token: String::new(),
+    })
+}
+
+/// Opens a `0x05` connection to `addr` and writes the type byte, `header` and `archive`. A
+/// write the server refused (it reset) is not an error: the reply may still be readable.
+pub async fn snapshot_open(
+    addr: &str,
+    header: &[u8],
+    archive: Option<&[u8]>,
+) -> Result<turmoil::net::TcpStream> {
+    let mut s = turmoil::net::TcpStream::connect(addr).await?;
+    let mut first = vec![0x05];
+    first.extend_from_slice(header);
+    s.write_all(&first).await?;
+    if let Some(a) = archive {
+        let _ = s.write_all(a).await;
+    }
+    Ok(s)
+}
+
+/// Reads `s` to its end: the bytes, and how it ended (`Err` for a reset).
+pub async fn read_all(s: &mut turmoil::net::TcpStream) -> (Vec<u8>, io::Result<()>) {
+    let mut out = Vec::new();
+    let mut buf = vec![0; 64 << 10];
+    loop {
+        match s.read(&mut buf).await {
+            Ok(0) => return (out, Ok(())),
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(e) => return (out, Err(e)),
+        }
+    }
+}
+
+/// The reply that starts `bytes`, and the bytes after it; `Err` when no whole reply came.
+pub async fn snapshot_reply(bytes: &[u8]) -> Result<(SnapshotResponse, Vec<u8>)> {
+    let head = ValueReader::new(bytes, 64 << 10)
+        .next()
+        .await?
+        .ok_or("closed without a reply")?;
+    let reply = kiyome_codec::from_slice(&head)?;
+    Ok((reply, bytes[head.len()..].to_vec()))
+}
+
+/// A `0x05` request: the reply, what followed it, and how the connection ended (`Err` for a
+/// reset).
+pub async fn snapshot_raw(
+    addr: &str,
+    header: &[u8],
+    archive: Option<&[u8]>,
+    half_close: bool,
+) -> Result<(SnapshotResponse, Vec<u8>, io::Result<()>)> {
+    let mut s = snapshot_open(addr, header, archive).await?;
+    if half_close {
+        let _ = s.shutdown().await;
+    }
+    let (bytes, end) = read_all(&mut s).await;
+    let (reply, rest) = snapshot_reply(&bytes).await?;
+    Ok((reply, rest, end))
+}
+
+/// A `0x05` request that ends cleanly: the reply and what followed it to EOF.
+pub async fn snapshot_call(
+    addr: &str,
+    header: &[u8],
+    archive: Option<&[u8]>,
+    half_close: bool,
+) -> Result<(SnapshotResponse, Vec<u8>)> {
+    let (reply, rest, end) = snapshot_raw(addr, header, archive, half_close).await?;
+    end?;
+    Ok((reply, rest))
 }
