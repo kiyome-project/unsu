@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::sync::Semaphore;
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{
-    Endpoints, LISTENER_BUDGET, Method, Route, RpcRouter, authorize_server_conn, session_config,
+    Endpoints, LISTENER_BUDGET, Request, Route, RpcRouter, authorize_server_conn, session_config,
 };
 
 use crate::Server;
@@ -53,7 +53,7 @@ pub(crate) struct Serving {
     /// The bytes all incoming Raft frames may hold together (ruling M4c-Q48 (amended)).
     raft_budget: Arc<Semaphore>,
     /// Open `0x55` connections by peer IP.
-    raft_ips: Arc<Mutex<HashMap<IpAddr, usize>>>,
+    raft_ips: IpSlots,
     /// The name a Raft peer's certificate must carry, and whether it is checked (rpc.md §8.3).
     name: ServerName<'static>,
     verify_server_hostname: bool,
@@ -120,7 +120,7 @@ impl Serving {
     /// request: `kiyome_raft::network::serve` reads one frame and answers it.
     async fn raft(&self, conn: Conn<Route>) -> Result<(), String> {
         // (a) A few connections per peer IP.
-        let _slot = RaftSlot::take(&self.raft_ips, conn.peer.ip())
+        let _slot = IpSlot::take(&self.raft_ips, conn.peer.ip(), RAFT_CONNS_PER_IP)
             // unsu text
             .ok_or("too many Raft connections from this address")?;
         // (b) The peer's certificate name, before any byte is read (rpc.md §8.3).
@@ -153,25 +153,36 @@ impl Serving {
         // prefix is replayed in front of the rest, which is capped at the announced length.
         let replayed = std::io::Cursor::new(prefix).chain(read.take(u64::from(len)));
         let served = kiyome_raft::network::serve(&raft, tokio::io::join(replayed, write));
-        match tokio::time::timeout(self.raft_deadline, served).await {
+        let served = match tokio::time::timeout(self.raft_deadline, served).await {
             Ok(r) => r.map_err(|e| e.to_string()),
             // unsu text
             Err(_) => Err("no frame within the client timeout".to_owned()),
+        };
+        // ruling: M4c-Q62: `LastContact` counts from here.
+        if served.is_ok()
+            && let Some(inner) = self.server.upgrade()
+        {
+            Server(inner).contact();
         }
+        served
     }
 }
 
-/// One open `0x55` connection of a peer IP; dropping it frees the slot.
-struct RaftSlot {
-    ips: Arc<Mutex<HashMap<IpAddr, usize>>>,
+/// Open slots by peer IP.
+pub(crate) type IpSlots = Arc<Mutex<HashMap<IpAddr, usize>>>;
+
+/// One of at most `max` slots of a peer IP (a `0x55` connection, a forwarded blocking read);
+/// dropping it frees the slot.
+pub(crate) struct IpSlot {
+    ips: IpSlots,
     ip: IpAddr,
 }
 
-impl RaftSlot {
-    fn take(ips: &Arc<Mutex<HashMap<IpAddr, usize>>>, ip: IpAddr) -> Option<Self> {
+impl IpSlot {
+    pub(crate) fn take(ips: &IpSlots, ip: IpAddr, max: usize) -> Option<Self> {
         let mut open = ips.lock().unwrap_or_else(PoisonError::into_inner);
         let n = open.entry(ip).or_insert(0);
-        if *n >= RAFT_CONNS_PER_IP {
+        if *n >= max {
             return None;
         }
         *n += 1;
@@ -182,7 +193,7 @@ impl RaftSlot {
     }
 }
 
-impl Drop for RaftSlot {
+impl Drop for IpSlot {
     fn drop(&mut self) {
         let mut open = self.ips.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(n) = open.get_mut(&self.ip) {
@@ -194,22 +205,24 @@ impl Drop for RaftSlot {
     }
 }
 
-/// The `Status` endpoints through a weak reference to the server.
+/// The endpoints through a weak reference to the server.
 #[derive(Clone)]
 struct Endpoint(Weak<Inner>);
 
 impl Endpoints for Endpoint {
     fn call(
         &self,
-        method: Method,
-        _body: Vec<u8>,
-        _peer: SocketAddr,
+        request: Request,
+        body: Vec<u8>,
+        peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
-        let reply = match self.0.upgrade() {
-            Some(inner) => Ok(Server(inner).status(method)),
-            // unsu text
-            None => Err(ErrorReply::from("server stopped")),
-        };
-        std::future::ready(reply)
+        let server = self.0.upgrade();
+        async move {
+            match server {
+                Some(inner) => Server(inner).handle(request, body, peer).await,
+                // unsu text
+                None => Err(ErrorReply::from("server stopped")),
+            }
+        }
     }
 }

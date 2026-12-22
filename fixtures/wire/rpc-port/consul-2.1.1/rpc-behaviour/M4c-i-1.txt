@@ -1,0 +1,88 @@
+# 11:40:41 i. one server (bootstrap_expect 1), config default
+idefault raft:  applied_index = 18  commit_index = 18  last_log_index = 18  last_snapshot_index = 0 
+# 11:40:55 KVS.Apply set, Value 524288 bytes
+KVS.Apply {"Op":"set","DirEnt":{"Key":"i/k524288","Value":"@pad:524288"}}: 0.012 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body false
+KVS.ListKeys {"Prefix":"i/k524288"}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.ListKeys"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 20, "Keys": ["i/k524288"], "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+stored value length over HTTP: 524288
+idefault raft:  applied_index = 20  commit_index = 20  last_log_index = 20  last_snapshot_index = 0 
+idefault raft:  applied_index = 20  commit_index = 20  last_log_index = 20  last_snapshot_index = 0 
+# 11:40:56 KVS.Apply set, Value 524289 bytes
+KVS.Apply {"Op":"set","DirEnt":{"Key":"i/k524289","Value":"@pad:524289"}}: 0.035 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body false
+KVS.ListKeys {"Prefix":"i/k524289"}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.ListKeys"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 22, "Keys": ["i/k524289"], "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+stored value length over HTTP: 524289
+idefault raft:  applied_index = 22  commit_index = 22  last_log_index = 22  last_snapshot_index = 0 
+# 11:40:57 control over HTTP on the server: PUT /v1/kv with a body of 1025 bytes, then of 524289 bytes
+true (HTTP 200, 1025 bytes)
+Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size. (HTTP 413, 524289 bytes)
+# 11:40:57 control over HTTP on the server: PUT /v1/txn with one KV set, body over 1024 bytes
+1652
+{"Results":[{"KV":{"LockIndex":0,"Key":"i/httptxn","Flags":0,"Value":null,"CreateIndex":24,"ModifyIndex":24}}],"Errors":null} (HTTP 200)
+idefault raft:  applied_index = 24  commit_index = 24  last_log_index = 24  last_snapshot_index = 0 
+# 11:40:57 Txn.Apply, one KV set, msgpack body 524288 bytes
+Txn.Apply body 524288 bytes (wanted 524288; fill 524208): 0.016 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Txn.Apply"}; body {"Errors": null, "Results": [{"Check": null, "KV": {"CreateIndex": 25, "Flags": 0, "Key": "i/t524288", "LockIndex": 0, "ModifyIndex": 25, "Session": "", "Value": null}, "Node": null, "Service": null}]}
+idefault raft:  applied_index = 25  commit_index = 25  last_log_index = 25  last_snapshot_index = 0 
+# 11:40:58 Txn.Apply, one KV set, msgpack body 524289 bytes
+Txn.Apply body 524289 bytes (wanted 524289; fill 524209): 0.008 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Txn.Apply"}; body {"Errors": null, "Results": [{"Check": null, "KV": {"CreateIndex": 26, "Flags": 0, "Key": "i/t524289", "LockIndex": 0, "ModifyIndex": 26, "Session": "", "Value": null}, "Node": null, "Service": null}]}
+idefault raft:  applied_index = 26  commit_index = 26  last_log_index = 26  last_snapshot_index = 0 
+2026-12-22T11:40:41.501Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-22T11:40:41.501Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+2026-12-22T11:40:41.507Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-22T11:40:41.507Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+2026-12-22T11:40:49.257Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-22T11:40:57.573Z [ERROR] agent.http: Request error: method=PUT url=/v1/kv/i/http524289 from=127.0.0.1:39926 error="Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size."
+# 11:40:59 i. one server (bootstrap_expect 1), config limits
+ilimits raft:  applied_index = 19  commit_index = 19  last_log_index = 19  last_snapshot_index = 0 
+# 11:41:14 KVS.Apply set, Value 1024 bytes
+KVS.Apply {"Op":"set","DirEnt":{"Key":"i/k1024","Value":"@pad:1024"}}: 0.006 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body false
+KVS.ListKeys {"Prefix":"i/k1024"}: 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.ListKeys"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 20, "Keys": ["i/k1024"], "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+stored value length over HTTP: 1024
+ilimits raft:  applied_index = 20  commit_index = 20  last_log_index = 20  last_snapshot_index = 0 
+ilimits raft:  applied_index = 20  commit_index = 20  last_log_index = 20  last_snapshot_index = 0 
+# 11:41:15 KVS.Apply set, Value 1025 bytes
+KVS.Apply {"Op":"set","DirEnt":{"Key":"i/k1025","Value":"@pad:1025"}}: 0.004 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body false
+KVS.ListKeys {"Prefix":"i/k1025"}: 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.ListKeys"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 21, "Keys": ["i/k1025"], "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+stored value length over HTTP: 1025
+ilimits raft:  applied_index = 21  commit_index = 21  last_log_index = 21  last_snapshot_index = 0 
+ilimits raft:  applied_index = 21  commit_index = 21  last_log_index = 21  last_snapshot_index = 0 
+# 11:41:16 KVS.Apply set, Value 524288 bytes
+KVS.Apply {"Op":"set","DirEnt":{"Key":"i/k524288","Value":"@pad:524288"}}: 0.012 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body false
+KVS.ListKeys {"Prefix":"i/k524288"}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.ListKeys"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 23, "Keys": ["i/k524288"], "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+stored value length over HTTP: 524288
+ilimits raft:  applied_index = 23  commit_index = 23  last_log_index = 23  last_snapshot_index = 0 
+ilimits raft:  applied_index = 23  commit_index = 23  last_log_index = 23  last_snapshot_index = 0 
+# 11:41:17 KVS.Apply set, Value 524289 bytes
+KVS.Apply {"Op":"set","DirEnt":{"Key":"i/k524289","Value":"@pad:524289"}}: 0.018 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body false
+KVS.ListKeys {"Prefix":"i/k524289"}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.ListKeys"}; body {"Backend": 0, "ConsistencyLevel": "", "Index": 25, "Keys": ["i/k524289"], "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+stored value length over HTTP: 524289
+ilimits raft:  applied_index = 25  commit_index = 25  last_log_index = 25  last_snapshot_index = 0 
+# 11:41:18 control over HTTP on the server: PUT /v1/kv with a body of 1025 bytes, then of 524289 bytes
+Request body(1025 bytes) too large, max size: 1024 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size. (HTTP 413, 1025 bytes)
+Request body(524289 bytes) too large, max size: 1024 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size. (HTTP 413, 524289 bytes)
+# 11:41:18 control over HTTP on the server: PUT /v1/txn with one KV set, body over 1024 bytes
+1652
+Request body(1652 bytes) too large, max size: 1024 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len. (HTTP 413)
+ilimits raft:  applied_index = 25  commit_index = 25  last_log_index = 25  last_snapshot_index = 0 
+# 11:41:18 Txn.Apply, one KV set, msgpack body 1024 bytes
+Txn.Apply body 1024 bytes (wanted 1024; fill 948): 0.004 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Txn.Apply"}; body {"Errors": null, "Results": [{"Check": null, "KV": {"CreateIndex": 26, "Flags": 0, "Key": "i/t1024", "LockIndex": 0, "ModifyIndex": 26, "Session": "", "Value": null}, "Node": null, "Service": null}]}
+ilimits raft:  applied_index = 26  commit_index = 26  last_log_index = 26  last_snapshot_index = 0 
+# 11:41:19 Txn.Apply, one KV set, msgpack body 1025 bytes
+Txn.Apply body 1025 bytes (wanted 1025; fill 949): 0.011 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Txn.Apply"}; body {"Errors": null, "Results": [{"Check": null, "KV": {"CreateIndex": 27, "Flags": 0, "Key": "i/t1025", "LockIndex": 0, "ModifyIndex": 27, "Session": "", "Value": null}, "Node": null, "Service": null}]}
+ilimits raft:  applied_index = 28  commit_index = 28  last_log_index = 28  last_snapshot_index = 0 
+# 11:41:19 Txn.Apply, one KV set, msgpack body 524288 bytes
+Txn.Apply body 524288 bytes (wanted 524288; fill 524208): 0.010 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Txn.Apply"}; body {"Errors": null, "Results": [{"Check": null, "KV": {"CreateIndex": 29, "Flags": 0, "Key": "i/t524288", "LockIndex": 0, "ModifyIndex": 29, "Session": "", "Value": null}, "Node": null, "Service": null}]}
+ilimits raft:  applied_index = 29  commit_index = 29  last_log_index = 29  last_snapshot_index = 0 
+# 11:41:20 Txn.Apply, one KV set, msgpack body 524289 bytes
+Txn.Apply body 524289 bytes (wanted 524289; fill 524209): 0.013 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Txn.Apply"}; body {"Errors": null, "Results": [{"Check": null, "KV": {"CreateIndex": 30, "Flags": 0, "Key": "i/t524289", "LockIndex": 0, "ModifyIndex": 30, "Session": "", "Value": null}, "Node": null, "Service": null}]}
+ilimits raft:  applied_index = 30  commit_index = 30  last_log_index = 30  last_snapshot_index = 0 
+2026-12-22T11:40:59.564Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-22T11:40:59.564Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+2026-12-22T11:40:59.570Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-22T11:40:59.570Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+2026-12-22T11:41:06.792Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="No cluster leader" index=1
+2026-12-22T11:41:06.792Z [ERROR] agent.server.cert-manager: failed to handle cache update event: error="leaf cert watch returned an error: No cluster leader"
+2026-12-22T11:41:08.451Z [ERROR] agent.http: Request error: method=GET url=/v1/operator/raft/configuration from=[::1]:56154 error="No cluster leader"
+2026-12-22T11:41:09.223Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-22T11:41:09.587Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+2026-12-22T11:41:18.223Z [ERROR] agent.http: Request error: method=PUT url=/v1/kv/i/http1025 from=127.0.0.1:50444 error="Request body(1025 bytes) too large, max size: 1024 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size."
+2026-12-22T11:41:18.238Z [ERROR] agent.http: Request error: method=PUT url=/v1/kv/i/http524289 from=127.0.0.1:50454 error="Request body(524289 bytes) too large, max size: 1024 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size."
+2026-12-22T11:41:18.376Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=127.0.0.1:50460 error="Request body(1652 bytes) too large, max size: 1024 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."

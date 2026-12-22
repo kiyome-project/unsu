@@ -225,7 +225,9 @@ fn kv_error_texts() {
     assert_eq!(w[2], (2, "key \"t/none\" doesn't exist"));
     assert_eq!(w[3], (3, "failed to delete key \"t/b\", index is stale"));
     assert_eq!(w[4], (4, "unknown KV operation: frobnicate"));
-    assert_eq!(w[5], (5, "invalid session \"\""));
+    // ruling (Plan 30da3d2): `StateError::MissingSession` also changes the txn-lock text for an
+    // empty session (unrecorded): a txn lock shares the KV write.
+    assert_eq!(w[5], (5, "missing session"));
     assert!(
         w[6].1
             .starts_with("unlock of key \"t/b\" failed: not held by session")

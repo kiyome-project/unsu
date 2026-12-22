@@ -32,7 +32,7 @@ use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, oneshot};
 use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, RestoreLimits, SnapshotError};
 use unsu_server::raft::{
-    ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine, MachineError, SnapshotBuf,
+    Committed, ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine, MachineError, SnapshotBuf,
     SnapshotWriter, TypeConfig, UNSU_RAFT_FRAME,
 };
 use unsu_state::KvRead as _;
@@ -212,11 +212,25 @@ async fn applied_index_counts_non_fsm_entries() {
         .unwrap();
     assert_eq!(m.applied().unwrap().index, 3);
     assert_eq!(m.store_index(), 3);
-    m.apply(vec![blank(4)]).await.unwrap();
+    // ruling: M4c-Q64: an entry that takes no store index answers the one at the time.
+    let out = m.apply(vec![blank(4)]).await.unwrap();
+    assert_eq!(
+        out,
+        vec![Committed {
+            applied: Applied::None,
+            index: 3
+        }]
+    );
     assert_eq!(m.applied().unwrap().index, 4);
     assert_eq!(m.store_index(), 3);
     let out = m.apply(vec![kv_set(5, "b")]).await.unwrap();
-    assert_eq!(out, vec![Applied::Bool(true)]);
+    assert_eq!(
+        out,
+        vec![Committed {
+            applied: Applied::Bool(true),
+            index: 5
+        }]
+    );
     assert_eq!(m.store_index(), 5);
     let (applied, stored) = m.applied_state().await.unwrap();
     assert_eq!(applied, Some(log_id(5)));
@@ -594,16 +608,20 @@ fn applied_round_trips_through_the_codec() {
         Applied::Error("e".into()),
     ];
     for applied in all {
-        let bytes = kiyome_codec::to_vec(&applied).unwrap();
+        let committed = Committed { applied, index: 7 };
+        let bytes = kiyome_codec::to_vec(&committed).unwrap();
         assert_eq!(
-            kiyome_codec::from_slice::<Applied>(&bytes).unwrap(),
-            applied
+            kiyome_codec::from_slice::<Committed>(&bytes).unwrap(),
+            committed
         );
     }
     // The response's log ID does not fit msgpack: its node ID is a u128.
     let resp = ClientWriteResponse::<TypeConfig> {
         log_id: log_id(7),
-        data: Applied::None,
+        data: Committed {
+            applied: Applied::None,
+            index: 7,
+        },
         membership: None,
     };
     assert!(kiyome_codec::to_vec(&resp).is_err());

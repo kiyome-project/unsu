@@ -155,6 +155,7 @@ impl Write<'_> {
     /// this bool through only for `cas`, `delete-cas`, `lock` and `unlock`.
     ///
     /// # Errors
+    /// [`StateError::MissingSession`] for a lock without a session,
     /// [`StateError::InvalidSession`] for a lock by a session that does not
     /// exist, [`StateError::UnknownOperation`] for another `Op`.
     // ruling: deleting a missing key writes nothing, not even a tombstone — DELETE answers true
@@ -188,6 +189,10 @@ impl Write<'_> {
                 }
             }
             "lock" => {
+                // rpc.md §9.16 l: before the lookup.
+                if e.session.is_empty() {
+                    return Err(StateError::MissingSession);
+                }
                 if !self.data().sessions.contains_key(&e.session) {
                     return Err(StateError::InvalidSession(e.session.clone()));
                 }

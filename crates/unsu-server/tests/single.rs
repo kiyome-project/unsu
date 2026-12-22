@@ -747,3 +747,57 @@ fn hand_built_options_without_tls_fail_closed() {
     });
     sim.run().unwrap();
 }
+
+// req: AGT-001
+#[test]
+fn acl_enabled_refuses_start() {
+    // ruling: M4c-Q75 (amended): fail closed until ACLs exist; only "allow" or unset starts.
+    let mut sim = sim(10);
+    sim.client("s1", async move {
+        for (hcl, refused) in [
+            ("acl {\n  enabled = true\n}", Some("acl.enabled")),
+            (
+                "acl {\n  default_policy = \"deny\"\n}",
+                Some("acl.default_policy"),
+            ),
+            (
+                "acl {\n  default_policy = \"Deny\"\n}",
+                Some("acl.default_policy"),
+            ),
+            (
+                "acl {\n  default_policy = \"x\"\n}",
+                Some("acl.default_policy"),
+            ),
+            (
+                "acl {\n  enabled = true\n  default_policy = \"allow\"\n}",
+                Some("acl.enabled"),
+            ),
+            ("", None),
+            (
+                "acl {\n  enabled = false\n  default_policy = \"allow\"\n}",
+                None,
+            ),
+        ] {
+            let tmp = tempfile::tempdir()?;
+            let opts =
+                ServerOptions::from_config(config(tmp.path(), "", hcl), &SeqIdGen::default())?;
+            let env = kiyome_core::Env::new(
+                Arc::new(FakeClock::default()),
+                Arc::new(kiyome_testkit::SeededRng::new(1)),
+                Arc::new(SeqIdGen::default()),
+            );
+            let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+            let r = unsu_server::Server::start(TurmoilNet, listener, opts, env).await;
+            match (r, refused) {
+                (Err(e), Some(key)) => {
+                    assert!(matches!(e, StartError::Acl(_)), "{e:?}");
+                    assert!(e.to_string().contains(key), "{e}");
+                }
+                (Ok(s), None) => s.shutdown().await,
+                (r, _) => panic!("{hcl}: {:?}", r.err()),
+            }
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}

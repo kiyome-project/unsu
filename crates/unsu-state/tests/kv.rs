@@ -332,12 +332,13 @@ fn acquire_needs_a_live_session() {
     })
     .unwrap_err();
     assert_eq!(err.to_string(), "invalid session \"nope\"");
-    assert_eq!(
-        apply(&mut store, 2, |w| w
-            .kvs_apply(&lock("lock", "lock/y", "x", "")))
-        .unwrap_err(),
-        StateError::InvalidSession(String::new())
-    );
+    // rpc.md §9.16 l: an empty `Session` is `missing session`, before the lookup.
+    let err = apply(&mut store, 2, |w| {
+        w.kvs_apply(&lock("lock", "lock/y", "x", ""))
+    })
+    .unwrap_err();
+    assert_eq!(err, StateError::MissingSession);
+    assert_eq!(err.to_string(), "missing session");
     assert_eq!(store.snapshot().kv_get("lock/y").0, None);
 
     // A destroyed session is no longer live.

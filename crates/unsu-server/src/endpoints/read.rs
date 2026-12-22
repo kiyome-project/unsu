@@ -1,0 +1,254 @@
+//! The read path: the blocking wait, the blocking loop and the query meta (`rpc.md` §9.5,
+//! §9.16 g; `http-api.md` §3.4).
+
+use std::time::Duration;
+
+use kiyome_core::Rng;
+use kiyome_state::WatchSet;
+use unsu_state::{Reader, Snapshot, Table};
+use unsu_structs::{IndexedDirEntries, IndexedKeyList, IndexedSessions, QueryMeta};
+
+/// `rpc.md` §9.5, `http-api.md` §3.4.1: the wait without `MaxQueryTime`, and its cap.
+const DEFAULT_WAIT: u64 = 300_000_000_000;
+const MAX_WAIT: u64 = 600_000_000_000;
+
+/// The timer of a blocking read whose `MaxQueryTime` is `max_query_time` nanoseconds: the
+/// wait clamped to 600 s, or 300 s when it is 0 or negative, plus a jitter of up to 1/16 of
+/// that (`rpc.md` §9.5).
+// ruling: M4c-Q58: the jitter's base is the clamped wait.
+pub(crate) fn wait_time(max_query_time: i64, rng: &dyn Rng) -> Duration {
+    let wait = clamped(max_query_time);
+    let jitter = kiyome_core::rng::below(rng, wait / 16 + 1).unwrap_or(0);
+    Duration::from_nanos(wait + jitter)
+}
+
+/// The longest timer [`wait_time`] gives for `max_query_time`: the wait plus all of its jitter.
+pub(crate) fn longest_wait(max_query_time: i64) -> Duration {
+    let wait = clamped(max_query_time);
+    Duration::from_nanos(wait + wait / 16)
+}
+
+/// The wait of `max_query_time` nanoseconds, clamped (`rpc.md` §9.5).
+fn clamped(max_query_time: i64) -> u64 {
+    match u64::try_from(max_query_time) {
+        Ok(0) | Err(_) => DEFAULT_WAIT,
+        Ok(n) => n.min(MAX_WAIT),
+    }
+}
+
+/// Runs `run` on the latest snapshot and answers when the index it reports is above
+/// `min_index`, at once for `min_index` 0, or when `wait` has passed. Between runs it waits
+/// for a change to what `run` put in the watch set (ruling M4c-Q58).
+///
+/// A restore wakes it with the answer it had (`http-api.md` §3.4.3 run R).
+///
+/// The wait keeps only the snapshot's index and restore mark, never the snapshot: a snapshot
+/// pins its whole store version, every value later writes replaced (final review I3).
+pub(crate) async fn block<T>(
+    reader: &Reader,
+    min_index: u64,
+    wait: Duration,
+    mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64),
+) -> (T, u64) {
+    let deadline = tokio::time::Instant::now() + wait;
+    let mut set = WatchSet::new();
+    let snapshot = reader.snapshot();
+    let mut answer = run(&snapshot, &mut set);
+    let (mut index, restored_at) = (snapshot.index(), snapshot.restored_at());
+    drop(snapshot);
+    while min_index > 0 && answer.1 <= min_index {
+        let changed = reader.watch(&set, index);
+        if tokio::time::timeout_at(deadline, changed).await.is_err() {
+            break;
+        }
+        let snapshot = reader.snapshot();
+        if snapshot.restored_at() != restored_at {
+            break;
+        }
+        set = WatchSet::new();
+        answer = run(&snapshot, &mut set);
+        index = snapshot.index();
+    }
+    answer
+}
+
+/// The query meta of a read reply (ruling M4c-Q57): `Backend` 0, `NotModified` false and
+/// `ResultsFilteredByACLs` false.
+pub(crate) fn query_meta(
+    index: u64,
+    known_leader: bool,
+    last_contact_ns: i64,
+    level: &str,
+) -> QueryMeta {
+    QueryMeta {
+        index,
+        known_leader,
+        last_contact: last_contact_ns,
+        consistency_level: level.to_owned(),
+        ..QueryMeta::default()
+    }
+}
+
+/// A reply that carries the query meta.
+pub(crate) trait WithMeta {
+    /// The reply with `meta`'s fields.
+    fn with_meta(self, meta: &QueryMeta) -> Self;
+}
+
+macro_rules! with_meta {
+    ($($t:ty),*) => {$(
+        impl WithMeta for $t {
+            fn with_meta(self, m: &QueryMeta) -> Self {
+                Self {
+                    backend: m.backend,
+                    consistency_level: m.consistency_level.clone(),
+                    index: m.index,
+                    known_leader: m.known_leader,
+                    last_contact: m.last_contact,
+                    not_modified: m.not_modified,
+                    results_filtered_by_ac_ls: m.results_filtered_by_ac_ls,
+                    ..self
+                }
+            }
+        }
+    )*};
+}
+
+with_meta!(IndexedDirEntries, IndexedKeyList, IndexedSessions);
+
+#[cfg(test)]
+mod tests {
+    use kiyome_testkit::SeededRng;
+    use tokio::time::Instant;
+    use unsu_state::{KvRead as _, Restore, Store, write};
+    use unsu_structs::{DirEntry, IndexEntry, KVSRequest};
+
+    use super::*;
+
+    const SEC: i64 = 1_000_000_000;
+
+    // req: WIRE-004, ARC-7
+    #[test]
+    fn max_query_time_is_clamped_and_jittered() {
+        // rpc.md §9.5, http-api.md §3.4.1: 300 s default, 600 s cap, jitter up to 1/16.
+        let within = |d: Duration, lo_us: u64, hi_us: u64| {
+            assert!(
+                d >= Duration::from_micros(lo_us) && d <= Duration::from_micros(hi_us),
+                "{d:?}"
+            );
+        };
+        let mut one_s = Vec::new();
+        for seed in 0..16 {
+            let rng = SeededRng::new(seed);
+            for mqt in [0, -1] {
+                within(wait_time(mqt, &rng), 300_000_000, 318_750_000);
+            }
+            for mqt in [660 * SEC, 1_200 * SEC] {
+                within(wait_time(mqt, &rng), 600_000_000, 637_500_000);
+            }
+            let d = wait_time(SEC, &rng);
+            within(d, 1_000_000, 1_062_500);
+            one_s.push(d);
+        }
+        assert!(one_s.iter().any(|d| *d != one_s[0]), "{one_s:?}");
+    }
+
+    /// Sets `r/a` at `index`, with the index as its flags so each set changes it.
+    fn set_r_a(store: &mut Store, index: u64) {
+        let mut w = write(store, index).unwrap();
+        w.kvs_apply(&KVSRequest {
+            op: "set".into(),
+            dir_ent: DirEntry {
+                key: "r/a".into(),
+                flags: index,
+                ..DirEntry::default()
+            },
+            ..KVSRequest::default()
+        })
+        .unwrap();
+        w.commit();
+    }
+
+    /// A store holding `r/a` at index 296, then a restore at 291 with the `kvs` index 291 and
+    /// without `r/a` (http-api.md §3.4.3 run R).
+    fn store_at_296() -> Store {
+        let mut store = Store::new();
+        set_r_a(&mut store, 296);
+        store
+    }
+
+    fn restore_291(store: &mut Store) {
+        let mut r = Restore::new();
+        r.index(IndexEntry {
+            key: "kvs".into(),
+            value: 291,
+        });
+        r.install(store, 291).unwrap();
+    }
+
+    /// A `kv_list("r/")` read: its keys and index, watching table `Kvs`.
+    fn list(s: &Snapshot, set: &mut WatchSet<Table>) -> (Vec<String>, u64) {
+        set.table(Table::Kvs);
+        let (entries, index) = s.kv_list("r/");
+        (entries.iter().map(|e| e.key.clone()).collect(), index)
+    }
+
+    // req: WIRE-004
+    #[tokio::test(start_paused = true)]
+    async fn restore_wakes_a_blocked_read_with_the_old_answer() {
+        let mut store = store_at_296();
+        let reader = store.reader();
+        let start = Instant::now();
+        let blocked =
+            tokio::spawn(async move { block(&reader, 296, Duration::from_secs(30), list).await });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        restore_291(&mut store);
+        let (keys, index) = blocked.await.unwrap();
+        // http-api.md §3.4.3 run R: the old body and the old index, when the restore happens.
+        assert_eq!((keys, index), (vec!["r/a".to_owned()], 296));
+        assert!(
+            start.elapsed() <= Duration::from_millis(1010),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    // req: WIRE-004
+    #[tokio::test(start_paused = true)]
+    async fn blocked_read_after_a_restore_waits_the_full_time() {
+        let mut store = store_at_296();
+        restore_291(&mut store);
+        let reader = store.reader();
+        let start = Instant::now();
+        let (keys, index) = block(&reader, 307, Duration::from_secs(1), list).await;
+        // http-api.md §3.4.3 run R2: the full wait, then the restored index, below the one asked.
+        assert_eq!((keys, index), (Vec::<String>::new(), 291));
+        let took = start.elapsed();
+        assert!(
+            took >= Duration::from_secs(1) && took <= Duration::from_millis(1010),
+            "{took:?}"
+        );
+    }
+
+    // req: WIRE-004
+    #[tokio::test(start_paused = true)]
+    async fn blocked_read_keeps_no_store_version() {
+        let mut store = store_at_296();
+        let reader = store.reader();
+        let old = std::sync::Arc::downgrade(&reader.snapshot().kv_get("r/a").0.unwrap());
+        // Blocked on the sessions table, which the write below leaves alone.
+        let blocked = tokio::spawn(async move {
+            block(&reader, 296, Duration::from_secs(30), |s, set| {
+                set.table(Table::Sessions);
+                ((), s.index())
+            })
+            .await
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        set_r_a(&mut store, 297);
+        // Final review I3: the wait keeps no version of the store, so the replaced entry is gone.
+        assert!(old.upgrade().is_none());
+        assert!(!blocked.is_finished());
+        blocked.abort();
+    }
+}

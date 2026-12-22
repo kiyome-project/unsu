@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# M4c task 1 probes of Consul 2.1.1 servers (docs/protocol/rpc.md section 9.10, http-api.md 3.4.3).
+# M4c task 1 probes of Consul 2.1.1 servers (docs/protocol/rpc.md section 9.10, http-api.md 3.4.3), and the M4c-2
+# probes (task 14, items g to n: rpc.md section 9.16).
 # Black box, as rpc-behaviour.sh: a private `--internal` podman network, static addresses, joins by address,
 # nothing published, no agent with egress; the probe container sits only on that network.
 # Runs on the host because it starts containers:
-#   m4c-probes.sh ITEM RUN     ITEM a | b | c | d | ef; RUN a name (1, 2); writes M4c-ITEM-*-RUN.txt beside this file
+#   m4c-probes.sh ITEM RUN     ITEM a | b | c | d | ef | g ... n; RUN a name (1, 2); writes M4c-ITEM-RUN.txt beside this file
+# M4c-2 runs use NET=unsu-m4c2 P=10.89.234 PFX=m4c2 (any free private subnet works).
 # WORK (default: a new temp dir) keeps the snapshot archives and the raw tap logs; they are not committed
 # (archives hold the cluster's throwaway CA key, as in rpc/consul-2.1.1-phase1).
 set -euo pipefail
@@ -254,8 +256,190 @@ item_ef() {
     done
 }
 
+# ---------------------------------------------------------------- M4c-2 (task 14), items g to n
+raftidx() { # NAME: Raft indexes from consul info on one line
+    printf '%s raft: ' "$1"
+    podman exec "$PFX-$1" consul info | grep -E '^\s+(last_log_index|commit_index|applied_index|last_snapshot_index) ' |
+        tr -s ' \t' ' ' | tr '\n' ' '
+    echo
+}
+decode() { # C2S S2C [METHOD]: m4c_probe.py conns on a recording, with no network
+    podman run --rm --network none -v "$RP/rpc_probe.py:/probe/rpc_probe.py:ro,z" -v "$HERE/m4c_probe.py:/probe/m4c_probe.py:ro,z" \
+        -v "$ROOT/fixtures/wire/rpc/consul-2.1.1-phase1/conns:/conns:ro,z" --entrypoint python3 "$PROBE_IMAGE" \
+        -I /probe/m4c_probe.py x conns "/conns/$1" "/conns/$2" "${3:-}"
+}
+http() { podman exec "$PFX-s1" curl -s "$@"; }
+cluster3() { # the cluster of 9.1; sets L, F, LN (leader's container name)
+    servers3
+    leader_wait s1
+    peers s1
+    L=$(leader_ip s1)
+    F=$(follower_ip s1)
+    LN=s${L##*.1}
+    note "leader $L, follower $F"
+}
+uuid() { cat /proc/sys/kernel/random/uuid; }
+
+item_g() {
+    note "g0. query meta of every reply in rpc/consul-2.1.1-phase1 conns/000 (recording, no new run)"
+    decode 000.c2s 000.s2c
+    cluster3
+    note "g1. state for the reads (over HTTP on server-1): node g-node with service web and a check, key g/k,"
+    note "    a session on server-1, a prepared query"
+    http -X PUT -d '{"Node":"g-node","Address":"192.0.2.7","Service":{"Service":"web","Port":80},"Check":{"CheckID":"g-c","Name":"g-c","ServiceID":"web","Status":"passing"}}' http://127.0.0.1:8500/v1/catalog/register; echo
+    http -X PUT -d v http://127.0.0.1:8500/v1/kv/g/k; echo
+    local SID QID
+    SID=$(http -X PUT -d '{"Name":"g"}' http://127.0.0.1:8500/v1/session/create | sed 's/.*"ID": *"\([^"]*\)".*/\1/')
+    QID=$(http -X POST -d '{"Name":"g-q","Service":{"Service":"web"}}' http://127.0.0.1:8500/v1/query | sed 's/.*"ID": *"\([^"]*\)".*/\1/')
+    note "session $SID, query $QID"
+    sleep 3
+    local host mode
+    for host in "$L" "$F"; do
+        for mode in default stale consistent; do
+            note "g2. $mode reads on $host ($([ "$host" = "$L" ] && echo leader || echo follower))"
+            probe "$host" meta "$mode" Status.Leader Status.Peers Catalog.ListDatacenters Catalog.ListNodes Catalog.ListServices \
+                'Catalog.ServiceNodes={"ServiceName":"web"}' 'Catalog.NodeServices={"Node":"g-node"}' \
+                'Catalog.NodeServiceList={"Node":"g-node"}' 'Health.NodeChecks={"Node":"g-node"}' \
+                'Health.ServiceChecks={"ServiceName":"web"}' 'Health.ServiceNodes={"ServiceName":"web"}' \
+                'Health.ChecksInState={"State":"any"}' 'KVS.Get={"Key":"g/k"}' 'KVS.List={"Key":"g/"}' \
+                'KVS.ListKeys={"Prefix":"g/"}' "Session.Get={\"SessionID\":\"$SID\",\"Session\":\"$SID\"}" Session.List \
+                'Session.NodeSessions={"Node":"server-1"}' "Session.Renew={\"SessionID\":\"$SID\",\"Session\":\"$SID\"}" \
+                Coordinate.ListDatacenters Coordinate.ListNodes 'Coordinate.Node={"Node":"server-1"}' PreparedQuery.List \
+                "PreparedQuery.Get={\"QueryID\":\"$QID\"}" "PreparedQuery.Execute={\"QueryIDOrName\":\"$QID\"}" \
+                "PreparedQuery.Explain={\"QueryIDOrName\":\"$QID\"}" Operator.RaftGetConfiguration \
+                Operator.AutopilotGetConfiguration Operator.ServerHealth Operator.AutopilotState
+        done
+    done
+}
+
+item_h() {
+    cluster3
+    local host
+    for host in "$L" "$F"; do
+        note "h. Datacenter \"\" and Datacenter left out, on $host ($([ "$host" = "$L" ] && echo leader || echo follower))"
+        probe "$host" calls 'Status.Leader={"Datacenter":""}' 'Status.Leader={"-Datacenter":1}' \
+            'Status.Peers={"Datacenter":""}' 'Status.Peers={"-Datacenter":1}' \
+            'KVS.Get={"Key":"h/k","Datacenter":""}' 'KVS.Get={"Key":"h/k","-Datacenter":1}' \
+            'KVS.Apply={"Op":"set","DirEnt":{"Key":"h/k","Value":"v1"},"Datacenter":""}' \
+            'KVS.Apply={"Op":"set","DirEnt":{"Key":"h/k","Value":"v2"},"-Datacenter":1}' \
+            'KVS.Get={"Key":"h/k"}' 'Status.Leader={"Datacenter":"other"}'
+    done
+}
+
+item_i() {
+    local cfg n
+    for cfg in default limits; do
+        note "i. one server (bootstrap_expect 1), config $cfg"
+        if [ $cfg = default ]; then
+            agent "i$cfg" 21 -server -bootstrap-expect=1 -node=i-server
+        else
+            agent "i$cfg" 22 -server -bootstrap-expect=1 -node=i-server -hcl 'limits { kv_max_value_size = 1024, txn_max_req_len = 1024 }'
+        fi
+        leader_wait "i$cfg"
+        local ip=$P.21
+        [ $cfg = default ] || ip=$P.22
+        local sizes="524288 524289"
+        [ $cfg = default ] || sizes="1024 1025 524288 524289"
+        for n in $sizes; do
+            raftidx "i$cfg"
+            note "KVS.Apply set, Value $n bytes"
+            # the check is a key list and the stored length over HTTP: the probe sends no yamux window updates,
+            # so a reply above 256 KiB (a KVS.Get of the value) stalls in the probe, not in the server
+            probe "$ip" calls "KVS.Apply={\"Op\":\"set\",\"DirEnt\":{\"Key\":\"i/k$n\",\"Value\":\"@pad:$n\"}}" \
+                "KVS.ListKeys={\"Prefix\":\"i/k$n\"}"
+            podman exec "$PFX-i$cfg" sh -c "printf 'stored value length over HTTP: '; curl -s http://127.0.0.1:8500/v1/kv/i/k$n?raw | wc -c"
+            raftidx "i$cfg"
+        done
+        note "control over HTTP on the server: PUT /v1/kv with a body of 1025 bytes, then of 524289 bytes"
+        podman exec "$PFX-i$cfg" sh -c 'for n in 1025 524289; do head -c $n /dev/zero | tr "\\0" x > /tmp/b;
+            curl -s -w " (HTTP %{http_code}, $n bytes)\n" -X PUT --data-binary @/tmp/b http://127.0.0.1:8500/v1/kv/i/http$n; done'
+        note "control over HTTP on the server: PUT /v1/txn with one KV set, body over 1024 bytes"
+        podman exec "$PFX-i$cfg" sh -c 'v=$(head -c 1200 /dev/zero | tr "\\0" x | base64 -w0);
+            printf "[{\"KV\":{\"Verb\":\"set\",\"Key\":\"i/httptxn\",\"Value\":\"%s\"}}]" "$v" > /tmp/t; wc -c < /tmp/t;
+            curl -s -w " (HTTP %{http_code})\n" -X PUT --data-binary @/tmp/t http://127.0.0.1:8500/v1/txn | cut -c1-300'
+        raftidx "i$cfg"
+        for n in $sizes; do
+            note "Txn.Apply, one KV set, msgpack body $n bytes"
+            probe "$ip" sized Txn.Apply "{\"Ops\":[{\"KV\":{\"Verb\":\"set\",\"DirEnt\":{\"Key\":\"i/t$n\",\"Value\":\"@fill\"}}}]}" "$n"
+            raftidx "i$cfg"
+        done
+        podman logs "$PFX-i$cfg" 2>&1 | grep -E '\[(ERROR|WARN)\]' | grep -viE 'update check|checkpoint' || true
+        podman rm -f -t 0 "$PFX-i$cfg" >/dev/null
+    done
+}
+
+item_j() {
+    cluster3
+    note "j. two KV entries f/a, f/b and two sessions s1, s2 on server-1, written on the leader"
+    probe "$L" calls 'KVS.Apply={"Op":"set","DirEnt":{"Key":"f/a","Value":"a"}}' 'KVS.Apply={"Op":"set","DirEnt":{"Key":"f/b","Value":"b"}}' \
+        'Session.Apply={"Op":"create","Session":{"Node":"server-1","Name":"s1"}}' \
+        'Session.Apply={"Op":"create","Session":{"Node":"server-1","Name":"s2"}}'
+    note "j. reads on the leader: no filter, a selector that matches one entry, the selector Nope == 1"
+    probe "$L" calls 'KVS.List={"Key":"f/"}' 'KVS.List={"Key":"f/","Filter":"Key == \"f/a\""}' 'KVS.List={"Key":"f/","Filter":"Nope == 1"}' \
+        'KVS.ListKeys={"Prefix":"f/"}' 'KVS.ListKeys={"Prefix":"f/","Filter":"Key == \"f/a\""}' 'KVS.ListKeys={"Prefix":"f/","Filter":"Nope == 1"}' \
+        'Session.List' 'Session.List={"Filter":"Name == \"s1\""}' 'Session.List={"Filter":"Nope == 1"}' \
+        'Session.NodeSessions={"Node":"server-1"}' 'Session.NodeSessions={"Node":"server-1","Filter":"Name == \"s1\""}' \
+        'Session.NodeSessions={"Node":"server-1","Filter":"Nope == 1"}'
+    note "j. control: the same Filter key on Catalog.ListNodes"
+    probe "$L" calls 'Catalog.ListNodes={"Filter":"Node == \"server-1\""}' 'Catalog.ListNodes={"Filter":"Nope == 1"}'
+}
+
+item_k() {
+    cluster3
+    local U D
+    U=$(uuid)
+    D=$(uuid)
+    note "k. on the leader: create with Session.ID $U; destroy of the unknown ID $D; Op renew (unknown ID, then the created one)"
+    raftidx "$LN"
+    probe "$L" calls "Session.Apply={\"Op\":\"create\",\"Session\":{\"ID\":\"$U\",\"Node\":\"server-1\",\"Name\":\"k\"}}" \
+        "Session.Get={\"SessionID\":\"$U\",\"Session\":\"$U\"}" Session.List
+    raftidx "$LN"
+    probe "$L" calls "Session.Apply={\"Op\":\"destroy\",\"Session\":{\"ID\":\"$D\"}}"
+    raftidx "$LN"
+    probe "$L" calls "Session.Apply={\"Op\":\"renew\",\"Session\":{\"ID\":\"$D\",\"Node\":\"server-1\"}}" \
+        "Session.Apply={\"Op\":\"renew\",\"Session\":{\"ID\":\"$U\",\"Node\":\"server-1\"}}"
+    raftidx "$LN"
+}
+
+item_l() {
+    cluster3
+    note "l. on the leader: KVS.Apply Op frob; Op lock with Session \"\""
+    raftidx "$LN"
+    probe "$L" calls 'KVS.Apply={"Op":"frob","DirEnt":{"Key":"l/k","Value":"v"}}' 'KVS.Get={"Key":"l/k"}'
+    raftidx "$LN"
+    probe "$L" calls 'KVS.Apply={"Op":"lock","DirEnt":{"Key":"l/k","Value":"v","Session":""}}' 'KVS.Get={"Key":"l/k"}'
+    raftidx "$LN"
+    note "control: one KVS.Apply set"
+    probe "$L" calls 'KVS.Apply={"Op":"set","DirEnt":{"Key":"l/k","Value":"v"}}'
+    raftidx "$LN"
+}
+
+item_m() {
+    note "m. Operator.AutopilotState reply of rpc/consul-2.1.1-phase1 conns/000 with msgpack formats (recording, no new run)"
+    decode 000.c2s 000.s2c Operator.AutopilotState | sed -n '/Operator.AutopilotState/,/^Seq/p'
+}
+
+item_n() {
+    cluster3
+    local k i
+    for k in before-write after-write; do
+        note "n. $k: consul info, Operator.RaftGetConfiguration (default, then AllowStale) on each server, consul info"
+        for i in 1 2 3; do raftidx "s$i"; done
+        for i in 11 12 13; do
+            printf '%s: ' "$P.$i"
+            probe "$P.$i" calls Operator.RaftGetConfiguration 'Operator.RaftGetConfiguration={"AllowStale":true}'
+        done
+        for i in 1 2 3; do raftidx "s$i"; done
+        if [ $k = before-write ]; then
+            note "one write: KVS.Apply set on the leader"
+            probe "$L" calls 'KVS.Apply={"Op":"set","DirEnt":{"Key":"n/k","Value":"v"}}'
+            sleep 1
+        fi
+    done
+}
+
 case $ITEM in
-    a | b | c | d | ef) "item_$ITEM" 2>&1 | tee "$HERE/M4c-$ITEM-$RUN.txt" ;;
+    a | b | c | d | ef | g | h | i | j | k | l | m | n) "item_$ITEM" 2>&1 | tee "$HERE/M4c-$ITEM-$RUN.txt" ;;
     *) sed -n '2,8p' "$0"; exit 2 ;;
 esac
 echo "WORK=$WORK"

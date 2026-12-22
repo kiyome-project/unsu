@@ -1,11 +1,14 @@
 //! The propose lane: one Consul entry into the Raft log, stamped with the leader's wall time
-//! (M4-Q7), under a size cap (ruling M4c-Q18) and a deadline (ruling M4c-Q30).
+//! (M4-Q7), under a size cap (ruling M4c-Q18) and a deadline (ruling M4c-Q30), in the order of
+//! the write lane (ruling M4c-Q63).
 
-use kiyome_raft::openraft::error::{ClientWriteError, RaftError};
-use unsu_fsm::Applied;
+use std::future::Future;
+
+use kiyome_raft::openraft::ServerState;
+use kiyome_raft::openraft::error::{CheckIsLeaderError, ClientWriteError, RaftError};
 
 use crate::Server;
-use crate::raft::{LogEntry, MAX_ENTRY};
+use crate::raft::{Committed, LogEntry, MAX_ENTRY};
 
 /// Why an entry was not committed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -15,6 +18,15 @@ pub enum ProposeError {
     // unsu text
     #[error("not the leader")]
     NotLeader {
+        /// The leader's RPC address.
+        leader: Option<String>,
+    },
+    /// openraft refused the entry once it had it: this server lost its leadership around the
+    /// proposal, and the entry was dropped before the append or truncated after it. The caller
+    /// must not propose it again elsewhere (ruling M4c-Q83).
+    // unsu text
+    #[error("the leader changed after the proposal")]
+    LeaderChanged {
         /// The leader's RPC address.
         leader: Option<String>,
     },
@@ -38,32 +50,158 @@ pub enum ProposeError {
 
 impl Server {
     /// Proposes `entry` (the type byte, then the msgpack body), stamped with this server's
-    /// wall time in Unix nanoseconds, and returns what applying it answered.
+    /// wall time in Unix nanoseconds, and returns what applying it answered with the store
+    /// index. It holds a read guard of the write lane until the entry has applied.
     ///
     /// # Errors
     /// [`ProposeError`]: refused before Raft for its size or a halt, refused by a follower,
     /// not committed within `propose_timeout`, or a Raft failure.
-    pub async fn propose(&self, entry: Vec<u8>) -> Result<Applied, ProposeError> {
+    pub async fn propose(&self, entry: Vec<u8>) -> Result<Committed, ProposeError> {
+        self.admit(&entry)?;
+        self.deadline(async {
+            let _lane = self.0.lane.read().await;
+            self.write(entry, self.now()).await
+        })
+        .await
+    }
+
+    /// Proposes `entry` as [`propose`](Self::propose) does, if `check` passes on the latest
+    /// state at the time stamped into the entry; an `Err` from `check` proposes nothing. It
+    /// holds the write guard of the lane, so every entry before it has applied when `check`
+    /// runs and every lane entry after it follows it in the log (ruling M4c-Q63).
+    ///
+    /// # Errors
+    /// [`ProposeError`] as for [`propose`](Self::propose); the wait for the lane and for the
+    /// earlier entries counts towards `propose_timeout`.
+    pub async fn propose_checked<E: Send>(
+        &self,
+        entry: Vec<u8>,
+        check: impl FnOnce(&unsu_state::Snapshot, u64) -> Result<(), E> + Send,
+    ) -> Result<Result<Committed, E>, ProposeError> {
+        self.admit(&entry)?;
+        self.deadline(async {
+            let _lane = self.0.lane.write().await;
+            self.applied_all().await?;
+            let now = self.now();
+            let checked = self.0.machine.applied().map(|id| id.index);
+            if let Err(e) = check(&self.reader().snapshot(), now) {
+                // ruling: M4c-Q79: a deposed leader must not refuse from stale state.
+                self.confirm_leadership(checked).await?;
+                return Ok(Err(e));
+            }
+            self.write(entry, now).await.map(Ok)
+        })
+        .await
+    }
+
+    /// Refuses `entry` before Raft for its size or a halt.
+    fn admit(&self, entry: &[u8]) -> Result<(), ProposeError> {
         if entry.len() > MAX_ENTRY {
             return Err(ProposeError::TooLarge);
         }
-        if let Some(reason) = self.halted() {
-            return Err(ProposeError::Halted(reason));
+        match self.halted() {
+            Some(reason) => Err(ProposeError::Halted(reason)),
+            None => Ok(()),
         }
-        // M4-Q7: the leader's time; before 1970 reads as 0.
-        let now_unix_nanos = u64::try_from(self.0.clock.now().as_nanosecond()).unwrap_or(0);
-        let write = self.0.raft.client_write(LogEntry::Fsm {
-            now_unix_nanos,
-            entry,
-        });
-        // ruling: M4c-Q30: openraft 0.9 has no check-quorum step-down.
-        let Ok(written) = tokio::time::timeout(self.0.propose_timeout, write).await else {
-            return Err(ProposeError::Timeout);
-        };
+    }
+
+    /// M4-Q7: the leader's time; before 1970 reads as 0.
+    fn now(&self) -> u64 {
+        u64::try_from(self.0.clock.now().as_nanosecond()).unwrap_or(0)
+    }
+
+    /// `work`, or [`ProposeError::Timeout`] after `propose_timeout` from the call.
+    // ruling: M4c-Q30: openraft 0.9 has no check-quorum step-down.
+    async fn deadline<T>(
+        &self,
+        work: impl Future<Output = Result<T, ProposeError>>,
+    ) -> Result<T, ProposeError> {
+        tokio::time::timeout(self.0.propose_timeout, work)
+            .await
+            .unwrap_or(Err(ProposeError::Timeout))
+    }
+
+    /// Waits until every entry of this leader's log has applied: entries no guard covers, a
+    /// `propose` that timed out or an earlier term's, come before a check too. A non-leader
+    /// answers [`ProposeError::NotLeader`] before any check (ruling M4c-Q79).
+    // ruling: M4c-Q63 (amended)
+    // shortcut: a timed-out `propose` that the Raft core has queued but not yet shown in its
+    // metrics is missed; it needs a core stalled for about `propose_timeout`. Upgrade if one is
+    // seen.
+    async fn applied_all(&self) -> Result<(), ProposeError> {
+        let mut metrics = self.0.raft.metrics();
+        loop {
+            // Final review I1: copied out, the guard dropped before `leader_addr` borrows the
+            // channel again. tokio's watch is a std `RwLock`, which refuses a second read while
+            // openraft's core waits to write: both would block for good. turmoil runs on one
+            // thread, so no test can show it.
+            let (leads, caught_up) = {
+                let m = metrics.borrow_and_update();
+                let caught_up = m.last_applied.map(|id| id.index) >= m.last_log_index;
+                (m.state == ServerState::Leader, caught_up)
+            };
+            if !leads {
+                return Err(ProposeError::NotLeader {
+                    leader: self.leader_addr(),
+                });
+            }
+            if caught_up {
+                return Ok(());
+            }
+            if metrics.changed().await.is_err() {
+                // unsu text
+                return Err(ProposeError::Raft("raft stopped".to_owned()));
+            }
+        }
+    }
+
+    /// Confirms with a quorum that this server still leads and that the check read every
+    /// entry up to the confirmed read point (`checked` is the log index it read); otherwise
+    /// [`ProposeError::NotLeader`], and the call is routed again (ruling M4c-Q79).
+    async fn confirm_leadership(&self, checked: Option<u64>) -> Result<(), ProposeError> {
+        match self.0.raft.ensure_linearizable().await {
+            Ok(read) if read.map(|id| id.index) > checked => {
+                Err(ProposeError::NotLeader { leader: None })
+            }
+            Ok(_) => Ok(()),
+            Err(RaftError::APIError(CheckIsLeaderError::ForwardToLeader(f))) => {
+                Err(ProposeError::NotLeader {
+                    leader: f.leader_node.map(|n| n.addr),
+                })
+            }
+            Err(RaftError::APIError(_)) => Err(ProposeError::NotLeader { leader: None }),
+            Err(e) => Err(self
+                .halted()
+                .map_or_else(|| ProposeError::Raft(e.to_string()), ProposeError::Halted)),
+        }
+    }
+
+    /// Writes `entry`, stamped `now_unix_nanos`, and waits for its apply. A non-leader answers
+    /// [`ProposeError::NotLeader`] before openraft sees the entry; openraft's own refusal after
+    /// that is [`ProposeError::LeaderChanged`] (ruling M4c-Q83).
+    async fn write(&self, entry: Vec<u8>, now_unix_nanos: u64) -> Result<Committed, ProposeError> {
+        // Final review I1: the borrow ends with this statement, before `leader_addr`'s.
+        let leads = self.0.raft.metrics().borrow().state == ServerState::Leader;
+        if !leads {
+            return Err(ProposeError::NotLeader {
+                leader: self.leader_addr(),
+            });
+        }
+        // openraft 0.9.26 answers `ForwardToLeader` both before the append and for an appended
+        // entry that a new leader's log truncated; neither can apply, but the second was
+        // proposed, so it is never routed again.
+        let written = self
+            .0
+            .raft
+            .client_write(LogEntry::Fsm {
+                now_unix_nanos,
+                entry,
+            })
+            .await;
         match written {
             Ok(response) => Ok(response.data),
             Err(RaftError::APIError(ClientWriteError::ForwardToLeader(f))) => {
-                Err(ProposeError::NotLeader {
+                Err(ProposeError::LeaderChanged {
                     leader: f.leader_node.map(|n| n.addr),
                 })
             }

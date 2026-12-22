@@ -13,8 +13,9 @@
 )] // each test crate uses a different part
 
 use std::collections::BTreeMap;
+use std::future::poll_fn;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -22,18 +23,22 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use kiyome_codec::Options;
-use kiyome_core::Env;
+use kiyome_core::{Env, IdGen};
 use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
-use kiyome_rpc::{Net, Pool, PoolConfig, Preamble, TurmoilNet};
+use kiyome_rpc::{
+    CallError, Net, Pool, PoolConfig, Preamble, RequestHeader, ResponseHeader, TurmoilNet,
+    ValueReader,
+};
 use kiyome_testkit::{FakeClock, SeededRng, SeqIdGen};
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use serde::Serialize;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
+use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_config::{Config, Source, Sources, load};
-use unsu_fsm::Applied;
+use unsu_server::raft::Committed;
 use unsu_server::{Bootstrap, Server, ServerOptions};
-use unsu_structs::{DirEntry, KVSRequest};
+use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
 
 /// The RPC port (`rpc.md` §1: 8300 in the reference cluster).
 pub const PORT: u16 = 8300;
@@ -71,17 +76,23 @@ pub fn node_id(i: usize, n: usize) -> u128 {
     0x0000_0000_0000_4000_8000_0000_0000_0000 | (n + 1 - i) as u128
 }
 
-/// The config of a server with data in `dir`: `raft_multiplier` 1 plus `performance` lines in
-/// its block, then `extra`; `bind_addr` 192.0.2.1 unless `extra` sets one (M4c-Q50 refuses
-/// the unspecified default; the harness sets `rpc_addr` itself).
+/// The config of a server with data in `dir`: `raft_multiplier` 1 (unless `performance` sets
+/// it) plus `performance` lines in its block, then `extra`; `bind_addr` 192.0.2.1 unless
+/// `extra` sets one (M4c-Q50 refuses the unspecified default; the harness sets `rpc_addr`
+/// itself).
 pub fn config(dir: &Path, performance: &str, extra: &str) -> Arc<Config> {
     let bind = if extra.contains("bind_addr") {
         ""
     } else {
         "bind_addr = \"192.0.2.1\"\n"
     };
+    let multiplier = if performance.contains("raft_multiplier") {
+        ""
+    } else {
+        "  raft_multiplier = 1\n"
+    };
     let hcl = format!(
-        "data_dir = \"{}\"\n{bind}performance {{\n  raft_multiplier = 1\n{performance}\n}}\n{extra}",
+        "data_dir = \"{}\"\n{bind}performance {{\n{multiplier}{performance}\n}}\n{extra}",
         dir.display()
     );
     let mut s = Sources::default();
@@ -93,10 +104,14 @@ pub fn config(dir: &Path, performance: &str, extra: &str) -> Arc<Config> {
 /// The sizes of the Raft frames a host received, in order.
 pub type Frames = Arc<Mutex<Vec<u32>>>;
 
+/// The peer IP and first byte of each connection a host accepted, in order.
+pub type Accepted = Arc<Mutex<Vec<(IpAddr, u8)>>>;
+
 /// [`TurmoilNet`] whose accepted connections record the length of a `0x55` request frame
-/// (`kiyome_raft::network`: one big-endian `u32` length, then the frame; one per connection).
+/// (`kiyome_raft::network`: one big-endian `u32` length, then the frame; one per connection),
+/// and their peer IP and first byte.
 #[derive(Clone, Default)]
-pub struct TapNet(Option<Frames>);
+pub struct TapNet(Option<(Frames, Accepted)>);
 
 impl Net for TapNet {
     type Stream = Tap;
@@ -104,7 +119,8 @@ impl Net for TapNet {
 
     async fn accept(&self, l: &Self::Listener) -> io::Result<(Tap, SocketAddr)> {
         let (io, peer) = TurmoilNet.accept(l).await?;
-        Ok((Tap::new(io, self.0.clone()), peer))
+        let taps = self.0.clone().map(|(f, a)| (f, a, peer.ip()));
+        Ok((Tap::new(io, taps), peer))
     }
 
     async fn connect(&self, addr: &str) -> io::Result<Tap> {
@@ -114,15 +130,15 @@ impl Net for TapNet {
 
 pub struct Tap {
     io: turmoil::net::TcpStream,
-    frames: Option<Frames>,
+    taps: Option<(Frames, Accepted, IpAddr)>,
     head: Vec<u8>,
 }
 
 impl Tap {
-    fn new(io: turmoil::net::TcpStream, frames: Option<Frames>) -> Self {
+    fn new(io: turmoil::net::TcpStream, taps: Option<(Frames, Accepted, IpAddr)>) -> Self {
         Self {
             io,
-            frames,
+            taps,
             head: Vec::new(),
         }
     }
@@ -136,13 +152,18 @@ impl AsyncRead for Tap {
     ) -> Poll<io::Result<()>> {
         let before = buf.filled().len();
         let r = Pin::new(&mut self.io).poll_read(cx, buf);
-        if self.frames.is_some() && self.head.len() < 5 {
+        if self.taps.is_some() && self.head.len() < 5 {
             let new = &buf.filled()[before..];
             let take = new.len().min(5 - self.head.len());
+            let first = self.head.is_empty() && take > 0;
             self.head.extend_from_slice(&new[..take]);
+            let (frames, accepted, ip) = self.taps.as_ref().unwrap();
+            if first {
+                accepted.lock().unwrap().push((*ip, self.head[0]));
+            }
             if self.head.len() == 5 && self.head[0] == RAFT_BYTE {
                 let len = u32::from_be_bytes(self.head[1..5].try_into().unwrap());
-                self.frames.as_ref().unwrap().lock().unwrap().push(len);
+                frames.lock().unwrap().push(len);
             }
         }
         r
@@ -180,6 +201,8 @@ pub struct Opts {
     pub offsets: Vec<i64>,
     /// One host without `bootstrap = true` (`Bootstrap::None`).
     pub no_bootstrap: bool,
+    /// Each host's `IdGen`; `SeqIdGen` when missing.
+    pub ids: Option<fn() -> Arc<dyn IdGen>>,
 }
 
 enum Request {
@@ -198,6 +221,8 @@ pub struct Cluster {
     requests: Arc<Mutex<Vec<Request>>>,
     /// The Raft frames each host received.
     frames: Vec<Frames>,
+    /// The connections each host accepted.
+    accepted: Vec<Accepted>,
 }
 
 impl Cluster {
@@ -219,6 +244,7 @@ impl Cluster {
             dirs: Arc::new(dirs),
             requests: Arc::default(),
             frames: (0..n).map(|_| Frames::default()).collect(),
+            accepted: (0..n).map(|_| Accepted::default()).collect(),
         };
         let members: BTreeMap<u128, String> = (1..=n).map(|i| (node_id(i, n), addr(i))).collect();
         for i in 1..=n {
@@ -233,7 +259,11 @@ impl Cluster {
             };
             let cfg = config(cluster.dir(i), &opts.performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
-            let tap = Some(Arc::clone(&cluster.frames[i - 1]));
+            let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
+            let tap = Some((
+                Arc::clone(&cluster.frames[i - 1]),
+                Arc::clone(&cluster.accepted[i - 1]),
+            ));
             sim.host(host(i), move || {
                 let (c, cfg, members, tap) = (c.clone(), cfg.clone(), members.clone(), tap.clone());
                 async move {
@@ -248,7 +278,7 @@ impl Cluster {
                     let env = Env::new(
                         Arc::new(c.clocks[i - 1].clone()),
                         Arc::new(SeededRng::new(i as u64)),
-                        Arc::new(SeqIdGen::default()),
+                        ids(),
                     );
                     let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
                     let server = Server::start(TapNet(tap), listener, opts, env).await?;
@@ -271,6 +301,11 @@ impl Cluster {
 
     pub fn frames(&self, i: usize) -> &Frames {
         &self.frames[i - 1]
+    }
+
+    /// The peer IP and first byte of each connection host `i` accepted.
+    pub fn accepted(&self, i: usize) -> Vec<(IpAddr, u8)> {
+        self.accepted[i - 1].lock().unwrap().clone()
     }
 
     pub fn clock(&self, i: usize) -> &FakeClock {
@@ -332,12 +367,12 @@ impl Cluster {
     }
 
     /// Proposes `entry` through the leader of `among`, retrying across leader changes.
-    pub async fn propose(&self, among: &[usize], entry: Vec<u8>) -> Result<Applied> {
+    pub async fn propose(&self, among: &[usize], entry: Vec<u8>) -> Result<Committed> {
         for _ in 0..200 {
             if let Some(s) = self.leader(among).and_then(|l| self.server(l))
-                && let Ok(applied) = s.propose(entry.clone()).await
+                && let Ok(committed) = s.propose(entry.clone()).await
             {
-                return Ok(applied);
+                return Ok(committed);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -462,6 +497,50 @@ pub async fn call<T: serde::de::DeserializeOwned>(addr: &str, method: &str) -> T
     kiyome_codec::from_slice(&body).unwrap()
 }
 
+thread_local! {
+    /// The test host's pool for [`rpc`].
+    // shortcut: one pool per thread, not per host or simulation; correct while only one client
+    // host calls `rpc`. Under `cargo test` a thread's pool outlives its simulation and re-dials.
+    static POOL: Arc<Pool<TurmoilNet>> = Arc::new(Pool::new(TurmoilNet, {
+        let mut cfg = PoolConfig::new(Preamble { tls: None, byte: 0x04 });
+        // ruling: M4c-Q60: the forwarding pools' sizes, so a blocking call outlives its wait.
+        cfg.call_timeout = Duration::from_secs(700);
+        cfg.max_value = 64 << 20;
+        cfg.header_options = Options::consul();
+        cfg
+    }));
+}
+
+/// Calls `method` with `body` on `addr` over the test host's pool.
+pub async fn rpc(addr: &str, method: &str, body: &[u8]) -> std::result::Result<Vec<u8>, CallError> {
+    let pool = POOL.with(Clone::clone);
+    pool.call(addr, method, body).await
+}
+
+/// A catalog register of `node` (message type 0).
+pub fn register(node: &str) -> Vec<u8> {
+    let body = enc(&RegisterRequest {
+        node: node.into(),
+        address: "192.0.2.1".into(),
+        ..RegisterRequest::default()
+    });
+    raw(0, &body)
+}
+
+/// A session create of `id` on `node` (message type 3).
+pub fn session_create(id: &str, node: &str) -> Vec<u8> {
+    let body = enc(&SessionRequest {
+        op: "create".into(),
+        session: Session {
+            id: id.into(),
+            node: node.into(),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    });
+    raw(3, &body)
+}
+
 /// A CA generated at run time, and its certificate for `server.dc1.consul` (rpc.md §8.3) with
 /// server and client usage as PEM files in a temporary directory.
 pub struct Pki {
@@ -527,4 +606,54 @@ fn leaf(issuer: &Issuer<'static, KeyPair>, name: &str) -> (rcgen::Certificate, K
         ExtendedKeyUsagePurpose::ClientAuth,
     ];
     (params.signed_by(&key, issuer).unwrap(), key)
+}
+
+/// One raw `0x04` stream, to see an error reply's body and reuse the stream.
+pub struct Raw {
+    stream: ValueReader<tokio_util::compat::Compat<yamux::Stream>>,
+    pub driver: tokio::task::JoinHandle<()>,
+    seq: u64,
+}
+
+impl Raw {
+    pub async fn open(addr: &str) -> Result<Self> {
+        let preamble = Preamble {
+            tls: None,
+            byte: 0x04,
+        };
+        let io = kiyome_rpc::dial(&TurmoilNet, addr, &preamble, Duration::from_secs(5)).await?;
+        let mut conn =
+            yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
+        let stream = poll_fn(|cx| conn.poll_new_outbound(cx)).await?;
+        let driver = tokio::spawn(poll_fn(move |cx| {
+            loop {
+                match conn.poll_next_inbound(cx) {
+                    Poll::Ready(Some(Ok(_))) => {}
+                    Poll::Ready(_) => return Poll::Ready(()),
+                    Poll::Pending => return Poll::Pending,
+                }
+            }
+        }));
+        Ok(Self {
+            stream: ValueReader::new(stream.compat(), 64 << 20),
+            driver,
+            seq: 0,
+        })
+    }
+
+    /// The reply's `Error` and its body.
+    pub async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
+        self.seq += 1;
+        let head = RequestHeader {
+            seq: self.seq,
+            service_method: method.into(),
+        };
+        let mut bytes = kiyome_codec::to_vec_with(&head, Options::consul())?;
+        bytes.extend_from_slice(body);
+        self.stream.get_mut().write_all(&bytes).await?;
+        self.stream.get_mut().flush().await?;
+        let reply: ResponseHeader = kiyome_codec::from_slice(&self.stream.next().await?.unwrap())?;
+        assert_eq!(reply.seq, self.seq);
+        Ok((reply.error, self.stream.next().await?.unwrap()))
+    }
 }

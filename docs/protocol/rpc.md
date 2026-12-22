@@ -1,6 +1,6 @@
 # Consul RPC wire protocol
 
-Status: M4c task 1, 2026-12-22 (sections 9.10 to 9.15 are new, observed on 2.1.1: the index after a restore, the `0x05` stream with `AllowStale`, on a follower, without a leader and with a long header, the prefixes of state refusals, `Operator.FeatureGateGet`, the `TransferLeader` success reply, the order of `Status.Peers`; sections 5.1, 6, 7, 9.8 and 9.9 updated). Phase 1 M4a, 2026-12-21 (task 4: section 9 is new, the server-side rules observed on 2.1.1: error replies of the RPC layer, no leader and `rpc_hold_timeout`, forwarding, blocking over RPC, a client agent's streams, the restore half-close; sections 6 and 7 updated. M2 task 7: section 5.1 maps every Phase 1 HTTP route to its RPC method from a new capture, section 3.1 is an observed error reply, section 4 settles floats, section 6 gains an observed snapshot restore, section 8.7 is the first byte `0x55`; the rest keeps its Phase 0 draft text of 2026-12-20). Covers connection types, yamux multiplexing, msgpack-RPC framing, codec settings, the methods seen in one client agent to server capture, the snapshot stream connection, and (section 8, M6) what else arrives on the server RPC port: internal gRPC (`0x08`), server-to-server connections, `0x03` TLS and native TLS with ALPN. Per-method schemas beyond the observed field names, blocking-query behaviour, the Raft transport framing and the gossip stream type are *open* (marked below).
+Status: M4c-2 task 14, 2026-12-22 (section 9.16 is new, observed on 2.1.1: query meta by consistency mode, an empty or missing `Datacenter`, no size checks on the RPC write path, `Filter` ignored by KV and session reads, `Session.Apply` and `KVS.Apply` refusals, the `Operator.AutopilotState` reply, `Operator.RaftGetConfiguration` indexes; sections 7, 9.8 and 9.9 updated). M4c task 1, 2026-12-22 (sections 9.10 to 9.15 are new, observed on 2.1.1: the index after a restore, the `0x05` stream with `AllowStale`, on a follower, without a leader and with a long header, the prefixes of state refusals, `Operator.FeatureGateGet`, the `TransferLeader` success reply, the order of `Status.Peers`; sections 5.1, 6, 7, 9.8 and 9.9 updated). Phase 1 M4a, 2026-12-21 (task 4: section 9 is new, the server-side rules observed on 2.1.1: error replies of the RPC layer, no leader and `rpc_hold_timeout`, forwarding, blocking over RPC, a client agent's streams, the restore half-close; sections 6 and 7 updated. M2 task 7: section 5.1 maps every Phase 1 HTTP route to its RPC method from a new capture, section 3.1 is an observed error reply, section 4 settles floats, section 6 gains an observed snapshot restore, section 8.7 is the first byte `0x55`; the rest keeps its Phase 0 draft text of 2026-12-20). Covers connection types, yamux multiplexing, msgpack-RPC framing, codec settings, the methods seen in one client agent to server capture, the snapshot stream connection, and (section 8, M6) what else arrives on the server RPC port: internal gRPC (`0x08`), server-to-server connections, `0x03` TLS and native TLS with ALPN. Per-method schemas beyond the observed field names, blocking-query behaviour, the Raft transport framing and the gossip stream type are *open* (marked below).
 
 ## Sources (CR-1)
 
@@ -20,7 +20,7 @@ Status: M4c task 1, 2026-12-22 (sections 9.10 to 9.15 are new, observed on 2.1.1
 | `hashicorp/consul` at tag v1.16.1 (MPL-2.0, each file carries `SPDX-License-Identifier: MPL-2.0`): `agent/consul/{status,catalog,health,kvs,session,txn,coordinate,prepared_query,operator_raft,operator_autopilot}_endpoint.go` (method signatures only), `agent/structs/{structs,prepared_query,operator,txn}.go` (field lists of the request and reply structs), `proto/private/pboperator/operator.proto` | MPL-2.0 | Section 5.1: struct names, and the comparison of the observed field names with the v1.16.1 fields |
 | Go standard library, vendored `golang.org/x/net/http2/hpack` Huffman tables (`tables.go`, BSD-3-Clause, read from the dev image's Go tree) | BSD-3-Clause | Decoding the Huffman strings of the recorded gRPC headers (section 5.1) |
 | Black-box probes of 2.1.1 servers on a private `--internal` network, 2026-12-21: `fixtures/wire/rpc-port/rpc_probe.py` (own msgpack and yamux code, Python standard library), `rpc-behaviour.sh`, output in `fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/` (runs `errors-E1/E2`, `L-limits-*`, `S-slow-*`, `A0` to `A7`, `B-long-*`, `B2` to `B6`, `E-restore*`; same image) | observed | Section 9 (9.2, 9.3, 9.5, 9.7) |
-| Black-box probes and recordings of 2.1.1, M4c task 1, 2026-12-22: `fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/m4c-probes.sh` (drives the runs), `m4c_probe.py` (own `0x05` client and a msgpack-RPC relay stub, on top of `rpc_probe.py`), `m4c_h2dec.go` (HTTP/2 frame reader that runs the hpack package vendored in the dev image's Go tree, BSD-3-Clause, as row "Go standard library" above; the package was executed, not read), output `M4c-a-*`, `M4c-b-*`, `M4c-c-*`, `M4c-d-*`, `M4c-ef-*` in the same directory (same image, each item run twice) | observed | Sections 9.10 to 9.15 |
+| Black-box probes and recordings of 2.1.1, M4c task 1, 2026-12-22: `fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/m4c-probes.sh` (drives the runs), `m4c_probe.py` (own `0x05` client and a msgpack-RPC relay stub, on top of `rpc_probe.py`), `m4c_h2dec.go` (HTTP/2 frame reader that runs the hpack package vendored in the dev image's Go tree, BSD-3-Clause, as row "Go standard library" above; the package was executed, not read), output `M4c-a-*`, `M4c-b-*`, `M4c-c-*`, `M4c-d-*`, `M4c-ef-*` in the same directory (same image, each item run twice); M4c-2 task 14 extends both scripts (`meta`, `sized` and `conns` scenarios of `m4c_probe.py`, the last a decoder of a recorded connection) and adds `M4c-g-*` to `M4c-n-*` | observed | Sections 9.10 to 9.16 |
 | Recordings on the accepting server of a client agent's and a follower's connections, three runs: `fixtures/wire/rpc-port/capture-forwarding.sh`, `tapproxy.py` (timestamping recorder), `decode_tap.py`, `storm_stats.py`, decoded output in `fixtures/wire/rpc-port/consul-2.1.1/forwarding*/` (same image) | observed | Section 9 (9.4, 9.5 mapping of `wait`, 9.6) |
 
 Section 9 rests on observation only: no Consul, `net/rpc`, yamux or msgpack source was read for it, so it adds no licence row. Nothing at v2.1.1 outside the captures, the probes and the binary's build info was read. The v1.16.1 structs are a base: the 2.1.1 wire shape was checked against the capture, and every difference is listed in section 5.
@@ -223,7 +223,8 @@ Observed on 2.1.1 (section 9.11): a restore with `AllowStale` is refused (`stale
 - Server-opened streams to client agents (none seen in any recording of section 9 either).
 - Blocking-query wake-ups over RPC (a write that wakes a blocked RPC read; the timing, clamp, default, jitter and `NotModified` are settled in section 9.5, the error replies in section 3.1 and 9.2). The rest of section 9.9.
 - The first byte `0x55` against a Consul Enterprise server (section 8.7): only the community image was available, and v1.16.1 offers an unknown byte to an Enterprise hook before closing.
-- Reply field lists of `AutopilotConfig`, `AutopilotHealthReply` and the autopilot library `State` against v1.16.1 (section 5.1: names observed, not compared).
+- Reply field lists of `AutopilotConfig`, `AutopilotHealthReply` and the autopilot library `State` against v1.16.1 (section 5.1: names observed, not compared). The `State` reply is decoded with its msgpack formats in 9.16 (m) and typed in the schema overlay; a follower's entry in it is not observed.
+- Items that 9.16 leaves open (extra Raft entries after large KV writes, which Raft index `LastIndex` follows, `ConsistencyLevel` values): section 9.9.
 - Negative integers and floats in Consul 2.1.1 (`time.Time` is settled: `snapshot.md` section 6).
 - The unsigned-forms difference to ronin: cause (codec fork or handle).
 - `Operator.FeatureGateGet`: struct names, and schemas beyond the fields of a fresh server's reply (section 9.13); the reply after a gate is changed (not tried: no gate was changed in any run; method: change a gate through the `feature` CLI or its HTTP route, then send `Operator.FeatureGateGet` and a blocking one with the old `Index`).
@@ -447,6 +448,7 @@ The committed decoded summaries and probe outputs are the evidence. A rerun give
 - `fixtures/wire/rpc-port/capture-forwarding.sh [OUTDIR]` runs 9.4 and 9.6 (set `STORM="40 40 100"` to change the burst sizes). Only the decoded summaries of the three runs (and the message lists of run 1) are committed; the raw recordings are about 2.7 MB per run and the script regenerates them.
 - Raw per-run output (second runs equal the first apart from times and addresses) is in the files named in the sections above.
 - Sections 9.10 to 9.15: `fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/m4c-probes.sh ITEM RUN` with ITEM `a`, `b`, `c`, `d` or `ef` writes `M4c-ITEM-RUN.txt` beside it (network `unsu-m4c1`, `10.89.233.0/24`, `--internal`; servers `.11` to `.13`, client `.31`, single servers `.21`, `.22`, `.29`, probe `.50`; everything is removed at the end). Snapshot archives and raw tap logs stay in `WORK` and are not committed (the archives hold the cluster's throwaway CA key).
+- Section 9.16: the same script with ITEM `g` to `n` and `NET=unsu-m4c2 P=10.89.234 PFX=m4c2` writes `M4c-ITEM-RUN.txt` (servers `.11` to `.13`, single servers `.21` and `.22`, probe `.50`; everything is removed at the end). Items `m` and the first part of `g` read the recording `rpc/consul-2.1.1-phase1/conns/000` in a container with `--network none`.
 
 ### 9.9 What the settled facts leave *open*
 
@@ -462,6 +464,13 @@ The committed decoded summaries and probe outputs are the evidence. A rerun give
 - A request that the state refuses with an error for `Catalog.Deregister`, `Coordinate.Update` and `Operator.AutopilotSetConfiguration` (9.12: none found among those tried). Tried: unknown node, unknown service and unknown check for `Catalog.Deregister`; an unknown node for `Coordinate.Update`; a stale `CAS` for the autopilot configuration. Method: send further requests that pass the endpoint's checks but conflict with the state (for example a deregister of a check bound to a service on another node), on the leader, and record the `Error` and the leader's log.
 - An upper limit on the `0x05` request header (9.11: 4 MiB accepted). Tried: save headers of 511 bytes to 4 MiB on the leader only. Method: save headers of 16, 64 and 256 MiB on the leader, restore headers of the same sizes, and both on a follower; note the first size refused and how.
 - What sets the order of `Status.Peers` and `list-peers` when a cluster forms (9.15: fixed afterwards, different between runs). Tried: two runs of the same three-server setup, order read before and after three leader changes. Method: form clusters with a chosen join order (start the servers one at a time, each joining only the ones already up) and compare the order with the join order and with the order of the servers' first Raft membership entries.
+
+- What the second Raft entry is that a `KVS.Apply` `set` of a 512 KiB value adds (9.16 i: `last_log_index` +2, +1 for 1 KiB). Entries that no client sent can land in the same window (9.16 n: one small write gave +2; g: coordinate writes), so the index step alone does not show that the second entry belongs to the write. Tried: `consul info` before and after each write on an idle one-server cluster, two runs, two configurations. Method: write values of 64, 128, 256 and 512 KiB and note from which size the step is 2; save a snapshot over `0x05` before and after and compare the records, or read the follower's log at trace level.
+- Which of `last_log_index`, `commit_index` and `applied_index` the `LastIndex` of `Operator.RaftGetConfiguration` follows (9.16 n: the three were equal at every sample). Tried: `consul info` on each server right before and after the call, before and after one write, two runs. Method: pause two of three servers (`podman pause`), send a write to the leader so that it cannot commit, then read `consul info` and a stale `Operator.RaftGetConfiguration` on the leader while `last_log_index` is above `commit_index`.
+- Whether `ConsistencyLevel` in an RPC reply is ever non-empty (9.16 g). Tried: 30 read methods with default, `AllowStale` and `RequireConsistent`, on the leader and on a follower (180 calls per run, two runs), and the 39 replies of the recording: always `""`. Method: send reads with `MaxStaleDuration`, `UseCache` and `StaleIfError` set, on the leader and on a follower, and record the field.
+- The `Operator.AutopilotState` entry of a follower (`State`, `LastContact` and its unit) and the integer widths of the reply (9.16 m). Tried: decoding the one reply of the recording `rpc/consul-2.1.1-phase1/conns/000`, a one-server cluster, so it holds only the leader's entry and small integer values. Method: send `Operator.AutopilotState` to a three-server cluster from the probe and decode the reply with `m4c_probe.py`'s typed decoder.
+- What sets the order of `Servers` in a stale `Operator.RaftGetConfiguration` answered by a follower (9.16 n: different from the leader's order, the same on one server across the calls of one run). Tried: default and stale calls on each of three servers, before and after one write, two runs. Method: send stale calls on every server across several leader changes and server restarts, and compare each server's order with the order of its own Raft configuration entries, its join order and the leader's order.
+- Whether an RPC write above 524 289 bytes meets any upper limit (9.16 i: values and txn bodies up to 524 289 bytes were stored, with both configurations). Tried: nothing larger than 524 289 bytes on the write path (9.2 shows bodies of a `Status.Leader` up to 32 MiB read, not written). Method: send `KVS.Apply` `set` and `Txn.Apply` with values of 1, 4, 16 and 32 MiB at a rate that finishes inside the 5 s body deadline, and record the reply, the stored length and the Raft index step.
 
 ### 9.10 Index after restoring an archive whose `Index` is above the server's (M4c task 1, item a)
 
@@ -574,3 +583,99 @@ Runs `M4c-ef-1` and `M4c-ef-2`: `Status.Leader` and `Status.Peers` sent to each 
 - It is the **order of `consul operator raft list-peers`** (run 1: server-3, server-2, server-1; run 2: server-2, server-3, server-1), which also stayed fixed through the transfers.
 - It **differs between runs** of the same setup: it is set when the cluster forms, and neither the first leader (server-3 in both runs) nor the node name decides it. What sets it is *open*; the facts above are what a client can rely on.
 - `Status.Leader` returned the new leader's address on every server 10 s after each transfer.
+
+### 9.16 Query meta, `Datacenter`, size checks, filters, session and KV refusals, autopilot state, Raft configuration indexes (M4c-2 task 14, items g to n)
+
+Runs `M4c-g-1` to `M4c-n-2` (`m4c-probes.sh ITEM RUN`, each item run twice; network `unsu-m4c2`, `10.89.234.0/24`, `--internal`, set by `NET`, `P` and `PFX` as in 9.8). Unless a paragraph says otherwise the cluster is the one of 9.1: three servers, `bootstrap_expect` 3, no ACLs. Requests carry `Datacenter` `unsu-ref` and `Token` `""` unless the item changes them. The two runs of every item agree. They differ only in times, Raft indexes, generated IDs, the leader's address and the order of the peers.
+
+**(g) Query meta by consistency mode.**
+
+*From the recording.* `rpc/consul-2.1.1-phase1` `conns/000` (decoded in `M4c-g-*`, part g0; one server, so every reply comes from the leader). Every reply that carries query meta has `ConsistencyLevel` `""`, `Backend` 0, `LastContact` 0 and `NotModified` false. This holds for all 39 such replies, of `Catalog.*`, `Health.*`, `KVS.Get`, `KVS.List`, `KVS.ListKeys`, `Session.Get`, `Session.List`, `Session.NodeSessions`, `Session.Renew`, `Coordinate.ListNodes`, `Coordinate.Node`, `PreparedQuery.List`, `PreparedQuery.Get`, `PreparedQuery.Execute`, `PreparedQuery.Explain` and `Operator.FeatureGateGet`, whether the request was default, `AllowStale` (the agent's own calls) or `RequireConsistent` (Seq 45). `KnownLeader` is true in all of them except the two `Session.Renew` replies (Seq 49 and 55), which have **`KnownLeader` false**. These replies carry no query meta: `Status.Leader` (a string), `Status.Peers`, `Catalog.ListDatacenters` and `Coordinate.ListDatacenters` (lists), and the write replies. `Operator.RaftGetConfiguration` has only `Index` and `Servers`; `Operator.AutopilotGetConfiguration`, `Operator.ServerHealth` and `Operator.AutopilotState` have only their own keys (5.1).
+
+*New runs.* Every read method of 5.1 and `Session.Renew` were sent three ways: default, `AllowStale` true, and `RequireConsistent` true. Each was sent once to the leader and once to a follower. That is 30 methods and 180 calls per run, all answered with `Error` `""`.
+
+| Server, mode | `KnownLeader` | `LastContact` | `ConsistencyLevel` | `Backend` |
+|---|---|---|---|---|
+| Leader, all three modes | true | 0 | `""` | 0 |
+| Follower, default or `RequireConsistent` (forwarded, 9.4) | true | 0 | `""` | 0 |
+| Follower, `AllowStale` (answered locally) | true | **> 0**: 4.5 ms to 19.4 ms (run 1), 0.1 ms to 67.7 ms (run 2), in nanoseconds, all 21 methods | `""` | 0 |
+| `Session.Renew`, every mode, on leader and follower | **false** | **0**, even with `AllowStale` on the follower | `""` | 0 |
+
+- `ConsistencyLevel` was the empty string in every reply, including `AllowStale` and `RequireConsistent` requests. `Backend` was 0 and `NotModified` false everywhere.
+- The meta-less replies listed above stay meta-less in all three modes.
+- `Index` is the index of the table read. It was the same in all six combinations: catalog and health 28 (run 2: 30), KV 29 (31), sessions 30 (32), and prepared-query `List` and `Get` 31 (33). `PreparedQuery.Execute` and `PreparedQuery.Explain` returned **`Index` 1** in every mode on both servers and in the recording. `Coordinate.ListNodes` and `Coordinate.Node` returned 1 until the servers' coordinates were first written; in run 2 that happened before the last group (the follower's `RequireConsistent` calls), which returned 34.
+
+**(h) `Datacenter` empty or absent** (`M4c-h-*`). Sent to the leader and to a follower. Each request carried `Datacenter` `""`, or no `Datacenter` key at all.
+
+| Call | `Datacenter` `""` | `Datacenter` left out |
+|---|---|---|
+| `Status.Leader` | answered: the leader's address | answered: the leader's address |
+| `Status.Peers` | answered: the peer list | answered: the peer list |
+| `KVS.Get` | answered with query meta (`KnownLeader` true) | answered |
+| `KVS.Apply` `set` | answered `false`, and the value is written (a later `KVS.Get` returns it) | answered `false`, written |
+
+So an empty or missing `Datacenter` is treated as the server's own datacenter, for reads and writes alike, on the leader and on a follower. **No call got `No path to datacenter`.** The control `Status.Leader` with `Datacenter` `other` got `No path to datacenter` (9.2) in the same runs.
+
+**(i) Size checks over RPC** (`M4c-i-*`). A one-server cluster (`bootstrap_expect` 1) was run twice per run: once with the default configuration, and once with `-hcl 'limits { kv_max_value_size = 1024, txn_max_req_len = 1024 }'`. Each `KVS.Apply` write was followed by a key list over RPC, the stored length over HTTP, and the Raft indexes from `consul info`. A `Txn.Apply` write was followed by the Raft indexes only: its evidence is the `Results` entry of its reply (the key with a new `CreateIndex`) and the index step.
+
+| Request over RPC | Default configuration | Limits 1024 |
+|---|---|---|
+| `KVS.Apply` `set`, `Value` 1 024 and 1 025 bytes (limits run only) | | `Error` `""`, reply `false`; stored with that length |
+| `KVS.Apply` `set`, `Value` 524 288 bytes | `Error` `""`, reply `false`; stored, 524 288 bytes | the same |
+| `KVS.Apply` `set`, `Value` 524 289 bytes | `Error` `""`, reply `false`; stored, 524 289 bytes | the same |
+| `Txn.Apply`, one KV `set`, msgpack body of exactly 1 024 and 1 025 bytes (limits run only) | | `Error` `""`, `Errors` nil, the `Results` entry with the new index |
+| `Txn.Apply`, the same, body 524 288 bytes | `Error` `""`, `Errors` nil, applied | the same |
+| `Txn.Apply`, the same, body 524 289 bytes | `Error` `""`, `Errors` nil, applied | the same |
+
+- **The RPC endpoints apply neither limit.** No RPC write was refused, so no refused write exists to move `last_log_index`. Every accepted write moved it.
+- The same server's HTTP API did apply the limits (control, both runs). With the defaults, `PUT /v1/kv` with a 1 025-byte body answered 200. With a 524 289-byte body it answered **413** with the body `Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.`, and a 1 652-byte `PUT /v1/txn` answered 200. With the limits configuration, both KV bodies got 413 with `max size: 1024 bytes`, and the 1 652-byte `PUT /v1/txn` got 413 with `Request body(1652 bytes) too large, max size: 1024 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.`. The server logs each 413 as `[ERROR] agent.http: Request error: ... error="<same text>"`.
+- *Raft entries.* A `KVS.Apply` `set` of 524 288 or 524 289 bytes moved `last_log_index` by **2**, in both runs and both configurations. A set of 1 024 or 1 025 bytes moved it by 1. A `Txn.Apply` with a 512 KiB value moved it by 1, except one 1 025-byte `Txn.Apply` in run 1 (limits), which moved it by 2. What the second entry carries is *open* (9.9). Entries that no client sent also land in such windows: in item n one small `KVS.Apply` `set` raised the leader's index by 2 (27 to 29) in both runs, and in g run 2 the servers' coordinates were written between two groups of reads.
+- The probe's own limit: it sends no yamux window updates, so it cannot read a reply above the initial 256 KiB window. A `KVS.Get` of the 512 KiB value stalled in the probe in the first attempt of this item. That attempt is not committed: the item was rerun with a key list and an HTTP length check instead.
+
+**(j) `Filter` on KV and session reads** (`M4c-j-*`, on the leader). There were two entries of each kind: keys `f/a` and `f/b`, and sessions `s1` and `s2` on `server-1`.
+
+| Method | `Filter` matching one entry | `Filter` `Nope == 1` |
+|---|---|---|
+| `KVS.List` (`Key == "f/a"`) | **unfiltered**: both entries, `Error` `""` | unfiltered, no error |
+| `KVS.ListKeys` (`Key == "f/a"`) | unfiltered: both keys | unfiltered, no error |
+| `Session.List` (`Name == "s1"`) | unfiltered: both sessions | unfiltered, no error |
+| `Session.NodeSessions` (`Name == "s1"`) | unfiltered: both sessions | unfiltered, no error |
+| Control: `Catalog.ListNodes` (`Node == "server-1"`) | filtered: one node | `Error` **`Failed to create boolean expression evaluator: Selector "Nope" is not valid`**, body `{}` |
+
+So these four methods ignore `Filter` entirely: an invalid selector is not even parsed. The same key on a catalog read is applied and validated.
+
+**(k) `Session.Apply` over RPC** (`M4c-k-*`, on the leader).
+
+- **`create` with `Session.ID` set to a fresh UUID:** the reply is a **new** ID that the server chose, not the one sent. `Session.Get` of the sent ID returns `Sessions` nil, and `Session.List` lists only the new ID.
+- **`destroy` of an unknown ID:** `Error` `""`, reply `""` (the same as a successful destroy, 5.1). `last_log_index` did not move in either run.
+- **`Op` `renew`** (with an unknown ID, and with the ID that `create` had sent): `Error` **`Invalid session operation "renew"`**, body `{}`, after 0.001 s. This is bare: it has no `apply failed: ` prefix, unlike the state refusals of 9.12. (In run 1 `last_log_index` moved by one between the destroy and after the renews, and in run 2 it did not, so the move was not the renew's.)
+
+**(l) `KVS.Apply` refusals** (`M4c-l-*`, on the leader).
+
+- **`Op` `frob`:** `Error` **`unknown KV operation: frob`**. It is bare, with no `raft apply failed: ` prefix, the body is `{}`, and it comes after 0.001 s. **`last_log_index` did not move** (27 before and after, both runs), and the key was not written.
+- **`lock` with `Session` `""`:** `Error` **`raft apply failed: missing session`**, body `{}`. `last_log_index` moved by **1** in both runs, so the refusal is an applied Raft entry, as for the unknown session of 9.12. The key was not written. A control `set` moved the index by 1 more.
+
+**(m) `Operator.AutopilotState` reply** (`M4c-m-*`: the reply of `conns/000` Seq 78, decoded with its msgpack formats; no new run). The reply is one map of six keys in sorted order, with no query meta:
+
+- `Ext` nil.
+- `FailureTolerance` positive fixint 0.
+- `Healthy` true.
+- `Leader`: the leader's server ID as a raw16 string.
+- `Servers`: a map keyed by server ID.
+- `Voters`: an array of server IDs.
+
+Each `Servers` entry is a map of four keys:
+
+- `Health` {`Healthy` bool, `StableSince` a 15-byte raw string: the binary time of `snapshot.md` section 6, here with zone bytes `0000` and not `ffff`}.
+- `Server` {`Address` the RPC address, `Ext` nil, `ID`, `IsLeader` bool, `Meta` {`consul-network-segment` `""`, `consul-version` `2.1.1`}, `Name` the node name, `NodeStatus` `alive`, `NodeType` `voter`, `RaftVersion` fixint 3, `Version` `2.1.1`}.
+- `State` `leader`.
+- `Stats` {`LastContact` 0, `LastIndex` 46, `LastTerm` 2}.
+
+The types are in `schema/consul-2.1.1.toml` as `AutopilotStateReply`, `AutopilotStateServer`, `AutopilotStateServerHealth`, `AutopilotStateServerInfo` and `AutopilotStateServerStats`. Those names are chosen here, because the Go names are not on the wire. Integer widths, and the unit of `LastContact`, are open. The recording is one server, so a follower's entry (`State`, non-zero `LastContact`) is not observed.
+
+**(n) `Operator.RaftGetConfiguration` indexes** (`M4c-n-*`). On each server the probe read `consul info` (`last_log_index`, `commit_index`, `applied_index`), sent `Operator.RaftGetConfiguration` default and then `AllowStale`, and read `consul info` again. It did this before and after one `KVS.Apply` `set` on the leader.
+
+- **The reply's `Index` is 0** in every reply of both runs: all three servers, both modes, before and after the write, and also in the recording (Seq 72). It does not follow any Raft index.
+- **`LastIndex` is the same number in every `Servers` entry of one reply.** It is the answering server's own index, not a per-peer value. A default request (forwarded to the leader) shows the leader's index: 27 before the write and 29 after it, on all three servers. A stale request shows the follower's own index. After the write, a follower whose `consul info` still read 28 answered `LastIndex` 28 for all three entries while the leader answered 29. The one small write raised the index by 2 (27 to 29) in both runs; what the second entry carries was not identified.
+- At every moment sampled, `last_log_index`, `commit_index` and `applied_index` were **equal** on each server (27, then 28 or 29). So these runs cannot tell which of the three `LastIndex` follows: *open* (9.9).
+- The order of `Servers` in a default reply is the order of `consul operator raft list-peers` (9.15). The stale replies of followers listed the servers in other orders (for example server-1, server-2, server-3 on server-1 in run 1, while the leader's order was server-3, server-1, server-2).

@@ -17,18 +17,19 @@ use kiyome_testkit::wire::{self, Connection, Message};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use unsu_structs::{
-    AutopilotConfig, AutopilotHealthReply, AutopilotSetConfigRequest, CAConfiguration,
-    CAConsulProviderState, CARoot, ChecksInStateRequest, ChunkingState, CoordinateUpdateRequest,
-    Coordinates, DCSpecificRequest, DatacenterMap, DatacentersRequest, DeregisterRequest, DirEntry,
-    FeatureGateGetRequest, FeatureGateGetResponse, FederationStateRequest, IndexEntry,
-    IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries, IndexedHealthChecks,
-    IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
-    IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions, KVSRequest,
-    KeyListRequest, KeyRequest, NodeSpecificRequest, PreparedQuery, PreparedQueryExecuteRequest,
-    PreparedQueryExecuteResponse, PreparedQueryExplainResponse, PreparedQueryRequest,
-    PreparedQuerySpecificRequest, RaftConfigurationResponse, RaftRemovePeerRequest,
-    RegisterRequest, ServiceSpecificRequest, Session, SessionRequest, SessionSpecificRequest,
-    SnapshotRequest, SnapshotResponse, SystemMetadataEntry, TxnRequest, TxnResponse,
+    AutopilotConfig, AutopilotHealthReply, AutopilotSetConfigRequest, AutopilotStateReply,
+    CAConfiguration, CAConsulProviderState, CARoot, ChecksInStateRequest, ChunkingState,
+    CoordinateUpdateRequest, Coordinates, DCSpecificRequest, DatacenterMap, DatacentersRequest,
+    DeregisterRequest, DirEntry, FeatureGateGetRequest, FeatureGateGetResponse,
+    FederationStateRequest, IndexEntry, IndexedCheckServiceNodes, IndexedCoordinates,
+    IndexedDirEntries, IndexedHealthChecks, IndexedKeyList, IndexedNodeServiceList,
+    IndexedNodeServices, IndexedNodes, IndexedPreparedQueries, IndexedServiceNodes,
+    IndexedServices, IndexedSessions, KVSRequest, KeyListRequest, KeyRequest, NodeSpecificRequest,
+    PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse,
+    PreparedQueryExplainResponse, PreparedQueryRequest, PreparedQuerySpecificRequest,
+    RaftConfigurationResponse, RaftRemovePeerRequest, RegisterRequest, ServiceSpecificRequest,
+    Session, SessionRequest, SessionSpecificRequest, SnapshotRequest, SnapshotResponse,
+    SystemMetadataEntry, TxnRequest, TxnResponse,
 };
 
 /// Totals of both captures (rpc.md sections 4 and 5.1, snapshot.md sections 4 and 8): msgpack-RPC
@@ -40,8 +41,8 @@ const PHASE1_SNAPSHOT_RECORDS: usize = 84;
 const SNAPSHOT_HEADERS: usize = 6;
 /// Error replies (header `Error` set): `"{method} error"`, body `0x80`.
 const ERROR_REPLIES: usize = 3;
-/// `"-"` samples (samples.toml): Go `struct{}` replies, the autopilot `State`, one request.
-const UNTYPED: usize = 25;
+/// `"-"` samples (samples.toml): Go `struct{}` replies and one request (the autopilot `State` reply is typed since M4c-2a Task 14).
+const UNTYPED: usize = 24;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -89,6 +90,7 @@ fn reencode(ty: &str, bytes: &[u8]) -> Result<Vec<u8>, Error> {
         AutopilotConfig,
         AutopilotHealthReply,
         AutopilotSetConfigRequest,
+        AutopilotStateReply,
         CAConfiguration,
         CAConsulProviderState,
         CARoot,

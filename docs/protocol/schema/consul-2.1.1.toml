@@ -84,6 +84,63 @@ fields = [
   { name = "StatusIndex", wire = "StatusIndex", type = "uint64", evidence = "fixint 8" },
 ]
 
+# Operator.AutopilotState reply (M4c-2 task 14, item m). No type of the v1.16.1 base matches it;
+# the five names below are chosen here (the base already has AutopilotServerHealth, the
+# Operator.ServerHealth entry, so that name is not reused). Every key and msgpack format is from
+# the one reply in fixtures/wire/rpc/consul-2.1.1-phase1 conns/000 (Seq 78, a one-server cluster), decoded by
+# rpc-behaviour/m4c_probe.py conns (runs M4c-m-1, M4c-m-2). Keys arrive sorted. Integer widths and
+# signedness cannot be read from one small value (../rpc.md section 4): they are open.
+
+[types.AutopilotStateReply]
+evidence = "Operator.AutopilotState response: fixmap of 6 keys, no query meta keys"
+fields = [
+  { name = "Ext", wire = "Ext", type = "interface{}", evidence = "nil" },
+  { name = "FailureTolerance", wire = "FailureTolerance", type = "int", evidence = "positive fixint 0; width and signedness open" },
+  { name = "Healthy", wire = "Healthy", type = "bool", evidence = "true" },
+  { name = "Leader", wire = "Leader", type = "string", evidence = "str16 (raw16): the leader's 36-character server ID" },
+  { name = "Servers", wire = "Servers", type = "map[string]AutopilotStateServer", evidence = "fixmap keyed by server ID (raw16 string), one entry per server" },
+  { name = "Voters", wire = "Voters", type = "[]string", evidence = "fixarray of server IDs (str16 raw16)" },
+]
+
+[types.AutopilotStateServer]
+evidence = "Operator.AutopilotState response .Servers[<id>]: fixmap of 4 keys"
+fields = [
+  { name = "Health", wire = "Health", type = "AutopilotStateServerHealth", evidence = "fixmap" },
+  { name = "Server", wire = "Server", type = "AutopilotStateServerInfo", evidence = "fixmap" },
+  { name = "State", wire = "State", type = "string", evidence = "fixstr \"leader\"" },
+  { name = "Stats", wire = "Stats", type = "AutopilotStateServerStats", evidence = "fixmap" },
+]
+
+[types.AutopilotStateServerHealth]
+evidence = "Operator.AutopilotState response .Servers[<id>].Health: fixmap of 2 keys"
+fields = [
+  { name = "Healthy", wire = "Healthy", type = "bool", evidence = "true" },
+  { name = "StableSince", wire = "StableSince", type = "time.Time", evidence = "fixstr of 15 bytes 01 0000000ee2bafb1a 3035d37c 0000: the binary time form of ../snapshot.md section 6, here with zone offset 0 (0000), not the UTC marker ffff" },
+]
+
+[types.AutopilotStateServerInfo]
+evidence = "Operator.AutopilotState response .Servers[<id>].Server: fixmap of 10 keys"
+fields = [
+  { name = "Address", wire = "Address", type = "string", evidence = "fixstr \"10.89.231.10:8300\" (the RPC address)" },
+  { name = "Ext", wire = "Ext", type = "interface{}", evidence = "nil" },
+  { name = "ID", wire = "ID", type = "string", evidence = "str16 (raw16): the server ID" },
+  { name = "IsLeader", wire = "IsLeader", type = "bool", evidence = "true" },
+  { name = "Meta", wire = "Meta", type = "map[string]string", evidence = "fixmap {consul-network-segment: \"\", consul-version: \"2.1.1\"}" },
+  { name = "Name", wire = "Name", type = "string", evidence = "fixstr \"server-1\" (the node name)" },
+  { name = "NodeStatus", wire = "NodeStatus", type = "string", evidence = "fixstr \"alive\"" },
+  { name = "NodeType", wire = "NodeType", type = "string", evidence = "fixstr \"voter\"" },
+  { name = "RaftVersion", wire = "RaftVersion", type = "int", evidence = "positive fixint 3; width and signedness open" },
+  { name = "Version", wire = "Version", type = "string", evidence = "fixstr \"2.1.1\"" },
+]
+
+[types.AutopilotStateServerStats]
+evidence = "Operator.AutopilotState response .Servers[<id>].Stats: fixmap of 3 keys"
+fields = [
+  { name = "LastContact", wire = "LastContact", type = "int", evidence = "positive fixint 0 (the leader's own entry); width, signedness and unit open" },
+  { name = "LastIndex", wire = "LastIndex", type = "uint64", evidence = "positive fixint 46, the Raft index of the moment; width and signedness open" },
+  { name = "LastTerm", wire = "LastTerm", type = "uint64", evidence = "positive fixint 2, the Raft term; width and signedness open" },
+]
+
 # ---------------------------------------------------------------- snapshot records outside agent/structs
 # Not 2.1.1 changes: record values whose v1.16.1 types live outside the extracted
 # directory. Names are the v1.16.1 / dependency Go names (not wire-visible).

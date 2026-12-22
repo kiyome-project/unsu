@@ -93,8 +93,8 @@
 "Operator.ServerHealth request" = "DCSpecificRequest"
 "Operator.ServerHealth response" = "AutopilotHealthReply"
 "Operator.AutopilotState request" = "DCSpecificRequest"
-# Reply is the autopilot library's State (go-autopilot, outside agent/structs): not extracted.
-"Operator.AutopilotState response" = "-"
+# Reply typed in the overlay (rpc.md section 9.16 item m); not in the extracted base.
+"Operator.AutopilotState response" = "AutopilotStateReply"
 
 # Snapshot record type -> stored value (../snapshot.md sections 5 and 6).
 [snapshot]

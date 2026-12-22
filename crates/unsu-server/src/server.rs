@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kiyome_core::{Clock, Env, IdGen};
+use kiyome_core::{Clock, Env, IdGen, Rng};
 use kiyome_raft::log_store::{RedbLogStore, StoreError};
 use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::{
@@ -22,11 +22,11 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
-use unsu_rpc::{
-    Endpoints, Method, RaftConnector, dispatch_table, status_leader_reply, status_peers_reply,
-};
+use unsu_rpc::{Endpoints, RaftConnector, Request, dispatch_table};
+use unsu_structs::go::quote;
 
-use crate::listen::{Serving, listener_config};
+use crate::forward::{Forward, forwarder};
+use crate::listen::{IpSlots, Serving, listener_config};
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
@@ -101,6 +101,9 @@ pub enum StartError {
     /// The address other servers would reach this one at is unspecified (ruling M4c-Q50).
     #[error("{0}")]
     Advertise(String),
+    /// The config turns ACLs on, which unsu does not have yet (ruling M4c-Q75).
+    #[error("{0}")]
+    Acl(String),
 }
 
 impl ServerOptions {
@@ -194,6 +197,23 @@ fn refuse_verify_without_material(t: &unsu_config::Tls) -> Result<(), StartError
     )))
 }
 
+/// Refuses a config that turns ACLs on or sets a policy other than `allow`: unsu has no ACLs
+/// yet, so it would serve data the operator meant to protect (ruling M4c-Q75 (amended), fail
+/// closed: an allow-list).
+fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
+    let set = if cfg.acl_enabled {
+        "acl.enabled = true".to_owned()
+    } else if cfg.acl_default_policy != "allow" {
+        format!("acl.default_policy = {}", quote(&cfg.acl_default_policy))
+    } else {
+        return Ok(());
+    };
+    // ruling: M4c-Q75 (amended). unsu text
+    Err(StartError::Acl(format!(
+        "{set} is set, but unsu has no ACLs yet: remove it to start"
+    )))
+}
+
 /// The node ID of `configured`, else of the `node-id` file in `data_dir`, else a new one.
 fn node_id(configured: Option<&str>, data_dir: &Path, ids: &dyn IdGen) -> Result<u128, StartError> {
     let parse = |text: &str| {
@@ -253,12 +273,34 @@ pub struct Server(pub(crate) Arc<Inner>);
 
 pub(crate) struct Inner {
     pub(crate) raft: Raft<TypeConfig>,
-    machine: Machine,
+    pub(crate) machine: Machine,
     halt: HaltCell,
     pub(crate) clock: Arc<dyn Clock>,
+    /// The jitter of blocking reads (ruling M4c-Q58, ARC-7).
+    pub(crate) rng: Arc<dyn Rng>,
+    pub(crate) config: Arc<Config>,
+    /// Session IDs (ruling M4c-Q66, ARC-7).
+    pub(crate) ids: Arc<dyn IdGen>,
+    /// The write lane (ruling M4c-Q63): `propose` holds a read guard until its entry applied,
+    /// `propose_checked` the write guard.
+    pub(crate) lane: tokio::sync::RwLock<()>,
     pub(crate) propose_timeout: Duration,
+    /// Calls to the leader (ruling M4c-Q60).
+    pub(crate) forward: Arc<dyn Forward>,
+    /// The address other servers reach this one at; never forwarded to (review M1).
+    pub(crate) rpc_addr: String,
+    /// Forwarded blocking reads by client IP (ruling M4c-Q81).
+    pub(crate) blocking_ips: IpSlots,
+    /// Permits for detached forwarded blocking reads, all clients together (rulings M4c-Q84,
+    /// Q85).
+    pub(crate) detached: Arc<Semaphore>,
+    /// Permits for the bytes of their bodies, one per byte (ruling M4c-Q85).
+    pub(crate) detached_bytes: Arc<Semaphore>,
+    /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
+    pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
     leadership: watch::Receiver<Option<u64>>,
-    stop: CancellationToken,
+    /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
+    pub(crate) stop: CancellationToken,
     listener: Mutex<Option<JoinHandle<()>>>,
     /// The runtime `start` ran on; `Drop` stops Raft on it (review M3).
     runtime: tokio::runtime::Handle,
@@ -281,8 +323,9 @@ impl Server {
     ///
     /// # Errors
     /// [`StartError`] when the data directory, the log or the snapshots cannot be opened,
-    /// openraft refuses to start or to initialise, or the config sets a TLS verify flag and
-    /// `opts.tls` is `None` ([`StartError::TlsMaterial`]).
+    /// openraft refuses to start or to initialise, the config turns ACLs on
+    /// ([`StartError::Acl`]), or the config sets a TLS verify flag and `opts.tls` is `None`
+    /// ([`StartError::TlsMaterial`]).
     pub async fn start<N: Net>(
         net: N,
         listener: N::Listener,
@@ -290,6 +333,7 @@ impl Server {
         env: Env,
     ) -> Result<Self, StartError> {
         let cfg = Arc::clone(&opts.config);
+        refuse_acls(&cfg)?;
         // ruling: M4c-Q47: also for options not built by `from_config` (review B M1).
         if opts.tls.is_none() {
             refuse_verify_without_material(&cfg.tls.internal_rpc)?;
@@ -344,7 +388,17 @@ impl Server {
             machine,
             halt,
             clock: Arc::clone(env.clock()),
+            rng: Arc::clone(env.rng()),
+            config: Arc::clone(&cfg),
+            ids: Arc::clone(env.ids()),
+            lane: tokio::sync::RwLock::new(()),
             propose_timeout: opts.propose_timeout,
+            forward: Arc::new(forwarder(net.clone(), &cfg, opts.tls.as_ref())),
+            last_contact: Mutex::new(None),
+            rpc_addr: opts.rpc_addr.clone(),
+            blocking_ips: IpSlots::default(),
+            detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
+            detached_bytes: Arc::new(Semaphore::new(crate::endpoints::DETACHED_BYTES)),
             stop: CancellationToken::new(),
             listener: Mutex::new(None),
             runtime: tokio::runtime::Handle::current(),
@@ -411,13 +465,10 @@ impl Server {
             .collect()
     }
 
-    /// The reply body of a `Status` method.
-    pub(crate) fn status(&self, method: Method) -> Vec<u8> {
-        // rpc.md §9.3: both are answered at once, with or without a leader.
-        match method {
-            Method::StatusLeader => status_leader_reply(self.leader_addr().as_deref()),
-            Method::StatusPeers => status_peers_reply(&self.peers()),
-        }
+    /// The forwarded blocking reads running detached on this server (rulings M4c-Q84, Q85).
+    #[must_use]
+    pub fn detached_reads(&self) -> usize {
+        crate::endpoints::DETACHED_MAX - self.0.detached.available_permits()
     }
 
     /// The free permits of [`RAFT_BUDGET`]: bytes of incoming Raft frames that may still be
@@ -458,7 +509,10 @@ impl Server {
 
 impl Drop for Inner {
     /// Dropping the last [`Server`] without [`Server::shutdown`] stops it the same way: the
-    /// listener task holds only a weak reference (review M3).
+    /// listener task holds only a weak reference (review M3). Each RPC call in progress holds
+    /// a strong one, though, and new calls take one while any is held: with blocking reads kept
+    /// open (an agent always has some, `rpc.md` §9.6) the drop may wait for as long as calls
+    /// keep arriving. [`Server::shutdown`] is the reliable stop (Task 16 review M2).
     fn drop(&mut self) {
         self.stop.cancel();
         let listening = self
@@ -510,7 +564,7 @@ fn leadership(raft: &Raft<TypeConfig>) -> watch::Receiver<Option<u64>> {
 }
 
 /// ronin's rule: a leader leads once the first entry of its term is applied.
-fn leading(m: &RaftMetrics<u128, BasicNode>) -> Option<u64> {
+pub(crate) fn leading(m: &RaftMetrics<u128, BasicNode>) -> Option<u64> {
     let applied_term = m.last_applied.map(|id| id.leader_id.term);
     (m.state == ServerState::Leader && applied_term == Some(m.current_term))
         .then_some(m.current_term)
@@ -519,11 +573,11 @@ fn leading(m: &RaftMetrics<u128, BasicNode>) -> Option<u64> {
 impl Endpoints for Server {
     fn call(
         &self,
-        method: Method,
-        _body: Vec<u8>,
-        _peer: SocketAddr,
+        request: Request,
+        body: Vec<u8>,
+        peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
-        std::future::ready(Ok(self.status(method)))
+        self.handle(request, body, peer)
     }
 }
 

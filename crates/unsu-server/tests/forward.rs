@@ -1,0 +1,1244 @@
+//! Leader forwarding, the no-leader hold and stale reads on three servers (`rpc.md` §9.3,
+//! §9.4, §9.16 g; rulings M4c-Q59 to Q62, Q72, Q73; WIRE-004, ARC-7).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only crate
+
+mod support;
+
+use std::net::IpAddr;
+use std::time::Duration;
+
+use kiyome_raft::openraft::ServerState;
+use kiyome_rpc::{CallError, EMPTY_MAP, Pool, PoolConfig, Preamble, TurmoilNet};
+use serde::de::DeserializeOwned;
+use support::{
+    Cluster, ELECTION_MAX, Opts, Raw, Result, TICK, addr, enc, isolate, kv_set, register, rpc, sim,
+    wait_until,
+};
+use tokio::time::Instant;
+use unsu_state::KvRead as _;
+use unsu_structs::go::Bytes;
+use unsu_structs::{
+    DirEntry, IndexedDirEntries, IndexedSessions, KVSRequest, KeyRequest, Session, SessionRequest,
+    SessionSpecificRequest,
+};
+
+/// "At once": within this of the send, on a pool already used.
+const AT_ONCE: Duration = Duration::from_millis(10);
+/// `performance.rpc_hold_timeout` by default (config.md §5.7).
+const HOLD: Duration = Duration::from_secs(7);
+/// openraft's heartbeat at `raft_multiplier` 1 (ruling M4c-Q13).
+const HEARTBEAT: Duration = Duration::from_millis(100);
+/// rpc.md §9.3: the `No cluster leader` error.
+const NO_LEADER: &str = "No cluster leader";
+/// rpc.md §9.4: the follower's one prefix.
+const PREFIX: &str = "rpc error making call: ";
+/// rpc.md §4: the empty-map body of an error reply.
+const EMPTY: [u8; 1] = [0x80];
+
+fn de<T: DeserializeOwned>(body: &[u8]) -> T {
+    kiyome_codec::from_slice(body).unwrap()
+}
+
+fn nanos(d: Duration) -> i64 {
+    i64::try_from(d.as_nanos()).unwrap()
+}
+
+/// Asserts `took` is `d` up to `d + 10 * TICK + extra`.
+fn at(took: Duration, d: Duration, extra: Duration) {
+    assert!(
+        took >= d && took <= d + 10 * TICK + extra,
+        "{took:?}, not {d:?}"
+    );
+}
+
+fn kvs(op: &str, key: &str, session: &str) -> Vec<u8> {
+    enc(&KVSRequest {
+        op: op.into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            session: session.into(),
+            value: Some(Bytes(b"v".to_vec())),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    })
+}
+
+fn get(key: &str, f: impl FnOnce(&mut KeyRequest)) -> Vec<u8> {
+    let mut r = KeyRequest {
+        key: key.into(),
+        ..KeyRequest::default()
+    };
+    f(&mut r);
+    enc(&r)
+}
+
+fn stale(r: &mut KeyRequest) {
+    r.allow_stale = true;
+}
+
+fn consistent(r: &mut KeyRequest) {
+    r.require_consistent = true;
+}
+
+fn session(op: &str, id: &str) -> Vec<u8> {
+    enc(&SessionRequest {
+        op: op.into(),
+        session: Session {
+            id: id.into(),
+            node: "n1".into(),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    })
+}
+
+/// Calls `method` on host `i` and returns the reply and how long it took.
+async fn timed(
+    i: usize,
+    method: &str,
+    body: &[u8],
+) -> (std::result::Result<Vec<u8>, CallError>, Duration) {
+    let start = Instant::now();
+    let reply = rpc(&addr(i), method, body).await;
+    (reply, start.elapsed())
+}
+
+/// The `Error` of a refused call.
+async fn refused(i: usize, method: &str, body: &[u8]) -> String {
+    match rpc(&addr(i), method, body).await {
+        Err(CallError::Remote(e)) => e,
+        other => panic!("{method} on s{i}: {other:?}"),
+    }
+}
+
+fn turmoil_ip(i: usize) -> IpAddr {
+    turmoil::lookup(support::host(i))
+}
+
+/// The `0x04` connections host `to` accepted from host `from`.
+fn sessions_from(c: &Cluster, to: usize, from: usize) -> usize {
+    let ip = turmoil_ip(from);
+    // rpc.md §1: 0x04 is the msgpack-RPC yamux session.
+    c.accepted(to)
+        .iter()
+        .filter(|(p, b)| *p == ip && *b == 0x04)
+        .count()
+}
+
+/// Starts the cluster, waits for a leader known to all, registers `n1`, and opens the test
+/// pool to every host. Returns the leader and a follower.
+async fn up(c: &Cluster) -> Result<(usize, usize)> {
+    c.started().await?;
+    let leader = c.wait_leader(&c.all()).await?;
+    c.propose(&c.all(), register("n1")).await?;
+    wait_until("every server to know the leader", || {
+        c.all()
+            .iter()
+            .all(|i| c.server(*i).and_then(|s| s.leader_addr()) == Some(addr(leader)))
+    })
+    .await?;
+    c.converged(&c.all()).await?;
+    for i in c.all() {
+        rpc(&addr(i), "Status.Leader", &EMPTY_MAP).await?;
+    }
+    let follower = c.all().into_iter().find(|i| *i != leader).unwrap();
+    Ok((leader, follower))
+}
+
+/// Whether host `i`'s state holds `key`.
+fn has(c: &Cluster, i: usize, key: &str) -> bool {
+    c.server(i)
+        .unwrap()
+        .reader()
+        .snapshot()
+        .kv_get(key)
+        .0
+        .is_some()
+}
+
+fn but(c: &Cluster, i: usize) -> Vec<usize> {
+    c.all().into_iter().filter(|j| *j != i).collect()
+}
+
+fn current_leader(c: &Cluster, i: usize) -> Option<u128> {
+    c.server(i).unwrap().metrics().borrow().current_leader
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn follower_forwards_a_write_to_the_leader() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        // rpc.md §5.1: `set` answers false.
+        let set: bool = de(&rpc(&addr(f), "KVS.Apply", &kvs("set", "k", "")).await?);
+        assert!(!set);
+        assert!(has(&c, leader, "k"));
+        // rpc.md §9.4 `par 20`.
+        let writes: Vec<_> = (0..20)
+            .map(|i| {
+                tokio::spawn(async move {
+                    rpc(&addr(f), "KVS.Apply", &kvs("set", &format!("p{i}"), "")).await
+                })
+            })
+            .collect();
+        for w in writes {
+            let answered: bool = de(&w.await??);
+            assert!(!answered);
+        }
+        for i in 0..5 {
+            let reply: IndexedDirEntries =
+                de(&rpc(&addr(f), "KVS.Get", &get(&format!("p{i}"), |_| {})).await?);
+            assert_eq!(reply.entries.unwrap().len(), 1);
+        }
+        // rpc.md §9.4: one session per follower and leader; ruling: M4c-Q60.
+        assert_eq!(sessions_from(&c, leader, f), 1, "{:?}", c.accepted(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn forwarded_write_reply_is_the_leaders_endpoint_reply() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (_, f) = up(&c).await?;
+        // ruling: M4c-Q64: the leader's endpoint reply, nothing else in the body.
+        let cas: bool = de(&rpc(&addr(f), "KVS.Apply", &kvs("cas", "c", "")).await?);
+        assert!(cas);
+        let id: String = de(&rpc(&addr(f), "Session.Apply", &session("create", "")).await?);
+        assert_eq!(id.len(), 36, "{id}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn forwarded_error_has_one_prefix() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        // rpc.md §9.4 run I3.
+        let destroy = session("destroy", "");
+        assert_eq!(
+            refused(f, "Session.Apply", &destroy).await,
+            format!("{PREFIX}Must provide ID")
+        );
+        assert_eq!(
+            refused(leader, "Session.Apply", &destroy).await,
+            "Must provide ID"
+        );
+        // rpc.md §9.12: the unknown session's text.
+        let unknown = "4f6d2b1a-0000-4000-8000-00000000abcd";
+        assert_eq!(
+            refused(f, "KVS.Apply", &kvs("lock", "l", unknown)).await,
+            format!("{PREFIX}raft apply failed: invalid session \"{unknown}\"")
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// A default `KVS.Get` of `a` on `f`, blocked on the current index for 4 s.
+async fn blocked_get(c: &Cluster, f: usize) -> (IndexedDirEntries, Duration) {
+    let index = c.server(f).unwrap().reader().snapshot().kv_get("a").1;
+    let body = get("a", |r| {
+        r.min_query_index = index;
+        r.max_query_time = nanos(Duration::from_secs(4));
+    });
+    let (reply, took) = timed(f, "KVS.Get", &body).await;
+    (de(&reply.unwrap()), took)
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn forwarded_request_is_the_clients_request() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(f), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let (reply, took) = blocked_get(&c, f).await;
+        // rpc.md §9.4, §9.5 `mix`: the leader blocked on the client's fields, with its jitter.
+        at(took, Duration::from_secs(4), Duration::from_millis(250));
+        // rpc.md §9.16 g: a forwarded read carries the leader's meta.
+        assert!(reply.known_leader);
+        assert_eq!(reply.last_contact, 0);
+        // ruling: M4c-Q60: the blocking session beside the one for calls.
+        assert_eq!(sessions_from(&c, leader, f), 2, "{:?}", c.accepted(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn blocking_forwarded_read_does_not_delay_writes() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (_, f) = up(&c).await?;
+        rpc(&addr(f), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let cc = c.clone();
+        let pending = tokio::spawn(async move { blocked_get(&cc, f).await });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        // rpc.md §9.4 `mix`: answered in 0.011 to 0.095 s.
+        let (reply, took) = timed(f, "KVS.Apply", &kvs("set", "b", "")).await;
+        reply?;
+        assert!(took <= Duration::from_millis(100), "{took:?}");
+        let (_, blocked) = pending.await?;
+        assert!(blocked >= Duration::from_secs(4), "{blocked:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn default_read_on_a_follower_is_forwarded() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a0", "")).await?;
+        // rpc.md §9.4 run A0.
+        let reply: IndexedDirEntries = de(&rpc(&addr(f), "KVS.Get", &get("a0", |_| {})).await?);
+        assert_eq!(reply.entries.unwrap()[0].key, "a0");
+        assert_eq!(sessions_from(&c, leader, f), 1);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn session_renew_is_forwarded() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        let id: String = de(&rpc(&addr(f), "Session.Apply", &session("create", "")).await?);
+        for allow_stale in [false, true] {
+            let body = enc(&SessionSpecificRequest {
+                session: id.clone(),
+                session_id: id.clone(),
+                allow_stale,
+                ..SessionSpecificRequest::default()
+            });
+            // ruling: M4c-Q67; rpc.md §9.16 g.
+            let reply: IndexedSessions = de(&rpc(&addr(f), "Session.Renew", &body).await?);
+            assert!(!reply.known_leader);
+            assert_eq!(reply.last_contact, 0);
+            assert_eq!(reply.sessions.unwrap()[0].id, id);
+        }
+        assert_eq!(sessions_from(&c, leader, f), 1);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn stale_read_is_served_locally() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        // ruling: M4c-Q62; rpc.md §9.16 g.
+        let (reply, took) = timed(f, "KVS.Get", &get("a", stale)).await;
+        let reply: IndexedDirEntries = de(&reply?);
+        assert!(took <= AT_ONCE, "{took:?}");
+        assert!(reply.known_leader);
+        assert!(
+            reply.last_contact > 0 && reply.last_contact <= nanos(2 * HEARTBEAT),
+            "{}",
+            reply.last_contact
+        );
+        assert_eq!(sessions_from(&c, leader, f), 0);
+
+        // rpc.md §9.3 run A2.
+        isolate(f, &but(&c, f));
+        tokio::time::sleep(3 * ELECTION_MAX).await;
+        let (first, took) = timed(f, "KVS.Get", &get("a", stale)).await;
+        let first: IndexedDirEntries = de(&first?);
+        assert!(took <= AT_ONCE, "{took:?}");
+        assert!(!first.known_leader);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let second: IndexedDirEntries = de(&rpc(&addr(f), "KVS.Get", &get("a", stale)).await?);
+        let grew = second.last_contact - first.last_contact;
+        assert!(
+            grew >= nanos(Duration::from_secs(5))
+                && grew <= nanos(Duration::from_secs(5) + 10 * TICK),
+            "{grew}"
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Crashes the leader and one follower; returns the survivor once it knows no leader.
+async fn survivor(c: &Cluster) -> Result<(usize, usize)> {
+    let (leader, f) = up(c).await?;
+    c.crash(leader);
+    c.crash(f);
+    let s = c
+        .all()
+        .into_iter()
+        .find(|i| ![leader, f].contains(i))
+        .unwrap();
+    wait_until("the survivor to know no leader", || {
+        c.server(s).is_some_and(|_| current_leader(c, s).is_none())
+    })
+    .await?;
+    Ok((s, f))
+}
+
+/// rpc.md §9.3 with `rpc_hold_timeout` `hold` (`performance` line `line`).
+fn no_leader_with(line: &str, hold: Duration) {
+    let mut sim = sim(180);
+    let opts = Opts {
+        performance: line.into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (s, _) = survivor(&c).await?;
+        let mut raw = Raw::open(&addr(s)).await?;
+        raw.call("Status.Leader", &EMPTY_MAP).await?;
+        let calls = [
+            ("KVS.Apply", kvs("set", "x", "")),
+            ("KVS.Get", get("a", |_| {})),
+            ("KVS.Get", get("a", consistent)),
+        ];
+        for (method, body) in calls {
+            let start = Instant::now();
+            let (error, reply) = raw.call(method, &body).await?;
+            // ruling: M4c-Q61: exactly the setting.
+            at(start.elapsed(), hold, Duration::ZERO);
+            assert_eq!((error.as_str(), reply.as_slice()), (NO_LEADER, &EMPTY[..]));
+        }
+        // rpc.md §9.3: the stream stays open, and Status.* answers at once.
+        let start = Instant::now();
+        let (error, leader) = raw.call("Status.Leader", &EMPTY_MAP).await?;
+        assert!(start.elapsed() <= AT_ONCE);
+        assert_eq!((error.as_str(), de::<String>(&leader).as_str()), ("", ""));
+        let start = Instant::now();
+        let (_, peers) = raw.call("Status.Peers", &EMPTY_MAP).await?;
+        assert!(start.elapsed() <= AT_ONCE);
+        let mut peers: Vec<String> = de(&peers);
+        peers.sort();
+        assert_eq!(peers, c.all().into_iter().map(addr).collect::<Vec<_>>());
+        let start = Instant::now();
+        let (error, _) = raw.call("KVS.Get", &get("a", stale)).await?;
+        assert!(start.elapsed() <= AT_ONCE);
+        assert_eq!(error, "");
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn no_leader_answers_the_documented_error_after_hold() {
+    no_leader_with("", HOLD);
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn no_leader_hold_follows_rpc_hold_timeout() {
+    // rpc.md §9.3 `A4-solo-hold3-*`; one simulation per test, as the test pool is per thread.
+    no_leader_with("rpc_hold_timeout = \"3s\"", Duration::from_secs(3));
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn held_call_proceeds_when_a_leader_is_elected() {
+    let mut sim = sim(180);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (s, f) = survivor(&c).await?;
+        let start = Instant::now();
+        let write =
+            tokio::spawn(async move { rpc(&addr(s), "KVS.Apply", &kvs("set", "h", "")).await });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        c.restart(f);
+        let set: bool = de(&write.await??);
+        let took = start.elapsed();
+        // ruling: M4c-Q61: the leader takes the held call.
+        assert!(!set);
+        assert!(took > Duration::from_secs(1) && took < HOLD, "{took:?}");
+        let leader = c.wait_leader(&[s, f]).await?;
+        assert!(has(&c, leader, "h"));
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn stale_read_without_raft_state_is_held() {
+    let mut sim = sim(60);
+    let opts = Opts {
+        no_bootstrap: true,
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        rpc(&addr(1), "Status.Leader", &EMPTY_MAP).await?;
+        // rpc.md §9.3 run A6; ruling: M4c-Q73.
+        let (reply, took) = timed(1, "KVS.Get", &get("a", stale)).await;
+        assert!(matches!(reply, Err(CallError::Remote(e)) if e == NO_LEADER));
+        at(took, HOLD, Duration::ZERO);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn consistent_read_on_an_isolated_leader_is_not_answered_from_its_state() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        isolate(leader, &but(&c, leader));
+        // ruling: M4c-Q59, Q72.
+        let (reply, took) = timed(leader, "KVS.Get", &get("a", consistent)).await;
+        assert!(
+            matches!(&reply, Err(CallError::Remote(e)) if e == NO_LEADER),
+            "{reply:?}"
+        );
+        at(took, HOLD, Duration::ZERO);
+        let state = c.server(leader).unwrap().metrics().borrow().state;
+        assert_eq!(state, ServerState::Leader);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The `KVS.Get` of `a`, blocked on the current index of host `i` for `wait`.
+fn blocked(c: &Cluster, i: usize, wait: Duration) -> Vec<u8> {
+    let index = c.server(i).unwrap().reader().snapshot().kv_get("a").1;
+    get("a", |r| {
+        r.min_query_index = index;
+        r.max_query_time = nanos(wait);
+    })
+}
+
+/// Opens `f`'s two forwarding sessions: turmoil refuses a new dial to a partitioned host at
+/// once, so a silent leader needs sessions that are already open.
+async fn warm(c: &Cluster, f: usize) -> Result {
+    rpc(&addr(f), "KVS.Apply", &kvs("set", "warm", "")).await?;
+    let index = c.server(f).unwrap().reader().snapshot().kv_get("a").1;
+    // Behind the current index: forwarded on the blocking session, answered at once.
+    let behind = get("a", |r| r.min_query_index = index - 1);
+    rpc(&addr(f), "KVS.Get", &behind).await?;
+    Ok(())
+}
+
+// req: WIRE-004
+#[test]
+fn consistent_read_is_answered_on_the_leader_and_through_a_follower() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        for i in [leader, f] {
+            // ruling: M4c-Q59; rpc.md §9.16 g: true and 0 on the leader and forwarded.
+            let (reply, took) = timed(i, "KVS.Get", &get("a", consistent)).await;
+            let reply: IndexedDirEntries = de(&reply?);
+            assert!(took <= AT_ONCE, "s{i}: {took:?}");
+            assert_eq!(reply.entries.unwrap()[0].key, "a");
+            assert!(reply.known_leader);
+            assert_eq!(reply.last_contact, 0);
+            assert_eq!(reply.consistency_level, "");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn held_consistent_read_is_checked_again_after_a_quorum_ack() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        isolate(leader, &but(&c, leader));
+        let start = Instant::now();
+        let read =
+            tokio::spawn(async move { timed(leader, "KVS.Get", &get("a", consistent)).await });
+        // Healed before any follower's election timeout: the same leader acks again.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        support::heal(leader, &but(&c, leader));
+        let (reply, _) = read.await?;
+        let reply: IndexedDirEntries = de(&reply?);
+        // ruling: M4c-Q72: tried again on the new quorum ack, not at the deadline.
+        let took = start.elapsed();
+        assert!(
+            took >= Duration::from_millis(500) && took < HOLD,
+            "{took:?}"
+        );
+        assert_eq!(reply.entries.unwrap()[0].key, "a");
+        assert_eq!(c.leader(&c.all()), Some(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn held_consistent_read_is_routed_to_a_new_leader() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (old, _) = up(&c).await?;
+        rpc(&addr(old), "KVS.Apply", &kvs("set", "a", "")).await?;
+        let rest = but(&c, old);
+        isolate(old, &rest);
+        let start = Instant::now();
+        let read = tokio::spawn(async move { timed(old, "KVS.Get", &get("a", consistent)).await });
+        let new = c.wait_leader(&rest).await?;
+        assert_ne!(new, old);
+        support::heal(old, &rest);
+        let (reply, _) = read.await?;
+        let reply: IndexedDirEntries = de(&reply?);
+        // ruling: M4c-Q72: the held call goes to the leader that became known.
+        assert!(start.elapsed() < HOLD, "{:?}", start.elapsed());
+        assert_eq!(reply.entries.unwrap()[0].key, "a");
+        assert_eq!(sessions_from(&c, new, old), 1, "{:?}", c.accepted(new));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn forwarded_calls_to_a_silent_leader_end_at_their_deadline() {
+    let mut sim = sim(120);
+    // Elections take 5 to 10 s, so the followers keep the silent leader past both deadlines.
+    let opts = Opts {
+        performance: "raft_multiplier = 5\nrpc_hold_timeout = \"1s\"".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let read = blocked(&c, f, Duration::from_secs(1));
+        warm(&c, f).await?;
+        // turmoil drops the packets on the open sessions: no reset reaches the follower.
+        isolate(leader, &but(&c, leader));
+        let start = Instant::now();
+        let write = tokio::spawn(async move { timed(f, "KVS.Apply", &kvs("set", "w", "")).await });
+        let (read, read_took) = timed(f, "KVS.Get", &read).await;
+        let (write, write_took) = write.await?;
+        // ruling: M4c-Q82: a write ends at the hold plus propose_timeout (1 s each), a
+        // blocking read at its wait plus all its jitter plus the hold; ruling: M4c-Q60: the
+        // pool's text after the one prefix.
+        let timed_out = format!("{PREFIX}RPC call timed out");
+        assert!(
+            matches!(&write, Err(CallError::Remote(e)) if *e == timed_out),
+            "{write:?}"
+        );
+        at(write_took, Duration::from_secs(2), Duration::ZERO);
+        assert!(
+            matches!(&read, Err(CallError::Remote(e)) if *e == timed_out),
+            "{read:?}"
+        );
+        at(
+            read_took,
+            Duration::from_millis(2_062),
+            Duration::from_millis(1),
+        );
+        assert!(start.elapsed() < Duration::from_secs(5));
+        // No election yet: the deadlines ended the calls, not a leader change.
+        for i in but(&c, leader) {
+            assert_eq!(c.server(i).unwrap().leader_addr(), Some(addr(leader)));
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn in_flight_calls_end_when_the_leader_changes() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let read = blocked(&c, f, Duration::from_secs(4));
+        warm(&c, f).await?;
+        isolate(leader, &but(&c, leader));
+        let start = Instant::now();
+        let write = tokio::spawn(async move { timed(f, "KVS.Apply", &kvs("cas", "w", "")).await });
+        let (read, read_took) = timed(f, "KVS.Get", &read).await;
+        let (write, write_took) = write.await?;
+        let new = c.wait_leader(&but(&c, leader)).await?;
+        assert_ne!(new, leader);
+        // ruling: M4c-Q82: the write fails fast and is not sent again (it may have applied).
+        assert!(
+            matches!(&write, Err(CallError::Remote(e)) if *e == format!("{PREFIX}the leader changed during the call")),
+            "{write:?}"
+        );
+        assert!(write_took < 2 * ELECTION_MAX + 10 * TICK, "{write_took:?}");
+        // The read is routed again and blocks its full wait at the new leader.
+        let read: IndexedDirEntries = de(&read?);
+        assert!(read.known_leader);
+        assert!(
+            read_took >= Duration::from_secs(4) && read_took < 2 * ELECTION_MAX + Duration::from_millis(4_250) + 10 * TICK,
+            "{read_took:?}"
+        );
+        assert!(start.elapsed() < HOLD + Duration::from_secs(4));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The most forwarded blocking reads of one client IP (ruling M4c-Q85).
+const PER_IP: usize = 512;
+
+/// The refusal of the next forwarded blocking read from that IP (ruling M4c-Q81, Q85; unsu
+/// text).
+const CAPPED: &str = "more than 512 blocking queries forwarded for this address";
+
+/// A call in flight from a test host.
+type Call = tokio::task::JoinHandle<std::result::Result<Vec<u8>, CallError>>;
+
+/// Sends `n` copies of `read` to `f` from this host, over as many client sessions of its own
+/// as their 256 streams need, so all are in flight at once.
+fn spread(f: usize, read: &[u8], n: usize) -> Vec<Call> {
+    let pools: Vec<_> = (0..n.div_ceil(256))
+        .map(|_| std::sync::Arc::new(own_pool()))
+        .collect();
+    (0..n)
+        .map(|i| {
+            let (pool, read) = (
+                std::sync::Arc::clone(&pools[i % pools.len()]),
+                read.to_vec(),
+            );
+            tokio::spawn(async move { pool.call(&addr(f), "KVS.Get", &read).await })
+        })
+        .collect()
+}
+
+// req: WIRE-004
+#[test]
+fn forwarded_blocking_reads_per_ip_are_capped() {
+    let mut sim = sim(180);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let read = blocked(&c, f, Duration::from_secs(30));
+        let held = spread(f, &read, PER_IP);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        // ruling: M4c-Q81, Q85: refused at once, not queued.
+        let (refused, took) = timed(f, "KVS.Get", &read).await;
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == CAPPED),
+            "{refused:?}"
+        );
+        assert!(took <= AT_ONCE, "{took:?}");
+        // Other calls are not capped: a default read, a write and a local stale blocking read.
+        rpc(&addr(f), "KVS.Get", &get("a", |_| {})).await?;
+        rpc(&addr(f), "KVS.Apply", &kvs("set", "b", "")).await?;
+        for h in held {
+            h.await??;
+        }
+        // The slots are free again.
+        rpc(&addr(f), "KVS.Get", &blocked(&c, f, Duration::from_secs(1))).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// A client pool of a test host's own: the thread-local one of `support::rpc` serves only one
+/// client host.
+fn own_pool() -> Pool<TurmoilNet> {
+    let mut cfg = PoolConfig::new(Preamble {
+        tls: None,
+        byte: 0x04,
+    });
+    cfg.call_timeout = Duration::from_secs(700);
+    cfg.header_options = kiyome_codec::Options::consul();
+    Pool::new(TurmoilNet, cfg)
+}
+
+/// Sends [`PER_IP`] copies of `read` to `f` from clients of their own, waits `settle`, then
+/// drops the clients with whatever is still in flight. Returns how many were answered
+/// `CAPPED`.
+async fn abandon(f: usize, read: &[u8], settle: Duration) -> usize {
+    let held = spread(f, read, PER_IP);
+    tokio::time::sleep(settle).await;
+    let mut capped = 0;
+    for h in held {
+        if h.is_finished() {
+            let r = h.await.unwrap();
+            assert!(
+                matches!(&r, Err(CallError::Remote(e)) if e == CAPPED),
+                "{r:?}"
+            );
+            capped += 1;
+        } else {
+            h.abort();
+        }
+    }
+    capped
+}
+
+// req: WIRE-004
+#[test]
+fn abandoned_forwarded_read_releases_its_stream() {
+    let mut sim = sim(180);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let read = blocked(&c, f, Duration::from_secs(2));
+        let start = Instant::now();
+        assert_eq!(abandon(f, &read, Duration::from_millis(200)).await, 0);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // ruling: M4c-Q81 (amended): the abandoned reads keep their slots and their streams to
+        // the leader until the leader answers them.
+        let refused = rpc(&addr(f), "KVS.Get", &read).await;
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == CAPPED),
+            "{refused:?}"
+        );
+        // The leader answers them after their wait (2 s plus at most 1/16), then they go.
+        tokio::time::sleep_until(start + Duration::from_millis(2_125) + 10 * TICK).await;
+        let (reply, took) = timed(f, "KVS.Get", &blocked(&c, f, Duration::from_secs(1))).await;
+        reply?;
+        assert!(took >= Duration::from_secs(1), "{took:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The follower and a 1 s blocking read, handed from the test client to the other one.
+type Handoff = std::sync::Arc<std::sync::Mutex<Option<(usize, Vec<u8>)>>>;
+
+// req: WIRE-004
+#[test]
+fn abandon_cycles_do_not_bypass_the_blocking_cap() {
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let shared = Handoff::default();
+    let to_other = std::sync::Arc::clone(&shared);
+    sim.client("other", async move {
+        // Another client IP, reading through the same follower all along.
+        wait_until("the cluster", || to_other.lock().unwrap().is_some()).await?;
+        let (f, read) = to_other.lock().unwrap().clone().unwrap();
+        let pool = own_pool();
+        for _ in 0..5 {
+            let start = Instant::now();
+            pool.call(&addr(f), "KVS.Get", &read).await?;
+            assert!(start.elapsed() >= Duration::from_secs(1));
+        }
+        Ok(())
+    });
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        *shared.lock().unwrap() = Some((f, blocked(&c, f, Duration::from_secs(1))));
+        let read = blocked(&c, f, Duration::from_secs(60));
+        // ruling: M4c-Q81 (amended), Q85: the first 512 hold the cap after their client is gone,
+        // so every later cycle is refused and the leader never serves more than 512 of them.
+        assert_eq!(abandon(f, &read, Duration::from_millis(200)).await, 0);
+        for cycle in 1..=17 {
+            let capped = abandon(f, &read, Duration::from_millis(200)).await;
+            assert_eq!(capped, PER_IP, "cycle {cycle}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn silent_session_is_dropped_after_a_timeout() {
+    let mut sim = sim(120);
+    // Elections take 5 to 10 s, so the follower keeps the silent leader.
+    let opts = Opts {
+        performance: "raft_multiplier = 5\nrpc_hold_timeout = \"1s\"".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        warm(&c, f).await?;
+        assert_eq!(sessions_from(&c, leader, f), 2);
+        // The link stays open; the leader's side sends nothing until it is released.
+        turmoil::hold(support::host(leader), support::host(f));
+        let (write, took) = timed(f, "KVS.Apply", &kvs("set", "w", "")).await;
+        let timed_out = format!("{PREFIX}RPC call timed out");
+        assert!(
+            matches!(&write, Err(CallError::Remote(e)) if *e == timed_out),
+            "{write:?}"
+        );
+        at(took, Duration::from_secs(2), Duration::ZERO);
+        turmoil::release(support::host(leader), support::host(f));
+        // ruling: M4c-Q82: the next call dials a new session instead of the silent one.
+        rpc(&addr(f), "KVS.Apply", &kvs("set", "w2", "")).await?;
+        assert_eq!(sessions_from(&c, leader, f), 3, "{:?}", c.accepted(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn proposed_write_is_not_routed_again() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (old, _) = up(&c).await?;
+        let rest = but(&c, old);
+        isolate(old, &rest);
+        let start = Instant::now();
+        let write = tokio::spawn(async move { rpc(&addr(old), "KVS.Apply", &kvs("set", "p", "")).await });
+        let new = c.wait_leader(&rest).await?;
+        support::heal(old, &rest);
+        // ruling: M4c-Q83: the new leader's log truncates the old leader's entry; the write
+        // was proposed, so it is answered and never sent to the new leader.
+        let write = write.await?;
+        assert!(
+            matches!(&write, Err(CallError::Remote(e)) if *e == format!("{PREFIX}the leader changed during the call")),
+            "{write:?}"
+        );
+        assert!(start.elapsed() < HOLD, "{:?}", start.elapsed());
+        let data = c.converged(&c.all()).await?;
+        assert!(data.kv_get("p").0.is_none());
+        assert_eq!(sessions_from(&c, new, old), 0);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn held_stale_read_is_served_once_synced() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        assert!(
+            c.server(1)
+                .unwrap()
+                .metrics()
+                .borrow()
+                .last_applied
+                .is_none()
+        );
+        // ruling: M4c-Q73: held until a leader is known and its term applied here.
+        let (reply, took) = timed(1, "KVS.Get", &get("a", stale)).await;
+        let reply: IndexedDirEntries = de(&reply?);
+        // Answered at once, it would take one round trip of 2 ticks.
+        assert!(took > 3 * TICK && took < HOLD, "{took:?}");
+        assert!(reply.known_leader);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn isolated_leader_answers_no_cluster_leader_for_a_write() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        isolate(leader, &but(&c, leader));
+        // Review M3: the proposal ends with the hold (rpc.md §9.3).
+        let (reply, took) = timed(leader, "KVS.Apply", &kvs("set", "x", "")).await;
+        assert!(
+            matches!(&reply, Err(CallError::Remote(e)) if e == NO_LEADER),
+            "{reply:?}"
+        );
+        at(took, HOLD, Duration::ZERO);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn forwarded_blocking_read_body_over_64k_is_refused() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        let read = |key_len: usize| {
+            get(&"k".repeat(key_len), |r| {
+                r.min_query_index = 1 << 40;
+                r.max_query_time = nanos(Duration::from_secs(1));
+            })
+        };
+        // ruling: M4c-Q84: refused at once, before anything runs detached.
+        let big = read(64 << 10);
+        assert!(big.len() > 64 << 10);
+        let (refused, took) = timed(f, "KVS.Get", &big).await;
+        let text = "a forwarded blocking query body is limited to 65536 bytes";
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == text),
+            "{refused:?}"
+        );
+        assert!(took <= AT_ONCE, "{took:?}");
+        assert_eq!(c.server(f).unwrap().detached_reads(), 0);
+        // A body within the limit is forwarded; a non-blocking one has no such limit.
+        let small = read((64 << 10) - 1024);
+        assert!(small.len() <= 64 << 10);
+        rpc(&addr(f), "KVS.Get", &small).await?;
+        rpc(&addr(f), "KVS.Get", &get(&"k".repeat(64 << 10), |_| {})).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Starts `hosts` client hosts that each send [`PER_IP`] copies of the read handed over in
+/// `shared` to its follower, all at once, and expect every one answered.
+fn readers(sim: &mut turmoil::Sim<'static>, hosts: usize, shared: &Handoff) {
+    for h in 1..=hosts {
+        let shared = std::sync::Arc::clone(shared);
+        sim.client(format!("c{h}"), async move {
+            wait_until("the cluster", || shared.lock().unwrap().is_some()).await?;
+            let (f, read) = shared.lock().unwrap().clone().unwrap();
+            for r in spread(f, &read, PER_IP) {
+                r.await??;
+            }
+            Ok(())
+        });
+    }
+}
+
+// req: WIRE-004
+#[test]
+fn detached_blocking_reads_are_capped_per_server() {
+    let mut sim = sim(240);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let shared = Handoff::default();
+    // Eight more client IPs, 512 reads each: each under its own cap.
+    readers(&mut sim, 8, &shared);
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let read = blocked(&c, f, Duration::from_secs(20));
+        *shared.lock().unwrap() = Some((f, read.clone()));
+        let s = c.server(f).unwrap();
+        wait_until("4096 detached reads", || s.detached_reads() == 4096).await?;
+        // ruling: M4c-Q85: 16 sessions of 256 streams carry them.
+        assert_eq!(sessions_from(&c, leader, f), 16);
+        // ruling: M4c-Q85: another IP, under its own cap, is refused at once.
+        let (refused, took) = timed(f, "KVS.Get", &read).await;
+        // unsu text (ruling M4c-Q85)
+        let text = "more than 4096 blocking queries forwarded by this server";
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == text),
+            "{refused:?}"
+        );
+        assert!(took <= AT_ONCE, "{took:?}");
+        // Other calls still pass.
+        rpc(&addr(f), "KVS.Get", &get("a", |_| {})).await?;
+        wait_until("the reads to end", || s.detached_reads() == 0).await?;
+        rpc(&addr(f), "KVS.Get", &blocked(&c, f, Duration::from_secs(1))).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn detached_blocking_read_bodies_are_capped_in_bytes() {
+    let mut sim = sim(180);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let shared = Handoff::default();
+    // Two more client IPs, 512 reads of 64 KiB each: 64 MiB in all.
+    readers(&mut sim, 2, &shared);
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        let read = |key_len: usize| {
+            get(&"k".repeat(key_len), |r| {
+                r.min_query_index = 1 << 40;
+                r.max_query_time = nanos(Duration::from_secs(20));
+            })
+        };
+        // A body of exactly 64 KiB, the largest one forwarded (ruling M4c-Q84).
+        let key_len = 64_000 + (64 << 10) - read(64_000).len();
+        let full = read(key_len);
+        assert_eq!(full.len(), 64 << 10);
+        *shared.lock().unwrap() = Some((f, full.clone()));
+        let s = c.server(f).unwrap();
+        wait_until("1024 detached reads", || s.detached_reads() == 1024).await?;
+        // ruling: M4c-Q85: their bodies hold all 64 MiB, so any other is refused at once.
+        // unsu text (ruling M4c-Q85)
+        let text = "more than 67108864 bytes of blocking queries forwarded by this server";
+        for body in [full, read(1)] {
+            let (refused, took) = timed(f, "KVS.Get", &body).await;
+            assert!(
+                matches!(&refused, Err(CallError::Remote(e)) if e == text),
+                "{refused:?}"
+            );
+            assert!(took <= AT_ONCE, "{took:?}");
+        }
+        wait_until("the reads to end", || s.detached_reads() == 0).await?;
+        rpc(&addr(f), "KVS.Get", &read(1)).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn blocking_reads_beyond_one_session_are_all_served() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let shared = Handoff::default();
+    // rpc.md §9.6: one agent keeps 150 to 201 blocking reads open; three IPs, 100 each.
+    for host in ["c1", "c2"] {
+        let shared = std::sync::Arc::clone(&shared);
+        sim.client(host, async move {
+            wait_until("the cluster", || shared.lock().unwrap().is_some()).await?;
+            let (f, read) = shared.lock().unwrap().clone().unwrap();
+            for r in spread(f, &read, 100) {
+                r.await??;
+            }
+            Ok(())
+        });
+    }
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let read = blocked(&c, f, Duration::from_secs(2));
+        *shared.lock().unwrap() = Some((f, read.clone()));
+        let start = Instant::now();
+        let mine = spread(f, &read, 100);
+        let s = c.server(f).unwrap();
+        wait_until("300 detached reads", || s.detached_reads() == 300).await?;
+        // ruling: M4c-Q85: 300 calls overflow one session's 256 streams, so a second opens.
+        assert_eq!(sessions_from(&c, leader, f), 2, "{:?}", c.accepted(leader));
+        for r in mine {
+            let reply: IndexedDirEntries = de(&r.await??);
+            assert!(reply.known_leader);
+        }
+        // Each served after its full wait, none refused or queued behind another.
+        at(
+            start.elapsed(),
+            Duration::from_secs(2),
+            Duration::from_millis(125),
+        );
+        wait_until("the reads to end", || s.detached_reads() == 0).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn forwarded_blocking_reply_over_16_mib_fails() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (_, f) = up(&c).await?;
+        // Five entries of 3.5 MiB: their list is a reply of over 16 MiB.
+        for i in 0..5 {
+            let value = vec![b'x'; 7 << 19];
+            c.propose(&c.all(), kv_set(&format!("big/{i}"), value))
+                .await?;
+        }
+        c.converged(&c.all()).await?;
+        // Behind the index, so the leader answers at once, on a blocking session.
+        let list = |key: &str| {
+            enc(&KeyRequest {
+                key: key.into(),
+                min_query_index: 1,
+                ..KeyRequest::default()
+            })
+        };
+        // ruling: M4c-Q86: the blocking session takes replies of at most 16 MiB.
+        let failed = match rpc(&addr(f), "KVS.List", &list("big/")).await {
+            Err(CallError::Remote(e)) => e,
+            Ok(reply) => format!("a reply of {} bytes", reply.len()),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            failed.starts_with(&format!("{PREFIX}RPC reply: ")),
+            "{failed}"
+        );
+        // The next read is served.
+        let one: IndexedDirEntries = de(&rpc(&addr(f), "KVS.List", &list("big/0")).await?);
+        assert_eq!(one.entries.unwrap().len(), 1);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn detached_reads_stop_at_shutdown() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let read = blocked(&c, f, Duration::from_secs(60));
+        let reads: Vec<_> = (0..3)
+            .map(|_| {
+                let read = read.clone();
+                tokio::spawn(async move { rpc(&addr(f), "KVS.Get", &read).await })
+            })
+            .collect();
+        let s = c.take(f).unwrap();
+        wait_until("3 detached reads", || s.detached_reads() == 3).await?;
+        let start = Instant::now();
+        s.clone().shutdown().await;
+        // No detached read outlives `shutdown`: back to the baseline at once, not after 60 s.
+        wait_until("the baseline", || s.detached_reads() == 0).await?;
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+        for r in reads {
+            // Answered `No cluster leader`, or cut with the session.
+            assert!(r.await?.is_err());
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}

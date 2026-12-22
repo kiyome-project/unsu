@@ -1,0 +1,426 @@
+//! The RPC endpoints (`rpc.md` §5.1): the datacenter check, the route to the leader
+//! (`rpc.md` §9.3, §9.4), then the method.
+
+mod kvs;
+mod read;
+mod session;
+mod txn;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use kiyome_codec::Options;
+use kiyome_rpc::{CallError, ErrorReply, Reply};
+use kiyome_state::WatchSet;
+use serde::Serialize;
+use tokio::time::Instant;
+use unsu_fsm::{Applied, MessageType};
+use unsu_rpc::{
+    Class, FORWARDED, Method, NO_LEADER, NO_PATH, Request, status_leader_reply, status_peers_reply,
+};
+use unsu_state::{Snapshot, Table};
+use unsu_structs::QueryMeta;
+
+use crate::forward::Leader;
+use crate::listen::IpSlot;
+use crate::{ProposeError, Server};
+use read::{WithMeta, block, longest_wait, query_meta, wait_time};
+
+/// Why an endpoint did not answer:
+/// - `NotLeader`: unsu's own check found no leadership before proposing, so the call is
+///   routed again;
+/// - `Changed`: the leadership was lost after the proposal, so it is never sent again (ruling
+///   M4c-Q83);
+/// - `Timeout`: the proposal timed out, which at the hold's end is `No cluster leader` (review
+///   M3);
+/// - `Reply`: the endpoint's error reply.
+pub(crate) enum Refusal {
+    NotLeader,
+    Changed,
+    Timeout(ErrorReply),
+    Reply(ErrorReply),
+}
+
+impl From<ErrorReply> for Refusal {
+    fn from(e: ErrorReply) -> Self {
+        Self::Reply(e)
+    }
+}
+
+/// An endpoint's answer.
+type Served = Result<Vec<u8>, Refusal>;
+
+/// `rpc.md` §9.3: after the hold, with the empty-map body; the stream stays open.
+fn no_leader() -> Reply {
+    Err(ErrorReply::from(NO_LEADER))
+}
+
+/// The most forwarded blocking reads one client IP has in flight on a follower: above the 150
+/// to 201 one agent keeps open (`rpc.md` §9.6).
+// ruling: M4c-Q85 (supersedes Q81's count)
+const BLOCKING_PER_IP: usize = 512;
+
+/// The most detached forwarded blocking reads on a follower, all clients together: the 16
+/// blocking sessions of 256 streams each (`forward::BLOCKING_SESSIONS`).
+// ruling: M4c-Q85 (supersedes Q84's count)
+pub(crate) const DETACHED_MAX: usize = 4096;
+
+/// The most bytes of bodies the detached forwarded blocking reads of a follower keep, all
+/// together. It counts bodies only: while a reply comes back, each read also holds that reply,
+/// which a blocking-read session takes up to its `max_value` of 16 MiB (ruling M4c-Q86), so
+/// the memory can briefly reach that much per read (final review m5).
+// ruling: M4c-Q85
+pub(crate) const DETACHED_BYTES: usize = 64 << 20;
+
+/// The largest body of a forwarded blocking read, which its detached task keeps a copy of.
+// ruling: M4c-Q84
+const DETACHED_BODY_MAX: usize = 64 << 10;
+
+/// A write that may have reached a leader that lost its leadership (rulings M4c-Q82, Q83);
+/// after Consul's prefix (rpc.md §9.4).
+// unsu text
+const LEADER_CHANGED: &str = "the leader changed during the call";
+
+fn leader_changed() -> Reply {
+    Err(ErrorReply::from(format!("{FORWARDED}{LEADER_CHANGED}")))
+}
+
+impl Server {
+    /// Answers `request` from `peer`. `body` is the request as it came, kept for forwarding.
+    pub(crate) async fn handle(&self, request: Request, body: Vec<u8>, peer: SocketAddr) -> Reply {
+        // ruling: M4c-Q56: before anything else; empty or missing is local (rpc.md §9.16 h).
+        let dc = request.datacenter();
+        if !dc.is_empty() && dc != self.0.config.datacenter {
+            return Err(ErrorReply::from(NO_PATH.to_owned()));
+        }
+        // ruling: M4c-Q61, Q72: the hold runs from the call's arrival.
+        let hold = self.0.config.performance.rpc_hold_timeout;
+        let mut deadline = Instant::now() + hold;
+        let method = request.method();
+        let class = method.class();
+        let options = request.read_options();
+        let stale = class == Class::Read && options.is_some_and(|o| o.allow_stale);
+        // rpc.md §9.3: `Status.*` at once; ruling: M4c-Q59: stale reads here.
+        let local = class == Class::Status || stale;
+        // ruling: M4c-Q73: a stale read waits for state of the leader's term. Final review I2:
+        // read from the metrics, not the machine, whose mutex an apply batch or a snapshot
+        // install holds for as long as it runs.
+        let unsynced = self.0.raft.metrics().borrow().last_applied.is_none();
+        if stale && unsynced && !self.await_synced(deadline).await {
+            return no_leader();
+        }
+        let consistent = options.is_some_and(|o| o.require_consistent);
+        let blocking = options.filter(|o| o.min_query_index > 0);
+        loop {
+            let seen = self.0.raft.metrics().borrow().clone();
+            let here = local
+                || match self
+                    .await_leader(deadline.saturating_duration_since(Instant::now()))
+                    .await
+                {
+                    None => return no_leader(),
+                    Some(Leader::Other(addr)) => {
+                        // ruling: M4c-Q84: the detached task keeps a copy of the body.
+                        if blocking.is_some() && body.len() > DETACHED_BODY_MAX {
+                            // unsu text
+                            return Err(ErrorReply::from(format!(
+                                "a forwarded blocking query body is limited to {DETACHED_BODY_MAX} bytes"
+                            )));
+                        }
+                        // ruling: M4c-Q81, Q85: refused, not queued.
+                        let slot = blocking.map(|_| {
+                            IpSlot::take(&self.0.blocking_ips, peer.ip(), BLOCKING_PER_IP)
+                        });
+                        if matches!(slot, Some(None)) {
+                            // unsu text
+                            return Err(ErrorReply::from(format!(
+                                "more than {BLOCKING_PER_IP} blocking queries forwarded for this address"
+                            )));
+                        }
+                        // ruling: M4c-Q82: the call's own deadline.
+                        let extra = blocking
+                            .map_or(self.0.propose_timeout, |o| longest_wait(o.max_query_time));
+                        let until = deadline + extra;
+                        let forwarded = match slot.flatten() {
+                            // ruling: M4c-Q81 (amended): a blocking read runs detached, holding
+                            // its slot and its stream to the leader until the leader answers or
+                            // `until` passes, whatever the client does; the client only awaits it.
+                            Some(slot) => match self.detached(slot, &addr, method, &body, until) {
+                                Ok(detached) => detached.await,
+                                Err(refused) => return Err(refused),
+                            },
+                            None => self.forward(&addr, method, &body, false, until).await,
+                        };
+                        match forwarded {
+                            Some(reply) => return reply,
+                            // ruling: M4c-Q83: a write may have applied on the old leader, so
+                            // it is never sent twice.
+                            None if class == Class::Write => return leader_changed(),
+                            // ruling: M4c-Q82: a read is routed again, under a new hold.
+                            None => {
+                                deadline = Instant::now() + hold;
+                                continue;
+                            }
+                        }
+                    }
+                    // ruling: M4c-Q59: a consistent read after a confirmed leadership.
+                    Some(Leader::Me) => !consistent || self.linearizable(deadline).await,
+                };
+            if here {
+                // Review M3: a write ends with the hold; a blocking read keeps its own wait. A
+                // write still queued on a backlogged but healthy leader at the hold's end
+                // answers `No cluster leader` too, not the Q30 text: one hold per call.
+                let served = if class == Class::Write {
+                    let served = tokio::time::timeout_at(deadline, self.serve(&request)).await;
+                    served.unwrap_or_else(|_| Err(ErrorReply::from(NO_LEADER).into()))
+                } else {
+                    self.serve(&request).await
+                };
+                let ended = Instant::now() >= deadline;
+                match served {
+                    Ok(reply) => return Ok(reply),
+                    Err(Refusal::Timeout(_) | Refusal::Changed) if ended => return no_leader(),
+                    // ruling: M4c-Q83: proposed, so not routed again.
+                    Err(Refusal::Changed) => return leader_changed(),
+                    Err(Refusal::Timeout(e) | Refusal::Reply(e)) => return Err(e),
+                    Err(Refusal::NotLeader) => {}
+                }
+            }
+            // ruling: M4c-Q72: tried again on the next change of the metrics.
+            if !self.moved(&seen, deadline).await {
+                return no_leader();
+            }
+        }
+    }
+
+    /// Runs a forwarded blocking read detached, with its client IP's `slot` and permits for
+    /// its count and its body's bytes, or refuses it at once when either bound is full (rulings
+    /// M4c-Q84, Q85). The future gives what [`forward`](Self::forward) gives.
+    fn detached(
+        &self,
+        slot: IpSlot,
+        addr: &str,
+        method: Method,
+        body: &[u8],
+        until: Instant,
+    ) -> Result<impl Future<Output = Option<Reply>> + use<>, ErrorReply> {
+        let Ok(permit) = Arc::clone(&self.0.detached).try_acquire_owned() else {
+            // unsu text
+            return Err(ErrorReply::from(format!(
+                "more than {DETACHED_MAX} blocking queries forwarded by this server"
+            )));
+        };
+        // The body is at most DETACHED_BODY_MAX, so it fits a u32.
+        let bytes = u32::try_from(body.len()).ok().and_then(|n| {
+            Arc::clone(&self.0.detached_bytes)
+                .try_acquire_many_owned(n)
+                .ok()
+        });
+        let Some(bytes) = bytes else {
+            // unsu text
+            return Err(ErrorReply::from(format!(
+                "more than {DETACHED_BYTES} bytes of blocking queries forwarded by this server"
+            )));
+        };
+        let (server, addr, body) = (self.clone(), addr.to_owned(), body.to_vec());
+        let detached = tokio::spawn(async move {
+            let (_slot, _permit, _bytes) = (slot, permit, bytes);
+            // Stopped by `shutdown`, answered as no leader.
+            let forwarded = server.forward(&addr, method, &body, true, until);
+            let run = server.0.stop.run_until_cancelled(forwarded).await;
+            run.unwrap_or_else(|| Some(no_leader()))
+        });
+        // The task does not panic; a cancelled one answers as no leader.
+        Ok(async move { detached.await.unwrap_or_else(|_| Some(no_leader())) })
+    }
+
+    /// Whether `ensure_linearizable` confirmed this server's leadership before `deadline`.
+    async fn linearizable(&self, deadline: Instant) -> bool {
+        let confirmed = tokio::time::timeout_at(deadline, self.0.raft.ensure_linearizable());
+        matches!(confirmed.await, Ok(Ok(_)))
+    }
+
+    /// The leader's reply to the client's `body`, or the call's failure with one prefix
+    /// (`rpc.md` §9.4, ruling M4c-Q60), ended at `until` (ruling M4c-Q82). `None` when this
+    /// server sees another leader first: the sessions to `addr` are dropped, and so is the
+    /// call. A client that goes away drops this future too, and with it the stream to the
+    /// leader (ruling M4c-Q81).
+    // shortcut: the leader keeps serving a dropped call until it answers, and a client stream
+    // reset alone does not drop it; both need kiyome-rpc to cancel a router call on a reset
+    // (its next release, ruling M4c-Q81).
+    async fn forward(
+        &self,
+        addr: &str,
+        method: Method,
+        body: &[u8],
+        blocking: bool,
+        until: Instant,
+    ) -> Option<Reply> {
+        let call = self.0.forward.call(addr, method.name(), body, blocking);
+        let leader = Some(Leader::Other(addr.to_owned()));
+        let changed = self.wait_for(until, |m| (self.leader_of(m) != leader).then_some(()));
+        let called: Result<Vec<u8>, CallError> = tokio::select! {
+            called = tokio::time::timeout_at(until, call) => {
+                // ruling: M4c-Q82: the session may have gone silent, which the pool, without a
+                // call timeout of its own, does not notice; calls in flight keep the old pools.
+                if called.is_err() {
+                    self.0.forward.forget(addr);
+                }
+                called.unwrap_or(Err(CallError::Timeout))
+            }
+            Some(()) = changed => {
+                self.0.forward.forget(addr);
+                return None;
+            }
+        };
+        Some(called.map_err(prefixed))
+    }
+
+    /// Runs `request`'s method on this server.
+    async fn serve(&self, request: &Request) -> Served {
+        match request {
+            Request::StatusLeader(_) => Ok(status_leader_reply(self.leader_addr().as_deref())),
+            Request::StatusPeers(_) => Ok(status_peers_reply(&self.peers())),
+            Request::KvsGet(r) => Ok(self.kvs_get(r).await?),
+            Request::KvsList(r) => Ok(self.kvs_list(r).await?),
+            Request::KvsListKeys(r) => Ok(self.kvs_list_keys(r).await?),
+            Request::KvsApply(r) => self.kvs_apply(r).await,
+            Request::SessionGet(r) => Ok(self.session_get(r).await?),
+            Request::SessionList(r) => Ok(self.session_list(r).await?),
+            Request::SessionNodeSessions(r) => Ok(self.node_sessions(r).await?),
+            Request::SessionRenew(r) => Ok(self.session_renew(r)?),
+            Request::SessionApply(r) => self.session_apply((**r).clone()).await,
+            Request::TxnApply(r) => self.txn_apply(r).await,
+        }
+    }
+
+    /// Runs a read with the blocking of `min_index` and `max_query_time` (ruling M4c-Q58),
+    /// and gives its answer with the query meta.
+    async fn read<T>(
+        &self,
+        min_index: u64,
+        max_query_time: i64,
+        mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64),
+    ) -> (T, QueryMeta) {
+        let wait = wait_time(max_query_time, &*self.0.rng);
+        // ruling: M4c-Q57 (amended): at least 1, as a fresh cluster shows (http-api.md
+        // §3.4.2), so a read blocked on a table never written waits instead of spinning.
+        let at_least_1 = |s: &Snapshot, set: &mut WatchSet<Table>| {
+            let (answer, index) = run(s, set);
+            (answer, index.max(1))
+        };
+        let (answer, index) = block(&self.reader(), min_index, wait, at_least_1).await;
+        let (known_leader, last_contact) = self.contact_meta();
+        // rpc.md §9.16 g: `ConsistencyLevel` "" in every mode; ruling: M4c-Q62.
+        (answer, query_meta(index, known_leader, last_contact, ""))
+    }
+}
+
+/// The prefix of a state refusal of `KVS.Apply` (`rpc.md` §9.12; ruling M4c-Q65).
+pub(crate) const RAFT_APPLY_FAILED: &str = "raft apply failed: ";
+/// The prefix of a state refusal of `Session.Apply` (`rpc.md` §9.12; ruling M4c-Q65).
+pub(crate) const APPLY_FAILED: &str = "apply failed: ";
+
+/// The Raft entry of `request`: the type byte, then its msgpack body.
+fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<u8>, ErrorReply> {
+    let mut entry = vec![kind.id()];
+    let body = kiyome_codec::to_vec_with(request, Options::consul())
+        .map_err(|e| ErrorReply::from(e.to_string()))?;
+    entry.extend(body);
+    Ok(entry)
+}
+
+/// A failed proposal, answered with `prefix` (ruling M4c-Q65) unless [`handle`] routes it
+/// again or ends its hold.
+///
+/// [`handle`]: Server::handle
+fn refused(prefix: &str, e: ProposeError) -> Refusal {
+    match e {
+        ProposeError::NotLeader { .. } => Refusal::NotLeader,
+        ProposeError::LeaderChanged { .. } => Refusal::Changed,
+        ProposeError::Timeout => Refusal::Timeout(failed(prefix, e)),
+        // Final review m2: a halt reason or a Raft error can carry paths and I/O errors, so the
+        // client gets a fixed text and the log the detail.
+        ProposeError::Halted(_) | ProposeError::Raft(_) => {
+            tracing::warn!("write refused: {e}");
+            // unsu text
+            let text = if matches!(e, ProposeError::Halted(_)) {
+                "internal error: the server cannot apply writes"
+            } else {
+                "internal error: raft"
+            };
+            Refusal::Reply(failed(prefix, text))
+        }
+        e => Refusal::Reply(failed(prefix, e)),
+    }
+}
+
+/// A forwarding failure with Consul's prefix once (`rpc.md` §9.4, ruling M4c-Q60): the
+/// leader's text, which carries it already when the leader answered [`leader_changed`], or
+/// the error's own.
+fn prefixed(e: CallError) -> ErrorReply {
+    let text = match e {
+        CallError::Remote(text) => text,
+        other => other.to_string(),
+    };
+    if text.starts_with(FORWARDED) {
+        ErrorReply::from(text)
+    } else {
+        ErrorReply::from(format!("{FORWARDED}{text}"))
+    }
+}
+
+/// `prefix` and `e`, as an endpoint error.
+fn failed(prefix: &str, e: impl std::fmt::Display) -> ErrorReply {
+    ErrorReply::from(format!("{prefix}{e}"))
+}
+
+/// An answer the apply of the method's entry never gives.
+fn unexpected(applied: &Applied) -> ErrorReply {
+    // unsu text
+    ErrorReply::from(format!("unexpected apply answer: {applied:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // req: WIRE-004
+    #[test]
+    fn forwarding_failures_carry_one_prefix() {
+        // rpc.md §9.4: a forwarded error gets the prefix once.
+        let text = |e| prefixed(e).text;
+        assert_eq!(
+            text(CallError::Remote("Must provide ID".into())),
+            "rpc error making call: Must provide ID"
+        );
+        // A leader that lost its leadership answers with the prefix already.
+        let changed = leader_changed().unwrap_err().text;
+        assert_eq!(text(CallError::Remote(changed.clone())), changed);
+        assert_eq!(
+            text(CallError::Timeout),
+            "rpc error making call: RPC call timed out"
+        );
+    }
+
+    // req: FSM-2
+    #[test]
+    fn internal_failures_answer_a_fixed_text() {
+        // Final review m2: the detail (a path, an I/O error) goes to the log only.
+        let text = |e| match refused(RAFT_APPLY_FAILED, e) {
+            Refusal::Reply(r) => r.text,
+            _ => String::new(),
+        };
+        let halted = ProposeError::Halted("write /var/lib/unsu/raft/snapshots/9.snap: EIO".into());
+        assert_eq!(
+            text(halted),
+            "raft apply failed: internal error: the server cannot apply writes"
+        );
+        assert_eq!(
+            text(ProposeError::Raft(
+                "storage: /var/lib/unsu/raft/raft.redb".into()
+            )),
+            "raft apply failed: internal error: raft"
+        );
+    }
+}
