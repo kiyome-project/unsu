@@ -35,7 +35,10 @@
 //!   ceiling (16 GiB of `state.bin`, 2^28 elements, and a staging of at most 4 GiB), not to the
 //!   node's own `limits.restore_*`, and its receive buffer to the archive's bound plus one
 //!   staging, about 20 GiB. A cluster without verified TLS whose state grows
-//!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26).
+//!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26). A
+//!   restore accepted at or near the ceiling can re-encode above `APPLY_RESTORE_LIMITS` in the
+//!   leader's own snapshot, so such a follower halts at its next install; keep
+//!   `limits.restore_*` below the ceiling.
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
