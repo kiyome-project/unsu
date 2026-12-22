@@ -146,8 +146,10 @@ pub struct Machine {
     dir: Arc<Path>,
     /// Held while pairs are published, read or removed.
     files: Arc<Mutex<()>>,
-    /// For user restores only (ruling M4c-Q51).
+    /// For user restores, and installs from unverified peers (rulings M4c-Q51, M4c-Q53).
     limits: RestoreLimits,
+    /// Whether Raft peers are authenticated servers (ruling M4c-Q53).
+    verified_peers: bool,
     halt: HaltCell,
     clock: Arc<dyn Clock>,
     writer: Arc<dyn SnapshotWriter>,
@@ -160,9 +162,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Machine {
     /// The machine keeping its snapshots in `dir`, from whose newest
     /// readable snapshot it starts. User restores
-    /// ([`restore_user`](Self::restore_user)) must stay within `limits`;
-    /// its own pairs and installs from the leader need not (ruling
-    /// M4c-Q51). `clock` dates the snapshots it builds.
+    /// ([`restore_user`](Self::restore_user)) must stay within `limits`,
+    /// and so must installs from the leader unless
+    /// [`with_verified_peers`](Self::with_verified_peers); its own pairs
+    /// need not (rulings M4c-Q51, M4c-Q53). `clock` dates the snapshots it
+    /// builds.
     ///
     /// # Errors
     /// [`MachineError`] when the directory cannot be read, or no pair in it
@@ -193,6 +197,7 @@ impl Machine {
             dir: Arc::from(dir),
             files: Arc::default(),
             limits,
+            verified_peers: false,
             halt,
             clock,
             writer: Arc::new(ConsulArchive),
@@ -200,8 +205,9 @@ impl Machine {
         let mut loaded = Ok(());
         let mut unreadable = Vec::new();
         for &n in pairs.iter().rev() {
-            loaded =
-                read_pair(dir, n).and_then(|(meta, data)| machine.load(&meta, &data).map(drop));
+            // ruling: M4c-Q51: the node's own pairs are not limited.
+            loaded = read_pair(dir, n)
+                .and_then(|(meta, data)| machine.load(&meta, &data, NO_RESTORE_LIMITS).map(drop));
             match &loaded {
                 Ok(()) => break,
                 Err(e) if is_corrupt(e) => unreadable.push(n),
@@ -224,6 +230,24 @@ impl Machine {
     pub fn with_writer(mut self, writer: Arc<dyn SnapshotWriter>) -> Self {
         self.writer = writer;
         self
+    }
+
+    /// This machine with installs from the leader unlimited when `verified`, that is when every
+    /// Raft peer is authenticated as a server (`verify_server_hostname` with TLS); otherwise an
+    /// install and its receive buffer are held to the restore limits (ruling M4c-Q53).
+    #[must_use]
+    pub fn with_verified_peers(mut self, verified: bool) -> Self {
+        self.verified_peers = verified;
+        self
+    }
+
+    /// The limits of an install from the leader (ruling M4c-Q53).
+    fn install_limits(&self) -> RestoreLimits {
+        if self.verified_peers {
+            NO_RESTORE_LIMITS
+        } else {
+            self.limits
+        }
     }
 
     /// The committed state.
@@ -265,12 +289,11 @@ impl Machine {
     /// Replaces the state with the archive `data` that `meta` describes, and
     /// returns the pair number to keep it under (drawn in the same lock). A
     /// refused archive changes nothing.
-    fn load(&self, meta: &Meta, data: &[u8]) -> Result<u64, MachineError> {
+    fn load(&self, meta: &Meta, data: &[u8], limits: RestoreLimits) -> Result<u64, MachineError> {
         let base = base_of(&meta.snapshot_id)
             .ok_or_else(|| MachineError::SnapshotId(meta.snapshot_id.clone()))?;
         let mut inner = lock(&self.inner);
-        // ruling: M4c-Q51; the node's own pair, or its leader's.
-        match inner.fsm.restore_within(data, NO_RESTORE_LIMITS) {
+        match inner.fsm.restore_within(data, limits) {
             // Index 0: no write precedes the snapshot's last log ID, and this
             // store is at an earlier log ID (or is new), so it is empty too.
             Ok(_) | Err(SnapshotError::Install(kiyome_state::Error::ZeroIndex)) => {}
@@ -545,9 +568,14 @@ impl RaftStateMachine<TypeConfig> for Machine {
     }
 
     async fn begin_receiving_snapshot(&mut self) -> Result<Box<SnapshotBuf>, StorageError<u128>> {
-        // ruling: M4c-Q51: a leader's snapshot is not held to the restore
-        // limits, so neither is the buffer it is received into (M4c-Q15).
-        Ok(Box::new(SnapshotBuf::new(u64::MAX)))
+        // ruling: M4c-Q53, M4c-Q15: the buffer holds the compressed archive, under the
+        // limits of the install.
+        let a = self.install_limits().archive;
+        let max = a
+            .state_bin
+            .saturating_add(a.small_member.saturating_mul(2))
+            .saturating_add(1 << 20);
+        Ok(Box::new(SnapshotBuf::new(max)))
     }
 
     async fn install_snapshot(
@@ -561,7 +589,9 @@ impl RaftStateMachine<TypeConfig> for Machine {
             self.halt.set(format!("snapshot install {what}: {e}"));
             write_error(&e)
         };
-        let n = self.load(meta, &data).map_err(|e| halt("refused", e))?;
+        let n = self
+            .load(meta, &data, self.install_limits())
+            .map_err(|e| halt("refused", e))?;
         write_synced(&tmp(&path(&self.dir, n, "snap")), |f| {
             Ok(f.write_all(&data)?)
         })

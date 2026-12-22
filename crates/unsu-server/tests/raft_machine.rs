@@ -716,17 +716,17 @@ async fn snapshot_buf_bounds_relative_seeks() {
     let mut buf = SnapshotBuf::new(1024);
     buf.write_all(&[1; 100]).await.unwrap();
     let invalid = |e: std::io::Error| assert_eq!(e.kind(), ErrorKind::InvalidInput);
-    // From the end (100).
-    invalid(buf.seek(SeekFrom::End(925)).await.unwrap_err());
+    // From the end (100); past it is a gap (ruling M4c-Q53).
+    invalid(buf.seek(SeekFrom::End(1)).await.unwrap_err());
     invalid(buf.seek(SeekFrom::End(i64::MAX)).await.unwrap_err());
     invalid(buf.seek(SeekFrom::End(-101)).await.unwrap_err());
-    assert_eq!(buf.seek(SeekFrom::End(924)).await.unwrap(), 1024);
-    // From the current position (1024, then 10).
+    assert_eq!(buf.seek(SeekFrom::End(0)).await.unwrap(), 100);
+    // From the current position (100, then 10).
     invalid(buf.seek(SeekFrom::Current(1)).await.unwrap_err());
-    assert_eq!(buf.seek(SeekFrom::Current(-1014)).await.unwrap(), 10);
-    invalid(buf.seek(SeekFrom::Current(1015)).await.unwrap_err());
+    assert_eq!(buf.seek(SeekFrom::Current(-90)).await.unwrap(), 10);
+    invalid(buf.seek(SeekFrom::Current(91)).await.unwrap_err());
     invalid(buf.seek(SeekFrom::Current(-11)).await.unwrap_err());
-    assert_eq!(buf.seek(SeekFrom::Current(1014)).await.unwrap(), 1024);
+    assert_eq!(buf.seek(SeekFrom::Current(90)).await.unwrap(), 100);
     assert_eq!(buf.into_inner().len(), 100);
 }
 
@@ -801,8 +801,32 @@ async fn own_snapshot_over_the_restore_limit_still_opens() {
 
 // req: RFT-003, FSM-3
 #[tokio::test]
-async fn leader_install_ignores_the_restore_limit() {
-    // ruling: M4c-Q51.
+async fn install_with_verify_server_hostname_is_unlimited() {
+    // ruling: M4c-Q53: peers are authenticated servers, so the leader's snapshot is not limited.
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    a.apply(vec![membership(1), kv_set(2, "a"), kv_set(3, "b")])
+        .await
+        .unwrap();
+    let snap = a
+        .get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    let halt = HaltCell::default();
+    let mut b = Machine::open(b_dir.path(), TINY, halt.clone(), clock())
+        .unwrap()
+        .with_verified_peers(true);
+    transfer(snap, &mut b).await.unwrap();
+    assert_eq!(halt.get(), None);
+    assert_eq!(**b.reader().snapshot(), **a.reader().snapshot());
+}
+
+// req: RFT-003, FSM-3, FSM-2
+#[tokio::test]
+async fn install_without_verified_peers_uses_the_restore_limits() {
+    // ruling: M4c-Q53: an unauthenticated peer's snapshot is held to the restore limits.
     let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut a = open(a_dir.path(), clock());
     a.apply(vec![membership(1), kv_set(2, "a"), kv_set(3, "b")])
@@ -816,7 +840,64 @@ async fn leader_install_ignores_the_restore_limit() {
         .unwrap();
     let halt = HaltCell::default();
     let mut b = Machine::open(b_dir.path(), TINY, halt.clone(), clock()).unwrap();
-    transfer(snap, &mut b).await.unwrap();
-    assert_eq!(halt.get(), None);
-    assert_eq!(**b.reader().snapshot(), **a.reader().snapshot());
+    b.apply(vec![kv_set(1, "x")]).await.unwrap();
+    b.get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    let before = pairs(b_dir.path());
+    assert!(transfer(snap, &mut b).await.is_err());
+    // ruling: M4c-Q26: a refused install halts, and nothing is deleted.
+    let reason = halt.get().unwrap();
+    assert!(reason.starts_with("snapshot install refused: "), "{reason}");
+    assert!(reason.contains("limit"), "{reason}");
+    assert_eq!(b.applied(), Some(log_id(1)));
+    assert_eq!(pairs(b_dir.path()), before);
+    // The receive buffer is capped by the limits too (M4c-Q15).
+    let mut buf = b.begin_receiving_snapshot().await.unwrap();
+    let cap = 16 + 2 * 16 + (1 << 20);
+    buf.write_all(&vec![0; cap]).await.unwrap();
+    let err = buf.write_all(&[0]).await.unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::FileTooLarge);
+}
+
+// req: RFT-003, ARC-6
+#[tokio::test]
+async fn snapshot_buf_refuses_gaps() {
+    // ruling: M4c-Q53: the buffer grows only with bytes received.
+    let mut buf = SnapshotBuf::new(u64::MAX);
+    buf.write_all(&[1; 10]).await.unwrap();
+    let invalid = |e: std::io::Error| assert_eq!(e.kind(), ErrorKind::InvalidInput);
+    invalid(buf.seek(SeekFrom::Start(11)).await.unwrap_err());
+    invalid(buf.seek(SeekFrom::End(1)).await.unwrap_err());
+    invalid(buf.seek(SeekFrom::Current(1)).await.unwrap_err());
+    assert_eq!(buf.seek(SeekFrom::Start(10)).await.unwrap(), 10);
+    buf.write_all(&[2; 5]).await.unwrap();
+    assert_eq!(buf.seek(SeekFrom::Start(3)).await.unwrap(), 3);
+    buf.write_all(&[3; 2]).await.unwrap();
+    assert_eq!(
+        buf.into_inner(),
+        [1, 1, 1, 3, 3, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
+    );
+}
+
+// req: RFT-003, ARC-6
+#[tokio::test]
+async fn one_frame_with_a_huge_offset_is_refused() {
+    // ruling: M4c-Q53. openraft seeks to the chunk's offset, then writes it: an offset of
+    // 1 TiB must fail before the write could zero-fill up to it.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock()).with_verified_peers(true);
+    let mut buf = m.begin_receiving_snapshot().await.unwrap();
+    let start = std::time::Instant::now();
+    let err = buf.seek(SeekFrom::Start(1 << 40)).await.unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidInput);
+    // The refused seek moved nothing: the chunk lands at 0, and nothing large is allocated.
+    let err = buf
+        .write_all(&[0; 100])
+        .await
+        .map(|()| buf.into_inner().capacity());
+    assert!(matches!(err, Ok(c) if c < 1 << 20), "{err:?}");
+    assert!(start.elapsed() < Duration::from_secs(1));
 }

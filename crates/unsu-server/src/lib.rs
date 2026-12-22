@@ -14,11 +14,13 @@
 //!   connections each) can hold all of [`raft::RAFT_BUDGET`] for up to
 //!   `limits.rpc_client_timeout` (60 s), so real peers' frames are refused and retried. TLS
 //!   with `verify_server_hostname` is the defence: authorization comes before any permit.
-//! - **Restore limits are for user restores only** (ruling M4c-Q51). The node's own snapshot
-//!   pairs and Raft installs from the leader are read with no size or element limit, so a
-//!   cluster that grows past `limits.restore_max_*` still restarts and catches up. A hostile
-//!   Raft peer without TLS can therefore exhaust a follower's memory with an install (inside
-//!   the risk above).
+//! - **Restore limits and installs** (rulings M4c-Q51, M4c-Q53). The node's own snapshot pairs
+//!   are read with no size or element limit, so a node always restarts. A Raft install from
+//!   the leader is unlimited only when peers are authenticated servers (TLS with
+//!   `verify_server_hostname`); otherwise the install and its receive buffer are held to
+//!   `limits.restore_max_bytes` and `limits.restore_max_elements`. A cluster without verified
+//!   TLS whose state exceeds those limits must raise them to catch up its followers: a refused
+//!   install halts the follower (M4c-Q26).
 
 mod listen;
 mod propose;

@@ -309,7 +309,9 @@ impl Server {
             opts.restore_limits(),
             halt.clone(),
             Arc::clone(env.clock()),
-        )?;
+        )?
+        // ruling: M4c-Q53: peers are authenticated servers only with TLS and verify_server_hostname.
+        .with_verified_peers(opts.tls.as_ref().is_some_and(|t| t.verify_server_hostname));
         let log = RedbLogStore::<TypeConfig>::open(raft_dir.join("raft.redb"))?;
         let connector = RaftConnector {
             net: net.clone(),
