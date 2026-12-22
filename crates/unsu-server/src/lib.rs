@@ -35,6 +35,10 @@
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
 //!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
 //!   flight on one session (`rpc.md` §9.6).
+//! - **Detached read replies** (ruling M4c-Q86). Each reply to a forwarded blocking read is
+//!   at most 16 MiB, but their total is not bounded: one KV change can wake all 4096 detached
+//!   reads at once. A bound needs a reply-byte budget hook in the kiyome-rpc client pool, due
+//!   in its next release before M4c-2b merges.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.

@@ -67,8 +67,8 @@ pub(crate) const DETACHED_MAX: usize = 4096;
 
 /// The most bytes of bodies the detached forwarded blocking reads of a follower keep, all
 /// together. It counts bodies only: while a reply comes back, each read also holds that reply,
-/// which the forwarding pool takes up to its `max_value` of 64 MiB (ruling M4c-Q60), so the
-/// memory can briefly reach that much per read (final review m5).
+/// which a blocking-read session takes up to its `max_value` of 16 MiB (ruling M4c-Q86), so
+/// the memory can briefly reach that much per read (final review m5).
 // ruling: M4c-Q85
 pub(crate) const DETACHED_BYTES: usize = 64 << 20;
 

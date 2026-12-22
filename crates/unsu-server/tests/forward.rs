@@ -17,7 +17,7 @@ use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{CallError, EMPTY_MAP, Pool, PoolConfig, Preamble, TurmoilNet};
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, ELECTION_MAX, Opts, Raw, Result, TICK, addr, enc, isolate, register, rpc, sim,
+    Cluster, ELECTION_MAX, Opts, Raw, Result, TICK, addr, enc, isolate, kv_set, register, rpc, sim,
     wait_until,
 };
 use tokio::time::Instant;
@@ -1162,6 +1162,46 @@ fn blocking_reads_beyond_one_session_are_all_served() {
             Duration::from_millis(125),
         );
         wait_until("the reads to end", || s.detached_reads() == 0).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn forwarded_blocking_reply_over_16_mib_fails() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (_, f) = up(&c).await?;
+        // Five entries of 3.5 MiB: their list is a reply of over 16 MiB.
+        for i in 0..5 {
+            let value = vec![b'x'; 7 << 19];
+            c.propose(&c.all(), kv_set(&format!("big/{i}"), value))
+                .await?;
+        }
+        c.converged(&c.all()).await?;
+        // Behind the index, so the leader answers at once, on a blocking session.
+        let list = |key: &str| {
+            enc(&KeyRequest {
+                key: key.into(),
+                min_query_index: 1,
+                ..KeyRequest::default()
+            })
+        };
+        // ruling: M4c-Q86: the blocking session takes replies of at most 16 MiB.
+        let failed = match rpc(&addr(f), "KVS.List", &list("big/")).await {
+            Err(CallError::Remote(e)) => e,
+            Ok(reply) => format!("a reply of {} bytes", reply.len()),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            failed.starts_with(&format!("{PREFIX}RPC reply: ")),
+            "{failed}"
+        );
+        // The next read is served.
+        let one: IndexedDirEntries = de(&rpc(&addr(f), "KVS.List", &list("big/0")).await?);
+        assert_eq!(one.entries.unwrap().len(), 1);
         Ok(())
     });
     sim.run().unwrap();

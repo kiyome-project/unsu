@@ -26,6 +26,11 @@ const STREAMS: usize = 256;
 /// The most sessions to one leader for blocking reads (ruling M4c-Q85).
 pub(crate) const BLOCKING_SESSIONS: usize = 16;
 
+/// The largest reply value a blocking-read session takes: each detached read holds its reply,
+/// and one KV change can wake all of them at once.
+// ruling: M4c-Q86
+const BLOCKING_MAX_VALUE: usize = 16 << 20;
+
 /// A call to the leader, behind a trait object so `Server` is not generic over the network.
 pub(crate) trait Forward: Send + Sync {
     /// Calls `method` with the client's `body` on the leader at `addr`; `blocking` for reads
@@ -48,6 +53,8 @@ pub(crate) trait Forward: Send + Sync {
 pub(crate) struct Forwarder<N: Net> {
     net: N,
     cfg: PoolConfig,
+    /// `cfg` with [`BLOCKING_MAX_VALUE`], for the blocking-read sessions.
+    blocking_cfg: PoolConfig,
     pools: Mutex<Option<Pools<N>>>,
 }
 
@@ -89,7 +96,7 @@ impl<N: Net> Forwarder<N> {
             Some(l) if calls(l) < STREAMS || lanes.len() >= BLOCKING_SESSIONS => InFlight::new(l),
             _ => {
                 let lane = Arc::new(Lane {
-                    pool: Pool::new(self.net.clone(), self.cfg.clone()),
+                    pool: Pool::new(self.net.clone(), self.blocking_cfg.clone()),
                     calls: AtomicUsize::new(0),
                 });
                 lanes.push(Arc::clone(&lane));
@@ -153,9 +160,14 @@ pub(crate) fn forwarder<N: Net>(net: N, cfg: &Config, tls: Option<&RpcTls>) -> F
     p.header_options = Options::consul();
     // ruling: M4c-Q82: each call carries its own deadline, so the pool sets none.
     p.call_timeout = Duration::MAX;
+    let blocking_cfg = PoolConfig {
+        max_value: BLOCKING_MAX_VALUE,
+        ..p.clone()
+    };
     Forwarder {
         net,
         cfg: p,
+        blocking_cfg,
         pools: Mutex::new(None),
     }
 }
