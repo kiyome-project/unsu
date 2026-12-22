@@ -71,7 +71,12 @@ pub fn expand_query(query: &PreparedQuery, name: &str) -> Result<PreparedQuery, 
             "name.prefix" => &query.name,
             "name.suffix" => suffix,
             _ => {
-                let n: usize = v.strip_prefix("match(")?.strip_suffix(')')?.parse().ok()?;
+                let n = v.strip_prefix("match(")?.strip_suffix(')')?;
+                // ruling: M4c-Q145: ASCII digits only, so `${match(+1)}` stays as written.
+                let n: usize = n
+                    .bytes()
+                    .all(|b| b.is_ascii_digit())
+                    .then(|| n.parse().ok())??;
                 let group = captures.as_ref().and_then(|c| c.get(n));
                 group.map_or("", |m| m.as_str())
             }

@@ -628,7 +628,7 @@ fn expand_query_follows_http_api_7_2() {
     );
     let s = &mut all.service;
     s.near = "${name.suffix}".into();
-    s.peer = "${nope}".into();
+    s.peer = "${nope}${match(+1)}${match( 1)}${match(1)}".into();
     s.sameness_group = "${name.full".into();
     s.ignore_check_i_ds = Some(strs(&["c-${name.suffix}"]));
     s.failover.datacenters = Some(strs(&["${match(1)}dc"]));
@@ -642,7 +642,7 @@ fn expand_query_follows_http_api_7_2() {
             got.peer.as_str(),
             got.sameness_group.as_str()
         ),
-        ("x", "${nope}", "${name.full")
+        ("x", "${nope}${match(+1)}${match( 1)}", "${name.full")
     );
     assert_eq!(got.ignore_check_i_ds.unwrap(), ["c-x"]);
     assert_eq!(got.failover.datacenters.unwrap(), ["dc"]);
