@@ -1,14 +1,14 @@
-//! The unsu Raft stream on [`RAFT_BYTE`] (ADR-0015, ADR-0002): the dialler and the handler.
+//! The unsu Raft stream on [`RAFT_BYTE`] (ADR-0015, ADR-0002): the dialler and the peer check.
+//! `unsu-server` serves the stream itself, under its frame limits (ruling M4c-Q48).
 
 use std::io;
 use std::time::Duration;
 
 use kiyome_raft::network::Connector;
-use kiyome_raft::openraft::{Raft, RaftTypeConfig};
-use kiyome_rpc::{BoxIo, ClientTls, Conn, Net, Preamble, TlsInfo, dial};
+use kiyome_rpc::{BoxIo, ClientTls, Net, Preamble, TlsInfo, dial};
 use rustls::pki_types::ServerName;
 
-use crate::table::{RAFT_BYTE, Route};
+use crate::table::RAFT_BYTE;
 
 /// `rpc.md` §1: the TLS upgrade byte.
 const RPC_TLS: u8 = 0x03;
@@ -63,20 +63,4 @@ pub fn authorize_server_conn(
     webpki::EndEntityCert::try_from(cert)
         .and_then(|ee| ee.verify_is_valid_for_subject_name(name))
         .map_err(|_| "Raft peer refused: certificate not valid for the server name")
-}
-
-/// Serves one Raft connection after [`authorize_server_conn`], with
-/// `kiyome_raft::network::serve` (frames capped at `kiyome_raft::network::MAX_FRAME`).
-///
-/// # Errors
-/// [`io::ErrorKind::PermissionDenied`] with the refusal reason, or the I/O error of the frame.
-pub async fn serve_raft<C: RaftTypeConfig>(
-    raft: &Raft<C>,
-    conn: Conn<Route>,
-    name: &ServerName<'_>,
-    verify_server_hostname: bool,
-) -> io::Result<()> {
-    authorize_server_conn(conn.tls.as_ref(), name, verify_server_hostname)
-        .map_err(|reason| io::Error::new(io::ErrorKind::PermissionDenied, reason))?;
-    kiyome_raft::network::serve(raft, conn.io).await
 }

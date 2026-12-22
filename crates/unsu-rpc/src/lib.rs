@@ -1,7 +1,7 @@
 //! Consul RPC port; see `docs/spec/03-architecture.md` section 2.
 //!
 //! - [`table`]: Consul's dispatch table for port 8300 and the unsu Raft byte (ADR-0015).
-//! - [`raft`]: the unsu Raft stream on `0x55`, dial and serve.
+//! - [`raft`]: the unsu Raft stream on `0x55`: the dialler and the peer check.
 //! - [`router`]: the RPC-layer method parsing and errors (`rpc.md` §9.2), and [`Endpoints`].
 //! - [`decode`]: request body decoding (ruling M4c-Q21).
 //! - [`status`]: the `Status.Leader` and `Status.Peers` replies (`rpc.md` §9.3).
@@ -13,7 +13,7 @@ pub mod status;
 pub mod table;
 
 pub use decode::{BODY_MAX_ELEMENTS, decode_body};
-pub use raft::{RaftConnector, authorize_server_conn, serve_raft};
+pub use raft::{RaftConnector, authorize_server_conn};
 pub use router::{Endpoints, LISTENER_BUDGET, Method, RpcRouter, parse_method, session_config};
 pub use status::{status_leader_reply, status_peers_reply};
 pub use table::{

@@ -30,7 +30,9 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use tokio_util::compat::{Compat, FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
 use tokio_util::sync::CancellationToken;
-use unsu_rpc::{LISTENER_BUDGET, RaftConnector, Route, dispatch_table, serve_raft, session_config};
+use unsu_rpc::{
+    LISTENER_BUDGET, RaftConnector, Route, authorize_server_conn, dispatch_table, session_config,
+};
 
 /// The listener's port in the simulation (`rpc.md` §1: 8300 in the reference cluster).
 pub const PORT: u16 = 8300;
@@ -53,7 +55,7 @@ pub fn sim<'a>() -> turmoil::Sim<'a> {
         .build()
 }
 
-/// A Raft connection's TLS info and `serve_raft` outcome.
+/// A Raft connection's TLS info and serve outcome.
 pub type RaftServed = (Option<TlsInfo>, std::io::Result<()>);
 
 /// What the server host shares with the test.
@@ -63,7 +65,7 @@ pub struct Server {
     pub reports: Arc<Mutex<Vec<Report<Route>>>>,
     /// Every session's stream report, in order.
     pub streams: Arc<Mutex<Vec<StreamReport>>>,
-    /// Each Raft connection's TLS info and `serve_raft` outcome.
+    /// Each Raft connection's TLS info and serve outcome.
     pub raft: Arc<Mutex<Vec<RaftServed>>>,
     /// Each `Route::Rpc` session: the bytes the server read after the type byte, and
     /// `serve_session`'s result.
@@ -120,7 +122,7 @@ impl AsyncWrite for Tap {
 }
 
 /// Serves `Route::Rpc` with `router` under `session_config(..)`, and `Route::Raft` with
-/// `serve_raft` when a Raft node is given.
+/// `authorize_server_conn` and `kiyome_raft::network::serve` when a Raft node is given.
 #[derive(Clone)]
 pub struct Serving<R> {
     router: R,
@@ -150,7 +152,14 @@ impl<R: Router> Handler<Route> for Serving<R> {
             (Route::Raft, Some(raft)) => {
                 let tls = conn.tls.clone();
                 let name = ServerName::try_from(SERVER_NAME).unwrap();
-                let r = serve_raft(raft, conn, &name, self.verify_server_hostname).await;
+                let r =
+                    match authorize_server_conn(tls.as_ref(), &name, self.verify_server_hostname) {
+                        Ok(()) => kiyome_raft::network::serve(raft, conn.io).await,
+                        Err(reason) => Err(std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            reason,
+                        )),
+                    };
                 self.server.raft.lock().unwrap().push((tls, r));
             }
             _ => {}

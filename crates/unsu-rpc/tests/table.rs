@@ -26,7 +26,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 use unsu_rpc::{
     GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
-    GO_RAFT_REASON_ALPN_RAFT, RAFT_BYTE, Route, authorize_server_conn, dispatch_table, serve_raft,
+    GO_RAFT_REASON_ALPN_RAFT, RAFT_BYTE, Route, authorize_server_conn, dispatch_table,
 };
 
 /// ruling: M4c-Q19.
@@ -256,8 +256,7 @@ fn raft_connector_writes_0x55_then_the_frame() {
                 tls: None,
                 draining: CancellationToken::new(),
             };
-            let name = ServerName::try_from(SERVER_NAME).unwrap();
-            serve_raft(&raft, conn, &name, false).await?;
+            kiyome_raft::network::serve(&raft, conn.io).await?;
             Ok(())
         }
     });
