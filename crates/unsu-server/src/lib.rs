@@ -18,6 +18,11 @@
 //!   host that reaches port 8300 can read and write KV entries, sessions and transactions over
 //!   `0x04`. A config that turns ACLs on (`acl.enabled`, or an `acl.default_policy` other than
 //!   `allow`) refuses start rather than run open. `verify_incoming` and network ACLs are the defence.
+//! - **Unauthenticated snapshots** (rulings M4c-Q75, Q121; M4-Q11). Until ACLs exist, any host
+//!   that reaches port 8300 can read the whole state with a `0x05` save (`Op` 0), a Connect CA
+//!   private key included (`rpc.md` §6), and replace it on every server with a `0x05` restore
+//!   (`Op` 1), as in Consul with ACLs off. A config that turns ACLs on refuses start rather
+//!   than run open. `verify_incoming` and network ACLs are the defence.
 //! - **Unauthenticated operator writes** (ruling M4c-Q121). Until ACLs exist, any host that
 //!   reaches port 8300 can remove servers from the Raft membership
 //!   (`Operator.RaftRemovePeerByID`, `ByAddress`) and replace the autopilot configuration
