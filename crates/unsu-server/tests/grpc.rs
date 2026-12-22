@@ -18,7 +18,7 @@ use bytes::Bytes;
 use h2::client::SendRequest;
 use http::{HeaderMap, Request, StatusCode};
 use kiyome_raft::openraft::ServerState;
-use kiyome_rpc::EMPTY_MAP;
+use kiyome_rpc::{ClientTls, EMPTY_MAP, Preamble, TurmoilNet};
 use support::{Cluster, ELECTION_MAX, Opts, Result, TICK, addr, host, node_id, rpc, wait_until};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::time::Instant;
@@ -239,6 +239,59 @@ fn relay_waits_for_the_leaders_bound_not_the_client_timeout() {
         transfer(f, None).await?.succeeded();
         assert!(start.elapsed() > Duration::from_millis(500));
         moved_from(&c, leader).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, WIRE-006
+#[test]
+fn follower_relays_transfer_leader_over_tls() {
+    // Final review B-M4: under `verify_incoming` a plain `0x08` is refused, so the client and the
+    // follower's relay both go through `0x03`, TLS, then the inner `0x08` (rpc.md §1, §8.1).
+    let pki = support::Pki::new();
+    let hcl = pki.hcl("verify_incoming = true\n    verify_server_hostname = true");
+    let client = pki.client("client.dc1.consul");
+    let mut sim = support::sim(120);
+    let c = Cluster::start(
+        &mut sim,
+        3,
+        &Opts {
+            hcl,
+            ..Opts::default()
+        },
+    );
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        let f = c.all().into_iter().find(|i| *i != leader).unwrap();
+        let preamble = Preamble {
+            tls: Some(ClientTls {
+                byte: Some(0x03),
+                config: client,
+                server_name: "server.dc1.consul".try_into()?,
+            }),
+            byte: 0x08,
+        };
+        let io = kiyome_rpc::dial(&TurmoilNet, &addr(f), &preamble, HANDSHAKE).await?;
+        let (mut send, conn) = h2::client::handshake(io).await?;
+        tokio::spawn(conn);
+        let (response, _stream) =
+            send_call(&mut send, &host(f), TRANSFER_LEADER, message(None)).await?;
+        answer(response).await?.succeeded();
+        // Not `moved_from`: its plain `Status.Leader` is refused under `verify_incoming`.
+        wait_until("a new leader", || {
+            c.leader(&c.all()).is_some_and(|l| l != leader)
+        })
+        .await?;
+        // The relay reached the leader, on connections from the follower that start with `0x03`.
+        assert_eq!(c.server(leader).unwrap().grpc_authorities(), ["leader"]);
+        let from: Vec<u8> = c
+            .accepted(leader)
+            .into_iter()
+            .filter_map(|(p, b)| (p == turmoil_ip(f)).then_some(b))
+            .collect();
+        assert_ne!(from.len(), 0);
+        assert!(from.iter().all(|b| *b == 0x03), "{from:?}");
         Ok(())
     });
     sim.run().unwrap();
