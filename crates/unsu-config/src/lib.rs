@@ -195,7 +195,11 @@ fn read_bytes(path: &Path) -> Result<Zeroizing<Vec<u8>>, ConfigError> {
         return Err(too_big());
     }
     // The bytes may hold `encrypt` or a key; they are zeroized when dropped.
-    let mut bytes = Zeroizing::new(Vec::new());
+    // Sized up front so `read_to_end` does not reallocate, which would leave
+    // unzeroized copies (bounded: `len` is at most `MAX_FILE_BYTES` here).
+    let mut bytes = Zeroizing::new(Vec::with_capacity(
+        usize::try_from(meta.len()).map_or(0, |n| n.saturating_add(1)),
+    ));
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
         .map_err(|e| read_error(path, &e))?;

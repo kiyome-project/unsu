@@ -284,7 +284,8 @@ pub(crate) struct Report {
 
 /// Checks every key of `map` (below `prefix`) against the table: an unknown
 /// key fails, a value of the wrong type fails, and a key that is known only
-/// when case is ignored is removed with a warning.
+/// when case is ignored fails if it is a security key and is otherwise
+/// removed with a warning.
 pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<(), ConfigError> {
     let keys: Vec<String> = map.keys().cloned().collect();
     for key in keys {
@@ -311,6 +312,13 @@ pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<
                 None => {}
             }
         } else if KEYS.iter().any(|k| is_under(k.0, &path, true)) {
+            // ruling: M4c-Q23 (amended). A security key is never dropped with a warning.
+            if path.split('.').any(is_security) {
+                // unsu text
+                return Err(ConfigError::Invalid(format!(
+                    "config key {path} is refused: security keys are case-sensitive"
+                )));
+            }
             // ruling: M4c-Q23, config.md §2 observed `DataCenter` is not rejected.
             // unsu text: Consul prints no warning that was recorded.
             report.warnings.push(format!(
@@ -322,6 +330,17 @@ pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<
         }
     }
     Ok(())
+}
+
+/// Whether a key segment names a security setting, case ignored: `tls`,
+/// `encrypt*`, `verify_*` or a TLS file (ruling M4c-Q23, amended).
+fn is_security(segment: &str) -> bool {
+    let s = segment.to_ascii_lowercase();
+    matches!(
+        s.as_str(),
+        "tls" | "ca_file" | "ca_path" | "cert_file" | "key_file"
+    ) || s.starts_with("encrypt")
+        || s.starts_with("verify_")
 }
 
 /// Whether `known` is `path` or lies below it.

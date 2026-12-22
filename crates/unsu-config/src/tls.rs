@@ -11,7 +11,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
 
-use crate::config::Config;
+use crate::config::{Config, check_tls_min_version};
 use crate::error::ConfigError;
 use crate::{dir_files, read_bytes, refuse};
 
@@ -46,13 +46,30 @@ impl fmt::Debug for RpcTls {
 /// what it inherits) sets both `cert_file` and `key_file`.
 ///
 /// # Errors
-/// A file that cannot be read or holds no usable PEM, no CA in `ca_file`
-/// or `ca_path`, or a certificate and key that do not form a pair.
+/// Only one of `cert_file` and `key_file`, a `tls_min_version` other than
+/// `TLSv1_0` to `TLSv1_3`, a file that cannot be read or holds no usable
+/// PEM, no CA in `ca_file` or `ca_path`, or a certificate and key that do
+/// not form a pair.
 pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     let t = &c.tls.internal_rpc;
-    let (Some(cert_file), Some(key_file)) = (&t.cert_file, &t.key_file) else {
-        return Ok(None);
+    let (cert_file, key_file) = match (&t.cert_file, &t.key_file) {
+        (Some(cert_file), Some(key_file)) => (cert_file, key_file),
+        (None, None) => return Ok(None),
+        // A half pair would otherwise mean plaintext without a word.
+        // unsu text
+        _ => {
+            return Err(ConfigError::Invalid(
+                "tls.internal_rpc: cert_file and key_file must be set together".to_owned(),
+            ));
+        }
     };
+    // ruling: M4c-Q44, checked again: `Config` fields are public, so this one
+    // may not have come from `load` (its warning was given there).
+    check_tls_min_version(
+        "tls.internal_rpc.tls_min_version",
+        &t.tls_min_version,
+        &mut Vec::new(),
+    )?;
     // ruling: M4c-Q45. Outgoing Raft TLS verifies the server even with
     // `verify_outgoing = false` (M4c-Q22): Raft runs only between unsu
     // servers (WIRE-005), so the CA is required.
@@ -104,7 +121,7 @@ pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     };
 
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    // ruling: M4c-Q44. Config build refused other values; rustls has no
+    // ruling: M4c-Q44. Other values were refused above; rustls has no
     // TLS 1.0 or 1.1, so those mean 1.2. `TLS12` needs rustls' `tls12`.
     let versions: &[&rustls::SupportedProtocolVersion] = if t.tls_min_version == "TLSv1_3" {
         &[&rustls::version::TLS13]

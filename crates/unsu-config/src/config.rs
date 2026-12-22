@@ -175,7 +175,8 @@ pub struct Tls {
 }
 
 /// `tls.defaults` and `tls.internal_rpc`; `internal_rpc` inherits `defaults`
-/// key by key (config.md §5.4).
+/// key by key (config.md §5.4), and `ca_file` with `ca_path` as one unit
+/// (ruling M4c-Q46).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TlsKeys {
     /// `tls.defaults`.
@@ -277,6 +278,21 @@ impl Tree {
         Ok(self.dur(path)?.unwrap_or(default))
     }
 
+    /// As `dur_or`, but zero and negative values fail: these bound RPC
+    /// connections and proposals, which would otherwise end at once.
+    fn positive_dur_or(&self, path: &str, default: Duration) -> Result<Duration, ConfigError> {
+        match self.str(path) {
+            Some(s) if parse_go_signed(s).is_ok_and(|n| n <= 0) => {
+                // unsu text: Consul's was not recorded.
+                Err(ConfigError::Invalid(format!(
+                    "{path}: duration must be positive: {}",
+                    quote(s)
+                )))
+            }
+            _ => self.dur_or(path, default),
+        }
+    }
+
     fn strings(&self, path: &str) -> Vec<String> {
         match self.get(path) {
             Some(Node::List(items)) => items
@@ -303,17 +319,22 @@ impl Tree {
         }
     }
 
-    /// One TLS block: its own key, else the `fallback` block's value.
+    /// One TLS block: its own key, else the `fallback` block's value. The
+    /// CA keys are inherited as one unit (ruling M4c-Q46, amended).
     fn tls(&self, block: &str, fallback: &Tls) -> Tls {
         let path = |key: &str| format!("tls.{block}.{key}");
-        let file = |key: &str, other: &Option<PathBuf>| {
-            self.str(&path(key))
-                .map(PathBuf::from)
-                .or_else(|| other.clone())
+        let own = |key: &str| self.str(&path(key)).map(PathBuf::from);
+        let file = |key: &str, other: &Option<PathBuf>| own(key).or_else(|| other.clone());
+        // ruling: M4c-Q46. A block that names its own CA takes none from `fallback`.
+        let own_ca = own("ca_file").is_some() || own("ca_path").is_some();
+        let (ca_file, ca_path) = if own_ca {
+            (own("ca_file"), own("ca_path"))
+        } else {
+            (fallback.ca_file.clone(), fallback.ca_path.clone())
         };
         Tls {
-            ca_file: file("ca_file", &fallback.ca_file),
-            ca_path: file("ca_path", &fallback.ca_path),
+            ca_file,
+            ca_path,
             cert_file: file("cert_file", &fallback.cert_file),
             key_file: file("key_file", &fallback.key_file),
             verify_incoming: self
@@ -402,7 +423,7 @@ fn check_datacenter(dc: &str) -> Result<(), ConfigError> {
 
 /// A `tls_min_version` value (ruling M4c-Q44): rustls has nothing below
 /// TLS 1.2, so `TLSv1_0` and `TLSv1_1` warn and mean 1.2.
-fn check_tls_min_version(
+pub(crate) fn check_tls_min_version(
     key: &str,
     v: &str,
     warnings: &mut Vec<String>,
@@ -651,13 +672,16 @@ pub(crate) fn build(
         raft_trailing_logs: t.num("raft_trailing_logs", 10240)?,
         performance: Performance {
             raft_multiplier,
-            rpc_hold_timeout: t.dur_or("performance.rpc_hold_timeout", Duration::from_secs(7))?,
-            leave_drain_time: t.dur_or("performance.leave_drain_time", Duration::from_secs(5))?,
+            rpc_hold_timeout: t
+                .positive_dur_or("performance.rpc_hold_timeout", Duration::from_secs(7))?,
+            leave_drain_time: t
+                .positive_dur_or("performance.leave_drain_time", Duration::from_secs(5))?,
         },
         limits: Limits {
             rpc_handshake_timeout: t
-                .dur_or("limits.rpc_handshake_timeout", Duration::from_secs(5))?,
-            rpc_client_timeout: t.dur_or("limits.rpc_client_timeout", Duration::from_secs(60))?,
+                .positive_dur_or("limits.rpc_handshake_timeout", Duration::from_secs(5))?,
+            rpc_client_timeout: t
+                .positive_dur_or("limits.rpc_client_timeout", Duration::from_secs(60))?,
             rpc_max_conns_per_client: t.num("limits.rpc_max_conns_per_client", 100)?,
             kv_max_value_size: t.num("limits.kv_max_value_size", 524_288)?,
             txn_max_req_len: t.num("limits.txn_max_req_len", 524_288)?,

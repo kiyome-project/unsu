@@ -491,3 +491,79 @@ async fn verify_server_hostname_asks_for_client_certificates() {
         .unwrap_err();
     assert!(e.starts_with("server:"), "{e}");
 }
+
+// req: WIRE-006
+#[tokio::test]
+async fn ca_keys_are_inherited_as_one_unit() {
+    // ruling: M4c-Q46 (amended). `internal_rpc` sets `ca_path`, so the
+    // `ca_file` of `defaults` is not inherited: RPC trusts A only.
+    let a = Pki::new();
+    let b = Pki::new();
+    let a_dir = tempfile::tempdir().unwrap();
+    std::fs::copy(a.path("ca.pem"), a_dir.path().join("a.pem")).unwrap();
+    let hcl = format!(
+        "tls {{\n  defaults {{\n    ca_file = \"{}\"\n    cert_file = \"{}\"\n    key_file = \"{}\"\n  }}\n  internal_rpc {{\n    ca_path = \"{}\"\n    verify_incoming = true\n  }}\n}}",
+        b.path("ca.pem").display(),
+        a.path("cert.pem").display(),
+        a.path("key.pem").display(),
+        a_dir.path().display()
+    );
+    let c = config(&hcl);
+    assert_eq!(c.tls.internal_rpc.ca_file, None);
+    assert_eq!(c.tls.internal_rpc.ca_path.as_deref(), Some(a_dir.path()));
+    let tls = rpc_tls(&c).unwrap().unwrap();
+    // A peer signed by A is accepted; a client certificate signed by B is not.
+    handshake(&tls, Arc::clone(&tls.client)).await.unwrap();
+    let e = handshake(&tls, a.client(Some(&b), &[&TLS13, &TLS12]))
+        .await
+        .unwrap_err();
+    assert!(e.starts_with("server:"), "{e}");
+}
+
+// req: WIRE-006, SEC-004
+#[test]
+fn half_pair_is_refused() {
+    let pki = Pki::new();
+    let ca = pki.path("ca.pem");
+    let cert = pki.path("cert.pem");
+    let key = pki.path("key.pem");
+    for (block, keys) in [
+        (
+            "internal_rpc",
+            format!("cert_file = \"{}\"", cert.display()),
+        ),
+        ("internal_rpc", format!("key_file = \"{}\"", key.display())),
+        // Inherited from `defaults`, with no verify flag anywhere.
+        ("defaults", format!("cert_file = \"{}\"", cert.display())),
+    ] {
+        let hcl = format!(
+            "tls {{\n  {block} {{\n    ca_file = \"{}\"\n    {keys}\n  }}\n}}",
+            ca.display()
+        );
+        let e = rpc_tls(&config(&hcl)).unwrap_err().to_string();
+        assert_eq!(
+            e, "tls.internal_rpc: cert_file and key_file must be set together",
+            "{hcl}"
+        );
+    }
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn hand_built_tls_min_version_is_checked() {
+    // ruling: M4c-Q44, also for a `Config` that did not come from `load`.
+    let pki = Pki::new();
+    let mut c = config(&pki.block("internal_rpc", &pki.path("key.pem"), ""));
+    c.tls.internal_rpc.tls_min_version = "TLSv1.3".to_owned();
+    let e = rpc_tls(&c).unwrap_err().to_string();
+    assert!(e.contains("unsupported TLS version"), "{e}");
+    c.tls.internal_rpc.tls_min_version = "TLSv1_1".to_owned();
+    let tls = rpc_tls(&c).unwrap().unwrap();
+    assert_eq!(
+        handshake(&tls, pki.client(None, &[&TLS12])).await,
+        Ok(ProtocolVersion::TLSv1_2)
+    );
+    c.tls.internal_rpc.tls_min_version = "TLSv1_3".to_owned();
+    let tls = rpc_tls(&c).unwrap().unwrap();
+    assert!(handshake(&tls, pki.client(None, &[&TLS12])).await.is_err());
+}

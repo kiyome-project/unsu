@@ -123,9 +123,6 @@ fn unreadable_and_malformed_sources_fail() {
     assert!(e.starts_with("failed to parse -hcl: "), "{e}");
     assert!(!e.contains("unsu-test-key"), "{e}");
 
-    let e = common::err(&common::hcl("datacenter = foo.bar"));
-    assert_eq!(e, "failed to parse -hcl: cannot evaluate datacenter");
-
     let s = Sources {
         sources: vec![Source::File(dir.path().join("x.json"))],
         format: Some(Format::Json),
@@ -261,4 +258,48 @@ fn oversized_file_is_refused() {
         load(&s).unwrap_err().to_string(),
         "data_dir cannot be empty"
     );
+}
+
+// req: ARC-6, AGT-001
+#[test]
+fn hcl_expressions_are_refused() {
+    // ruling: M4c-Q52, HCL1 has no expressions; HCL2 evaluation was unbounded.
+    let list = format!("[{}]", vec!["1"; 40].join(","));
+    let nested_for = format!(
+        "x = [for a in {list}: [for b in {list}: [for c in {list}: [for d in {list}: 1]]]]"
+    );
+    for (fragment, path) in [
+        (nested_for.as_str(), "x"),
+        ("x = [for a in [1]: a]", "x"),
+        ("x = {for a in [1]: \"k\" => a}", "x"),
+        ("x = true ? 1 : 2", "x"),
+        ("ports {\n  dns = 1 + 2\n}", "ports.dns"),
+        ("x = !true", "x"),
+        ("x = upper(\"a\")", "x"),
+        ("datacenter = \"dc${1}\"", "datacenter"),
+        ("x = \"%{for a in [1]}a%{endfor}\"", "x"),
+        ("x = <<EOT\n${1}\nEOT\n", "x"),
+        ("datacenter = foo", "datacenter"),
+        ("datacenter = foo.bar", "datacenter"),
+        ("x = [1, (2)]", "x"),
+        ("service \"a\" {\n  meta = { (k) = 1 }\n}", "service.a.meta"),
+    ] {
+        let start = std::time::Instant::now();
+        let e = common::err(&common::hcl(fragment));
+        assert_eq!(
+            e,
+            format!("failed to parse -hcl: {path}: expressions are not supported"),
+            "{fragment}"
+        );
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "{fragment}"
+        );
+    }
+    // Literals still load: a negative number, an escaped `$${`, a plain heredoc.
+    let loaded = load(&common::hcl(
+        "ports {\n  dns = -1\n}\nnode_name = \"n$${x}\"\nnode_meta = {\n  a = <<EOT\nb\nEOT\n}\n",
+    ))
+    .unwrap();
+    assert_eq!(loaded.config.ports.dns, -1);
 }

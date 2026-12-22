@@ -126,3 +126,36 @@ fn dotted_key_is_rejected() {
         assert_eq!(err(&s), format!("invalid config key {path}"), "{json}");
     }
 }
+
+// req: AGT-001, SEC-004
+#[test]
+fn mixed_case_security_key_is_refused() {
+    // ruling: M4c-Q23 (amended). Ignoring these would drop a security
+    // setting with only a warning.
+    for (fragment, path) in [
+        ("Verify_Incoming = true", "Verify_Incoming"),
+        ("VERIFY_server_hostname = true", "VERIFY_server_hostname"),
+        ("Encrypt = \"unsu-test-key-not-a-secret-00003\"", "Encrypt"),
+        ("Encrypt_Verify_Incoming = false", "Encrypt_Verify_Incoming"),
+        ("CA_File = \"/x\"", "CA_File"),
+        (
+            "TLS {\n  defaults {\n    verify_incoming = true\n  }\n}",
+            "TLS",
+        ),
+        (
+            "tls {\n  Internal_RPC {\n    verify_incoming = true\n  }\n}",
+            "tls.Internal_RPC",
+        ),
+        (
+            "tls {\n  defaults {\n    Key_File = \"/x\"\n  }\n}",
+            "tls.defaults.Key_File",
+        ),
+    ] {
+        let e = err(&hcl(fragment));
+        assert_eq!(
+            e,
+            format!("config key {path} is refused: security keys are case-sensitive"),
+            "{fragment}"
+        );
+    }
+}

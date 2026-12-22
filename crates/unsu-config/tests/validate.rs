@@ -346,3 +346,27 @@ fn bad_values_name_their_key() {
         assert_eq!(err(&server_hcl(fragment)), want, "{fragment}");
     }
 }
+
+// req: AGT-001, ARC-6
+#[test]
+fn zero_and_negative_timeouts_are_refused() {
+    // These bound every RPC connection and propose in M4c-1: zero would
+    // close or time out each at once.
+    for (block, key) in [
+        ("limits", "rpc_handshake_timeout"),
+        ("limits", "rpc_client_timeout"),
+        ("performance", "leave_drain_time"),
+        ("performance", "rpc_hold_timeout"),
+    ] {
+        for v in ["0s", "-5s"] {
+            let fragment = format!("{block} {{\n  {key} = \"{v}\"\n}}");
+            assert_eq!(
+                err(&server_hcl(&fragment)),
+                format!("{block}.{key}: duration must be positive: \"{v}\""),
+                "{fragment}"
+            );
+        }
+        let fragment = format!("{block} {{\n  {key} = \"1ms\"\n}}");
+        load(&server_hcl(&fragment)).unwrap();
+    }
+}

@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 
 use hcl::eval::{Context, Evaluate as _};
+use hcl::expr::{Expression, ObjectKey, Operation, UnaryOperator};
+use hcl::template::{Element, Template};
 use zeroize::Zeroizing;
 
 use crate::error::ConfigError;
@@ -82,9 +84,9 @@ fn from_json(v: serde_json::Value) -> Option<Node> {
     })
 }
 
-/// `text` as an HCL body. Attribute values are evaluated with no variables
-/// or functions; a repeated block merges into the earlier one, and a later
-/// attribute replaces an earlier one (config.md §3, duplicate scalar).
+/// `text` as an HCL body. Attribute values must be literals (ruling
+/// M4c-Q52); a repeated block merges into the earlier one. A duplicate
+/// attribute is a parse error (ruling M4c-Q41).
 pub(crate) fn parse_hcl(text: &str, name: &str) -> Result<Map, ConfigError> {
     // ruling: M4c-Q41, hcl-rs is HCL2: HCL1 forms (several attributes on one
     // line, a duplicate attribute) are refused here until M4d adds HCL1 compatibility.
@@ -101,16 +103,25 @@ pub(crate) fn parse_hcl(text: &str, name: &str) -> Result<Map, ConfigError> {
             _ => "syntax error".to_owned(),
         },
     })?;
-    from_body(body, name, 0)
+    from_body(body, name, "", 0)
 }
 
-fn from_body(body: hcl::Body, name: &str, depth: usize) -> Result<Map, ConfigError> {
+fn from_body(body: hcl::Body, name: &str, prefix: &str, depth: usize) -> Result<Map, ConfigError> {
     let ctx = Context::new();
     let mut map = Map::new();
     for structure in body {
         match structure {
             hcl::Structure::Attribute(a) => {
                 let key = a.key.into_inner();
+                // ruling: M4c-Q52. Refused before evaluation, which is unbounded
+                // (nested `for`s multiply); HCL1 has no expressions.
+                if !is_literal(&a.expr) {
+                    return Err(ConfigError::Parse {
+                        source_name: name.to_owned(),
+                        // unsu text; the path only, as the expression may hold a secret.
+                        detail: format!("{prefix}{key}: expressions are not supported"),
+                    });
+                }
                 let value = a.expr.evaluate(&ctx).map_err(|_| ConfigError::Parse {
                     source_name: name.to_owned(),
                     // unsu text; the key only, as the expression may hold a secret.
@@ -130,7 +141,12 @@ fn from_body(body: hcl::Body, name: &str, depth: usize) -> Result<Map, ConfigErr
                         detail: format!("nesting deeper than {MAX_DEPTH} levels"),
                     });
                 }
-                let mut node = Node::Map(from_body(b.body, name, depth)?);
+                let mut path = format!("{prefix}{}.", b.identifier.as_str());
+                for label in &b.labels {
+                    path.push_str(label.as_str());
+                    path.push('.');
+                }
+                let mut node = Node::Map(from_body(b.body, name, &path, depth)?);
                 for label in b.labels.into_iter().rev() {
                     node = Node::Map(Map::from([(label.into_inner(), node)]));
                 }
@@ -140,6 +156,38 @@ fn from_body(body: hcl::Body, name: &str, depth: usize) -> Result<Map, ConfigErr
         }
     }
     Ok(map)
+}
+
+/// Whether `e` is a literal: null, a bool, a (negated) number, a string or
+/// template without interpolations or directives, or a list or object of
+/// literals.
+fn is_literal(e: &Expression) -> bool {
+    match e {
+        Expression::Null | Expression::Bool(_) | Expression::Number(_) | Expression::String(_) => {
+            true
+        }
+        Expression::Array(items) => items.iter().all(is_literal),
+        Expression::Object(o) => o.iter().all(|(k, v)| {
+            let key = match k {
+                ObjectKey::Identifier(_) => true,
+                ObjectKey::Expression(k) => is_literal(k),
+                _ => false,
+            };
+            key && is_literal(v)
+        }),
+        Expression::TemplateExpr(t) => Template::from_expr(t).is_ok_and(|t| {
+            t.elements()
+                .iter()
+                .all(|e| matches!(e, Element::Literal(_)))
+        }),
+        // `-1` parses as a negation (`ports.dns = -1` disables DNS).
+        Expression::Operation(op) => matches!(
+            &**op,
+            Operation::Unary(u) if u.operator == UnaryOperator::Neg
+                && matches!(u.expr, Expression::Number(_))
+        ),
+        _ => false,
+    }
 }
 
 fn from_hcl(v: hcl::Value) -> Option<Node> {
