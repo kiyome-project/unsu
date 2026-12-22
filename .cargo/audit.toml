@@ -1,0 +1,7 @@
+# cargo-audit policy; CI runs `cargo audit --deny warnings`.
+# openraft 0.9 (through kiyome-raft, at ronin's pinned version) depends on chrono; it cannot
+# be fixed here (kiyome-crates ignores the same advisory). Re-review when openraft is bumped.
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0543", # chrono unmaintained (via openraft)
+]
