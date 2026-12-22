@@ -25,10 +25,13 @@ const BUDGET: u32 = 1 << 22;
 #[test]
 fn small_archive_of_default_structs_is_refused_before_allocating() {
     // `snapshot.md` §4: the header `{LastIndex}`, then `[type u8][msgpack value]` records. Type 0
-    // is Register (§5); `0x80` is an empty msgpack map, which decodes to a default struct.
+    // is Register (§5); `0x80` is an empty msgpack map, which decodes to a default struct. The
+    // first record, `0x01`, does not decode as a Register, so only a budget checked before the
+    // decode returns `Budget`; a decode that charged as it went would fail on it first.
     let mut bin = Vec::new();
     StateBin::write_header(&mut bin, 1).unwrap();
-    for _ in 0..=BUDGET {
+    StateBin::write_record(&mut bin, 0, &[0x01]);
+    for _ in 0..BUDGET {
         StateBin::write_record(&mut bin, 0, &[0x80]);
     }
     let meta = SnapshotMeta::new(1, 1, 0, Configuration::default(), 0);

@@ -550,7 +550,8 @@ fn budget_is_exact_on_the_phase1_snapshot() {
     let dir = "fixtures/wire/rpc/consul-2.1.1-phase1";
     let need: u64 = records(&state_bin(&archive(dir)))
         .iter()
-        .map(|(_, raw)| units(&kiyome_codec::from_slice::<Value>(raw).unwrap()))
+        // ruling: M4c-Q9 (amended): each record costs one unit besides its elements.
+        .map(|(_, raw)| 1 + units(&kiyome_codec::from_slice::<Value>(raw).unwrap()))
         .sum();
     assert!(need > 0);
     let at = |max_elements| Fsm::new().with_restore_limits(limits(1 << 30, max_elements));
@@ -565,6 +566,25 @@ fn budget_is_exact_on_the_phase1_snapshot() {
     assert_eq!(
         err.to_string(),
         format!("snapshot needs more than {} decoded elements", need - 1)
+    );
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn scalar_records_are_charged() {
+    // `snapshot.md` §5: type 13 (ConnectCA) is persisted, and unsu keeps it opaque; `0xc0` is
+    // msgpack nil, which costs no element units of its own.
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, 1).unwrap();
+    for _ in 0..=(1_u32 << 22) {
+        StateBin::write_record(&mut bin, 13, &[0xc0]);
+    }
+    let bytes = write_archive(Vec::new(), &meta(1), &bin, 0).unwrap();
+    let mut fsm = with_one_key(Fsm::new());
+    let err = refused(&mut fsm, &bytes);
+    assert!(
+        matches!(err, SnapshotError::Budget { limit: 4_194_304 }),
+        "{err}"
     );
 }
 

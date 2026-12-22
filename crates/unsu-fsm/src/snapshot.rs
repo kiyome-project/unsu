@@ -49,8 +49,9 @@ const FEATURE_GATES_STATE: &str = "feature-gates-state";
 pub struct RestoreLimits {
     /// Size limits of the archive's members, checked before they are read.
     pub archive: Limits,
-    /// Decode units all of `state.bin`'s records may cost together, under
-    /// the rules of `kiyome_codec::Options::max_elements`. Checked by a pass
+    /// Decode units all of `state.bin`'s records may cost together: one per
+    /// record, plus its elements under the rules of
+    /// `kiyome_codec::Options::max_elements`. Checked by a pass
     /// that allocates nothing, before any record is decoded.
     pub max_elements: u64,
 }
@@ -112,7 +113,8 @@ pub enum SnapshotError {
         /// `Index` of `meta.json`.
         meta: u64,
     },
-    /// The records cost more decode units than
+    /// The records cost more decode units (one per record plus its
+    /// elements) than
     /// [`RestoreLimits::max_elements`] (ruling M4c-Q9).
     #[error("snapshot needs more than {limit} decoded elements")]
     Budget {
@@ -297,12 +299,22 @@ impl Fsm {
         let limit = self.restore_limits.max_elements;
         let mut budget = Budget::new(limit);
         for rec in records.clone() {
-            let raw = rec?.raw;
-            if let Err(kiyome_codec::Error::Budget { .. }) =
-                kiyome_codec::from_slice_partial_budget::<IgnoredAny>(raw, &mut budget)
-            {
+            let rec = rec?;
+            // ruling: M4c-Q9 (amended): each record costs one unit besides its elements, so
+            // records of scalars (an opaque `nil`) are counted too.
+            let Some(left) = budget.remaining().checked_sub(1) else {
                 return Err(SnapshotError::Budget { limit });
-            }
+            };
+            budget = Budget::new(left);
+            kiyome_codec::from_slice_partial_budget::<IgnoredAny>(rec.raw, &mut budget).map_err(
+                |source| match source {
+                    kiyome_codec::Error::Budget { .. } => SnapshotError::Budget { limit },
+                    source => SnapshotError::Decode {
+                        kind: rec.kind,
+                        source,
+                    },
+                },
+            )?;
         }
         let mut r = Restore::new();
         for rec in records {
