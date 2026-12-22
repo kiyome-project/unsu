@@ -10,7 +10,8 @@
 
 use kiyome_state::WatchSet;
 use unsu_state::{
-    Restore, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write,
+    EXPANSION_GROWTH_MAX, Restore, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey,
+    Write, write,
 };
 use unsu_structs::{
     PreparedQuery, PreparedQueryRequest, QueryFailoverOptions, QueryTemplateOptions,
@@ -594,25 +595,28 @@ fn expand_query_follows_http_api_7_2() {
         "${match(0)}",
     ]));
     let tags = |q: PreparedQuery| q.service.tags.unwrap();
-    let got = unsu_state::expand_query(&vars, "var-abc");
+    let got = unsu_state::expand_query(&vars, "var-abc").unwrap();
     assert_eq!(
         (got.id.as_str(), got.name.as_str()),
         (id(1).as_str(), "var-")
     );
     assert_eq!(got.service.service, "web");
     assert_eq!(tags(got), ["abc", "var-abc", "var-", "abc", "var-abc"]);
-    assert_eq!(tags(unsu_state::expand_query(&vars, "var-")), ["var-"; 3]);
+    assert_eq!(
+        tags(unsu_state::expand_query(&vars, "var-").unwrap()),
+        ["var-"; 3]
+    );
 
     // `explain-template-geo`, `-nomatch` and `-prefix`: no match gives empty captures.
     let geo = geo(2);
-    let got = unsu_state::expand_query(&geo, "geo-web-v1");
+    let got = unsu_state::expand_query(&geo, "geo-web-v1").unwrap();
     assert_eq!(
         (got.service.service.as_str(), got.service.near.as_str()),
         ("web", "ext-3")
     );
     assert_eq!(tags(got), ["v1"]);
     for name in ["geo-web", "geo-"] {
-        let got = unsu_state::expand_query(&geo, name);
+        let got = unsu_state::expand_query(&geo, name).unwrap();
         assert_eq!(got.service.service, "", "{name}");
         assert_eq!(tags(got), [""], "{name}");
     }
@@ -630,7 +634,7 @@ fn expand_query_follows_http_api_7_2() {
     s.failover.datacenters = Some(strs(&["${match(1)}dc"]));
     s.node_meta = Some([("${name.suffix}".to_owned(), "${name.suffix}".to_owned())].into());
     s.service_meta = Some([("k".to_owned(), "${name.prefix}".to_owned())].into());
-    let got = unsu_state::expand_query(&all, "pre-x").service;
+    let got = unsu_state::expand_query(&all, "pre-x").unwrap().service;
     assert_eq!(got.service, "pre-x|pre-|x");
     assert_eq!(
         (
@@ -648,7 +652,7 @@ fn expand_query_follows_http_api_7_2() {
     assert_eq!(got.service_meta.unwrap()["k"], "pre-");
     // Not a template: itself.
     let plain = query(4, "plain", "${name.full}");
-    assert_eq!(unsu_state::expand_query(&plain, "plain"), plain);
+    assert_eq!(unsu_state::expand_query(&plain, "plain").unwrap(), plain);
 }
 
 // req: PQ-001
@@ -659,24 +663,30 @@ fn resolve_query_tries_id_then_static_name_then_template() {
     run(&mut store, 2, "create", query(2, "geo-web-v1", "api")).unwrap();
     let snap = store.snapshot();
     // http-api.md §7.2 `explain-static-over-template`.
-    let q = snap.resolve_query("geo-web-v1").unwrap();
+    let q = snap.resolve_query("geo-web-v1").unwrap().unwrap();
     assert_eq!((q.id, q.service.service), (id(2), "api".to_owned()));
-    let q = snap.resolve_query("geo-db-v2").unwrap();
+    let q = snap.resolve_query("geo-db-v2").unwrap().unwrap();
     assert_eq!((q.id, q.service.service), (id(1), "db".to_owned()));
     // ruling: M4c-Q134: a template is expanded even for its own name.
-    assert_eq!(snap.resolve_query("geo-").unwrap().service.service, "");
+    assert_eq!(
+        snap.resolve_query("geo-").unwrap().unwrap().service.service,
+        ""
+    );
     // By ID, as stored.
     assert_eq!(
-        snap.resolve_query(&id(1)).unwrap(),
+        snap.resolve_query(&id(1)).unwrap().unwrap(),
         **snap.prepared_query(&id(1)).unwrap()
     );
-    assert_eq!(snap.resolve_query("nope"), None);
+    assert_eq!(snap.resolve_query("nope"), Ok(None));
 
     // An empty-named template answers any name.
     let all = template(query(3, "", "${name.full}"), "");
     let snap = run(&mut store, 3, "create", all).unwrap();
-    assert_eq!(snap.resolve_query("nope").unwrap().service.service, "nope");
-    assert_eq!(snap.resolve_query("geo-x-y").unwrap().id, id(1));
+    assert_eq!(
+        snap.resolve_query("nope").unwrap().unwrap().service.service,
+        "nope"
+    );
+    assert_eq!(snap.resolve_query("geo-x-y").unwrap().unwrap().id, id(1));
 }
 
 // req: PQ-001
@@ -714,4 +724,45 @@ fn check_prepared_query_refuses_what_the_apply_refuses() {
         assert!(want.is_err(), "{op}");
         assert_eq!(snap.check_prepared_query(&req(op, q)), want, "{op}");
     }
+}
+
+// req: PQ-001, ARC-6
+#[test]
+fn expansion_growth_is_bounded() {
+    // ruling: M4c-Q144: each `${name.full}` (12 bytes) of a 1 KiB name adds 1012 bytes, so 64
+    // fit in 64 KiB and 65 do not.
+    let name = "n".repeat(1024);
+    let with = |n: usize| {
+        let mut q = template(query(1, "", "web"), "");
+        q.service.tags = Some(vec!["${name.full}".repeat(n)]);
+        q
+    };
+    let got = unsu_state::expand_query(&with(64), &name).unwrap();
+    assert_eq!(got.service.tags.unwrap()[0].len(), 64 * 1024);
+    let e = unsu_state::expand_query(&with(65), &name).unwrap_err();
+    assert_eq!(e, StateError::QueryExpansionTooLarge(EXPANSION_GROWTH_MAX));
+    assert_eq!(
+        e.to_string(),
+        "prepared query template expansion would add more than 65536 bytes"
+    );
+    // The budget is the whole query's, across fields; a shorter value gives bytes back.
+    let mut q = with(40);
+    q.service.near = "${name.full}".repeat(25);
+    assert!(unsu_state::expand_query(&q, &name).is_err());
+    q.service.near = "${name.prefix}".repeat(1000);
+    assert!(unsu_state::expand_query(&q, &name).is_ok());
+    // resolve_query passes the refusal through.
+    let mut store = Store::new();
+    let snap = run(&mut store, 1, "create", with(65)).unwrap();
+    assert_eq!(
+        snap.resolve_query(&name),
+        Err(StateError::QueryExpansionTooLarge(EXPANSION_GROWTH_MAX))
+    );
+    // ruling: M4c-Q144: a restored regexp over the apply's cap is not compiled.
+    // Compiled, it would match "geo-x" whole.
+    let regexp = format!("^geo-x{}", "(?:b)?".repeat(700));
+    assert!(regexp.len() > 4096);
+    let long = template(query(2, "geo-", "${match(0)}"), &regexp);
+    let got = unsu_state::expand_query(&long, "geo-x").unwrap();
+    assert_eq!(got.service.service, "");
 }

@@ -31,6 +31,10 @@ fn compile_regexp(re: &str) -> Result<Regex, regex::Error> {
         .build()
 }
 
+/// The most bytes an expansion may add over the template's own string bytes.
+// ruling: M4c-Q144
+pub const EXPANSION_GROWTH_MAX: usize = 64 << 10;
+
 /// `query` with its template's variables filled from `name` (`http-api.md` §7.2, ruling
 /// M4c-Q135): `${name.full}` is `name`, `${name.prefix}` the template's `Name`,
 /// `${name.suffix}` the rest of `name`, `${match(N)}` capture group N of `Regexp` against
@@ -39,36 +43,47 @@ fn compile_regexp(re: &str) -> Result<Regex, regex::Error> {
 /// `IgnoreCheckIDs` and `Failover.Datacenters`, and the values of `NodeMeta` and `ServiceMeta`;
 /// any other `${...}` stays as written. `RemoveEmptyTags` drops the tags that expand to `""`.
 /// A query that is not a template is returned as it is.
+///
+/// # Errors
+/// [`StateError::QueryExpansionTooLarge`] when the expansion would add more than
+/// [`EXPANSION_GROWTH_MAX`] bytes over the template's own (ruling M4c-Q144); nothing past that
+/// is allocated.
 // ruling: the text is scanned once, so a value put in is never expanded again; a group number
 // the regexp does not have gives "" like a group that did not match.
 // shortcut: the regexp is compiled on every expansion; cache it per query if executions show
 // it.
-#[must_use]
-pub fn expand_query(query: &PreparedQuery, name: &str) -> PreparedQuery {
+pub fn expand_query(query: &PreparedQuery, name: &str) -> Result<PreparedQuery, StateError> {
     let mut q = query.clone();
     if !is_template(query) {
-        return q;
+        return Ok(q);
     }
     let t = &query.template;
-    // A regexp that does not compile (a restored snapshot is not validated) matches nothing.
-    let regexp = (!t.regexp.is_empty())
+    // A regexp that does not compile, or longer than the apply allows, matches nothing: only a
+    // restored snapshot can hold one (ruling M4c-Q144).
+    let regexp = (!t.regexp.is_empty() && t.regexp.len() <= MAX_REGEXP_LEN)
         .then(|| compile_regexp(&t.regexp).ok())
         .flatten();
     let captures = regexp.as_ref().and_then(|re| re.captures(name));
     let suffix = name.strip_prefix(query.name.as_str()).unwrap_or_default();
-    let var = |v: &str| -> Option<String> {
+    let var = |v: &str| -> Option<&str> {
         Some(match v {
-            "name.full" => name.to_owned(),
-            "name.prefix" => query.name.clone(),
-            "name.suffix" => suffix.to_owned(),
+            "name.full" => name,
+            "name.prefix" => &query.name,
+            "name.suffix" => suffix,
             _ => {
                 let n: usize = v.strip_prefix("match(")?.strip_suffix(')')?.parse().ok()?;
                 let group = captures.as_ref().and_then(|c| c.get(n));
-                group.map_or_else(String::new, |m| m.as_str().to_owned())
+                group.map_or("", |m| m.as_str())
             }
         })
     };
-    let fill = |s: &mut String| *s = expand(s, &var);
+    // The bytes still allowed over the template's own; a value shorter than its token gives
+    // the difference back.
+    let mut budget = EXPANSION_GROWTH_MAX;
+    let mut fill = |s: &mut String| -> Result<(), StateError> {
+        *s = expand(s, &var, &mut budget)?;
+        Ok(())
+    };
     let s = &mut q.service;
     for field in [
         &mut s.service,
@@ -76,7 +91,7 @@ pub fn expand_query(query: &PreparedQuery, name: &str) -> PreparedQuery {
         &mut s.peer,
         &mut s.sameness_group,
     ] {
-        fill(field);
+        fill(field)?;
     }
     let lists = [
         &mut s.tags,
@@ -84,25 +99,30 @@ pub fn expand_query(query: &PreparedQuery, name: &str) -> PreparedQuery {
         &mut s.failover.datacenters,
     ];
     for item in lists.into_iter().flatten().flatten() {
-        fill(item);
+        fill(item)?;
     }
     for value in [&mut s.node_meta, &mut s.service_meta]
         .into_iter()
         .flatten()
         .flat_map(|m| m.values_mut())
     {
-        fill(value);
+        fill(value)?;
     }
     if t.remove_empty_tags
         && let Some(tags) = &mut s.tags
     {
         tags.retain(|tag| !tag.is_empty());
     }
-    q
+    Ok(q)
 }
 
-/// `text` with each `${v}` for which `var` gives a value replaced by it, in one pass.
-fn expand(text: &str, var: &impl Fn(&str) -> Option<String>) -> String {
+/// `text` with each `${v}` for which `var` gives a value replaced by it, in one pass, each
+/// replacement charged to `budget` before it is written.
+fn expand<'a>(
+    text: &str,
+    var: &impl Fn(&str) -> Option<&'a str>,
+    budget: &mut usize,
+) -> Result<String, StateError> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find("${") {
@@ -113,7 +133,12 @@ fn expand(text: &str, var: &impl Fn(&str) -> Option<String>) -> String {
             .find('}')
             .and_then(|end| Some((end, var(body.get(..end)?)?)));
         if let Some((end, value)) = filled {
-            out.push_str(&value);
+            // `${`, the variable and `}`.
+            let token = end + 3;
+            *budget = (*budget + token)
+                .checked_sub(value.len())
+                .ok_or(StateError::QueryExpansionTooLarge(EXPANSION_GROWTH_MAX))?;
+            out.push_str(value);
             rest = body.get(end + 1..).unwrap_or_default();
         } else {
             out.push_str("${");
@@ -121,7 +146,7 @@ fn expand(text: &str, var: &impl Fn(&str) -> Option<String>) -> String {
         }
     }
     out.push_str(rest);
-    out
+    Ok(out)
 }
 
 impl Data {
@@ -185,17 +210,20 @@ impl Data {
 
     /// The query `id_or_name` names, as `PreparedQuery.Execute` and `Explain` run it (ruling
     /// M4c-Q134): the query with that ID as stored, else the static query with that name, else
-    /// the [template](Self::query_template_for) for it, expanded with [`expand_query`].
-    #[must_use]
-    pub fn resolve_query(&self, id_or_name: &str) -> Option<PreparedQuery> {
+    /// the [template](Self::query_template_for) for it, expanded with [`expand_query`];
+    /// `None` when nothing matches.
+    ///
+    /// # Errors
+    /// The expansion's refusal (ruling M4c-Q144).
+    pub fn resolve_query(&self, id_or_name: &str) -> Result<Option<PreparedQuery>, StateError> {
         if let Some(q) = self.queries.get(id_or_name) {
-            return Some((**q).clone());
+            return Ok(Some((**q).clone()));
         }
-        let q = (self.queries_by_name.get(id_or_name))
+        let found = (self.queries_by_name.get(id_or_name))
             .and_then(|id| self.queries.get(id))
             .filter(|q| !is_template(q))
-            .or_else(|| self.query_template_for(id_or_name))?;
-        Some(expand_query(q, id_or_name))
+            .or_else(|| self.query_template_for(id_or_name));
+        found.map(|q| expand_query(q, id_or_name)).transpose()
     }
 
     /// What [`Write::prepared_query_apply`] refuses `req` with on this state, without writing;
@@ -287,19 +315,24 @@ impl Write<'_> {
         let old = self.data().checked_query(req)?;
         let q = req.query.as_deref().cloned().unwrap_or_default();
         match (req.op.as_str(), old) {
-            ("delete", Some(old)) => {
-                self.remove_query(&old);
-                Ok(String::new())
-            }
-            ("create", _) => {
+            ("create", None) => {
                 let id = q.id.clone();
                 self.put_query(q, None);
                 Ok(id)
             }
-            (_, old) => {
-                self.put_query(q, old.as_deref());
+            ("update", Some(old)) => {
+                self.put_query(q, Some(&old));
                 Ok(String::new())
             }
+            ("delete", Some(old)) => {
+                self.remove_query(&old);
+                Ok(String::new())
+            }
+            // `checked_query` gives no other pair; refused, so nothing is written.
+            (op, _) => Err(StateError::UnknownOperation {
+                kind: "prepared query",
+                op: op.to_owned(),
+            }),
         }
     }
 }

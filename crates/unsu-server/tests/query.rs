@@ -527,7 +527,7 @@ fn stale_execute_answers_from_the_followers_state() {
         let b = enc(&r);
         support::wait_until("the query on the connected follower", || {
             c.data(peer)
-                .is_some_and(|d| d.resolve_query("late").is_some())
+                .is_some_and(|d| d.resolve_query("late").is_ok_and(|q| q.is_some()))
         })
         .await?;
         assert_eq!(refused(cut, "PreparedQuery.Execute", &b).await, NOT_FOUND);
@@ -629,6 +629,119 @@ fn execute_and_explain_do_not_block() {
             );
             assert_eq!(de::<unsu_structs::QueryMeta>(&reply).index, 1, "{method}");
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// openraft's last log index on host `i`.
+fn last_log(c: &Cluster, i: usize) -> Option<u64> {
+    c.server(i).unwrap().metrics().borrow().last_log_index
+}
+
+/// `name` padded with `x` to `len` bytes.
+fn padded(name: &str, len: usize) -> String {
+    format!("{name}{}", "x".repeat(len - name.len()))
+}
+
+// req: PQ-001, ARC-6, WIRE-004
+#[test]
+fn expansion_and_name_limits_follow_m4c_q144() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let follower = c.all().into_iter().find(|i| *i != leader).unwrap();
+        // ruling: M4c-Q144: 10 000 `${name.full}` of a 1 KiB name would add about 10 MiB.
+        let boom = PreparedQuery {
+            template: QueryTemplateOptions {
+                r#type: "name_prefix_match".into(),
+                ..QueryTemplateOptions::default()
+            },
+            service: ServiceQuery {
+                service: "web".into(),
+                tags: Some(vec!["${name.full}".repeat(10_000)]),
+                ..ServiceQuery::default()
+            },
+            ..query("boom-", "")
+        };
+        apply(leader, "create", boom).await;
+        let exact = padded("q", 1024);
+        let id = apply(leader, "create", query(&exact, "api")).await;
+        c.converged(&c.all()).await?;
+        let growth = "prepared query template expansion would add more than 65536 bytes";
+        let too_long = "a prepared query ID or name is limited to 1024 bytes";
+        let cases = [
+            (padded("boom-", 1024), growth),
+            (padded("boom-", 1025), too_long),
+            (padded("q", 1025), too_long),
+        ];
+        let mut raw = support::Raw::open(&addr(leader)).await?;
+        let before = last_log(&c, leader);
+        for method in ["PreparedQuery.Execute", "PreparedQuery.Explain"] {
+            for (name, text) in &cases {
+                let b = enc(&exec_req(name));
+                // Refused at once, the stream still usable (rpc.md §3.1).
+                let (error, reply) = raw.call(method, &b).await?;
+                assert_eq!(
+                    (error.as_str(), reply.as_slice()),
+                    (*text, &EMPTY_MAP[..]),
+                    "{method}"
+                );
+                let (error, reply) = raw.call("Status.Leader", &EMPTY_MAP).await?;
+                assert_eq!((error.as_str(), de::<String>(&reply)), ("", addr(leader)));
+                // rpc.md §9.4: one prefix through a follower.
+                let e = refused(follower, method, &b).await;
+                assert_eq!(e, format!("{FORWARDED}{text}"), "{method}");
+            }
+        }
+        // 1 KiB exactly is resolved.
+        let b = enc(&exec_req(&exact));
+        let reply = rpc(&addr(leader), "PreparedQuery.Explain", &b).await?;
+        assert_eq!(de::<PreparedQueryExplainResponse>(&reply).query.id, id);
+        // Reads: no Raft entry.
+        assert_eq!(last_log(&c, leader), before);
+        raw.driver.abort();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Answers the same ID on every draw.
+#[derive(Debug, Default)]
+struct SameId;
+
+impl kiyome_core::IdGen for SameId {
+    fn generate(&self) -> uuid::Uuid {
+        uuid::Uuid::from_u128(7)
+    }
+}
+
+// req: PQ-001, ARC-7
+#[test]
+fn exhausted_query_id_draws_are_refused() {
+    let mut sim = sim(60);
+    let opts = Opts {
+        ids: Some(|| std::sync::Arc::new(SameId)),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        up(&c).await?;
+        let first = apply(1, "create", query("a", "web")).await;
+        assert_eq!(first, uuid::Uuid::from_u128(7).to_string());
+        // ruling: M4c-Q78, Q133: 16 draws, all taken, so the check refuses the empty ID bare,
+        // before the proposal.
+        let log = last_log(&c, 1);
+        let e = refused(
+            1,
+            "PreparedQuery.Apply",
+            &apply_body("create", query("b", "web")),
+        )
+        .await;
+        assert_eq!(e, "invalid prepared query ID ''");
+        assert_eq!(last_log(&c, 1), log);
         Ok(())
     });
     sim.run().unwrap();

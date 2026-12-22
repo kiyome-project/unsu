@@ -24,9 +24,34 @@ use crate::Server;
 /// The length of a query ID (`http-api.md` §7.2).
 const ID_LEN: usize = 36;
 
+/// The longest `QueryIDOrName` that `Execute` and `Explain` resolve, in bytes.
+// ruling: M4c-Q144
+const QUERY_NAME_MAX: usize = 1 << 10;
+
 /// `http-api.md` §7.2, `rpc.md` §3.1: an ID or name that names no query.
 fn not_found() -> ErrorReply {
     ErrorReply::from("Query not found".to_owned())
+}
+
+/// The query `name` resolves to on `s` (ruling M4c-Q134), or the refusal: `Query not found`,
+/// or the expansion's (ruling M4c-Q144).
+fn resolved(s: &Data, name: &str) -> Result<PreparedQuery, ErrorReply> {
+    match s.resolve_query(name) {
+        Ok(Some(q)) => Ok(q),
+        Ok(None) => Err(not_found()),
+        Err(e) => Err(ErrorReply::from(e.to_string())),
+    }
+}
+
+/// Refuses a `QueryIDOrName` over [`QUERY_NAME_MAX`] before it is resolved (ruling M4c-Q144).
+fn name_checked(name: &str) -> Result<&str, ErrorReply> {
+    if name.len() > QUERY_NAME_MAX {
+        // unsu text
+        return Err(ErrorReply::from(format!(
+            "a prepared query ID or name is limited to {QUERY_NAME_MAX} bytes"
+        )));
+    }
+    Ok(name)
 }
 
 /// The queries `found`, nil when there are none (ruling M4c-Q134), and the `PreparedQueries`
@@ -218,12 +243,14 @@ impl Server {
     /// The instances of the query `QueryIDOrName` names (`http-api.md` §7.2, ruling M4c-Q136),
     /// with `Index` 1.
     pub(super) async fn query_execute(&self, r: &PreparedQueryExecuteRequest) -> Reply {
+        let name = name_checked(&r.query_id_or_name)?;
         let rng = &*self.0.rng;
         let datacenter = &self.0.config.datacenter;
         let (reply, meta) = self
             .read_or_fail(0, r.max_query_time, |s, _| {
-                let Some(q) = s.resolve_query(&r.query_id_or_name) else {
-                    return (Err(not_found()), 1);
+                let q = match resolved(s, name) {
+                    Ok(q) => q,
+                    Err(e) => return (Err(e), 1),
                 };
                 let nodes = instances(s, &q.service, r, rng);
                 let reply = PreparedQueryExecuteResponse {
@@ -244,11 +271,11 @@ impl Server {
     /// The query `QueryIDOrName` names, a template expanded for it (`http-api.md` §7.2), with
     /// `Index` 1.
     pub(super) async fn query_explain(&self, r: &PreparedQueryExecuteRequest) -> Reply {
+        let name = name_checked(&r.query_id_or_name)?;
         let (query, meta) = self
             .read_or_fail(0, r.max_query_time, |s, _| {
-                let q = s.resolve_query(&r.query_id_or_name).ok_or_else(not_found);
                 // http-api.md §7.2; ruling: M4c-Q134.
-                (q, 1)
+                (resolved(s, name), 1)
             })
             .await?;
         let reply = PreparedQueryExplainResponse {

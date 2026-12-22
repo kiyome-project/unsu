@@ -113,6 +113,10 @@ pub enum StateError {
     /// A query create with an empty or taken ID.
     #[error("invalid prepared query ID '{0}'")]
     InvalidQueryId(String),
+    // ruling: M4c-Q144: the text is unsu's.
+    /// A template expansion that would add more than the limit's bytes.
+    #[error("prepared query template expansion would add more than {0} bytes")]
+    QueryExpansionTooLarge(usize),
     // ruling: an entry needs a key — no text is recorded for system metadata, this one is unsu's.
     /// A system metadata write without an entry or with an empty key.
     #[error("system metadata needs a key")]
