@@ -15,8 +15,10 @@ pub use snapshot_buf::SnapshotBuf;
 pub(crate) use machine::tests::set_restore_delay;
 
 use kiyome_raft::openraft::BasicNode;
+use kiyome_snapshot::Limits;
 use serde::{Deserialize, Serialize};
-use unsu_fsm::Applied;
+use unsu_config::{RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING};
+use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, RestoreLimits};
 
 /// What a committed entry answers: the apply's answer and the store index it applied at
 /// (ruling M4c-Q64). An entry that takes no store index (an [`Applied::Error`], a blank or
@@ -51,6 +53,20 @@ pub const MAX_ENTRY: usize = (4 << 20) - (64 << 10);
 
 /// The largest `LogEntry::RestorePart` (ruling M4c-Q91).
 pub const RESTORE_PART: usize = MAX_ENTRY;
+
+/// The longest user archive that `RestorePart` entries stage, the same on every server (ruling
+/// M4c-Q115).
+pub const RESTORE_ARCHIVE_CEILING: u64 = 4 << 30;
+
+/// The limits a `Restore` entry is decoded under, the same on every server so that servers
+/// whose `limits` differ cannot diverge (ruling M4c-Q115).
+pub const APPLY_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
+    archive: Limits {
+        state_bin: RESTORE_MAX_BYTES_CEILING,
+        small_member: DEFAULT_RESTORE_LIMITS.archive.small_member,
+    },
+    max_elements: RESTORE_MAX_ELEMENTS_CEILING,
+};
 
 /// The bytes all incoming Raft frames of one listener may hold together: 16 frames of
 /// [`UNSU_RAFT_FRAME`], apart from the `0x04` sessions' budget. The memory peak is up to

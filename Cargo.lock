@@ -2540,6 +2540,7 @@ dependencies = [
 name = "unsu-server"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "jiff",
  "kiyome-codec",
  "kiyome-core",

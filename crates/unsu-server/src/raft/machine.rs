@@ -43,7 +43,9 @@ use unsu_fsm::{
     prepare_restore, save_snapshot,
 };
 
-use super::{Committed, LogEntry, SnapshotBuf, TypeConfig};
+use super::{
+    APPLY_RESTORE_LIMITS, Committed, LogEntry, RESTORE_ARCHIVE_CEILING, SnapshotBuf, TypeConfig,
+};
 
 type Meta = SnapshotMeta<u128, BasicNode>;
 
@@ -127,6 +129,18 @@ pub enum MachineError {
     // unsu text
     #[error("snapshot index {0} is too large to restore: it must be below 2^63")]
     IndexTooLarge(u64),
+    /// A user archive or staging longer than [`RESTORE_ARCHIVE_CEILING`] (ruling M4c-Q115).
+    // unsu text
+    #[error("snapshot archive is larger than the restore ceiling of {0} bytes")]
+    ArchiveTooLarge(u64),
+    /// Uncompressed bytes after the tar's end blocks.
+    // rpc.md §9.17 r
+    #[error("{0} unread uncompressed bytes remain")]
+    Unread(u64),
+    /// Bytes after the archive's gzip stream (ruling M4c-Q115).
+    // unsu text
+    #[error("snapshot archive has {0} bytes after its gzip stream")]
+    AfterGzip(u64),
     /// A snapshot shorter than the staged length its ID names.
     #[error("snapshot {0:?} is shorter than its staged length")]
     ShortStage(String),
@@ -328,6 +342,20 @@ impl Machine {
         &self,
         archive: &[u8],
     ) -> Result<kiyome_snapshot::SnapshotMeta, MachineError> {
+        // ruling: M4c-Q115: the raw archive within the bound of an install and the ceiling of
+        // the apply, before it is read.
+        let len = u64::try_from(archive.len()).unwrap_or(u64::MAX);
+        let bound = raw_bound(self.limits);
+        if len > bound {
+            let e = SnapshotError::TooLarge {
+                member: "archive",
+                limit: bound,
+            };
+            return Err(e.into());
+        }
+        if len > raw_ceiling() {
+            return Err(MachineError::ArchiveTooLarge(raw_ceiling()));
+        }
         let meta = prepare_restore(archive, self.limits)?.meta().clone();
         // ruling: M4c-Q114: so `base` stays at most 2^63 (Q36) and `log index + base` cannot
         // overflow. The tables' own indexes are taken as they are and enter no sum (a lock's
@@ -335,6 +363,7 @@ impl Machine {
         if meta.index >= 1 << 63 {
             return Err(MachineError::IndexTooLarge(meta.index));
         }
+        check_end(archive, bound)?;
         Ok(meta)
     }
 
@@ -350,6 +379,10 @@ impl Machine {
     /// same lock). A refused archive changes nothing.
     fn load(&self, meta: &Meta, data: &[u8], limits: RestoreLimits) -> Result<u64, MachineError> {
         let (base, staged, archive, stage) = split(meta, data)?;
+        // ruling: M4c-Q115: a peer's staging within the ceiling too.
+        if staged.is_some_and(|(_, len)| len > raw_ceiling()) {
+            return Err(MachineError::ArchiveTooLarge(raw_ceiling()));
+        }
         let mut inner = lock(&self.inner);
         match inner.fsm.restore_within(archive, limits) {
             // Index 0: no write precedes the snapshot's last log ID, and this
@@ -411,6 +444,21 @@ impl Machine {
             EntryPayload::Normal(LogEntry::RestorePart { id, offset, bytes }) => {
                 let path = self.dir.join(STAGING);
                 let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+                let continues = inner
+                    .staging
+                    .as_ref()
+                    .is_some_and(|s| s.id == id && s.len == offset);
+                let ceiling = raw_ceiling();
+                if (offset == 0 || continues)
+                    && offset.checked_add(len).is_none_or(|end| end > ceiling)
+                {
+                    // ruling: M4c-Q115
+                    self.drop_staging(inner).map_err(io)?;
+                    // unsu text
+                    let text =
+                        format!("restore {id:032x} is larger than the ceiling of {ceiling} bytes");
+                    return Ok(Step::Done(commit(inner, log_id, Applied::Error(text))));
+                }
                 if offset == 0 {
                     // ruling: M4c-Q104: a new file, so a build that holds the old one keeps it.
                     inner.staging = None;
@@ -471,8 +519,9 @@ impl Machine {
             if u64::try_from(bytes.len()).ok() != Some(len) {
                 return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
             }
-            // ruling: M4c-Q51, Q92: the proposer checked the limits; the apply has none.
-            Ok(prepare_restore(&bytes[..], NO_RESTORE_LIMITS))
+            // ruling: M4c-Q51, Q92, Q115: the proposer checked its own limits; the apply takes
+            // the cluster-wide ceiling.
+            Ok(prepare_restore(&bytes[..], APPLY_RESTORE_LIMITS))
         })
         .await
         .map_err(|e| format!("restore decode: {e}"))?
@@ -653,6 +702,85 @@ fn read_pair(dir: &Path, n: u64) -> Result<(Meta, Vec<u8>), MachineError> {
     Ok((meta, data))
 }
 
+/// The longest raw archive under `limits`: `state.bin`, both small members and 1 MiB (ruling
+/// M4c-Q15, Q115).
+fn raw_bound(limits: RestoreLimits) -> u64 {
+    let a = limits.archive;
+    a.state_bin
+        .saturating_add(a.small_member.saturating_mul(2))
+        .saturating_add(1 << 20)
+}
+
+/// [`RESTORE_ARCHIVE_CEILING`], or a test's.
+fn raw_ceiling() -> u64 {
+    #[cfg(test)]
+    if let Some(c) = tests::raw_ceiling() {
+        return c;
+    }
+    RESTORE_ARCHIVE_CEILING
+}
+
+/// Refuses bytes after the tar's end blocks (rpc.md §9.17 r) or after the gzip stream of
+/// `archive`, which read as an archive already; `cap` bounds the uncompressed bytes read
+/// after the tar (ruling M4c-Q115).
+fn check_end(archive: &[u8], cap: u64) -> Result<(), MachineError> {
+    let mut gz = flate2::bufread::GzDecoder::new(archive);
+    let mut block = [0_u8; 512];
+    // Each header names the bytes of its data, padded to 512; a zero block ends the tar.
+    loop {
+        gz.read_exact(&mut block)?;
+        if block.iter().all(|&b| b == 0) {
+            break;
+        }
+        let size = tar_size(&block).ok_or_else(|| io::Error::other("tar header size"))?;
+        let padded = size
+            .checked_next_multiple_of(512)
+            .ok_or_else(|| io::Error::other("tar header size"))?;
+        if io::copy(&mut (&mut gz).take(padded), &mut io::sink())? != padded {
+            return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+        }
+    }
+    // Go's tar reader ends at a second zero block.
+    let mut second = Vec::new();
+    (&mut gz).take(512).read_to_end(&mut second)?;
+    let mut unread = io::copy(&mut (&mut gz).take(cap.saturating_add(1)), &mut io::sink())?;
+    if unread > cap {
+        let e = SnapshotError::TooLarge {
+            member: "archive",
+            limit: cap,
+        };
+        return Err(e.into());
+    }
+    if second.len() < 512 || second.iter().any(|&b| b != 0) {
+        unread = unread.saturating_add(u64::try_from(second.len()).unwrap_or(u64::MAX));
+    }
+    if unread > 0 {
+        return Err(MachineError::Unread(unread));
+    }
+    match gz.into_inner().len() {
+        0 => Ok(()),
+        n => Err(MachineError::AfterGzip(
+            u64::try_from(n).unwrap_or(u64::MAX),
+        )),
+    }
+}
+
+/// The data size in a tar header: octal, or base-256 when the first byte has its high bit.
+fn tar_size(header: &[u8; 512]) -> Option<u64> {
+    let (&first, rest) = header.get(124..136)?.split_first()?;
+    if first & 0x80 != 0 {
+        return rest.iter().try_fold(u64::from(first & 0x7f), |n, &b| {
+            n.checked_mul(256)?.checked_add(u64::from(b))
+        });
+    }
+    let field = header.get(124..136)?;
+    let text = std::str::from_utf8(field).ok()?.trim_matches(['\0', ' ']);
+    if text.is_empty() {
+        return Some(0);
+    }
+    u64::from_str_radix(text, 8).ok()
+}
+
 fn remove_if_exists(file: &Path) -> io::Result<()> {
     match fs::remove_file(file) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -830,12 +958,7 @@ impl RaftStateMachine<TypeConfig> for Machine {
     async fn begin_receiving_snapshot(&mut self) -> Result<Box<SnapshotBuf>, StorageError<u128>> {
         // ruling: M4c-Q53, M4c-Q15: the buffer holds the compressed archive, under the
         // limits of the install; M4c-Q91: and a staging of the same bound.
-        let a = self.install_limits().archive;
-        let max = a
-            .state_bin
-            .saturating_add(a.small_member.saturating_mul(2))
-            .saturating_add(1 << 20)
-            .saturating_mul(2);
+        let max = raw_bound(self.install_limits()).saturating_mul(2);
         Ok(Box::new(SnapshotBuf::new(max)))
     }
 
@@ -909,6 +1032,15 @@ pub(crate) mod tests {
         RESTORE_DELAY.with(Cell::get)
     }
 
+    thread_local! {
+        /// The staging ceiling on this thread, if a test lowered it.
+        static RAW_CEILING: Cell<Option<u64>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn raw_ceiling() -> Option<u64> {
+        RAW_CEILING.with(Cell::get)
+    }
+
     /// Makes each `Restore` apply on this thread wait `d` after its decode.
     pub(crate) fn set_restore_delay(d: Duration) {
         RESTORE_DELAY.with(|c| c.set(d));
@@ -950,5 +1082,52 @@ pub(crate) mod tests {
         assert_eq!(out[1].applied, Applied::None);
         let decoded_on = lock(&DECODE_THREAD).take();
         assert!(decoded_on.is_some_and(|t| t != std::thread::current().id()));
+    }
+
+    // req: RFT-003, FSM-2, ARC-7
+    #[tokio::test]
+    async fn restore_parts_past_the_apply_ceiling_are_refused() {
+        // ruling: M4c-Q115, with the ceiling lowered to 100 bytes.
+        RAW_CEILING.with(|c| c.set(Some(100)));
+        let tmp = tempfile::tempdir().unwrap();
+        let mut m = Machine::open(
+            tmp.path(),
+            DEFAULT_RESTORE_LIMITS,
+            HaltCell::default(),
+            Arc::new(FakeClock::default()),
+        )
+        .unwrap();
+        let part = |index, id, offset, len| Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Normal(LogEntry::RestorePart {
+                id,
+                offset,
+                bytes: vec![7; len],
+            }),
+        };
+        let refused = |id: u128| {
+            Applied::Error(format!(
+                "restore {id:032x} is larger than the ceiling of 100 bytes"
+            ))
+        };
+        let out = m.apply(vec![part(1, 1, 0, 60)]).await.unwrap();
+        assert_eq!(out[0].applied, Applied::None);
+        assert_eq!(m.staged(), Some((1, 60)));
+        // A part that is not staged changes nothing, however large.
+        let out = m.apply(vec![part(2, 2, 60, 200)]).await.unwrap();
+        assert_eq!(out[0].applied, Applied::None);
+        assert_eq!(m.staged(), Some((1, 60)));
+        let out = m.apply(vec![part(3, 1, 60, 41)]).await.unwrap();
+        assert_eq!(out[0].applied, refused(1));
+        assert_eq!(m.staged(), None);
+        assert!(!tmp.path().join(STAGING).exists());
+        let out = m.apply(vec![part(4, 3, 0, 101)]).await.unwrap();
+        assert_eq!(out[0].applied, refused(3));
+        assert_eq!(m.staged(), None);
+        m.apply(vec![part(5, 4, 0, 60), part(6, 4, 60, 40)])
+            .await
+            .unwrap();
+        assert_eq!(m.staged(), Some((4, 100)));
+        RAW_CEILING.with(|c| c.set(None));
     }
 }

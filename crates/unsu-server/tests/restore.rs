@@ -283,3 +283,79 @@ fn archive_index_below_2_63_is_accepted() {
     });
     sim.run().unwrap();
 }
+
+/// Host 1's last log index after `archive` is refused with `text` on a single server with
+/// `hcl`.
+fn refused_before_propose(hcl: &str, archive: Vec<u8>, text: String) {
+    let mut sim = sim(120);
+    let opts = Opts {
+        hcl: hcl.into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        let before = last_log_index(&s);
+        let err = s.restore(archive).await.unwrap_err();
+        assert!(matches!(err, RestoreError::Refused(_)), "{err}");
+        assert_eq!(err.to_string(), text);
+        assert_eq!(last_log_index(&s), before);
+        assert!(!c.snapshots(1).join("staging").exists());
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-003, ARC-6
+#[test]
+fn archive_longer_than_its_bound_is_refused_before_propose() {
+    // ruling: M4c-Q115: `state.bin` + 2 × 1 MiB + 1 MiB, as `begin_receiving_snapshot`'s bound.
+    let bound = 4096 + 3 * (1 << 20);
+    let hcl = "limits {\n  restore_max_bytes = 4096\n}";
+    let mut archive = archive_with(5, &[]);
+    archive.resize(bound + 1, 0);
+    refused_before_propose(
+        hcl,
+        archive.clone(),
+        format!(
+            "snapshot archive is larger than the limit of {bound} bytes (limits.restore_max_bytes)"
+        ),
+    );
+    // At the bound it is read, and refused for what follows its gzip stream.
+    archive.truncate(bound);
+    let after = bound - archive_with(5, &[]).len();
+    refused_before_propose(
+        hcl,
+        archive,
+        format!("snapshot archive has {after} bytes after its gzip stream"),
+    );
+}
+
+// req: RFT-003, ARC-6
+#[test]
+fn archive_with_trailing_bytes_is_refused_before_propose() {
+    // ruling: M4c-Q115; rpc.md §9.17 r: a tar padded with zero blocks after its end.
+    use std::io::{Read as _, Write as _};
+    let good = archive_with(5, &[("k".into(), b"v".to_vec())]);
+    let mut junk = good.clone();
+    junk.extend_from_slice(b"junk");
+    refused_before_propose(
+        "",
+        junk,
+        "snapshot archive has 4 bytes after its gzip stream".into(),
+    );
+    let mut tar = Vec::new();
+    flate2::read::GzDecoder::new(&good[..])
+        .read_to_end(&mut tar)
+        .unwrap();
+    tar.resize(tar.len() + 3072, 0);
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar).unwrap();
+    refused_before_propose(
+        "",
+        gz.finish().unwrap(),
+        "3072 unread uncompressed bytes remain".into(),
+    );
+}

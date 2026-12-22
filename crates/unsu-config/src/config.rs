@@ -137,6 +137,14 @@ pub struct Performance {
     pub leave_drain_time: Duration,
 }
 
+/// The largest `limits.restore_max_bytes`: the decompressed `state.bin` that every server's
+/// restore apply accepts (ruling M4c-Q115).
+pub const RESTORE_MAX_BYTES_CEILING: u64 = 16 << 30;
+
+/// The largest `limits.restore_max_elements`, which every server's restore apply accepts
+/// (ruling M4c-Q115).
+pub const RESTORE_MAX_ELEMENTS_CEILING: u64 = 1 << 28;
+
 /// `limits` (config.md §5.7; the restore keys are ruling M4c-Q10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -273,6 +281,18 @@ impl Tree {
     /// `path` narrowed to `T`, or `default` when unset.
     fn num<T: TryFrom<i64>>(&self, path: &str, default: T) -> Result<T, ConfigError> {
         self.int(path).map_or(Ok(default), |v| narrow(path, v))
+    }
+
+    /// As `num`, but a value above `max` fails (ruling M4c-Q115).
+    fn num_at_most(&self, path: &str, default: u64, max: u64) -> Result<u64, ConfigError> {
+        let n: u64 = self.num(path, default)?;
+        if n > max {
+            // unsu text, in the form of `raft_multiplier`'s (config.md §9.7).
+            return Err(ConfigError::Invalid(format!(
+                "{path} cannot be {n}. Must be at most {max}"
+            )));
+        }
+        Ok(n)
     }
 
     fn dur(&self, path: &str) -> Result<Option<Duration>, ConfigError> {
@@ -690,8 +710,16 @@ pub(crate) fn build(
             rpc_max_conns_per_client: t.num("limits.rpc_max_conns_per_client", 100)?,
             kv_max_value_size: t.num("limits.kv_max_value_size", 524_288)?,
             txn_max_req_len: t.num("limits.txn_max_req_len", 524_288)?,
-            restore_max_bytes: t.num("limits.restore_max_bytes", 1 << 30)?,
-            restore_max_elements: t.num("limits.restore_max_elements", 1 << 22)?,
+            restore_max_bytes: t.num_at_most(
+                "limits.restore_max_bytes",
+                1 << 30,
+                RESTORE_MAX_BYTES_CEILING,
+            )?,
+            restore_max_elements: t.num_at_most(
+                "limits.restore_max_elements",
+                1 << 22,
+                RESTORE_MAX_ELEMENTS_CEILING,
+            )?,
         },
         session_ttl_min: t.dur("session_ttl_min")?,
         acl_enabled: t.bool("acl.enabled").unwrap_or(false),

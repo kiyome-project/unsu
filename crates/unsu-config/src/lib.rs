@@ -23,7 +23,10 @@ use crate::keys::Report;
 use crate::merge::{Lists, merge};
 use crate::tree::Map;
 
-pub use config::{Autopilot, Config, Limits, Performance, Ports, Tls, TlsKeys};
+pub use config::{
+    Autopilot, Config, Limits, Performance, Ports, RESTORE_MAX_BYTES_CEILING,
+    RESTORE_MAX_ELEMENTS_CEILING, Tls, TlsKeys,
+};
 pub use error::ConfigError;
 pub use flags::Flags;
 pub use runtime::{RaftTimings, RestoreSettings, raft_timings};

@@ -195,6 +195,25 @@ fn multiplier_out_of_range_is_refused() {
     );
 }
 
+// req: RFT-003, ARC-7
+#[test]
+fn config_restore_limits_above_the_ceiling_are_refused() {
+    // ruling: M4c-Q115: every server's apply accepts at most the ceiling.
+    let limits = |key: &str, n: u64| server_hcl(&format!("limits {{\n  {key} = {n}\n}}"));
+    for (key, max) in [
+        ("restore_max_bytes", 16_u64 << 30),
+        ("restore_max_elements", 1 << 28),
+    ] {
+        assert_eq!(
+            err(&limits(key, max + 1)),
+            format!("limits.{key} cannot be {}. Must be at most {max}", max + 1)
+        );
+        load(&limits(key, max)).unwrap();
+    }
+    assert_eq!(unsu_config::RESTORE_MAX_BYTES_CEILING, 16 << 30);
+    assert_eq!(unsu_config::RESTORE_MAX_ELEMENTS_CEILING, 1 << 28);
+}
+
 // req: AGT-001
 #[test]
 fn dev_sets_the_documented_fields() {

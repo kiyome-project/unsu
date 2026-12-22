@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+flate2.workspace = true
 kiyome-codec.workspace = true
 kiyome-core.workspace = true
 kiyome-raft.workspace = true
