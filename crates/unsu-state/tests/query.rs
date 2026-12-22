@@ -587,13 +587,7 @@ fn expand_query_follows_http_api_7_2() {
     // http-api.md §7.2, `create-template-vars`: the five tags, `RemoveEmptyTags` true.
     let mut vars = template(query(1, "var-", "web"), "^var-(.*)$");
     vars.template.remove_empty_tags = true;
-    vars.service.tags = Some(strs(&[
-        "${match(1)}",
-        "${name.full}",
-        "${name.prefix}",
-        "${name.suffix}",
-        "${match(0)}",
-    ]));
+    vars.service.tags = Some(recorded_template_tags());
     let tags = |q: PreparedQuery| q.service.tags.unwrap();
     let got = unsu_state::expand_query(&vars, "var-abc").unwrap();
     assert_eq!(
@@ -770,4 +764,25 @@ fn expansion_growth_is_bounded() {
     let long = template(query(2, "geo-", "${match(0)}"), &regexp);
     let got = unsu_state::expand_query(&long, "geo-x").unwrap();
     assert_eq!(got.service.service, "");
+}
+
+/// The five template tags of the recorded `create-template-vars` step (`http-api.md` §7.2),
+/// read from the recording itself.
+fn recorded_template_tags() -> Vec<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/api/recorded/query.json");
+    let rec: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let step = rec["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "create-template-vars")
+        .unwrap();
+    step["request"]["body"]["Service"]["Tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap().to_owned())
+        .collect()
 }

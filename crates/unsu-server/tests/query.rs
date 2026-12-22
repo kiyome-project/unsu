@@ -556,13 +556,7 @@ fn explain_expands_templates() {
             },
             service: ServiceQuery {
                 service: "web".into(),
-                tags: Some(strings(&[
-                    "${match(1)}",
-                    "${name.full}",
-                    "${name.prefix}",
-                    "${name.suffix}",
-                    "${match(0)}",
-                ])),
+                tags: Some(recorded_template_tags()),
                 ..ServiceQuery::default()
             },
             ..query("var-", "")
@@ -745,4 +739,25 @@ fn exhausted_query_id_draws_are_refused() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+/// The five template tags of the recorded `create-template-vars` step (`http-api.md` §7.2),
+/// read from the recording itself.
+fn recorded_template_tags() -> Vec<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/api/recorded/query.json");
+    let rec: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let step = rec["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "create-template-vars")
+        .unwrap();
+    step["request"]["body"]["Service"]["Tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap().to_owned())
+        .collect()
 }
