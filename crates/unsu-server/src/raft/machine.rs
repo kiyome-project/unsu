@@ -399,6 +399,15 @@ impl Machine {
         if staged.is_some_and(|(_, len)| len > raw_ceiling()) {
             return Err(MachineError::ArchiveTooLarge(raw_ceiling()));
         }
+        // ruling: M4c-Q117 (amended): the archive within its own bound, before it is decoded.
+        let bound = raw_bound(limits);
+        if u64::try_from(archive.len()).unwrap_or(u64::MAX) > bound {
+            let e = SnapshotError::TooLarge {
+                member: "archive",
+                limit: bound,
+            };
+            return Err(e.into());
+        }
         let mut inner = lock(&self.inner);
         match inner.fsm.restore_within(archive, limits) {
             // Index 0: no write precedes the snapshot's last log ID, and this
@@ -1014,7 +1023,8 @@ impl RaftStateMachine<TypeConfig> for Machine {
     async fn begin_receiving_snapshot(&mut self) -> Result<Box<SnapshotBuf>, StorageError<u128>> {
         // ruling: M4c-Q53, M4c-Q15: the buffer holds the compressed archive, under the
         // limits of the install; M4c-Q91: and a staging of the same bound.
-        let max = raw_bound(self.install_limits()).saturating_mul(2);
+        // ruling: M4c-Q117 (amended): the leader's own archive and at most one staging.
+        let max = raw_bound(self.install_limits()).saturating_add(raw_ceiling());
         Ok(Box::new(SnapshotBuf::new(max)))
     }
 

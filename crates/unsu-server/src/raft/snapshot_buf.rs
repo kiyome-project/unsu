@@ -34,6 +34,12 @@ impl SnapshotBuf {
         }
     }
 
+    /// The most bytes it holds.
+    #[must_use]
+    pub fn max(&self) -> u64 {
+        self.max
+    }
+
     /// The bytes written.
     #[must_use]
     pub fn into_inner(self) -> Vec<u8> {

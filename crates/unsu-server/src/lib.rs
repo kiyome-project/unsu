@@ -21,9 +21,10 @@
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
-//!   `verify_server_hostname`); otherwise the install and its receive buffer are held to the
-//!   cluster-wide apply ceiling (16 GiB of `state.bin`, 2^28 elements, 4 GiB of staging), not
-//!   to the node's own `limits.restore_*`. A cluster without verified TLS whose state grows
+//!   `verify_server_hostname`); otherwise the install is held to the cluster-wide apply
+//!   ceiling (16 GiB of `state.bin`, 2^28 elements, and a staging of at most 4 GiB), not to the
+//!   node's own `limits.restore_*`, and its receive buffer to the archive's bound plus one
+//!   staging, about 20 GiB. A cluster without verified TLS whose state grows
 //!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26).
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
@@ -51,7 +52,11 @@
 //!   to 4 GiB) and decodes up to 16 GiB of `state.bin` on every server, and snapshot builds and
 //!   sends hold a pair's archive and staging in memory. A server with less memory than the
 //!   archive needs is killed by the OOM killer and crash-loops replaying the entry; the
-//!   operator lowers `limits.restore_max_bytes` on every server that can lead.
+//!   operator lowers `limits.restore_max_bytes` on every server that can lead. Without verified
+//!   TLS, any host that reaches port 8300 can send a follower an install of about 20 GiB (the
+//!   archive's bound of 16 GiB and 3 MiB, plus a staging of 4 GiB; ruling M4c-Q117), which it
+//!   buffers in memory: the unauthenticated Raft of M4c-Q48 is the cause, and TLS with
+//!   `verify_server_hostname` the defence.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.

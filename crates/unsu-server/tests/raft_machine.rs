@@ -34,8 +34,9 @@ use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, oneshot};
 use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, Fsm, RestoreLimits, SnapshotError};
 use unsu_server::raft::{
-    Committed, ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine, MachineError, RESTORE_PART,
-    SnapshotBuf, SnapshotWriter, TypeConfig, UNSU_RAFT_FRAME,
+    APPLY_RESTORE_LIMITS, Committed, ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine,
+    MachineError, RESTORE_ARCHIVE_CEILING, RESTORE_PART, SnapshotBuf, SnapshotWriter, TypeConfig,
+    UNSU_RAFT_FRAME,
 };
 use unsu_state::KvRead as _;
 use unsu_state::Table;
@@ -940,6 +941,21 @@ async fn snapshot_buf_refuses_gaps() {
         buf.into_inner(),
         [1, 1, 1, 3, 3, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
     );
+}
+
+// req: RFT-003, ARC-6
+#[tokio::test]
+async fn unverified_receive_buffer_holds_one_archive_and_one_staging() {
+    // ruling: M4c-Q117 (amended): the archive's bound under the apply ceiling, plus one staging.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = Machine::open(tmp.path(), TINY, HaltCell::default(), clock()).unwrap();
+    let a = APPLY_RESTORE_LIMITS.archive;
+    let archive = a.state_bin + 2 * a.small_member + (1 << 20);
+    assert_eq!(archive, (16 << 30) + 3 * (1 << 20));
+    let buf = m.begin_receiving_snapshot().await.unwrap();
+    assert_eq!(buf.max(), archive + RESTORE_ARCHIVE_CEILING);
+    let mut m = m.with_verified_peers(true);
+    assert_eq!(m.begin_receiving_snapshot().await.unwrap().max(), u64::MAX);
 }
 
 // req: RFT-003, ARC-6
