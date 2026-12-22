@@ -6,6 +6,8 @@ mod read;
 mod session;
 mod txn;
 
+use std::net::SocketAddr;
+
 use kiyome_codec::Options;
 use kiyome_rpc::{CallError, ErrorReply, Reply};
 use kiyome_state::WatchSet;
@@ -19,13 +21,16 @@ use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
 
 use crate::forward::Leader;
+use crate::listen::IpSlot;
 use crate::{ProposeError, Server};
-use read::{WithMeta, block, query_meta, wait_time};
+use read::{WithMeta, block, longest_wait, query_meta, wait_time};
 
 /// Why an endpoint did not answer: the leadership moved under it, so the call is routed
-/// again, or its error reply.
+/// again; its proposal timed out, which at the hold's end is `No cluster leader` (review M3);
+/// or its error reply.
 pub(crate) enum Refusal {
     NotLeader,
+    Timeout(ErrorReply),
     Reply(ErrorReply),
 }
 
@@ -43,49 +48,92 @@ fn no_leader() -> Reply {
     Err(ErrorReply::from(NO_LEADER))
 }
 
+/// The most forwarded blocking reads one client IP has in flight on a follower.
+// ruling: M4c-Q81
+const BLOCKING_PER_IP: usize = 64;
+
 impl Server {
-    /// Answers `request`. `body` is the request as it came, kept for forwarding.
-    pub(crate) async fn handle(&self, request: Request, body: Vec<u8>) -> Reply {
+    /// Answers `request` from `peer`. `body` is the request as it came, kept for forwarding.
+    pub(crate) async fn handle(&self, request: Request, body: Vec<u8>, peer: SocketAddr) -> Reply {
         // ruling: M4c-Q56: before anything else; empty or missing is local (rpc.md §9.16 h).
         let dc = request.datacenter();
         if !dc.is_empty() && dc != self.0.config.datacenter {
             return Err(ErrorReply::from(NO_PATH.to_owned()));
         }
         // ruling: M4c-Q61, Q72: the hold runs from the call's arrival.
-        let deadline = Instant::now() + self.0.config.performance.rpc_hold_timeout;
+        let hold = self.0.config.performance.rpc_hold_timeout;
+        let mut deadline = Instant::now() + hold;
         let method = request.method();
+        let class = method.class();
         let options = request.read_options();
-        match method.class() {
-            // rpc.md §9.3: answered at once, with or without a leader.
-            Class::Status => return local(self.serve(&request).await),
-            // ruling: M4c-Q59, Q73: here, once this server has state.
-            Class::Read if options.is_some_and(|o| o.allow_stale) => {
-                if self.0.machine.applied().is_none() && !self.await_synced(deadline).await {
-                    return no_leader();
-                }
-                return local(self.serve(&request).await);
-            }
-            Class::Read | Class::Write => {}
+        let stale = class == Class::Read && options.is_some_and(|o| o.allow_stale);
+        // rpc.md §9.3: `Status.*` at once; ruling: M4c-Q59: stale reads here.
+        let local = class == Class::Status || stale;
+        // ruling: M4c-Q73: a stale read waits for state of the leader's term.
+        if stale && self.0.machine.applied().is_none() && !self.await_synced(deadline).await {
+            return no_leader();
         }
         let consistent = options.is_some_and(|o| o.require_consistent);
+        let blocking = options.filter(|o| o.min_query_index > 0);
         loop {
             let seen = self.0.raft.metrics().borrow().clone();
-            let hold = deadline.saturating_duration_since(Instant::now());
-            match self.await_leader(hold).await {
-                None => return no_leader(),
-                Some(Leader::Other(addr)) => {
-                    let blocking = options.is_some_and(|o| o.min_query_index > 0);
-                    return self.forward(&addr, method, &body, blocking).await;
-                }
-                // ruling: M4c-Q59: a consistent read after a confirmed leadership.
-                Some(Leader::Me) if !consistent || self.linearizable(deadline).await => {
-                    match self.serve(&request).await {
-                        Ok(reply) => return Ok(reply),
-                        Err(Refusal::Reply(e)) => return Err(e),
-                        Err(Refusal::NotLeader) => {}
+            let here = local
+                || match self
+                    .await_leader(deadline.saturating_duration_since(Instant::now()))
+                    .await
+                {
+                    None => return no_leader(),
+                    Some(Leader::Other(addr)) => {
+                        // ruling: M4c-Q81: refused, not queued.
+                        let slot = blocking.map(|_| {
+                            IpSlot::take(&self.0.blocking_ips, peer.ip(), BLOCKING_PER_IP)
+                        });
+                        if matches!(slot, Some(None)) {
+                            // unsu text
+                            return Err(ErrorReply::from(format!(
+                                "more than {BLOCKING_PER_IP} blocking queries forwarded for this address"
+                            )));
+                        }
+                        // ruling: M4c-Q82: the call's own deadline.
+                        let extra = blocking
+                            .map_or(self.0.propose_timeout, |o| longest_wait(o.max_query_time));
+                        let until = deadline + extra;
+                        match self
+                            .forward(&addr, method, &body, blocking.is_some(), until)
+                            .await
+                        {
+                            Some(reply) => return reply,
+                            // A write may have applied on the old leader: never sent twice.
+                            None if class == Class::Write => {
+                                // unsu text
+                                return Err(ErrorReply::from(format!(
+                                    "{FORWARDED}the leader changed during the call"
+                                )));
+                            }
+                            // ruling: M4c-Q82: a read is routed again, under a new hold.
+                            None => {
+                                deadline = Instant::now() + hold;
+                                continue;
+                            }
+                        }
                     }
+                    // ruling: M4c-Q59: a consistent read after a confirmed leadership.
+                    Some(Leader::Me) => !consistent || self.linearizable(deadline).await,
+                };
+            if here {
+                // Review M3: a write ends with the hold; a blocking read keeps its own wait.
+                let served = if class == Class::Write {
+                    let served = tokio::time::timeout_at(deadline, self.serve(&request)).await;
+                    served.unwrap_or_else(|_| Err(ErrorReply::from(NO_LEADER).into()))
+                } else {
+                    self.serve(&request).await
+                };
+                match served {
+                    Ok(reply) => return Ok(reply),
+                    Err(Refusal::Timeout(_)) if Instant::now() >= deadline => return no_leader(),
+                    Err(Refusal::Timeout(e) | Refusal::Reply(e)) => return Err(e),
+                    Err(Refusal::NotLeader) => {}
                 }
-                Some(Leader::Me) => {}
             }
             // ruling: M4c-Q72: tried again on the next change of the metrics.
             if !self.moved(&seen, deadline).await {
@@ -101,20 +149,40 @@ impl Server {
     }
 
     /// The leader's reply to the client's `body`, or the call's failure with one prefix
-    /// (`rpc.md` §9.4, ruling M4c-Q60).
-    async fn forward(&self, addr: &str, method: Method, body: &[u8], blocking: bool) -> Reply {
-        let called = self
-            .0
-            .forward
-            .call(addr, method.name(), body, blocking)
-            .await;
-        called.map_err(|e| {
+    /// (`rpc.md` §9.4, ruling M4c-Q60), ended at `until` (ruling M4c-Q82). `None` when this
+    /// server sees another leader first: the sessions to `addr` are dropped, and so is the
+    /// call. A client that goes away drops this future too, and with it the stream to the
+    /// leader (ruling M4c-Q81).
+    // shortcut: the leader keeps serving a dropped call until it answers, and a client stream
+    // reset alone does not drop it; both need kiyome-rpc to cancel a router call on a reset
+    // (its next release, ruling M4c-Q81).
+    async fn forward(
+        &self,
+        addr: &str,
+        method: Method,
+        body: &[u8],
+        blocking: bool,
+        until: Instant,
+    ) -> Option<Reply> {
+        let call = self.0.forward.call(addr, method.name(), body, blocking);
+        let leader = Some(Leader::Other(addr.to_owned()));
+        let changed = self.wait_for(until, |m| (self.leader_of(m) != leader).then_some(()));
+        let called: Result<Vec<u8>, CallError> = tokio::select! {
+            called = tokio::time::timeout_at(until, call) => {
+                called.unwrap_or(Err(CallError::Timeout))
+            }
+            Some(()) = changed => {
+                self.0.forward.forget(addr);
+                return None;
+            }
+        };
+        Some(called.map_err(|e| {
             let text = match e {
                 CallError::Remote(text) => text,
                 other => other.to_string(),
             };
             ErrorReply::from(format!("{FORWARDED}{text}"))
-        })
+        }))
     }
 
     /// Runs `request`'s method on this server.
@@ -171,20 +239,14 @@ fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<u8>, ErrorR
     Ok(entry)
 }
 
-/// The answer of a call served without the leader route: `Status.*` and stale reads, which
-/// never propose.
-fn local(served: Served) -> Reply {
-    served.or_else(|r| match r {
-        Refusal::Reply(e) => Err(e),
-        Refusal::NotLeader => no_leader(),
-    })
-}
-
-/// A failed proposal: [`Refusal::NotLeader`] is routed again, the rest is answered with
-/// `prefix` (ruling M4c-Q65).
+/// A failed proposal, answered with `prefix` (ruling M4c-Q65) unless [`handle`] routes it
+/// again or ends its hold.
+///
+/// [`handle`]: Server::handle
 fn refused(prefix: &str, e: ProposeError) -> Refusal {
     match e {
         ProposeError::NotLeader { .. } => Refusal::NotLeader,
+        ProposeError::Timeout => Refusal::Timeout(failed(prefix, e)),
         e => Refusal::Reply(failed(prefix, e)),
     }
 }

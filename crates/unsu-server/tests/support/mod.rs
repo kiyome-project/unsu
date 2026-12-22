@@ -76,17 +76,23 @@ pub fn node_id(i: usize, n: usize) -> u128 {
     0x0000_0000_0000_4000_8000_0000_0000_0000 | (n + 1 - i) as u128
 }
 
-/// The config of a server with data in `dir`: `raft_multiplier` 1 plus `performance` lines in
-/// its block, then `extra`; `bind_addr` 192.0.2.1 unless `extra` sets one (M4c-Q50 refuses
-/// the unspecified default; the harness sets `rpc_addr` itself).
+/// The config of a server with data in `dir`: `raft_multiplier` 1 (unless `performance` sets
+/// it) plus `performance` lines in its block, then `extra`; `bind_addr` 192.0.2.1 unless
+/// `extra` sets one (M4c-Q50 refuses the unspecified default; the harness sets `rpc_addr`
+/// itself).
 pub fn config(dir: &Path, performance: &str, extra: &str) -> Arc<Config> {
     let bind = if extra.contains("bind_addr") {
         ""
     } else {
         "bind_addr = \"192.0.2.1\"\n"
     };
+    let multiplier = if performance.contains("raft_multiplier") {
+        ""
+    } else {
+        "  raft_multiplier = 1\n"
+    };
     let hcl = format!(
-        "data_dir = \"{}\"\n{bind}performance {{\n  raft_multiplier = 1\n{performance}\n}}\n{extra}",
+        "data_dir = \"{}\"\n{bind}performance {{\n{multiplier}{performance}\n}}\n{extra}",
         dir.display()
     );
     let mut s = Sources::default();

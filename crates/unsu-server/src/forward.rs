@@ -3,7 +3,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kiyome_codec::Options;
@@ -18,8 +18,6 @@ use crate::server::leading;
 // rpc.md §1: the TLS upgrade byte and the msgpack-RPC yamux session byte.
 const RPC_TLS: u8 = 0x03;
 const RPC_MULTIPLEX_V2: u8 = 0x04;
-/// The longest blocking wait: 600 s plus its jitter of up to 1/16 (`rpc.md` §9.5).
-const LONGEST_WAIT: Duration = Duration::from_millis(637_500);
 
 /// A call to the leader, behind a trait object so `Server` is not generic over the network.
 pub(crate) trait Forward: Send + Sync {
@@ -32,12 +30,24 @@ pub(crate) trait Forward: Send + Sync {
         body: &'a [u8],
         blocking: bool,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, CallError>> + Send + 'a>>;
+
+    /// Drops the sessions to `addr`, if it is the leader last called (ruling M4c-Q82).
+    fn forget(&self, addr: &str);
 }
 
-/// The two forwarding sessions to the leader (ruling M4c-Q60).
+/// The two forwarding sessions to the leader (ruling M4c-Q60), for the leader last called: a
+/// call to another address drops them (ruling M4c-Q82).
 pub(crate) struct Forwarder<N: Net> {
-    calls: Pool<N>,
-    blocking: Pool<N>,
+    net: N,
+    cfg: PoolConfig,
+    pools: Mutex<Option<Pools<N>>>,
+}
+
+/// The pools of one leader.
+struct Pools<N: Net> {
+    addr: String,
+    calls: Arc<Pool<N>>,
+    blocking: Arc<Pool<N>>,
 }
 
 impl<N: Net> Forward for Forwarder<N> {
@@ -48,42 +58,58 @@ impl<N: Net> Forward for Forwarder<N> {
         body: &'a [u8],
         blocking: bool,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, CallError>> + Send + 'a>> {
-        let pool = if blocking {
-            &self.blocking
-        } else {
-            &self.calls
+        let mut pools = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
+        let current = match pools.take() {
+            Some(p) if p.addr == addr => p,
+            _ => Pools {
+                addr: addr.to_owned(),
+                calls: Arc::new(Pool::new(self.net.clone(), self.cfg.clone())),
+                blocking: Arc::new(Pool::new(self.net.clone(), self.cfg.clone())),
+            },
         };
-        Box::pin(pool.call(addr, method, body))
+        let pool = Arc::clone(if blocking {
+            &current.blocking
+        } else {
+            &current.calls
+        });
+        *pools = Some(current);
+        Box::pin(async move { pool.call(addr, method, body).await })
+    }
+
+    fn forget(&self, addr: &str) {
+        let mut pools = self.pools.lock().unwrap_or_else(PoisonError::into_inner);
+        if pools.as_ref().is_some_and(|p| p.addr == addr) {
+            *pools = None;
+        }
     }
 }
 
 /// The forwarding pools of ruling M4c-Q60.
 pub(crate) fn forwarder<N: Net>(net: N, cfg: &Config, tls: Option<&RpcTls>) -> Forwarder<N> {
-    let pool = |net, call_timeout| {
-        let mut p = PoolConfig::new(Preamble {
-            tls: tls.map(|t| ClientTls {
-                byte: Some(RPC_TLS),
-                config: Arc::clone(&t.client),
-                server_name: t.server_name.clone(),
-            }),
-            byte: RPC_MULTIPLEX_V2,
-        });
-        // ruling: M4c-Q60 (M4-Q4).
-        p.max_value = 64 << 20;
-        p.max_streams = 256;
-        p.connect_timeout = cfg.limits.rpc_handshake_timeout;
-        p.call_timeout = call_timeout;
-        p.header_options = Options::consul();
-        Pool::new(net, p)
-    };
+    let mut p = PoolConfig::new(Preamble {
+        tls: tls.map(|t| ClientTls {
+            byte: Some(RPC_TLS),
+            config: Arc::clone(&t.client),
+            server_name: t.server_name.clone(),
+        }),
+        byte: RPC_MULTIPLEX_V2,
+    });
+    // ruling: M4c-Q60 (M4-Q4).
+    p.max_value = 64 << 20;
+    p.max_streams = 256;
+    p.connect_timeout = cfg.limits.rpc_handshake_timeout;
+    p.header_options = Options::consul();
+    // ruling: M4c-Q82: each call carries its own deadline, so the pool sets none.
+    p.call_timeout = Duration::MAX;
     Forwarder {
-        blocking: pool(net.clone(), LONGEST_WAIT + cfg.limits.rpc_client_timeout),
-        calls: pool(net, cfg.limits.rpc_client_timeout),
+        net,
+        cfg: p,
+        pools: Mutex::new(None),
     }
 }
 
 /// Who takes a call that needs the leader.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Leader {
     /// This server: it leads and has applied its term's first entry.
     Me,
@@ -94,15 +120,19 @@ pub(crate) enum Leader {
 impl Server {
     /// The leader, waiting up to `hold` for one (ruling M4c-Q61); `None` when none appeared.
     pub(crate) async fn await_leader(&self, hold: Duration) -> Option<Leader> {
-        self.wait_for(Instant::now() + hold, |m| {
-            let id = m.current_leader?;
-            if id == m.id {
-                return leading(m).map(|_| Leader::Me);
-            }
-            let node = m.membership_config.membership().get_node(&id)?;
-            Some(Leader::Other(node.addr.clone()))
-        })
-        .await
+        self.wait_for(Instant::now() + hold, |m| self.leader_of(m))
+            .await
+    }
+
+    /// The leader that `m` shows, if one takes calls now.
+    pub(crate) fn leader_of(&self, m: &RaftMetrics<u128, BasicNode>) -> Option<Leader> {
+        let id = m.current_leader?;
+        if id == m.id {
+            return leading(m).map(|_| Leader::Me);
+        }
+        let addr = &m.membership_config.membership().get_node(&id)?.addr;
+        // Review M1: a node entry naming this server would forward to itself.
+        (*addr != self.0.rpc_addr).then(|| Leader::Other(addr.clone()))
     }
 
     /// Waits until `deadline` for a leader and an applied entry of its term here, as a stale
@@ -116,9 +146,11 @@ impl Server {
         .is_some()
     }
 
-    /// Waits until `deadline` for openraft's metrics to differ from `seen`; `false` when they
-    /// did not. openraft publishes its metrics after every event, changed or not, and the lease
-    /// timer grows on each, so neither counts; a new quorum ack, which shrinks it, does.
+    /// Waits until `deadline` for openraft's metrics to differ from `seen`, or for a new quorum
+    /// ack; `false` when neither came. openraft publishes its metrics after every event,
+    /// changed or not, and the lease timer grows on each, so neither counts. An ack shrinks the
+    /// timer, measured against the last value looked at: `seen` was taken before the attempt,
+    /// and the timer may have grown and shrunk back to it since.
     pub(crate) async fn moved(
         &self,
         seen: &RaftMetrics<u128, BasicNode>,
@@ -129,8 +161,10 @@ impl Server {
             ..m.clone()
         };
         let seen_rest = rest(seen);
+        let mut lease = self.0.raft.metrics().borrow().millis_since_quorum_ack;
         self.wait_for(deadline, |m| {
-            let acked = m.millis_since_quorum_ack < seen.millis_since_quorum_ack;
+            let acked = m.millis_since_quorum_ack < lease;
+            lease = m.millis_since_quorum_ack;
             (acked || rest(m) != seen_rest).then_some(())
         })
         .await
@@ -139,7 +173,7 @@ impl Server {
 
     /// The first `Some` of `f` on openraft's metrics, looking again on each change until
     /// `deadline`; `None` at the deadline or when Raft stopped.
-    async fn wait_for<T>(
+    pub(crate) async fn wait_for<T>(
         &self,
         deadline: Instant,
         mut f: impl FnMut(&RaftMetrics<u128, BasicNode>) -> Option<T>,

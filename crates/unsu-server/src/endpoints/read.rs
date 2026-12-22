@@ -17,12 +17,23 @@ const MAX_WAIT: u64 = 600_000_000_000;
 /// that (`rpc.md` §9.5).
 // ruling: M4c-Q58: the jitter's base is the clamped wait.
 pub(crate) fn wait_time(max_query_time: i64, rng: &dyn Rng) -> Duration {
-    let wait = match u64::try_from(max_query_time) {
-        Ok(0) | Err(_) => DEFAULT_WAIT,
-        Ok(n) => n.min(MAX_WAIT),
-    };
+    let wait = clamped(max_query_time);
     let jitter = kiyome_core::rng::below(rng, wait / 16 + 1).unwrap_or(0);
     Duration::from_nanos(wait + jitter)
+}
+
+/// The longest timer [`wait_time`] gives for `max_query_time`: the wait plus all of its jitter.
+pub(crate) fn longest_wait(max_query_time: i64) -> Duration {
+    let wait = clamped(max_query_time);
+    Duration::from_nanos(wait + wait / 16)
+}
+
+/// The wait of `max_query_time` nanoseconds, clamped (`rpc.md` §9.5).
+fn clamped(max_query_time: i64) -> u64 {
+    match u64::try_from(max_query_time) {
+        Ok(0) | Err(_) => DEFAULT_WAIT,
+        Ok(n) => n.min(MAX_WAIT),
+    }
 }
 
 /// Runs `run` on the latest snapshot and answers when the index it reports is above

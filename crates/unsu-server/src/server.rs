@@ -26,7 +26,7 @@ use unsu_rpc::{Endpoints, RaftConnector, Request, dispatch_table};
 use unsu_structs::go::quote;
 
 use crate::forward::{Forward, forwarder};
-use crate::listen::{Serving, listener_config};
+use crate::listen::{IpSlots, Serving, listener_config};
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
@@ -287,6 +287,10 @@ pub(crate) struct Inner {
     pub(crate) propose_timeout: Duration,
     /// Calls to the leader (ruling M4c-Q60).
     pub(crate) forward: Arc<dyn Forward>,
+    /// The address other servers reach this one at; never forwarded to (review M1).
+    pub(crate) rpc_addr: String,
+    /// Forwarded blocking reads by client IP (ruling M4c-Q81).
+    pub(crate) blocking_ips: IpSlots,
     /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
     leadership: watch::Receiver<Option<u64>>,
@@ -385,6 +389,8 @@ impl Server {
             propose_timeout: opts.propose_timeout,
             forward: Arc::new(forwarder(net.clone(), &cfg, opts.tls.as_ref())),
             last_contact: Mutex::new(None),
+            rpc_addr: opts.rpc_addr.clone(),
+            blocking_ips: IpSlots::default(),
             stop: CancellationToken::new(),
             listener: Mutex::new(None),
             runtime: tokio::runtime::Handle::current(),
@@ -555,9 +561,9 @@ impl Endpoints for Server {
         &self,
         request: Request,
         body: Vec<u8>,
-        _peer: SocketAddr,
+        peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
-        self.handle(request, body)
+        self.handle(request, body, peer)
     }
 }
 
