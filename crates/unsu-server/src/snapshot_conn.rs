@@ -5,6 +5,7 @@
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -402,27 +403,24 @@ async fn dial_leader(
     Ok(leader)
 }
 
-/// Copies `from` to the client until `from` ends or fails, each read within `wait`. Returns
-/// whether any byte reached the client, and how `from` ended: the bytes read before an error are
-/// passed on first (review I1).
+/// Copies `from` to the client until `from` ends or fails, each read within `wait`; sets
+/// `copied` once a byte reached the client. Returns how `from` ended: the bytes read before an
+/// error are passed on first (review I1).
 async fn relay(
     io: &mut Io,
     from: &mut (impl AsyncRead + Unpin),
     wait: Duration,
     idle: Duration,
-) -> (bool, Result<(), String>) {
+    copied: &AtomicBool,
+) -> Result<(), String> {
     let mut buf = vec![0; CHUNK];
-    let mut copied = false;
     loop {
-        let n = match read_some(from, &mut buf, wait).await {
-            Ok(0) => return (copied, Ok(())),
-            Ok(n) => n,
-            Err(e) => return (copied, Err(e)),
+        let n = match read_some(from, &mut buf, wait).await? {
+            0 => return Ok(()),
+            n => n,
         };
-        if let Err(e) = write(io, buf.get(..n).unwrap_or_default(), idle).await {
-            return (true, Err(e));
-        }
-        copied = true;
+        copied.store(true, Ordering::Relaxed);
+        write(io, buf.get(..n).unwrap_or_default(), idle).await?;
     }
 }
 
@@ -473,11 +471,12 @@ async fn relay_save(
         leader.shutdown().await.map_err(|e| e.to_string())?;
         Ok::<_, String>(leader)
     };
-    let (copied, end) = match sent.await {
-        Ok(mut leader) => relay(io, &mut leader, idle, idle).await,
-        Err(e) => (false, Err(e)),
+    let copied = AtomicBool::new(false);
+    let end = match sent.await {
+        Ok(mut leader) => relay(io, &mut leader, idle, idle, &copied).await,
+        Err(e) => Err(e),
     };
-    finish(io, copied, end, idle).await
+    finish(io, copied.load(Ordering::Relaxed), end, idle).await
 }
 
 /// A restore on a follower: the archive to the leader, then its reply (`rpc.md` §9.11,
@@ -497,7 +496,8 @@ async fn relay_restore(
         Err(e) => return finish(io, false, Err(e), idle).await,
     };
     let (mut from, mut to) = tokio::io::split(leader);
-    let (copied, end, written) = {
+    let copied = AtomicBool::new(false);
+    let (end, written) = {
         let upload = async move {
             for chunk in archive.chunks(CHUNK) {
                 write(&mut to, chunk, idle).await?;
@@ -506,19 +506,24 @@ async fn relay_restore(
             drop(archive);
             to.shutdown().await.map_err(|e| e.to_string())
         };
-        let recv = relay(io, &mut from, wait, idle);
+        let recv = relay(io, &mut from, wait, idle, &copied);
         tokio::pin!(upload, recv);
         let mut written = None;
         loop {
             tokio::select! {
                 w = &mut upload, if written.is_none() => written = Some(w),
-                (copied, end) = &mut recv => break (copied, end, written),
+                end = &mut recv => break (end, written),
+                // Final review M3: once the upload failed, a reply comes soon or not at all.
+                () = tokio::time::sleep(idle), if matches!(written, Some(Err(_))) => {
+                    // unsu text
+                    break (Err("no reply after the upload failed".to_owned()), written);
+                }
             }
         }
     };
     // A write that failed explains a reply that never came.
     let end = written.unwrap_or(Ok(())).and(end);
-    finish(io, copied, end, idle).await
+    finish(io, copied.load(Ordering::Relaxed), end, idle).await
 }
 
 /// Whether `e` is answered bare: the limits name their config key (ruling M4c-Q105).

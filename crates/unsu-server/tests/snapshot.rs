@@ -869,8 +869,13 @@ fn relay_whose_upload_fails_answers_the_forwarded_error() {
         // upload's write times out and no reply comes.
         tokio::time::sleep(Duration::from_millis(5)).await;
         support::isolate(l, &[f]);
+        let cut = Instant::now();
         let (bytes, end) = read_all(&mut s).await;
         end?;
+        // Final review M3: the write's timeout, then at most one more for a reply, not the
+        // relay's wait for the leader's apply (two parts of `rpc_hold_timeout` 7 s, plus 2 s).
+        let took = cut.elapsed();
+        assert!(took <= Duration::from_secs(5), "{took:?}");
         let (reply, rest) = snapshot_reply(&bytes).await?;
         // ruling: M4c-Q118: unsu text after Consul's prefix (rpc.md §9.4).
         refused(
