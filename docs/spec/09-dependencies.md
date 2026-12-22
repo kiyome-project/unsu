@@ -26,7 +26,7 @@ Policy (D-11):
 | HTTP client | reqwest | 0.13.5 |
 | gRPC (xDS, dataplane, peering, health checks) | tonic / prost | 0.14.6 / 0.14.4 |
 | Envoy API types | `envoy-types` (Apache-2.0, **new**, ADR-0007); generation with tonic-prost-build kept as fallback | 0.8.0 |
-| Internal gRPC on `0x08` (`TransferLeader`) | h2 | 0.4.21 (**new**, already transitive via hyper) |
+| Internal gRPC on `0x08` (`TransferLeader`); HTTP/2 ping checks (H2PING, spec 06) | h2 | 0.4.21 (**new**, already transitive via hyper) |
 | DNS | hickory-proto (**new**, same release line as hickory-resolver) / hickory-resolver | 0.26.4 / 0.26.3; a final binary needs `critical-section` with the `std` feature (ADR-0010, spike README) |
 | TLS / crypto | rustls / tokio-rustls / aws-lc-rs / rcgen / x509-parser / sha2 / blake3 | 0.23.46 / 0.26.6 / 1.18.2 / 0.14.10 / 0.18.1 / 0.11.1 / 1.8.7 |
 | JWT (auth methods, auto-config, intentions JWT) | jsonwebtoken | 11.1.0 |
