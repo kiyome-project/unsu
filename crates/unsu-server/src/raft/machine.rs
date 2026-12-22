@@ -123,6 +123,10 @@ pub enum MachineError {
     /// A snapshot ID that is not `<base>-<term>-<index>-<n>[-<id>-<len>]`.
     #[error("snapshot ID {0:?} is not <base>-<term>-<index>-<n>[-<id>-<len>]")]
     SnapshotId(String),
+    /// A user archive whose `Index` is 2^63 or more (ruling M4c-Q114).
+    // unsu text
+    #[error("snapshot index {0} is too large to restore: it must be below 2^63")]
+    IndexTooLarge(u64),
     /// A snapshot shorter than the staged length its ID names.
     #[error("snapshot {0:?} is shorter than its staged length")]
     ShortStage(String),
@@ -318,12 +322,20 @@ impl Machine {
     /// nothing (rulings M4c-Q51, Q92).
     ///
     /// # Errors
-    /// [`MachineError::Snapshot`] when the archive is refused.
+    /// [`MachineError::Snapshot`] when the archive is refused, and
+    /// [`MachineError::IndexTooLarge`] for an `Index` of 2^63 or more.
     pub fn check_user(
         &self,
         archive: &[u8],
     ) -> Result<kiyome_snapshot::SnapshotMeta, MachineError> {
-        Ok(prepare_restore(archive, self.limits)?.meta().clone())
+        let meta = prepare_restore(archive, self.limits)?.meta().clone();
+        // ruling: M4c-Q114: so `base` stays at most 2^63 (Q36) and `log index + base` cannot
+        // overflow. The tables' own indexes are taken as they are and enter no sum (a lock's
+        // `LockIndex` saturates).
+        if meta.index >= 1 << 63 {
+            return Err(MachineError::IndexTooLarge(meta.index));
+        }
+        Ok(meta)
     }
 
     /// The open staging of a user restore, as its ID and length (ruling M4c-Q91).
