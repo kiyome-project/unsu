@@ -10,3 +10,9 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+kiyome-core.workspace = true
+kiyome-gossip.workspace = true
+kiyome-testkit.workspace = true
+tokio-util.workspace = true
