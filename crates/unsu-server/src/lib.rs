@@ -44,11 +44,16 @@
 //!   included, until one ends; Raft on `0x55` has its own budget. Released bodies and decoded
 //!   requests are outside the budget: up to 4 MiB of released bodies per session of 1024
 //!   streams.
-//! - **Forwarded replies after their charge** (ruling M4c-Q112). A forwarded blocking read's
-//!   reply leaves the reply budget when it is handed to kiyome-rpc to write. A client that
-//!   does not read keeps those replies in memory until its session ends: up to 512 reads per
-//!   IP (M4c-Q85) of up to 16 MiB each (M4c-Q86). The fix, a reply that keeps its charge until
-//!   written and a session write deadline, needs the next kiyome-rpc release.
+//! - **Replies after their charge** (ruling M4c-Q112). Every `0x04` reply, served here or
+//!   forwarded, leaves what bounded its call (its write slot and permit, its detached-read
+//!   permits, the reply budget) when its handler returns. kiyome-rpc v0.8.1 then writes it with
+//!   no deadline, holding it twice meanwhile (the body and its framed copy). A client that does
+//!   not read keeps one reply per stream in memory until its session ends: 1024 streams per
+//!   session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100 by default,
+//!   0 for no cap), 102 400 replies per IP, with no cap on sessions per server. A forwarded
+//!   reply is at most 64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a reply served here
+//!   is as large as what it answers. The fix, a reply that keeps its charge until written, a
+//!   session write deadline and the body dropped once framed, needs the next kiyome-rpc release.
 //! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
 //!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
