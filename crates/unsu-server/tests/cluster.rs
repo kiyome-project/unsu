@@ -132,19 +132,11 @@ fn lagging_follower_catches_up_from_a_consul_format_snapshot() {
                 .await?;
         }
         let l = c.server(c.leader(&rest).unwrap()).unwrap();
-        wait_until("log purge", || l.raft().metrics().borrow().purged.is_some()).await?;
+        wait_until("log purge", || l.metrics().borrow().purged.is_some()).await?;
         heal(lag, &rest);
         let data = c.converged(&c.all()).await?;
         assert!(data.kv_get("k49").0.is_some());
-        assert!(
-            c.server(lag)
-                .unwrap()
-                .raft()
-                .metrics()
-                .borrow()
-                .snapshot
-                .is_some()
-        );
+        assert!(c.server(lag).unwrap().metrics().borrow().snapshot.is_some());
 
         let mut snaps: Vec<_> = std::fs::read_dir(c.snapshots(lag))?
             .map(|e| e.unwrap().path())

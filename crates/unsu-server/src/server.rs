@@ -95,6 +95,12 @@ pub enum StartError {
     // unsu text
     #[error("raft: {0}")]
     Raft(String),
+    /// A TLS verify flag without the certificate and key it needs (ruling M4c-Q47).
+    #[error("{0}")]
+    TlsMaterial(String),
+    /// The address other servers would reach this one at is unspecified (ruling M4c-Q50).
+    #[error("{0}")]
+    Advertise(String),
 }
 
 impl ServerOptions {
@@ -106,13 +112,25 @@ impl ServerOptions {
     ///
     /// # Errors
     /// [`StartError`] for a missing `data_dir`, a node ID that is not a UUID, a node ID file
-    /// that cannot be read or written, a bad server port, or TLS material that does not load.
+    /// that cannot be read or written, a bad server port, an unspecified advertise address,
+    /// TLS material that does not load, or a TLS verify flag without material.
     pub fn from_config(cfg: Arc<Config>, ids: &dyn IdGen) -> Result<Self, StartError> {
         let data_dir = cfg.data_dir.as_deref().ok_or(StartError::NoDataDir)?;
-        let node_id = node_id(cfg.node_id.as_deref(), data_dir, ids)?;
         let port =
             u16::try_from(cfg.ports.server).map_err(|_| StartError::Port(cfg.ports.server))?;
         let ip = cfg.advertise_addr.unwrap_or(cfg.bind_addr);
+        // ruling: M4c-Q50: the address goes into the Raft membership for good.
+        if ip.is_unspecified() {
+            // unsu text
+            return Err(StartError::Advertise(format!(
+                "bind_addr {ip} is unspecified: set advertise_addr to the address other servers reach this one at"
+            )));
+        }
+        let tls = rpc_tls(&cfg)?;
+        if tls.is_none() {
+            refuse_verify_without_material(&cfg.tls.internal_rpc)?;
+        }
+        let node_id = node_id(cfg.node_id.as_deref(), data_dir, ids)?;
         Ok(Self {
             node_id,
             rpc_addr: SocketAddr::new(ip, port).to_string(),
@@ -121,7 +139,7 @@ impl ServerOptions {
             } else {
                 Bootstrap::None
             },
-            tls: rpc_tls(&cfg)?,
+            tls,
             timings: raft_timings(&cfg).0,
             propose_timeout: cfg.performance.rpc_hold_timeout,
             config: cfg,
@@ -138,6 +156,27 @@ impl ServerOptions {
         limits.max_elements = r.max_elements;
         limits
     }
+}
+
+/// Refuses `verify_incoming` or `verify_server_hostname` without `cert_file` and `key_file`:
+/// the port would otherwise serve plain Raft to any host (ruling M4c-Q47, fail closed).
+fn refuse_verify_without_material(t: &unsu_config::Tls) -> Result<(), StartError> {
+    let flag = if t.verify_incoming {
+        "verify_incoming"
+    } else if t.verify_server_hostname {
+        "verify_server_hostname"
+    } else {
+        return Ok(());
+    };
+    let missing: Vec<&str> = [("cert_file", &t.cert_file), ("key_file", &t.key_file)]
+        .into_iter()
+        .filter_map(|(key, set)| set.is_none().then_some(key))
+        .collect();
+    // ruling: M4c-Q47. unsu text
+    Err(StartError::TlsMaterial(format!(
+        "tls.internal_rpc.{flag} is set without {}: set both cert_file and key_file",
+        missing.join(" and ")
+    )))
 }
 
 /// The node ID of `configured`, else of the `node-id` file in `data_dir`, else a new one.
@@ -157,13 +196,18 @@ fn node_id(configured: Option<&str>, data_dir: &Path, ids: &dyn IdGen) -> Result
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let id = ids.generate();
             fs::create_dir_all(data_dir)?;
+            // Written aside and renamed, so a crash never leaves a short file.
+            let tmp = data_dir.join("node-id.tmp");
             let mut f = fs::OpenOptions::new()
                 .write(true)
-                .create_new(true)
+                .create(true)
+                .truncate(true)
                 .mode(0o600)
-                .open(&file)?;
+                .open(&tmp)?;
             f.write_all(id.to_string().as_bytes())?;
             f.sync_all()?;
+            fs::rename(&tmp, &file)?;
+            fs::File::open(data_dir)?.sync_all()?;
             Ok(id.as_u128())
         }
         Err(e) => Err(e.into()),
@@ -178,9 +222,9 @@ fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
         election_timeout_max: t.election_max_ms,
         install_snapshot_timeout: t.install_snapshot_timeout_ms,
         snapshot_policy: SnapshotPolicy::LogsSinceLast(t.snapshot_threshold),
-        // Keeps the log behind the newest snapshot, so the machine can fall back to the
-        // older pair and replay (Task 10).
-        max_in_snapshot_log_to_keep: t.trailing_logs,
+        // ruling: M4c-Q49: a snapshot is at least `threshold` entries after the one before,
+        // so this keeps the log back to the older pair, which a fallback replays from.
+        max_in_snapshot_log_to_keep: t.trailing_logs.saturating_add(t.snapshot_threshold),
         snapshot_max_chunk_size: t.chunk_bytes,
         ..RaftConfig::default()
     }
@@ -278,7 +322,7 @@ impl Server {
             stop: CancellationToken::new(),
             listener: Mutex::new(None),
         }));
-        let serving = Serving::new(server.clone(), &cfg, opts.tls.as_ref());
+        let serving = Serving::new(Arc::downgrade(&server.0), &cfg, opts.tls.as_ref());
         let listening = kiyome_rpc::serve(
             net,
             listener,
@@ -305,10 +349,10 @@ impl Server {
         self.0.machine.reader()
     }
 
-    /// The Raft node.
+    /// openraft's metrics.
     #[must_use]
-    pub fn raft(&self) -> &Raft<TypeConfig> {
-        &self.0.raft
+    pub fn metrics(&self) -> watch::Receiver<RaftMetrics<u128, BasicNode>> {
+        self.0.raft.metrics()
     }
 
     /// The leader's RPC address, if a leader is known (ruling M4c-Q27).
@@ -332,6 +376,15 @@ impl Server {
             .voter_ids()
             .filter_map(|id| membership.get_node(&id).map(|n| n.addr.clone()))
             .collect()
+    }
+
+    /// The reply body of a `Status` method.
+    pub(crate) fn status(&self, method: Method) -> Vec<u8> {
+        // rpc.md §9.3: both are answered at once, with or without a leader.
+        match method {
+            Method::StatusLeader => status_leader_reply(self.leader_addr().as_deref()),
+            Method::StatusPeers => status_peers_reply(&self.peers()),
+        }
     }
 
     /// Why the state machine halted, if it did (FSM-2, ruling M4c-Q26).
@@ -359,6 +412,29 @@ impl Server {
         }
         if let Err(e) = self.0.raft.shutdown().await {
             tracing::warn!("raft shutdown: {e}");
+        }
+    }
+}
+
+impl Drop for Inner {
+    /// Dropping the last [`Server`] without [`Server::shutdown`] stops it the same way: the
+    /// listener task holds only a weak reference (review M3).
+    fn drop(&mut self) {
+        self.stop.cancel();
+        let listening = self
+            .listener
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let raft = self.raft.clone();
+        // Without a runtime nothing runs that could be stopped.
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(async move {
+                if let Some(listening) = listening {
+                    let _ = listening.await;
+                }
+                let _ = raft.shutdown().await;
+            });
         }
     }
 }
@@ -409,10 +485,35 @@ impl Endpoints for Server {
         _body: Vec<u8>,
         _peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
-        // rpc.md §9.3: both are answered at once, with or without a leader.
-        std::future::ready(Ok(match method {
-            Method::StatusLeader => status_leader_reply(self.leader_addr().as_deref()),
-            Method::StatusPeers => status_peers_reply(&self.peers()),
-        }))
+        std::future::ready(Ok(self.status(method)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // req: RFT-003
+    #[test]
+    fn log_is_kept_back_to_the_older_snapshot() {
+        // ruling: M4c-Q49: config.md §9.2's defaults keep 10240 + 16384 entries.
+        let t = RaftTimings {
+            heartbeat_ms: 100,
+            election_min_ms: 1000,
+            election_max_ms: 2000,
+            install_snapshot_timeout_ms: 1000,
+            snapshot_threshold: 16384,
+            trailing_logs: 10240,
+            chunk_bytes: 1 << 20,
+        };
+        assert_eq!(raft_config(&t).unwrap().max_in_snapshot_log_to_keep, 26624);
+        let huge = RaftTimings {
+            trailing_logs: u64::MAX,
+            ..t
+        };
+        assert_eq!(
+            raft_config(&huge).unwrap().max_in_snapshot_log_to_keep,
+            u64::MAX
+        );
     }
 }

@@ -69,10 +69,16 @@ pub fn node_id(i: usize, n: usize) -> u128 {
 }
 
 /// The config of a server with data in `dir`: `raft_multiplier` 1 plus `performance` lines in
-/// its block, then `extra`.
+/// its block, then `extra`; `bind_addr` 192.0.2.1 unless `extra` sets one (M4c-Q50 refuses
+/// the unspecified default; the harness sets `rpc_addr` itself).
 pub fn config(dir: &Path, performance: &str, extra: &str) -> Arc<Config> {
+    let bind = if extra.contains("bind_addr") {
+        ""
+    } else {
+        "bind_addr = \"192.0.2.1\"\n"
+    };
     let hcl = format!(
-        "data_dir = \"{}\"\nperformance {{\n  raft_multiplier = 1\n{performance}\n}}\n{extra}",
+        "data_dir = \"{}\"\n{bind}performance {{\n  raft_multiplier = 1\n{performance}\n}}\n{extra}",
         dir.display()
     );
     let mut s = Sources::default();
@@ -270,6 +276,11 @@ impl Cluster {
 
     pub fn all(&self) -> Vec<usize> {
         (1..=self.n).collect()
+    }
+
+    /// Removes host `i`'s server from the cluster, so the caller holds the last reference.
+    pub fn take(&self, i: usize) -> Option<Server> {
+        self.servers.lock().unwrap().remove(&i)
     }
 
     pub fn server(&self, i: usize) -> Option<Server> {

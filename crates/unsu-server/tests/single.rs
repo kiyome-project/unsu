@@ -20,7 +20,7 @@ use support::{Cluster, ELECTION_MAX, Opts, PORT, TICK, addr, call, config, kv_se
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_fsm::DEFAULT_RESTORE_LIMITS;
-use unsu_server::raft::{HaltCell, MAX_ENTRY, Machine};
+use unsu_server::raft::{HaltCell, MAX_ENTRY, Machine, UNSU_RAFT_FRAME};
 use unsu_server::{ProposeError, ServerOptions, StartError};
 use unsu_state::KvRead as _;
 
@@ -60,7 +60,7 @@ fn restart_does_not_initialise_again() {
         let before = c.server(1).unwrap();
         c.propose(&[1], kv_set("k", b"v".to_vec())).await?;
         let (id, membership) = {
-            let m = before.raft().metrics();
+            let m = before.metrics();
             let m = m.borrow();
             (m.id, *m.membership_config.log_id())
         };
@@ -74,7 +74,7 @@ fn restart_does_not_initialise_again() {
         c.wait_leader(&[1]).await?;
         let after = c.server(1).unwrap();
         // The same node (data_dir/node-id), the same membership entry, the state kept.
-        let m = after.raft().metrics().borrow().clone();
+        let m = after.metrics().borrow().clone();
         assert_eq!(m.id, id);
         assert_eq!(*m.membership_config.log_id(), membership);
         assert!(m.current_term > membership.unwrap().leader_id.term);
@@ -111,16 +111,17 @@ fn apply_error_halts_the_server() {
 }
 
 /// The Phase 1 snapshot under limits from `hcl`, installed as openraft does.
-async fn install_phase1(hcl: &str) -> (Machine, Result<(), String>) {
+async fn install_phase1(hcl: &str) -> (Machine, HaltCell, Result<(), String>) {
     let tmp = tempfile::tempdir().unwrap();
     let cfg = config(tmp.path(), "", hcl);
     let limits = ServerOptions::from_config(cfg, &SeqIdGen::default())
         .unwrap()
         .restore_limits();
+    let halt = HaltCell::default();
     let mut m = Machine::open(
         &tmp.path().join("snapshots"),
         limits,
-        HaltCell::default(),
+        halt.clone(),
         Arc::new(FakeClock::default()),
     )
     .unwrap();
@@ -145,22 +146,26 @@ async fn install_phase1(hcl: &str) -> (Machine, Result<(), String>) {
         }
         text
     });
-    (m, r)
+    (m, halt, r)
 }
 
 // req: RFT-003, FSM-3
 #[tokio::test]
 async fn restore_limits_come_from_config() {
     // ruling: M4c-Q10.
-    let (m, r) = install_phase1("limits {\n  restore_max_elements = 10\n}").await;
+    let (m, halt, r) = install_phase1("limits {\n  restore_max_elements = 10\n}").await;
     let e = r.unwrap_err();
     assert!(
         e.contains("snapshot needs more than 10 decoded elements"),
         "{e}"
     );
     assert_eq!(m.store_index(), 0);
+    // ruling: M4c-Q26.
+    let reason = halt.get().unwrap();
+    assert!(reason.starts_with("snapshot install refused: "), "{reason}");
 
-    let (m, r) = install_phase1("").await;
+    let (m, halt, r) = install_phase1("").await;
+    assert_eq!(halt.get(), None);
     r.unwrap();
     assert!(m.store_index() > 0);
     let tmp = tempfile::tempdir().unwrap();
@@ -179,13 +184,13 @@ fn oversized_entry_is_refused_before_propose() {
         c.started().await?;
         c.wait_leader(&[1]).await?;
         let s = c.server(1).unwrap();
-        let index = s.raft().metrics().borrow().last_log_index;
+        let index = s.metrics().borrow().last_log_index;
         // ruling: M4c-Q18.
         assert_eq!(
             s.propose(vec![0; MAX_ENTRY + 1]).await,
             Err(ProposeError::TooLarge)
         );
-        assert_eq!(s.raft().metrics().borrow().last_log_index, index);
+        assert_eq!(s.metrics().borrow().last_log_index, index);
         Ok(())
     });
     sim.run().unwrap();
@@ -333,7 +338,7 @@ fn server_without_bootstrap_waits_unelected() {
         c.started().await?;
         let s = c.server(1).unwrap();
         tokio::time::sleep(2 * ELECTION_MAX).await;
-        assert!(!s.raft().is_initialized().await?);
+        assert!(s.metrics().borrow().membership_config.log_id().is_none());
         assert_eq!(s.leadership().borrow().clone(), None);
         // rpc.md §9.3: no leader is "", a never-elected server's peers are [].
         assert_eq!(call::<String>(&addr(1), "Status.Leader").await, "");
@@ -366,4 +371,140 @@ fn options_refuse_what_they_cannot_use() {
     let r = ServerOptions::from_config(config(tmp.path(), "", ""), &SeqIdGen::default());
     assert!(matches!(r, Err(StartError::Io(_))), "{r:?}");
     assert!(r.unwrap_err().to_string().starts_with("data_dir: "));
+}
+
+// req: WIRE-006
+#[test]
+fn tls_verify_flags_without_material_refuse_start() {
+    // ruling: M4c-Q47: fail closed rather than serve plain Raft.
+    let tmp = tempfile::tempdir().unwrap();
+    for (block, text) in [
+        (
+            "verify_incoming = true",
+            "tls.internal_rpc.verify_incoming is set without cert_file and key_file",
+        ),
+        (
+            "verify_server_hostname = true\n    cert_file = \"/nonexistent/cert.pem\"",
+            "tls.internal_rpc.verify_server_hostname is set without key_file",
+        ),
+    ] {
+        let hcl = format!("tls {{\n  internal_rpc {{\n    {block}\n  }}\n}}");
+        let r = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default());
+        let e = r.unwrap_err();
+        assert!(matches!(e, StartError::TlsMaterial(_)), "{e:?}");
+        assert!(e.to_string().starts_with(text), "{e}");
+    }
+}
+
+// req: ARC-6
+#[test]
+fn unspecified_advertise_address_refuses_start() {
+    // ruling: M4c-Q50.
+    let tmp = tempfile::tempdir().unwrap();
+    for bind in ["0.0.0.0", "::"] {
+        let hcl = format!("bind_addr = \"{bind}\"");
+        let r = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default());
+        let e = r.unwrap_err();
+        assert!(matches!(e, StartError::Advertise(_)), "{e:?}");
+        assert!(e.to_string().contains("set advertise_addr"), "{e}");
+    }
+    let hcl = "bind_addr = \"0.0.0.0\"\nadvertise_addr = \"192.0.2.9\"";
+    let opts = ServerOptions::from_config(config(tmp.path(), "", hcl), &SeqIdGen::default());
+    assert_eq!(opts.unwrap().rpc_addr, "192.0.2.9:8300");
+}
+
+/// Opens a `0x55` connection to `s1` and sends `bytes` after the type byte.
+async fn raft_conn(bytes: &[u8]) -> turmoil::net::TcpStream {
+    let mut s = turmoil::net::TcpStream::connect(("s1", PORT))
+        .await
+        .unwrap();
+    s.write_all(&[0x55]).await.unwrap();
+    // The server may close first: write errors are expected.
+    let _ = s.write_all(bytes).await;
+    s
+}
+
+/// Whether the server closed `s` within `within`.
+async fn closed_within(s: &mut turmoil::net::TcpStream, within: Duration) -> bool {
+    let mut buf = [0u8; 1];
+    matches!(
+        tokio::time::timeout(within, s.read(&mut buf)).await,
+        Ok(Ok(0) | Err(_))
+    )
+}
+
+// req: RFT-002
+#[test]
+fn raft_connection_reads_at_most_one_frame_limit() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        // ruling: M4c-Q48: a frame announced one byte over the cap, all but its last byte
+        // sent. Uncapped, the server would wait for that byte until the 60 s deadline.
+        let mut frame = (UNSU_RAFT_FRAME + 1).to_be_bytes().to_vec();
+        frame.resize(4 + UNSU_RAFT_FRAME as usize, 0);
+        let mut s = raft_conn(&frame).await;
+        assert!(closed_within(&mut s, Duration::from_secs(1)).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-002
+#[test]
+fn raft_connections_draw_from_the_listener_budget() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        // ruling: M4c-Q48: each open 0x55 connection holds UNSU_RAFT_FRAME of the budget.
+        let fit = unsu_rpc::LISTENER_BUDGET / UNSU_RAFT_FRAME as usize;
+        let mut open = Vec::new();
+        for _ in 0..fit {
+            open.push(raft_conn(&[]).await);
+        }
+        tokio::time::sleep(10 * TICK).await;
+        let mut over = raft_conn(&[]).await;
+        assert!(closed_within(&mut over, Duration::from_secs(1)).await);
+        assert!(!closed_within(&mut open[0], 10 * TICK).await);
+        // A closed connection gives its share back.
+        drop(open.pop());
+        tokio::time::sleep(10 * TICK).await;
+        let mut again = raft_conn(&[]).await;
+        assert!(!closed_within(&mut again, Duration::from_secs(1)).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-7
+#[test]
+fn dropping_every_server_stops_it() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.take(1).unwrap();
+        let leadership = s.leadership();
+        drop(s);
+        // Raft stops: its metrics end, and with them the leadership signal.
+        support::wait_until("Raft to stop", || leadership.borrow().is_none()).await?;
+        // The listener stops: the port refuses connections.
+        let mut refused = false;
+        for _ in 0..1000 {
+            if turmoil::net::TcpStream::connect(("s1", PORT))
+                .await
+                .is_err()
+            {
+                refused = true;
+                break;
+            }
+            tokio::time::sleep(10 * TICK).await;
+        }
+        assert!(refused);
+        Ok(())
+    });
+    sim.run().unwrap();
 }

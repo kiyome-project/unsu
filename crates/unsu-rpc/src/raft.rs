@@ -43,7 +43,8 @@ impl<N: Net> Connector for RaftConnector<N> {
 
 /// Checks that a Raft peer may connect (`rpc.md` §8.3): with `verify_server_hostname`, its
 /// end-entity certificate must be valid for `name` (`server.<dc>.<domain>`). The listener's TLS
-/// config has already verified the chain (`verify_incoming`).
+/// config has already verified the chain of a certificate that was sent (with `verify_incoming`,
+/// or with `verify_server_hostname` alone, which asks for one without requiring it).
 ///
 /// # Errors
 /// The reason, an unsu text: no client certificate, or one not valid for `name`.
