@@ -559,21 +559,28 @@ pub fn connector(tls: Option<Arc<ClientConfig>>) -> RaftConnector<TurmoilNet> {
 /// The leader address the stub answers.
 pub const LEADER: &str = "10.0.0.1:8300";
 
-/// Answers `Status.Leader` with [`LEADER`] and `Status.Peers` with three addresses.
+/// Answers `Status.Leader` with [`LEADER`], `Status.Peers` with three addresses and every other
+/// method with the empty map; records each request and raw body it is handed.
 #[derive(Debug, Clone, Default)]
-pub struct Stub;
+pub struct Stub(pub Arc<Mutex<Seen>>);
+
+/// Each request the stub was handed, with its raw body.
+pub type Seen = Vec<(unsu_rpc::Request, Vec<u8>)>;
 
 impl unsu_rpc::Endpoints for Stub {
     fn call(
         &self,
-        method: unsu_rpc::Method,
-        _body: Vec<u8>,
+        request: unsu_rpc::Request,
+        body: Vec<u8>,
         _peer: SocketAddr,
     ) -> impl std::future::Future<Output = kiyome_rpc::Reply> + Send {
-        std::future::ready(Ok(match method {
+        let reply = match request.method() {
             unsu_rpc::Method::StatusLeader => unsu_rpc::status_leader_reply(Some(LEADER)),
             unsu_rpc::Method::StatusPeers => unsu_rpc::status_peers_reply(&peers()),
-        }))
+            _ => vec![0x80],
+        };
+        self.0.lock().unwrap().push((request, body));
+        std::future::ready(Ok(reply))
     }
 }
 
@@ -586,5 +593,5 @@ pub fn peers() -> Vec<String> {
 
 /// `RpcRouter` over the stub.
 pub fn stub() -> unsu_rpc::RpcRouter<Stub> {
-    unsu_rpc::RpcRouter(Stub)
+    unsu_rpc::RpcRouter(Stub::default())
 }

@@ -4,17 +4,24 @@
 //! - [`raft`]: the unsu Raft stream on `0x55`: the dialler and the peer check.
 //! - [`router`]: the RPC-layer method parsing and errors (`rpc.md` §9.2), and [`Endpoints`].
 //! - [`decode`]: request body decoding (ruling M4c-Q21).
+//! - [`request`]: typed requests, reply encoding and endpoint error texts (ruling M4c-Q55).
 //! - [`status`]: the `Status.Leader` and `Status.Peers` replies (`rpc.md` §9.3).
 
 pub mod decode;
 pub mod raft;
+pub mod request;
 pub mod router;
 pub mod status;
 pub mod table;
 
 pub use decode::{BODY_MAX_ELEMENTS, decode_body};
 pub use raft::{RaftConnector, authorize_server_conn};
-pub use router::{Endpoints, LISTENER_BUDGET, Method, RpcRouter, parse_method, session_config};
+pub use request::{
+    FORWARDED, NO_LEADER, NO_PATH, ReadOptions, Request, decode_request, encode_reply,
+};
+pub use router::{
+    Class, Endpoints, LISTENER_BUDGET, Method, RpcRouter, parse_method, session_config,
+};
 pub use status::{status_leader_reply, status_peers_reply};
 pub use table::{
     GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,

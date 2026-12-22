@@ -16,14 +16,15 @@ use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::{
     BasicNode, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
 };
-use kiyome_rpc::{ClientTls, Net, Reply};
+use kiyome_rpc::{ClientTls, ErrorReply, Net, Reply};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_rpc::{
-    Endpoints, Method, RaftConnector, dispatch_table, status_leader_reply, status_peers_reply,
+    Endpoints, Method, RaftConnector, Request, dispatch_table, status_leader_reply,
+    status_peers_reply,
 };
 
 use crate::listen::{Serving, listener_config};
@@ -411,12 +412,17 @@ impl Server {
             .collect()
     }
 
-    /// The reply body of a `Status` method.
-    pub(crate) fn status(&self, method: Method) -> Vec<u8> {
+    /// The reply of a `Status` method.
+    pub(crate) fn status(&self, method: Method) -> Reply {
         // rpc.md §9.3: both are answered at once, with or without a leader.
         match method {
-            Method::StatusLeader => status_leader_reply(self.leader_addr().as_deref()),
-            Method::StatusPeers => status_peers_reply(&self.peers()),
+            Method::StatusLeader => Ok(status_leader_reply(self.leader_addr().as_deref())),
+            Method::StatusPeers => Ok(status_peers_reply(&self.peers())),
+            // unsu text, until the KVS, Session and Txn endpoints are served.
+            _ => Err(ErrorReply::from(format!(
+                "{} is not served yet",
+                method.name()
+            ))),
         }
     }
 
@@ -519,11 +525,11 @@ fn leading(m: &RaftMetrics<u128, BasicNode>) -> Option<u64> {
 impl Endpoints for Server {
     fn call(
         &self,
-        method: Method,
+        request: Request,
         _body: Vec<u8>,
         _peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
-        std::future::ready(Ok(self.status(method)))
+        std::future::ready(self.status(request.method()))
     }
 }
 

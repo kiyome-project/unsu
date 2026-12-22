@@ -8,17 +8,101 @@ use std::time::Duration;
 
 use kiyome_rpc::{BodyDeadline, ErrorReply, Reply, Router, SessionConfig};
 use tokio::sync::Semaphore;
-use unsu_structs::DCSpecificRequest;
 
-use crate::decode::decode_body;
+use crate::request::{Request, decode_request};
 
-/// A method unsu serves. M4c-2 adds the rest of `rpc.md` §5.1.
+/// A method unsu serves (`rpc.md` §5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     /// `Status.Leader`.
     StatusLeader,
     /// `Status.Peers`.
     StatusPeers,
+    /// `KVS.Apply`.
+    KvsApply,
+    /// `KVS.Get`.
+    KvsGet,
+    /// `KVS.List`.
+    KvsList,
+    /// `KVS.ListKeys`.
+    KvsListKeys,
+    /// `Session.Apply`.
+    SessionApply,
+    /// `Session.Renew`.
+    SessionRenew,
+    /// `Session.Get`.
+    SessionGet,
+    /// `Session.List`.
+    SessionList,
+    /// `Session.NodeSessions`.
+    SessionNodeSessions,
+    /// `Txn.Apply`.
+    TxnApply,
+}
+
+/// How a server answers a method (`rpc.md` §9.3, §9.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    /// Answered at once by any server, leader or not (§9.3).
+    Status,
+    /// A read: stale reads are local, others go to the leader (§9.4).
+    Read,
+    /// A write: always the leader's (§9.4); `Session.Renew` too (ruling M4c-Q67).
+    Write,
+}
+
+impl Method {
+    /// Every method, in `rpc.md` §5.1 order.
+    pub const ALL: [Self; 12] = [
+        Self::StatusLeader,
+        Self::StatusPeers,
+        Self::KvsApply,
+        Self::KvsGet,
+        Self::KvsList,
+        Self::KvsListKeys,
+        Self::SessionApply,
+        Self::SessionRenew,
+        Self::SessionGet,
+        Self::SessionList,
+        Self::SessionNodeSessions,
+        Self::TxnApply,
+    ];
+
+    /// The `ServiceMethod` name (`rpc.md` §5.1).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::StatusLeader => "Status.Leader",
+            Self::StatusPeers => "Status.Peers",
+            Self::KvsApply => "KVS.Apply",
+            Self::KvsGet => "KVS.Get",
+            Self::KvsList => "KVS.List",
+            Self::KvsListKeys => "KVS.ListKeys",
+            Self::SessionApply => "Session.Apply",
+            Self::SessionRenew => "Session.Renew",
+            Self::SessionGet => "Session.Get",
+            Self::SessionList => "Session.List",
+            Self::SessionNodeSessions => "Session.NodeSessions",
+            Self::TxnApply => "Txn.Apply",
+        }
+    }
+
+    /// The method's [`Class`].
+    #[must_use]
+    pub fn class(self) -> Class {
+        match self {
+            Self::StatusLeader | Self::StatusPeers => Class::Status,
+            Self::KvsGet
+            | Self::KvsList
+            | Self::KvsListKeys
+            | Self::SessionGet
+            | Self::SessionList
+            | Self::SessionNodeSessions => Class::Read,
+            Self::KvsApply | Self::SessionApply | Self::SessionRenew | Self::TxnApply => {
+                Class::Write
+            }
+        }
+    }
 }
 
 /// Parses a `ServiceMethod` (ruling M4c-Q20): split at the last dot; a service is known when
@@ -28,46 +112,42 @@ pub enum Method {
 /// The `rpc.md` §9.2 text as an [`ErrorReply::end`]: `rpc: service/method request ill-formed: `,
 /// `rpc: can't find service ` or `rpc: can't find method `, followed by `sm`.
 pub fn parse_method(sm: &str) -> Result<Method, ErrorReply> {
-    let Some((service, method)) = sm.rsplit_once('.') else {
+    let Some((service, _)) = sm.rsplit_once('.') else {
         return Err(ErrorReply::end(format!(
             "rpc: service/method request ill-formed: {sm}"
         )));
     };
-    match (service, method) {
-        ("Status", "Leader") => Ok(Method::StatusLeader),
-        ("Status", "Peers") => Ok(Method::StatusPeers),
-        ("Status", _) => Err(ErrorReply::end(format!("rpc: can't find method {sm}"))),
-        _ => Err(ErrorReply::end(format!("rpc: can't find service {sm}"))),
+    if let Some(m) = Method::ALL.into_iter().find(|m| m.name() == sm) {
+        return Ok(m);
     }
+    let known = Method::ALL
+        .iter()
+        .any(|m| m.name().rsplit_once('.').is_some_and(|(s, _)| s == service));
+    let what = if known { "method" } else { "service" };
+    Err(ErrorReply::end(format!("rpc: can't find {what} {sm}")))
 }
 
 /// The methods' handlers, implemented by the server.
 pub trait Endpoints: Clone + Send + Sync + 'static {
-    /// Answers `method`. `body` is the raw msgpack request body, which [`RpcRouter`] has
-    /// already decoded once with [`decode_body`] into the method's request type.
+    /// Answers `request`. `body` is the raw msgpack request body it was decoded from, kept for
+    /// forwarding (ruling M4c-Q55).
     fn call(
         &self,
-        method: Method,
+        request: Request,
         body: Vec<u8>,
         peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send;
 }
 
-/// The `kiyome_rpc::Router` of port 8300: parses the method and checks that the body decodes,
-/// answering the RPC-layer errors of `rpc.md` §9.2, then calls the endpoint.
+/// The `kiyome_rpc::Router` of port 8300: parses the method and decodes the body, answering the
+/// RPC-layer errors of `rpc.md` §9.2, then calls the endpoint.
 #[derive(Debug, Clone)]
 pub struct RpcRouter<E>(pub E);
 
 impl<E: Endpoints> Router for RpcRouter<E> {
     async fn call(&self, method: String, body: Vec<u8>, peer: SocketAddr) -> Reply {
-        let method = parse_method(&method)?;
-        match method {
-            // rpc.md §5.1: both take a DCSpecificRequest.
-            Method::StatusLeader | Method::StatusPeers => {
-                decode_body::<DCSpecificRequest>(&body)?;
-            }
-        }
-        self.0.call(method, body, peer).await
+        let request = decode_request(parse_method(&method)?, &body)?;
+        self.0.call(request, body, peer).await
     }
 }
 

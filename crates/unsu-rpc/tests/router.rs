@@ -14,14 +14,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kiyome_rpc::EMPTY_MAP;
-use support::{Calls, LEADER, TICK, peers, reply, session, stub};
+use support::{Calls, LEADER, Stub, TICK, peers, reply, session, stub};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_rpc::{
-    LISTENER_BUDGET, Method, decode_body, parse_method, session_config, status_leader_reply,
-    status_peers_reply,
+    Class, LISTENER_BUDGET, Method, ReadOptions, Request, RpcRouter, decode_body, encode_reply,
+    parse_method, session_config, status_leader_reply, status_peers_reply,
 };
-use unsu_structs::DCSpecificRequest;
+use unsu_structs::{DCSpecificRequest, KeyRequest};
 
 fn cfg() -> kiyome_rpc::SessionConfig {
     session_config(Arc::new(Semaphore::new(LISTENER_BUDGET)))
@@ -114,6 +114,14 @@ async fn rpc_layer_errors_match_section_9_2() {
         (".Leader", "rpc: can't find service .Leader"),
         ("Status.Leader.X", "rpc: can't find service Status.Leader.X"),
         ("status.leader", "rpc: can't find service status.leader"),
+        ("KVS.Nope", "rpc: can't find method KVS.Nope"),
+        ("Session.Nope", "rpc: can't find method Session.Nope"),
+        ("Txn.Nope", "rpc: can't find method Txn.Nope"),
+        // ruling M4c-Q20: Catalog is not served until M4c-2b.
+        (
+            "Catalog.ListNodes",
+            "rpc: can't find service Catalog.ListNodes",
+        ),
     ];
     for (seq, (sm, text)) in (1..).zip(cases) {
         let (_client, mut s) = stream().await;
@@ -135,10 +143,15 @@ async fn rpc_layer_errors_match_section_9_2() {
 // ends; only the prefix is reliable.
 #[tokio::test(start_paused = true)]
 async fn body_errors_have_the_decoder_prefix() {
-    // A string body, an integer body (5).
-    for body in [vec![0xa1, b'x'], vec![0x05]] {
+    // A string body, an integer body (5); a `KVS.Get` with `Key: 5`.
+    let key5 = [&[0x81, 0xa3][..], b"Key", &[0x05]].concat();
+    for (sm, body) in [
+        ("Status.Leader", vec![0xa1, b'x']),
+        ("Status.Leader", vec![0x05]),
+        ("KVS.Get", key5),
+    ] {
         let (_client, mut s) = stream().await;
-        let (head, rest) = s.call(7, "Status.Leader", &body).await;
+        let (head, rest) = s.call(7, sm, &body).await;
         assert!(head.error.starts_with("codec.decoder: "), "{head:?}");
         assert_eq!(rest, EMPTY_MAP);
         s.fin().await;
@@ -217,4 +230,169 @@ async fn status_replies_match_section_9_3() {
     let (head, body) = s.call(1, "Status.Peers", &[0x80]).await;
     assert_eq!(head, reply(1, "Status.Peers", ""));
     assert_eq!(body, status_peers_reply(&peers()));
+}
+
+// req: WIRE-004
+// rpc.md §5.1: the 12 methods unsu serves in M4c-2a, each parsed back from its name.
+#[test]
+fn every_method_name_parses_back() {
+    let names = Method::ALL.map(Method::name);
+    assert_eq!(
+        names,
+        [
+            "Status.Leader",
+            "Status.Peers",
+            "KVS.Apply",
+            "KVS.Get",
+            "KVS.List",
+            "KVS.ListKeys",
+            "Session.Apply",
+            "Session.Renew",
+            "Session.Get",
+            "Session.List",
+            "Session.NodeSessions",
+            "Txn.Apply",
+        ]
+    );
+    for m in Method::ALL {
+        assert_eq!(parse_method(m.name()), Ok(m));
+    }
+}
+
+// req: WIRE-004
+// rpc.md §9.4: writes are forwarded, reads may be stale; ruling M4c-Q67: `Session.Renew` is a
+// write.
+#[test]
+fn method_classes_follow_section_9_4() {
+    use Method::*;
+    let want = [
+        (StatusLeader, Class::Status),
+        (StatusPeers, Class::Status),
+        (KvsApply, Class::Write),
+        (KvsGet, Class::Read),
+        (KvsList, Class::Read),
+        (KvsListKeys, Class::Read),
+        (SessionApply, Class::Write),
+        (SessionRenew, Class::Write),
+        (SessionGet, Class::Read),
+        (SessionList, Class::Read),
+        (SessionNodeSessions, Class::Read),
+        (TxnApply, Class::Write),
+    ];
+    assert_eq!(want.map(|(m, _)| m), Method::ALL);
+    for (m, class) in want {
+        assert_eq!(m.class(), class, "{m:?}");
+    }
+}
+
+/// A stream served by `RpcRouter` over a stub whose records the caller keeps.
+async fn recorded() -> (support::Client, Calls, Stub) {
+    let stub = Stub::default();
+    let client = session(RpcRouter(stub.clone()), cfg());
+    let s = client.stream().await;
+    (client, s, stub)
+}
+
+// req: WIRE-004
+// req: ARC-6
+// ruling M4c-Q55: the body is decoded once into the method's request struct (rpc.md §5.1), and
+// the raw bytes come along for forwarding.
+#[tokio::test(start_paused = true)]
+async fn requests_reach_the_endpoint_typed() {
+    // {Key: "a/b", MinQueryIndex: 7, AllowStale: true}
+    let body = [
+        &[0x83, 0xa3][..],
+        b"Key",
+        &[0xa3],
+        b"a/b",
+        &[0xad],
+        b"MinQueryIndex",
+        &[0x07, 0xaa],
+        b"AllowStale",
+        &[0xc3],
+    ]
+    .concat();
+    let (_client, mut s, stub) = recorded().await;
+    assert_eq!(s.call(1, "KVS.Get", &body).await.0, reply(1, "KVS.Get", ""));
+    let seen = stub.0.lock().unwrap();
+    let [(request, raw)] = &seen[..] else {
+        panic!("{seen:?}")
+    };
+    let Request::KvsGet(get) = request else {
+        panic!("{request:?}")
+    };
+    assert_eq!(get.key, "a/b");
+    assert_eq!(request.method(), Method::KvsGet);
+    assert_eq!(
+        request.read_options(),
+        Some(ReadOptions {
+            min_query_index: 7,
+            max_query_time: 0,
+            allow_stale: true,
+            require_consistent: false,
+        })
+    );
+    assert_eq!(request.datacenter(), "");
+    assert_eq!(*raw, body);
+}
+
+// req: WIRE-004
+// rpc.md §9.2, ruling M4c-Q21: a nil body is each method's empty request.
+#[tokio::test(start_paused = true)]
+async fn nil_body_is_the_default_request() {
+    let want = [
+        Request::StatusLeader(Box::default()),
+        Request::StatusPeers(Box::default()),
+        Request::KvsApply(Box::default()),
+        Request::KvsGet(Box::default()),
+        Request::KvsList(Box::default()),
+        Request::KvsListKeys(Box::default()),
+        Request::SessionApply(Box::default()),
+        Request::SessionRenew(Box::default()),
+        Request::SessionGet(Box::default()),
+        Request::SessionList(Box::default()),
+        Request::SessionNodeSessions(Box::default()),
+        Request::TxnApply(Box::default()),
+    ];
+    let (_client, mut s, stub) = recorded().await;
+    for (seq, m) in (1..).zip(Method::ALL) {
+        assert_eq!(
+            s.call(seq, m.name(), &[0xc0]).await.0,
+            reply(seq, m.name(), "")
+        );
+    }
+    let seen = stub.0.lock().unwrap();
+    assert_eq!(seen.len(), want.len());
+    for ((request, raw), (want, m)) in seen.iter().zip(want.iter().zip(Method::ALL)) {
+        assert_eq!(request, want);
+        assert_eq!(request.method(), m);
+        assert_eq!(raw, &[0xc0]);
+        // rpc.md §9.4: only reads carry options the server acts on.
+        assert_eq!(
+            request.read_options().is_some(),
+            m.class() == Class::Read,
+            "{m:?}"
+        );
+    }
+    let get: KeyRequest = decode_body(&[0xc0]).unwrap();
+    assert_eq!(get, KeyRequest::default());
+}
+
+/// A value whose encoding fails.
+struct Unencodable;
+
+impl serde::Serialize for Unencodable {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("refused"))
+    }
+}
+
+// req: WIRE-004
+// rpc.md §4: replies are encoded with Consul's options; a failure names the method.
+#[test]
+fn encode_reply_names_the_method_on_failure() {
+    assert_eq!(encode_reply(Method::KvsApply, &true), Ok(vec![0xc3]));
+    let e = encode_reply(Method::TxnApply, &Unencodable).unwrap_err();
+    assert!(e.text.contains("Txn.Apply"), "{e:?}");
+    assert!(!e.end_stream);
 }

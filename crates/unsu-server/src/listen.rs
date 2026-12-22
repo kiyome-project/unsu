@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::sync::Semaphore;
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{
-    Endpoints, LISTENER_BUDGET, Method, Route, RpcRouter, authorize_server_conn, session_config,
+    Endpoints, LISTENER_BUDGET, Request, Route, RpcRouter, authorize_server_conn, session_config,
 };
 
 use crate::Server;
@@ -201,12 +201,12 @@ struct Endpoint(Weak<Inner>);
 impl Endpoints for Endpoint {
     fn call(
         &self,
-        method: Method,
+        request: Request,
         _body: Vec<u8>,
         _peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
         let reply = match self.0.upgrade() {
-            Some(inner) => Ok(Server(inner).status(method)),
+            Some(inner) => Server(inner).status(request.method()),
             // unsu text
             None => Err(ErrorReply::from("server stopped")),
         };

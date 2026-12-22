@@ -1,0 +1,160 @@
+//! Typed requests: each method's body decoded once into its `rpc.md` §5.1 request struct
+//! (ruling M4c-Q55), the reply encoding and the endpoint error texts of §9.2–§9.4.
+
+use kiyome_codec::Options;
+use kiyome_rpc::{ErrorReply, Reply};
+use serde::Serialize;
+use unsu_structs::{
+    DCSpecificRequest, KVSRequest, KeyListRequest, KeyRequest, NodeSpecificRequest, SessionRequest,
+    SessionSpecificRequest, TxnRequest,
+};
+
+use crate::decode::decode_body;
+use crate::router::Method;
+
+/// `rpc.md` §9.2: the endpoint error for an unknown `Datacenter`.
+pub const NO_PATH: &str = "No path to datacenter";
+/// `rpc.md` §9.3: the endpoint error after the hold without a leader.
+pub const NO_LEADER: &str = "No cluster leader";
+/// `rpc.md` §9.4: the prefix a follower puts on the leader's error, once.
+pub const FORWARDED: &str = "rpc error making call: ";
+
+/// A decoded request: one variant per [`Method`], holding its `rpc.md` §5.1 request struct.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Request {
+    /// `Status.Leader`.
+    StatusLeader(Box<DCSpecificRequest>),
+    /// `Status.Peers`.
+    StatusPeers(Box<DCSpecificRequest>),
+    /// `KVS.Apply`.
+    KvsApply(Box<KVSRequest>),
+    /// `KVS.Get`.
+    KvsGet(Box<KeyRequest>),
+    /// `KVS.List`.
+    KvsList(Box<KeyRequest>),
+    /// `KVS.ListKeys`.
+    KvsListKeys(Box<KeyListRequest>),
+    /// `Session.Apply`.
+    SessionApply(Box<SessionRequest>),
+    /// `Session.Renew`.
+    SessionRenew(Box<SessionSpecificRequest>),
+    /// `Session.Get`.
+    SessionGet(Box<SessionSpecificRequest>),
+    /// `Session.List`.
+    SessionList(Box<SessionSpecificRequest>),
+    /// `Session.NodeSessions`.
+    SessionNodeSessions(Box<NodeSpecificRequest>),
+    /// `Txn.Apply`.
+    TxnApply(Box<TxnRequest>),
+}
+
+/// The query options a read acts on (`rpc.md` §9.4, §9.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadOptions {
+    /// `MinQueryIndex`: above 0, the read blocks.
+    pub min_query_index: u64,
+    /// `MaxQueryTime` in nanoseconds.
+    pub max_query_time: i64,
+    /// `AllowStale`.
+    pub allow_stale: bool,
+    /// `RequireConsistent`.
+    pub require_consistent: bool,
+}
+
+macro_rules! read_options {
+    ($r:expr) => {
+        Some(ReadOptions {
+            min_query_index: $r.min_query_index,
+            max_query_time: $r.max_query_time,
+            allow_stale: $r.allow_stale,
+            require_consistent: $r.require_consistent,
+        })
+    };
+}
+
+impl Request {
+    /// The request's method.
+    #[must_use]
+    pub fn method(&self) -> Method {
+        match self {
+            Self::StatusLeader(_) => Method::StatusLeader,
+            Self::StatusPeers(_) => Method::StatusPeers,
+            Self::KvsApply(_) => Method::KvsApply,
+            Self::KvsGet(_) => Method::KvsGet,
+            Self::KvsList(_) => Method::KvsList,
+            Self::KvsListKeys(_) => Method::KvsListKeys,
+            Self::SessionApply(_) => Method::SessionApply,
+            Self::SessionRenew(_) => Method::SessionRenew,
+            Self::SessionGet(_) => Method::SessionGet,
+            Self::SessionList(_) => Method::SessionList,
+            Self::SessionNodeSessions(_) => Method::SessionNodeSessions,
+            Self::TxnApply(_) => Method::TxnApply,
+        }
+    }
+
+    /// The request's `Datacenter`; empty means the server's own.
+    #[must_use]
+    pub fn datacenter(&self) -> &str {
+        match self {
+            Self::StatusLeader(r) | Self::StatusPeers(r) => &r.datacenter,
+            Self::KvsApply(r) => &r.datacenter,
+            Self::KvsGet(r) | Self::KvsList(r) => &r.datacenter,
+            Self::KvsListKeys(r) => &r.datacenter,
+            Self::SessionApply(r) => &r.datacenter,
+            Self::SessionRenew(r) | Self::SessionGet(r) | Self::SessionList(r) => &r.datacenter,
+            Self::SessionNodeSessions(r) => &r.datacenter,
+            Self::TxnApply(r) => &r.datacenter,
+        }
+    }
+
+    /// The query options of a [`Class::Read`](crate::Class::Read) request; `None` otherwise.
+    #[must_use]
+    pub fn read_options(&self) -> Option<ReadOptions> {
+        match self {
+            Self::KvsGet(r) | Self::KvsList(r) => read_options!(r),
+            Self::KvsListKeys(r) => read_options!(r),
+            Self::SessionGet(r) | Self::SessionList(r) => read_options!(r),
+            Self::SessionNodeSessions(r) => read_options!(r),
+            Self::StatusLeader(_)
+            | Self::StatusPeers(_)
+            | Self::KvsApply(_)
+            | Self::SessionApply(_)
+            | Self::SessionRenew(_)
+            | Self::TxnApply(_) => None,
+        }
+    }
+}
+
+/// Decodes `body` into `method`'s request struct with [`decode_body`] (ruling M4c-Q21).
+///
+/// # Errors
+/// The [`decode_body`] error.
+pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply> {
+    Ok(match method {
+        Method::StatusLeader => Request::StatusLeader(decode_body(body)?),
+        Method::StatusPeers => Request::StatusPeers(decode_body(body)?),
+        Method::KvsApply => Request::KvsApply(decode_body(body)?),
+        Method::KvsGet => Request::KvsGet(decode_body(body)?),
+        Method::KvsList => Request::KvsList(decode_body(body)?),
+        Method::KvsListKeys => Request::KvsListKeys(decode_body(body)?),
+        Method::SessionApply => Request::SessionApply(decode_body(body)?),
+        Method::SessionRenew => Request::SessionRenew(decode_body(body)?),
+        Method::SessionGet => Request::SessionGet(decode_body(body)?),
+        Method::SessionList => Request::SessionList(decode_body(body)?),
+        Method::SessionNodeSessions => Request::SessionNodeSessions(decode_body(body)?),
+        Method::TxnApply => Request::TxnApply(decode_body(body)?),
+    })
+}
+
+/// Encodes `method`'s reply body with `Options::consul()` (`rpc.md` §4).
+///
+/// # Errors
+/// An encoding failure, as an error reply naming the method (unsu text).
+pub fn encode_reply<T: Serialize>(method: Method, value: &T) -> Reply {
+    kiyome_codec::to_vec_with(value, Options::consul()).map_err(|e| {
+        ErrorReply::from(format!(
+            "unsu: cannot encode the {} reply: {e}",
+            method.name()
+        ))
+    })
+}
