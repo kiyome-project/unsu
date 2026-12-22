@@ -103,3 +103,26 @@ fn known_unused_keys_are_listed() {
     }
     assert!(!loaded.ignored.iter().any(|k| k == "server"));
 }
+
+// req: AGT-001, ARC-6
+#[test]
+fn dotted_key_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    for (json, path) in [
+        (
+            r#"{"tls.defaults.verify_incoming": true}"#,
+            "tls.defaults.verify_incoming",
+        ),
+        (
+            r#"{"tls": {"defaults.verify_incoming": true}}"#,
+            "tls.defaults.verify_incoming",
+        ),
+        (r#"{"node_meta.a": "1"}"#, "node_meta.a"),
+    ] {
+        let file = dir.path().join("d.json");
+        std::fs::write(&file, json).unwrap();
+        let mut s = hcl("");
+        s.sources = vec![unsu_config::Source::File(file)];
+        assert_eq!(err(&s), format!("invalid config key {path}"), "{json}");
+    }
+}

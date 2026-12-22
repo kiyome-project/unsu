@@ -29,7 +29,7 @@ pub enum ConfigError {
         /// Where it failed.
         detail: String,
     },
-    /// A file that could not be read.
+    /// A file that could not be read. unsu text: Consul's was not recorded.
     #[error("Error reading {}: {message}", path.display())]
     Read {
         /// The file or directory.

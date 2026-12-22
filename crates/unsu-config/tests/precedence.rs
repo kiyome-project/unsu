@@ -167,3 +167,98 @@ fn files_merge_maps_and_append_lists() {
     assert_eq!(c.datacenter, "dc1");
     assert_eq!(c.node_meta.get("k").map(String::as_str), Some("1"));
 }
+
+// req: SEC-004
+#[test]
+fn source_debug_redacts_hcl() {
+    let fragment = "encrypt = \"dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=\"";
+    let s = Sources {
+        sources: vec![Source::Hcl(fragment.to_owned())],
+        ..Sources::default()
+    };
+    let text = format!("{s:?}");
+    assert!(!text.contains("dW5zdS10"), "{text}");
+    assert!(
+        text.contains(&format!("Hcl(<{} bytes>)", fragment.len())),
+        "{text}"
+    );
+}
+
+// req: ARC-6
+#[test]
+fn deep_label_nesting_is_refused() {
+    let labels = "\"a\" ".repeat(30_000);
+    let e = common::err(&common::hcl(&format!("service {labels}{{\n}}\n")));
+    assert_eq!(e, "failed to parse -hcl: nesting deeper than 64 levels");
+    // Nested blocks count too.
+    let e = common::err(&common::hcl(&format!(
+        "service \"a\" \"b\" {}{}",
+        "x \"l\" \"l\" {\n".repeat(30),
+        "}\n".repeat(30)
+    )));
+    assert_eq!(e, "failed to parse -hcl: nesting deeper than 64 levels");
+}
+
+// req: AGT-001
+#[test]
+fn symlinked_file_in_dir_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    std::fs::write(target.path().join("real.hcl"), "datacenter = \"linked\"\n").unwrap();
+    std::os::unix::fs::symlink(target.path().join("real.hcl"), dir.path().join("l.hcl")).unwrap();
+    let mut s = common::hcl("");
+    s.sources = vec![Source::Dir(dir.path().to_owned())];
+    let loaded = load(&s).unwrap();
+    assert_eq!(loaded.config.datacenter, "linked");
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+}
+
+// req: ARC-6
+#[test]
+fn non_regular_file_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    for path in [std::path::PathBuf::from("/dev/null"), dir.path().to_owned()] {
+        let s = Sources {
+            sources: vec![Source::File(path.clone())],
+            format: Some(Format::Json),
+            ..Sources::default()
+        };
+        assert_eq!(
+            load(&s).unwrap_err().to_string(),
+            format!("Error reading {}: not a regular file", path.display())
+        );
+    }
+}
+
+// req: ARC-6
+#[test]
+fn oversized_file_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.json");
+    let cap = 16 << 20;
+    let mut text = " ".repeat(cap - 1);
+    text.insert(0, '{');
+    text.push('}');
+    std::fs::write(&path, &text).unwrap();
+    let s = Sources {
+        sources: vec![Source::File(path.clone())],
+        ..Sources::default()
+    };
+    assert_eq!(
+        load(&s).unwrap_err().to_string(),
+        format!(
+            "Error reading {}: larger than 16777216 bytes",
+            path.display()
+        )
+    );
+    // A file of exactly the cap is read.
+    text.pop();
+    text.pop();
+    text.push('}');
+    assert_eq!(text.len(), cap);
+    std::fs::write(&path, &text).unwrap();
+    assert_eq!(
+        load(&s).unwrap_err().to_string(),
+        "data_dir cannot be empty"
+    );
+}

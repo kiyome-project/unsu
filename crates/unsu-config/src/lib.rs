@@ -26,8 +26,9 @@ pub use error::ConfigError;
 pub use flags::Flags;
 pub use secret::Secret;
 
-/// One config source, in command-line order (config.md §3).
-#[derive(Debug, Clone)]
+/// One config source, in command-line order (config.md §3). `Debug` prints
+/// only the length of an `-hcl` fragment, which may hold `encrypt` (SEC-004).
+#[derive(Clone)]
 pub enum Source {
     /// `-config-file`.
     File(PathBuf),
@@ -35,6 +36,16 @@ pub enum Source {
     Dir(PathBuf),
     /// `-hcl`.
     Hcl(String),
+}
+
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Source::File(p) => f.debug_tuple("File").field(p).finish(),
+            Source::Dir(p) => f.debug_tuple("Dir").field(p).finish(),
+            Source::Hcl(text) => write!(f, "Hcl(<{} bytes>)", text.len()),
+        }
+    }
 }
 
 /// `-config-format` (config.md §3).
@@ -138,26 +149,61 @@ fn read_error(path: &Path, e: &std::io::Error) -> ConfigError {
     }
 }
 
-/// The files of `dir` in name order; subdirectories are not read.
+/// The largest config file read.
+// ruling: unsu limit, review of task 8 (M4); Consul states none.
+const MAX_FILE_BYTES: u64 = 16 << 20;
+
+/// The files of `dir` in name order, symlinks followed; subdirectories and
+/// other non-regular entries are not read.
 fn dir_files(dir: &Path) -> Result<Vec<PathBuf>, ConfigError> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|e| read_error(dir, &e))? {
-        let entry = entry.map_err(|e| read_error(dir, &e))?;
-        if entry
-            .file_type()
-            .map_err(|e| read_error(dir, &e))?
+        let path = entry.map_err(|e| read_error(dir, &e))?.path();
+        if std::fs::metadata(&path)
+            .map_err(|e| read_error(&path, &e))?
             .is_file()
         {
-            files.push(entry.path());
+            files.push(path);
         }
     }
     files.sort();
     Ok(files)
 }
 
-fn read(path: &Path, format: Format) -> Result<Map, ConfigError> {
+/// A file failure in unsu's words (unsu text).
+fn refuse(path: &Path, message: String) -> ConfigError {
+    ConfigError::Read {
+        path: path.to_owned(),
+        message,
+    }
+}
+
+/// `path` as text: a regular file of at most [`MAX_FILE_BYTES`]. A FIFO or
+/// device is refused before it is opened, so reading cannot block.
+fn read_text(path: &Path) -> Result<Zeroizing<String>, ConfigError> {
+    use std::io::Read as _;
+    let meta = std::fs::metadata(path).map_err(|e| read_error(path, &e))?;
+    if !meta.is_file() {
+        return Err(refuse(path, "not a regular file".to_owned()));
+    }
+    let too_big = || refuse(path, format!("larger than {MAX_FILE_BYTES} bytes"));
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(too_big());
+    }
     // The text may hold `encrypt`; it is zeroized when dropped.
-    let text = Zeroizing::new(std::fs::read_to_string(path).map_err(|e| read_error(path, &e))?);
+    let mut text = Zeroizing::new(String::new());
+    std::fs::File::open(path)
+        .and_then(|f| f.take(MAX_FILE_BYTES + 1).read_to_string(&mut text))
+        .map_err(|e| read_error(path, &e))?;
+    // The file may have grown since it was checked.
+    if u64::try_from(text.len()).map_or(true, |n| n > MAX_FILE_BYTES) {
+        return Err(too_big());
+    }
+    Ok(text)
+}
+
+fn read(path: &Path, format: Format) -> Result<Map, ConfigError> {
+    let text = read_text(path)?;
     let name = path.display().to_string();
     match format {
         Format::Hcl => tree::parse_hcl(&text, &name),

@@ -131,6 +131,17 @@ fn expect_one_is_bootstrap_mode() {
     let loaded = load(&server_hcl("bootstrap = true\nbootstrap_expect = 1")).unwrap();
     assert!(loaded.config.bootstrap);
     assert_eq!(loaded.config.bootstrap_expect, 0);
+    // Not observed for this case (review M2).
+    let loaded = load(&server_hcl("bootstrap_expect = 1")).unwrap();
+    assert!(loaded.config.bootstrap);
+    assert!(
+        !loaded
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("bootstrap = true")),
+        "{:?}",
+        loaded.warnings
+    );
     let loaded = load(&server_hcl("bootstrap_expect = 2")).unwrap();
     assert!(
         loaded.warnings.iter().any(|w| w

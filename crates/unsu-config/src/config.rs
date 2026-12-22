@@ -327,6 +327,7 @@ impl Tree {
 
 /// `v` as `T` for `key`; integers are read as `i64` and checked here.
 fn narrow<T: TryFrom<i64>>(key: &str, v: i64) -> Result<T, ConfigError> {
+    // unsu text: Consul's out-of-range error was not recorded.
     T::try_from(v).map_err(|_| ConfigError::Invalid(format!("{key}: {v} is out of range")))
 }
 
@@ -515,7 +516,10 @@ pub(crate) fn build(
     }
     // config.md §3, §7 (`dup.hcl`): 1 is bootstrap mode; `golden/prec-all`
     // starts with `-bootstrap` and `bootstrap_expect = 1`.
-    if bootstrap_expect == 1 {
+    let from_expect = bootstrap_expect == 1;
+    if from_expect {
+        // unsu text, assembled: §3 and §7 record only the fragments
+        // `BootstrapExpect is set to 1` and `same as Bootstrap mode`.
         warnings
             .push("BootstrapExpect is set to 1; this is the same as Bootstrap mode.".to_owned());
         bootstrap = true;
@@ -565,7 +569,8 @@ pub(crate) fn build(
                 .to_owned(),
         );
     }
-    if bootstrap {
+    // config.md §9.8 (`fail-short-key.log`); not observed for an expect of 1.
+    if bootstrap && !from_expect {
         warnings.push("bootstrap = true: do not enable unless necessary".to_owned());
     }
     let ui_old = t.bool("ui");

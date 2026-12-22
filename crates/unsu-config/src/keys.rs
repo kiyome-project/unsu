@@ -8,7 +8,8 @@ use crate::config::parse_duration;
 use crate::error::ConfigError;
 use crate::tree::{Map, Node};
 
-/// The value a key takes. `Any` is a key with no stated type.
+/// The value a key takes. `Any` is a key with no stated type. The type names
+/// in errors beyond `string`, `int` and `bool` (config.md §2) are unsu text.
 #[derive(Clone, Copy)]
 enum Ty {
     Any,
@@ -292,6 +293,10 @@ pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<
         } else {
             format!("{prefix}.{key}")
         };
+        // A key with a dot would pass as a dotted path and then never be read.
+        if key.contains('.') {
+            return Err(ConfigError::UnknownKey(path));
+        }
         if let Some(Key(_, ty, used)) = KEYS.iter().find(|k| k.0 == path) {
             if let Some(node) = map.get(&key) {
                 check_type(&path, *ty, node)?;
@@ -306,7 +311,8 @@ pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<
                 None => {}
             }
         } else if KEYS.iter().any(|k| is_under(k.0, &path, true)) {
-            // ruling: M4c-Q23, config.md §2 observed `DataCenter` is not rejected
+            // ruling: M4c-Q23, config.md §2 observed `DataCenter` is not rejected.
+            // unsu text: Consul prints no warning that was recorded.
             report.warnings.push(format!(
                 "config key {path} is ignored: keys are case-sensitive"
             ));
@@ -348,6 +354,7 @@ fn check_type(path: &str, ty: Ty, node: &Node) -> Result<(), ConfigError> {
         (Ty::Dur, Node::Str(s)) => parse_duration(path, s).map(drop),
         (Ty::List, Node::List(items)) => {
             for (i, item) in items.iter().enumerate() {
+                // unsu text: the `[i]` path form; Consul's was not recorded.
                 check_type(&format!("{path}[{i}]"), Ty::Str, item)?;
             }
             Ok(())
