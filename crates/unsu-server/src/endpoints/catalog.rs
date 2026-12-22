@@ -18,7 +18,6 @@ use unsu_structs::{
     DCSpecificRequest, DeregisterRequest, IndexedNodeServiceList, IndexedNodeServices,
     IndexedNodes, IndexedServiceNodes, IndexedServices, Node, NodeService, NodeServiceList,
     NodeServices, NodeSpecificRequest, RegisterRequest, ServiceNode, ServiceSpecificRequest,
-    Weights,
 };
 
 use super::filter::{compile, keep};
@@ -26,14 +25,6 @@ use super::near::by_distance;
 use super::read::not_modified;
 use super::{Served, WithMeta as _, entry, refused, unexpected};
 use crate::Server;
-
-/// The weights of a service registered without `Weights`
-/// (`fixtures/api/recorded/catalog.json` step `service-web`).
-// ruling: M4c-Q142
-const DEFAULT_WEIGHTS: Weights = Weights {
-    passing: 1,
-    warning: 1,
-};
 
 /// A service-node entry (`http-api.md` §4.3): the node's fields and the `Service*` fields of
 /// `service`, with the instance's own indexes (`fixtures/api/recorded/catalog.json` step
@@ -62,11 +53,9 @@ pub(super) fn service_node(node: &Node, service: &NodeService) -> ServiceNode {
         service_socket_path: service.socket_path.clone(),
         service_tagged_addresses: service.tagged_addresses.clone(),
         service_tags: service.tags.clone(),
-        service_weights: service
-            .weights
-            .as_deref()
-            .cloned()
-            .unwrap_or(DEFAULT_WEIGHTS),
+        // The state stores every written service with weights (ruling M4c-Q142); this is the
+        // plain conversion of an `Option`.
+        service_weights: service.weights.as_deref().cloned().unwrap_or_default(),
         create_index: service.create_index,
         modify_index: service.modify_index,
     }
@@ -210,12 +199,7 @@ impl Server {
                 "Must provide service name (Service.Service) when service ID is provided"
             });
         }
-        // ruling: M4c-Q142: stored with the default weights.
-        let mut stored = r.clone();
-        if let Some(s) = stored.service.as_deref_mut() {
-            s.weights.get_or_insert(Box::new(DEFAULT_WEIGHTS));
-        }
-        let checked = self.propose_checked(entry(MessageType::Register, &stored)?, |snap, _| {
+        let checked = self.propose_checked(entry(MessageType::Register, r)?, |snap, _| {
             unknown_service(snap, r).map_or(Ok(()), Err)
         });
         match checked.await.map_err(|e| refused("", e))? {

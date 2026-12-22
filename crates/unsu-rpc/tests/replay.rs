@@ -346,10 +346,13 @@ fn served(
             assert_eq!(kiyome_codec::to_vec(&reply[1]).unwrap(), [0x80]);
         }
     }
-    // The server's own stream reports, complete: the session has ended (its result is in, and
-    // kiyome-rpc reports a session's streams before it returns). One per stream a refused
-    // method ended, saying so; a served stream is cut off by the session's end, which
-    // kiyome-rpc does not report (review m7).
+    // The server's own stream reports, complete, without a wait (re-review M3). In kiyome-rpc
+    // v0.8.1 (d575db3), `serve_session` joins every stream task and reports it through `ended`
+    // before it returns (`server.rs:450-454`, the report at `:483`); `Serving::handle` pushes
+    // the session's result after that return (`support/mod.rs`), and the listener reports the
+    // connection, which the caller waited for, only after `handle` returns
+    // (`listener.rs:302-315`). One report per stream a refused method ended, saying so; a
+    // served stream is cut off by the session's end, which `ended` does not report (review m7).
     let reports: Vec<_> = s.streams.lock().unwrap()[before.1..]
         .iter()
         .map(|r| r.closed.as_ref().map(ToString::to_string))

@@ -29,7 +29,8 @@ use unsu_structs::{
     ChecksInStateRequest, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest,
     HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks, IndexedNodeServiceList,
     IndexedNodeServices, IndexedNodes, IndexedServiceNodes, IndexedServices, NodeService,
-    NodeSpecificRequest, QueryMeta, QuerySource, RegisterRequest, ServiceSpecificRequest, Weights,
+    NodeSpecificRequest, QueryMeta, QuerySource, RegisterRequest, ServiceSpecificRequest, TxnOp,
+    TxnRequest, TxnResponse, TxnServiceOp, Weights,
 };
 
 /// "At once", on a pool already used.
@@ -516,6 +517,85 @@ fn catalog_reads_answer_each_method() {
         assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
         assert_eq!(dcs, ["dc1"]);
         assert_eq!(c.server(1).unwrap().leader_addr(), None);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: CAT-001
+#[test]
+fn service_weights_default_on_every_write_path() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        // A `Catalog.Register` and a Txn service `set`, both without `Weights`.
+        write_all(
+            1,
+            vec![
+                register(
+                    "n-r",
+                    "192.0.2.1",
+                    &[],
+                    Some(service("w", "w", &[])),
+                    vec![],
+                ),
+                register("n-t", "192.0.2.2", &[], None, vec![]),
+            ],
+        )
+        .await?;
+        let op = TxnOp {
+            service: Some(Box::new(TxnServiceOp {
+                node: "n-t".into(),
+                service: service("w", "w", &[]),
+                verb: "set".into(),
+            })),
+            ..TxnOp::default()
+        };
+        let txn = enc(&TxnRequest {
+            ops: Some(vec![op]),
+            ..TxnRequest::default()
+        });
+        let reply: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &txn).await?);
+        assert_eq!(reply.errors, None);
+        // ruling: M4c-Q142: every read shows {1, 1}.
+        let ones = Weights {
+            passing: 1,
+            warning: 1,
+        };
+        let q = Q::default();
+        let reply = rpc(
+            &addr(1),
+            "Catalog.ServiceNodes",
+            &body("Catalog.ServiceNodes", "w", &q),
+        )
+        .await?;
+        let sn = de::<IndexedServiceNodes>(&reply).service_nodes.unwrap();
+        let got: Vec<_> = sn
+            .iter()
+            .map(|x| (x.node.as_str(), &x.service_weights))
+            .collect();
+        assert_eq!(got, [("n-r", &ones), ("n-t", &ones)]);
+        let reply = rpc(
+            &addr(1),
+            "Health.ServiceNodes",
+            &body("Health.ServiceNodes", "w", &q),
+        )
+        .await?;
+        for n in de::<IndexedCheckServiceNodes>(&reply).nodes.unwrap() {
+            assert_eq!(n.service.unwrap().weights.as_deref(), Some(&ones));
+        }
+        for node in ["n-r", "n-t"] {
+            let reply = rpc(
+                &addr(1),
+                "Catalog.NodeServices",
+                &body("Catalog.NodeServices", node, &q),
+            )
+            .await?;
+            let ns = de::<IndexedNodeServices>(&reply).node_services.unwrap();
+            let w = ns.services.unwrap().swap_remove("w").unwrap().unwrap();
+            assert_eq!(w.weights.as_deref(), Some(&ones), "{node}");
+        }
         Ok(())
     });
     sim.run().unwrap();

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use indexmap::IndexSet;
 use unsu_structs::{
     AutopilotConfig, DeregisterRequest, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
-    RegisterRequest, SystemMetadataEntry,
+    RegisterRequest, SystemMetadataEntry, Weights,
 };
 
 use crate::data::{Data, Index, Key, Write};
@@ -355,8 +355,8 @@ impl Write<'_> {
     }
 
     /// Writes `service` on `node` under its ID (the service name if the ID
-    /// is empty), replacing the service with that ID. An identical service
-    /// is not written.
+    /// is empty), with `Weights` {1, 1} if it has none, replacing the
+    /// service with that ID. An identical service is not written.
     ///
     /// # Errors
     /// [`StateError::MissingServiceName`], or
@@ -375,6 +375,14 @@ impl Write<'_> {
         if service.id.is_empty() {
             service.id.clone_from(&service.service);
         }
+        // ruling: M4c-Q142: stored with {Passing 1, Warning 1} when the write has none
+        // (`fixtures/api/recorded/catalog.json` step `service-web`).
+        service.weights.get_or_insert_with(|| {
+            Box::new(Weights {
+                passing: 1,
+                warning: 1,
+            })
+        });
         let k = key(node, &service.id);
         let old = self.data().services.get(&k).cloned();
         if !stamp(&mut service, old.as_deref(), self.index()) {
