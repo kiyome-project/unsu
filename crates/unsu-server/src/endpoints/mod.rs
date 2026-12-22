@@ -94,8 +94,11 @@ impl Server {
         let stale = class == Class::Read && options.is_some_and(|o| o.allow_stale);
         // rpc.md §9.3: `Status.*` at once; ruling: M4c-Q59: stale reads here.
         let local = class == Class::Status || stale;
-        // ruling: M4c-Q73: a stale read waits for state of the leader's term.
-        if stale && self.0.machine.applied().is_none() && !self.await_synced(deadline).await {
+        // ruling: M4c-Q73: a stale read waits for state of the leader's term. Final review I2:
+        // read from the metrics, not the machine, whose mutex an apply batch or a snapshot
+        // install holds for as long as it runs.
+        let unsynced = self.0.raft.metrics().borrow().last_applied.is_none();
+        if stale && unsynced && !self.await_synced(deadline).await {
             return no_leader();
         }
         let consistent = options.is_some_and(|o| o.require_consistent);
@@ -304,6 +307,18 @@ fn refused(prefix: &str, e: ProposeError) -> Refusal {
         ProposeError::NotLeader { .. } => Refusal::NotLeader,
         ProposeError::LeaderChanged { .. } => Refusal::Changed,
         ProposeError::Timeout => Refusal::Timeout(failed(prefix, e)),
+        // Final review m2: a halt reason or a Raft error can carry paths and I/O errors, so the
+        // client gets a fixed text and the log the detail.
+        ProposeError::Halted(_) | ProposeError::Raft(_) => {
+            tracing::warn!("write refused: {e}");
+            // unsu text
+            let text = if matches!(e, ProposeError::Halted(_)) {
+                "internal error: the server cannot apply writes"
+            } else {
+                "internal error: raft"
+            };
+            Refusal::Reply(failed(prefix, text))
+        }
         e => Refusal::Reply(failed(prefix, e)),
     }
 }
@@ -353,6 +368,27 @@ mod tests {
         assert_eq!(
             text(CallError::Timeout),
             "rpc error making call: RPC call timed out"
+        );
+    }
+
+    // req: FSM-2
+    #[test]
+    fn internal_failures_answer_a_fixed_text() {
+        // Final review m2: the detail (a path, an I/O error) goes to the log only.
+        let text = |e| match refused(RAFT_APPLY_FAILED, e) {
+            Refusal::Reply(r) => r.text,
+            _ => String::new(),
+        };
+        let halted = ProposeError::Halted("write /var/lib/unsu/raft/snapshots/9.snap: EIO".into());
+        assert_eq!(
+            text(halted),
+            "raft apply failed: internal error: the server cannot apply writes"
+        );
+        assert_eq!(
+            text(ProposeError::Raft(
+                "storage: /var/lib/unsu/raft/raft.redb".into()
+            )),
+            "raft apply failed: internal error: raft"
         );
     }
 }

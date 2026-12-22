@@ -41,6 +41,9 @@ fn clamped(max_query_time: i64) -> u64 {
 /// for a change to what `run` put in the watch set (ruling M4c-Q58).
 ///
 /// A restore wakes it with the answer it had (`http-api.md` §3.4.3 run R).
+///
+/// The wait keeps only the snapshot's index and restore mark, never the snapshot: a snapshot
+/// pins its whole store version, every value later writes replaced (final review I3).
 pub(crate) async fn block<T>(
     reader: &Reader,
     min_index: u64,
@@ -48,21 +51,23 @@ pub(crate) async fn block<T>(
     mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64),
 ) -> (T, u64) {
     let deadline = tokio::time::Instant::now() + wait;
-    let mut snapshot = reader.snapshot();
     let mut set = WatchSet::new();
+    let snapshot = reader.snapshot();
     let mut answer = run(&snapshot, &mut set);
+    let (mut index, restored_at) = (snapshot.index(), snapshot.restored_at());
+    drop(snapshot);
     while min_index > 0 && answer.1 <= min_index {
-        let changed = reader.watch(&set, snapshot.index());
+        let changed = reader.watch(&set, index);
         if tokio::time::timeout_at(deadline, changed).await.is_err() {
             break;
         }
-        let next = reader.snapshot();
-        if next.restored_at() != snapshot.restored_at() {
+        let snapshot = reader.snapshot();
+        if snapshot.restored_at() != restored_at {
             break;
         }
-        snapshot = next;
         set = WatchSet::new();
         answer = run(&snapshot, &mut set);
+        index = snapshot.index();
     }
     answer
 }
@@ -148,21 +153,27 @@ mod tests {
         assert!(one_s.iter().any(|d| *d != one_s[0]), "{one_s:?}");
     }
 
-    /// A store holding `r/a` at index 296, then a restore at 291 with the `kvs` index 291 and
-    /// without `r/a` (http-api.md §3.4.3 run R).
-    fn store_at_296() -> Store {
-        let mut store = Store::new();
-        let mut w = write(&mut store, 296).unwrap();
+    /// Sets `r/a` at `index`, with the index as its flags so each set changes it.
+    fn set_r_a(store: &mut Store, index: u64) {
+        let mut w = write(store, index).unwrap();
         w.kvs_apply(&KVSRequest {
             op: "set".into(),
             dir_ent: DirEntry {
                 key: "r/a".into(),
+                flags: index,
                 ..DirEntry::default()
             },
             ..KVSRequest::default()
         })
         .unwrap();
         w.commit();
+    }
+
+    /// A store holding `r/a` at index 296, then a restore at 291 with the `kvs` index 291 and
+    /// without `r/a` (http-api.md §3.4.3 run R).
+    fn store_at_296() -> Store {
+        let mut store = Store::new();
+        set_r_a(&mut store, 296);
         store
     }
 
@@ -217,5 +228,27 @@ mod tests {
             took >= Duration::from_secs(1) && took <= Duration::from_millis(1010),
             "{took:?}"
         );
+    }
+
+    // req: WIRE-004
+    #[tokio::test(start_paused = true)]
+    async fn blocked_read_keeps_no_store_version() {
+        let mut store = store_at_296();
+        let reader = store.reader();
+        let old = std::sync::Arc::downgrade(&reader.snapshot().kv_get("r/a").0.unwrap());
+        // Blocked on the sessions table, which the write below leaves alone.
+        let blocked = tokio::spawn(async move {
+            block(&reader, 296, Duration::from_secs(30), |s, set| {
+                set.table(Table::Sessions);
+                ((), s.index())
+            })
+            .await
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        set_r_a(&mut store, 297);
+        // Final review I3: the wait keeps no version of the store, so the replaced entry is gone.
+        assert!(old.upgrade().is_none());
+        assert!(!blocked.is_finished());
+        blocked.abort();
     }
 }

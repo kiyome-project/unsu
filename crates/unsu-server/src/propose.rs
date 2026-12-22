@@ -131,16 +131,22 @@ impl Server {
     async fn applied_all(&self) -> Result<(), ProposeError> {
         let mut metrics = self.0.raft.metrics();
         loop {
-            {
+            // Final review I1: copied out, the guard dropped before `leader_addr` borrows the
+            // channel again. tokio's watch is a std `RwLock`, which refuses a second read while
+            // openraft's core waits to write: both would block for good. turmoil runs on one
+            // thread, so no test can show it.
+            let (leads, caught_up) = {
                 let m = metrics.borrow_and_update();
-                if m.state != ServerState::Leader {
-                    return Err(ProposeError::NotLeader {
-                        leader: self.leader_addr(),
-                    });
-                }
-                if m.last_applied.map(|id| id.index) >= m.last_log_index {
-                    return Ok(());
-                }
+                let caught_up = m.last_applied.map(|id| id.index) >= m.last_log_index;
+                (m.state == ServerState::Leader, caught_up)
+            };
+            if !leads {
+                return Err(ProposeError::NotLeader {
+                    leader: self.leader_addr(),
+                });
+            }
+            if caught_up {
+                return Ok(());
             }
             if metrics.changed().await.is_err() {
                 // unsu text
@@ -174,7 +180,9 @@ impl Server {
     /// [`ProposeError::NotLeader`] before openraft sees the entry; openraft's own refusal after
     /// that is [`ProposeError::LeaderChanged`] (ruling M4c-Q83).
     async fn write(&self, entry: Vec<u8>, now_unix_nanos: u64) -> Result<Committed, ProposeError> {
-        if self.0.raft.metrics().borrow().state != ServerState::Leader {
+        // Final review I1: the borrow ends with this statement, before `leader_addr`'s.
+        let leads = self.0.raft.metrics().borrow().state == ServerState::Leader;
+        if !leads {
             return Err(ProposeError::NotLeader {
                 leader: self.leader_addr(),
             });

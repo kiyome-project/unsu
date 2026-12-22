@@ -173,6 +173,10 @@ impl Server {
 
     /// The first `Some` of `f` on openraft's metrics, looking again on each change until
     /// `deadline`; `None` at the deadline or when Raft stopped.
+    ///
+    /// `f` runs under the channel's read guard, so it must not borrow the metrics again (no
+    /// `leader_addr`, `peers` or `contact_meta`): a second read behind openraft's waiting write
+    /// blocks both for good (final review I1).
     pub(crate) async fn wait_for<T>(
         &self,
         deadline: Instant,

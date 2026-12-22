@@ -1,10 +1,14 @@
 //! `KVS.Get`, `KVS.List`, `KVS.ListKeys` and `KVS.Apply` (`rpc.md` §5.1).
 
+use std::sync::Arc;
+
 use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{KvRead as _, Table, WatchKey};
-use unsu_structs::{IndexedDirEntries, IndexedKeyList, KVSRequest, KeyListRequest, KeyRequest};
+use unsu_structs::{
+    DirEntry, IndexedDirEntries, IndexedKeyList, KVSRequest, KeyListRequest, KeyRequest,
+};
 
 use super::{RAFT_APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
 use crate::Server;
@@ -12,6 +16,12 @@ use crate::Server;
 /// `None` for an empty list (ruling M4c-Q67).
 fn non_empty<T>(list: Vec<T>) -> Option<Vec<T>> {
     (!list.is_empty()).then_some(list)
+}
+
+/// The entries of a reply: a blocked read holds the store's `Arc`s, not copies, until it
+/// answers (final review I3).
+fn owned(entries: Option<Vec<Arc<DirEntry>>>) -> Option<Vec<DirEntry>> {
+    entries.map(|list| list.iter().map(|e| (**e).clone()).collect())
 }
 
 impl Server {
@@ -25,11 +35,11 @@ impl Server {
                     Some(_) => set.key(&WatchKey::KvKey(r.key.clone())),
                     None => set.table(Table::Kvs),
                 };
-                (entry.map(|e| vec![(*e).clone()]), index)
+                (entry.map(|e| vec![e]), index)
             })
             .await;
         let reply = IndexedDirEntries {
-            entries,
+            entries: owned(entries),
             ..IndexedDirEntries::default()
         };
         encode_reply(Method::KvsGet, &reply.with_meta(&meta))
@@ -41,14 +51,11 @@ impl Server {
             .read(r.min_query_index, r.max_query_time, |s, set| {
                 set.table(Table::Kvs);
                 let (entries, index) = s.kv_list(&r.key);
-                (
-                    non_empty(entries.iter().map(|e| (**e).clone()).collect()),
-                    index,
-                )
+                (non_empty(entries), index)
             })
             .await;
         let reply = IndexedDirEntries {
-            entries,
+            entries: owned(entries),
             ..IndexedDirEntries::default()
         };
         encode_reply(Method::KvsList, &reply.with_meta(&meta))
