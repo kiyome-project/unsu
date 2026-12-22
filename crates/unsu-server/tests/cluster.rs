@@ -11,9 +11,8 @@
 mod support;
 
 use kiyome_core::Clock as _;
-use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use support::{
-    Cluster, ELECTION_MIN, Opts, addr, call, enc, heal, isolate, kv_set, raw, sim, wait_until,
+    Cluster, ELECTION_MIN, Opts, Pki, addr, call, enc, heal, isolate, kv_set, raw, sim, wait_until,
 };
 use unsu_server::ProposeError;
 use unsu_server::raft::UNSU_RAFT_FRAME;
@@ -287,41 +286,13 @@ fn large_writes_replicate_under_the_frame_limit() {
     sim.run().unwrap();
 }
 
-/// A CA and one certificate for `server.dc1.consul` (rpc.md §8.3) with server and client usage,
-/// as PEM files in a temporary directory.
-fn pki() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    let ca_key = KeyPair::generate().unwrap();
-    let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
-    ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    let ca_cert = ca.self_signed(&ca_key).unwrap();
-    let issuer = Issuer::new(ca, ca_key);
-    let key = KeyPair::generate().unwrap();
-    let mut leaf = CertificateParams::new(vec!["server.dc1.consul".to_owned()]).unwrap();
-    leaf.extended_key_usages = vec![
-        ExtendedKeyUsagePurpose::ServerAuth,
-        ExtendedKeyUsagePurpose::ClientAuth,
-    ];
-    let cert = leaf.signed_by(&key, &issuer).unwrap();
-    std::fs::write(dir.path().join("ca.pem"), ca_cert.pem()).unwrap();
-    std::fs::write(dir.path().join("cert.pem"), cert.pem()).unwrap();
-    std::fs::write(dir.path().join("key.pem"), key.serialize_pem()).unwrap();
-    dir
-}
-
 // req: RFT-002, WIRE-004
 #[test]
 fn raft_runs_over_tls_with_verify_server_hostname() {
     // ruling: M4c-Q22: with verify_server_hostname, Raft peers present a certificate for
     // server.<dc>.<domain>; verify_incoming is off, so the listener must still ask for it.
-    let pki = pki();
-    let p = |f: &str| pki.path().join(f).display().to_string();
-    let hcl = format!(
-        "tls {{\n  internal_rpc {{\n    ca_file = \"{}\"\n    cert_file = \"{}\"\n    key_file = \"{}\"\n    verify_server_hostname = true\n  }}\n}}",
-        p("ca.pem"),
-        p("cert.pem"),
-        p("key.pem")
-    );
+    let pki = Pki::new();
+    let hcl = pki.hcl("verify_server_hostname = true");
     let mut sim = sim(120);
     let c = Cluster::start(
         &mut sim,

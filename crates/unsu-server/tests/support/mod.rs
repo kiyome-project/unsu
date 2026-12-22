@@ -23,8 +23,11 @@ use std::time::Duration;
 
 use kiyome_codec::Options;
 use kiyome_core::Env;
+use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
 use kiyome_rpc::{Net, Pool, PoolConfig, Preamble, TurmoilNet};
 use kiyome_testkit::{FakeClock, SeededRng, SeqIdGen};
+use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use unsu_config::{Config, Source, Sources, load};
@@ -457,4 +460,71 @@ pub async fn call<T: serde::de::DeserializeOwned>(addr: &str, method: &str) -> T
         .await
         .unwrap();
     kiyome_codec::from_slice(&body).unwrap()
+}
+
+/// A CA generated at run time, and its certificate for `server.dc1.consul` (rpc.md §8.3) with
+/// server and client usage as PEM files in a temporary directory.
+pub struct Pki {
+    dir: tempfile::TempDir,
+    ca: CertificateDer<'static>,
+    issuer: Issuer<'static, KeyPair>,
+}
+
+impl Pki {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_cert = ca.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca, ca_key);
+        let (cert, key) = leaf(&issuer, "server.dc1.consul");
+        std::fs::write(dir.path().join("ca.pem"), ca_cert.pem()).unwrap();
+        std::fs::write(dir.path().join("cert.pem"), cert.pem()).unwrap();
+        std::fs::write(dir.path().join("key.pem"), key.serialize_pem()).unwrap();
+        Self {
+            dir,
+            ca: ca_cert.der().clone(),
+            issuer,
+        }
+    }
+
+    /// A `tls.internal_rpc` block with the files and `extra`.
+    pub fn hcl(&self, extra: &str) -> String {
+        let p = |f: &str| self.dir.path().join(f).display().to_string();
+        format!(
+            "tls {{\n  internal_rpc {{\n    ca_file = \"{}\"\n    cert_file = \"{}\"\n    key_file = \"{}\"\n    {extra}\n  }}\n}}",
+            p("ca.pem"),
+            p("cert.pem"),
+            p("key.pem")
+        )
+    }
+
+    /// Client TLS trusting this CA, presenting a certificate for `name`.
+    pub fn client(&self, name: &str) -> Arc<ClientConfig> {
+        let (cert, key) = leaf(&self.issuer, name);
+        let mut roots = RootCertStore::empty();
+        roots.add(self.ca.clone()).unwrap();
+        let provider = Arc::new(kiyome_rpc::rustls::crypto::aws_lc_rs::default_provider());
+        let cfg = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_client_auth_cert(
+                vec![cert.der().clone()],
+                PrivateKeyDer::Pkcs8(key.serialize_der().into()),
+            )
+            .unwrap();
+        Arc::new(cfg)
+    }
+}
+
+fn leaf(issuer: &Issuer<'static, KeyPair>, name: &str) -> (rcgen::Certificate, KeyPair) {
+    let key = KeyPair::generate().unwrap();
+    let mut params = CertificateParams::new(vec![name.to_owned()]).unwrap();
+    params.extended_key_usages = vec![
+        ExtendedKeyUsagePurpose::ServerAuth,
+        ExtendedKeyUsagePurpose::ClientAuth,
+    ];
+    (params.signed_by(&key, issuer).unwrap(), key)
 }

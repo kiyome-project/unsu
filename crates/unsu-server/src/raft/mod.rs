@@ -33,3 +33,8 @@ pub const UNSU_RAFT_FRAME: u32 = 4 << 20;
 /// and the `AppendEntries` header always fits one frame.
 // ruling: M4c-Q18, M4c-Q29
 pub const MAX_ENTRY: usize = (4 << 20) - (64 << 10);
+
+/// The bytes all incoming Raft frames of one listener may hold together: 16 frames of
+/// [`UNSU_RAFT_FRAME`], apart from the `0x04` sessions' budget.
+// ruling: M4c-Q48 (amended)
+pub const RAFT_BUDGET: usize = 16 * (UNSU_RAFT_FRAME as usize);

@@ -17,7 +17,7 @@ use kiyome_raft::openraft::{
     BasicNode, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
 };
 use kiyome_rpc::{ClientTls, Net, Reply};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
@@ -27,7 +27,7 @@ use unsu_rpc::{
 };
 
 use crate::listen::{Serving, listener_config};
-use crate::raft::{HaltCell, Machine, MachineError, TypeConfig, UNSU_RAFT_FRAME};
+use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
 /// never initialised again.
@@ -118,12 +118,15 @@ impl ServerOptions {
         let data_dir = cfg.data_dir.as_deref().ok_or(StartError::NoDataDir)?;
         let port =
             u16::try_from(cfg.ports.server).map_err(|_| StartError::Port(cfg.ports.server))?;
-        let ip = cfg.advertise_addr.unwrap_or(cfg.bind_addr);
+        let (key, ip) = match cfg.advertise_addr {
+            Some(ip) => ("advertise_addr", ip),
+            None => ("bind_addr", cfg.bind_addr),
+        };
         // ruling: M4c-Q50: the address goes into the Raft membership for good.
         if ip.is_unspecified() {
             // unsu text
             return Err(StartError::Advertise(format!(
-                "bind_addr {ip} is unspecified: set advertise_addr to the address other servers reach this one at"
+                "{key} {ip} is unspecified: set advertise_addr to the address other servers reach this one at"
             )));
         }
         let tls = rpc_tls(&cfg)?;
@@ -159,10 +162,14 @@ impl ServerOptions {
 }
 
 /// Refuses `verify_incoming` or `verify_server_hostname` without `cert_file` and `key_file`:
-/// the port would otherwise serve plain Raft to any host (ruling M4c-Q47, fail closed).
+/// the port would otherwise serve plain Raft to any host; and `verify_outgoing` without them,
+/// or Raft would be dialled in plaintext (ruling M4c-Q47 (amended), fail closed).
 fn refuse_verify_without_material(t: &unsu_config::Tls) -> Result<(), StartError> {
+    // ruling: M4c-Q47 (amended): verify_outgoing too, or Raft would be dialled in plaintext.
     let flag = if t.verify_incoming {
         "verify_incoming"
+    } else if t.verify_outgoing {
+        "verify_outgoing"
     } else if t.verify_server_hostname {
         "verify_server_hostname"
     } else {
@@ -245,6 +252,10 @@ pub(crate) struct Inner {
     leadership: watch::Receiver<Option<u64>>,
     stop: CancellationToken,
     listener: Mutex<Option<JoinHandle<()>>>,
+    /// The runtime `start` ran on; `Drop` stops Raft on it (review M3).
+    runtime: tokio::runtime::Handle,
+    /// See [`RAFT_BUDGET`].
+    raft_budget: Arc<Semaphore>,
 }
 
 impl std::fmt::Debug for Server {
@@ -321,8 +332,15 @@ impl Server {
             propose_timeout: opts.propose_timeout,
             stop: CancellationToken::new(),
             listener: Mutex::new(None),
+            runtime: tokio::runtime::Handle::current(),
+            raft_budget: Arc::new(Semaphore::new(RAFT_BUDGET)),
         }));
-        let serving = Serving::new(Arc::downgrade(&server.0), &cfg, opts.tls.as_ref());
+        let serving = Serving::new(
+            Arc::downgrade(&server.0),
+            Arc::clone(&server.0.raft_budget),
+            &cfg,
+            opts.tls.as_ref(),
+        );
         let listening = kiyome_rpc::serve(
             net,
             listener,
@@ -387,6 +405,13 @@ impl Server {
         }
     }
 
+    /// The free permits of [`RAFT_BUDGET`]: bytes of incoming Raft frames that may still be
+    /// received.
+    #[must_use]
+    pub fn raft_budget_free(&self) -> usize {
+        self.0.raft_budget.available_permits()
+    }
+
     /// Why the state machine halted, if it did (FSM-2, ruling M4c-Q26).
     #[must_use]
     pub fn halted(&self) -> Option<String> {
@@ -427,15 +452,13 @@ impl Drop for Inner {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         let raft = self.raft.clone();
-        // Without a runtime nothing runs that could be stopped.
-        if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            rt.spawn(async move {
-                if let Some(listening) = listening {
-                    let _ = listening.await;
-                }
-                let _ = raft.shutdown().await;
-            });
-        }
+        // On the runtime the server runs on, wherever the last `Server` is dropped.
+        self.runtime.spawn(async move {
+            if let Some(listening) = listening {
+                let _ = listening.await;
+            }
+            let _ = raft.shutdown().await;
+        });
     }
 }
 
