@@ -98,7 +98,10 @@
 //!   `0x05` headers of up to 4 MiB being read share the `0x04` listener budget, so many large
 //!   headers at once can refuse `0x04` calls until they are read. The header is read in 1 KiB
 //!   chunks (ruling M4c-Q119), so up to 1 KiB of an archive is read with it: a refused archive
-//!   that fits there closes with a FIN, not the reset Consul's does.
+//!   that fits there closes with a FIN, not the reset Consul's does. A restore keeps the slot
+//!   until its apply ends, past the deadline of its answer (ruling M4c-Q123), so a leader that
+//!   lost quorum, which openraft 0.9 keeps leader (M4c-Q30), refuses every save and restore
+//!   until it steps down or restarts.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
