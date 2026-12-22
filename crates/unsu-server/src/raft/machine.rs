@@ -348,7 +348,6 @@ impl Machine {
     /// - [`MachineError::Snapshot`] when the archive does not read or is over
     ///   the limits, a raw length over `state_bin + 2 × small_member + 1 MiB`
     ///   included (`TooLarge` of the `archive`; ruling M4c-Q115);
-    /// - [`MachineError::ArchiveTooLarge`] over the staging ceiling (Q115);
     /// - [`MachineError::IndexTooLarge`] for an `Index` of 2^63 or more (Q114);
     /// - [`MachineError::Unread`] and [`MachineError::AfterGzip`] for bytes
     ///   after the tar or the gzip stream (Q115);
@@ -370,23 +369,20 @@ impl Machine {
         Ok(meta)
     }
 
-    /// Refuses a user archive of `len` raw bytes over the bound of an install or the ceiling of
-    /// the apply, before it is read (ruling M4c-Q115).
+    /// Refuses a user archive of `len` raw bytes over the bound of an install, or over the
+    /// ceiling of the apply when that is lower, before it is read (ruling M4c-Q115).
     ///
     /// # Errors
-    /// `TooLarge` of the `archive` over the bound, [`MachineError::ArchiveTooLarge`] over the
-    /// ceiling.
+    /// `TooLarge` of the `archive`, whose text names `limits.restore_max_bytes` either way
+    /// (ruling M4c-Q93, review M7): a `restore_max_bytes` above the ceiling is held to it.
     pub fn check_len(&self, len: u64) -> Result<(), MachineError> {
-        let bound = raw_bound(self.limits);
-        if len > bound {
+        let limit = self.user_bound();
+        if len > limit {
             let e = SnapshotError::TooLarge {
                 member: "archive",
-                limit: bound,
+                limit,
             };
             return Err(e.into());
-        }
-        if len > raw_ceiling() {
-            return Err(MachineError::ArchiveTooLarge(raw_ceiling()));
         }
         Ok(())
     }
@@ -1188,6 +1184,29 @@ pub(crate) mod tests {
         assert_eq!(out[1].applied, Applied::None);
         let decoded_on = lock(&DECODE_THREAD).take();
         assert!(decoded_on.is_some_and(|t| t != std::thread::current().id()));
+    }
+
+    // req: SNAP-001, ARC-6
+    #[tokio::test]
+    async fn archive_over_the_ceiling_names_the_config_key() {
+        // review M7: restore_max_bytes (1 GiB by default) above a ceiling of 100 bytes.
+        RAW_CEILING.with(|c| c.set(Some(100)));
+        let tmp = tempfile::tempdir().unwrap();
+        let m = Machine::open(
+            tmp.path(),
+            DEFAULT_RESTORE_LIMITS,
+            HaltCell::default(),
+            Arc::new(FakeClock::default()),
+        )
+        .unwrap();
+        assert_eq!(m.user_bound(), 100);
+        m.check_len(100).unwrap();
+        // ruling: M4c-Q93: the limit's text names the key.
+        assert_eq!(
+            m.check_len(101).unwrap_err().to_string(),
+            "snapshot archive is larger than the limit of 100 bytes (limits.restore_max_bytes)"
+        );
+        RAW_CEILING.with(|c| c.set(None));
     }
 
     // req: RFT-003, FSM-2, ARC-7

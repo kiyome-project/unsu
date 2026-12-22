@@ -11,6 +11,8 @@
 mod support;
 
 use std::io::{Read as _, Write as _};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -79,7 +81,7 @@ fn followers(c: &Cluster, l: usize) -> Vec<usize> {
 // req: WIRE-004, SNAP-001
 #[test]
 fn snapshot_save_restore_round_trips_over_0x05() {
-    let saved = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let saved = Arc::new(std::sync::Mutex::new(None));
     let mut sim = sim(120);
     let c = Cluster::start(&mut sim, 3, &Opts::default());
     let out = saved.clone();
@@ -171,13 +173,17 @@ fn no_leader_refuses_save_and_restore_at_once() {
             c.server(s).is_some_and(|s| s.leader_addr().is_none())
         })
         .await?;
-        for op in [SAVE, RESTORE] {
+        let archive = archive();
+        for (op, sent) in [(SAVE, None), (RESTORE, Some(&archive[..]))] {
             let start = Instant::now();
             let header = snapshot_header(op, false, DC);
-            let (reply, ..) = snapshot_raw(&addr(s), &header, Some(&archive()), true).await?;
+            let (reply, rest, end) = snapshot_raw(&addr(s), &header, sent, true).await?;
             // rpc.md §9.11: at once, no hold.
             assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
             refused(&reply, "No cluster leader");
+            assert_eq!(rest, [] as [u8; 0]);
+            // A save is closed; a restore's unread archive makes the close a reset.
+            assert_eq!(end.is_err(), op == RESTORE, "{end:?}");
         }
         Ok(())
     });
@@ -350,25 +356,28 @@ fn restore_wakes_every_blocked_read_with_the_old_answer() {
         let kv_index = de::<QueryMeta>(&kv_before).index;
         let session_index = de::<QueryMeta>(&sessions_before).index;
         let a = l;
-        let blocked_kv =
-            tokio::spawn(async move { rpc(&addr(a), "KVS.List", &list(kv_index)).await });
-        let blocked_sessions =
-            tokio::spawn(
-                async move { rpc(&addr(a), "Session.List", &sessions(session_index)).await },
-            );
+        let blocked_kv = tokio::spawn(async move {
+            let r = rpc(&addr(a), "KVS.List", &list(kv_index)).await;
+            (r, Instant::now())
+        });
+        let blocked_sessions = tokio::spawn(async move {
+            let r = rpc(&addr(a), "Session.List", &sessions(session_index)).await;
+            (r, Instant::now())
+        });
         tokio::time::sleep(Duration::from_secs(1)).await;
         let start = Instant::now();
         let header = snapshot_header(RESTORE, false, DC);
         let (reply, _) = snapshot_call(&addr(l), &header, Some(&archive()), true).await?;
+        let replied = Instant::now();
         refused(&reply, "");
         // http-api.md §3.4.3 run R: the old body and index, at the restore.
-        let kv = blocked_kv.await??;
-        let sessions = blocked_sessions.await??;
-        assert!(
-            start.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            start.elapsed()
-        );
+        let (kv, kv_at) = blocked_kv.await?;
+        let (sessions, sessions_at) = blocked_sessions.await?;
+        let (kv, sessions) = (kv?, sessions?);
+        for at in [kv_at, sessions_at] {
+            assert!(at >= start, "answered before the restore");
+            assert!(at <= replied + AT_ONCE, "{:?}", at - replied);
+        }
         assert_eq!(de::<IndexedDirEntries>(&kv), de(&kv_before));
         assert_eq!(de::<IndexedSessions>(&sessions), de(&sessions_before));
         Ok(())
@@ -433,11 +442,10 @@ fn restore_over_config_limits_is_refused_over_0x05() {
         let before = last_log_index(&c.server(l).unwrap());
         let header = snapshot_header(RESTORE, false, DC);
         let (reply, _) = snapshot_call(&addr(l), &header, Some(&archive), true).await?;
-        // ruling: M4c-Q105: bare, naming the key.
-        assert!(
-            reply.error.contains("limits.restore_max_elements"),
-            "{}",
-            reply.error
+        // ruling: M4c-Q105: bare, naming the key (unsu text, M4c-Q10).
+        assert_eq!(
+            reply.error,
+            "snapshot needs more than 10 decoded elements (limits.restore_max_elements)"
         );
         assert_eq!((reply.index, reply.known_leader), (0, false));
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -463,9 +471,19 @@ fn snapshot_header_refusals() {
         assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
         refused(&reply, "No path to datacenter");
         assert!(rest.is_empty() && end.is_err(), "{end:?}");
-        // A save: a close, and no archive.
+        // Review M1: an archive that arrives with its header, in one segment, is not read
+        // either (§9.17 r used a 4 326-byte archive).
+        let small = archive_with(50, &[("a".into(), b"1".to_vec())]);
+        assert!(small.len() < 8 << 10);
+        let one = [&header[..], &small[..]].concat();
+        let (reply, rest, end) = snapshot_raw(&addr(l), &one, None, true).await?;
+        refused(&reply, "No path to datacenter");
+        assert!(rest.is_empty() && end.is_err(), "{end:?}");
+        // A save: at once, a close, and no archive.
         let header = snapshot_header(SAVE, false, "dc2");
+        let start = Instant::now();
         let (reply, rest, end) = snapshot_raw(&addr(l), &header, None, false).await?;
+        assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
         refused(&reply, "No path to datacenter");
         assert_eq!(rest, [] as [u8; 0]);
         end?;
@@ -474,6 +492,11 @@ fn snapshot_header_refusals() {
         let (reply, rest, end) = snapshot_raw(&addr(l), &header, Some(&archive), true).await?;
         refused(&reply, "unrecognized snapshot op 2");
         assert!(rest.is_empty() && end.is_err(), "{end:?}");
+        // ruling: M4c-Q56: an empty Datacenter is the local one.
+        let header = snapshot_header(SAVE, false, "");
+        let (reply, saved) = snapshot_call(&addr(l), &header, None, false).await?;
+        assert_eq!(reply.error, "");
+        kiyome_snapshot::read_archive(&saved[..])?;
         // ruling: M4c-Q93: a header that is not a map closes without a reply.
         let mut s = snapshot_open(&addr(l), &enc(&"save"), None).await?;
         let (bytes, _) = read_all(&mut s).await;
@@ -542,7 +565,7 @@ fn restore_refusals_follow_section_9_17_r() {
         });
         let padded = repack(&good, |tar| tar.extend_from_slice(&[0; 3072]));
         // rpc.md §9.17 r; ruling: M4c-Q105.
-        let cases: [(Vec<u8>, &str, bool); 5] = [
+        let cases: [(Vec<u8>, &str, bool); 6] = [
             (Vec::new(), "failed to decompress snapshot: EOF", true),
             (
                 vec![0; 100],
@@ -561,6 +584,8 @@ fn restore_refusals_follow_section_9_17_r() {
                 true,
             ),
             (padded, "3072 unread uncompressed bytes remain", true),
+            // ruling: M4c-Q105: cut inside the gzip header (unsu text after the prefix).
+            (vec![0x1f, 0x8b], "failed to decompress snapshot: ", false),
         ];
         let header = snapshot_header(RESTORE, false, DC);
         for (archive, text, exact) in cases {
@@ -598,23 +623,45 @@ fn restore_archive_over_the_read_bound_is_refused_while_reading() {
         let l = c.wait_leader(&c.all()).await?;
         // ruling: M4c-Q15: restore_max_bytes + 2 × 1 MiB + 1 MiB.
         let bound = (1 << 20) + 2 * (1 << 20) + (1 << 20);
+        // ruling: M4c-Q93, Q105: the limit's text, bare (unsu text, M4c-Q10).
+        let too_large =
+            "snapshot archive is larger than the limit of 4194304 bytes (limits.restore_max_bytes)";
         let header = snapshot_header(RESTORE, false, DC);
         let big = random(2, 8 << 20);
         // Refused before the half-close, with the bound and one byte sent.
         let mut s = snapshot_open(&addr(l), &header, Some(&big[..=bound])).await?;
         let (bytes, _) = tokio::time::timeout(Duration::from_secs(5), read_all(&mut s)).await?;
         let (reply, _) = snapshot_reply(&bytes).await?;
-        assert!(
-            reply.error.contains("limits.restore_max_bytes"),
-            "{}",
-            reply.error
-        );
+        assert_eq!(reply.error, too_large);
         assert_eq!((reply.index, reply.known_leader), (0, false));
-        // An archive of 8 MiB.
-        let mut s = snapshot_open(&addr(l), &header, Some(&big)).await?;
-        let (bytes, _) = tokio::time::timeout(Duration::from_secs(5), read_all(&mut s)).await?;
+        // An archive of 8 MiB, one write per KiB. The server has read at most what was
+        // written, and turmoil holds at most 64 writes unread (its default tcp_capacity).
+        let s = snapshot_open(&addr(l), &header, None).await?;
+        let (mut rd, mut wr) = s.into_split();
+        let written = Arc::new(AtomicUsize::new(0));
+        let (w, chunks) = (Arc::clone(&written), big.clone());
+        let writer = tokio::spawn(async move {
+            for chunk in chunks.chunks(1 << 10) {
+                if wr.write_all(chunk).await.is_err() {
+                    break;
+                }
+                w.fetch_add(chunk.len(), Ordering::SeqCst);
+            }
+        });
+        let mut bytes = Vec::new();
+        let mut buf = vec![0; 64 << 10];
+        while let Ok(n @ 1..) =
+            tokio::time::timeout(Duration::from_secs(5), rd.read(&mut buf)).await?
+        {
+            bytes.extend_from_slice(&buf[..n]);
+        }
+        writer.abort();
         let (reply, _) = snapshot_reply(&bytes).await?;
-        assert!(reply.error.contains("limits.restore_max_bytes"));
+        assert_eq!(reply.error, too_large);
+        // ruling: M4c-Q15, Q93 (preflight F16): read stops one byte past the bound.
+        let written = written.load(Ordering::SeqCst);
+        assert!(written > bound, "{written}");
+        assert!(written <= bound + (8 << 10) + (64 << 10), "{written}");
         Ok(())
     });
     sim.run().unwrap();
@@ -653,6 +700,135 @@ fn second_snapshot_operation_is_refused_before_its_archive_is_read() {
         end?;
         let (reply, _) = snapshot_reply(&bytes).await?;
         refused(&reply, "");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn relayed_restore_carries_the_leaders_refusal() {
+    let mut sim = sim(120);
+    // Host 1 leads (its followers' raft_multiplier 5, config.md §9.7) and has the smaller
+    // restore bound.
+    let opts = Opts {
+        host_performance: vec![
+            String::new(),
+            "raft_multiplier = 5".into(),
+            "raft_multiplier = 5".into(),
+        ],
+        host_hcl: vec!["limits {\n  restore_max_bytes = 1048576\n}".into()],
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let c = cc;
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        assert_eq!(l, 1);
+        let f = 2;
+        let header = snapshot_header(RESTORE, false, DC);
+        let archive = archive();
+        // The leader busy (ruling M4c-Q102): its refusal, not the reset after it (Q38).
+        let mut slow =
+            snapshot_open(&addr(l), &header, Some(&archive[..archive.len() / 2])).await?;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (reply, rest, _) = snapshot_raw(&addr(f), &header, Some(&archive), true).await?;
+        refused(&reply, "a snapshot restore is already running");
+        assert_eq!(rest, [] as [u8; 0]);
+        slow.write_all(&archive[archive.len() / 2..]).await?;
+        slow.shutdown().await?;
+        let (bytes, _) = read_all(&mut slow).await;
+        refused(&snapshot_reply(&bytes).await?.0, "");
+        // Over the leader's bound, under the follower's (ruling M4c-Q93).
+        let big = archive_with(60, &[("big".into(), random(3, 5 << 20))]);
+        let (reply, ..) = snapshot_raw(&addr(f), &header, Some(&big), true).await?;
+        refused(
+            &reply,
+            "snapshot archive is larger than the limit of 4194304 bytes (limits.restore_max_bytes)",
+        );
+        // The leader without a leader, while the follower still names it: host 3 is cut off
+        // from host 1, and cannot reach host 2, and falls behind; its higher term then deposes
+        // host 1, which refuses it its vote, and host 2 hears from neither for its election
+        // timeout of 5 s or more.
+        let (f2, term) = (3, |i| c.server(i).unwrap().metrics().borrow().current_term);
+        turmoil::partition(support::host(l), support::host(f2));
+        turmoil::partition_oneway(support::host(f2), support::host(f));
+        c.propose(&[l, f], kv_set("behind", b"v".to_vec())).await?;
+        support::wait_until("host 3 to campaign", || term(f2) > term(l)).await?;
+        turmoil::repair(support::host(l), support::host(f2));
+        support::wait_until("host 1 to lose its leadership", || {
+            c.server(l).unwrap().leader_addr().is_none()
+                && c.server(f).unwrap().leader_addr() == Some(addr(l))
+        })
+        .await?;
+        let (reply, ..) = snapshot_raw(&addr(f), &header, Some(&archive), true).await?;
+        refused(&reply, "No cluster leader");
+        Ok(())
+    });
+    c.run(&mut sim);
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn relay_that_cannot_reach_the_leader_answers_the_forwarded_error() {
+    let mut sim = sim(120);
+    // Both dials fail before the followers elect a new leader.
+    let opts = Opts {
+        hcl: "limits {\n  rpc_handshake_timeout = \"200ms\"\n}".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let c = cc;
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let f = followers(&c, l)[0];
+        c.crash(l);
+        support::wait_until("the leader to crash", || c.server(l).is_none()).await?;
+        let archive = archive();
+        // ruling: M4c-Q118: unsu text after Consul's prefix (rpc.md §9.4). The second
+        // operation also shows that the first freed the follower's slot.
+        for (op, sent) in [(SAVE, None), (RESTORE, Some(&archive[..]))] {
+            assert_eq!(c.server(f).unwrap().leader_addr(), Some(addr(l)));
+            let header = snapshot_header(op, false, DC);
+            let (reply, rest, end) = snapshot_raw(&addr(f), &header, sent, true).await?;
+            assert!(
+                reply.error.starts_with("rpc error making call: "),
+                "{}",
+                reply.error
+            );
+            assert_eq!((reply.index, reply.known_leader), (0, false));
+            assert_eq!(rest, [] as [u8; 0]);
+            end?;
+        }
+        Ok(())
+    });
+    c.run(&mut sim);
+}
+
+// req: WIRE-004, SNAP-001, ARC-6
+#[test]
+fn follower_save_drops_bytes_after_the_header() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let f = followers(&c, l)[0];
+        let header = snapshot_header(SAVE, false, DC);
+        // ruling: M4c-Q118: up to 4 MiB after a save header is dropped.
+        let (reply, archive) = snapshot_call(&addr(f), &header, Some(&[7; 1024]), true).await?;
+        assert_eq!(reply.error, "");
+        kiyome_snapshot::read_archive(&archive[..])?;
+        // More closes without a reply.
+        let junk = vec![7; (4 << 20) + 1];
+        let mut s = snapshot_open(&addr(f), &header, Some(&junk)).await?;
+        s.shutdown().await?;
+        let (bytes, _) = read_all(&mut s).await;
+        assert_eq!(bytes, [] as [u8; 0]);
         Ok(())
     });
     sim.run().unwrap();

@@ -5,15 +5,13 @@
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use kiyome_codec::Options;
 use kiyome_rpc::{BoxIo, Conn, ValueReader};
 use kiyome_snapshot::ArchiveError;
-use tokio::io::{
-    AsyncBufRead, AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader, ReadBuf,
-};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio::time::timeout;
 use unsu_fsm::SnapshotError;
 use unsu_rpc::{
@@ -43,20 +41,18 @@ const GZIP_HEADER: usize = 10;
 /// The most bytes one read takes from the client or the leader.
 const CHUNK: usize = 8 << 10;
 
-/// The connection's stream, read through a buffer so the archive starts where the header ends.
-type Io = BufReader<BoxIo>;
+type Io = BoxIo;
 
 /// Serves one `0x05` connection.
-pub(crate) async fn serve_snapshot(server: Server, conn: Conn<Route>) {
-    let peer = conn.peer;
-    let mut io = BufReader::with_capacity(CHUNK, conn.io);
-    if let Err(why) = serve(&server, &mut io).await {
-        tracing::debug!("snapshot connection from {peer}: {why}");
+pub(crate) async fn serve_snapshot(server: Server, mut conn: Conn<Route>) {
+    if let Err(why) = serve(&server, &mut conn.io).await {
+        tracing::debug!("snapshot connection from {}: {why}", conn.peer);
     }
 }
 
-/// Hands out one byte per read, so a [`ValueReader`] over it stops at the end of its value
-/// and the bytes after it stay in the buffer.
+/// Reads one byte at a time from the stream, so a [`ValueReader`] over it takes nothing past
+/// its value: the archive stays unread until the checks and the slot (review M1; rpc.md §9.11,
+/// §9.17 r: a refusal then closes with it unread, a reset).
 struct OneByte<'a>(&'a mut Io);
 
 impl AsyncRead for OneByte<'_> {
@@ -65,15 +61,11 @@ impl AsyncRead for OneByte<'_> {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        let io = &mut *self.get_mut().0;
-        let byte = match Pin::new(&mut *io).poll_fill_buf(cx) {
-            Poll::Ready(Ok(bytes)) => bytes.first().copied(),
-            Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
-            Poll::Pending => return Poll::Pending,
-        };
-        if let Some(b) = byte.filter(|_| buf.remaining() > 0) {
-            buf.put_slice(&[b]);
-            Pin::new(io).consume(1);
+        let mut one = [0u8; 1];
+        let mut byte = ReadBuf::new(&mut one);
+        if buf.remaining() > 0 {
+            ready!(Pin::new(&mut *self.get_mut().0).poll_read(cx, &mut byte))?;
+            buf.put_slice(byte.filled());
         }
         Poll::Ready(Ok(()))
     }
@@ -213,15 +205,26 @@ async fn write(
         .map_err(|e| e.to_string())
 }
 
-/// Reads one chunk of `from` within `idle`; empty at the end.
-async fn read(from: &mut (impl AsyncRead + Unpin), idle: Duration) -> Result<Vec<u8>, String> {
-    let mut buf = Vec::with_capacity(CHUNK);
-    timeout(idle, (&mut *from).take(CHUNK as u64).read_to_end(&mut buf))
+/// Reads what `from` has into `buf` within `wait`: 0 at the end.
+async fn read_some(
+    from: &mut (impl AsyncRead + Unpin),
+    buf: &mut [u8],
+    wait: Duration,
+) -> Result<usize, String> {
+    timeout(wait, from.read(buf))
         .await
         // unsu text
         .map_err(|_| "no byte within the timeout".to_owned())?
-        .map_err(|e| e.to_string())?;
-    Ok(buf)
+        .map_err(|e| e.to_string())
+}
+
+/// Reserves room for `room` more bytes in `v`, growing by doubling but never beyond `limit`
+/// bytes in all (review M8): `room` is at most `limit - v.len()`.
+fn reserve_within(v: &mut Vec<u8>, room: usize, limit: usize) {
+    if v.capacity() - v.len() < room {
+        let cap = v.capacity().saturating_mul(2).max(CHUNK).min(limit);
+        v.reserve_exact(cap.saturating_sub(v.len()));
+    }
 }
 
 /// The client's archive up to its half-close, or its length once it is over `bound`. `Err`
@@ -232,6 +235,7 @@ async fn read_archive(
     idle: Duration,
 ) -> Result<Result<Vec<u8>, u64>, String> {
     let mut archive = Vec::new();
+    let limit = usize::try_from(bound.saturating_add(1)).unwrap_or(usize::MAX);
     loop {
         let len = u64::try_from(archive.len()).unwrap_or(u64::MAX);
         if len > bound {
@@ -241,6 +245,7 @@ async fn read_archive(
             .saturating_add(1)
             .saturating_sub(len)
             .min(CHUNK as u64);
+        reserve_within(&mut archive, usize::try_from(room).unwrap_or(CHUNK), limit);
         let n = timeout(idle, (&mut *io).take(room).read_buf(&mut archive))
             .await
             // unsu text
@@ -270,14 +275,15 @@ async fn save(
     };
     // ruling: M4c-Q62: on the leader KnownLeader true and LastContact 0.
     let (known_leader, last_contact) = server.contact_meta();
-    let mut bytes = encode(&SnapshotResponse {
+    let reply = encode(&SnapshotResponse {
         index,
         known_leader,
         last_contact,
         ..SnapshotResponse::default()
     })?;
-    bytes.extend_from_slice(&archive);
-    answer(io, &bytes, idle).await
+    // Review M9: the archive is sent as it is, not copied behind the reply.
+    write(io, &reply, idle).await?;
+    answer(io, &archive, idle).await
 }
 
 /// Opens a `0x05` connection to the leader and sends it the client's header unchanged
@@ -298,19 +304,45 @@ async fn dial_leader(
     Ok(leader)
 }
 
-/// Copies `from` to the client until `from` ends, each read within `wait`, then closes.
+/// Copies `from` to the client until `from` ends or fails, each read within `wait`. Returns
+/// whether any byte reached the client, and how `from` ended: the bytes read before an error are
+/// passed on first (review I1).
 async fn relay(
     io: &mut Io,
-    from: &mut BoxIo,
+    from: &mut (impl AsyncRead + Unpin),
     wait: Duration,
     idle: Duration,
-) -> Result<(), String> {
+) -> (bool, Result<(), String>) {
+    let mut buf = vec![0; CHUNK];
+    let mut copied = false;
     loop {
-        let chunk = read(from, wait).await?;
-        if chunk.is_empty() {
-            return io.shutdown().await.map_err(|e| e.to_string());
+        let n = match read_some(from, &mut buf, wait).await {
+            Ok(0) => return (copied, Ok(())),
+            Ok(n) => n,
+            Err(e) => return (copied, Err(e)),
+        };
+        if let Err(e) = write(io, buf.get(..n).unwrap_or_default(), idle).await {
+            return (true, Err(e));
         }
-        write(io, &chunk, idle).await?;
+        copied = true;
+    }
+}
+
+/// Ends a relay: a client that got none of the leader's reply gets the error after Consul's
+/// prefix (rpc.md §9.4; ruling M4c-Q118), any other is closed.
+async fn finish(
+    io: &mut Io,
+    copied: bool,
+    end: Result<(), String>,
+    idle: Duration,
+) -> Result<(), String> {
+    match end {
+        // unsu text, after Consul's prefix
+        Err(e) if !copied => answer(io, &failure(format!("{FORWARDED}{e}"))?, idle).await,
+        end => {
+            let closed = io.shutdown().await.map_err(|e| e.to_string());
+            end.and(closed)
+        }
     }
 }
 
@@ -324,10 +356,11 @@ async fn relay_save(
     idle: Duration,
 ) -> Result<(), String> {
     // A save carries nothing after its header; what the client sends is dropped, up to the
-    // header's bound.
+    // header's bound (ruling M4c-Q118).
+    let mut buf = vec![0; CHUNK];
     let mut dropped = 0;
     loop {
-        let n = read(io, idle).await?.len();
+        let n = read_some(io, &mut buf, idle).await?;
         if n == 0 {
             break;
         }
@@ -337,17 +370,21 @@ async fn relay_save(
             return Err("bytes after a save header".to_owned());
         }
     }
-    let mut leader = match dial_leader(server, addr, header, idle).await {
-        Ok(leader) => leader,
-        // unsu text, after Consul's prefix (rpc.md §9.4)
-        Err(e) => return answer(io, &failure(format!("{FORWARDED}{e}"))?, idle).await,
+    let sent = async {
+        let mut leader = dial_leader(server, addr, header, idle).await?;
+        leader.shutdown().await.map_err(|e| e.to_string())?;
+        Ok::<_, String>(leader)
     };
-    leader.shutdown().await.map_err(|e| e.to_string())?;
-    relay(io, &mut leader, idle, idle).await
+    let (copied, end) = match sent.await {
+        Ok(mut leader) => relay(io, &mut leader, idle, idle).await,
+        Err(e) => (false, Err(e)),
+    };
+    finish(io, copied, end, idle).await
 }
 
 /// A restore on a follower: the archive to the leader, then its reply (`rpc.md` §9.11,
-/// ruling M4c-Q38).
+/// ruling M4c-Q38). The reply is read while the archive is sent, so a leader that refuses
+/// before reading it (busy, no leader, its own bound) is still heard (review I1).
 async fn relay_restore(
     server: &Server,
     io: &mut Io,
@@ -357,19 +394,31 @@ async fn relay_restore(
     wait: Duration,
 ) -> Result<(), String> {
     let idle = server.0.config.limits.rpc_client_timeout;
-    let sent = async {
-        let mut leader = dial_leader(server, addr, header, idle).await?;
-        for chunk in archive.chunks(CHUNK) {
-            write(&mut leader, chunk, idle).await?;
-        }
-        leader.shutdown().await.map_err(|e| e.to_string())?;
-        Ok::<_, String>(leader)
+    let leader = match dial_leader(server, addr, header, idle).await {
+        Ok(leader) => leader,
+        Err(e) => return finish(io, false, Err(e), idle).await,
     };
-    match sent.await {
-        Ok(mut leader) => relay(io, &mut leader, wait, idle).await,
-        // unsu text, after Consul's prefix (rpc.md §9.4)
-        Err(e) => answer(io, &failure(format!("{FORWARDED}{e}"))?, idle).await,
-    }
+    let (mut from, mut to) = tokio::io::split(leader);
+    let (copied, end, written) = {
+        let upload = async {
+            for chunk in archive.chunks(CHUNK) {
+                write(&mut to, chunk, idle).await?;
+            }
+            to.shutdown().await.map_err(|e| e.to_string())
+        };
+        let recv = relay(io, &mut from, wait, idle);
+        tokio::pin!(upload, recv);
+        let mut written = None;
+        loop {
+            tokio::select! {
+                w = &mut upload, if written.is_none() => written = Some(w),
+                (copied, end) = &mut recv => break (copied, end, written),
+            }
+        }
+    };
+    // A write that failed explains a reply that never came.
+    let end = written.unwrap_or(Ok(())).and(end);
+    finish(io, copied, end, idle).await
 }
 
 /// Whether `e` is answered bare: the limits name their config key (ruling M4c-Q105).
@@ -411,5 +460,26 @@ fn restore_text(e: &RestoreError, cut: bool) -> String {
         ),
         // rpc.md §9.7
         _ => format!("{SNAPSHOT_READ_FAILED}{m}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // req: ARC-6
+    #[test]
+    fn archive_buffer_stays_within_its_limit() {
+        // review M8: doubling stops at the limit.
+        let limit = 5 * CHUNK + 123;
+        let mut v = Vec::new();
+        while v.len() < limit {
+            let room = (limit - v.len()).min(CHUNK);
+            reserve_within(&mut v, room, limit);
+            assert!(v.capacity() - v.len() >= room);
+            assert!(v.capacity() <= limit, "{}", v.capacity());
+            v.resize(v.len() + room, 0);
+        }
+        assert_eq!(v.capacity(), limit);
     }
 }
