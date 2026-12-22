@@ -887,3 +887,31 @@ fn stable_since_moves_only_when_health_flips() {
     });
     cc.run(&mut sim);
 }
+
+// req: RFT-005, ARC-7
+#[test]
+fn new_leader_starts_stable_since_afresh() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        // ruling M4c-Q108: each follower keeps times of its own view first.
+        let mut before = BTreeMap::new();
+        for f in &followers {
+            before.insert(*f, stable(&health(*f, true).await.0));
+        }
+        pass(&c, Duration::from_secs(5)).await;
+        c.crash(leader);
+        let new = c.wait_leader(&followers).await?;
+        // ruling M4c-Q137: a new leader starts from an empty state (server.md §9.2), so even
+        // its own entry, healthy throughout, is stable from now.
+        let after = stable(&health(new, false).await.0);
+        for h in &followers {
+            let (was, now) = (before[&new][&id(*h)], after[&id(*h)]);
+            assert_eq!(now.sec, was.sec + 5, "s{h}");
+        }
+        Ok(())
+    });
+    cc.run(&mut sim);
+}

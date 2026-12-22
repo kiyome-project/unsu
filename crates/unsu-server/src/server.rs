@@ -280,6 +280,10 @@ fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
     .map_err(|e| StartError::Raft(e.to_string()))
 }
 
+/// A leadership term, and by server ID its last health and when that last flipped (ruling
+/// M4c-Q137).
+pub(crate) type Stability = (Option<u64>, BTreeMap<u128, (bool, GoTime)>);
+
 /// A server: the Raft node over the state machine, and the RPC port. Clones share it.
 #[derive(Clone)]
 pub struct Server(pub(crate) Arc<Inner>);
@@ -322,13 +326,15 @@ pub(crate) struct Inner {
     pub(crate) listener_budget: Arc<Semaphore>,
     /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
-    /// Each server's last health and when it last flipped (ruling M4c-Q137); emptied when this
-    /// server becomes leader.
-    pub(crate) stable_since: Mutex<BTreeMap<u128, (bool, GoTime)>>,
+    /// The leadership term the map belongs to (`None` while not leading), and each server's
+    /// last health and when it last flipped (ruling M4c-Q137); emptied when the term changes.
+    pub(crate) stable_since: Mutex<Stability>,
     /// The leadership transfers holding heartbeats paused (ruling M4c-Q139).
     pub(crate) heartbeat_pauses: Mutex<usize>,
     /// The `:authority` of the latest gRPC calls served here, for the tests.
     pub(crate) grpc_authorities: Mutex<Vec<String>>,
+    /// Permits for `TransferLeader` relays to the leader (ruling M4c-Q147).
+    pub(crate) grpc_relays: Arc<Semaphore>,
     leadership: watch::Receiver<Option<u64>>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
     pub(crate) stop: CancellationToken,
@@ -436,6 +442,7 @@ impl Server {
             stable_since: Mutex::default(),
             heartbeat_pauses: Mutex::new(0),
             grpc_authorities: Mutex::default(),
+            grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
@@ -466,28 +473,7 @@ impl Server {
             server.0.stop.clone(),
         );
         *server.listener() = Some(tokio::spawn(listening));
-        server.forget_stability_on_leading();
         Ok(server)
-    }
-
-    /// Empties `stable_since` each time this server becomes leader: a new leader starts from an
-    /// empty state (`server.md` §9.2; ruling M4c-Q137).
-    fn forget_stability_on_leading(&self) {
-        let (inner, mut leads) = (Arc::downgrade(&self.0), self.leadership());
-        tokio::spawn(async move {
-            while leads.changed().await.is_ok() {
-                let term = *leads.borrow_and_update();
-                match inner.upgrade() {
-                    Some(inner) if term.is_some() => inner
-                        .stable_since
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .clear(),
-                    Some(_) => {}
-                    None => break,
-                }
-            }
-        });
     }
 
     fn listener(&self) -> std::sync::MutexGuard<'_, Option<JoinHandle<()>>> {
@@ -591,6 +577,12 @@ impl Server {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// The `TransferLeader` calls this server relays to the leader now (ruling M4c-Q147).
+    #[must_use]
+    pub fn grpc_relays(&self) -> usize {
+        crate::grpc_conn::RELAYS_MAX - self.0.grpc_relays.available_permits()
     }
 
     /// Why the state machine halted, if it did (FSM-2, ruling M4c-Q26).

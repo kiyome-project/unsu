@@ -2,7 +2,7 @@
 //! Q139): HTTP/2 with prior knowledge, serving `OperatorService/TransferLeader` only.
 
 use std::future::poll_fn;
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
 use bytes::Bytes;
 use h2::RecvStream;
@@ -37,11 +37,14 @@ const PREFIX: usize = 5;
 /// rpc.md §9.14: the success message, `success` true.
 const SUCCESS: &[u8] = &[0, 0, 0, 0, 2, 0x08, 0x01];
 
-// rpc.md §5.1, §9.14: 0 and 2; ruling: M4c-Q138: 8 and 12.
+// rpc.md §5.1, §9.14: 0 and 2; ruling: M4c-Q138: 8 and 12; M4c-Q146: 2 for unsu's own failures.
 const OK: u8 = 0;
 const UNKNOWN: u8 = 2;
 const RESOURCE_EXHAUSTED: u8 = 8;
 const UNIMPLEMENTED: u8 = 12;
+
+/// The most `TransferLeader` calls a follower relays at once (ruling M4c-Q147).
+pub(crate) const RELAYS_MAX: usize = 4;
 
 /// The authorities [`Server::grpc_authorities`] keeps.
 // shortcut: a test hook, so only the latest are kept; a real one would count per peer.
@@ -62,7 +65,8 @@ fn grpc_head() -> HeaderMap {
 }
 
 /// `grpc-status` and `grpc-message` (`rpc.md` §5.1). A byte that is not visible ASCII or a
-/// space becomes `?`, so any text makes a header value.
+/// space becomes `?`, without percent-encoding, so any text makes a header value (ruling:
+/// M4c-Q146).
 fn grpc_status(code: u8, message: &str) -> HeaderMap {
     let clean: String = message
         .chars()
@@ -206,34 +210,43 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
     let message = match timeout(idle, read_message(body)).await {
         Ok(Ok(message)) => message,
         Ok(Err((code, text))) => return refused(code, &text),
-        // unsu text
+        // ruling: M4c-Q146: status 2, unsu text.
         Err(_) => return refused(UNKNOWN, "no request message within the client timeout"),
     };
     let Some(id) = payload(&message).and_then(transfer_id) else {
-        // unsu text
+        // ruling: M4c-Q146: status 2, unsu text.
         return refused(UNKNOWN, "malformed TransferLeader request");
     };
     // ruling: M4c-Q138: held as a write (Q61).
     let hold = server.0.config.performance.rpc_hold_timeout;
     match server.await_leader(hold).await {
+        // ruling: M4c-Q146: status 2 with the rpc.md §9.3 text.
         None => refused(UNKNOWN, NO_LEADER),
         Some(Leader::Me) => match server.transfer_leader(Some(&id)).await {
             Ok(()) => success(),
             Err(text) => refused(UNKNOWN, &text),
         },
-        Some(Leader::Other(addr)) => match timeout(idle, relay(server, &addr, message)).await {
-            Ok(Ok(answer)) => answer,
-            // rpc.md §9.4: the follower's one prefix.
-            Ok(Err(e)) => refused(UNKNOWN, &format!("{FORWARDED}{e}")),
-            // unsu text
-            Err(_) => refused(UNKNOWN, &format!("{FORWARDED}no reply within the timeout")),
-        },
+        Some(Leader::Other(addr)) => {
+            // ruling: M4c-Q147: refused at once beyond the bound.
+            let Ok(_relay) = Arc::clone(&server.0.grpc_relays).try_acquire_owned() else {
+                // unsu text
+                return refused(UNKNOWN, "too many leadership transfers in flight");
+            };
+            match timeout(idle, relay(server, &addr, message)).await {
+                Ok(Ok(answer)) => answer,
+                // ruling: M4c-Q146: status 2 and the msgpack-RPC prefix of rpc.md §9.4, reused.
+                Ok(Err(e)) => refused(UNKNOWN, &format!("{FORWARDED}{e}")),
+                // ruling: M4c-Q146: as a failed relay, unsu text.
+                Err(_) => refused(UNKNOWN, &format!("{FORWARDED}no reply within the timeout")),
+            }
+        }
     }
 }
 
 /// The request's one gRPC message, prefix included, of at most [`MAX_MESSAGE`] bytes
 /// (ruling M4c-Q138); the refusal's code and text otherwise.
 async fn read_message(mut body: RecvStream) -> Result<Vec<u8>, (u8, String)> {
+    // ruling: M4c-Q146: status 2.
     let failed = |e: h2::Error| (UNKNOWN, e.to_string());
     let mut message = Vec::new();
     while let Some(chunk) = body.data().await {
@@ -246,7 +259,7 @@ async fn read_message(mut body: RecvStream) -> Result<Vec<u8>, (u8, String)> {
             u32::from_be_bytes(len.try_into().unwrap_or_default()) as usize
         });
         if message.len() > PREFIX + MAX_MESSAGE || announced > MAX_MESSAGE {
-            // unsu text
+            // ruling: M4c-Q146: unsu text; the limit counts the payload.
             let text = format!("request message larger than {MAX_MESSAGE} bytes");
             return Err((RESOURCE_EXHAUSTED, text));
         }

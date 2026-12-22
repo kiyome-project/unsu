@@ -24,11 +24,12 @@
 //!   private key included (`rpc.md` §6), and replace it on every server with a `0x05` restore
 //!   (`Op` 1), as in Consul with ACLs off. A config that turns ACLs on refuses start rather
 //!   than run open. `verify_incoming` and network ACLs are the defence.
-//! - **Unauthenticated operator writes** (ruling M4c-Q121). Until ACLs exist, any host that
+//! - **Unauthenticated operator writes** (rulings M4c-Q121, Q138, Q139). Until ACLs exist, any host that
 //!   reaches port 8300 can remove servers from the Raft membership
 //!   (`Operator.RaftRemovePeerByID`, `ByAddress`), replace the autopilot configuration
 //!   (`Operator.AutopilotSetConfiguration`) and move the leadership (gRPC `TransferLeader` on
-//!   `0x08`), as in Consul with ACLs off. TLS with `verify_incoming` is the defence.
+//!   `0x08`; rulings M4c-Q138, Q139), as in Consul with ACLs off. TLS with `verify_incoming`
+//!   is the defence.
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with

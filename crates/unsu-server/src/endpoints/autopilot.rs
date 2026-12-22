@@ -15,6 +15,7 @@ use unsu_structs::{
 
 use super::operator::autopilot_defaults;
 use crate::Server;
+use crate::server::leading;
 
 /// The version every server reports (OQ-03; ruling M4c-Q137).
 const VERSION: &str = "2.1.1";
@@ -42,9 +43,11 @@ impl Server {
             .map_or_else(autopilot_defaults, |c| (**c).clone());
         // Before the metrics are borrowed (final review I1).
         let (_, contact) = self.contact_meta();
+        let term;
         let mut figures: Vec<Figure> = {
             let m = self.0.raft.metrics();
             let m = m.borrow();
+            term = leading(&m);
             let leads = m.state == ServerState::Leader;
             let membership = m.membership_config.membership();
             let voters: BTreeSet<u128> = membership.voter_ids().collect();
@@ -103,11 +106,18 @@ impl Server {
                 u32::try_from(now.subsec_nanosecond()).unwrap_or(0),
             )
         };
-        let mut stable = self
+        let mut guard = self
             .0
             .stable_since
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let (since_term, stable) = &mut *guard;
+        // ruling: M4c-Q137: a new leader starts from an empty state (server.md §9.2), checked
+        // under the same lock as the figures it gives, so no call sees the old term's times.
+        if *since_term != term {
+            *since_term = term;
+            stable.clear();
+        }
         stable.retain(|id, _| figures.iter().any(|f| f.id == *id));
         for f in &mut figures {
             // server.md §9.2, in its order; serf status is alive for all before M4d.

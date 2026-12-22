@@ -428,3 +428,61 @@ fn grpc_limits_hold() {
     });
     sim.run().unwrap();
 }
+
+// req: ARC-6, WIRE-004
+#[test]
+fn follower_relays_at_most_four_transfers() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        let f = c.all().into_iter().find(|i| *i != leader).unwrap();
+        let s = c.server(f).unwrap();
+        // Below election_timeout_min, so no election starts while the link is held.
+        turmoil::hold(host(f), host(leader));
+        let relays: Vec<_> = (0..4)
+            .map(|_| tokio::spawn(async move { transfer(f, None).await.unwrap() }))
+            .collect();
+        wait_until("four relays", || s.grpc_relays() == 4).await?;
+        // ruling M4c-Q147: the fifth is refused at once, unsu text.
+        let start = Instant::now();
+        transfer(f, None)
+            .await?
+            .refused("2", "too many leadership transfers in flight");
+        assert!(start.elapsed() <= 10 * TICK, "{:?}", start.elapsed());
+        turmoil::release(host(f), host(leader));
+        for r in relays {
+            r.await?.succeeded();
+        }
+        assert_eq!(s.grpc_relays(), 0);
+        moved_from(&c, leader).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, ARC-6
+#[test]
+fn reset_during_a_relay_resumes_the_leaders_heartbeats() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        let f = c.all().into_iter().find(|i| *i != leader).unwrap();
+        let on_leader = c.server(leader).unwrap();
+        let mut send = connect(f).await?;
+        let (_response, mut stream) =
+            send_call(&mut send, &host(f), TRANSFER_LEADER, message(None)).await?;
+        wait_until("the leader's step-down", || on_leader.heartbeats_paused()).await?;
+        stream.send_reset(h2::Reason::CANCEL);
+        // ruling M4c-Q139: the follower drops the relay and its connection, so the leader
+        // drops the call and its pause.
+        let start = Instant::now();
+        wait_until("heartbeats again", || !on_leader.heartbeats_paused()).await?;
+        assert!(start.elapsed() <= Duration::from_millis(20) + 10 * TICK);
+        assert_eq!(c.server(f).unwrap().grpc_relays(), 0);
+        assert_eq!(paused(&c), [false; 3]);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
