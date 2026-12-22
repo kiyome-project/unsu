@@ -61,10 +61,16 @@ impl Server {
         &self,
         min_index: u64,
         max_query_time: i64,
-        run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64),
+        mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64),
     ) -> (T, QueryMeta) {
         let wait = wait_time(max_query_time, &*self.0.rng);
-        let (answer, index) = block(&self.reader(), min_index, wait, run).await;
+        // ruling: M4c-Q57 (amended): at least 1, as a fresh cluster shows (http-api.md
+        // §3.4.2), so a read blocked on a table never written waits instead of spinning.
+        let at_least_1 = |s: &Snapshot, set: &mut WatchSet<Table>| {
+            let (answer, index) = run(s, set);
+            (answer, index.max(1))
+        };
+        let (answer, index) = block(&self.reader(), min_index, wait, at_least_1).await;
         let known_leader = self.0.raft.metrics().borrow().current_leader.is_some();
         // rpc.md §9.16 g: `LastContact` 0 and `ConsistencyLevel` "" on the leader in every
         // mode. ruling: M4c-Q57: `LastContact` stays 0 until stale reads (Task 18).

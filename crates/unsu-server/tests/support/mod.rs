@@ -464,8 +464,8 @@ pub async fn call<T: serde::de::DeserializeOwned>(addr: &str, method: &str) -> T
 
 thread_local! {
     /// The test host's pool for [`rpc`].
-    // shortcut: one pool per thread, and a turmoil test drives its hosts on one thread; nextest
-    // runs each test in its own process, so a pool never outlives its simulation.
+    // shortcut: one pool per thread, not per host or simulation; correct while only one client
+    // host calls `rpc`. Under `cargo test` a thread's pool outlives its simulation and re-dials.
     static POOL: Arc<Pool<TurmoilNet>> = Arc::new(Pool::new(TurmoilNet, {
         let mut cfg = PoolConfig::new(Preamble { tls: None, byte: 0x04 });
         // ruling: M4c-Q60: the forwarding pools' sizes, so a blocking call outlives its wait.

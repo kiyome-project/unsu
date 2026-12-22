@@ -452,7 +452,10 @@ impl Server {
 
 impl Drop for Inner {
     /// Dropping the last [`Server`] without [`Server::shutdown`] stops it the same way: the
-    /// listener task holds only a weak reference (review M3).
+    /// listener task holds only a weak reference (review M3). Each RPC call in progress holds
+    /// a strong one, though, and new calls take one while any is held: with blocking reads kept
+    /// open (an agent always has some, `rpc.md` §9.6) the drop may wait for as long as calls
+    /// keep arriving. [`Server::shutdown`] is the reliable stop (Task 16 review M2).
     fn drop(&mut self) {
         self.stop.cancel();
         let listening = self

@@ -137,13 +137,8 @@ fn blocking_call_wakes_on_its_table_only() {
     let mut sim = sim(180);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
-        // A session first: a table never written reports index 0, which does not block.
-        let setup = vec![
-            register("n1"),
-            session_create("s0", "n1"),
-            kv_set("a", b"1".to_vec()),
-        ];
-        up(&c, setup).await?;
+        // No session yet: the session cases block on index 1 (ruling M4c-Q57, amended).
+        up(&c, vec![register("n1"), kv_set("a", b"1".to_vec())]).await?;
         let s = c.server(1).unwrap();
         let get_a = |min, wait| get("a", min, wait);
         // The full wait: 30 s plus up to 1/16 (rpc.md §9.5).
@@ -163,17 +158,23 @@ fn blocking_call_wakes_on_its_table_only() {
             "{took:?}"
         );
         assert_eq!(index, s.reader().snapshot().index());
-        // Sessions: a KV write does not wake them, a session create does.
+        // http-api.md §3.4.2: a table never written reports 1 (ruling M4c-Q57, amended).
+        let (fresh, _) = timed("Session.List", &sessions(0, Duration::ZERO)).await;
+        assert_eq!(de::<QueryMeta>(&fresh).index, 1);
+        let (renew, _) = timed("Session.Renew", &sessions(0, Duration::ZERO)).await;
+        assert_eq!(de::<QueryMeta>(&renew).index, 1);
+        // Blocked on 1: a KV write does not wake it, the first session create does.
         let (before, index, took, _) =
             block_then_write(&c, "Session.List", sessions, kv_set("c", b"1".to_vec())).await?;
         assert!(full(took), "{took:?}");
-        assert_eq!(index, before);
-        let (_, index, took, written) =
+        assert_eq!((before, index), (1, 1));
+        let (before, index, took, written) =
             block_then_write(&c, "Session.List", sessions, session_create("s1", "n1")).await?;
         assert!(
             took >= Duration::from_secs(1) && took <= written + 10 * TICK,
             "{took:?}"
         );
+        assert_eq!(before, 1);
         assert_eq!(index, s.reader().snapshot().index());
         Ok(())
     });

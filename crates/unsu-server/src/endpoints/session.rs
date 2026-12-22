@@ -15,7 +15,7 @@ use super::read::query_meta;
 use crate::Server;
 
 /// The sessions `found` in `s`, `None` when there are none, and the `Sessions` index.
-// ruling: M4c-Q67: an empty list is nil, as for KV (rpc.md §3.1 for an unknown ID).
+// ruling: M4c-Q77: an empty list is nil, like Q67's KV rule.
 fn listed<'a>(
     s: &Snapshot,
     found: impl Iterator<Item = &'a Arc<Session>>,
@@ -79,7 +79,8 @@ impl Server {
         reply(
             Method::SessionRenew,
             sessions,
-            &query_meta(index, false, 0, ""),
+            // ruling: M4c-Q57 (amended): at least 1.
+            &query_meta(index.max(1), false, 0, ""),
         )
     }
 }
