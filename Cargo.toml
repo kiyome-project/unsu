@@ -58,6 +58,7 @@ tokio-util = { version = "0.7.20", features = ["rt", "compat"] }
 
 # test
 dhat = "0.3.3"
+jiff = "0.2.46"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 turmoil = "0.7.2"
 assert_cmd = "2.2.2"

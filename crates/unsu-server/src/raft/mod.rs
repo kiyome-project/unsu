@@ -1,0 +1,35 @@
+//! The Raft state machine over `unsu-fsm` (spec 05 §1; RFT-003).
+//!
+//! openraft is reached only through `kiyome_raft::openraft`. The log is
+//! unsu-internal (ADR-0002); snapshots are Consul archives (SNAP-001).
+
+mod entry;
+mod machine;
+mod snapshot_buf;
+
+pub use entry::LogEntry;
+pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
+pub use snapshot_buf::SnapshotBuf;
+
+use kiyome_raft::openraft::BasicNode;
+use unsu_fsm::Applied;
+
+kiyome_raft::openraft::declare_raft_types!(
+    /// The Raft types of unsu's log. Node IDs are server UUIDs.
+    pub TypeConfig:
+        D = LogEntry,
+        R = Applied,
+        NodeId = u128,
+        Node = BasicNode,
+        SnapshotData = SnapshotBuf,
+);
+
+/// The largest Raft frame unsu sends: one crosses a 1 Gbit/s link well
+/// inside the 100 ms heartbeat of `raft_multiplier` 1.
+// ruling: M4c-Q29
+pub const UNSU_RAFT_FRAME: u32 = 4 << 20;
+
+/// The largest Consul entry that is proposed: one entry with its envelope
+/// and the `AppendEntries` header always fits one frame.
+// ruling: M4c-Q18, M4c-Q29
+pub const MAX_ENTRY: usize = (4 << 20) - (64 << 10);
