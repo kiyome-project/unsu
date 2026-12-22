@@ -25,6 +25,7 @@ use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_rpc::{Endpoints, RaftConnector, Request, dispatch_table};
 use unsu_structs::go::quote;
 
+use crate::forward::{Forward, forwarder};
 use crate::listen::{Serving, listener_config};
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 
@@ -272,7 +273,7 @@ pub struct Server(pub(crate) Arc<Inner>);
 
 pub(crate) struct Inner {
     pub(crate) raft: Raft<TypeConfig>,
-    machine: Machine,
+    pub(crate) machine: Machine,
     halt: HaltCell,
     pub(crate) clock: Arc<dyn Clock>,
     /// The jitter of blocking reads (ruling M4c-Q58, ARC-7).
@@ -284,6 +285,10 @@ pub(crate) struct Inner {
     /// `propose_checked` the write guard.
     pub(crate) lane: tokio::sync::RwLock<()>,
     pub(crate) propose_timeout: Duration,
+    /// Calls to the leader (ruling M4c-Q60).
+    pub(crate) forward: Arc<dyn Forward>,
+    /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
+    pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
     leadership: watch::Receiver<Option<u64>>,
     stop: CancellationToken,
     listener: Mutex<Option<JoinHandle<()>>>,
@@ -378,6 +383,8 @@ impl Server {
             ids: Arc::clone(env.ids()),
             lane: tokio::sync::RwLock::new(()),
             propose_timeout: opts.propose_timeout,
+            forward: Arc::new(forwarder(net.clone(), &cfg, opts.tls.as_ref())),
+            last_contact: Mutex::new(None),
             stop: CancellationToken::new(),
             listener: Mutex::new(None),
             runtime: tokio::runtime::Handle::current(),
@@ -537,7 +544,7 @@ fn leadership(raft: &Raft<TypeConfig>) -> watch::Receiver<Option<u64>> {
 }
 
 /// ronin's rule: a leader leads once the first entry of its term is applied.
-fn leading(m: &RaftMetrics<u128, BasicNode>) -> Option<u64> {
+pub(crate) fn leading(m: &RaftMetrics<u128, BasicNode>) -> Option<u64> {
     let applied_term = m.last_applied.map(|id| id.leader_id.term);
     (m.state == ServerState::Leader && applied_term == Some(m.current_term))
         .then_some(m.current_term)

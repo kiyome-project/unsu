@@ -74,9 +74,10 @@ impl Server {
             let _lane = self.0.lane.write().await;
             self.applied_all().await?;
             let now = self.now();
+            let checked = self.0.machine.applied().map(|id| id.index);
             if let Err(e) = check(&self.reader().snapshot(), now) {
                 // ruling: M4c-Q79: a deposed leader must not refuse from stale state.
-                self.confirm_leadership().await?;
+                self.confirm_leadership(checked).await?;
                 return Ok(Err(e));
             }
             self.write(entry, now).await.map(Ok)
@@ -139,10 +140,14 @@ impl Server {
         }
     }
 
-    /// Confirms with a quorum that this server still leads; otherwise
-    /// [`ProposeError::NotLeader`] (ruling M4c-Q79).
-    async fn confirm_leadership(&self) -> Result<(), ProposeError> {
+    /// Confirms with a quorum that this server still leads and that the check read every
+    /// entry up to the confirmed read point (`checked` is the log index it read); otherwise
+    /// [`ProposeError::NotLeader`], and the call is routed again (ruling M4c-Q79).
+    async fn confirm_leadership(&self, checked: Option<u64>) -> Result<(), ProposeError> {
         match self.0.raft.ensure_linearizable().await {
+            Ok(read) if read.map(|id| id.index) > checked => {
+                Err(ProposeError::NotLeader { leader: None })
+            }
             Ok(_) => Ok(()),
             Err(RaftError::APIError(CheckIsLeaderError::ForwardToLeader(f))) => {
                 Err(ProposeError::NotLeader {

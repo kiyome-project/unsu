@@ -17,7 +17,7 @@ use unsu_structs::{
 };
 
 use super::read::query_meta;
-use super::{APPLY_FAILED, WithMeta as _, entry, failed, unexpected};
+use super::{APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
 use crate::Server;
 
 /// The session TTL bounds without `session_ttl_min` (`server.md` §6.1).
@@ -84,10 +84,9 @@ impl Server {
         reply(Method::SessionNodeSessions, sessions, &meta)
     }
 
-    /// The session from this server's state, with `KnownLeader` false and `LastContact` 0 in
-    /// every mode (ruling M4c-Q67, `rpc.md` §9.16 g). A renew writes nothing; its timer is
-    /// M4d's, and forwarding it to the leader Task 18's.
-    // shortcut: a follower answers from its own state; Task 18 forwards it to the leader.
+    /// The session from the leader's state (followers forward the call like a write), with
+    /// `KnownLeader` false and `LastContact` 0 in every mode (ruling M4c-Q67, `rpc.md` §9.16 g).
+    /// A renew writes nothing; its timer is M4d's.
     pub(super) fn session_renew(&self, r: &SessionSpecificRequest) -> Reply {
         let s = self.reader().snapshot();
         let (sessions, index) = listed(&s, s.session(session_id(r)).into_iter());
@@ -101,34 +100,35 @@ impl Server {
 
     /// Creates a session under a new ID and answers the ID, or destroys one and answers `""`.
     /// The checks of `server.md` §6.1 refuse a request before its proposal (ruling M4c-Q66).
-    pub(super) async fn session_apply(&self, mut r: SessionRequest) -> Reply {
+    pub(super) async fn session_apply(&self, mut r: SessionRequest) -> Served {
         let s = &r.session;
         // server.md §6.1, in its order.
         if r.op == "destroy" {
             if s.id.is_empty() {
-                return Err(ErrorReply::from("Must provide ID".to_owned()));
+                return Err(ErrorReply::from("Must provide ID".to_owned()).into());
             }
             // rpc.md §9.16 k: an unknown ID answers "" and moves no index.
             let id = s.id.as_str();
             let checked = self.propose_checked(entry(MessageType::Session, &r)?, |snap, _| {
                 snap.session(id).map(drop).ok_or(())
             });
-            return match checked.await.map_err(|e| failed(APPLY_FAILED, e))? {
+            let reply = match checked.await.map_err(|e| refused(APPLY_FAILED, e))? {
                 Ok(committed) => answer(committed.applied),
                 Err(()) => encode_reply(Method::SessionApply, &""),
             };
+            return Ok(reply?);
         }
         if r.op == "create" && s.node.is_empty() {
-            return Err(ErrorReply::from("Must provide Node".to_owned()));
+            return Err(ErrorReply::from("Must provide Node".to_owned()).into());
         }
         if r.op != "create" {
             let op = quote(&r.op);
-            return Err(ErrorReply::from(format!("Invalid session operation {op}")));
+            return Err(ErrorReply::from(format!("Invalid session operation {op}")).into());
         }
         // ruling: M4c-Q80: the Behavior and TTL checks are a create's; a destroy carries neither.
         if !matches!(s.behavior.as_str(), "" | "release" | "delete") {
             let b = &s.behavior;
-            return Err(ErrorReply::from(format!("Invalid Behavior setting '{b}'")));
+            return Err(ErrorReply::from(format!("Invalid Behavior setting '{b}'")).into());
         }
         if !s.ttl.is_empty() {
             let ttl = parse_go_signed(&s.ttl)
@@ -139,7 +139,8 @@ impl Server {
                 let (min, max) = (format_go(min), format_go(TTL_MAX));
                 return Err(ErrorReply::from(format!(
                     "Invalid Session TTL '{ttl}', must be between [{min}={max}]"
-                )));
+                ))
+                .into());
             }
         }
         // ruling: M4c-Q66: a new ID, drawn again while taken; a given one is ignored.
@@ -149,7 +150,9 @@ impl Server {
             .find(|id| snap.session(id).is_none())
             .unwrap_or_default();
         let committed = self.propose(entry(MessageType::Session, &r)?).await;
-        answer(committed.map_err(|e| failed(APPLY_FAILED, e))?.applied)
+        Ok(answer(
+            committed.map_err(|e| refused(APPLY_FAILED, e))?.applied,
+        )?)
     }
 }
 

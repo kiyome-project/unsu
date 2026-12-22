@@ -509,22 +509,26 @@ fn deposed_leader_does_not_refuse_from_stale_state() {
             .await;
         assert!(matches!(r, Err(ProposeError::NotLeader { .. })), "{r:?}");
         assert!(!checked);
-        let follower = addr(follower);
+        // The internal `NotLeader` reaches no client: the old leader holds the call until
+        // `rpc_hold_timeout` (rpc.md §9.3; ruling M4c-Q61, Q72), and the follower forwards it
+        // to the new leader, which checks its own state (rpc.md §9.4).
         let unknown = session("destroy", "4f6d2b1a-0000-4000-8000-00000000abcd", 0);
-        for (to, method, body, prefix) in [
-            (&to, "KVS.Apply", lock(&other), "raft apply failed: "),
-            (&to, "Session.Apply", unknown.clone(), "apply failed: "),
-            (&follower, "KVS.Apply", lock(&other), "raft apply failed: "),
-            (&follower, "Session.Apply", unknown, "apply failed: "),
+        for (method, body) in [
+            ("KVS.Apply", lock(&other)),
+            ("Session.Apply", unknown.clone()),
         ] {
-            match rpc(to, method, &body).await {
-                Err(CallError::Remote(e)) => assert!(
-                    e == format!("{prefix}{}", ProposeError::NotLeader { leader: None }),
-                    "{method}: {e}"
-                ),
+            match rpc(&to, method, &body).await {
+                Err(CallError::Remote(e)) => assert_eq!(e, "No cluster leader", "{method}"),
                 other => panic!("{method}: {other:?}"),
             }
         }
+        let follower = addr(follower);
+        // server.md §6.3: the held session's delay, on the fake clock that does not move.
+        let locked: bool = de(&rpc(&follower, "KVS.Apply", &lock(&other)).await?);
+        assert!(!locked);
+        // rpc.md §9.16 k: an unknown ID answers "".
+        let destroyed: String = de(&rpc(&follower, "Session.Apply", &unknown).await?);
+        assert_eq!(destroyed, "");
         heal(old, &but(&c, old));
         Ok(())
     });

@@ -153,11 +153,18 @@ impl Serving {
         // prefix is replayed in front of the rest, which is capped at the announced length.
         let replayed = std::io::Cursor::new(prefix).chain(read.take(u64::from(len)));
         let served = kiyome_raft::network::serve(&raft, tokio::io::join(replayed, write));
-        match tokio::time::timeout(self.raft_deadline, served).await {
+        let served = match tokio::time::timeout(self.raft_deadline, served).await {
             Ok(r) => r.map_err(|e| e.to_string()),
             // unsu text
             Err(_) => Err("no frame within the client timeout".to_owned()),
+        };
+        // ruling: M4c-Q62: `LastContact` counts from here.
+        if served.is_ok()
+            && let Some(inner) = self.server.upgrade()
+        {
+            Server(inner).contact();
         }
+        served
     }
 }
 

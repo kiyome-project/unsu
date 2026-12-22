@@ -27,6 +27,7 @@
 //!   install halts the follower (M4c-Q26).
 
 mod endpoints;
+mod forward;
 mod listen;
 mod propose;
 pub mod raft;

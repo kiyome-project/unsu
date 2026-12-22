@@ -6,7 +6,7 @@ use unsu_rpc::{Method, encode_reply};
 use unsu_state::{KvRead as _, Table, WatchKey};
 use unsu_structs::{IndexedDirEntries, IndexedKeyList, KVSRequest, KeyListRequest, KeyRequest};
 
-use super::{RAFT_APPLY_FAILED, WithMeta as _, entry, failed, unexpected};
+use super::{RAFT_APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
 use crate::Server;
 
 /// `None` for an empty list (ruling M4c-Q67).
@@ -73,14 +73,14 @@ impl Server {
     /// The state's bool for `cas`, `delete-cas`, `lock` and `unlock`, `false` for the rest
     /// (`rpc.md` §5.1; `unsu-state` `kvs_apply`). A `lock` of a key in its lock delay answers
     /// `false` without a proposal (`server.md` §6.3; ruling M4c-Q68).
-    pub(super) async fn kvs_apply(&self, r: &KVSRequest) -> Reply {
+    pub(super) async fn kvs_apply(&self, r: &KVSRequest) -> Served {
         let op = r.op.as_str();
         // ruling: M4c-Q74: refused bare, before the proposal (rpc.md §9.16 l).
         if !matches!(
             op,
             "set" | "cas" | "delete" | "delete-cas" | "delete-tree" | "lock" | "unlock"
         ) {
-            return Err(ErrorReply::from(format!("unknown KV operation: {op}")));
+            return Err(ErrorReply::from(format!("unknown KV operation: {op}")).into());
         }
         let entry = entry(MessageType::Kvs, r)?;
         let committed = if op == "lock" {
@@ -93,15 +93,15 @@ impl Server {
                     Ok(())
                 }
             });
-            match checked.await.map_err(|e| failed(RAFT_APPLY_FAILED, e))? {
+            match checked.await.map_err(|e| refused(RAFT_APPLY_FAILED, e))? {
                 Ok(committed) => committed,
-                Err(()) => return encode_reply(Method::KvsApply, &false),
+                Err(()) => return Ok(encode_reply(Method::KvsApply, &false)?),
             }
         } else {
             let proposed = self.propose(entry).await;
-            proposed.map_err(|e| failed(RAFT_APPLY_FAILED, e))?
+            proposed.map_err(|e| refused(RAFT_APPLY_FAILED, e))?
         };
-        match committed.applied {
+        let reply = match committed.applied {
             Applied::Bool(b) => {
                 let passed = matches!(op, "cas" | "delete-cas" | "lock" | "unlock");
                 encode_reply(Method::KvsApply, &(passed && b))
@@ -109,6 +109,7 @@ impl Server {
             // rpc.md §9.12; ruling: M4c-Q65.
             Applied::Error(text) => Err(failed(RAFT_APPLY_FAILED, text)),
             other => Err(unexpected(&other)),
-        }
+        };
+        Ok(reply?)
     }
 }

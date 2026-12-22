@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::future::poll_fn;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -98,10 +98,14 @@ pub fn config(dir: &Path, performance: &str, extra: &str) -> Arc<Config> {
 /// The sizes of the Raft frames a host received, in order.
 pub type Frames = Arc<Mutex<Vec<u32>>>;
 
+/// The peer IP and first byte of each connection a host accepted, in order.
+pub type Accepted = Arc<Mutex<Vec<(IpAddr, u8)>>>;
+
 /// [`TurmoilNet`] whose accepted connections record the length of a `0x55` request frame
-/// (`kiyome_raft::network`: one big-endian `u32` length, then the frame; one per connection).
+/// (`kiyome_raft::network`: one big-endian `u32` length, then the frame; one per connection),
+/// and their peer IP and first byte.
 #[derive(Clone, Default)]
-pub struct TapNet(Option<Frames>);
+pub struct TapNet(Option<(Frames, Accepted)>);
 
 impl Net for TapNet {
     type Stream = Tap;
@@ -109,7 +113,8 @@ impl Net for TapNet {
 
     async fn accept(&self, l: &Self::Listener) -> io::Result<(Tap, SocketAddr)> {
         let (io, peer) = TurmoilNet.accept(l).await?;
-        Ok((Tap::new(io, self.0.clone()), peer))
+        let taps = self.0.clone().map(|(f, a)| (f, a, peer.ip()));
+        Ok((Tap::new(io, taps), peer))
     }
 
     async fn connect(&self, addr: &str) -> io::Result<Tap> {
@@ -119,15 +124,15 @@ impl Net for TapNet {
 
 pub struct Tap {
     io: turmoil::net::TcpStream,
-    frames: Option<Frames>,
+    taps: Option<(Frames, Accepted, IpAddr)>,
     head: Vec<u8>,
 }
 
 impl Tap {
-    fn new(io: turmoil::net::TcpStream, frames: Option<Frames>) -> Self {
+    fn new(io: turmoil::net::TcpStream, taps: Option<(Frames, Accepted, IpAddr)>) -> Self {
         Self {
             io,
-            frames,
+            taps,
             head: Vec::new(),
         }
     }
@@ -141,13 +146,18 @@ impl AsyncRead for Tap {
     ) -> Poll<io::Result<()>> {
         let before = buf.filled().len();
         let r = Pin::new(&mut self.io).poll_read(cx, buf);
-        if self.frames.is_some() && self.head.len() < 5 {
+        if self.taps.is_some() && self.head.len() < 5 {
             let new = &buf.filled()[before..];
             let take = new.len().min(5 - self.head.len());
+            let first = self.head.is_empty() && take > 0;
             self.head.extend_from_slice(&new[..take]);
+            let (frames, accepted, ip) = self.taps.as_ref().unwrap();
+            if first {
+                accepted.lock().unwrap().push((*ip, self.head[0]));
+            }
             if self.head.len() == 5 && self.head[0] == RAFT_BYTE {
                 let len = u32::from_be_bytes(self.head[1..5].try_into().unwrap());
-                self.frames.as_ref().unwrap().lock().unwrap().push(len);
+                frames.lock().unwrap().push(len);
             }
         }
         r
@@ -205,6 +215,8 @@ pub struct Cluster {
     requests: Arc<Mutex<Vec<Request>>>,
     /// The Raft frames each host received.
     frames: Vec<Frames>,
+    /// The connections each host accepted.
+    accepted: Vec<Accepted>,
 }
 
 impl Cluster {
@@ -226,6 +238,7 @@ impl Cluster {
             dirs: Arc::new(dirs),
             requests: Arc::default(),
             frames: (0..n).map(|_| Frames::default()).collect(),
+            accepted: (0..n).map(|_| Accepted::default()).collect(),
         };
         let members: BTreeMap<u128, String> = (1..=n).map(|i| (node_id(i, n), addr(i))).collect();
         for i in 1..=n {
@@ -241,7 +254,10 @@ impl Cluster {
             let cfg = config(cluster.dir(i), &opts.performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
             let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
-            let tap = Some(Arc::clone(&cluster.frames[i - 1]));
+            let tap = Some((
+                Arc::clone(&cluster.frames[i - 1]),
+                Arc::clone(&cluster.accepted[i - 1]),
+            ));
             sim.host(host(i), move || {
                 let (c, cfg, members, tap) = (c.clone(), cfg.clone(), members.clone(), tap.clone());
                 async move {
@@ -279,6 +295,11 @@ impl Cluster {
 
     pub fn frames(&self, i: usize) -> &Frames {
         &self.frames[i - 1]
+    }
+
+    /// The peer IP and first byte of each connection host `i` accepted.
+    pub fn accepted(&self, i: usize) -> Vec<(IpAddr, u8)> {
+        self.accepted[i - 1].lock().unwrap().clone()
     }
 
     pub fn clock(&self, i: usize) -> &FakeClock {
