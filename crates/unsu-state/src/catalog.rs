@@ -173,15 +173,34 @@ impl Data {
         of_node(&self.checks, node)
     }
 
+    /// The IDs of the checks of `node` bound to `service_id` (`""` for its node checks), by
+    /// check ID.
+    fn check_ids<'a>(
+        &'a self,
+        node: &'a str,
+        service_id: &'a str,
+    ) -> impl Iterator<Item = &'a String> + 'a {
+        self.checks_by_service
+            .range((node.to_owned(), service_id.to_owned(), String::new())..)
+            .take_while(move |(n, s, _)| n == node && s == service_id)
+            .map(|(_, _, c)| c)
+    }
+
     /// The checks of one instance (`http-api.md` §4.4): the node checks of `node` and the
     /// checks bound to its service `service_id`, by check ID.
+    // Final review A-M2: from the service index, not a scan of all the node's checks.
     pub fn instance_checks<'a>(
         &'a self,
         node: &'a str,
         service_id: &'a str,
     ) -> impl Iterator<Item = &'a Arc<HealthCheck>> + 'a {
-        of_node(&self.checks, node)
-            .filter(move |c| c.service_id.is_empty() || c.service_id == service_id)
+        let mut ids: Vec<&String> = self.check_ids(node, "").collect();
+        if !service_id.is_empty() {
+            ids.extend(self.check_ids(node, service_id));
+            ids.sort_unstable();
+        }
+        ids.into_iter()
+            .filter_map(move |c| self.checks.get(&key(node, c)))
     }
 
     /// The checks of the instances of the service `name`, by node, service
@@ -191,10 +210,8 @@ impl Data {
         name: &'a str,
     ) -> impl Iterator<Item = &'a Arc<HealthCheck>> + 'a {
         members(&self.services_by_name, name).flat_map(move |(node, sid)| {
-            self.checks_by_service
-                .range((node.clone(), sid.clone(), String::new())..)
-                .take_while(move |(n, s, _)| n == node && s == sid)
-                .filter_map(move |(n, _, c)| self.checks.get(&key(n, c)))
+            self.check_ids(node, sid)
+                .filter_map(move |c| self.checks.get(&key(node, c)))
         })
     }
 
