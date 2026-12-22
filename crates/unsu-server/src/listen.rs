@@ -194,7 +194,7 @@ impl Drop for RaftSlot {
     }
 }
 
-/// The `Status` endpoints through a weak reference to the server.
+/// The endpoints through a weak reference to the server.
 #[derive(Clone)]
 struct Endpoint(Weak<Inner>);
 
@@ -202,14 +202,16 @@ impl Endpoints for Endpoint {
     fn call(
         &self,
         request: Request,
-        _body: Vec<u8>,
+        body: Vec<u8>,
         _peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
-        let reply = match self.0.upgrade() {
-            Some(inner) => Server(inner).status(request.method()),
-            // unsu text
-            None => Err(ErrorReply::from("server stopped")),
-        };
-        std::future::ready(reply)
+        let server = self.0.upgrade();
+        async move {
+            match server {
+                Some(inner) => Server(inner).handle(request, body).await,
+                // unsu text
+                None => Err(ErrorReply::from("server stopped")),
+            }
+        }
     }
 }

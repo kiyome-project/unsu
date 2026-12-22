@@ -22,6 +22,7 @@
 //!   TLS whose state exceeds those limits must raise them to catch up its followers: a refused
 //!   install halts the follower (M4c-Q26).
 
+mod endpoints;
 mod listen;
 mod propose;
 pub mod raft;

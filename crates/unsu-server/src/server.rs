@@ -10,22 +10,19 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kiyome_core::{Clock, Env, IdGen};
+use kiyome_core::{Clock, Env, IdGen, Rng};
 use kiyome_raft::log_store::{RedbLogStore, StoreError};
 use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::{
     BasicNode, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
 };
-use kiyome_rpc::{ClientTls, ErrorReply, Net, Reply};
+use kiyome_rpc::{ClientTls, Net, Reply};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
-use unsu_rpc::{
-    Endpoints, Method, RaftConnector, Request, dispatch_table, status_leader_reply,
-    status_peers_reply,
-};
+use unsu_rpc::{Endpoints, RaftConnector, Request, dispatch_table};
 
 use crate::listen::{Serving, listener_config};
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
@@ -257,6 +254,9 @@ pub(crate) struct Inner {
     machine: Machine,
     halt: HaltCell,
     pub(crate) clock: Arc<dyn Clock>,
+    /// The jitter of blocking reads (ruling M4c-Q58, ARC-7).
+    pub(crate) rng: Arc<dyn Rng>,
+    pub(crate) config: Arc<Config>,
     pub(crate) propose_timeout: Duration,
     leadership: watch::Receiver<Option<u64>>,
     stop: CancellationToken,
@@ -345,6 +345,8 @@ impl Server {
             machine,
             halt,
             clock: Arc::clone(env.clock()),
+            rng: Arc::clone(env.rng()),
+            config: Arc::clone(&cfg),
             propose_timeout: opts.propose_timeout,
             stop: CancellationToken::new(),
             listener: Mutex::new(None),
@@ -410,20 +412,6 @@ impl Server {
             .voter_ids()
             .filter_map(|id| membership.get_node(&id).map(|n| n.addr.clone()))
             .collect()
-    }
-
-    /// The reply of a `Status` method.
-    pub(crate) fn status(&self, method: Method) -> Reply {
-        // rpc.md §9.3: both are answered at once, with or without a leader.
-        match method {
-            Method::StatusLeader => Ok(status_leader_reply(self.leader_addr().as_deref())),
-            Method::StatusPeers => Ok(status_peers_reply(&self.peers())),
-            // unsu text, until the KVS, Session and Txn endpoints are served.
-            _ => Err(ErrorReply::from(format!(
-                "{} is not served yet",
-                method.name()
-            ))),
-        }
     }
 
     /// The free permits of [`RAFT_BUDGET`]: bytes of incoming Raft frames that may still be
@@ -526,10 +514,10 @@ impl Endpoints for Server {
     fn call(
         &self,
         request: Request,
-        _body: Vec<u8>,
+        body: Vec<u8>,
         _peer: SocketAddr,
     ) -> impl Future<Output = Reply> + Send {
-        std::future::ready(self.status(request.method()))
+        self.handle(request, body)
     }
 }
 

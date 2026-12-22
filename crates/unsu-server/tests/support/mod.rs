@@ -25,7 +25,7 @@ use kiyome_codec::Options;
 use kiyome_core::Env;
 use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
-use kiyome_rpc::{Net, Pool, PoolConfig, Preamble, TurmoilNet};
+use kiyome_rpc::{CallError, Net, Pool, PoolConfig, Preamble, TurmoilNet};
 use kiyome_testkit::{FakeClock, SeededRng, SeqIdGen};
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use serde::Serialize;
@@ -33,7 +33,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use unsu_config::{Config, Source, Sources, load};
 use unsu_fsm::Applied;
 use unsu_server::{Bootstrap, Server, ServerOptions};
-use unsu_structs::{DirEntry, KVSRequest};
+use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
 
 /// The RPC port (`rpc.md` §1: 8300 in the reference cluster).
 pub const PORT: u16 = 8300;
@@ -460,6 +460,50 @@ pub async fn call<T: serde::de::DeserializeOwned>(addr: &str, method: &str) -> T
         .await
         .unwrap();
     kiyome_codec::from_slice(&body).unwrap()
+}
+
+thread_local! {
+    /// The test host's pool for [`rpc`].
+    // shortcut: one pool per thread, and a turmoil test drives its hosts on one thread; nextest
+    // runs each test in its own process, so a pool never outlives its simulation.
+    static POOL: Arc<Pool<TurmoilNet>> = Arc::new(Pool::new(TurmoilNet, {
+        let mut cfg = PoolConfig::new(Preamble { tls: None, byte: 0x04 });
+        // ruling: M4c-Q60: the forwarding pools' sizes, so a blocking call outlives its wait.
+        cfg.call_timeout = Duration::from_secs(700);
+        cfg.max_value = 64 << 20;
+        cfg.header_options = Options::consul();
+        cfg
+    }));
+}
+
+/// Calls `method` with `body` on `addr` over the test host's pool.
+pub async fn rpc(addr: &str, method: &str, body: &[u8]) -> std::result::Result<Vec<u8>, CallError> {
+    let pool = POOL.with(Clone::clone);
+    pool.call(addr, method, body).await
+}
+
+/// A catalog register of `node` (message type 0).
+pub fn register(node: &str) -> Vec<u8> {
+    let body = enc(&RegisterRequest {
+        node: node.into(),
+        address: "192.0.2.1".into(),
+        ..RegisterRequest::default()
+    });
+    raw(0, &body)
+}
+
+/// A session create of `id` on `node` (message type 3).
+pub fn session_create(id: &str, node: &str) -> Vec<u8> {
+    let body = enc(&SessionRequest {
+        op: "create".into(),
+        session: Session {
+            id: id.into(),
+            node: node.into(),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    });
+    raw(3, &body)
 }
 
 /// A CA generated at run time, and its certificate for `server.dc1.consul` (rpc.md §8.3) with
