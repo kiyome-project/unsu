@@ -36,6 +36,9 @@ fn bootstrap_true_single_server_elects_itself_and_answers_status_leader() {
     sim.client("test", async move {
         c.started().await?;
         let s = c.server(1).unwrap();
+        // Final review M6: the Raft log's directory is the owner's only.
+        let raft = std::fs::metadata(c.dir(1).join("raft")).unwrap();
+        assert_eq!(raft.permissions().mode() & 0o777, 0o700);
         assert_eq!(c.wait_leader(&[1]).await?, 1);
         assert!(turmoil::sim_elapsed().unwrap() <= 2 * ELECTION_MAX);
         assert!(s.leadership().borrow().is_some());
@@ -287,11 +290,16 @@ fn idle_raft_connection_is_closed() {
 #[test]
 fn node_id_is_kept_in_the_data_dir() {
     // ruling: M4c-Q16.
-    let tmp = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let tmp = parent.path().join("data");
+    let tmp = tmp.as_path();
     let ids = SeqIdGen::default();
-    let first = ServerOptions::from_config(config(tmp.path(), "", ""), &ids).unwrap();
+    let first = ServerOptions::from_config(config(tmp, "", ""), &ids).unwrap();
     assert_eq!(first.node_id, 1);
-    let file = tmp.path().join("node-id");
+    // Final review M6: a data directory unsu creates is the owner's only.
+    let mode = std::fs::metadata(tmp).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    let file = tmp.join("node-id");
     assert_eq!(
         std::fs::read_to_string(&file).unwrap().trim(),
         "00000000-0000-0000-0000-000000000001"
@@ -300,13 +308,13 @@ fn node_id_is_kept_in_the_data_dir() {
         std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    let again = ServerOptions::from_config(config(tmp.path(), "", ""), &ids).unwrap();
+    let again = ServerOptions::from_config(config(tmp, "", ""), &ids).unwrap();
     assert_eq!(again.node_id, 1);
 
     // The config's node_id wins; the RPC address is the advertise address and the server port.
     let set = ServerOptions::from_config(
         config(
-            tmp.path(),
+            tmp,
             "",
             "node_id = \"00000000-0000-4000-8000-000000000007\"\nadvertise_addr = \"10.0.0.7\"",
         ),
@@ -317,10 +325,10 @@ fn node_id_is_kept_in_the_data_dir() {
     assert_eq!(set.rpc_addr, "10.0.0.7:8300");
     assert_eq!(set.propose_timeout, Duration::from_secs(7));
 
-    let bad = ServerOptions::from_config(config(tmp.path(), "", "node_id = \"nope\""), &ids);
+    let bad = ServerOptions::from_config(config(tmp, "", "node_id = \"nope\""), &ids);
     assert!(matches!(bad, Err(StartError::NodeId(_))), "{bad:?}");
     std::fs::write(&file, "garbage").unwrap();
-    let bad = ServerOptions::from_config(config(tmp.path(), "", ""), &ids);
+    let bad = ServerOptions::from_config(config(tmp, "", ""), &ids);
     assert!(matches!(bad, Err(StartError::NodeId(_))), "{bad:?}");
 }
 

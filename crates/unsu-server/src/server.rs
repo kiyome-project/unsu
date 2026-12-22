@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write as _};
 use std::net::SocketAddr;
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -234,7 +234,7 @@ fn node_id(configured: Option<&str>, data_dir: &Path, ids: &dyn IdGen) -> Result
         Ok(text) => parse(&text),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let id = ids.generate();
-            fs::create_dir_all(data_dir)?;
+            private_dir(data_dir)?;
             // Written aside and renamed, so a crash never leaves a short file.
             let tmp = data_dir.join("node-id.tmp");
             let mut f = fs::OpenOptions::new()
@@ -251,6 +251,15 @@ fn node_id(configured: Option<&str>, data_dir: &Path, ids: &dyn IdGen) -> Result
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// Creates `dir` and its missing parents with mode 0700: the Raft log holds user archives, CA
+/// key included, as the snapshot files do (SEC-004, final review M6). An existing one is kept.
+fn private_dir(dir: &Path) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
 }
 
 /// openraft's config from the timings (ruling M4c-Q13, Q29).
@@ -362,6 +371,7 @@ impl Server {
             .as_deref()
             .ok_or(StartError::NoDataDir)?
             .join("raft");
+        private_dir(&raft_dir)?;
         let halt = HaltCell::default();
         let machine = Machine::open(
             &raft_dir.join("snapshots"),
