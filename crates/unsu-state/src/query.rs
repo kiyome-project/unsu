@@ -118,35 +118,58 @@ pub fn expand_query(query: &PreparedQuery, name: &str) -> Result<PreparedQuery, 
 
 /// `text` with each `${v}` for which `var` gives a value replaced by it, in one pass, each
 /// replacement charged to `budget` before it is written.
+// Final review A-I1: the `}` after a `${` is searched once and kept until the scan passes it,
+// so a text of many `${` without a `}` costs linear time, not a search per `${`.
 fn expand<'a>(
     text: &str,
     var: &impl Fn(&str) -> Option<&'a str>,
     budget: &mut usize,
 ) -> Result<String, StateError> {
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("${") {
-        let (head, tail) = rest.split_at(start);
-        out.push_str(head);
-        let body = tail.get(2..).unwrap_or_default();
-        let filled = body
-            .find('}')
-            .and_then(|end| Some((end, var(body.get(..end)?)?)));
-        if let Some((end, value)) = filled {
+    let mut done = 0;
+    // The first `}` at or after the last search, `text.len()` for none; 0 before any search.
+    let mut close = 0;
+    while let Some(start) = text
+        .get(done..)
+        .and_then(|t| t.find("${"))
+        .map(|i| done + i)
+    {
+        out.push_str(text.get(done..start).unwrap_or_default());
+        let from = start + 2;
+        if close < from {
+            close = close_from(text, from);
+        }
+        let end = close;
+        let filled = text
+            .get(from..end)
+            .filter(|_| end < text.len())
+            .and_then(var);
+        if let Some(value) = filled {
             // `${`, the variable and `}`.
-            let token = end + 3;
+            let token = end - start + 1;
             *budget = (*budget + token)
                 .checked_sub(value.len())
                 .ok_or(StateError::QueryExpansionTooLarge(EXPANSION_GROWTH_MAX))?;
             out.push_str(value);
-            rest = body.get(end + 1..).unwrap_or_default();
+            done = end + 1;
         } else {
             out.push_str("${");
-            rest = body;
+            done = from;
         }
     }
-    out.push_str(rest);
+    out.push_str(text.get(done..).unwrap_or_default());
     Ok(out)
+}
+
+/// The position of the first `}` in `text` at or after `from`, or `text.len()`.
+fn close_from(text: &str, from: usize) -> usize {
+    let end = text
+        .get(from..)
+        .and_then(|t| t.find('}'))
+        .map_or(text.len(), |i| from + i);
+    #[cfg(test)]
+    tests::SCANNED.with(|s| s.set(s.get() + (end + 1).min(text.len()) - from));
+    end
 }
 
 impl Data {
@@ -444,6 +467,37 @@ impl Write<'_> {
         };
         for q in &bound {
             self.remove_query(q);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    thread_local! {
+        /// The bytes the `}` searches of [`expand`] read on this thread.
+        pub(super) static SCANNED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    // req: PQ-001, ARC-6
+    #[test]
+    fn expansion_scans_each_byte_once() {
+        // Final review A-I1: about 3.9 MiB of `${`, then `${x}`: each `${` but the last runs to
+        // the same `}`, which a search per `${` would read about 2 million times.
+        let opens = "${".repeat(2_044_723);
+        let var = |v: &str| (v == "x").then_some("y");
+        for (text, want) in [
+            (opens.clone(), opens.clone()),
+            (format!("{opens}${{x}}"), format!("{opens}y")),
+        ] {
+            SCANNED.with(|s| s.set(0));
+            let mut budget = EXPANSION_GROWTH_MAX;
+            assert_eq!(expand(&text, &var, &mut budget).unwrap(), want);
+            let scanned = SCANNED.with(Cell::get);
+            assert!(scanned <= text.len(), "{scanned} of {}", text.len());
         }
     }
 }
