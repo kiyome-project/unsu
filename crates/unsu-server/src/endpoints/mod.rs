@@ -7,6 +7,7 @@ mod session;
 mod txn;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use kiyome_codec::Options;
 use kiyome_rpc::{CallError, ErrorReply, Reply};
@@ -58,6 +59,15 @@ fn no_leader() -> Reply {
 // ruling: M4c-Q81
 const BLOCKING_PER_IP: usize = 64;
 
+/// The most detached forwarded blocking reads on a follower, all clients together: below the
+/// 256 streams of the forwarding pool (ruling M4c-Q60).
+// ruling: M4c-Q84
+pub(crate) const DETACHED_MAX: usize = 192;
+
+/// The largest body of a forwarded blocking read, which its detached task keeps a copy of.
+// ruling: M4c-Q84
+const DETACHED_BODY_MAX: usize = 64 << 10;
+
 /// A write that may have reached a leader that lost its leadership (rulings M4c-Q82, Q83);
 /// after Consul's prefix (rpc.md §9.4).
 // unsu text
@@ -99,6 +109,13 @@ impl Server {
                 {
                     None => return no_leader(),
                     Some(Leader::Other(addr)) => {
+                        // ruling: M4c-Q84: the detached task keeps a copy of the body.
+                        if blocking.is_some() && body.len() > DETACHED_BODY_MAX {
+                            // unsu text
+                            return Err(ErrorReply::from(format!(
+                                "a forwarded blocking query body is limited to {DETACHED_BODY_MAX} bytes"
+                            )));
+                        }
                         // ruling: M4c-Q81: refused, not queued.
                         let slot = blocking.map(|_| {
                             IpSlot::take(&self.0.blocking_ips, peer.ip(), BLOCKING_PER_IP)
@@ -118,10 +135,22 @@ impl Server {
                             // its slot and its stream to the leader until the leader answers or
                             // `until` passes, whatever the client does; the client only awaits it.
                             Some(slot) => {
+                                // ruling: M4c-Q84: refused, not queued.
+                                let Ok(permit) = Arc::clone(&self.0.detached).try_acquire_owned()
+                                else {
+                                    // unsu text
+                                    return Err(ErrorReply::from(format!(
+                                        "more than {DETACHED_MAX} blocking queries forwarded by this server"
+                                    )));
+                                };
                                 let (server, addr, body) = (self.clone(), addr, body.clone());
                                 let detached = tokio::spawn(async move {
-                                    let _slot = slot;
-                                    server.forward(&addr, method, &body, true, until).await
+                                    let (_slot, _permit) = (slot, permit);
+                                    // Stopped by `shutdown`, answered as no leader.
+                                    let forwarded =
+                                        server.forward(&addr, method, &body, true, until);
+                                    let run = server.0.stop.run_until_cancelled(forwarded).await;
+                                    run.unwrap_or_else(|| Some(no_leader()))
                                 });
                                 // The task does not panic; a cancelled one answers as no leader.
                                 detached.await.unwrap_or_else(|_| Some(no_leader()))
@@ -209,13 +238,7 @@ impl Server {
                 return None;
             }
         };
-        Some(called.map_err(|e| {
-            let text = match e {
-                CallError::Remote(text) => text,
-                other => other.to_string(),
-            };
-            ErrorReply::from(format!("{FORWARDED}{text}"))
-        }))
+        Some(called.map_err(prefixed))
     }
 
     /// Runs `request`'s method on this server.
@@ -285,6 +308,21 @@ fn refused(prefix: &str, e: ProposeError) -> Refusal {
     }
 }
 
+/// A forwarding failure with Consul's prefix once (`rpc.md` §9.4, ruling M4c-Q60): the
+/// leader's text, which carries it already when the leader answered [`leader_changed`], or
+/// the error's own.
+fn prefixed(e: CallError) -> ErrorReply {
+    let text = match e {
+        CallError::Remote(text) => text,
+        other => other.to_string(),
+    };
+    if text.starts_with(FORWARDED) {
+        ErrorReply::from(text)
+    } else {
+        ErrorReply::from(format!("{FORWARDED}{text}"))
+    }
+}
+
 /// `prefix` and `e`, as an endpoint error.
 fn failed(prefix: &str, e: impl std::fmt::Display) -> ErrorReply {
     ErrorReply::from(format!("{prefix}{e}"))
@@ -294,4 +332,27 @@ fn failed(prefix: &str, e: impl std::fmt::Display) -> ErrorReply {
 fn unexpected(applied: &Applied) -> ErrorReply {
     // unsu text
     ErrorReply::from(format!("unexpected apply answer: {applied:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // req: WIRE-004
+    #[test]
+    fn forwarding_failures_carry_one_prefix() {
+        // rpc.md §9.4: a forwarded error gets the prefix once.
+        let text = |e| prefixed(e).text;
+        assert_eq!(
+            text(CallError::Remote("Must provide ID".into())),
+            "rpc error making call: Must provide ID"
+        );
+        // A leader that lost its leadership answers with the prefix already.
+        let changed = leader_changed().unwrap_err().text;
+        assert_eq!(text(CallError::Remote(changed.clone())), changed);
+        assert_eq!(
+            text(CallError::Timeout),
+            "rpc error making call: RPC call timed out"
+        );
+    }
 }

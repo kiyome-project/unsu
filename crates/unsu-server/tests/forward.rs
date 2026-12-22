@@ -977,3 +977,124 @@ fn isolated_leader_answers_no_cluster_leader_for_a_write() {
     });
     sim.run().unwrap();
 }
+
+// req: WIRE-004
+#[test]
+fn forwarded_blocking_read_body_over_64k_is_refused() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        let read = |key_len: usize| {
+            get(&"k".repeat(key_len), |r| {
+                r.min_query_index = 1 << 40;
+                r.max_query_time = nanos(Duration::from_secs(1));
+            })
+        };
+        // ruling: M4c-Q84: refused at once, before anything runs detached.
+        let big = read(64 << 10);
+        assert!(big.len() > 64 << 10);
+        let (refused, took) = timed(f, "KVS.Get", &big).await;
+        let text = "a forwarded blocking query body is limited to 65536 bytes";
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == text),
+            "{refused:?}"
+        );
+        assert!(took <= AT_ONCE, "{took:?}");
+        assert_eq!(c.server(f).unwrap().detached_reads(), 0);
+        // A body within the limit is forwarded; a non-blocking one has no such limit.
+        let small = read((64 << 10) - 1024);
+        assert!(small.len() <= 64 << 10);
+        rpc(&addr(f), "KVS.Get", &small).await?;
+        rpc(&addr(f), "KVS.Get", &get(&"k".repeat(64 << 10), |_| {})).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn detached_blocking_reads_are_capped_per_server() {
+    let mut sim = sim(180);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let shared = Handoff::default();
+    // Three more client IPs, 64 reads each: the per-IP cap of 64 lets all through.
+    for host in ["c1", "c2", "c3"] {
+        let shared = std::sync::Arc::clone(&shared);
+        sim.client(host, async move {
+            wait_until("the cluster", || shared.lock().unwrap().is_some()).await?;
+            let (f, read) = shared.lock().unwrap().clone().unwrap();
+            let pool = std::sync::Arc::new(own_pool());
+            let reads: Vec<_> = (0..64)
+                .map(|_| {
+                    let (pool, read) = (std::sync::Arc::clone(&pool), read.clone());
+                    tokio::spawn(async move { pool.call(&addr(f), "KVS.Get", &read).await })
+                })
+                .collect();
+            for r in reads {
+                r.await??;
+            }
+            Ok(())
+        });
+    }
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let read = blocked(&c, f, Duration::from_secs(20));
+        *shared.lock().unwrap() = Some((f, read.clone()));
+        let s = c.server(f).unwrap();
+        wait_until("192 detached reads", || s.detached_reads() == 192).await?;
+        // ruling: M4c-Q84: a fourth IP, under its own cap of 64, is refused at once.
+        let (refused, took) = timed(f, "KVS.Get", &read).await;
+        let text = "more than 192 blocking queries forwarded by this server";
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == text),
+            "{refused:?}"
+        );
+        assert!(took <= AT_ONCE, "{took:?}");
+        // Other calls still pass.
+        rpc(&addr(f), "KVS.Get", &get("a", |_| {})).await?;
+        wait_until("the reads to end", || s.detached_reads() == 0).await?;
+        rpc(&addr(f), "KVS.Get", &blocked(&c, f, Duration::from_secs(1))).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn detached_reads_stop_at_shutdown() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let read = blocked(&c, f, Duration::from_secs(60));
+        let reads: Vec<_> = (0..3)
+            .map(|_| {
+                let read = read.clone();
+                tokio::spawn(async move { rpc(&addr(f), "KVS.Get", &read).await })
+            })
+            .collect();
+        let s = c.take(f).unwrap();
+        wait_until("3 detached reads", || s.detached_reads() == 3).await?;
+        let start = Instant::now();
+        s.clone().shutdown().await;
+        // No detached read outlives `shutdown`: back to the baseline at once, not after 60 s.
+        wait_until("the baseline", || s.detached_reads() == 0).await?;
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+        for r in reads {
+            // Answered `No cluster leader`, or cut with the session.
+            assert!(r.await?.is_err());
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}

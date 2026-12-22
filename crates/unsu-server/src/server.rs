@@ -291,10 +291,13 @@ pub(crate) struct Inner {
     pub(crate) rpc_addr: String,
     /// Forwarded blocking reads by client IP (ruling M4c-Q81).
     pub(crate) blocking_ips: IpSlots,
+    /// Permits for detached forwarded blocking reads, all clients together (ruling M4c-Q84).
+    pub(crate) detached: Arc<Semaphore>,
     /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
     leadership: watch::Receiver<Option<u64>>,
-    stop: CancellationToken,
+    /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
+    pub(crate) stop: CancellationToken,
     listener: Mutex<Option<JoinHandle<()>>>,
     /// The runtime `start` ran on; `Drop` stops Raft on it (review M3).
     runtime: tokio::runtime::Handle,
@@ -391,6 +394,7 @@ impl Server {
             last_contact: Mutex::new(None),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
+            detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
             stop: CancellationToken::new(),
             listener: Mutex::new(None),
             runtime: tokio::runtime::Handle::current(),
@@ -455,6 +459,12 @@ impl Server {
             .voter_ids()
             .filter_map(|id| membership.get_node(&id).map(|n| n.addr.clone()))
             .collect()
+    }
+
+    /// The forwarded blocking reads running detached on this server (ruling M4c-Q84).
+    #[must_use]
+    pub fn detached_reads(&self) -> usize {
+        crate::endpoints::DETACHED_MAX - self.0.detached.available_permits()
     }
 
     /// The free permits of [`RAFT_BUDGET`]: bytes of incoming Raft frames that may still be
