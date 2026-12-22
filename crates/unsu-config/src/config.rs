@@ -1,0 +1,674 @@
+//! The typed agent config (config.md §4, §5, §9).
+
+use std::collections::BTreeMap;
+use std::net::IpAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use kiyome_gotypes::duration::parse_go_signed;
+use kiyome_gotypes::quote;
+
+use crate::error::ConfigError;
+use crate::secret::Secret;
+use crate::tree::{Map, Node};
+
+/// The merged and validated agent config.
+#[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct Config {
+    /// `-dev` (config.md §9.5).
+    pub dev: bool,
+    /// `datacenter` (§4).
+    pub datacenter: String,
+    /// `data_dir` (§4); required unless `-dev` (§9.8).
+    pub data_dir: Option<PathBuf>,
+    /// `server` (§4).
+    pub server: bool,
+    /// `bootstrap` (§5.1, §9.2).
+    pub bootstrap: bool,
+    /// `bootstrap_expect` (§4, §9.2).
+    pub bootstrap_expect: u32,
+    /// `node_name` (§5.1); the hostname when unset.
+    pub node_name: String,
+    /// `node_id` (§5.1).
+    pub node_id: Option<String>,
+    /// `node_meta` (§5.1).
+    pub node_meta: BTreeMap<String, String>,
+    /// `bind_addr` (§4).
+    pub bind_addr: IpAddr,
+    /// `advertise_addr` (§5.1); unset follows the bind address.
+    pub advertise_addr: Option<IpAddr>,
+    /// `advertise_addr_wan` (§5.1); unset follows the advertise address.
+    pub advertise_addr_wan: Option<IpAddr>,
+    /// `client_addr` (§4), space-separated addresses.
+    pub client_addr: Vec<IpAddr>,
+    /// `serf_lan` bind address (§9.2); unset follows the bind address.
+    pub serf_lan: Option<IpAddr>,
+    /// `serf_wan` bind address (§9.2); unset follows the bind address.
+    pub serf_wan: Option<IpAddr>,
+    /// `domain` (§5.1).
+    pub domain: String,
+    /// `ports` (§5.2).
+    pub ports: Ports,
+    /// `retry_join` (§4), flag entries first (§9.4).
+    pub retry_join: Vec<String>,
+    /// `retry_interval` (§5.1).
+    pub retry_interval: Duration,
+    /// `retry_max` (§5.1); 0 retries forever.
+    pub retry_max: u32,
+    /// `rejoin_after_leave` (§5.1).
+    pub rejoin_after_leave: bool,
+    /// `raft_protocol` (§9.2).
+    pub raft_protocol: u8,
+    /// `raft_snapshot_threshold` (§9.2).
+    pub raft_snapshot_threshold: u64,
+    /// `raft_snapshot_interval` (§9.2).
+    pub raft_snapshot_interval: Duration,
+    /// `raft_trailing_logs` (§9.2, §9.3: observed 10240).
+    pub raft_trailing_logs: u64,
+    /// `performance` (§5.7).
+    pub performance: Performance,
+    /// `limits` (§5.7, ruling M4c-Q10).
+    pub limits: Limits,
+    /// `session_ttl_min` (§9.2); unset means 10 s (server.md §6.1).
+    pub session_ttl_min: Option<Duration>,
+    /// `reconnect_timeout` (§9.2).
+    pub reconnect_timeout: Option<Duration>,
+    /// `reconnect_timeout_wan` (§9.2).
+    pub reconnect_timeout_wan: Option<Duration>,
+    /// `leave_on_terminate` (§9.2): server `false`, client `true`.
+    pub leave_on_terminate: bool,
+    /// `skip_leave_on_interrupt` (§9.2): server `true`, client `false`.
+    pub skip_leave_on_interrupt: bool,
+    /// `encrypt` (§5.1, §9.6), checked as base64 only; the key size is
+    /// checked when the keyring is set up (§9.8).
+    pub encrypt: Option<Secret>,
+    /// `encrypt_verify_incoming` (§5.1).
+    pub encrypt_verify_incoming: bool,
+    /// `encrypt_verify_outgoing` (§5.1).
+    pub encrypt_verify_outgoing: bool,
+    /// `disable_keyring_file` (§9.2).
+    pub disable_keyring_file: bool,
+    /// `tls.defaults` and `tls.internal_rpc` (§5.4).
+    pub tls: TlsKeys,
+    /// `autopilot` (§5.1).
+    pub autopilot: Autopilot,
+    /// `log_level` (§4).
+    pub log_level: String,
+    /// `ui_config.enabled`, or the deprecated `ui` (§5.6).
+    pub ui: bool,
+}
+
+/// `ports` (config.md §5.2, §9.2). `-1` disables a listener.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ports {
+    /// `ports.server`, 8300.
+    pub server: i32,
+    /// `ports.serf_lan`, 8301.
+    pub serf_lan: i32,
+    /// `ports.serf_wan`, 8302.
+    pub serf_wan: i32,
+    /// `ports.http`, 8500.
+    pub http: i32,
+    /// `ports.https`, -1.
+    pub https: i32,
+    /// `ports.dns`, 8600.
+    pub dns: i32,
+    /// `ports.grpc`, -1; 8502 with `-dev`.
+    pub grpc: i32,
+    /// `ports.grpc_tls`, 8503.
+    pub grpc_tls: i32,
+}
+
+/// `performance` (config.md §5.7, §9.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Performance {
+    /// `raft_multiplier`, 1 to 10; 5 when unset.
+    pub raft_multiplier: u8,
+    /// `rpc_hold_timeout`, 7 s.
+    pub rpc_hold_timeout: Duration,
+    /// `leave_drain_time`, 5 s.
+    pub leave_drain_time: Duration,
+}
+
+/// `limits` (config.md §5.7; the restore keys are ruling M4c-Q10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// `rpc_handshake_timeout`, 5 s.
+    pub rpc_handshake_timeout: Duration,
+    /// `rpc_client_timeout`, 60 s.
+    pub rpc_client_timeout: Duration,
+    /// `rpc_max_conns_per_client`, 100.
+    pub rpc_max_conns_per_client: u32,
+    /// `kv_max_value_size`, 524288 (`server.json` `KVMaxValueSize`).
+    pub kv_max_value_size: u64,
+    /// `txn_max_req_len`, 524288 (`server.json` `TxnMaxReqLen`).
+    pub txn_max_req_len: u64,
+    /// `restore_max_bytes`, `1 << 30` (unsu only).
+    pub restore_max_bytes: u64,
+    /// `restore_max_elements`, `1 << 22` (unsu only).
+    pub restore_max_elements: u64,
+}
+
+/// One TLS block (config.md §5.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tls {
+    /// `ca_file`.
+    pub ca_file: Option<PathBuf>,
+    /// `cert_file`.
+    pub cert_file: Option<PathBuf>,
+    /// `key_file`, a path; the key itself is read later.
+    pub key_file: Option<PathBuf>,
+    /// `verify_incoming`, false.
+    pub verify_incoming: bool,
+    /// `verify_outgoing`, false.
+    pub verify_outgoing: bool,
+    /// `verify_server_hostname`, false.
+    pub verify_server_hostname: bool,
+    /// `tls_min_version`, `TLSv1_2`.
+    pub tls_min_version: String,
+}
+
+/// `tls.defaults` and `tls.internal_rpc`; `internal_rpc` inherits `defaults`
+/// key by key (config.md §5.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TlsKeys {
+    /// `tls.defaults`.
+    pub defaults: Tls,
+    /// `tls.internal_rpc`.
+    pub internal_rpc: Tls,
+}
+
+/// `autopilot` (config.md §5.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Autopilot {
+    /// `cleanup_dead_servers`, true.
+    pub cleanup_dead_servers: bool,
+    /// `last_contact_threshold`, 200 ms.
+    pub last_contact_threshold: Duration,
+    /// `max_trailing_logs`, 250.
+    pub max_trailing_logs: u64,
+    /// `min_quorum`, 0.
+    pub min_quorum: u32,
+    /// `server_stabilization_time`, 10 s.
+    pub server_stabilization_time: Duration,
+}
+
+/// The settings of a fresh `Tls` block (config.md §5.4).
+fn tls_defaults() -> Tls {
+    Tls {
+        ca_file: None,
+        cert_file: None,
+        key_file: None,
+        verify_incoming: false,
+        verify_outgoing: false,
+        verify_server_hostname: false,
+        tls_min_version: "TLSv1_2".to_owned(),
+    }
+}
+
+/// `s` as a Go duration for `key`. A negative duration reads as zero:
+/// `session_ttl_min = "-5s"` validates (golden `validate-sttlneg`).
+pub(crate) fn parse_duration(key: &str, s: &str) -> Result<Duration, ConfigError> {
+    match parse_go_signed(s) {
+        Ok(nanos) => Ok(Duration::from_nanos(u64::try_from(nanos).unwrap_or(0))),
+        // config.md §9.2, `session_ttl_min`
+        Err(e) => Err(ConfigError::Invalid(format!(
+            "{key}: invalid duration: {}: {e}",
+            quote(s)
+        ))),
+    }
+}
+
+/// Reads a merged and key-checked tree. Types were checked by `keys::check`,
+/// so a value of another type reads as unset.
+struct Tree(Map);
+
+impl Tree {
+    fn get(&self, path: &str) -> Option<&Node> {
+        let mut parts = path.split('.');
+        let mut node = self.0.get(parts.next()?)?;
+        for part in parts {
+            match node {
+                Node::Map(m) => node = m.get(part)?,
+                _ => return None,
+            }
+        }
+        Some(node)
+    }
+
+    fn str(&self, path: &str) -> Option<&str> {
+        match self.get(path) {
+            Some(Node::Str(s)) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    fn bool(&self, path: &str) -> Option<bool> {
+        match self.get(path) {
+            Some(Node::Bool(b)) => Some(*b),
+            _ => None,
+        }
+    }
+
+    fn int(&self, path: &str) -> Option<i64> {
+        match self.get(path) {
+            Some(Node::Int(i)) => Some(*i),
+            _ => None,
+        }
+    }
+
+    /// `path` narrowed to `T`, or `default` when unset.
+    fn num<T: TryFrom<i64>>(&self, path: &str, default: T) -> Result<T, ConfigError> {
+        self.int(path).map_or(Ok(default), |v| narrow(path, v))
+    }
+
+    fn dur(&self, path: &str) -> Result<Option<Duration>, ConfigError> {
+        self.str(path).map(|s| parse_duration(path, s)).transpose()
+    }
+
+    fn dur_or(&self, path: &str, default: Duration) -> Result<Duration, ConfigError> {
+        Ok(self.dur(path)?.unwrap_or(default))
+    }
+
+    fn strings(&self, path: &str) -> Vec<String> {
+        match self.get(path) {
+            Some(Node::List(items)) => items
+                .iter()
+                .filter_map(|n| match n {
+                    Node::Str(s) => Some(s.to_string()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn str_map(&self, path: &str) -> BTreeMap<String, String> {
+        match self.get(path) {
+            Some(Node::Map(m)) => m
+                .iter()
+                .filter_map(|(k, v)| match v {
+                    Node::Str(s) => Some((k.clone(), s.to_string())),
+                    _ => None,
+                })
+                .collect(),
+            _ => BTreeMap::new(),
+        }
+    }
+
+    /// One TLS block: its own key, else the `fallback` block's value.
+    fn tls(&self, block: &str, fallback: &Tls) -> Tls {
+        let path = |key: &str| format!("tls.{block}.{key}");
+        let file = |key: &str, other: &Option<PathBuf>| {
+            self.str(&path(key))
+                .map(PathBuf::from)
+                .or_else(|| other.clone())
+        };
+        Tls {
+            ca_file: file("ca_file", &fallback.ca_file),
+            cert_file: file("cert_file", &fallback.cert_file),
+            key_file: file("key_file", &fallback.key_file),
+            verify_incoming: self
+                .bool(&path("verify_incoming"))
+                .unwrap_or(fallback.verify_incoming),
+            verify_outgoing: self
+                .bool(&path("verify_outgoing"))
+                .unwrap_or(fallback.verify_outgoing),
+            verify_server_hostname: self
+                .bool(&path("verify_server_hostname"))
+                .unwrap_or(fallback.verify_server_hostname),
+            tls_min_version: self
+                .str(&path("tls_min_version"))
+                .map_or_else(|| fallback.tls_min_version.clone(), str::to_owned),
+        }
+    }
+}
+
+/// `v` as `T` for `key`; integers are read as `i64` and checked here.
+fn narrow<T: TryFrom<i64>>(key: &str, v: i64) -> Result<T, ConfigError> {
+    T::try_from(v).map_err(|_| ConfigError::Invalid(format!("{key}: {v} is out of range")))
+}
+
+/// One address. A go-sockaddr template fails (ruling: M4c-Q24).
+fn addr(key: &str, s: &str) -> Result<IpAddr, ConfigError> {
+    if s.contains("{{") {
+        return Err(ConfigError::Invalid(format!(
+            "{key}: go-sockaddr templates are not supported: {s}"
+        )));
+    }
+    // config.md §9.2: `bind_addr: invalid ip address: 999.1.1.1`
+    s.parse()
+        .map_err(|_| ConfigError::Invalid(format!("{key}: invalid ip address: {s}")))
+}
+
+fn opt_addr(t: &Tree, key: &str) -> Result<Option<IpAddr>, ConfigError> {
+    t.str(key).map(|s| addr(key, s)).transpose()
+}
+
+/// The hostname, the default `node_name` (config.md §5.1).
+// shortcut: Linux only, reads /proc; move to unsu-sys when another OS is supported.
+fn hostname() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|h| h.trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// The offset Go's `base64.StdEncoding` reports for `s`, or `None` if `s`
+/// decodes: the first byte outside the alphabet or misplaced padding, else
+/// the start of an incomplete final quantum (`bad`: byte 0, config.md §9.2).
+// shortcut: Go also skips `\r` and `\n`; refused here, as no key has them.
+fn base64_error(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let last = bytes.len().saturating_sub(4) / 4 * 4;
+    for (i, &b) in bytes.iter().enumerate() {
+        let padding_ok = b == b'='
+            && bytes.len().is_multiple_of(4)
+            && i >= last
+            && (i % 4 == 3 || (i % 4 == 2 && bytes.get(i + 1) == Some(&b'=')));
+        if !(b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || padding_ok) {
+            return Some(i);
+        }
+    }
+    (!bytes.len().is_multiple_of(4)).then_some(bytes.len() / 4 * 4)
+}
+
+/// `datacenter` (config.md §9.2): lowercase alphanumerics, `-` and `_`.
+fn check_datacenter(dc: &str) -> Result<(), ConfigError> {
+    if dc.is_empty() {
+        return Err(ConfigError::Invalid(
+            "datacenter cannot be empty".to_owned(),
+        ));
+    }
+    if !dc
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    {
+        return Err(ConfigError::Invalid(format!(
+            "datacenter can only contain lowercase alphanumeric, - or _ characters. received: {}",
+            quote(dc)
+        )));
+    }
+    Ok(())
+}
+
+/// The typed config of a merged, key-checked `tree`, with its warnings.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn build(
+    mut tree: Map,
+    dev: bool,
+    warnings: &mut Vec<String>,
+) -> Result<Config, ConfigError> {
+    let encrypt = match tree.remove("encrypt") {
+        Some(Node::Str(s)) => Some(s),
+        _ => None,
+    };
+    let t = Tree(tree);
+    let server = t.bool("server").unwrap_or(false);
+
+    // config.md §9.2: several addresses are refused before they are parsed.
+    let bind = t.str("bind_addr").unwrap_or("0.0.0.0");
+    if !bind.contains("{{") && bind.split_whitespace().nth(1).is_some() {
+        return Err(ConfigError::Invalid(
+            "bind_addr cannot contain multiple addresses. Use 'addresses.{dns,http,https}' instead."
+                .to_owned(),
+        ));
+    }
+    let bind_addr = addr("bind_addr", bind)?;
+    let advertise_addr = opt_addr(&t, "advertise_addr")?;
+    if advertise_addr.is_some_and(|a| a.is_unspecified()) {
+        return Err(ConfigError::Invalid(
+            "Advertise address cannot be 0.0.0.0, :: or [::]".to_owned(),
+        ));
+    }
+    let advertise_addr_wan = opt_addr(&t, "advertise_addr_wan")?;
+    let client = t.str("client_addr").unwrap_or("127.0.0.1");
+    let client_addr = if client.contains("{{") {
+        vec![addr("client_addr", client)?]
+    } else {
+        client
+            .split_whitespace()
+            .map(|a| addr("client_addr", a))
+            .collect::<Result<_, _>>()?
+    };
+
+    let expect = t.int("bootstrap_expect").unwrap_or(0);
+    if expect < 0 {
+        return Err(ConfigError::Invalid(format!(
+            "bootstrap_expect cannot be {expect}. Must be greater than or equal to zero"
+        )));
+    }
+    let mut bootstrap_expect: u32 = narrow("bootstrap_expect", expect)?;
+    let raft_protocol = t.int("raft_protocol").unwrap_or(3);
+    if raft_protocol != 3 {
+        return Err(ConfigError::Invalid(format!(
+            "raft_protocol version {raft_protocol} is not supported by this version of Consul"
+        )));
+    }
+    let raft_multiplier = match t.int("performance.raft_multiplier") {
+        None => 5,
+        Some(n @ 1..=10) => narrow("performance.raft_multiplier", n)?,
+        Some(n) => {
+            return Err(ConfigError::Invalid(format!(
+                "performance.raft_multiplier cannot be {n}. Must be between 1 and 10"
+            )));
+        }
+    };
+
+    let ports = Ports {
+        server: t.num("ports.server", 8300)?,
+        serf_lan: t.num("ports.serf_lan", 8301)?,
+        serf_wan: t.num("ports.serf_wan", 8302)?,
+        http: t.num("ports.http", 8500)?,
+        https: t.num("ports.https", -1)?,
+        dns: t.num("ports.dns", 8600)?,
+        grpc: t.num("ports.grpc", -1)?,
+        grpc_tls: t.num("ports.grpc_tls", 8503)?,
+    };
+
+    // Deprecated top-level TLS keys feed `tls.defaults` (config.md §5.4).
+    let top = Tls {
+        ca_file: t.str("ca_file").map(PathBuf::from),
+        cert_file: t.str("cert_file").map(PathBuf::from),
+        key_file: t.str("key_file").map(PathBuf::from),
+        verify_incoming: t.bool("verify_incoming").unwrap_or(false),
+        verify_outgoing: t.bool("verify_outgoing").unwrap_or(false),
+        verify_server_hostname: t.bool("verify_server_hostname").unwrap_or(false),
+        tls_min_version: t
+            .str("tls_min_version")
+            .map_or_else(|| tls_defaults().tls_min_version, str::to_owned),
+    };
+    let defaults = t.tls("defaults", &top);
+    let mut rpc_fallback = defaults.clone();
+    if let Some(v) = t.bool("verify_incoming_rpc") {
+        rpc_fallback.verify_incoming = v;
+    }
+    let internal_rpc = t.tls("internal_rpc", &rpc_fallback);
+
+    let mut bootstrap = t.bool("bootstrap").unwrap_or(false);
+    let data_dir = t
+        .str("data_dir")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from);
+    let datacenter = t.str("datacenter").unwrap_or("dc1").to_owned();
+    let node_name = t.str("node_name").map_or_else(hostname, str::to_owned);
+
+    // config.md §9.8, §9.2, §9.5: cross-key checks.
+    if !dev && data_dir.is_none() {
+        return Err(ConfigError::Invalid("data_dir cannot be empty".to_owned()));
+    }
+    check_datacenter(&datacenter)?;
+    if dev && bootstrap_expect > 0 {
+        return Err(ConfigError::Invalid(
+            "'bootstrap_expect > 0' not allowed in dev mode".to_owned(),
+        ));
+    }
+    if bootstrap_expect > 0 && !server {
+        return Err(ConfigError::Invalid(
+            "'bootstrap_expect > 0' requires 'server = true'".to_owned(),
+        ));
+    }
+    if bootstrap && !server {
+        return Err(ConfigError::Invalid(
+            "'bootstrap = true' requires 'server = true'".to_owned(),
+        ));
+    }
+    // config.md §3, §7 (`dup.hcl`): 1 is bootstrap mode; `golden/prec-all`
+    // starts with `-bootstrap` and `bootstrap_expect = 1`.
+    if bootstrap_expect == 1 {
+        warnings
+            .push("BootstrapExpect is set to 1; this is the same as Bootstrap mode.".to_owned());
+        bootstrap = true;
+        bootstrap_expect = 0;
+    }
+    if bootstrap && bootstrap_expect > 0 {
+        return Err(ConfigError::Invalid(
+            "'bootstrap_expect > 0' and 'bootstrap = true' are mutually exclusive".to_owned(),
+        ));
+    }
+    if server && ports.server <= 0 {
+        return Err(ConfigError::Invalid(
+            "server-port must be greater than zero".to_owned(),
+        ));
+    }
+    if t.str("raft_logstore.backend")
+        .is_some_and(|b| b != "boltdb" && b != "wal")
+    {
+        return Err(ConfigError::Invalid(
+            "raft_logstore.backend must be one of 'boltdb' or 'wal'".to_owned(),
+        ));
+    }
+    if let Some(at) = encrypt.as_deref().and_then(|k| base64_error(k)) {
+        return Err(ConfigError::Invalid(format!(
+            "encrypt has invalid key: illegal base64 data at input byte {at}"
+        )));
+    }
+
+    // Warnings, as `consul validate` prints them (config.md §2, §9.2, §9.8).
+    if !node_name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        warnings.push(format!(
+            "Node name {} will not be discoverable via DNS due to invalid characters. Valid characters include all alpha-numerics and dashes.",
+            quote(&node_name)
+        ));
+    }
+    if bootstrap_expect > 0 {
+        warnings.push(format!(
+            "bootstrap_expect > 0: expecting {bootstrap_expect} servers"
+        ));
+    }
+    if bootstrap_expect == 2 {
+        warnings.push(
+            "bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance"
+                .to_owned(),
+        );
+    }
+    if bootstrap {
+        warnings.push("bootstrap = true: do not enable unless necessary".to_owned());
+    }
+    let ui_old = t.bool("ui");
+    if ui_old.is_some() {
+        // golden `validate-uidir.stderr`
+        warnings.push(
+            "The 'ui' field is deprecated. Use the 'ui_config.enabled' field instead.".to_owned(),
+        );
+    }
+
+    Ok(Config {
+        dev,
+        datacenter,
+        data_dir,
+        server,
+        bootstrap,
+        bootstrap_expect,
+        node_name,
+        node_id: t.str("node_id").map(str::to_owned),
+        node_meta: t.str_map("node_meta"),
+        bind_addr,
+        advertise_addr,
+        advertise_addr_wan,
+        client_addr,
+        serf_lan: opt_addr(&t, "serf_lan")?,
+        serf_wan: opt_addr(&t, "serf_wan")?,
+        domain: t.str("domain").unwrap_or("consul.").to_owned(),
+        ports,
+        retry_join: t.strings("retry_join"),
+        retry_interval: t.dur_or("retry_interval", Duration::from_secs(30))?,
+        retry_max: t.num("retry_max", 0)?,
+        rejoin_after_leave: t.bool("rejoin_after_leave").unwrap_or(false),
+        raft_protocol: narrow("raft_protocol", raft_protocol)?,
+        raft_snapshot_threshold: t.num("raft_snapshot_threshold", 16384)?,
+        raft_snapshot_interval: t.dur_or("raft_snapshot_interval", Duration::from_secs(30))?,
+        raft_trailing_logs: t.num("raft_trailing_logs", 10240)?,
+        performance: Performance {
+            raft_multiplier,
+            rpc_hold_timeout: t.dur_or("performance.rpc_hold_timeout", Duration::from_secs(7))?,
+            leave_drain_time: t.dur_or("performance.leave_drain_time", Duration::from_secs(5))?,
+        },
+        limits: Limits {
+            rpc_handshake_timeout: t
+                .dur_or("limits.rpc_handshake_timeout", Duration::from_secs(5))?,
+            rpc_client_timeout: t.dur_or("limits.rpc_client_timeout", Duration::from_secs(60))?,
+            rpc_max_conns_per_client: t.num("limits.rpc_max_conns_per_client", 100)?,
+            kv_max_value_size: t.num("limits.kv_max_value_size", 524_288)?,
+            txn_max_req_len: t.num("limits.txn_max_req_len", 524_288)?,
+            restore_max_bytes: t.num("limits.restore_max_bytes", 1 << 30)?,
+            restore_max_elements: t.num("limits.restore_max_elements", 1 << 22)?,
+        },
+        session_ttl_min: t.dur("session_ttl_min")?,
+        reconnect_timeout: t.dur("reconnect_timeout")?,
+        reconnect_timeout_wan: t.dur("reconnect_timeout_wan")?,
+        leave_on_terminate: t.bool("leave_on_terminate").unwrap_or(!server),
+        skip_leave_on_interrupt: t.bool("skip_leave_on_interrupt").unwrap_or(server),
+        encrypt: encrypt.map(Secret::from_zeroizing),
+        encrypt_verify_incoming: t.bool("encrypt_verify_incoming").unwrap_or(true),
+        encrypt_verify_outgoing: t.bool("encrypt_verify_outgoing").unwrap_or(true),
+        disable_keyring_file: t.bool("disable_keyring_file").unwrap_or(false),
+        tls: TlsKeys {
+            defaults,
+            internal_rpc,
+        },
+        autopilot: Autopilot {
+            cleanup_dead_servers: t.bool("autopilot.cleanup_dead_servers").unwrap_or(true),
+            last_contact_threshold: t.dur_or(
+                "autopilot.last_contact_threshold",
+                Duration::from_millis(200),
+            )?,
+            max_trailing_logs: t.num("autopilot.max_trailing_logs", 250)?,
+            min_quorum: t.num("autopilot.min_quorum", 0)?,
+            server_stabilization_time: t.dur_or(
+                "autopilot.server_stabilization_time",
+                Duration::from_secs(10),
+            )?,
+        },
+        log_level: t.str("log_level").unwrap_or("info").to_owned(),
+        ui: t.bool("ui_config.enabled").unwrap_or(false) || ui_old.unwrap_or(false),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base64_error;
+
+    // req: ARC-6
+    #[test]
+    fn base64_offsets() {
+        for (s, want) in [
+            ("", None),
+            ("AAAA", None),
+            ("AA==", None),
+            ("AAA=", None),
+            ("bad", Some(0)),
+            ("AAAAA", Some(4)),
+            ("AA=A", Some(2)),
+            ("A===", Some(1)),
+            ("AA==AAAA", Some(2)),
+            ("AAAA!AAA", Some(4)),
+            ("AAA=!", Some(3)),
+        ] {
+            assert_eq!(base64_error(s), want, "{s}");
+        }
+    }
+}
