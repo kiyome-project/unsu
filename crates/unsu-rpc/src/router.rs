@@ -70,6 +70,16 @@ pub enum Method {
     CoordinateListNodes,
     /// `Coordinate.Node`.
     CoordinateNode,
+    /// `PreparedQuery.Apply`.
+    PreparedQueryApply,
+    /// `PreparedQuery.List`.
+    PreparedQueryList,
+    /// `PreparedQuery.Get`.
+    PreparedQueryGet,
+    /// `PreparedQuery.Execute`.
+    PreparedQueryExecute,
+    /// `PreparedQuery.Explain`.
+    PreparedQueryExplain,
     /// `Operator.RaftGetConfiguration`.
     OperatorRaftGetConfiguration,
     /// `Operator.RaftRemovePeerByID`.
@@ -97,7 +107,7 @@ pub enum Class {
 
 impl Method {
     /// Every method, in `rpc.md` §5.1 order.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 39] = [
         Self::StatusLeader,
         Self::StatusPeers,
         Self::CatalogRegister,
@@ -126,6 +136,11 @@ impl Method {
         Self::CoordinateListDatacenters,
         Self::CoordinateListNodes,
         Self::CoordinateNode,
+        Self::PreparedQueryApply,
+        Self::PreparedQueryList,
+        Self::PreparedQueryGet,
+        Self::PreparedQueryExecute,
+        Self::PreparedQueryExplain,
         Self::OperatorRaftGetConfiguration,
         Self::OperatorRaftRemovePeerById,
         Self::OperatorRaftRemovePeerByAddress,
@@ -166,6 +181,11 @@ impl Method {
             Self::CoordinateListDatacenters => "Coordinate.ListDatacenters",
             Self::CoordinateListNodes => "Coordinate.ListNodes",
             Self::CoordinateNode => "Coordinate.Node",
+            Self::PreparedQueryApply => "PreparedQuery.Apply",
+            Self::PreparedQueryList => "PreparedQuery.List",
+            Self::PreparedQueryGet => "PreparedQuery.Get",
+            Self::PreparedQueryExecute => "PreparedQuery.Execute",
+            Self::PreparedQueryExplain => "PreparedQuery.Explain",
             Self::OperatorRaftGetConfiguration => "Operator.RaftGetConfiguration",
             Self::OperatorRaftRemovePeerById => "Operator.RaftRemovePeerByID",
             Self::OperatorRaftRemovePeerByAddress => "Operator.RaftRemovePeerByAddress",
@@ -201,6 +221,10 @@ impl Method {
             | Self::SessionNodeSessions
             | Self::CoordinateListNodes
             | Self::CoordinateNode
+            | Self::PreparedQueryList
+            | Self::PreparedQueryGet
+            | Self::PreparedQueryExecute
+            | Self::PreparedQueryExplain
             | Self::OperatorRaftGetConfiguration
             | Self::OperatorAutopilotGetConfiguration
             | Self::OperatorFeatureGateGet => Class::Read,
@@ -211,6 +235,7 @@ impl Method {
             | Self::SessionRenew
             | Self::TxnApply
             | Self::CoordinateUpdate
+            | Self::PreparedQueryApply
             | Self::OperatorRaftRemovePeerById
             | Self::OperatorRaftRemovePeerByAddress
             | Self::OperatorAutopilotSetConfiguration => Class::Write,

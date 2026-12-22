@@ -28,8 +28,9 @@ use unsu_state::{IndexKey, Table, TableIndexFor as _};
 use unsu_structs::{
     ChecksInStateRequest, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest,
     HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks, IndexedNodeServiceList,
-    IndexedNodeServices, IndexedNodes, IndexedServiceNodes, IndexedServices, NodeService,
-    NodeSpecificRequest, QueryMeta, QuerySource, RegisterRequest, ServiceSpecificRequest, TxnOp,
+    IndexedNodeServices, IndexedNodes, IndexedPreparedQueries, IndexedServiceNodes,
+    IndexedServices, NodeService, NodeSpecificRequest, PreparedQuery, PreparedQueryRequest,
+    QueryMeta, QuerySource, RegisterRequest, ServiceQuery, ServiceSpecificRequest, TxnOp,
     TxnRequest, TxnResponse, TxnServiceOp, Weights,
 };
 
@@ -582,7 +583,9 @@ fn service_weights_default_on_every_write_path() {
             &body("Health.ServiceNodes", "w", &q),
         )
         .await?;
-        for n in de::<IndexedCheckServiceNodes>(&reply).nodes.unwrap() {
+        let nodes = de::<IndexedCheckServiceNodes>(&reply).nodes.unwrap();
+        assert_eq!(nodes.len(), 2);
+        for n in nodes {
             assert_eq!(n.service.unwrap().weights.as_deref(), Some(&ones));
         }
         for node in ["n-r", "n-t"] {
@@ -866,7 +869,37 @@ fn catalog_filters_follow_section_9_17() {
         .await;
         assert!(start.elapsed() <= AT_ONCE + TICK, "{:?}", start.elapsed());
         assert_eq!(e, nope);
-        // rpc.md §9.17 s: the Coordinate reads ignore all three.
+        // rpc.md §9.17 s: `PreparedQuery.List` and the Coordinate reads ignore all three.
+        for name in ["q-a", "q-b"] {
+            let q = PreparedQueryRequest {
+                op: "create".into(),
+                query: Some(Box::new(PreparedQuery {
+                    name: name.into(),
+                    service: ServiceQuery {
+                        service: "web".into(),
+                        ..ServiceQuery::default()
+                    },
+                    ..PreparedQuery::default()
+                })),
+                ..PreparedQueryRequest::default()
+            };
+            rpc(&addr(1), "PreparedQuery.Apply", &enc(&q)).await?;
+        }
+        for f in ["Name == \"q-a\"", "Nope == 1", "Node =="] {
+            let b = enc(&DCSpecificRequest {
+                filter: f.into(),
+                ..DCSpecificRequest::default()
+            });
+            let reply = rpc(&addr(1), "PreparedQuery.List", &b).await?;
+            let mut names: Vec<String> = de::<IndexedPreparedQueries>(&reply)
+                .queries
+                .unwrap()
+                .into_iter()
+                .map(|q| q.name)
+                .collect();
+            names.sort();
+            assert_eq!(names, ["q-a", "q-b"], "{f}");
+        }
         for f in ["Node == \"n-a\"", "Nope == 1", "Node =="] {
             let b = enc(&DCSpecificRequest {
                 filter: f.into(),

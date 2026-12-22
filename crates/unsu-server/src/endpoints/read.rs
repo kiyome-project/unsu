@@ -9,7 +9,8 @@ use unsu_state::{Reader, Snapshot, Table};
 use unsu_structs::{
     FeatureGateGetResponse, IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries,
     IndexedHealthChecks, IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
-    IndexedServiceNodes, IndexedServices, IndexedSessions, QueryMeta,
+    IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions,
+    PreparedQueryExecuteResponse, PreparedQueryExplainResponse, QueryMeta,
 };
 
 /// `rpc.md` §9.5, `http-api.md` §3.4.1: the wait without `MaxQueryTime`, and its cap.
@@ -138,7 +139,10 @@ with_meta!(
     IndexedNodeServices,
     IndexedNodeServiceList,
     IndexedHealthChecks,
-    IndexedCheckServiceNodes
+    IndexedCheckServiceNodes,
+    IndexedPreparedQueries,
+    PreparedQueryExecuteResponse,
+    PreparedQueryExplainResponse
 );
 
 #[cfg(test)]

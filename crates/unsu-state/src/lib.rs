@@ -34,6 +34,7 @@ mod watch;
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
 pub use error::StateError;
 pub use kv::KvRead;
+pub use query::expand_query;
 pub use restore::{Restore, index_records};
 pub use table::{IndexKey, Table};
 pub use watch::WatchKey;

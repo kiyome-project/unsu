@@ -21,7 +21,7 @@ use unsu_rpc::{
     Class, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions, Request, RpcRouter, decode_body,
     encode_reply, parse_method, session_config, status_leader_reply, status_peers_reply,
 };
-use unsu_structs::{DCSpecificRequest, KeyRequest};
+use unsu_structs::{DCSpecificRequest, KeyRequest, PreparedQueryExecuteRequest};
 
 fn cfg() -> kiyome_rpc::SessionConfig {
     session_config(Arc::new(Semaphore::new(LISTENER_BUDGET)))
@@ -126,11 +126,10 @@ async fn rpc_layer_errors_match_section_9_2() {
             "Internal.NodeDump",
             "rpc: can't find service Internal.NodeDump",
         ),
-        // rulings M4c-Q20, Q87: PreparedQuery waits for Task 30, and the Operator methods that
-        // need autopilot state for Task 31.
+        // rulings M4c-Q20, Q87: the Operator methods that need autopilot state wait for Task 31.
         (
-            "PreparedQuery.List",
-            "rpc: can't find service PreparedQuery.List",
+            "PreparedQuery.Nope",
+            "rpc: can't find method PreparedQuery.Nope",
         ),
         (
             "Operator.ServerHealth",
@@ -251,7 +250,7 @@ async fn status_replies_match_section_9_3() {
 }
 
 // req: WIRE-004
-// rpc.md §5.1: the 34 methods unsu serves after Task 29, each parsed back from its name.
+// rpc.md §5.1: the 39 methods unsu serves after Task 30, each parsed back from its name.
 #[test]
 fn every_method_name_parses_back() {
     let names = Method::ALL.map(Method::name);
@@ -286,6 +285,11 @@ fn every_method_name_parses_back() {
             "Coordinate.ListDatacenters",
             "Coordinate.ListNodes",
             "Coordinate.Node",
+            "PreparedQuery.Apply",
+            "PreparedQuery.List",
+            "PreparedQuery.Get",
+            "PreparedQuery.Execute",
+            "PreparedQuery.Explain",
             "Operator.RaftGetConfiguration",
             "Operator.RaftRemovePeerByID",
             "Operator.RaftRemovePeerByAddress",
@@ -335,6 +339,11 @@ fn method_classes_follow_section_9_4() {
         (CoordinateListDatacenters, Class::Status),
         (CoordinateListNodes, Class::Read),
         (CoordinateNode, Class::Read),
+        (PreparedQueryApply, Class::Write),
+        (PreparedQueryList, Class::Read),
+        (PreparedQueryGet, Class::Read),
+        (PreparedQueryExecute, Class::Read),
+        (PreparedQueryExplain, Class::Read),
         (OperatorRaftGetConfiguration, Class::Read),
         (OperatorRaftRemovePeerById, Class::Write),
         (OperatorRaftRemovePeerByAddress, Class::Write),
@@ -397,6 +406,33 @@ async fn requests_reach_the_endpoint_typed() {
     );
     assert_eq!(request.datacenter(), "");
     assert_eq!(*raw, body);
+}
+
+// req: WIRE-004, PQ-001
+// ruling: M4c-Q134: `Execute` and `Explain` answer `Index` 1, so their `MinQueryIndex` is
+// ignored; the other options act as for any read.
+#[test]
+fn execute_and_explain_never_block() {
+    let r = Box::new(PreparedQueryExecuteRequest {
+        min_query_index: 5,
+        max_query_time: 3_000_000_000,
+        allow_stale: true,
+        ..PreparedQueryExecuteRequest::default()
+    });
+    for request in [
+        Request::PreparedQueryExecute(r.clone()),
+        Request::PreparedQueryExplain(r),
+    ] {
+        assert_eq!(
+            request.read_options(),
+            Some(ReadOptions {
+                min_query_index: 0,
+                max_query_time: 3_000_000_000,
+                allow_stale: true,
+                require_consistent: false,
+            })
+        );
+    }
 }
 
 /// A `KVS.Get` body of exactly `len` bytes, padded in its key.
@@ -463,6 +499,11 @@ async fn nil_body_is_the_default_request() {
         Request::CoordinateListDatacenters(Box::default()),
         Request::CoordinateListNodes(Box::default()),
         Request::CoordinateNode(Box::default()),
+        Request::PreparedQueryApply(Box::default()),
+        Request::PreparedQueryList(Box::default()),
+        Request::PreparedQueryGet(Box::default()),
+        Request::PreparedQueryExecute(Box::default()),
+        Request::PreparedQueryExplain(Box::default()),
         Request::OperatorRaftGetConfiguration(Box::default()),
         Request::OperatorRaftRemovePeerById(Box::default()),
         Request::OperatorRaftRemovePeerByAddress(Box::default()),

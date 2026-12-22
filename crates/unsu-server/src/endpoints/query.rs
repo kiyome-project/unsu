@@ -1,0 +1,322 @@
+//! `PreparedQuery.Apply`, `List`, `Get`, `Execute` and `Explain` (`rpc.md` §5.1, §9.12, §9.17 s
+//! and u; `http-api.md` §7.2; rulings M4c-Q133 to Q136). `List` and `Get` watch table
+//! `PreparedQueries` and report its index; `Execute` and `Explain` answer `Index` 1.
+
+use std::sync::Arc;
+
+use kiyome_core::Rng;
+use kiyome_rpc::{ErrorReply, Reply};
+use unsu_fsm::{Applied, MessageType};
+use unsu_rpc::{Method, encode_reply};
+use unsu_state::{Data, Snapshot, StateError, Table, TableIndexFor as _};
+use unsu_structs::{
+    CheckServiceNode, DCSpecificRequest, HealthCheck, IndexedPreparedQueries, NodeService,
+    PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse,
+    PreparedQueryExplainResponse, PreparedQueryRequest, PreparedQuerySpecificRequest, ServiceQuery,
+};
+
+use super::catalog::{meta_matches, pairs_match};
+use super::near::by_distance;
+use super::session::DRAWS;
+use super::{RAFT_APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
+use crate::Server;
+
+/// The length of a query ID (`http-api.md` §7.2).
+const ID_LEN: usize = 36;
+
+/// `http-api.md` §7.2, `rpc.md` §3.1: an ID or name that names no query.
+fn not_found() -> ErrorReply {
+    ErrorReply::from("Query not found".to_owned())
+}
+
+/// The queries `found`, nil when there are none (ruling M4c-Q134), and the `PreparedQueries`
+/// index.
+fn listed<'a>(
+    s: &Snapshot,
+    found: impl Iterator<Item = &'a Arc<PreparedQuery>>,
+) -> (Option<Vec<PreparedQuery>>, u64) {
+    let list: Vec<PreparedQuery> = found.map(|q| (**q).clone()).collect();
+    (
+        (!list.is_empty()).then_some(list),
+        s.table_index_for(&[Table::PreparedQueries]),
+    )
+}
+
+fn queries_reply(
+    method: Method,
+    queries: Option<Vec<PreparedQuery>>,
+    meta: &unsu_structs::QueryMeta,
+) -> Reply {
+    let reply = IndexedPreparedQueries {
+        queries,
+        ..IndexedPreparedQueries::default()
+    };
+    encode_reply(method, &reply.with_meta(meta))
+}
+
+/// Whether `service` has every tag of `tags`, and none of the `!`-prefixed ones (ruling
+/// M4c-Q136).
+fn tags_match(tags: Option<&Vec<String>>, service: &NodeService) -> bool {
+    let has = |t: &str| service.tags.iter().flatten().any(|have| have == t);
+    tags.into_iter()
+        .flatten()
+        .all(|t| match t.strip_prefix('!') {
+            Some(absent) => !has(absent),
+            None => has(t),
+        })
+}
+
+/// Whether an instance with `checks` is kept (ruling M4c-Q136): no critical check, nor a
+/// warning one with `OnlyPassing`, among those `IgnoreCheckIDs` does not name.
+fn healthy(q: &ServiceQuery, checks: &[HealthCheck]) -> bool {
+    let ignored = |c: &HealthCheck| {
+        q.ignore_check_i_ds
+            .iter()
+            .flatten()
+            .any(|i| *i == c.check_id)
+    };
+    !checks
+        .iter()
+        .filter(|c| !ignored(c))
+        .any(|c| c.status == "critical" || (q.only_passing && c.status == "warning"))
+}
+
+/// Shuffles `items` with `rng` (Fisher–Yates; ruling M4c-Q128).
+fn shuffle<T>(items: &mut [T], rng: &dyn Rng) {
+    for i in (1..items.len()).rev() {
+        let bound = u64::try_from(i + 1).unwrap_or(u64::MAX);
+        let j = kiyome_core::rng::below(rng, bound).unwrap_or(0);
+        items.swap(i, usize::try_from(j).unwrap_or(i));
+    }
+}
+
+/// The instances `q` answers on `s` for `r` (`http-api.md` §7.2, rulings M4c-Q128, Q136),
+/// shuffled with `rng`, sorted by distance from the source and cut at `Limit`.
+fn instances(
+    s: &Data,
+    q: &ServiceQuery,
+    r: &PreparedQueryExecuteRequest,
+    rng: &dyn Rng,
+) -> Vec<CheckServiceNode> {
+    // ruling: M4c-Q136: none until the mesh and peering phases.
+    if q.connect || r.connect || !q.peer.is_empty() || !q.sameness_group.is_empty() {
+        return Vec::new();
+    }
+    let mut nodes: Vec<CheckServiceNode> = s
+        .service_nodes(&q.service)
+        .filter(|(node, svc)| {
+            meta_matches(node, q.node_meta.as_ref())
+                && pairs_match(svc.meta.as_ref(), q.service_meta.as_ref())
+                && tags_match(q.tags.as_ref(), svc)
+        })
+        .filter_map(|(node, svc)| {
+            let checks: Vec<HealthCheck> = s
+                .instance_checks(&node.node, &svc.id)
+                .map(|c| (**c).clone())
+                .collect();
+            healthy(q, &checks).then(|| CheckServiceNode {
+                node: Some(Box::new((**node).clone())),
+                service: Some(Box::new((**svc).clone())),
+                // ruling: M4c-Q136: the ignored checks too; nil when there is none.
+                checks: (!checks.is_empty()).then_some(checks),
+            })
+        })
+        .collect();
+    shuffle(&mut nodes, rng);
+    // ruling: M4c-Q128: `Source.Node`, else `Service.Near`; `_agent` is the request's agent,
+    // `_ip` sorts nothing.
+    let source = match (r.source.node.as_str(), q.near.as_str()) {
+        ("", "_agent") => r.agent.node.as_str(),
+        ("", "_ip") => "",
+        ("", near) => near,
+        (node, _) => node,
+    };
+    if !source.is_empty() {
+        by_distance(s, source, &mut nodes, |n| {
+            n.node.as_deref().map_or("", |n| n.node.as_str())
+        });
+    }
+    if let Ok(limit) = usize::try_from(r.limit)
+        && limit > 0
+    {
+        nodes.truncate(limit);
+    }
+    nodes
+}
+
+impl Server {
+    /// Creates a query under a new ID and answers the ID, or updates or deletes one and answers
+    /// `""` (`rpc.md` §5.1). `Data::check_prepared_query` refuses a request bare before its
+    /// proposal; an unknown `Session` is proposed and refused by the apply (ruling M4c-Q133).
+    pub(super) async fn query_apply(&self, r: &PreparedQueryRequest) -> Served {
+        let mut r = r.clone();
+        if r.op == "create" {
+            // ruling: M4c-Q133: a new ID, drawn again while taken; a given one is ignored.
+            let snap = self.reader().snapshot();
+            let id = std::iter::repeat_with(|| self.0.ids.generate().to_string())
+                .take(DRAWS)
+                .find(|id| snap.prepared_query(id).is_none())
+                .unwrap_or_default();
+            r.query.get_or_insert_default().id = id;
+        }
+        let checked = self.propose_checked(entry(MessageType::PreparedQuery, &r)?, |s, _| match s
+            .check_prepared_query(&r)
+        {
+            Err(StateError::InvalidSession(_)) | Ok(()) => Ok(()),
+            Err(e) => Err(e),
+        });
+        let committed = match checked.await.map_err(|e| refused(RAFT_APPLY_FAILED, e))? {
+            Ok(committed) => committed,
+            Err(e) => return Err(ErrorReply::from(e.to_string()).into()),
+        };
+        let reply = match committed.applied {
+            Applied::Id(id) => encode_reply(Method::PreparedQueryApply, &id),
+            // rpc.md §9.12; ruling: M4c-Q133.
+            Applied::Error(text) => Err(failed(RAFT_APPLY_FAILED, text)),
+            other => Err(unexpected(&other)),
+        };
+        Ok(reply?)
+    }
+
+    /// Every query, by ID; `Filter` is ignored (`rpc.md` §9.17 s).
+    pub(super) async fn query_list(&self, r: &DCSpecificRequest) -> Reply {
+        let (queries, meta) = self
+            .read(r.min_query_index, r.max_query_time, |s, set| {
+                set.table(Table::PreparedQueries);
+                listed(s, s.prepared_queries())
+            })
+            .await;
+        queries_reply(Method::PreparedQueryList, queries, &meta)
+    }
+
+    /// The query with ID `QueryID` (ruling M4c-Q134); an unknown one is refused at once, also
+    /// by a blocking read.
+    pub(super) async fn query_get(&self, r: &PreparedQuerySpecificRequest) -> Reply {
+        let id = r.query_id.as_str();
+        if id.len() != ID_LEN {
+            // http-api.md §7.2
+            return Err(ErrorReply::from(
+                "failed prepared query lookup: index error: UUID must be 36 characters".to_owned(),
+            ));
+        }
+        let (queries, meta) = self
+            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+                set.table(Table::PreparedQueries);
+                let found = s.prepared_query(id).filter(|q| q.id == id);
+                match found {
+                    Some(q) => {
+                        let (queries, index) = listed(s, std::iter::once(q));
+                        (Ok(queries), index)
+                    }
+                    None => (Err(not_found()), 0),
+                }
+            })
+            .await?;
+        queries_reply(Method::PreparedQueryGet, queries, &meta)
+    }
+
+    /// The instances of the query `QueryIDOrName` names (`http-api.md` §7.2, ruling M4c-Q136),
+    /// with `Index` 1.
+    pub(super) async fn query_execute(&self, r: &PreparedQueryExecuteRequest) -> Reply {
+        let rng = &*self.0.rng;
+        let datacenter = &self.0.config.datacenter;
+        let (reply, meta) = self
+            .read_or_fail(0, r.max_query_time, |s, _| {
+                let Some(q) = s.resolve_query(&r.query_id_or_name) else {
+                    return (Err(not_found()), 1);
+                };
+                let nodes = instances(s, &q.service, r, rng);
+                let reply = PreparedQueryExecuteResponse {
+                    service: q.service.service,
+                    nodes: (!nodes.is_empty()).then_some(nodes),
+                    dns: q.dns,
+                    // http-api.md §7.2: missing failover datacenters are skipped.
+                    datacenter: datacenter.clone(),
+                    ..PreparedQueryExecuteResponse::default()
+                };
+                // http-api.md §7.2; ruling: M4c-Q134.
+                (Ok(reply), 1)
+            })
+            .await?;
+        encode_reply(Method::PreparedQueryExecute, &reply.with_meta(&meta))
+    }
+
+    /// The query `QueryIDOrName` names, a template expanded for it (`http-api.md` §7.2), with
+    /// `Index` 1.
+    pub(super) async fn query_explain(&self, r: &PreparedQueryExecuteRequest) -> Reply {
+        let (query, meta) = self
+            .read_or_fail(0, r.max_query_time, |s, _| {
+                let q = s.resolve_query(&r.query_id_or_name).ok_or_else(not_found);
+                // http-api.md §7.2; ruling: M4c-Q134.
+                (q, 1)
+            })
+            .await?;
+        let reply = PreparedQueryExplainResponse {
+            query,
+            ..PreparedQueryExplainResponse::default()
+        };
+        encode_reply(Method::PreparedQueryExplain, &reply.with_meta(&meta))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiyome_testkit::SeededRng;
+
+    use super::*;
+
+    fn svc(tags: &[&str]) -> NodeService {
+        NodeService {
+            tags: Some(tags.iter().map(|t| (*t).to_owned()).collect()),
+            ..NodeService::default()
+        }
+    }
+
+    fn checks(statuses: &[(&str, &str)]) -> Vec<HealthCheck> {
+        statuses
+            .iter()
+            .map(|(id, s)| HealthCheck {
+                check_id: (*id).into(),
+                status: (*s).into(),
+                ..HealthCheck::default()
+            })
+            .collect()
+    }
+
+    // req: PQ-001
+    #[test]
+    fn tags_and_health_follow_http_api_7_2() {
+        let want = |t: &[&str]| t.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+        let tags = want(&["a", "!b"]);
+        assert!(tags_match(Some(&tags), &svc(&["a"])));
+        assert!(!tags_match(Some(&tags), &svc(&["a", "b"])));
+        assert!(!tags_match(Some(&tags), &svc(&["c"])));
+        assert!(tags_match(None, &svc(&[])));
+
+        let mut q = ServiceQuery::default();
+        let (warn, crit) = (checks(&[("w", "warning")]), checks(&[("c", "critical")]));
+        assert!(healthy(&q, &warn) && !healthy(&q, &crit));
+        q.only_passing = true;
+        assert!(!healthy(&q, &warn));
+        assert!(healthy(&q, &checks(&[("p", "passing")])));
+        q.ignore_check_i_ds = Some(want(&["w", "c"]));
+        assert!(healthy(&q, &warn) && healthy(&q, &crit));
+    }
+
+    // req: ARC-7
+    #[test]
+    fn shuffle_permutes_with_the_rng() {
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..16 {
+            let mut items = [1, 2, 3, 4];
+            shuffle(&mut items, &SeededRng::new(seed));
+            let mut sorted = items;
+            sorted.sort_unstable();
+            assert_eq!(sorted, [1, 2, 3, 4]);
+            seen.insert(items);
+        }
+        assert!(seen.len() > 1, "{seen:?}");
+        let mut empty: [u8; 0] = [];
+        shuffle(&mut empty, &SeededRng::new(0));
+    }
+}

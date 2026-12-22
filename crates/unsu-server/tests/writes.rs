@@ -26,8 +26,8 @@ use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     DeregisterRequest, DirEntry, HealthCheck, IndexedSessions, KVSRequest, Node, NodeService,
-    RegisterRequest, Session, SessionRequest, SessionSpecificRequest, TxnError, TxnKVOp, TxnNodeOp,
-    TxnOp, TxnRequest, TxnResponse,
+    PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceQuery, Session, SessionRequest,
+    SessionSpecificRequest, TxnError, TxnKVOp, TxnNodeOp, TxnOp, TxnRequest, TxnResponse,
 };
 
 const SECOND: i64 = 1_000_000_000;
@@ -520,6 +520,7 @@ fn rpc_error_texts_match_http_api() {
             None
         );
         catalog_rows(&c, &mut raw).await?;
+        query_rows(&c, &mut raw).await?;
         raw.driver.abort();
         Ok(())
     });
@@ -582,6 +583,108 @@ async fn catalog_rows(c: &Cluster, raw: &mut Raw) -> Result {
             (error.as_str(), reply.as_slice()),
             (text.as_str(), &[0x80][..])
         );
+        assert_eq!(
+            (index(c), last_log(c)),
+            (before, log.map(|l| l + entries)),
+            "{text}"
+        );
+        let (error, _) = raw.call("Status.Leader", &EMPTY_MAP).await?;
+        assert_eq!(error, "");
+    }
+    Ok(())
+}
+
+/// The `PreparedQuery` rows of [`rpc_error_texts_match_http_api`] (ruling M4c-Q133): refused
+/// bare before the proposal, except an unknown session, which takes a Raft entry and gets the
+/// apply's prefix (rpc.md §9.12); each with the body `{}`.
+async fn query_rows(c: &Cluster, raw: &mut Raw) -> Result {
+    let unknown = "4f6d2b1a-0000-4000-8000-00000000abcd";
+    let q = |name: &str, service: &str| PreparedQuery {
+        name: name.into(),
+        service: ServiceQuery {
+            service: service.into(),
+            ..ServiceQuery::default()
+        },
+        ..PreparedQuery::default()
+    };
+    let body = |op: &str, q: PreparedQuery| {
+        enc(&PreparedQueryRequest {
+            op: op.into(),
+            query: Some(Box::new(q)),
+            ..PreparedQueryRequest::default()
+        })
+    };
+    let mut nearest = q("n", "web");
+    nearest.service.failover.nearest_n = -1;
+    let mut bad_type = q("bad", "web");
+    bad_type.template.r#type = "x".into();
+    let rows = [
+        // rpc.md §9.12.
+        (
+            body(
+                "create",
+                PreparedQuery {
+                    session: unknown.into(),
+                    ..q("s", "web")
+                },
+            ),
+            format!("raft apply failed: invalid session \"{unknown}\""),
+            1,
+        ),
+        // http-api.md §7.2.
+        (
+            body("create", q("", "web")),
+            "Invalid prepared query: Must be bound to a session".into(),
+            0,
+        ),
+        (
+            body("create", q("x", "")),
+            "Invalid prepared query: Must provide a Service name to query".into(),
+            0,
+        ),
+        (
+            body("create", nearest),
+            "Invalid prepared query: Bad NearestN '-1', must be >= 0".into(),
+            0,
+        ),
+        (
+            body(
+                "update",
+                PreparedQuery {
+                    id: unknown.into(),
+                    ..q("u", "web")
+                },
+            ),
+            format!("Cannot modify non-existent prepared query: '{unknown}'"),
+            0,
+        ),
+        (
+            body(
+                "update",
+                PreparedQuery {
+                    id: "q1".into(),
+                    ..q("u", "web")
+                },
+            ),
+            "Prepared Query lookup failed: failed prepared query lookup: index error: UUID must \
+             be 36 characters"
+                .into(),
+            0,
+        ),
+        (
+            body("create", bad_type),
+            "failed compiling template: Bad Template.Type 'x'".into(),
+            0,
+        ),
+    ];
+    for (body, text, entries) in rows {
+        let (before, log) = (index(c), last_log(c));
+        let (error, reply) = raw.call("PreparedQuery.Apply", &body).await?;
+        assert_eq!(
+            (error.as_str(), reply.as_slice()),
+            (text.as_str(), &[0x80][..])
+        );
+        // A refused apply moves no store index.
         assert_eq!(
             (index(c), last_log(c)),
             (before, log.map(|l| l + entries)),

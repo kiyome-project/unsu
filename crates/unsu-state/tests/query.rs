@@ -566,3 +566,152 @@ fn deleting_a_same_named_query_keeps_the_other_name_entry() {
     let snap = run(&mut store, 12, "delete", query(2, "dup", "b")).unwrap();
     assert!(snap.prepared_query("dup").is_none());
 }
+
+fn strs(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// `geo-` of the `query` scenario: `Service` `${match(1)}`, `Tags` [`${match(2)}`], `Near`
+/// `ext-3`.
+fn geo(n: u8) -> PreparedQuery {
+    let mut q = template(query(n, "geo-", "${match(1)}"), "^geo-(.*?)-(.*)$");
+    q.service.tags = Some(strs(&["${match(2)}"]));
+    q.service.near = "ext-3".into();
+    q
+}
+
+// req: PQ-001
+#[test]
+fn expand_query_follows_http_api_7_2() {
+    // http-api.md §7.2, `create-template-vars`: the five tags, `RemoveEmptyTags` true.
+    let mut vars = template(query(1, "var-", "web"), "^var-(.*)$");
+    vars.template.remove_empty_tags = true;
+    vars.service.tags = Some(strs(&[
+        "${match(1)}",
+        "${name.full}",
+        "${name.prefix}",
+        "${name.suffix}",
+        "${match(0)}",
+    ]));
+    let tags = |q: PreparedQuery| q.service.tags.unwrap();
+    let got = unsu_state::expand_query(&vars, "var-abc");
+    assert_eq!(
+        (got.id.as_str(), got.name.as_str()),
+        (id(1).as_str(), "var-")
+    );
+    assert_eq!(got.service.service, "web");
+    assert_eq!(tags(got), ["abc", "var-abc", "var-", "abc", "var-abc"]);
+    assert_eq!(tags(unsu_state::expand_query(&vars, "var-")), ["var-"; 3]);
+
+    // `explain-template-geo`, `-nomatch` and `-prefix`: no match gives empty captures.
+    let geo = geo(2);
+    let got = unsu_state::expand_query(&geo, "geo-web-v1");
+    assert_eq!(
+        (got.service.service.as_str(), got.service.near.as_str()),
+        ("web", "ext-3")
+    );
+    assert_eq!(tags(got), ["v1"]);
+    for name in ["geo-web", "geo-"] {
+        let got = unsu_state::expand_query(&geo, name);
+        assert_eq!(got.service.service, "", "{name}");
+        assert_eq!(tags(got), [""], "{name}");
+    }
+
+    // The name variables, in every string of `Service`; ruling: M4c-Q135: anything else stays.
+    let mut all = template(
+        query(3, "pre-", "${name.full}|${name.prefix}|${name.suffix}"),
+        "",
+    );
+    let s = &mut all.service;
+    s.near = "${name.suffix}".into();
+    s.peer = "${nope}".into();
+    s.sameness_group = "${name.full".into();
+    s.ignore_check_i_ds = Some(strs(&["c-${name.suffix}"]));
+    s.failover.datacenters = Some(strs(&["${match(1)}dc"]));
+    s.node_meta = Some([("${name.suffix}".to_owned(), "${name.suffix}".to_owned())].into());
+    s.service_meta = Some([("k".to_owned(), "${name.prefix}".to_owned())].into());
+    let got = unsu_state::expand_query(&all, "pre-x").service;
+    assert_eq!(got.service, "pre-x|pre-|x");
+    assert_eq!(
+        (
+            got.near.as_str(),
+            got.peer.as_str(),
+            got.sameness_group.as_str()
+        ),
+        ("x", "${nope}", "${name.full")
+    );
+    assert_eq!(got.ignore_check_i_ds.unwrap(), ["c-x"]);
+    assert_eq!(got.failover.datacenters.unwrap(), ["dc"]);
+    // The keys of the meta maps stay as written.
+    let node_meta: Vec<_> = got.node_meta.unwrap().into_iter().collect();
+    assert_eq!(node_meta, [("${name.suffix}".to_owned(), "x".to_owned())]);
+    assert_eq!(got.service_meta.unwrap()["k"], "pre-");
+    // Not a template: itself.
+    let plain = query(4, "plain", "${name.full}");
+    assert_eq!(unsu_state::expand_query(&plain, "plain"), plain);
+}
+
+// req: PQ-001
+#[test]
+fn resolve_query_tries_id_then_static_name_then_template() {
+    let mut store = Store::new();
+    run(&mut store, 1, "create", geo(1)).unwrap();
+    run(&mut store, 2, "create", query(2, "geo-web-v1", "api")).unwrap();
+    let snap = store.snapshot();
+    // http-api.md §7.2 `explain-static-over-template`.
+    let q = snap.resolve_query("geo-web-v1").unwrap();
+    assert_eq!((q.id, q.service.service), (id(2), "api".to_owned()));
+    let q = snap.resolve_query("geo-db-v2").unwrap();
+    assert_eq!((q.id, q.service.service), (id(1), "db".to_owned()));
+    // ruling: M4c-Q134: a template is expanded even for its own name.
+    assert_eq!(snap.resolve_query("geo-").unwrap().service.service, "");
+    // By ID, as stored.
+    assert_eq!(
+        snap.resolve_query(&id(1)).unwrap(),
+        **snap.prepared_query(&id(1)).unwrap()
+    );
+    assert_eq!(snap.resolve_query("nope"), None);
+
+    // An empty-named template answers any name.
+    let all = template(query(3, "", "${name.full}"), "");
+    let snap = run(&mut store, 3, "create", all).unwrap();
+    assert_eq!(snap.resolve_query("nope").unwrap().service.service, "nope");
+    assert_eq!(snap.resolve_query("geo-x-y").unwrap().id, id(1));
+}
+
+// req: PQ-001
+#[test]
+fn check_prepared_query_refuses_what_the_apply_refuses() {
+    let mut store = Store::new();
+    session(&mut store, 1);
+    run(&mut store, 2, "create", query(1, "a", "web")).unwrap();
+    let snap = store.snapshot();
+    let cases = [
+        ("create", query(2, "", "web")),
+        ("create", query(2, "b", "")),
+        ("create", query(1, "b", "web")),
+        (
+            "create",
+            PreparedQuery {
+                session: "nope".into(),
+                ..query(2, "b", "web")
+            },
+        ),
+        ("update", query(9, "a", "web")),
+        (
+            "update",
+            PreparedQuery {
+                id: "q1".into(),
+                ..query(1, "a", "web")
+            },
+        ),
+        ("delete", query(9, "", "")),
+        ("frob", query(2, "b", "web")),
+    ];
+    for (op, q) in cases {
+        // A refused write commits nothing, so every case runs at index 3.
+        let want = run(&mut store, 3, op, q.clone()).map(drop);
+        assert!(want.is_err(), "{op}");
+        assert_eq!(snap.check_prepared_query(&req(op, q)), want, "{op}");
+    }
+}

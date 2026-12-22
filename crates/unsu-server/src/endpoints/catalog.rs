@@ -63,9 +63,17 @@ pub(super) fn service_node(node: &Node, service: &NodeService) -> ServiceNode {
 
 /// Whether `node` has every pair of `filters` (`NodeMetaFilters`; ruling M4c-Q127).
 pub(super) fn meta_matches(node: &Node, filters: Option<&IndexMap<String, String>>) -> bool {
-    filters.is_none_or(|f| {
+    pairs_match(node.meta.as_ref(), filters)
+}
+
+/// Whether `have` holds every pair of `want`; anything matches without `want`.
+pub(super) fn pairs_match(
+    have: Option<&IndexMap<String, String>>,
+    want: Option<&IndexMap<String, String>>,
+) -> bool {
+    want.is_none_or(|f| {
         f.iter()
-            .all(|(k, v)| node.meta.as_ref().and_then(|m| m.get(k)) == Some(v))
+            .all(|(k, v)| have.and_then(|m| m.get(k)) == Some(v))
     })
 }
 

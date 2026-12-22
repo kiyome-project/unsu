@@ -8,6 +8,7 @@ mod health;
 mod kvs;
 mod near;
 mod operator;
+mod query;
 mod read;
 mod session;
 mod txn;
@@ -463,6 +464,11 @@ impl Server {
             Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),
             Request::CoordinateListNodes(r) => Ok(self.coordinate_list_nodes(r).await?),
             Request::CoordinateNode(r) => Ok(self.coordinate_node(r).await?),
+            Request::PreparedQueryApply(r) => self.query_apply(r).await,
+            Request::PreparedQueryList(r) => Ok(self.query_list(r).await?),
+            Request::PreparedQueryGet(r) => Ok(self.query_get(r).await?),
+            Request::PreparedQueryExecute(r) => Ok(self.query_execute(r).await?),
+            Request::PreparedQueryExplain(r) => Ok(self.query_explain(r).await?),
             Request::OperatorRaftGetConfiguration(_) => Ok(self.raft_configuration()?),
             Request::OperatorRaftRemovePeerById(r) => self.remove_peer(r, true).await,
             Request::OperatorRaftRemovePeerByAddress(r) => self.remove_peer(r, false).await,
@@ -534,7 +540,8 @@ impl Drop for Counted<'_> {
     }
 }
 
-/// The prefix of a state refusal of `KVS.Apply` (`rpc.md` §9.12; ruling M4c-Q65).
+/// The prefix of a state refusal of `KVS.Apply` and `PreparedQuery.Apply` (`rpc.md` §9.12;
+/// rulings M4c-Q65, Q133).
 pub(crate) const RAFT_APPLY_FAILED: &str = "raft apply failed: ";
 /// The prefix of a state refusal of `Session.Apply` (`rpc.md` §9.12; ruling M4c-Q65).
 pub(crate) const APPLY_FAILED: &str = "apply failed: ";

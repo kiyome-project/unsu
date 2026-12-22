@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use unsu_structs::{
     AutopilotSetConfigRequest, ChecksInStateRequest, CoordinateUpdateRequest, DCSpecificRequest,
     DatacentersRequest, DeregisterRequest, FeatureGateGetRequest, KVSRequest, KeyListRequest,
-    KeyRequest, NodeSpecificRequest, RaftRemovePeerRequest, RegisterRequest,
-    ServiceSpecificRequest, SessionRequest, SessionSpecificRequest, TxnRequest,
+    KeyRequest, NodeSpecificRequest, PreparedQueryExecuteRequest, PreparedQueryRequest,
+    PreparedQuerySpecificRequest, RaftRemovePeerRequest, RegisterRequest, ServiceSpecificRequest,
+    SessionRequest, SessionSpecificRequest, TxnRequest,
 };
 
 use crate::decode::decode_body;
@@ -93,6 +94,16 @@ pub enum Request {
     CoordinateListNodes(Box<DCSpecificRequest>),
     /// `Coordinate.Node`.
     CoordinateNode(Box<NodeSpecificRequest>),
+    /// `PreparedQuery.Apply`.
+    PreparedQueryApply(Box<PreparedQueryRequest>),
+    /// `PreparedQuery.List`.
+    PreparedQueryList(Box<DCSpecificRequest>),
+    /// `PreparedQuery.Get`.
+    PreparedQueryGet(Box<PreparedQuerySpecificRequest>),
+    /// `PreparedQuery.Execute`.
+    PreparedQueryExecute(Box<PreparedQueryExecuteRequest>),
+    /// `PreparedQuery.Explain`.
+    PreparedQueryExplain(Box<PreparedQueryExecuteRequest>),
     /// `Operator.RaftGetConfiguration`.
     OperatorRaftGetConfiguration(Box<DCSpecificRequest>),
     /// `Operator.RaftRemovePeerByID`.
@@ -164,6 +175,11 @@ impl Request {
             Self::CoordinateListDatacenters(_) => Method::CoordinateListDatacenters,
             Self::CoordinateListNodes(_) => Method::CoordinateListNodes,
             Self::CoordinateNode(_) => Method::CoordinateNode,
+            Self::PreparedQueryApply(_) => Method::PreparedQueryApply,
+            Self::PreparedQueryList(_) => Method::PreparedQueryList,
+            Self::PreparedQueryGet(_) => Method::PreparedQueryGet,
+            Self::PreparedQueryExecute(_) => Method::PreparedQueryExecute,
+            Self::PreparedQueryExplain(_) => Method::PreparedQueryExplain,
             Self::OperatorRaftGetConfiguration(_) => Method::OperatorRaftGetConfiguration,
             Self::OperatorRaftRemovePeerById(_) => Method::OperatorRaftRemovePeerById,
             Self::OperatorRaftRemovePeerByAddress(_) => Method::OperatorRaftRemovePeerByAddress,
@@ -182,6 +198,7 @@ impl Request {
             | Self::CatalogListNodes(r)
             | Self::CatalogListServices(r)
             | Self::CoordinateListNodes(r)
+            | Self::PreparedQueryList(r)
             | Self::OperatorRaftGetConfiguration(r)
             | Self::OperatorAutopilotGetConfiguration(r) => &r.datacenter,
             Self::CatalogRegister(r) => &r.datacenter,
@@ -208,6 +225,9 @@ impl Request {
             }
             Self::OperatorAutopilotSetConfiguration(r) => &r.datacenter,
             Self::OperatorFeatureGateGet(r) => &r.datacenter,
+            Self::PreparedQueryApply(r) => &r.datacenter,
+            Self::PreparedQueryGet(r) => &r.datacenter,
+            Self::PreparedQueryExecute(r) | Self::PreparedQueryExplain(r) => &r.datacenter,
         }
     }
 
@@ -229,7 +249,14 @@ impl Request {
             | Self::CoordinateNode(r) => read_options!(r),
             Self::CatalogListNodes(r)
             | Self::CatalogListServices(r)
-            | Self::CoordinateListNodes(r) => read_options!(r),
+            | Self::CoordinateListNodes(r)
+            | Self::PreparedQueryList(r) => read_options!(r),
+            Self::PreparedQueryGet(r) => read_options!(r),
+            // ruling: M4c-Q134: `Index` 1 whatever the state, so never blocking.
+            Self::PreparedQueryExecute(r) | Self::PreparedQueryExplain(r) => Some(ReadOptions {
+                min_query_index: 0,
+                ..read_options!(r)?
+            }),
             Self::OperatorFeatureGateGet(r) => read_options!(r),
             // ruling: M4c-Q99: not index-based, so never blocking (rpc.md §9.17 q).
             Self::OperatorRaftGetConfiguration(r) | Self::OperatorAutopilotGetConfiguration(r) => {
@@ -251,6 +278,7 @@ impl Request {
             | Self::TxnApply(_)
             | Self::CoordinateUpdate(_)
             | Self::CoordinateListDatacenters(_)
+            | Self::PreparedQueryApply(_)
             | Self::OperatorRaftRemovePeerById(_)
             | Self::OperatorRaftRemovePeerByAddress(_)
             | Self::OperatorAutopilotSetConfiguration(_) => None,
@@ -292,6 +320,11 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
         Method::CoordinateListDatacenters => Request::CoordinateListDatacenters(decode_body(body)?),
         Method::CoordinateListNodes => Request::CoordinateListNodes(decode_body(body)?),
         Method::CoordinateNode => Request::CoordinateNode(decode_body(body)?),
+        Method::PreparedQueryApply => Request::PreparedQueryApply(decode_body(body)?),
+        Method::PreparedQueryList => Request::PreparedQueryList(decode_body(body)?),
+        Method::PreparedQueryGet => Request::PreparedQueryGet(decode_body(body)?),
+        Method::PreparedQueryExecute => Request::PreparedQueryExecute(decode_body(body)?),
+        Method::PreparedQueryExplain => Request::PreparedQueryExplain(decode_body(body)?),
         Method::OperatorRaftGetConfiguration => {
             Request::OperatorRaftGetConfiguration(decode_body(body)?)
         }
