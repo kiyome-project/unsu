@@ -27,11 +27,11 @@ use tokio::time::Instant;
 use unsu_state::{IndexKey, Table, TableIndexFor as _};
 use unsu_structs::{
     ChecksInStateRequest, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest,
-    HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks, IndexedNodeServiceList,
-    IndexedNodeServices, IndexedNodes, IndexedPreparedQueries, IndexedServiceNodes,
-    IndexedServices, NodeService, NodeSpecificRequest, PreparedQuery, PreparedQueryRequest,
-    QueryMeta, QuerySource, RegisterRequest, ServiceQuery, ServiceSpecificRequest, TxnOp,
-    TxnRequest, TxnResponse, TxnServiceOp, Weights,
+    DeregisterRequest, HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks,
+    IndexedNodeServiceList, IndexedNodeServices, IndexedNodes, IndexedPreparedQueries,
+    IndexedServiceNodes, IndexedServices, NodeService, NodeSpecificRequest, PreparedQuery,
+    PreparedQueryRequest, QueryMeta, QuerySource, RegisterRequest, ServiceQuery,
+    ServiceSpecificRequest, TxnOp, TxnRequest, TxnResponse, TxnServiceOp, Weights,
 };
 
 /// "At once", on a pool already used.
@@ -608,6 +608,17 @@ fn service_weights_default_on_every_write_path() {
 /// `Catalog.Register` `write` 1 s later, and returns the index before, the reply's index and
 /// its time from the send (`http-api.md` §3.4.2 runs W, W2, W3).
 async fn wake(method: &'static str, arg: &'static str, write: Vec<u8>) -> (u64, u64, Duration) {
+    let (before, reply, took) = wake_on(method, arg, "Catalog.Register", write).await;
+    (before, de::<QueryMeta>(&reply).index, took)
+}
+
+/// [`wake`] with the write `write_method`; returns the reply itself.
+async fn wake_on(
+    method: &'static str,
+    arg: &'static str,
+    write_method: &str,
+    write: Vec<u8>,
+) -> (u64, Vec<u8>, Duration) {
     let wait = Duration::from_secs(6);
     let (first, _) = timed(1, method, &body(method, arg, &Q::default())).await;
     let before = de::<QueryMeta>(&first).index;
@@ -619,11 +630,11 @@ async fn wake(method: &'static str, arg: &'static str, write: Vec<u8>) -> (u64, 
     let blocked = tokio::spawn(async move { timed(1, method, &body(method, arg, &q)).await });
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(
-        rpc(&addr(1), "Catalog.Register", &write).await.unwrap(),
+        rpc(&addr(1), write_method, &write).await.unwrap(),
         EMPTY_MAP
     );
     let (reply, took) = blocked.await.unwrap();
-    (before, de::<QueryMeta>(&reply).index, took)
+    (before, reply, took)
 }
 
 fn woke(method: &str, (before, after, took): (u64, u64, Duration)) {
@@ -699,6 +710,24 @@ fn catalog_indexes_and_wakes_follow_http_api_3_4_2() {
             "Health.ChecksInState",
             wake("Health.ChecksInState", "any", status).await,
         );
+        // ruling: M4c-Q148: a deregistration answers a blocked node read at once, with the
+        // index 1 of an unknown node (http-api.md §4.3) and no node.
+        for method in ["Catalog.NodeServices", "Catalog.NodeServiceList"] {
+            let gone = enc(&DeregisterRequest {
+                node: "n-b".into(),
+                datacenter: "dc1".into(),
+                ..DeregisterRequest::default()
+            });
+            let (before, reply, took) = wake_on(method, "n-b", "Catalog.Deregister", gone).await;
+            assert!(before > 1, "{method}");
+            assert_meta(method, &reply, 1);
+            assert_eq!(entries(method, &reply), None, "{method}");
+            assert!(
+                took >= Duration::from_secs(1) && took <= Duration::from_millis(1200),
+                "{method}: {took:?}"
+            );
+            write_all(1, state()).await?;
+        }
         Ok(())
     });
     sim.run().unwrap();

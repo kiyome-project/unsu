@@ -43,7 +43,9 @@ fn clamped(max_query_time: i64) -> u64 {
 
 /// Runs `run` on the latest snapshot and answers when the index it reports is above
 /// `min_index`, at once for `min_index` 0, or when `wait` has passed. Between runs it waits
-/// for a change to what `run` put in the watch set (ruling M4c-Q58).
+/// for a change to what `run` put in the watch set (ruling M4c-Q58). A rerun after a wake that
+/// reports an index below `min_index` answers at once: what it watched went away, as a
+/// deregistered node reports 1 (`http-api.md` §4.3; ruling M4c-Q148).
 ///
 /// A restore wakes it with the answer it had (`http-api.md` §3.4.3 run R).
 ///
@@ -73,6 +75,10 @@ pub(crate) async fn block<T>(
         set = WatchSet::new();
         answer = run(&snapshot, &mut set);
         index = snapshot.index();
+        // ruling: M4c-Q148
+        if answer.1 < min_index {
+            break;
+        }
     }
     answer
 }
