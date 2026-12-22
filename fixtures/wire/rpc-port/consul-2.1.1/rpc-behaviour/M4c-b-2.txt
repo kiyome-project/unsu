@@ -1,0 +1,58 @@
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-3  00000000-0000-4000-8000-000000000003  10.89.233.13:8300  leader    true   3             27            -
+server-1  00000000-0000-4000-8000-000000000001  10.89.233.11:8300  follower  true   3             27            0 commits
+server-2  00000000-0000-4000-8000-000000000002  10.89.233.12:8300  follower  true   3             27            0 commits
+# 06:17:43 leader 10.89.233.13, follower 10.89.233.11
+# 06:17:43 b1. save and restore on the leader and on a follower (archive saved from each first)
+save AllowStale=False header 44 bytes: reply header after 0.03 s, 3673 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 27, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save AllowStale=False header 44 bytes: reply header after - s, 0 bytes after it, probe gave up (no close) after 30.04 s; archive starts -; reply null
+save (half-closed after the header) AllowStale=False header 44 bytes: reply header after 0.03 s, 4114 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 31, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save (half-closed after the header) AllowStale=False header 44 bytes: reply header after 0.03 s, 4133 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 31, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+restore of 3673 bytes AllowStale=False header 44 bytes: reply header after 0.15 s, 0 bytes after it, server closed after 0.15 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+restore of 3673 bytes AllowStale=False header 44 bytes: reply header after 0.16 s, 0 bytes after it, server closed after 0.16 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+# 06:18:16 b2. AllowStale true: restore on the leader and on a follower, save on a follower
+restore of 3673 bytes AllowStale=True header 44 bytes: reply header after 0.01 s, 0 bytes after it, error Connection reset by peer after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "stale not allowed for restore", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+restore of 3673 bytes AllowStale=True header 44 bytes: reply header after 0.01 s, 0 bytes after it, error Connection reset by peer after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "stale not allowed for restore", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save AllowStale=True header 44 bytes: reply header after 0.03 s, 3690 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 37, "KnownLeader": true, "LastContact": 9717120, "NotModified": false, "ResultsFilteredByACLs": false}
+save (half-closed after the header) AllowStale=True header 44 bytes: reply header after 0.03 s, 3671 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 37, "KnownLeader": true, "LastContact": 3614886, "NotModified": false, "ResultsFilteredByACLs": false}
+# 06:18:17 b3. header size: save requests whose 0x05 header is exactly N bytes, on the leader
+save with a header of 511 bytes (Token 465 bytes): 3771 bytes back, server closed after 0.03 s; reply header {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 37, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save with a header of 512 bytes (Token 466 bytes): 3793 bytes back, server closed after 0.02 s; reply header {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 37, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save with a header of 513 bytes (Token 467 bytes): 3777 bytes back, server closed after 0.02 s; reply header {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 37, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save with a header of 1024 bytes (Token 978 bytes): 3785 bytes back, server closed after 0.03 s; reply header {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 37, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save with a header of 4096 bytes (Token 4050 bytes): 3785 bytes back, server closed after 0.02 s; reply header {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 37, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save with a header of 65536 bytes (Token 65490 bytes): 3779 bytes back, server closed after 0.02 s; reply header {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 37, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save with a header of 1048576 bytes (Token 1048528 bytes): 3776 bytes back, server closed after 0.03 s; reply header {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 37, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save with a header of 4194304 bytes (Token 4194256 bytes): 3988 bytes back, server closed after 0.06 s; reply header {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 38, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+2026-12-22T06:18:18.316Z [INFO]  agent.fsm: snapshot created: duration="98.127µs"
+2026-12-22T06:18:18.316Z [INFO]  agent.server.raft: starting snapshot up to: index=37
+2026-12-22T06:18:18.316Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-37-1797920298316.tmp
+2026-12-22T06:18:18.329Z [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-37-1797920298268
+2026-12-22T06:18:18.330Z [INFO]  agent.server.raft: snapshot complete up to: index=37
+2026-12-22T06:18:18.339Z [INFO]  agent.fsm: snapshot created: duration="89.054µs"
+2026-12-22T06:18:18.339Z [INFO]  agent.server.raft: starting snapshot up to: index=37
+2026-12-22T06:18:18.339Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-37-1797920298339.tmp
+2026-12-22T06:18:18.352Z [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-37-1797920298290
+2026-12-22T06:18:18.352Z [INFO]  agent.server.raft: snapshot complete up to: index=37
+2026-12-22T06:18:18.390Z [INFO]  agent.fsm: snapshot created: duration="93.708µs"
+2026-12-22T06:18:18.390Z [INFO]  agent.server.raft: starting snapshot up to: index=37
+2026-12-22T06:18:18.390Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-37-1797920298390.tmp
+2026-12-22T06:18:18.405Z [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-37-1797920298316
+2026-12-22T06:18:18.405Z [INFO]  agent.server.raft: snapshot complete up to: index=37
+2026-12-22T06:18:18.544Z [INFO]  agent.fsm: snapshot created: duration="77.393µs"
+2026-12-22T06:18:18.544Z [INFO]  agent.server.raft: starting snapshot up to: index=38
+2026-12-22T06:18:18.544Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-38-1797920298544.tmp
+2026-12-22T06:18:18.558Z [INFO]  agent.server.raft.snapshot: reaping snapshot: path=/consul/data/raft/snapshots/2-37-1797920298339
+2026-12-22T06:18:18.558Z [INFO]  agent.server.raft: snapshot complete up to: index=38
+# 06:18:18 b4. no leader after a loss: stop the leader and one follower, wait 60 s, probe the last server
+time="2026-12-22T07:18:29+01:00" level=warning msg="StopSignal SIGTERM failed to stop container m4c1-s3 in 10 seconds, resorting to SIGKILL"
+Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (No cluster leader)
+save AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No cluster leader", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+restore of 3673 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, error Connection reset by peer after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No cluster leader", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No cluster leader", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+restore of 3673 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, error Connection reset by peer after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No cluster leader", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+# 06:19:41 b5. no leader, never elected: a server alone with bootstrap_expect 2
+save AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No cluster leader", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+restore of 3673 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, error Connection reset by peer after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No cluster leader", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+save AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, server closed after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No cluster leader", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+restore of 3673 bytes AllowStale=False header 44 bytes: reply header after 0.01 s, 0 bytes after it, error Connection reset by peer after 0.01 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "No cluster leader", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}

@@ -1,0 +1,19 @@
+# Facts of the M4c task 1 runs in this directory (files M4c-*), docs/protocol/rpc.md sections 9.10 to 9.15
+# and http-api.md 3.4.3 (CR-1, CR-2). The older files here (A*, B*, E*, errors-*, I3-*, L-*, S-*) are the
+# M4a task 4 runs, described in rpc.md section 9.8.
+captured = "2026-12-22T06:09Z to 06:39Z"
+consul_image = "docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04"
+consul_version = "2.1.1"
+probe_image = "docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
+decoder_image = "ghcr.io/kiyome-project/kiyome-dev@sha256:c8287067b82283c761851d4fcf9e859c8ed1d6e76fd74b93e78429c95b639492"
+podman = "5.4.2"
+driver = "m4c-probes.sh ITEM RUN (items a, b, c, d, ef; runs 1 and 2 of each)"
+# Isolation: one podman network created with --internal (unsu-m4c1, 10.89.233.0/24), static addresses,
+# joins by address only, no published port, no agent or probe on any other network; the decoder ran with
+# --network none. The agents' update check failed to resolve its host (logged in M4c-c-*, M4c-d-*), which
+# shows there was no route out. All containers (prefix m4c1-) and the network were removed after each run.
+# Not committed: the snapshot archives (they hold each cluster's throwaway Connect CA private key) and the raw
+# tapproxy.py logs; both stay in the run's WORK directory. The HTTP/2 frames of every 0x08 connection are
+# in M4c-ef-*, raw and decoded.
+# Runs: M4c-b-1 and M4c-d-1 were taken a second time after a script fix (save half-close variant, teardown
+# order); the files hold the complete reruns. No unsu code was used.

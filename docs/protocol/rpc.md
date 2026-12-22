@@ -1,6 +1,6 @@
 # Consul RPC wire protocol
 
-Status: Phase 1 M4a, 2026-12-21 (task 4: section 9 is new, the server-side rules observed on 2.1.1: error replies of the RPC layer, no leader and `rpc_hold_timeout`, forwarding, blocking over RPC, a client agent's streams, the restore half-close; sections 6 and 7 updated. M2 task 7: section 5.1 maps every Phase 1 HTTP route to its RPC method from a new capture, section 3.1 is an observed error reply, section 4 settles floats, section 6 gains an observed snapshot restore, section 8.7 is the first byte `0x55`; the rest keeps its Phase 0 draft text of 2026-12-20). Covers connection types, yamux multiplexing, msgpack-RPC framing, codec settings, the methods seen in one client agent to server capture, the snapshot stream connection, and (section 8, M6) what else arrives on the server RPC port: internal gRPC (`0x08`), server-to-server connections, `0x03` TLS and native TLS with ALPN. Per-method schemas beyond the observed field names, blocking-query behaviour, the Raft transport framing and the gossip stream type are *open* (marked below).
+Status: M4c task 1, 2026-12-22 (sections 9.10 to 9.15 are new, observed on 2.1.1: the index after a restore, the `0x05` stream with `AllowStale`, on a follower, without a leader and with a long header, the prefixes of state refusals, `Operator.FeatureGateGet`, the `TransferLeader` success reply, the order of `Status.Peers`; sections 5.1, 6, 7, 9.8 and 9.9 updated). Phase 1 M4a, 2026-12-21 (task 4: section 9 is new, the server-side rules observed on 2.1.1: error replies of the RPC layer, no leader and `rpc_hold_timeout`, forwarding, blocking over RPC, a client agent's streams, the restore half-close; sections 6 and 7 updated. M2 task 7: section 5.1 maps every Phase 1 HTTP route to its RPC method from a new capture, section 3.1 is an observed error reply, section 4 settles floats, section 6 gains an observed snapshot restore, section 8.7 is the first byte `0x55`; the rest keeps its Phase 0 draft text of 2026-12-20). Covers connection types, yamux multiplexing, msgpack-RPC framing, codec settings, the methods seen in one client agent to server capture, the snapshot stream connection, and (section 8, M6) what else arrives on the server RPC port: internal gRPC (`0x08`), server-to-server connections, `0x03` TLS and native TLS with ALPN. Per-method schemas beyond the observed field names, blocking-query behaviour, the Raft transport framing and the gossip stream type are *open* (marked below).
 
 ## Sources (CR-1)
 
@@ -20,6 +20,7 @@ Status: Phase 1 M4a, 2026-12-21 (task 4: section 9 is new, the server-side rules
 | `hashicorp/consul` at tag v1.16.1 (MPL-2.0, each file carries `SPDX-License-Identifier: MPL-2.0`): `agent/consul/{status,catalog,health,kvs,session,txn,coordinate,prepared_query,operator_raft,operator_autopilot}_endpoint.go` (method signatures only), `agent/structs/{structs,prepared_query,operator,txn}.go` (field lists of the request and reply structs), `proto/private/pboperator/operator.proto` | MPL-2.0 | Section 5.1: struct names, and the comparison of the observed field names with the v1.16.1 fields |
 | Go standard library, vendored `golang.org/x/net/http2/hpack` Huffman tables (`tables.go`, BSD-3-Clause, read from the dev image's Go tree) | BSD-3-Clause | Decoding the Huffman strings of the recorded gRPC headers (section 5.1) |
 | Black-box probes of 2.1.1 servers on a private `--internal` network, 2026-12-21: `fixtures/wire/rpc-port/rpc_probe.py` (own msgpack and yamux code, Python standard library), `rpc-behaviour.sh`, output in `fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/` (runs `errors-E1/E2`, `L-limits-*`, `S-slow-*`, `A0` to `A7`, `B-long-*`, `B2` to `B6`, `E-restore*`; same image) | observed | Section 9 (9.2, 9.3, 9.5, 9.7) |
+| Black-box probes and recordings of 2.1.1, M4c task 1, 2026-12-22: `fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/m4c-probes.sh` (drives the runs), `m4c_probe.py` (own `0x05` client and a msgpack-RPC relay stub, on top of `rpc_probe.py`), `m4c_h2dec.go` (HTTP/2 frame reader that runs the hpack package vendored in the dev image's Go tree, BSD-3-Clause, as row "Go standard library" above; the package was executed, not read), output `M4c-a-*`, `M4c-b-*`, `M4c-c-*`, `M4c-d-*`, `M4c-ef-*` in the same directory (same image, each item run twice) | observed | Sections 9.10 to 9.15 |
 | Recordings on the accepting server of a client agent's and a follower's connections, three runs: `fixtures/wire/rpc-port/capture-forwarding.sh`, `tapproxy.py` (timestamping recorder), `decode_tap.py`, `storm_stats.py`, decoded output in `fixtures/wire/rpc-port/consul-2.1.1/forwarding*/` (same image) | observed | Section 9 (9.4, 9.5 mapping of `wait`, 9.6) |
 
 Section 9 rests on observation only: no Consul, `net/rpc`, yamux or msgpack source was read for it, so it adds no licence row. Nothing at v2.1.1 outside the captures, the probes and the binary's build info was read. The v1.16.1 structs are a base: the 2.1.1 wire shape was checked against the capture, and every difference is listed in section 5.
@@ -188,7 +189,7 @@ Common parts. A read request carries the twelve `QueryOptions` keys (section 5) 
 | `GET /v1/operator/raft/configuration` | `Operator.RaftGetConfiguration` | `DCSpecificRequest` | `RaftConfigurationResponse` | reply `Servers`: list of {`Address`, `ID`, `LastIndex`, `Leader`, `Node`, `ProtocolVersion`, `Voter`} | |
 | `DELETE /v1/operator/raft/peer?id=` | `Operator.RaftRemovePeerByID` | `RaftRemovePeerRequest` | `struct{}` | request `Address`, `Datacenter`, `ID`, `Token` | Error reply captured (section 3.1) |
 | `DELETE /v1/operator/raft/peer?address=` | `Operator.RaftRemovePeerByAddress` | `RaftRemovePeerRequest` | `struct{}` | as above | Error reply captured |
-| `POST /v1/operator/raft/transfer-leader` | **gRPC** `/hashicorp.consul.internal.operator.OperatorService/TransferLeader` | `TransferLeaderRequest` (protobuf: `ID` string, field 1) | `TransferLeaderResponse` (protobuf: `success` bool, field 1; no success was captured) | request message: tag `0a`, length `24`, the 36-character server ID; empty message when `?id` is absent | Not msgpack-RPC: HTTP/2 over a `0x08` connection from the client agent (`direct/000`), which `conns/` of `capture.sh` cannot record (section 8.6); recorded with a redirect in the server's namespace. Three calls, each answered with an error message (the first decoded fully: `grpc-status` 2 with the message in `grpc-message`; the other two answers use HPACK dynamic-table references that were not resolved, their messages are readable): unknown ID `Could not find address for server id <id>`; the leader's own ID `cannot transfer leadership to itself`; no ID `cannot find peer`. The HTTP answer is 500 with the bare message. Request headers: `content-type: application/grpc`, `:authority` `server-1` (the server's node name), `te: trailers`; the success reply was not observed (*open*) |
+| `POST /v1/operator/raft/transfer-leader` | **gRPC** `/hashicorp.consul.internal.operator.OperatorService/TransferLeader` | `TransferLeaderRequest` (protobuf: `ID` string, field 1) | `TransferLeaderResponse` (protobuf: `success` bool, field 1; success observed in section 9.14) | request message: tag `0a`, length `24`, the 36-character server ID; empty message when `?id` is absent | Not msgpack-RPC: HTTP/2 over a `0x08` connection from the client agent (`direct/000`), which `conns/` of `capture.sh` cannot record (section 8.6); recorded with a redirect in the server's namespace. Three calls, each answered with an error message (the first decoded fully: `grpc-status` 2 with the message in `grpc-message`; the other two answers use HPACK dynamic-table references that were not resolved, their messages are readable): unknown ID `Could not find address for server id <id>`; the leader's own ID `cannot transfer leadership to itself`; no ID `cannot find peer`. The HTTP answer is 500 with the bare message. Request headers: `content-type: application/grpc`, `:authority` `server-1` (the server's node name), `te: trailers`; the success reply (`success` true, `grpc-status` 0, empty `grpc-message`) is in section 9.14 |
 | `GET /v1/operator/autopilot/configuration` | `Operator.AutopilotGetConfiguration` | `DCSpecificRequest` | `AutopilotConfig` | reply is the config map itself, **no** `QueryMeta` keys: `CleanupDeadServers`, `CreateIndex`, `DisableUpgradeMigration`, `LastContactThreshold`, `MaxTrailingLogs`, `MinQuorum`, `ModifyIndex`, `RedundancyZoneTag`, `ServerStabilizationTime`, `UpgradeVersionTag` | Durations in nanoseconds |
 | `PUT /v1/operator/autopilot/configuration` | `Operator.AutopilotSetConfiguration` | `AutopilotSetConfigRequest` | `bool` | request `CAS`, `Config`, `Datacenter` | Reply `false` without `?cas` although the HTTP answer is `true` |
 | `GET /v1/operator/autopilot/health` | `Operator.ServerHealth` | `DCSpecificRequest` | `AutopilotHealthReply` | reply `FailureTolerance`, `Healthy`, `Servers` (no `QueryMeta`) | |
@@ -212,7 +213,7 @@ Restore, observed on `rpc/consul-2.1.1-phase1/conns/002` (`PUT /v1/snapshot`): t
 
 Half-close, observed on 2.1.1 (section 9.7, `E-restore*`): with the client's write side half-closed after the archive the server restores and answers in 0.04 to 0.05 s; **without the half-close it never answers** (nothing in 150 s); a half-close after half the archive gets the `Error` `failed to read snapshot file: failed to read or write snapshot data: unexpected EOF` in 0.00 s.
 
-From v1.16.1 (not observed): the server may forward the request to the leader (unless `AllowStale`) or to another datacenter. For `SnapshotRestore` the client half-closes its write side after the archive; the server restores, then answers with the response header (confirmed above). A non-empty `Error` in the header means failure. Restore with `AllowStale` is refused. All operations need a management-level ACL token when ACLs are on (v1.16.1).
+Observed on 2.1.1 (section 9.11): a restore with `AllowStale` is refused (`stale not allowed for restore`); a save on a follower gets a leader's reply (`LastContact` 0) and only after the client half-closes, while a stale save is answered by the follower (`LastContact` > 0) without it; without a leader both operations fail at once with `No cluster leader`; the header has no 512-byte limit. From v1.16.1 (the parts not observed are the other datacenter and ACLs): the server may forward the request to the leader (unless `AllowStale`) or to another datacenter. For `SnapshotRestore` the client half-closes its write side after the archive; the server restores, then answers with the response header (confirmed above). A non-empty `Error` in the header means failure. Restore with `AllowStale` is refused. All operations need a management-level ACL token when ACLs are on (v1.16.1).
 
 ## 7. Open items
 
@@ -221,12 +222,11 @@ From v1.16.1 (not observed): the server may forward the request to the leader (u
 - Why a nft rule in the dialling client agent's namespace (`fixtures/wire/capture.sh`) does not redirect the client's `0x08` connection (section 8.6).
 - Server-opened streams to client agents (none seen in any recording of section 9 either).
 - Blocking-query wake-ups over RPC (a write that wakes a blocked RPC read; the timing, clamp, default, jitter and `NotModified` are settled in section 9.5, the error replies in section 3.1 and 9.2). The rest of section 9.9.
-- The success reply of `OperatorService/TransferLeader` (section 5.1): the capture has a single server, so every call failed. Its request and reply messages are from v1.16.1's `.proto`; the 2.1.1 messages were not decoded beyond the request's field 1.
 - The first byte `0x55` against a Consul Enterprise server (section 8.7): only the community image was available, and v1.16.1 offers an unknown byte to an Enterprise hook before closing.
 - Reply field lists of `AutopilotConfig`, `AutopilotHealthReply` and the autopilot library `State` against v1.16.1 (section 5.1: names observed, not compared).
 - Negative integers and floats in Consul 2.1.1 (`time.Time` is settled: `snapshot.md` section 6).
 - The unsigned-forms difference to ronin: cause (codec fork or handle).
-- `Operator.FeatureGateGet`: struct names and schemas (the only 2.x-only method in the Phase 1 capture; section 5).
+- `Operator.FeatureGateGet`: struct names, and schemas beyond the fields of a fresh server's reply (section 9.13); the reply after a gate is changed.
 - Per-method schemas beyond those listed: see `schema/` (`schema/README.md`).
 
 ## 8. The server RPC port (M6)
@@ -446,6 +446,7 @@ The committed decoded summaries and probe outputs are the evidence. A rerun give
 - `fixtures/wire/rpc-port/rpc-behaviour.sh up | probe N ARGS | solo N | single | stop N | start N | down` builds the networks and runs `rpc_probe.py` (scenarios `errors`, `limits`, `slow`, `calls`, `block`, `mix`, `par`, `restore`); the file names above are the outputs of those scenarios, with the call lists named in the first line of each file.
 - `fixtures/wire/rpc-port/capture-forwarding.sh [OUTDIR]` runs 9.4 and 9.6 (set `STORM="40 40 100"` to change the burst sizes). Only the decoded summaries of the three runs (and the message lists of run 1) are committed; the raw recordings are about 2.7 MB per run and the script regenerates them.
 - Raw per-run output (second runs equal the first apart from times and addresses) is in the files named in the sections above.
+- Sections 9.10 to 9.15: `fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/m4c-probes.sh ITEM RUN` with ITEM `a`, `b`, `c`, `d` or `ef` writes `M4c-ITEM-RUN.txt` beside it (network `unsu-m4c1`, `10.89.233.0/24`, `--internal`; servers `.11` to `.13`, client `.31`, single servers `.21`, `.22`, `.29`, probe `.50`; everything is removed at the end). Snapshot archives and raw tap logs stay in `WORK` and are not committed (the archives hold the cluster's throwaway CA key).
 
 ### 9.9 What the settled facts leave *open*
 
@@ -457,3 +458,119 @@ The committed decoded summaries and probe outputs are the evidence. A rerun give
 - A **server-side stream cap**: none was seen, but no probe opened more than 201 streams. Method: open 300 or more streams from the probe on one session, each with a blocking `KVS.Get`, and watch for a refusal, GoAway or RST (or an error reply) and for the count at which it happens; repeat on a follower.
 - A **body size cap**: send bodies of 1, 2, 4 ... MiB at a rate that finishes inside the 5 s deadline (a local sender, or raise the sender's speed by sending from the server's own network namespace) and note the first size refused and how.
 - The agent's idle-stream limit of 32 as a configuration value, and whether it depends on the connection (only one agent version was observed).
+- After a restore (9.10): what the two Raft entries after the restore's own index carry; the index rule when the archive's `Index` is *below* the server's last Raft index.
+- A request that the state refuses with an error for `Catalog.Deregister`, `Coordinate.Update` and `Operator.AutopilotSetConfiguration` (9.12: none found among those tried).
+- An upper limit on the `0x05` request header (9.11: 4 MiB accepted).
+- What sets the order of `Status.Peers` and `list-peers` when a cluster forms (9.15: fixed afterwards, different between runs).
+
+### 9.10 Index after restoring an archive whose `Index` is above the server's (M4c task 1, item a)
+
+Runs `M4c-a-1` and `M4c-a-2` (`m4c-probes.sh a`; both runs gave the same indexes). Source: one server that bootstraps itself (`bootstrap_expect` 1) and takes 300 KV writes over HTTP; its last Raft index is then 319, and the archive it saves over `0x05` has `Index` 319 in the save reply and in `consul snapshot inspect` (`Term` 2, 300 `KVS` records). Target: a fresh one-server cluster with last Raft index 19. The archive is restored into the target over `0x05` with the half-close (section 9.7); the reply comes after 0.07 to 0.08 s with `Error` `""`, `Index` 0, `KnownLeader` false.
+
+| Read on the target | Before the restore | 2 s after the restore | After one KV write |
+|---|---|---|---|
+| `X-Consul-Index` of `/v1/kv/?recurse` | 1 | **319** | 323 |
+| `/v1/catalog/nodes` | 19 (run 2: 16) | 17 | 17 |
+| `/v1/catalog/services`, `/v1/health/state/any` | 15 (run 2: 14) | 15 | 15 |
+| `/v1/session/list`, `/v1/query`, `/v1/coordinate/nodes` | 1 | 1 | 1 |
+| Raft `last_log_index` = `commit_index` = `applied_index` (`consul info`) | 19 | **322** | 323 |
+| Raft `last_snapshot_index` | 0 | **320** | 320 |
+| Raft `term` | 2 | 2 | 2 |
+
+- Every table index after the restore is the **archive's** value, the value the source showed before the save (KV 319, nodes 17, services 15, ...); the target's own values are replaced, not kept as a floor: the nodes index went from 19 down to 17 in run 1 and from 16 up to 17 in run 2.
+- The restore itself sits at **archive `Index` + 1** in the target's Raft log: `last_snapshot_index` 320 and the log lines `snapshot restore progress: ... last-index=320 last-term=2` and `restored user snapshot: index=320`. The target's own log was at 19, so its Raft index jumps by about 300.
+- Two more entries (321 and 322) were in the log 2 s after the restore, before any client write; what they carry was not identified (*open*). They changed none of the table indexes read.
+- The next write, a KV `PUT` over HTTP on the server, got **index 323** (`CreateIndex` = `ModifyIndex` = 323, `X-Consul-Index` 323), the Raft index after 322. A second write over msgpack-RPC (`KVS.Apply`) got 324 (`KVS.Get` `CreateIndex` 324, reply `Index` 324). So a write after the restore takes the next Raft index, which is above every index the archive's tables carry.
+- Consequence for M4c-Q12 (from these runs, for the case tried: archive `Index` above the server's last Raft index): no separate offset was seen. The table indexes are the archive's, and the next write's index is the next Raft index, because the restore advanced the Raft log to archive `Index` + 1. The case of an archive whose `Index` is *below* the server's last index was not run.
+
+### 9.11 The snapshot stream (`0x05`): stale, follower, no leader, header size (M4c task 1, item b)
+
+Runs `M4c-b-1` and `M4c-b-2` (`m4c-probes.sh b`; the outcomes agree, the indexes and times differ by one or two units). Three servers as in 9.1, then the same cluster with two servers stopped, then a server alone with `bootstrap_expect` 2. The header is the 44-byte map of section 6 (45 bytes with the type byte); a restore sends the archive and half-closes (9.7).
+
+| Request | Server | Reply |
+|---|---|---|
+| Restore, `AllowStale` true | leader, follower | after 0.01 s, `Error` **`stale not allowed for restore`**, `Index` 0, `KnownLeader` false. The server then closes without reading the archive: the probe, which had sent it, sees a TCP reset after the reply |
+| Save, `AllowStale` false | leader | the reply header after 0.03 to 0.06 s (`KnownLeader` true, `LastContact` 0, `Index` the leader's index), the archive (gzip, `1f 8b 08`), then the server closes. The client need not half-close |
+| Save, `AllowStale` false, the client does **not** half-close | follower | **No reply and no close** within 30 s (2 runs) |
+| Save, `AllowStale` false, the client half-closes after the header | follower | as on the leader, after 0.03 s: `KnownLeader` true, `LastContact` **0**, `Index` the leader's index, then the archive |
+| Save, `AllowStale` false, with half-close | leader | the same as without it |
+| Save, `AllowStale` true (with or without the half-close) | follower | answered after 0.03 s **without** the half-close: `KnownLeader` true, `LastContact` > 0 (3.6 to 45 ms: the follower answers from its own state, as a stale read does in 9.3), `Index` 36 or 37 (the cluster had no writes in between), then the archive |
+| Restore, `AllowStale` false | follower | after 0.14 to 0.15 s (the leader: 0.08 to 0.16 s): `Error` `""`, `Index` 0, `KnownLeader` false, the same as a leader's reply (9.7) |
+
+So a save sent to a follower that is not stale gets a reply that looks like the leader's (`LastContact` 0; the forwarding itself was not recorded), and only after the client has half-closed its side; on the leader, and for a stale save on a follower, the request header is enough. A restore on a follower behaves as on the leader.
+
+**No leader.** On the last server of a cluster that lost two of three servers 60 s before, and on a server that never had a leader (`bootstrap_expect` 2, alone), a save and a restore (two of each per state, per run) are answered **at once**: after 0.01 to 0.02 s, `Error` **`No cluster leader`**, `Index` 0, `KnownLeader` false, `LastContact` 0. There is **no hold**: unlike msgpack-RPC (9.3, at least `rpc_hold_timeout`), the `0x05` path does not wait for a leader. After a save's error the server closes; after a restore's error the probe sees a reset (the archive was not read).
+
+**Header size.** The `0x05` request header has **no 512-byte limit** (that limit is msgpack-RPC's, 9.2): save requests whose header map was exactly 511, 512, 513, 1 024, 4 096, 65 536, 1 048 576 and 4 194 304 bytes (the `Token` string padded) were all answered with a reply header and an archive, in 0.02 to 0.06 s, on the leader. A larger header was not tried; an upper limit is not determined.
+
+### 9.12 Raft-apply error prefixes on the leader (M4c task 1, item c)
+
+Runs `M4c-c-1` and `M4c-c-2` (`m4c-probes.sh c`; every `Error` text is the same in both runs). One msgpack-RPC request per write method that the state refuses, sent to the **leader** (a follower adds `rpc error making call: ` in front, 9.4). Every error reply has the empty-map body `{}` and keeps the stream open (section 3.1). Times are about 0.007 s for a refusal on the apply path (a Raft round) and 0.000 s for a refusal before it.
+
+| Method | Request | Reply `Error` (exact) |
+|---|---|---|
+| `KVS.Apply` | `Op` `lock` with an unknown `Session` | `raft apply failed: invalid session "<session id>"` |
+| `Session.Apply` | `create` for a node that is not registered | `apply failed: Missing node registration` |
+| `Session.Apply` | `create` on `server-1` listing a check that does not exist | `apply failed: Missing check 'no-such-check' registration` |
+| `PreparedQuery.Apply` | `create` bound to an unknown `Session` | `raft apply failed: invalid session "<session id>"` |
+| `Txn.Apply` | a KV `cas` with a stale `ModifyIndex`; a KV `lock` with an unknown session | **no RPC error**: `Error` `""`, reply `Results` nil and `Errors` `[{OpIndex 0, What "failed to set key \"c/txn\", index is stale"}]` and `[{OpIndex 0, What "invalid session \"<session id>\""}]` |
+| `Catalog.Register` | node `server-1` with another node `ID` | **bare**, no prefix: `failed inserting node: Error while renaming Node ID: "<new id>": Node name server-1 is reserved by node <old id> with name server-1 (<its address>)`; the leader logs `[WARN] agent.fsm: EnsureRegistration failed: error="<same text>"` |
+| `Catalog.Register` | a `Check` naming a `ServiceID` that is not registered (refused before the apply, 0.000 s) | bare: `Unknown service ID 'no-such-service' for check ID 'c1'` |
+| `Catalog.Deregister` | an unknown node; a known node with an unknown `ServiceID`; with an unknown `CheckID` | no error (`Error` `""`, body `{}`): no refusal by the state was found |
+| `Coordinate.Update` | an unknown node | no error, after 0.001 s; 8 s later `Coordinate.ListNodes` does not list the node, and the leader logs nothing |
+| `Operator.AutopilotSetConfiguration` | `CAS` true with a stale `ModifyIndex` (1; current 4) | no error, body `false`; the configuration is unchanged |
+
+So three forms occur: `raft apply failed: ` (KV and prepared queries), `apply failed: ` (sessions), and the bare state text (catalog register). `Txn.Apply` reports state refusals inside its reply, not as an RPC error. For `Catalog.Deregister`, `Coordinate.Update` and `Operator.AutopilotSetConfiguration` no request that the state refuses with an error was found (*open*: other requests may exist). The HTTP texts of `http-api.md` 3.7 for KV acquire and session create match these RPC texts.
+
+### 9.13 `Operator.FeatureGateGet` (M4c task 1, item d)
+
+Runs `M4c-d-1` and `M4c-d-2` (`m4c-probes.sh d`).
+
+**A fresh server's reply.** On a one-server cluster (`bootstrap_expect` 1) a few seconds after its election, `Operator.FeatureGateGet` with the query options only (and again with `AllowStale` true) answers at once with `Error` `""` and a body with these keys: `Backend` 0, `ConsistencyLevel` `""`, `Features` (a list of two maps), `Index` 8 (run 2: 7), `KnownLeader` true, `LastContact` 0, `NotModified` false, `ResultsFilteredByACLs` false, **`Uninitialized` false**. The two `Features` entries, in this order:
+
+| Key | First entry | Second entry |
+|---|---|---|
+| `Name` | `api-gateway-upstream-routing` | `localized-dns` |
+| `Description` | `Compose API Gateway HTTPRoutes with upstream routing policy` | `Add inline virtual DNS and egress recursor DNS listeners to connect-proxy sidecars` |
+| `Stage`, `MinVersion`, `Owner` | `experimental`, `2.1.0`, `proxycfg` | the same |
+| `DefaultEnabled`, `DesiredEnabled`, `EffectiveEnabled` | false, false, false | the same |
+| `Eligible` | true | true |
+| `BeforeMinimumVersion`, `Reason`, `Source` | `disabled`, `default-disabled`, `registry-default` | the same |
+| `PolicyIndex`, `StatusIndex` | equal to the reply's `Index` (8; run 2: 7) | the same |
+
+`Index` is a low Raft index written while the cluster formed; both runs answered the same apart from it.
+
+**A client agent whose server does not know the method.** A 2.1.1 client agent joined a one-server cluster whose port 8300, for connections from the client's address, was redirected (nft, in the server's namespace) to a stub on the server's network (`m4c_probe.py stub`). The stub answers the yamux session itself, relays every msgpack-RPC call to the real server unchanged, but answers `Operator.FeatureGateGet` with the unknown-method error reply of 9.2 (`Error` `rpc: can't find method Operator.FeatureGateGet`, the request's `Seq` and `ServiceMethod`, body `{}`) and then ends that stream with a FIN, as a real server does. A control run relayed `Operator.FeatureGateGet` as well. Every connection was observed for 100 s after the agent started, in both runs.
+
+- **Retries.** The agent does not give up and does not block on the gate: it sends `Operator.FeatureGateGet` (`AllowStale` true, `MaxQueryTime` 60 s, `MinQueryIndex` **0**) 3 to 5 s after its first sync and then **every 5.0 s** (gaps 5.00 to 5.05 s), each time on a new stream (the old one was ended): 19 such calls in the stub's log in each run. In the control run it sends one call with `MinQueryIndex` 0, then one blocking call (answered after 62 to 63 s, the 60 s wait plus jitter) and no others.
+- **Log.** Each refused call gives two lines in the agent's log, `[ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=<ip>:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"` and `[WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"` (21 `ERROR` and 20 `WARN` lines when the log was read, in each run; the HTTP call below adds an `ERROR` line without a `WARN`). Before the join, in both modes, the agent logs `failed to fetch initial client feature gates: error="No known Consul servers"` and `failed to refresh client feature gates: error="No known Consul servers"` once each.
+- **Everything else works.** The agent keeps the server (no line removes it or marks it failed), keeps one `0x04` connection, and its sync, `Coordinate.Update` and the reads and writes of a workload pass: after 100 s, `PUT /v1/kv/d` 200, `GET /v1/catalog/nodes` 200, `consul members` lists both nodes `alive`.
+- **HTTP.** `GET /v1/operator/features` on the agent sends one `Operator.FeatureGateGet` (`AllowStale` false, `MaxQueryTime` 0); refused, the agent still answers **200 with body `[]`** (control: 200 with the two gates).
+
+So, for an unsu server that does not implement the method: the unknown-method error keeps a 2.1.1 client agent working, at the cost of one call and two log lines every 5 s and an empty gate list; implementing the method with the reply above removes both.
+
+### 9.14 `OperatorService/TransferLeader` success (M4c task 1, item e)
+
+Runs `M4c-ef-1` and `M4c-ef-2` (`m4c-probes.sh ef`). The tool is the one of section 5.1: a 2.1.1 client agent makes the gRPC call for `POST /v1/operator/raft/transfer-leader` (no `id`), and the `0x08` connections are recorded on the accepting server (nft redirect in each server's namespace, `tapproxy.py`), here on a three-server cluster as in 9.1 with one client agent; the HTTP/2 frames are decoded with the HPACK package that the Go tree vendors (`m4c_h2dec.go`). Three transfers per run, 10 s apart; each answered HTTP 200 `{"Success":true}` and moved the leadership.
+
+- **Path of the call.** The client agent sends it on its own `0x08` connection to one server (run 1: server-3; run 2: server-1), with `:authority` the server's node name. A server that is not the leader forwards it to the leader on a server-to-server `0x08` connection, with **`:authority` `leader`** and the same empty request message (run 1: once, when server-3 was a follower; run 2: all three times). The leader's reply is the same on both links.
+- **Request.** `HEADERS` (`:method` POST, `:scheme` http, `:path` `/hashicorp.consul.internal.operator.OperatorService/TransferLeader`, `:authority`, `content-type` `application/grpc`, `user-agent` `grpc-go/1.83.2`, `te` `trailers`), then one `DATA` frame with `END_STREAM` holding the gRPC message `00 00 00 00 00`: uncompressed, length 0 (no `ID`, field 1 absent).
+- **Success reply**, three HTTP/2 frames on the call's stream, the same in every one of the 6 client calls and 4 forwarded calls:
+  1. `HEADERS` with `END_HEADERS` (flags `0x04`): `:status` 200, `content-type` `application/grpc`. First call on a connection: block `88 5f 8b 1d 75 d0 62 0d 26 3d 4c 4d 65 64` (14 bytes); later calls on the same connection `88 c0` (dynamic-table reference).
+  2. `DATA`, no flags: **`00 00 00 00 02 08 01`**, an uncompressed gRPC message of 2 bytes, protobuf field 1 (varint) = 1, that is `success` true (field number as in section 5.1).
+  3. Trailers: `HEADERS` with `END_STREAM` and `END_HEADERS` (flags `0x05`): **`grpc-status` `0`** and **`grpc-message` empty** (`""`, present with a zero-length value). First call on a connection: block `40 88 9a ca c8 b2 12 34 da 8f 01 30 40 89 9a ca c8 b5 25 42 07 31 7f 00` (24 bytes: two literals with incremental indexing, Huffman-coded names, the value `0` as one raw byte, an empty value); later calls `bf be` (dynamic-table references).
+- No `grpc-status-details-bin` or other trailer, no `RST_STREAM` after the reply. One forwarding connection of run 2 (server-1 to server-3) was later closed by the forwarding server with `GOAWAY` (last stream 1, code 0, debug data `client transport shutdown`), after its call had been answered. The HPACK bytes depend on the connection's dynamic table, so a peer must decode, not compare bytes; the decoded fields and the `DATA` bytes are what both runs share.
+
+### 9.15 Order of `Status.Peers` across leader changes (M4c task 1, item f)
+
+Runs `M4c-ef-1` and `M4c-ef-2`: `Status.Leader` and `Status.Peers` sent to each of the three servers before the first transfer and 10 s after each of the three transfers of 9.14 (12 calls of each per run), and `consul operator raft list-peers` on server-1 at the same moments.
+
+| Run | Leaders (start, after 1, 2, 3) | `Status.Peers` on every server, every time |
+|---|---|---|
+| `M4c-ef-1` | server-3, server-2, server-3, server-2 | `["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"]` |
+| `M4c-ef-2` | server-3, server-2, server-3, server-2 | `["10.89.233.12:8300", "10.89.233.13:8300", "10.89.233.11:8300"]` |
+
+- The order is the **same on all three servers** and **does not change** when the leader changes: the leader is not moved to the front, and the list is not sorted by address.
+- It is the **order of `consul operator raft list-peers`** (run 1: server-3, server-2, server-1; run 2: server-2, server-3, server-1), which also stayed fixed through the transfers.
+- It **differs between runs** of the same setup: it is set when the cluster forms, and neither the first leader (server-3 in both runs) nor the node name decides it. What sets it is *open*; the facts above are what a client can rely on.
+- `Status.Leader` returned the new leader's address on every server 10 s after each transfer.

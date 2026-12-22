@@ -1,0 +1,105 @@
+# 06:09:08 a. source cluster: one server that bootstraps itself, then 300 KV writes
+/v1/kv/?recurse X-Consul-Index 319
+/v1/catalog/nodes X-Consul-Index 17
+/v1/catalog/services X-Consul-Index 15
+/v1/session/list X-Consul-Index 1
+/v1/query X-Consul-Index 1
+/v1/health/state/any X-Consul-Index 15
+/v1/coordinate/nodes X-Consul-Index 1
+ applied_index = 319
+ commit_index = 319
+ last_log_index = 319
+ last_snapshot_index = 0
+ term = 2
+# 06:09:30 save the source's archive over 0x05
+save AllowStale=False header 44 bytes: reply header after 0.03 s, 6003 bytes after it, server closed after 0.03 s; archive starts 1f8b08; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 319, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+ ID           2-319-1797919770743
+ Size         29008
+ Index        319
+ Term         2
+ Version      1
+
+ Type                        Count      Size
+ ----                        ----       ----
+ KVS                         300        21.8KB
+ Register                    3          2.3KB
+ ConnectCA                   1          1.2KB
+ ConnectCAProviderState      1          1.1KB
+ SystemMetadata              5          823B
+ Index                       19         562B
+ Autopilot                   1          199B
+ ConnectCAConfig             1          195B
+ FederationState             1          144B
+ ChunkingState               1          12B
+ ----                        ----       ----
+ Total                                  28.3KB
+# 06:09:31 target: a fresh one-server cluster
+# 06:09:51 target before the restore
+/v1/kv/?recurse X-Consul-Index 1
+/v1/catalog/nodes X-Consul-Index 19
+/v1/catalog/services X-Consul-Index 15
+/v1/session/list X-Consul-Index 1
+/v1/query X-Consul-Index 1
+/v1/health/state/any X-Consul-Index 15
+/v1/coordinate/nodes X-Consul-Index 1
+ applied_index = 19
+ commit_index = 19
+ last_log_index = 19
+ last_snapshot_index = 0
+ term = 2
+# 06:09:52 restore the source's archive into the target over 0x05 (half-close)
+restore of 6003 bytes AllowStale=False header 44 bytes: reply header after 0.07 s, 0 bytes after it, server closed after 0.07 s; archive starts -; reply {"Backend": 0, "ConsistencyLevel": "", "Error": "", "Index": 0, "KnownLeader": false, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+# 06:09:55 target after the restore
+/v1/kv/?recurse X-Consul-Index 319
+/v1/catalog/nodes X-Consul-Index 17
+/v1/catalog/services X-Consul-Index 15
+/v1/session/list X-Consul-Index 1
+/v1/query X-Consul-Index 1
+/v1/health/state/any X-Consul-Index 15
+/v1/coordinate/nodes X-Consul-Index 1
+ applied_index = 322
+ commit_index = 322
+ last_log_index = 322
+ last_snapshot_index = 320
+ term = 2
+# 06:09:56 one KV write on the target (HTTP PUT on the server), then read the key
+true
+X-Consul-Index: 323
+[{"LockIndex":0,"Key":"after-restore","Flags":0,"Value":"dw==","CreateIndex":323,"ModifyIndex":323}]
+
+# 06:09:57 target after the write
+/v1/kv/?recurse X-Consul-Index 323
+/v1/catalog/nodes X-Consul-Index 17
+/v1/catalog/services X-Consul-Index 15
+/v1/session/list X-Consul-Index 1
+/v1/query X-Consul-Index 1
+/v1/health/state/any X-Consul-Index 15
+/v1/coordinate/nodes X-Consul-Index 1
+ applied_index = 323
+ commit_index = 323
+ last_log_index = 323
+ last_snapshot_index = 320
+ term = 2
+# 06:09:58 a second write, over msgpack-RPC KVS.Apply, then the key
+KVS.Apply {"Op":"set","DirEnt":{"Key":"after-restore-2","Value":"dw=="}}: 0.016 s; header {"Error": "", "Seq": 1, "ServiceMethod": "KVS.Apply"}; body false
+KVS.Get {"Key":"after-restore-2"}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "KVS.Get"}; body {"Backend": 0, "ConsistencyLevel": "", "Entries": [{"CreateIndex": 324, "Flags": 0, "Key": "after-restore-2", "LockIndex": 0, "ModifyIndex": 324, "Session": "", "Value": "dw=="}], "Index": 324, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false}
+/v1/kv/?recurse X-Consul-Index 324
+/v1/catalog/nodes X-Consul-Index 17
+/v1/catalog/services X-Consul-Index 15
+/v1/session/list X-Consul-Index 1
+/v1/query X-Consul-Index 1
+/v1/health/state/any X-Consul-Index 15
+/v1/coordinate/nodes X-Consul-Index 1
+ applied_index = 324
+ commit_index = 324
+ last_log_index = 324
+ last_snapshot_index = 320
+ term = 2
+2026-12-22T06:09:53.311Z [INFO]  agent.server.raft.snapshot: creating new snapshot: path=/consul/data/raft/snapshots/2-320-1797919793311.tmp
+2026-12-22T06:09:53.335Z [INFO]  agent.server.raft: copied to local snapshot: bytes=29008
+2026-12-22T06:09:53.344Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+2026-12-22T06:09:53.344Z [INFO]  agent.server.raft: snapshot restore progress: id=2-320-1797919793311 last-index=320 last-term=2 size-in-bytes=29008 read-bytes=29008 percent-complete="100.00%"
+2026-12-22T06:09:53.345Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/reaper-controller managed_type=internal.v1.Tombstone error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+2026-12-22T06:09:53.344Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+2026-12-22T06:09:53.344Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+2026-12-22T06:09:53.350Z [INFO]  agent.server.raft: restored user snapshot: index=320
