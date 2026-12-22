@@ -221,6 +221,29 @@ fn follower_forwards_transfer_leader_with_authority_leader() {
     sim.run().unwrap();
 }
 
+// req: RFT-005
+#[test]
+fn relay_waits_for_the_leaders_bound_not_the_client_timeout() {
+    // Final review B-M1: a step-down takes at least the election timeout (1 s), longer than
+    // this `rpc_client_timeout`; the relay waits for the leader's hold and bound besides.
+    let mut sim = support::sim(120);
+    let opts = Opts {
+        hcl: "limits {\n  rpc_client_timeout = \"500ms\"\n}".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        let f = c.all().into_iter().find(|i| *i != leader).unwrap();
+        let start = Instant::now();
+        transfer(f, None).await?.succeeded();
+        assert!(start.elapsed() > Duration::from_millis(500));
+        moved_from(&c, leader).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: RFT-005, WIRE-007
 #[test]
 fn transfer_leader_refusals_match_section_5_1() {

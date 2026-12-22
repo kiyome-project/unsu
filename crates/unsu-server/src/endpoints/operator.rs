@@ -123,6 +123,12 @@ impl Drop for HeartbeatPause {
 }
 
 impl Server {
+    /// How long a leader waits for another leader after it pauses heartbeats: 3 ×
+    /// `election_timeout_max` (ruling M4c-Q139).
+    pub(crate) fn transfer_bound(&self) -> Duration {
+        Duration::from_millis(self.0.raft.config().election_timeout_max).saturating_mul(3)
+    }
+
     /// Steps down from the leadership as `TransferLeader` asks (ruling M4c-Q139): refuses with
     /// the texts of `rpc.md` §5.1 first, then pauses heartbeats until the metrics show another
     /// leader, for at most 3 × `election_timeout_max`. With an `id`, any other server may win.
@@ -148,8 +154,7 @@ impl Server {
                 _ => {}
             }
         }
-        let bound =
-            Duration::from_millis(self.0.raft.config().election_timeout_max).saturating_mul(3);
+        let bound = self.transfer_bound();
         let _paused = HeartbeatPause::new(self);
         let moved = self.wait_for(Instant::now() + bound, |m| {
             m.current_leader.filter(|l| *l != m.id)

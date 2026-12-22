@@ -232,7 +232,12 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
                 // unsu text
                 return refused(UNKNOWN, "too many leadership transfers in flight");
             };
-            match timeout(idle, relay(server, &addr, message)).await {
+            // Final review B-M1: the leader's own bound (its hold, then the step-down), plus
+            // one `rpc_client_timeout` for the exchange; same config on every server assumed.
+            let deadline = hold
+                .saturating_add(server.transfer_bound())
+                .saturating_add(idle);
+            match timeout(deadline, relay(server, &addr, message)).await {
                 Ok(Ok(answer)) => answer,
                 // ruling: M4c-Q146: status 2 and the msgpack-RPC prefix of rpc.md §9.4, reused.
                 Ok(Err(e)) => refused(UNKNOWN, &format!("{FORWARDED}{e}")),
