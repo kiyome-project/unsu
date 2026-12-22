@@ -54,6 +54,14 @@
 //!   reply is at most 64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a reply served here
 //!   is as large as what it answers. The fix, a reply that keeps its charge until written, a
 //!   session write deadline and the body dropped once framed, needs the next kiyome-rpc release.
+//! - **Write slots** (rulings M4c-Q110 (amended), Q113). A server serves at most 64 writes at
+//!   once per client IP, 256 for the IP of a Raft member, and 1024 in all; up to 256 more per
+//!   IP wait, and a write past those is refused. Clients behind one NAT address share its 64
+//!   slots and 256 waiters, and a follower's clients share its 256 member slots on the leader.
+//!   A member is known only by the source IP of its connection, which must equal the IP of its
+//!   advertised address, so a multi-homed server, or one behind NAT, is held to 64. A write
+//!   whose wait for a slot reaches the hold answers `No cluster leader`, also on a healthy
+//!   cluster.
 //! - **Forwarding queues** (rulings M4c-Q60, Q85). The session for forwarded calls holds at
 //!   most 256 streams, and the 16 sessions for forwarded blocking reads 256 each; beyond that a
 //!   forwarded call waits for a stream inside its own deadline. Consul showed 201 calls in
