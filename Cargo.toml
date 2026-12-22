@@ -13,19 +13,25 @@ publish = false
 
 [workspace.dependencies]
 # shared crates (kiyome-crates), pinned by tag
-kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.6.1" }
-kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.6.1" }
-kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.6.1" }
-kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.6.1" }
-kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.6.1" }
-kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.6.1" }
-kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.6.1" }
-kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.6.1" }
-kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.6.1" }
+kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
+kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.7.0" }
 
 # workspace crates
+unsu-config = { path = "crates/unsu-config" }
+unsu-fsm = { path = "crates/unsu-fsm" }
+unsu-rpc = { path = "crates/unsu-rpc" }
+unsu-server = { path = "crates/unsu-server" }
 unsu-state = { path = "crates/unsu-state" }
 unsu-structs = { path = "crates/unsu-structs" }
+unsu-testkit = { path = "crates/unsu-testkit" }
 
 # runtime
 anyhow = "1.0.104"
@@ -40,11 +46,20 @@ regex-automata = "=0.4.19"
 regex-syntax = "=0.8.12"
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
+hcl-rs = "0.19.9"
+uuid = { version = "1.28.0", features = ["v4"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std"] }
+rustls-webpki = "0.103.17"
+tokio-rustls = "0.26"
+zeroize = "1.9.2"
 # dev-dependency of unsu-rpc (interop tests)
-tokio = { version = "1.53.3", features = ["rt", "time", "macros", "io-util"] }
+tokio = { version = "1.53.3", features = ["rt", "time", "macros", "io-util", "net", "sync", "rt-multi-thread"] }
 tokio-util = { version = "0.7.20", features = ["rt", "compat"] }
 
 # test
+dhat = "0.3.3"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+turmoil = "0.7.2"
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
 proptest = "1.12.0"

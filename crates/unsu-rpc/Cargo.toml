@@ -13,6 +13,6 @@ workspace = true
 
 [dev-dependencies]
 kiyome-codec.workspace = true
-kiyome-rpc.workspace = true
+kiyome-rpc = { workspace = true, features = ["turmoil"] }
 serde.workspace = true
 tokio.workspace = true
