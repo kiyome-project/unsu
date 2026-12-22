@@ -84,10 +84,10 @@ fields = [
   { name = "StatusIndex", wire = "StatusIndex", type = "uint64", evidence = "fixint 8" },
 ]
 
-# Operator.AutopilotState reply (M4c-2 task 14, item m). Its Go type lives outside agent/structs
-# and was not read; the five names below are chosen here (the base already has AutopilotServerHealth,
-# the Operator.ServerHealth entry). Every key and msgpack format is from the one reply in
-# fixtures/wire/rpc/consul-2.1.1-phase1 conns/000 (Seq 78, a one-server cluster), decoded by
+# Operator.AutopilotState reply (M4c-2 task 14, item m). No type of the v1.16.1 base matches it;
+# the five names below are chosen here (the base already has AutopilotServerHealth, the
+# Operator.ServerHealth entry, so that name is not reused). Every key and msgpack format is from
+# the one reply in fixtures/wire/rpc/consul-2.1.1-phase1 conns/000 (Seq 78, a one-server cluster), decoded by
 # rpc-behaviour/m4c_probe.py conns (runs M4c-m-1, M4c-m-2). Keys arrive sorted. Integer widths and
 # signedness cannot be read from one small value (../rpc.md section 4): they are open.
 
