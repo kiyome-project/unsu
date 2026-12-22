@@ -12,6 +12,7 @@ publish.workspace = true
 kiyome-core.workspace = true
 kiyome-raft.workspace = true
 kiyome-snapshot.workspace = true
+kiyome-state.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

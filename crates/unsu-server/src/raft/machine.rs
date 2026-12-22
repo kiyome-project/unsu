@@ -110,6 +110,9 @@ pub enum MachineError {
     /// A snapshot ID that is not `<base>-<term>-<index>-<n>`.
     #[error("snapshot ID {0:?} is not <base>-<term>-<index>-<n>")]
     SnapshotId(String),
+    /// No snapshot pair number is left: a pair is numbered `u64::MAX`.
+    #[error("snapshot pair numbers are exhausted")]
+    PairsExhausted,
 }
 
 struct Inner {
@@ -119,6 +122,19 @@ struct Inner {
     base: u64,
     /// The number of the next snapshot pair.
     next: u64,
+}
+
+impl Inner {
+    /// Draws the next pair number. Callers draw it under the same lock in
+    /// which they capture or replace the state, so a higher number always
+    /// holds the same or newer state: a build beside an install cannot
+    /// publish older state above the installed pair, which openraft may
+    /// have purged the log behind.
+    fn draw(&mut self) -> Result<u64, MachineError> {
+        let n = self.next;
+        self.next = n.checked_add(1).ok_or(MachineError::PairsExhausted)?;
+        Ok(n)
+    }
 }
 
 /// The replicated state machine over [`Fsm`]. Clones share it; see the
@@ -165,7 +181,11 @@ impl Machine {
                 applied: None,
                 membership: StoredMembership::default(),
                 base: 0,
-                next: pairs.last().map_or(1, |n| n + 1),
+                // A pair numbered u64::MAX refuses the open: no number is left after it.
+                next: match pairs.last() {
+                    Some(n) => n.checked_add(1).ok_or(MachineError::PairsExhausted)?,
+                    None => 1,
+                },
             })),
             dir: Arc::from(dir),
             files: Arc::default(),
@@ -177,7 +197,8 @@ impl Machine {
         let mut loaded = Ok(());
         let mut unreadable = Vec::new();
         for &n in pairs.iter().rev() {
-            loaded = read_pair(dir, n).and_then(|(meta, data)| machine.load(&meta, &data));
+            loaded =
+                read_pair(dir, n).and_then(|(meta, data)| machine.load(&meta, &data).map(drop));
             match &loaded {
                 Ok(()) => break,
                 // A failing read may pass: that pair stays.
@@ -226,21 +247,23 @@ impl Machine {
         lock(&self.inner).base
     }
 
-    /// Replaces the state with the archive `data` that `meta` describes. A
+    /// Replaces the state with the archive `data` that `meta` describes, and
+    /// returns the pair number to keep it under (drawn in the same lock). A
     /// refused archive changes nothing.
-    fn load(&self, meta: &Meta, data: &[u8]) -> Result<(), MachineError> {
+    fn load(&self, meta: &Meta, data: &[u8]) -> Result<u64, MachineError> {
         let base = base_of(&meta.snapshot_id)
             .ok_or_else(|| MachineError::SnapshotId(meta.snapshot_id.clone()))?;
         let mut inner = lock(&self.inner);
         match inner.fsm.restore(data) {
-            // Index 0: nothing was written before it, so the store is empty too.
-            Ok(_) | Err(SnapshotError::Install(_)) => {}
+            // Index 0: no write precedes the snapshot's last log ID, and this
+            // store is at an earlier log ID (or is new), so it is empty too.
+            Ok(_) | Err(SnapshotError::Install(kiyome_state::Error::ZeroIndex)) => {}
             Err(e) => return Err(e.into()),
         }
         inner.applied = meta.last_log_id;
         inner.membership = meta.last_membership.clone();
         inner.base = base;
-        Ok(())
+        inner.draw()
     }
 
     /// Publishes snapshot pair `n`, whose archive is written to its
@@ -272,12 +295,6 @@ impl Machine {
             .pop()
             .map(|n| read_pair(&self.dir, n))
             .transpose()
-    }
-
-    fn next_pair(&self) -> u64 {
-        let mut inner = lock(&self.inner);
-        inner.next += 1;
-        inner.next - 1
     }
 }
 
@@ -407,9 +424,9 @@ fn read_error(e: &MachineError) -> StorageError<u128> {
 
 impl RaftSnapshotBuilder<TypeConfig> for Machine {
     async fn build_snapshot(&mut self) -> Result<Snapshot<TypeConfig>, StorageError<u128>> {
-        let n = self.next_pair();
-        let (snap, meta) = {
-            let inner = lock(&self.inner);
+        let (n, snap, meta) = {
+            let mut inner = lock(&self.inner);
+            let n = inner.draw().map_err(|e| write_error(&e))?;
             let (term, index) = inner
                 .applied
                 .map_or((0, 0), |id| (id.leader_id.term, id.index));
@@ -418,7 +435,7 @@ impl RaftSnapshotBuilder<TypeConfig> for Machine {
                 last_membership: inner.membership.clone(),
                 snapshot_id: format!("{}-{term}-{index}-{n}", inner.base),
             };
-            (inner.fsm.snapshot(), meta)
+            (n, inner.fsm.snapshot(), meta)
         };
         let millis = u64::try_from(self.clock.now().as_millisecond()).unwrap_or(0);
         let archive = archive_meta(&meta, snap.index(), millis);
@@ -515,18 +532,17 @@ impl RaftStateMachine<TypeConfig> for Machine {
         snapshot: Box<SnapshotBuf>,
     ) -> Result<(), StorageError<u128>> {
         let data = snapshot.into_inner();
-        let n = self.next_pair();
-        let done = self.load(meta, &data).and_then(|()| {
-            write_synced(&tmp(&path(&self.dir, n, "snap")), |f| {
-                Ok(f.write_all(&data)?)
-            })?;
-            self.publish(n, meta)
-        });
-        done.map_err(|e| {
-            // ruling: M4c-Q26
-            self.halt.set(format!("snapshot install refused: {e}"));
+        // ruling: M4c-Q26; openraft stops on either error, so both halt.
+        let halt = |what: &str, e: MachineError| {
+            self.halt.set(format!("snapshot install {what}: {e}"));
             write_error(&e)
+        };
+        let n = self.load(meta, &data).map_err(|e| halt("refused", e))?;
+        write_synced(&tmp(&path(&self.dir, n, "snap")), |f| {
+            Ok(f.write_all(&data)?)
         })
+        .and_then(|()| self.publish(n, meta))
+        .map_err(|e| halt("failed", e))
     }
 
     async fn get_current_snapshot(

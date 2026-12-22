@@ -31,8 +31,8 @@ use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, oneshot};
 use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, SnapshotError};
 use unsu_server::raft::{
-    ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine, SnapshotBuf, SnapshotWriter, TypeConfig,
-    UNSU_RAFT_FRAME,
+    ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine, MachineError, SnapshotBuf,
+    SnapshotWriter, TypeConfig, UNSU_RAFT_FRAME,
 };
 use unsu_state::KvRead as _;
 use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest, TxnResponse};
@@ -606,4 +606,163 @@ fn applied_round_trips_through_the_codec() {
         membership: None,
     };
     assert!(kiyome_codec::to_vec(&resp).is_err());
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn build_beside_install_keeps_the_installed_pair_newest() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    a.apply(vec![
+        membership(1),
+        kv_set(2, "a"),
+        kv_set(3, "b"),
+        kv_set(4, "c"),
+    ])
+    .await
+    .unwrap();
+    let installed = a
+        .get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    let (tx, started) = oneshot::channel();
+    let release = Arc::new(Notify::new());
+    let mut b = open(b_dir.path(), clock()).with_writer(Arc::new(Gated {
+        started: Mutex::new(Some(tx)),
+        release: release.clone(),
+    }));
+    b.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    // The build captures the older state, then waits in its writer while the
+    // newer snapshot is installed and published.
+    let mut builder = b.get_snapshot_builder().await;
+    let build = tokio::spawn(async move { builder.build_snapshot().await });
+    started.await.unwrap();
+    transfer(installed, &mut b).await.unwrap();
+    release.notify_one();
+    let older = build.await.unwrap().unwrap();
+    assert_eq!(older.meta.last_log_id, Some(log_id(2)));
+    let current = b.get_current_snapshot().await.unwrap().unwrap();
+    assert_eq!(current.meta.last_log_id, Some(log_id(4)));
+    drop(b);
+    assert_eq!(open(b_dir.path(), clock()).applied(), Some(log_id(4)));
+}
+
+// req: FSM-2
+#[tokio::test]
+async fn malformed_snapshot_id_halts_the_install() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    a.apply(vec![kv_set(1, "a"), kv_set(2, "b")]).await.unwrap();
+    let snap = a
+        .get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    let mut meta = snap.meta.clone();
+    let data = snapshot_bytes(snap);
+    let halt = HaltCell::default();
+    let mut b = Machine::open(b_dir.path(), DEFAULT_RESTORE_LIMITS, halt.clone(), clock()).unwrap();
+    b.apply(vec![kv_set(1, "x")]).await.unwrap();
+    for id in ["0-1-2", "x-1-2-1", "0-1-2-1-1", ""] {
+        meta.snapshot_id = id.into();
+        let mut buf = b.begin_receiving_snapshot().await.unwrap();
+        buf.write_all(&data).await.unwrap();
+        assert!(b.install_snapshot(&meta, buf).await.is_err(), "{id:?}");
+    }
+    assert!(
+        halt.get()
+            .unwrap()
+            .starts_with("snapshot install refused: snapshot ID \"0-1-2\""),
+        "{:?}",
+        halt.get()
+    );
+    assert_eq!(b.store_index(), 1);
+    assert_eq!(b.applied(), Some(log_id(1)));
+    assert!(b.reader().snapshot().kv_get("x").0.is_some());
+    assert!(b.reader().snapshot().kv_get("a").0.is_none());
+}
+
+// req: FSM-2
+#[tokio::test]
+async fn overflowing_base_halts_the_apply() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    a.apply(vec![kv_set(1, "a")]).await.unwrap();
+    let mut snap = a
+        .get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    snap.meta.snapshot_id = format!("{}-1-1-1", u64::MAX);
+    let halt = HaltCell::default();
+    let mut b = Machine::open(b_dir.path(), DEFAULT_RESTORE_LIMITS, halt.clone(), clock()).unwrap();
+    transfer(snap, &mut b).await.unwrap();
+    assert_eq!(b.base(), u64::MAX);
+    b.apply(vec![blank(2)]).await.unwrap();
+    assert!(b.apply(vec![kv_set(3, "b")]).await.is_err());
+    assert_eq!(halt.get(), Some("log index 3 plus base overflows"));
+    assert_eq!(b.applied(), Some(log_id(2)));
+    assert_eq!(b.store_index(), 1);
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn snapshot_buf_bounds_relative_seeks() {
+    let mut buf = SnapshotBuf::new(1024);
+    buf.write_all(&[1; 100]).await.unwrap();
+    let invalid = |e: std::io::Error| assert_eq!(e.kind(), ErrorKind::InvalidInput);
+    // From the end (100).
+    invalid(buf.seek(SeekFrom::End(925)).await.unwrap_err());
+    invalid(buf.seek(SeekFrom::End(i64::MAX)).await.unwrap_err());
+    invalid(buf.seek(SeekFrom::End(-101)).await.unwrap_err());
+    assert_eq!(buf.seek(SeekFrom::End(924)).await.unwrap(), 1024);
+    // From the current position (1024, then 10).
+    invalid(buf.seek(SeekFrom::Current(1)).await.unwrap_err());
+    assert_eq!(buf.seek(SeekFrom::Current(-1014)).await.unwrap(), 10);
+    invalid(buf.seek(SeekFrom::Current(1015)).await.unwrap_err());
+    invalid(buf.seek(SeekFrom::Current(-11)).await.unwrap_err());
+    assert_eq!(buf.seek(SeekFrom::Current(1014)).await.unwrap(), 1024);
+    assert_eq!(buf.into_inner().len(), 100);
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn half_pairs_are_removed_at_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![kv_set(1, "a")]).await.unwrap();
+    m.get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    drop(m);
+    let whole = pairs(tmp.path());
+    std::fs::write(tmp.path().join("00000000000000000007.snap"), b"no json").unwrap();
+    std::fs::write(tmp.path().join("00000000000000000008.json"), b"{}").unwrap();
+    let m = open(tmp.path(), clock());
+    assert_eq!(pairs(tmp.path()), whole);
+    assert_eq!(m.applied(), Some(log_id(1)));
+}
+
+// req: RFT-003
+#[test]
+fn a_pair_numbered_u64_max_refuses_the_open() {
+    let tmp = tempfile::tempdir().unwrap();
+    for ext in ["snap", "json"] {
+        std::fs::write(tmp.path().join(format!("{}.{ext}", u64::MAX)), b"").unwrap();
+    }
+    let err = Machine::open(
+        tmp.path(),
+        DEFAULT_RESTORE_LIMITS,
+        HaltCell::default(),
+        clock(),
+    )
+    .err()
+    .unwrap();
+    assert!(matches!(err, MachineError::PairsExhausted), "{err}");
 }
