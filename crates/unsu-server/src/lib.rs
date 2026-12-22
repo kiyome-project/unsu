@@ -71,9 +71,14 @@
 //!   twice that while they are read.
 //! - **Restore disk** (ruling M4c-Q91). A user restore of S bytes is staged on every server
 //!   (the file `staging` in the snapshot directory), a snapshot taken meanwhile keeps a copy
-//!   beside its pair, and the log holds the parts until the next snapshot purges it: about 2 S
-//!   to 3 S of disk per server. A server that runs out of disk while it stages or decodes
-//!   halts (FSM-2), on that server only.
+//!   beside its pair, and the log holds the parts: about 2 S to 3 S of disk per server. A
+//!   server that runs out of disk while it stages or decodes halts (FSM-2), on that server
+//!   only. openraft 0.9.26 purges only entries at least `max_in_snapshot_log_to_keep` behind
+//!   the last snapshot, which unsu sets to `raft_trailing_logs` plus `raft_snapshot_threshold`
+//!   (26 624 by default, M4c-Q49), and a snapshot follows every `raft_snapshot_threshold`
+//!   entries (16 384). So the parts stay until that many later entries are in a snapshot, on a
+//!   quiet cluster indefinitely, and until a snapshot covers the `Restore` entry every restart
+//!   stages and decodes the restore again.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up
 //!   to 4 GiB) and decodes up to 16 GiB of `state.bin` on every server, and snapshot builds and
 //!   sends hold a pair's archive and staging in memory. The leader also holds the user's
