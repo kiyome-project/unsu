@@ -1,0 +1,749 @@
+//! One server with `bootstrap = true` on turmoil (RFT-001, ARC-7), and the options it reads from
+//! the config (M4c-Q10, Q16).
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test-only crate
+
+mod support;
+
+use std::future::poll_fn;
+use std::os::unix::fs::PermissionsExt as _;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::Poll;
+use std::time::Duration;
+
+use kiyome_raft::network::StreamNetworkFactory;
+use kiyome_raft::openraft::network::{RPCOption, RaftNetwork as _, RaftNetworkFactory as _};
+use kiyome_raft::openraft::raft::VoteRequest;
+use kiyome_raft::openraft::{BasicNode, Vote};
+use kiyome_rpc::rustls::pki_types::ServerName;
+use kiyome_rpc::{ClientTls, Preamble, RequestHeader, ResponseHeader, TurmoilNet, ValueReader};
+use kiyome_testkit::{FakeClock, SeqIdGen};
+use support::{Cluster, ELECTION_MAX, Opts, PORT, Pki, TICK, addr, call, config, kv_set, sim};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
+use unsu_fsm::DEFAULT_RESTORE_LIMITS;
+use unsu_rpc::RaftConnector;
+use unsu_server::raft::{HaltCell, MAX_ENTRY, Machine, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
+use unsu_server::{ProposeError, ServerOptions, StartError};
+use unsu_state::KvRead as _;
+
+// req: RFT-001, ARC-7
+#[test]
+fn bootstrap_true_single_server_elects_itself_and_answers_status_leader() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let s = c.server(1).unwrap();
+        assert_eq!(c.wait_leader(&[1]).await?, 1);
+        assert!(turmoil::sim_elapsed().unwrap() <= 2 * ELECTION_MAX);
+        assert!(s.leadership().borrow().is_some());
+        assert_eq!(s.leader_addr().as_deref(), Some("s1:8300"));
+        assert_eq!(s.peers(), ["s1:8300"]);
+        // rpc.md §9.3: the leader's RPC address; the voters' addresses.
+        assert_eq!(call::<String>(&addr(1), "Status.Leader").await, "s1:8300");
+        assert_eq!(
+            call::<Vec<String>>(&addr(1), "Status.Peers").await,
+            ["s1:8300"]
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-001, RFT-003
+#[test]
+fn restart_does_not_initialise_again() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let before = c.server(1).unwrap();
+        c.propose(&[1], kv_set("k", b"v".to_vec())).await?;
+        let (id, membership) = {
+            let m = before.metrics();
+            let m = m.borrow();
+            (m.id, *m.membership_config.log_id())
+        };
+        assert_eq!(membership.map(|l| l.index), Some(0));
+        let index = before.reader().snapshot().index();
+
+        c.crash(1);
+        support::wait_until("crash", || c.running().is_empty()).await?;
+        c.restart(1);
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let after = c.server(1).unwrap();
+        // The same node (data_dir/node-id), the same membership entry, the state kept.
+        let m = after.metrics().borrow().clone();
+        assert_eq!(m.id, id);
+        assert_eq!(*m.membership_config.log_id(), membership);
+        assert!(m.current_term > membership.unwrap().leader_id.term);
+        let snap = after.reader().snapshot();
+        assert!(snap.index() >= index);
+        assert!(snap.kv_get("k").0.is_some());
+        c.propose(&[1], kv_set("k2", b"v".to_vec())).await?;
+        assert!(after.reader().snapshot().kv_get("k2").0.is_some());
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: FSM-2
+#[test]
+fn apply_error_halts_the_server() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        // Type 127 without the ignore flag is unknown: FSM-2 halts.
+        assert!(s.propose(vec![0x7f, 0x80]).await.is_err());
+        let reason = s.halted().unwrap();
+        assert!(reason.contains("127"), "{reason}");
+        assert_eq!(
+            s.propose(kv_set("k", b"v".to_vec())).await,
+            Err(ProposeError::Halted(reason))
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The Phase 1 snapshot under limits from `hcl`, restored as a user restore
+/// (M4c-2's `0x05`) is.
+fn restore_phase1(hcl: &str) -> (Machine, Result<(), String>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = config(tmp.path(), "", hcl);
+    let limits = ServerOptions::from_config(cfg, &SeqIdGen::default())
+        .unwrap()
+        .restore_limits();
+    let m = Machine::open(
+        &tmp.path().join("snapshots"),
+        limits,
+        HaltCell::default(),
+        Arc::new(FakeClock::default()),
+    )
+    .unwrap();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap"
+    );
+    let r = m
+        .restore_user(&std::fs::read(path).unwrap())
+        .map(drop)
+        .map_err(|e| e.to_string());
+    (m, r)
+}
+
+// req: RFT-003, FSM-3
+#[test]
+fn restore_limits_come_from_config() {
+    // ruling: M4c-Q10, M4c-Q51.
+    let (m, r) = restore_phase1("limits {\n  restore_max_elements = 10\n}");
+    assert_eq!(
+        r.unwrap_err(),
+        "snapshot needs more than 10 decoded elements (limits.restore_max_elements)"
+    );
+    assert_eq!(m.store_index(), 0);
+    let (m, r) = restore_phase1("limits {\n  restore_max_bytes = 1024\n}");
+    assert_eq!(
+        r.unwrap_err(),
+        "snapshot state.bin is larger than the limit of 1024 bytes (limits.restore_max_bytes)"
+    );
+    assert_eq!(m.store_index(), 0);
+
+    let (m, r) = restore_phase1("");
+    r.unwrap();
+    assert!(m.store_index() > 0);
+    let tmp = tempfile::tempdir().unwrap();
+    let defaults = ServerOptions::from_config(config(tmp.path(), "", ""), &SeqIdGen::default())
+        .unwrap()
+        .restore_limits();
+    assert_eq!(defaults, DEFAULT_RESTORE_LIMITS);
+}
+
+// req: RFT-002
+#[test]
+fn oversized_entry_is_refused_before_propose() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        let index = s.metrics().borrow().last_log_index;
+        // ruling: M4c-Q18.
+        assert_eq!(
+            s.propose(vec![0; MAX_ENTRY + 1]).await,
+            Err(ProposeError::TooLarge)
+        );
+        assert_eq!(s.metrics().borrow().last_log_index, index);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-7
+#[test]
+fn shutdown_drains_for_leave_drain_time() {
+    let mut sim = sim(60);
+    let opts = Opts {
+        performance: "  leave_drain_time = \"2s\"".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let io = kiyome_rpc::dial(
+            &TurmoilNet,
+            &addr(1),
+            &kiyome_rpc::Preamble {
+                tls: None,
+                byte: 0x04,
+            },
+            Duration::from_secs(5),
+        )
+        .await?;
+        let mut conn =
+            yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
+        let stream = poll_fn(|cx| conn.poll_new_outbound(cx)).await?;
+        let driver = tokio::spawn(poll_fn(move |cx| {
+            loop {
+                match conn.poll_next_inbound(cx) {
+                    Poll::Ready(Some(Ok(_))) => {}
+                    Poll::Ready(_) => return Poll::Ready(()),
+                    Poll::Pending => return Poll::Pending,
+                }
+            }
+        }));
+        let mut stream = ValueReader::new(stream.compat(), 1 << 20);
+        // The header now: the call is in progress until its body arrives (M4c-Q5).
+        let head = RequestHeader {
+            seq: 1,
+            service_method: "Status.Leader".into(),
+        };
+        let head = kiyome_codec::to_vec_with(&head, kiyome_codec::Options::consul())?;
+        stream.get_mut().write_all(&head).await?;
+        stream.get_mut().flush().await?;
+        tokio::time::sleep(10 * TICK).await;
+
+        let start = tokio::time::Instant::now();
+        let shutdown = tokio::spawn(c.server(1).unwrap().shutdown());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        stream.get_mut().write_all(&kiyome_rpc::EMPTY_MAP).await?;
+        stream.get_mut().flush().await?;
+        let reply: ResponseHeader = kiyome_codec::from_slice(&stream.next().await?.unwrap())?;
+        assert_eq!((reply.seq, reply.error.as_str()), (1, ""));
+        let body: String = kiyome_codec::from_slice(&stream.next().await?.unwrap())?;
+        assert_eq!(body, "s1:8300");
+        shutdown.await?;
+        let took = start.elapsed();
+        let s = c.server(1).unwrap();
+        support::wait_until("leadership to end", || s.leadership().borrow().is_none()).await?;
+        assert!(took >= Duration::from_secs(1), "{took:?}");
+        assert!(took <= Duration::from_secs(2) + TICK, "{took:?}");
+        driver.abort();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-7
+#[test]
+fn idle_raft_connection_is_closed() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        // A length prefix, then nothing of the frame.
+        let mut s = raft_conn(&100_u32.to_be_bytes()).await;
+        let start = tokio::time::Instant::now();
+        let mut buf = [0u8; 1];
+        let read = s.read(&mut buf).await;
+        assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+        // ruling: after the prefix the 0x55 deadline is limits.rpc_client_timeout, 60 s
+        // (config.md §5.7).
+        let took = start.elapsed();
+        assert!(took >= Duration::from_secs(60), "{took:?}");
+        assert!(took <= Duration::from_secs(60) + 10 * TICK, "{took:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-7
+#[test]
+fn node_id_is_kept_in_the_data_dir() {
+    // ruling: M4c-Q16.
+    let tmp = tempfile::tempdir().unwrap();
+    let ids = SeqIdGen::default();
+    let first = ServerOptions::from_config(config(tmp.path(), "", ""), &ids).unwrap();
+    assert_eq!(first.node_id, 1);
+    let file = tmp.path().join("node-id");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap().trim(),
+        "00000000-0000-0000-0000-000000000001"
+    );
+    assert_eq!(
+        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let again = ServerOptions::from_config(config(tmp.path(), "", ""), &ids).unwrap();
+    assert_eq!(again.node_id, 1);
+
+    // The config's node_id wins; the RPC address is the advertise address and the server port.
+    let set = ServerOptions::from_config(
+        config(
+            tmp.path(),
+            "",
+            "node_id = \"00000000-0000-4000-8000-000000000007\"\nadvertise_addr = \"10.0.0.7\"",
+        ),
+        &ids,
+    )
+    .unwrap();
+    assert_eq!(set.node_id, 0x0000_0000_0000_4000_8000_0000_0000_0007);
+    assert_eq!(set.rpc_addr, "10.0.0.7:8300");
+    assert_eq!(set.propose_timeout, Duration::from_secs(7));
+
+    let bad = ServerOptions::from_config(config(tmp.path(), "", "node_id = \"nope\""), &ids);
+    assert!(matches!(bad, Err(StartError::NodeId(_))), "{bad:?}");
+    std::fs::write(&file, "garbage").unwrap();
+    let bad = ServerOptions::from_config(config(tmp.path(), "", ""), &ids);
+    assert!(matches!(bad, Err(StartError::NodeId(_))), "{bad:?}");
+}
+
+// req: RFT-001
+#[test]
+fn server_without_bootstrap_waits_unelected() {
+    let mut sim = sim(30);
+    let opts = Opts {
+        no_bootstrap: true,
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let s = c.server(1).unwrap();
+        tokio::time::sleep(2 * ELECTION_MAX).await;
+        assert!(s.metrics().borrow().membership_config.log_id().is_none());
+        assert_eq!(s.leadership().borrow().clone(), None);
+        // rpc.md §9.3: no leader is "", a never-elected server's peers are [].
+        assert_eq!(call::<String>(&addr(1), "Status.Leader").await, "");
+        assert_eq!(
+            call::<Vec<String>>(&addr(1), "Status.Peers").await,
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            s.propose(kv_set("k", b"v".to_vec())).await,
+            Err(ProposeError::NotLeader { leader: None })
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-6
+#[test]
+fn options_refuse_what_they_cannot_use() {
+    // `-dev` without a data_dir: M4d's.
+    let mut dev = unsu_config::Sources::default();
+    dev.flags.dev = true;
+    let cfg = Arc::new(unsu_config::load(&dev).unwrap().config);
+    let r = ServerOptions::from_config(cfg, &SeqIdGen::default());
+    assert!(matches!(r, Err(StartError::NoDataDir)), "{r:?}");
+
+    // A node-id that cannot be read.
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("node-id")).unwrap();
+    let r = ServerOptions::from_config(config(tmp.path(), "", ""), &SeqIdGen::default());
+    assert!(matches!(r, Err(StartError::Io(_))), "{r:?}");
+    assert!(r.unwrap_err().to_string().starts_with("data_dir: "));
+}
+
+// req: WIRE-006
+#[test]
+fn tls_verify_flags_without_material_refuse_start() {
+    // ruling: M4c-Q47: fail closed rather than serve plain Raft.
+    let tmp = tempfile::tempdir().unwrap();
+    for (block, text) in [
+        (
+            "verify_incoming = true",
+            "tls.internal_rpc.verify_incoming is set without cert_file and key_file",
+        ),
+        (
+            "verify_server_hostname = true\n    cert_file = \"/nonexistent/cert.pem\"",
+            "tls.internal_rpc.verify_server_hostname is set without key_file",
+        ),
+        // ruling: M4c-Q47 (amended).
+        (
+            "verify_outgoing = true\n    key_file = \"/nonexistent/key.pem\"",
+            "tls.internal_rpc.verify_outgoing is set without cert_file",
+        ),
+    ] {
+        let hcl = format!("tls {{\n  internal_rpc {{\n    {block}\n  }}\n}}");
+        let r = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default());
+        let e = r.unwrap_err();
+        assert!(matches!(e, StartError::TlsMaterial(_)), "{e:?}");
+        assert!(e.to_string().starts_with(text), "{e}");
+    }
+}
+
+// req: ARC-6
+#[test]
+fn unspecified_advertise_address_refuses_start() {
+    // ruling: M4c-Q50.
+    let tmp = tempfile::tempdir().unwrap();
+    for bind in ["0.0.0.0", "::"] {
+        let hcl = format!("bind_addr = \"{bind}\"");
+        let r = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default());
+        let e = r.unwrap_err();
+        assert!(matches!(e, StartError::Advertise(_)), "{e:?}");
+        assert!(e.to_string().contains("set advertise_addr"), "{e}");
+    }
+    // The config refuses an unspecified advertise_addr itself; set in code, it is named.
+    let mut cfg = (*config(tmp.path(), "", "")).clone();
+    cfg.advertise_addr = Some("0.0.0.0".parse().unwrap());
+    let e = ServerOptions::from_config(Arc::new(cfg), &SeqIdGen::default()).unwrap_err();
+    assert!(
+        e.to_string()
+            .starts_with("advertise_addr 0.0.0.0 is unspecified"),
+        "{e}"
+    );
+    let hcl = "bind_addr = \"0.0.0.0\"\nadvertise_addr = \"192.0.2.9\"";
+    let opts = ServerOptions::from_config(config(tmp.path(), "", hcl), &SeqIdGen::default());
+    assert_eq!(opts.unwrap().rpc_addr, "192.0.2.9:8300");
+}
+
+/// Opens a `0x55` connection to `s1` and sends `bytes` after the type byte.
+async fn raft_conn(bytes: &[u8]) -> turmoil::net::TcpStream {
+    let mut s = turmoil::net::TcpStream::connect(("s1", PORT))
+        .await
+        .unwrap();
+    s.write_all(&[0x55]).await.unwrap();
+    // The server may close first: write errors are expected.
+    let _ = s.write_all(bytes).await;
+    s
+}
+
+/// Whether the server closed `s` within `within`.
+async fn closed_within(s: &mut turmoil::net::TcpStream, within: Duration) -> bool {
+    let mut buf = [0u8; 1];
+    matches!(
+        tokio::time::timeout(within, s.read(&mut buf)).await,
+        Ok(Ok(0) | Err(_))
+    )
+}
+
+// req: RFT-002
+#[test]
+fn raft_connection_reads_at_most_one_frame_limit() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        // ruling: M4c-Q48: a frame announced one byte over the cap, all but its last byte
+        // sent. Uncapped, the server would wait for that byte until the 60 s deadline.
+        let mut frame = (UNSU_RAFT_FRAME + 1).to_be_bytes().to_vec();
+        frame.resize(4 + UNSU_RAFT_FRAME as usize, 0);
+        let mut s = raft_conn(&frame).await;
+        assert!(closed_within(&mut s, Duration::from_secs(1)).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-002
+#[test]
+fn raft_prefix_must_arrive_within_the_handshake_timeout() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let mut s = raft_conn(&[0, 0]).await;
+        let start = tokio::time::Instant::now();
+        assert!(closed_within(&mut s, Duration::from_secs(10)).await);
+        // ruling: M4c-Q48 (amended): limits.rpc_handshake_timeout, 5 s (rpc.md §8.1).
+        let took = start.elapsed();
+        assert!(took >= Duration::from_secs(5), "{took:?}");
+        assert!(took <= Duration::from_secs(5) + 10 * TICK, "{took:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-002
+#[test]
+fn raft_connections_per_ip_are_capped() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        // ruling: M4c-Q48 (amended): four at once from one IP.
+        let mut open = Vec::new();
+        for _ in 0..4 {
+            open.push(raft_conn(&[]).await);
+        }
+        tokio::time::sleep(10 * TICK).await;
+        let mut fifth = raft_conn(&[]).await;
+        assert!(closed_within(&mut fifth, 10 * TICK).await);
+        for s in &mut open {
+            assert!(!closed_within(s, 10 * TICK).await);
+        }
+        // A closed one frees its slot.
+        drop(open.pop());
+        tokio::time::sleep(10 * TICK).await;
+        let mut again = raft_conn(&[]).await;
+        assert!(!closed_within(&mut again, 10 * TICK).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-002
+#[test]
+fn idle_raft_connections_hold_no_budget() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    let opened = Arc::new(AtomicUsize::new(0));
+    // Three other hosts hold four idle 0x55 connections each (the per-IP cap) for 3 s.
+    for h in 0..3 {
+        let opened = Arc::clone(&opened);
+        sim.client(format!("idle{h}"), async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let mut held = Vec::new();
+            for _ in 0..4 {
+                held.push(raft_conn(&[]).await);
+            }
+            opened.fetch_add(4, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            drop(held);
+            Ok(())
+        });
+    }
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        support::wait_until("idle connections", || opened.load(Ordering::SeqCst) == 12).await?;
+        tokio::time::sleep(10 * TICK).await;
+        let s = c.server(1).unwrap();
+        // ruling: M4c-Q48 (amended): no permit before the length prefix.
+        assert_eq!(s.raft_budget_free(), RAFT_BUDGET);
+        // A real vote is still answered.
+        let connector = RaftConnector {
+            net: TurmoilNet,
+            tls: None,
+            timeout: Duration::from_secs(5),
+        };
+        let mut factory = StreamNetworkFactory::<TypeConfig, _>::new(connector);
+        let mut net = factory.new_client(2, &BasicNode::new(addr(1))).await;
+        let vote = net
+            .vote(
+                VoteRequest::new(Vote::new(1, 2), None),
+                RPCOption::new(Duration::from_secs(5)),
+            )
+            .await;
+        assert!(vote.is_ok(), "{vote:?}");
+        assert_eq!(s.raft_budget_free(), RAFT_BUDGET);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-002, WIRE-006
+#[test]
+fn unauthorized_raft_connection_takes_no_permits() {
+    let pki = Pki::new();
+    let opts = Opts {
+        hcl: pki.hcl("verify_server_hostname = true"),
+        ..Opts::default()
+    };
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let s = c.server(1).unwrap();
+        // A certificate of this CA, but for a client agent (rpc.md §8.3).
+        let preamble = Preamble {
+            tls: Some(ClientTls {
+                byte: Some(0x03),
+                config: pki.client("client.dc1.consul"),
+                server_name: ServerName::try_from("server.dc1.consul")?.to_owned(),
+            }),
+            byte: 0x55,
+        };
+        let mut io =
+            kiyome_rpc::dial(&TurmoilNet, &addr(1), &preamble, Duration::from_secs(5)).await?;
+        // The prefix of a 1 MiB frame: refused before it is read, so no permit is taken.
+        let _ = io.write_all(&(1_u32 << 20).to_be_bytes()).await;
+        let _ = io.flush().await;
+        let mut buf = [0u8; 1];
+        let read = tokio::time::timeout(Duration::from_secs(1), io.read(&mut buf)).await;
+        assert!(matches!(read, Ok(Ok(0) | Err(_))), "{read:?}");
+        assert_eq!(s.raft_budget_free(), RAFT_BUDGET);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-7
+#[test]
+fn dropping_every_server_stops_it() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.take(1).unwrap();
+        let leadership = s.leadership();
+        drop(s);
+        // Raft stops: its metrics end, and with them the leadership signal.
+        support::wait_until("Raft to stop", || leadership.borrow().is_none()).await?;
+        // The listener stops: the port refuses connections.
+        let mut refused = false;
+        for _ in 0..1000 {
+            if turmoil::net::TcpStream::connect(("s1", PORT))
+                .await
+                .is_err()
+            {
+                refused = true;
+                break;
+            }
+            tokio::time::sleep(10 * TICK).await;
+        }
+        assert!(refused);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// A `0x55` vote to `s1` through `connector`.
+async fn vote(connector: RaftConnector<TurmoilNet>) -> bool {
+    let mut factory = StreamNetworkFactory::<TypeConfig, _>::new(connector);
+    let mut net = factory.new_client(2, &BasicNode::new(addr(1))).await;
+    net.vote(
+        VoteRequest::new(Vote::new(1, 2), None),
+        RPCOption::new(Duration::from_secs(5)),
+    )
+    .await
+    .is_ok()
+}
+
+// req: RFT-002, WIRE-006
+#[test]
+fn verify_incoming_server_refuses_plain_raft_and_rpc() {
+    let pki = Pki::new();
+    let opts = Opts {
+        hcl: pki.hcl("verify_incoming = true\n    verify_server_hostname = true"),
+        ..Opts::default()
+    };
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        // rpc.md §8.1: with verify_incoming a plain `0x55` is refused at once ...
+        let mut s = raft_conn(&[]).await;
+        assert!(closed_within(&mut s, Duration::from_secs(1)).await);
+        let plain = RaftConnector {
+            net: TurmoilNet,
+            tls: None,
+            timeout: Duration::from_secs(5),
+        };
+        assert!(!vote(plain).await);
+        // ... and so is a plain `0x04` session.
+        let pool = kiyome_rpc::Pool::new(
+            TurmoilNet,
+            kiyome_rpc::PoolConfig::new(Preamble {
+                tls: None,
+                byte: 0x04,
+            }),
+        );
+        let r = tokio::time::timeout(
+            Duration::from_secs(10),
+            pool.call(&addr(1), "Status.Leader", &kiyome_rpc::EMPTY_MAP),
+        )
+        .await;
+        assert!(matches!(r, Ok(Err(_))), "{r:?}");
+        // `0x03` + `0x55` with the server certificate is answered (rpc.md §8.3).
+        let tls = RaftConnector {
+            net: TurmoilNet,
+            tls: Some(ClientTls {
+                byte: Some(0x03),
+                config: pki.client("server.dc1.consul"),
+                server_name: ServerName::try_from("server.dc1.consul")?.to_owned(),
+            }),
+            timeout: Duration::from_secs(5),
+        };
+        assert!(vote(tls).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-002, WIRE-006
+#[test]
+fn unauthorized_raft_connection_without_prefix_is_closed_at_once() {
+    // ruling: M4c-Q48 (amended): (b) authorization comes before (c) the prefix, so a host
+    // without a server certificate cannot hold a Raft slot for the 5 s prefix deadline.
+    let pki = Pki::new();
+    let opts = Opts {
+        hcl: pki.hcl("verify_server_hostname = true"),
+        ..Opts::default()
+    };
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let preamble = Preamble {
+            tls: Some(ClientTls {
+                byte: Some(0x03),
+                config: pki.client("client.dc1.consul"),
+                server_name: ServerName::try_from("server.dc1.consul")?.to_owned(),
+            }),
+            byte: 0x55,
+        };
+        let mut io =
+            kiyome_rpc::dial(&TurmoilNet, &addr(1), &preamble, Duration::from_secs(5)).await?;
+        // No prefix at all.
+        let mut buf = [0u8; 1];
+        let read = tokio::time::timeout(Duration::from_secs(1), io.read(&mut buf)).await;
+        assert!(matches!(read, Ok(Ok(0) | Err(_))), "{read:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-006
+#[test]
+fn hand_built_options_without_tls_fail_closed() {
+    // ruling: M4c-Q47: a verify flag in the config without RPC TLS refuses start, whoever
+    // built the options.
+    let pki = Pki::new();
+    let mut sim = sim(10);
+    sim.client("s1", async move {
+        for flag in ["verify_incoming", "verify_server_hostname"] {
+            let tmp = tempfile::tempdir()?;
+            let cfg = config(tmp.path(), "", &pki.hcl(&format!("{flag} = true")));
+            let mut opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
+            opts.tls = None;
+            let env = kiyome_core::Env::new(
+                Arc::new(FakeClock::default()),
+                Arc::new(kiyome_testkit::SeededRng::new(1)),
+                Arc::new(SeqIdGen::default()),
+            );
+            let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+            let r = unsu_server::Server::start(TurmoilNet, listener, opts, env).await;
+            let e = r.err().unwrap();
+            assert!(matches!(e, StartError::TlsMaterial(_)), "{e:?}");
+            assert!(e.to_string().contains(flag), "{e}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}

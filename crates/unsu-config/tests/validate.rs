@@ -1,0 +1,372 @@
+//! Validation against the recorded `consul validate` and start goldens
+//! (config.md §9.2, §9.5, §9.8).
+#![allow(clippy::unwrap_used)] // test-only helper
+
+mod common;
+
+use std::net::{IpAddr, Ipv4Addr};
+
+use common::{err, golden, hcl, server_hcl, sources_from_cmd};
+use unsu_config::{Flags, Secret, Source, Sources, load};
+
+const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+
+/// The innermost message of a `consul validate` stderr (ruling M4c-Q35): the
+/// last line that is not blank, without the `Config validation failed: `
+/// prefix or a leading `\t* `.
+fn innermost(stderr: &str) -> String {
+    let line = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap();
+    let line = line
+        .strip_prefix("Config validation failed: ")
+        .unwrap_or(line);
+    line.strip_prefix("\t* ").unwrap_or(line).to_owned()
+}
+
+// req: AGT-001, ARC-6, RFT-006
+#[test]
+fn validate_cases_match_the_goldens() {
+    let dir = common::fixtures().join("cfg/validate");
+    let mut names: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    names.sort();
+    let mut checked = 0;
+    for path in names {
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+        let Ok(code) = std::fs::read_to_string(
+            common::fixtures().join(format!("golden/validate-{name}.code")),
+        ) else {
+            continue;
+        };
+        let stderr = golden(&format!("validate-{name}.stderr"));
+        let s = Sources {
+            sources: vec![Source::File(path)],
+            ..Sources::default()
+        };
+        let got = load(&s);
+        if code.trim() == "0" {
+            let loaded = got.unwrap_or_else(|e| panic!("{name}: {e}"));
+            for line in stderr.lines().filter(|l| !l.is_empty()) {
+                assert!(
+                    loaded.warnings.iter().any(|w| w == line),
+                    "{name}: warning {line:?} not in {:?}",
+                    loaded.warnings
+                );
+            }
+        } else {
+            let e = got.err().unwrap_or_else(|| panic!("{name}: loaded"));
+            assert_eq!(e.to_string(), innermost(&stderr), "{name}");
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 53);
+}
+
+// req: AGT-001
+#[test]
+fn start_failures_match_their_logs() {
+    for name in [
+        "fail-no-data-dir",
+        "fail-expect-no-server",
+        "fail-bootstrap-and-expect",
+        "fail-bad-encrypt",
+        "fail-bad-bind",
+        "fail-dev-expect",
+        "mult-0",
+        "raft-protocol-bad",
+    ] {
+        let s = sources_from_cmd(&golden(&format!("{name}.cmd")));
+        let log = golden(&format!("{name}.log"));
+        let want = log.trim_end().trim_start_matches("==> ");
+        assert_eq!(err(&s), want, "{name}");
+    }
+}
+
+// req: AGT-001
+#[test]
+fn short_key_is_left_to_the_keyring() {
+    // config.md §9.8: a 4-byte key fails when the keyring is set up, not here.
+    let s = sources_from_cmd(&golden("fail-short-key.cmd"));
+    let loaded = load(&s).unwrap();
+    assert!(loaded.config.encrypt.is_some());
+}
+
+// req: AGT-001
+#[test]
+fn bootstrap_and_expect_are_exclusive() {
+    assert_eq!(
+        err(&server_hcl("bootstrap = true\nbootstrap_expect = 3")),
+        "'bootstrap_expect > 0' and 'bootstrap = true' are mutually exclusive"
+    );
+}
+
+// req: AGT-001
+#[test]
+fn expect_requires_server() {
+    assert_eq!(
+        err(&hcl("bootstrap_expect = 3")),
+        "'bootstrap_expect > 0' requires 'server = true'"
+    );
+    assert_eq!(
+        err(&hcl("bootstrap = true")),
+        "'bootstrap = true' requires 'server = true'"
+    );
+}
+
+// req: AGT-001
+#[test]
+fn dev_refuses_expect() {
+    let mut s = Sources::default();
+    s.flags.dev = true;
+    s.flags.bootstrap_expect = Some(3);
+    assert_eq!(err(&s), "'bootstrap_expect > 0' not allowed in dev mode");
+}
+
+// req: AGT-001
+#[test]
+fn expect_one_is_bootstrap_mode() {
+    // golden/prec-all.cmd: `-bootstrap` with `bootstrap_expect = 1` starts.
+    let loaded = load(&server_hcl("bootstrap = true\nbootstrap_expect = 1")).unwrap();
+    assert!(loaded.config.bootstrap);
+    assert_eq!(loaded.config.bootstrap_expect, 0);
+    // Not observed for this case (review M2).
+    let loaded = load(&server_hcl("bootstrap_expect = 1")).unwrap();
+    assert!(loaded.config.bootstrap);
+    assert!(
+        !loaded
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("bootstrap = true")),
+        "{:?}",
+        loaded.warnings
+    );
+    let loaded = load(&server_hcl("bootstrap_expect = 2")).unwrap();
+    assert!(
+        loaded.warnings.iter().any(|w| w
+            == "bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance")
+    );
+}
+
+// req: RFT-006
+#[test]
+fn rft006_keys_are_accepted() {
+    let loaded = load(&server_hcl(
+        "raft_snapshot_threshold = 100\nraft_snapshot_interval = \"5s\"\nraft_trailing_logs = 50\nraft_logstore {\n  backend = \"wal\"\n}",
+    ))
+    .unwrap();
+    let c = &loaded.config;
+    assert_eq!(c.raft_snapshot_threshold, 100);
+    assert_eq!(c.raft_snapshot_interval.unwrap().as_secs(), 5);
+    assert_eq!(c.raft_trailing_logs, 50);
+    assert!(loaded.ignored.iter().any(|k| k == "raft_logstore.backend"));
+    assert_eq!(
+        err(&server_hcl("raft_logstore {\n  backend = \"x\"\n}")),
+        "raft_logstore.backend must be one of 'boltdb' or 'wal'"
+    );
+}
+
+// req: RFT-006
+#[test]
+fn multiplier_out_of_range_is_refused() {
+    for n in [0, -1, 11] {
+        assert_eq!(
+            err(&server_hcl(&format!(
+                "performance {{\n  raft_multiplier = {n}\n}}"
+            ))),
+            format!("performance.raft_multiplier cannot be {n}. Must be between 1 and 10")
+        );
+    }
+    for n in 1..=10u8 {
+        let loaded = load(&server_hcl(&format!(
+            "performance {{\n  raft_multiplier = {n}\n}}"
+        )))
+        .unwrap();
+        assert_eq!(loaded.config.performance.raft_multiplier, n);
+    }
+    assert_eq!(
+        load(&server_hcl(""))
+            .unwrap()
+            .config
+            .performance
+            .raft_multiplier,
+        5
+    );
+}
+
+// req: AGT-001
+#[test]
+fn dev_sets_the_documented_fields() {
+    let s = Sources {
+        flags: Flags {
+            dev: true,
+            ..Flags::default()
+        },
+        ..Sources::default()
+    };
+    let c = load(&s).unwrap().config;
+    assert!(c.dev && c.server && c.ui);
+    assert_eq!(c.bind_addr, LOCALHOST);
+    assert_eq!(c.advertise_addr, Some(LOCALHOST));
+    assert_eq!(c.advertise_addr_wan, Some(LOCALHOST));
+    assert_eq!(c.client_addr, vec![LOCALHOST]);
+    assert_eq!(c.ports.grpc, 8502);
+    assert_eq!(c.data_dir, None);
+    assert!(c.disable_keyring_file);
+}
+
+// req: AGT-001
+#[test]
+fn server_defaults() {
+    let c = load(&server_hcl("")).unwrap().config;
+    assert_eq!(c.datacenter, "dc1");
+    assert_eq!(c.domain, "consul.");
+    assert_eq!(c.bind_addr, IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    assert_eq!(c.client_addr, vec![LOCALHOST]);
+    assert_eq!(
+        (
+            c.ports.server,
+            c.ports.serf_lan,
+            c.ports.serf_wan,
+            c.ports.http
+        ),
+        (8300, 8301, 8302, 8500)
+    );
+    assert_eq!(
+        (c.ports.https, c.ports.dns, c.ports.grpc, c.ports.grpc_tls),
+        (-1, 8600, -1, 8503)
+    );
+    assert_eq!(c.retry_interval.as_secs(), 30);
+    assert_eq!(c.raft_protocol, 3);
+    assert_eq!(c.raft_snapshot_threshold, 16384);
+    assert_eq!(c.raft_trailing_logs, 10240);
+    assert_eq!(c.performance.rpc_hold_timeout.as_secs(), 7);
+    assert_eq!(c.performance.leave_drain_time.as_secs(), 5);
+    assert_eq!(c.limits.rpc_client_timeout.as_secs(), 60);
+    assert_eq!(c.limits.rpc_max_conns_per_client, 100);
+    assert_eq!(c.limits.kv_max_value_size, 524_288);
+    assert_eq!(c.limits.restore_max_bytes, 1 << 30);
+    assert_eq!(c.limits.restore_max_elements, 1 << 22);
+    assert!(!c.leave_on_terminate && c.skip_leave_on_interrupt);
+    assert!(c.encrypt_verify_incoming && c.encrypt_verify_outgoing);
+    assert_eq!(c.tls.internal_rpc.tls_min_version, "TLSv1_2");
+    assert_eq!(c.autopilot.max_trailing_logs, 250);
+    assert_eq!(c.log_level, "info");
+    // golden/client-defaults.fields
+    let c = load(&hcl("")).unwrap().config;
+    assert!(c.leave_on_terminate && !c.skip_leave_on_interrupt);
+}
+
+// req: AGT-001
+#[test]
+fn tls_internal_rpc_inherits_defaults() {
+    let c = load(&server_hcl(
+        "verify_outgoing = true\ntls {\n  defaults {\n    ca_file = \"/ca.pem\"\n    verify_incoming = true\n  }\n  internal_rpc {\n    verify_incoming = false\n  }\n}",
+    ))
+    .unwrap()
+    .config;
+    assert_eq!(
+        c.tls.internal_rpc.ca_file.as_deref(),
+        Some("/ca.pem".as_ref())
+    );
+    assert!(c.tls.defaults.verify_incoming && !c.tls.internal_rpc.verify_incoming);
+    assert!(c.tls.internal_rpc.verify_outgoing);
+}
+
+// req: AGT-001
+#[test]
+fn sockaddr_template_fails_clearly() {
+    assert_eq!(
+        err(&server_hcl("bind_addr = \"{{ GetPrivateIP }}\"")),
+        "bind_addr: go-sockaddr templates are not supported: {{ GetPrivateIP }}"
+    );
+}
+
+// req: ARC-6, SEC-004
+#[test]
+fn config_errors_never_echo_key_material() {
+    let plain = "unsu-test-key-not-a-secret-00001";
+    // base64 of `plain`, written out so no encoder is needed.
+    let b64 = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=";
+    let mut s = server_hcl("");
+    s.flags.encrypt = Some(Secret::new(format!("{b64}!")));
+    let e = load(&s).unwrap_err();
+    for text in [e.to_string(), format!("{e:?}")] {
+        assert!(!text.contains(b64) && !text.contains(plain), "{text}");
+    }
+    let mut s = server_hcl(&format!("encrypt = \"{b64}\""));
+    let loaded = load(&s).unwrap();
+    let text = format!("{loaded:?}");
+    assert!(text.contains("<redacted>"));
+    assert!(!text.contains(b64) && !text.contains(plain), "{text}");
+    s.sources.clear();
+    s.flags.encrypt = Some(Secret::new(b64));
+    assert_eq!(load(&s).unwrap().config.encrypt.unwrap().expose(), b64);
+}
+
+// req: AGT-001
+#[test]
+fn bad_values_name_their_key() {
+    for (fragment, want) in [
+        (
+            "retry_interval = \"x\"",
+            "retry_interval: invalid duration: \"x\": time: invalid duration \"x\"",
+        ),
+        (
+            "client_addr = \"nope\"",
+            "client_addr: invalid ip address: nope",
+        ),
+        (
+            "advertise_addr = \"::\"",
+            "Advertise address cannot be 0.0.0.0, :: or [::]",
+        ),
+        (
+            "ports {\n  dns = 3000000000\n}",
+            "ports.dns: 3000000000 is out of range",
+        ),
+        ("retry_max = -2", "retry_max: -2 is out of range"),
+        (
+            "datacenter = \"DC\"",
+            "datacenter can only contain lowercase alphanumeric, - or _ characters. received: \"DC\"",
+        ),
+        (
+            "encrypt = \"bad\"",
+            "encrypt has invalid key: illegal base64 data at input byte 0",
+        ),
+        (
+            "encrypt = \"AA=A\"",
+            "encrypt has invalid key: illegal base64 data at input byte 2",
+        ),
+        (
+            "encrypt = \"AAAA!AAA\"",
+            "encrypt has invalid key: illegal base64 data at input byte 4",
+        ),
+    ] {
+        assert_eq!(err(&server_hcl(fragment)), want, "{fragment}");
+    }
+}
+
+// req: AGT-001, ARC-6
+#[test]
+fn zero_and_negative_timeouts_are_refused() {
+    // These bound every RPC connection and propose in M4c-1: zero would
+    // close or time out each at once.
+    for (block, key) in [
+        ("limits", "rpc_handshake_timeout"),
+        ("limits", "rpc_client_timeout"),
+        ("performance", "leave_drain_time"),
+        ("performance", "rpc_hold_timeout"),
+    ] {
+        for v in ["0s", "-5s"] {
+            let fragment = format!("{block} {{\n  {key} = \"{v}\"\n}}");
+            assert_eq!(
+                err(&server_hcl(&fragment)),
+                format!("{block}.{key}: duration must be positive: \"{v}\""),
+                "{fragment}"
+            );
+        }
+        let fragment = format!("{block} {{\n  {key} = \"1ms\"\n}}");
+        load(&server_hcl(&fragment)).unwrap();
+    }
+}

@@ -1,0 +1,530 @@
+//! In-process clusters on turmoil (spec 08 §2, M4-Q15), after `kiyome-raft/tests/cluster.rs`.
+//!
+//! Hosts `s1`..`sN` each run a [`Server`] on [`TurmoilNet`] (M4c-Q32) with a real redb log in
+//! its own temporary data directory, its own `FakeClock` (offset per host) and `SeqIdGen`. The
+//! simulation has a fixed link latency of one tick.
+
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // each test crate uses a different part
+
+use std::collections::BTreeMap;
+use std::io;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use kiyome_codec::Options;
+use kiyome_core::Env;
+use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
+use kiyome_rpc::{Net, Pool, PoolConfig, Preamble, TurmoilNet};
+use kiyome_testkit::{FakeClock, SeededRng, SeqIdGen};
+use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
+use serde::Serialize;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use unsu_config::{Config, Source, Sources, load};
+use unsu_fsm::Applied;
+use unsu_server::{Bootstrap, Server, ServerOptions};
+use unsu_structs::{DirEntry, KVSRequest};
+
+/// The RPC port (`rpc.md` §1: 8300 in the reference cluster).
+pub const PORT: u16 = 8300;
+/// One simulation step, and the fixed link latency.
+pub const TICK: Duration = Duration::from_millis(1);
+/// The election timeouts at `raft_multiplier` 1 (config.md §9.7; ruling M4c-Q13).
+pub const ELECTION_MIN: Duration = Duration::from_secs(1);
+pub const ELECTION_MAX: Duration = Duration::from_secs(2);
+/// `unsu_rpc::RAFT_BYTE`.
+const RAFT_BYTE: u8 = 0x55;
+
+pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// A simulation of `secs` seconds with a fixed latency (turmoil's default is random).
+pub fn sim(secs: u64) -> turmoil::Sim<'static> {
+    turmoil::Builder::new()
+        .simulation_duration(Duration::from_secs(secs))
+        .tick_duration(TICK)
+        .min_message_latency(TICK)
+        .max_message_latency(TICK)
+        .rng_seed(7)
+        .build()
+}
+
+pub fn host(i: usize) -> String {
+    format!("s{i}")
+}
+
+pub fn addr(i: usize) -> String {
+    format!("s{i}:{PORT}")
+}
+
+/// The node ID of host `i` of `n`: `n + 1 - i`, so ascending node ID is not the host order.
+pub fn node_id(i: usize, n: usize) -> u128 {
+    0x0000_0000_0000_4000_8000_0000_0000_0000 | (n + 1 - i) as u128
+}
+
+/// The config of a server with data in `dir`: `raft_multiplier` 1 plus `performance` lines in
+/// its block, then `extra`; `bind_addr` 192.0.2.1 unless `extra` sets one (M4c-Q50 refuses
+/// the unspecified default; the harness sets `rpc_addr` itself).
+pub fn config(dir: &Path, performance: &str, extra: &str) -> Arc<Config> {
+    let bind = if extra.contains("bind_addr") {
+        ""
+    } else {
+        "bind_addr = \"192.0.2.1\"\n"
+    };
+    let hcl = format!(
+        "data_dir = \"{}\"\n{bind}performance {{\n  raft_multiplier = 1\n{performance}\n}}\n{extra}",
+        dir.display()
+    );
+    let mut s = Sources::default();
+    s.sources.push(Source::Hcl(hcl));
+    s.flags.server = Some(true);
+    Arc::new(load(&s).unwrap().config)
+}
+
+/// The sizes of the Raft frames a host received, in order.
+pub type Frames = Arc<Mutex<Vec<u32>>>;
+
+/// [`TurmoilNet`] whose accepted connections record the length of a `0x55` request frame
+/// (`kiyome_raft::network`: one big-endian `u32` length, then the frame; one per connection).
+#[derive(Clone, Default)]
+pub struct TapNet(Option<Frames>);
+
+impl Net for TapNet {
+    type Stream = Tap;
+    type Listener = turmoil::net::TcpListener;
+
+    async fn accept(&self, l: &Self::Listener) -> io::Result<(Tap, SocketAddr)> {
+        let (io, peer) = TurmoilNet.accept(l).await?;
+        Ok((Tap::new(io, self.0.clone()), peer))
+    }
+
+    async fn connect(&self, addr: &str) -> io::Result<Tap> {
+        Ok(Tap::new(TurmoilNet.connect(addr).await?, None))
+    }
+}
+
+pub struct Tap {
+    io: turmoil::net::TcpStream,
+    frames: Option<Frames>,
+    head: Vec<u8>,
+}
+
+impl Tap {
+    fn new(io: turmoil::net::TcpStream, frames: Option<Frames>) -> Self {
+        Self {
+            io,
+            frames,
+            head: Vec::new(),
+        }
+    }
+}
+
+impl AsyncRead for Tap {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buf.filled().len();
+        let r = Pin::new(&mut self.io).poll_read(cx, buf);
+        if self.frames.is_some() && self.head.len() < 5 {
+            let new = &buf.filled()[before..];
+            let take = new.len().min(5 - self.head.len());
+            self.head.extend_from_slice(&new[..take]);
+            if self.head.len() == 5 && self.head[0] == RAFT_BYTE {
+                let len = u32::from_be_bytes(self.head[1..5].try_into().unwrap());
+                self.frames.as_ref().unwrap().lock().unwrap().push(len);
+            }
+        }
+        r
+    }
+}
+
+impl AsyncWrite for Tap {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.io).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_shutdown(cx)
+    }
+}
+
+/// How a cluster is set up.
+#[derive(Clone, Default)]
+pub struct Opts {
+    /// Lines inside the `performance` block.
+    pub performance: String,
+    /// Further top-level HCL.
+    pub hcl: String,
+    /// Overrides `ServerOptions::propose_timeout`.
+    pub propose_timeout: Option<Duration>,
+    /// Each host's clock offset from 2026-01-01T00:00:00Z, in seconds; 0 when missing.
+    pub offsets: Vec<i64>,
+    /// One host without `bootstrap = true` (`Bootstrap::None`).
+    pub no_bootstrap: bool,
+}
+
+enum Request {
+    Crash(usize),
+    Restart(usize),
+}
+
+/// The running servers by host number; hosts register on start, the run loop removes them on
+/// crash.
+#[derive(Clone)]
+pub struct Cluster {
+    pub n: usize,
+    servers: Arc<Mutex<BTreeMap<usize, Server>>>,
+    clocks: Vec<FakeClock>,
+    dirs: Arc<Vec<tempfile::TempDir>>,
+    requests: Arc<Mutex<Vec<Request>>>,
+    /// The Raft frames each host received.
+    frames: Vec<Frames>,
+}
+
+impl Cluster {
+    /// Adds hosts `s1`..`sN`. One host is `bootstrap = true` (`Bootstrap::Single` through
+    /// `from_config`, node ID from `SeqIdGen`); more are `Bootstrap::Members` of all, with the
+    /// node IDs of [`node_id`] in their config.
+    pub fn start(sim: &mut turmoil::Sim<'_>, n: usize, opts: &Opts) -> Self {
+        let dirs: Vec<_> = (0..n).map(|_| tempfile::tempdir().unwrap()).collect();
+        let clocks = (0..n)
+            .map(|i| {
+                let off = opts.offsets.get(i).copied().unwrap_or(0);
+                FakeClock::new(jiff::Timestamp::constant(1_767_225_600 + off, 0))
+            })
+            .collect();
+        let cluster = Self {
+            n,
+            servers: Arc::default(),
+            clocks,
+            dirs: Arc::new(dirs),
+            requests: Arc::default(),
+            frames: (0..n).map(|_| Frames::default()).collect(),
+        };
+        let members: BTreeMap<u128, String> = (1..=n).map(|i| (node_id(i, n), addr(i))).collect();
+        for i in 1..=n {
+            let extra = if n == 1 {
+                format!("bootstrap = {}\n{}", !opts.no_bootstrap, opts.hcl)
+            } else {
+                format!(
+                    "node_id = \"{}\"\n{}",
+                    uuid::Uuid::from_u128(node_id(i, n)),
+                    opts.hcl
+                )
+            };
+            let cfg = config(cluster.dir(i), &opts.performance, &extra);
+            let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
+            let tap = Some(Arc::clone(&cluster.frames[i - 1]));
+            sim.host(host(i), move || {
+                let (c, cfg, members, tap) = (c.clone(), cfg.clone(), members.clone(), tap.clone());
+                async move {
+                    let mut opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
+                    opts.rpc_addr = addr(i);
+                    if n > 1 {
+                        opts.bootstrap = Bootstrap::Members(members);
+                    }
+                    if let Some(t) = timeout {
+                        opts.propose_timeout = t;
+                    }
+                    let env = Env::new(
+                        Arc::new(c.clocks[i - 1].clone()),
+                        Arc::new(SeededRng::new(i as u64)),
+                        Arc::new(SeqIdGen::default()),
+                    );
+                    let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+                    let server = Server::start(TapNet(tap), listener, opts, env).await?;
+                    c.servers.lock().unwrap().insert(i, server);
+                    std::future::pending::<()>().await;
+                    Ok(())
+                }
+            });
+        }
+        cluster
+    }
+
+    pub fn dir(&self, i: usize) -> &Path {
+        self.dirs[i - 1].path()
+    }
+
+    pub fn snapshots(&self, i: usize) -> PathBuf {
+        self.dir(i).join("raft").join("snapshots")
+    }
+
+    pub fn frames(&self, i: usize) -> &Frames {
+        &self.frames[i - 1]
+    }
+
+    pub fn clock(&self, i: usize) -> &FakeClock {
+        &self.clocks[i - 1]
+    }
+
+    pub fn all(&self) -> Vec<usize> {
+        (1..=self.n).collect()
+    }
+
+    /// Removes host `i`'s server from the cluster, so the caller holds the last reference.
+    pub fn take(&self, i: usize) -> Option<Server> {
+        self.servers.lock().unwrap().remove(&i)
+    }
+
+    pub fn server(&self, i: usize) -> Option<Server> {
+        self.servers.lock().unwrap().get(&i).cloned()
+    }
+
+    pub fn running(&self) -> Vec<usize> {
+        self.servers.lock().unwrap().keys().copied().collect()
+    }
+
+    pub fn data(&self, i: usize) -> Option<unsu_state::Data> {
+        self.server(i).map(|s| (**s.reader().snapshot()).clone())
+    }
+
+    /// The leader that a majority of `among` sees, as a host number.
+    pub fn leader(&self, among: &[usize]) -> Option<usize> {
+        let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
+        for i in among {
+            let seen = self.server(*i).and_then(|s| s.leader_addr());
+            if let Some(l) = seen.and_then(|a| among.iter().copied().find(|j| addr(*j) == a)) {
+                *votes.entry(l).or_default() += 1;
+            }
+        }
+        votes
+            .into_iter()
+            .find(|(_, n)| *n * 2 > among.len())
+            .map(|(i, _)| i)
+    }
+
+    pub async fn started(&self) -> Result {
+        wait_until("all servers to start", || self.running().len() == self.n).await
+    }
+
+    /// Waits for a leader of `among` that has applied its term's first entry.
+    pub async fn wait_leader(&self, among: &[usize]) -> Result<usize> {
+        let mut leader = None;
+        wait_until("a leader", || {
+            leader = self.leader(among).filter(|l| {
+                self.server(*l)
+                    .is_some_and(|s| s.leadership().borrow().is_some())
+            });
+            leader.is_some()
+        })
+        .await?;
+        Ok(leader.unwrap())
+    }
+
+    /// Proposes `entry` through the leader of `among`, retrying across leader changes.
+    pub async fn propose(&self, among: &[usize], entry: Vec<u8>) -> Result<Applied> {
+        for _ in 0..200 {
+            if let Some(s) = self.leader(among).and_then(|l| self.server(l))
+                && let Ok(applied) = s.propose(entry.clone()).await
+            {
+                return Ok(applied);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Err("propose failed".into())
+    }
+
+    /// Waits until `ids` all hold the same `Data` at the same index.
+    pub async fn converged(&self, ids: &[usize]) -> Result<unsu_state::Snapshot> {
+        let mut data = None;
+        wait_until("convergence", || {
+            let all: Vec<_> = ids
+                .iter()
+                .map(|i| self.server(*i).map(|s| s.reader().snapshot()))
+                .collect();
+            let Some(Some(first)) = all.first() else {
+                return false;
+            };
+            let same = all.iter().all(|s| {
+                s.as_ref()
+                    .is_some_and(|s| s.index() == first.index() && ***s == ***first)
+            });
+            if same {
+                data = Some(first.clone());
+            }
+            same
+        })
+        .await?;
+        Ok(data.unwrap())
+    }
+
+    pub fn crash(&self, i: usize) {
+        self.requests.lock().unwrap().push(Request::Crash(i));
+    }
+
+    pub fn restart(&self, i: usize) {
+        self.requests.lock().unwrap().push(Request::Restart(i));
+    }
+
+    /// Drives `sim`, carrying out crash and restart requests from the test client.
+    pub fn run(&self, sim: &mut turmoil::Sim<'_>) {
+        loop {
+            let requests = std::mem::take(&mut *self.requests.lock().unwrap());
+            for r in requests {
+                match r {
+                    Request::Crash(i) => {
+                        sim.crash(host(i));
+                        self.servers.lock().unwrap().remove(&i);
+                    }
+                    Request::Restart(i) => sim.bounce(host(i)),
+                }
+            }
+            if sim.step().unwrap() {
+                break;
+            }
+        }
+    }
+}
+
+/// Cuts `i` off from each of `others`.
+pub fn isolate(i: usize, others: &[usize]) {
+    for o in others {
+        turmoil::partition(host(i), host(*o));
+    }
+}
+
+/// Undoes [`isolate`].
+pub fn heal(i: usize, others: &[usize]) {
+    for o in others {
+        turmoil::repair(host(i), host(*o));
+    }
+}
+
+/// Polls `cond` every 10 ms, for at most 60 s of simulated time.
+pub async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) -> Result {
+    for _ in 0..6000 {
+        if cond() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Err(format!("timed out waiting for {what}").into())
+}
+
+pub fn enc<T: Serialize>(v: &T) -> Vec<u8> {
+    kiyome_codec::to_vec_with(v, Options::consul()).unwrap()
+}
+
+/// A Consul Raft entry: the type byte, then the msgpack body.
+pub fn raw(kind: u8, body: &[u8]) -> Vec<u8> {
+    let mut e = vec![kind];
+    e.extend_from_slice(body);
+    e
+}
+
+/// A `KVS` set of `key` (message type 2).
+pub fn kv_set(key: &str, value: Vec<u8>) -> Vec<u8> {
+    let body = enc(&KVSRequest {
+        op: "set".into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            value: Some(unsu_structs::go::Bytes(value)),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    });
+    raw(2, &body)
+}
+
+/// Calls `method` on `addr` over a `0x04` session and decodes the reply.
+pub async fn call<T: serde::de::DeserializeOwned>(addr: &str, method: &str) -> T {
+    let pool = Pool::new(
+        TurmoilNet,
+        PoolConfig::new(Preamble {
+            tls: None,
+            byte: 0x04,
+        }),
+    );
+    let body = pool
+        .call(addr, method, &kiyome_rpc::EMPTY_MAP)
+        .await
+        .unwrap();
+    kiyome_codec::from_slice(&body).unwrap()
+}
+
+/// A CA generated at run time, and its certificate for `server.dc1.consul` (rpc.md §8.3) with
+/// server and client usage as PEM files in a temporary directory.
+pub struct Pki {
+    dir: tempfile::TempDir,
+    ca: CertificateDer<'static>,
+    issuer: Issuer<'static, KeyPair>,
+}
+
+impl Pki {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_cert = ca.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca, ca_key);
+        let (cert, key) = leaf(&issuer, "server.dc1.consul");
+        std::fs::write(dir.path().join("ca.pem"), ca_cert.pem()).unwrap();
+        std::fs::write(dir.path().join("cert.pem"), cert.pem()).unwrap();
+        std::fs::write(dir.path().join("key.pem"), key.serialize_pem()).unwrap();
+        Self {
+            dir,
+            ca: ca_cert.der().clone(),
+            issuer,
+        }
+    }
+
+    /// A `tls.internal_rpc` block with the files and `extra`.
+    pub fn hcl(&self, extra: &str) -> String {
+        let p = |f: &str| self.dir.path().join(f).display().to_string();
+        format!(
+            "tls {{\n  internal_rpc {{\n    ca_file = \"{}\"\n    cert_file = \"{}\"\n    key_file = \"{}\"\n    {extra}\n  }}\n}}",
+            p("ca.pem"),
+            p("cert.pem"),
+            p("key.pem")
+        )
+    }
+
+    /// Client TLS trusting this CA, presenting a certificate for `name`.
+    pub fn client(&self, name: &str) -> Arc<ClientConfig> {
+        let (cert, key) = leaf(&self.issuer, name);
+        let mut roots = RootCertStore::empty();
+        roots.add(self.ca.clone()).unwrap();
+        let provider = Arc::new(kiyome_rpc::rustls::crypto::aws_lc_rs::default_provider());
+        let cfg = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_client_auth_cert(
+                vec![cert.der().clone()],
+                PrivateKeyDer::Pkcs8(key.serialize_der().into()),
+            )
+            .unwrap();
+        Arc::new(cfg)
+    }
+}
+
+fn leaf(issuer: &Issuer<'static, KeyPair>, name: &str) -> (rcgen::Certificate, KeyPair) {
+    let key = KeyPair::generate().unwrap();
+    let mut params = CertificateParams::new(vec![name.to_owned()]).unwrap();
+    params.extended_key_usages = vec![
+        ExtendedKeyUsagePurpose::ServerAuth,
+        ExtendedKeyUsagePurpose::ClientAuth,
+    ];
+    (params.signed_by(&key, issuer).unwrap(), key)
+}

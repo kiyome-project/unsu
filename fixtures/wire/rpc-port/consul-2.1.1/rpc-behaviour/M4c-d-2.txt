@@ -1,0 +1,223 @@
+# 06:30:21 d1. Operator.FeatureGateGet on a fresh server (one server, bootstrap_expect 1)
+Operator.FeatureGateGet : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Operator.FeatureGateGet"}; body {"Backend": 0, "ConsistencyLevel": "", "Features": [{"BeforeMinimumVersion": "disabled", "DefaultEnabled": false, "Description": "Compose API Gateway HTTPRoutes with upstream routing policy", "DesiredEnabled": false, "EffectiveEnabled": false, "Eligible": true, "MinVersion": "2.1.0", "Name": "api-gateway-upstream-routing", "Owner": "proxycfg", "PolicyIndex": 7, "Reason": "default-disabled", "Source": "registry-default", "Stage": "experimental", "StatusIndex": 7}, {"BeforeMinimumVersion": "disabled", "DefaultEnabled": false, "Description": "Add inline virtual DNS and egress recursor DNS listeners to connect-proxy sidecars", "DesiredEnabled": false, "EffectiveEnabled": false, "Eligible": true, "MinVersion": "2.1.0", "Name": "localized-dns", "Owner": "proxycfg", "PolicyIndex": 7, "Reason": "default-disabled", "Source": "registry-default", "Stage": "experimental", "StatusIndex": 7}], "Index": 7, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false, "Uninitialized": false}
+Operator.FeatureGateGet {"AllowStale":true}: 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Operator.FeatureGateGet"}; body {"Backend": 0, "ConsistencyLevel": "", "Features": [{"BeforeMinimumVersion": "disabled", "DefaultEnabled": false, "Description": "Compose API Gateway HTTPRoutes with upstream routing policy", "DesiredEnabled": false, "EffectiveEnabled": false, "Eligible": true, "MinVersion": "2.1.0", "Name": "api-gateway-upstream-routing", "Owner": "proxycfg", "PolicyIndex": 7, "Reason": "default-disabled", "Source": "registry-default", "Stage": "experimental", "StatusIndex": 7}, {"BeforeMinimumVersion": "disabled", "DefaultEnabled": false, "Description": "Add inline virtual DNS and egress recursor DNS listeners to connect-proxy sidecars", "DesiredEnabled": false, "EffectiveEnabled": false, "Eligible": true, "MinVersion": "2.1.0", "Name": "localized-dns", "Owner": "proxycfg", "PolicyIndex": 7, "Reason": "default-disabled", "Source": "registry-default", "Stage": "experimental", "StatusIndex": 7}], "Index": 7, "KnownLeader": true, "LastContact": 0, "NotModified": false, "ResultsFilteredByACLs": false, "Uninitialized": false}
+# 06:30:35 d2. client agent behind a stub server; stub FAIL=1 (1: FeatureGateGet refused as unknown, 0: relayed)
+# 06:32:30 client agent: HTTP checks after 100 s
+PUT /v1/kv/d 200
+[] (GET /v1/operator/features 200)
+GET /v1/catalog/nodes 200
+Node      Address            Status  Type    Build  Protocol  DC        Partition  Segment
+server-1  10.89.233.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+client-1  10.89.233.31:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+# 06:32:30 stub log (FAIL=1)
+    0.00 stub on :8431, upstream 10.89.233.11:8300, FeatureGateGet refused
+   13.74 conn 1 from 10.89.233.31: first byte 08
+   15.29 conn 2 from 10.89.233.31: first byte 04
+   15.30 conn 2 stream 1 seq 1 Catalog.NodeServiceList {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   15.30 conn 2 stream 1 seq 2 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   15.35 conn 2 stream 1 seq 3 Catalog.Register {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.01 s, Error ''
+   18.74 conn 2 stream 1 seq 4 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   23.74 conn 2 stream 3 seq 5 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   28.79 conn 2 stream 5 seq 6 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   33.83 conn 2 stream 7 seq 7 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   38.32 conn 2 stream 9 seq 8 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   38.88 conn 2 stream 9 seq 9 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   43.88 conn 2 stream 11 seq 10 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   48.93 conn 2 stream 13 seq 11 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   53.93 conn 2 stream 15 seq 12 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   56.70 conn 2 stream 17 seq 13 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   58.98 conn 2 stream 17 seq 14 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   63.98 conn 2 stream 19 seq 15 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   69.03 conn 2 stream 21 seq 16 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   74.07 conn 2 stream 23 seq 17 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   79.12 conn 2 stream 25 seq 18 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   83.41 conn 2 stream 27 seq 19 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   84.12 conn 2 stream 27 seq 20 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   89.12 conn 2 stream 29 seq 21 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   94.17 conn 2 stream 31 seq 22 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+   99.21 conn 2 stream 33 seq 23 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+  101.45 conn 2 stream 35 seq 24 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  104.26 conn 2 stream 35 seq 25 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+  109.26 conn 2 stream 37 seq 26 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+  113.41 conn 2 stream 39 seq 27 Catalog.NodeServiceList {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+  113.46 conn 2 stream 39 seq 28 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+  113.83 conn 2 stream 39 seq 29 KVS.Apply {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  113.84 conn 2 stream 39 seq 30 Operator.FeatureGateGet {"AllowStale": false, "MaxQueryTime": 0, "MinQueryIndex": 0}: answered by the stub with the unknown-method error
+  113.90 conn 2 stream 41 seq 31 Catalog.ListNodes {"AllowStale": false, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+# 06:32:30 client agent log (FAIL=1)
+==> Starting Consul agent...
+               Version: '2.1.1'
+            Build Date: '2026-11-30 11:31:51 +0000 UTC'
+               Node ID: '00000000-0000-4000-8000-000000000004'
+             Node name: 'client-1'
+            Datacenter: 'unsu-ref' (Segment: '')
+                Server: false (Bootstrap: false)
+           Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: -1, DNS: 8600)
+          Cluster Addr: 10.89.233.31 (LAN: 8301, WAN: 8302)
+     Gossip Encryption: false
+      Auto-Encrypt-TLS: false
+           ACL Enabled: false
+    ACL Default Policy: allow
+             HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+              gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+      Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+
+==> Log data will now stream in as it occurs:
+
+2026-12-22T06:30:50.435Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: client-1 10.89.233.31
+2026-12-22T06:30:50.435Z [INFO]  agent.router: Initializing LAN area manager
+2026-12-22T06:30:50.435Z [WARN]  agent.router.manager: No servers available
+2026-12-22T06:30:50.435Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+2026-12-22T06:30:50.435Z [WARN]  agent.router.manager: No servers available
+2026-12-22T06:30:50.435Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+2026-12-22T06:30:50.435Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+2026-12-22T06:30:50.436Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/partitionexportedservices
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/computedexportedservices
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/executive
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/recordlabel
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/artist
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/concept
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/album
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/festival
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/internal/v1/tombstone
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/album
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/artist
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/exportedservices
+2026-12-22T06:30:50.437Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/namespaceexportedservices
+2026-12-22T06:30:50.437Z [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+2026-12-22T06:30:50.437Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+2026-12-22T06:30:50.437Z [INFO]  agent: Joining cluster...: cluster=LAN
+2026-12-22T06:30:50.437Z [INFO]  agent: started state syncer
+2026-12-22T06:30:50.437Z [INFO]  agent: Consul agent running!
+2026-12-22T06:30:50.437Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.233.11"]
+2026-12-22T06:30:50.437Z [WARN]  agent.router.manager: No servers available
+2026-12-22T06:30:50.437Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+2026-12-22T06:30:50.439Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: server-1 10.89.233.11
+2026-12-22T06:30:50.439Z [INFO]  agent.client: adding server: server="server-1 (Addr: tcp/10.89.233.11:8300) (DC: unsu-ref)"
+2026-12-22T06:30:50.439Z [INFO]  agent: (LAN) joined: number_of_nodes=1
+2026-12-22T06:30:50.439Z [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+2026-12-22T06:30:52.087Z [INFO]  agent: Synced node info
+2026-12-22T06:30:55.437Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:30:55.438Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:00.483Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:00.483Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:05.527Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:05.527Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:09.076Z [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=2c170ce0-6e7c-ce5f-4b9b-dfdf9ce632a3&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.89.233.1:53: no such host"
+2026-12-22T06:31:10.571Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:10.571Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:15.573Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:15.573Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:20.623Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:20.623Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:25.626Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:25.626Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:30.675Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:30.675Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:35.678Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:35.678Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:40.723Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:40.723Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:45.767Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:45.767Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:50.811Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:50.811Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:55.814Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:31:55.815Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:00.817Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:00.817Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:05.863Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:05.863Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:10.907Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:10.907Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:15.951Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:15.951Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:20.953Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:20.953Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:25.956Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:25.957Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:30.583Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:30.959Z [ERROR] agent.client: RPC failed to server: method=Operator.FeatureGateGet server=10.89.233.11:8300 error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+2026-12-22T06:32:30.959Z [WARN]  agent: failed to refresh client feature gates: error="rpc error making call: rpc: can't find method Operator.FeatureGateGet"
+# 06:32:31 d2. client agent behind a stub server; stub FAIL=0 (1: FeatureGateGet refused as unknown, 0: relayed)
+# 06:34:25 client agent: HTTP checks after 100 s
+PUT /v1/kv/d 200
+[{"Name":"api-gateway-upstream-routing","Stage":"experimental","MinVersion":"2.1.0","DefaultEnabled":false,"BeforeMinimumVersion":"disabled","Description":"Compose API Gateway HTTPRoutes with upstream routing policy","Owner":"proxycfg","DesiredEnabled":false,"EffectiveEnabled":false,"Eligible":true,"Source":"registry-default","Reason":"default-disabled","PolicyIndex":8,"StatusIndex":8},{"Name":"localized-dns","Stage":"experimental","MinVersion":"2.1.0","DefaultEnabled":false,"BeforeMinimumVersion":"disabled","Description":"Add inline virtual DNS and egress recursor DNS listeners to connect-proxy sidecars","Owner":"proxycfg","DesiredEnabled":false,"EffectiveEnabled":false,"Eligible":true,"Source":"registry-default","Reason":"default-disabled","PolicyIndex":8,"StatusIndex":8}] (GET /v1/operator/features 200)
+GET /v1/catalog/nodes 200
+Node      Address            Status  Type    Build  Protocol  DC        Partition  Segment
+server-1  10.89.233.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+client-1  10.89.233.31:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+# 06:34:25 stub log (FAIL=0)
+    0.00 stub on :8431, upstream 10.89.233.11:8300, FeatureGateGet relayed
+   12.82 conn 1 from 10.89.233.31: first byte 08
+   14.56 conn 2 from 10.89.233.31: first byte 04
+   14.57 conn 2 stream 1 seq 1 Catalog.NodeServiceList {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   14.57 conn 2 stream 1 seq 2 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   14.62 conn 2 stream 1 seq 3 Catalog.Register {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.01 s, Error ''
+   17.82 conn 2 stream 1 seq 4 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   28.54 conn 2 stream 3 seq 6 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   55.62 conn 2 stream 3 seq 7 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   79.67 conn 2 stream 3 seq 8 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   80.99 conn 2 stream 1 seq 5 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 8}: relayed, 63.16 s, Error ''
+  102.89 conn 2 stream 3 seq 10 Catalog.NodeServiceList {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+  102.89 conn 2 stream 3 seq 11 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+  106.44 conn 2 stream 3 seq 12 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  112.90 conn 2 stream 3 seq 13 KVS.Apply {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  112.92 conn 2 stream 3 seq 14 Operator.FeatureGateGet {"AllowStale": false, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+  112.97 conn 2 stream 3 seq 15 Catalog.ListNodes {"AllowStale": false, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+# 06:34:26 client agent log (FAIL=0)
+==> Starting Consul agent...
+               Version: '2.1.1'
+            Build Date: '2026-11-30 11:31:51 +0000 UTC'
+               Node ID: '00000000-0000-4000-8000-000000000004'
+             Node name: 'client-1'
+            Datacenter: 'unsu-ref' (Segment: '')
+                Server: false (Bootstrap: false)
+           Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: -1, DNS: 8600)
+          Cluster Addr: 10.89.233.31 (LAN: 8301, WAN: 8302)
+     Gossip Encryption: false
+      Auto-Encrypt-TLS: false
+           ACL Enabled: false
+    ACL Default Policy: allow
+             HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+              gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+      Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+
+==> Log data will now stream in as it occurs:
+
+2026-12-22T06:32:45.633Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: client-1 10.89.233.31
+2026-12-22T06:32:45.633Z [INFO]  agent.router: Initializing LAN area manager
+2026-12-22T06:32:45.633Z [WARN]  agent.router.manager: No servers available
+2026-12-22T06:32:45.633Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+2026-12-22T06:32:45.633Z [WARN]  agent.router.manager: No servers available
+2026-12-22T06:32:45.633Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+2026-12-22T06:32:45.633Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+2026-12-22T06:32:45.633Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+2026-12-22T06:32:45.635Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/album
+2026-12-22T06:32:45.635Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/festival
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/exportedservices
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/namespaceexportedservices
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/partitionexportedservices
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/internal/v1/tombstone
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/executive
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/artist
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/album
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/computedexportedservices
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/recordlabel
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/concept
+2026-12-22T06:32:45.636Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/artist
+2026-12-22T06:32:45.636Z [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+2026-12-22T06:32:45.636Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+2026-12-22T06:32:45.636Z [INFO]  agent: Joining cluster...: cluster=LAN
+2026-12-22T06:32:45.636Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.233.11"]
+2026-12-22T06:32:45.636Z [INFO]  agent: started state syncer
+2026-12-22T06:32:45.636Z [INFO]  agent: Consul agent running!
+2026-12-22T06:32:45.636Z [WARN]  agent.router.manager: No servers available
+2026-12-22T06:32:45.636Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+2026-12-22T06:32:45.637Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: server-1 10.89.233.11
+2026-12-22T06:32:45.637Z [INFO]  agent: (LAN) joined: number_of_nodes=1
+2026-12-22T06:32:45.637Z [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+2026-12-22T06:32:45.637Z [INFO]  agent.client: adding server: server="server-1 (Addr: tcp/10.89.233.11:8300) (DC: unsu-ref)"
+2026-12-22T06:32:47.475Z [INFO]  agent: Synced node info
+2026-12-22T06:33:10.220Z [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=f902132f-c1a1-70e1-28f4-74cf3017eeb2&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.89.233.1:53: no such host"

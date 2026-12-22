@@ -10,14 +10,12 @@
 use std::path::{Path, PathBuf};
 
 use kiyome_codec::{Options, Value};
-use kiyome_snapshot::{
-    ArchiveError, Configuration, Limits, SnapshotMeta, StateBin, read_archive, write_archive,
-};
+use kiyome_snapshot::{Configuration, Limits, SnapshotMeta, StateBin, read_archive, write_archive};
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde::Serialize;
 use serde_json::Value as Json;
-use unsu_fsm::{Fsm, SnapshotError};
+use unsu_fsm::{DEFAULT_RESTORE_LIMITS, Fsm, RestoreLimits, SnapshotError};
 use unsu_state::{Data, IndexKey, KvRead, Snapshot, Table};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -445,22 +443,19 @@ fn kv_rec(key: &str, value: &[u8], session: &str) -> Vec<u8> {
     })
 }
 
-// req: FSM-3, SNAP-001
-#[test]
-fn restore_refuses_an_archive_over_its_limits() {
-    assert_eq!(
-        unsu_fsm::DEFAULT_RESTORE_LIMITS,
-        Limits {
-            state_bin: 1 << 30,
-            small_member: 1 << 20
-        }
-    );
-    let size = u64::try_from(state_bin(&archive(PHASE1)).len()).unwrap();
-    let limits = |state_bin| Limits {
-        state_bin,
-        small_member: 1 << 20,
-    };
-    let mut fsm = Fsm::new().with_restore_limits(limits(size - 1));
+/// The default restore limits with `archive` and `max_elements` replaced as given.
+fn limits(state_bin: u64, max_elements: u64) -> RestoreLimits {
+    RestoreLimits {
+        archive: Limits {
+            state_bin,
+            ..DEFAULT_RESTORE_LIMITS.archive
+        },
+        max_elements,
+    }
+}
+
+/// `fsm` with one key written at index 1, so a refused restore has a state to keep.
+fn with_one_key(mut fsm: Fsm) -> Fsm {
     let set_kv = KVSRequest {
         op: "set".into(),
         dir_ent: DirEntry {
@@ -470,24 +465,137 @@ fn restore_refuses_an_archive_over_its_limits() {
         ..KVSRequest::default()
     };
     fsm.apply(1, 0, &entry(2, &set_kv)).unwrap();
+    fsm
+}
+
+/// Restores `archive` into `fsm`, expects a failure, and checks that the
+/// store kept its index and its data.
+fn refused(fsm: &mut Fsm, archive: &[u8]) -> SnapshotError {
     let before = fsm.snapshot();
-    let err = fsm.restore(archive(PHASE1).as_slice()).unwrap_err();
+    let err = fsm.restore(archive).unwrap_err();
+    let now = fsm.snapshot();
+    assert_eq!(now.index(), before.index());
+    assert_eq!(data(&now), data(&before));
+    err
+}
+
+/// Decode units of one msgpack value under the `Options::max_elements` rules:
+/// one per map or array entered and one per entry.
+fn units(v: &Value) -> u64 {
+    match v {
+        Value::Array(items) => 1 + items.iter().map(|i| 1 + units(i)).sum::<u64>(),
+        Value::Map(entries) => {
+            1 + entries
+                .iter()
+                .map(|(k, v)| 1 + units(k) + units(v))
+                .sum::<u64>()
+        }
+        _ => 0,
+    }
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn restore_refuses_an_archive_over_its_limits() {
+    assert_eq!(
+        DEFAULT_RESTORE_LIMITS,
+        RestoreLimits {
+            archive: Limits {
+                state_bin: 1 << 30,
+                small_member: 1 << 20
+            },
+            max_elements: 1 << 22,
+        }
+    );
+    let size = u64::try_from(state_bin(&archive(PHASE1)).len()).unwrap();
+    let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits(size - 1, 1 << 22)));
+    let err = refused(&mut fsm, &archive(PHASE1));
     assert!(
         matches!(
             err,
-            SnapshotError::Archive(ArchiveError::TooLarge {
+            SnapshotError::TooLarge {
                 member: "state.bin",
                 ..
-            })
+            }
         ),
         "{err}"
     );
-    let now = fsm.snapshot();
-    assert_eq!(now.index(), 1);
-    assert_eq!(data(&now), data(&before));
     // At exactly its size it restores.
-    let mut fsm = Fsm::new().with_restore_limits(limits(size));
+    let mut fsm = Fsm::new().with_restore_limits(limits(size, 1 << 22));
     assert_eq!(fsm.restore(archive(PHASE1).as_slice()).unwrap().index, 55);
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn archive_limits_are_applied_as_given() {
+    let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits(1024, 1 << 22)));
+    let err = refused(&mut fsm, &archive(PHASE1));
+    assert!(
+        matches!(
+            err,
+            SnapshotError::TooLarge {
+                member: "state.bin",
+                limit: 1024
+            }
+        ),
+        "{err}"
+    );
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn budget_is_exact_on_the_phase1_snapshot() {
+    let dir = "fixtures/wire/rpc/consul-2.1.1-phase1";
+    let need: u64 = records(&state_bin(&archive(dir)))
+        .iter()
+        // ruling: M4c-Q9 (amended): each record costs one unit besides its elements.
+        .map(|(_, raw)| 1 + units(&kiyome_codec::from_slice::<Value>(raw).unwrap()))
+        .sum();
+    assert!(need > 0);
+    let at = |max_elements| Fsm::new().with_restore_limits(limits(1 << 30, max_elements));
+    let mut fsm = at(need);
+    assert_eq!(fsm.restore(archive(dir).as_slice()).unwrap().index, 50);
+    let mut fsm = with_one_key(at(need - 1));
+    let err = refused(&mut fsm, &archive(dir));
+    assert!(
+        matches!(err, SnapshotError::Budget { limit } if limit == need - 1),
+        "{err}"
+    );
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "snapshot needs more than {} decoded elements (limits.restore_max_elements)",
+            need - 1
+        )
+    );
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn scalar_records_are_charged() {
+    // `snapshot.md` §5: type 13 (ConnectCA) is persisted, and unsu keeps it opaque; `0xc0` is
+    // msgpack nil, which costs no element units of its own.
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, 1).unwrap();
+    for _ in 0..=(1_u32 << 22) {
+        StateBin::write_record(&mut bin, 13, &[0xc0]);
+    }
+    let bytes = write_archive(Vec::new(), &meta(1), &bin, 0).unwrap();
+    let mut fsm = with_one_key(Fsm::new());
+    let err = refused(&mut fsm, &bytes);
+    assert!(
+        matches!(err, SnapshotError::Budget { limit: 4_194_304 }),
+        "{err}"
+    );
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn default_limits_restore_every_committed_snapshot() {
+    for dir in ALL {
+        let mut fsm = Fsm::new().with_restore_limits(DEFAULT_RESTORE_LIMITS);
+        fsm.restore(archive(dir).as_slice()).unwrap();
+    }
 }
 
 // req: FSM-3
@@ -1039,4 +1147,22 @@ fn save_snapshot_writes_a_held_state() {
     again.restore(via_fn.as_slice()).unwrap();
     assert!(again.snapshot().kv_get("later").0.is_none());
     assert_eq!(data(&again.snapshot()), data(&held));
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn restore_limit_errors_name_the_config_key() {
+    // ruling: M4c-Q51; the operator sees which key to raise (M4c-Q10).
+    let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits(1024, 1 << 22)));
+    let err = refused(&mut fsm, &archive(PHASE1)).to_string();
+    assert_eq!(
+        err,
+        "snapshot state.bin is larger than the limit of 1024 bytes (limits.restore_max_bytes)"
+    );
+    let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits(1 << 30, 10)));
+    let err = refused(&mut fsm, &archive(PHASE1)).to_string();
+    assert_eq!(
+        err,
+        "snapshot needs more than 10 decoded elements (limits.restore_max_elements)"
+    );
 }

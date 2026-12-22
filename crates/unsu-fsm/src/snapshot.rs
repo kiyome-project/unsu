@@ -14,10 +14,10 @@
 use std::io::{Read, Write};
 
 use MessageType as M;
-use kiyome_codec::Options;
+use kiyome_codec::{Budget, Options};
 use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError};
 use serde::Serialize;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use unsu_state::{KvRead, Restore, Snapshot, index_records};
 use unsu_structs::{Coordinates, IndexEntry};
 
@@ -44,15 +44,41 @@ const EMPTY_CHUNKING_STATE: &[u8] = b"\x81\xa8ChunkMap\x80";
 /// The system metadata entry 2.1.1 writes ahead of the CA records (§5).
 const FEATURE_GATES_STATE: &str = "feature-gates-state";
 
-/// The size limits [`Fsm::restore`] applies unless
-/// [`Fsm::with_restore_limits`] sets others: 1 GiB for `state.bin`, 1 MiB
-/// for `meta.json` and `SHA256SUMS`. A restore is a trust boundary, so a
-/// larger member is refused unread.
+/// The limits a restored archive must stay within.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RestoreLimits {
+    /// Size limits of the archive's members, checked before they are read.
+    pub archive: Limits,
+    /// Decode units all of `state.bin`'s records may cost together: one per
+    /// record, plus its elements under the rules of
+    /// `kiyome_codec::Options::max_elements`. Checked by a pass
+    /// that allocates nothing, before any record is decoded.
+    pub max_elements: u64,
+}
+
+/// The limits [`Fsm::restore`] applies unless [`Fsm::with_restore_limits`]
+/// sets others: 1 GiB for `state.bin`, 1 MiB for `meta.json` and
+/// `SHA256SUMS`, and 2^22 decode units. A restore is a trust boundary, so a
+/// larger member is refused unread, and a larger state undecoded.
 // ruling: 1 GiB is unsu's default, not Consul's (no limit is recorded); the Phase 1 snapshot's
 // state.bin is 22 KB. The server config (M4) can override it through `with_restore_limits`.
-pub const DEFAULT_RESTORE_LIMITS: Limits = Limits {
-    state_bin: 1 << 30,
-    small_member: 1 << 20,
+// ruling: M4c-Q9, an absolute budget of 2^22 units, not a multiple of the input length.
+pub const DEFAULT_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
+    archive: Limits {
+        state_bin: 1 << 30,
+        small_member: 1 << 20,
+    },
+    max_elements: 1 << 22,
+};
+
+/// No limit: for the node's own snapshots and installs from its leader,
+/// which are not user restores (ruling M4c-Q51).
+pub const NO_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
+    archive: Limits {
+        state_bin: u64::MAX,
+        small_member: u64::MAX,
+    },
+    max_elements: u64::MAX,
 };
 
 /// The first record type of Consul Enterprise (§5.1).
@@ -96,6 +122,27 @@ pub enum SnapshotError {
         header: u64,
         /// `Index` of `meta.json`.
         meta: u64,
+    },
+    /// The records cost more decode units (one per record plus its
+    /// elements) than
+    /// [`RestoreLimits::max_elements`] (ruling M4c-Q9).
+    // unsu text: names the config key (ruling M4c-Q10).
+    #[error("snapshot needs more than {limit} decoded elements (limits.restore_max_elements)")]
+    Budget {
+        /// The budget.
+        limit: u64,
+    },
+    /// `state.bin`, or the whole decompressed archive, is larger than
+    /// [`Limits::state_bin`] allows.
+    // unsu text: names the config key (ruling M4c-Q10).
+    #[error(
+        "snapshot {member} is larger than the limit of {limit} bytes (limits.restore_max_bytes)"
+    )]
+    TooLarge {
+        /// `state.bin` or `archive`.
+        member: &'static str,
+        /// The limit it exceeded.
+        limit: u64,
     },
     /// The restored state cannot be installed (index 0).
     #[error(transparent)]
@@ -248,23 +295,71 @@ impl Fsm {
     /// backwards; every watch wakes (BQ-2).
     ///
     /// The archive must stay within the restore limits
-    /// ([`DEFAULT_RESTORE_LIMITS`], or [`Fsm::with_restore_limits`]). Records
-    /// are applied in file order through a [`Restore`]: a duplicate record
-    /// replaces the earlier one (last wins), and references between records
-    /// are not checked.
+    /// ([`DEFAULT_RESTORE_LIMITS`], or [`Fsm::with_restore_limits`]): its
+    /// members within their sizes, and all its records together within the
+    /// element budget, which a first pass checks before any record is
+    /// decoded. Records are applied in file order through a [`Restore`]: a
+    /// duplicate record replaces the earlier one (last wins), and references
+    /// between records are not checked.
     ///
     /// # Errors
-    /// [`SnapshotError`] for an invalid or too large archive, a record type
+    /// [`SnapshotError`] for an invalid or too large archive, records over
+    /// the element budget ([`SnapshotError::Budget`]), a record type
     /// that is not persisted (§5.1), a record that does not decode, or
     /// index 0. The store is then unchanged.
     pub fn restore<R: Read>(&mut self, input: R) -> Result<SnapshotMeta, SnapshotError> {
-        let archive = kiyome_snapshot::read_archive_with_limits(input, self.restore_limits)?;
+        self.restore_within(input, self.restore_limits)
+    }
+
+    /// [`restore`](Self::restore) under `limits` instead of this machine's
+    /// own; [`NO_RESTORE_LIMITS`] for a snapshot that is not a user restore
+    /// (ruling M4c-Q51).
+    ///
+    /// # Errors
+    /// As [`restore`](Self::restore).
+    pub fn restore_within<R: Read>(
+        &mut self,
+        input: R,
+        limits: RestoreLimits,
+    ) -> Result<SnapshotMeta, SnapshotError> {
+        let archive = kiyome_snapshot::read_archive_with_limits(input, limits.archive).map_err(
+            |e| match e {
+                // Both follow `limits.restore_max_bytes`; the small members have no key.
+                ArchiveError::TooLarge {
+                    member: member @ ("state.bin" | "archive"),
+                    limit,
+                } => SnapshotError::TooLarge { member, limit },
+                e => SnapshotError::Archive(e),
+            },
+        )?;
         let (last_index, records) = StateBin::parse(&archive.state_bin)?;
         if last_index > archive.meta.index {
             return Err(SnapshotError::IndexMismatch {
                 header: last_index,
                 meta: archive.meta.index,
             });
+        }
+        // ruling: M4c-Q9; this pass allocates nothing, so a state too large to decode is refused
+        // before any record is.
+        let limit = limits.max_elements;
+        let mut budget = Budget::new(limit);
+        for rec in records.clone() {
+            let rec = rec?;
+            // ruling: M4c-Q9 (amended): each record costs one unit besides its elements, so
+            // records of scalars (an opaque `nil`) are counted too.
+            let Some(left) = budget.remaining().checked_sub(1) else {
+                return Err(SnapshotError::Budget { limit });
+            };
+            budget = Budget::new(left);
+            kiyome_codec::from_slice_partial_budget::<IgnoredAny>(rec.raw, &mut budget).map_err(
+                |source| match source {
+                    kiyome_codec::Error::Budget { .. } => SnapshotError::Budget { limit },
+                    source => SnapshotError::Decode {
+                        kind: rec.kind,
+                        source,
+                    },
+                },
+            )?;
         }
         let mut r = Restore::new();
         for rec in records {

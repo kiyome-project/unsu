@@ -1,0 +1,569 @@
+//! RPC TLS material (config.md §5.4; rpc.md §8.3, §8.4; ruling M4c-Q22).
+//! The certificates are made by rcgen at test time; no key file is committed.
+#![allow(clippy::unwrap_used, clippy::expect_used)] // test-only helpers
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use common::server_hcl;
+use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
+use rustls::ProtocolVersion;
+use rustls::pki_types::pem::PemObject as _;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
+use rustls::version::{TLS12, TLS13};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio_rustls::{TlsAcceptor, TlsConnector};
+use unsu_config::{Config, RpcTls, load, rpc_tls};
+
+/// A CA, and a server certificate for `server.dc1.consul` with server and
+/// client usage, as `consul tls cert create -server` makes (rpc.md §8.3).
+struct Pki {
+    dir: tempfile::TempDir,
+}
+
+impl Pki {
+    fn new() -> Self {
+        Self::for_name("server.dc1.consul")
+    }
+
+    /// Its own CA and a leaf for `name`.
+    fn for_name(name: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_cert = ca.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca, ca_key);
+        let key = KeyPair::generate().unwrap();
+        let mut leaf = CertificateParams::new(vec![name.to_owned()]).unwrap();
+        leaf.extended_key_usages = vec![
+            ExtendedKeyUsagePurpose::ServerAuth,
+            ExtendedKeyUsagePurpose::ClientAuth,
+        ];
+        let cert = leaf.signed_by(&key, &issuer).unwrap();
+        std::fs::write(dir.path().join("ca.pem"), ca_cert.pem()).unwrap();
+        std::fs::write(dir.path().join("cert.pem"), cert.pem()).unwrap();
+        std::fs::write(dir.path().join("key.pem"), key.serialize_pem()).unwrap();
+        Self { dir }
+    }
+
+    /// A client config that trusts this CA, presents `cert`'s pair if given,
+    /// and offers only `versions`.
+    fn client(
+        &self,
+        cert: Option<&Pki>,
+        versions: &[&'static rustls::SupportedProtocolVersion],
+    ) -> Arc<rustls::ClientConfig> {
+        let mut roots = rustls::RootCertStore::empty();
+        for der in CertificateDer::pem_file_iter(self.path("ca.pem")).unwrap() {
+            roots.add(der.unwrap()).unwrap();
+        }
+        let builder = rustls::ClientConfig::builder_with_provider(provider())
+            .with_protocol_versions(versions)
+            .unwrap()
+            .with_root_certificates(roots);
+        Arc::new(match cert {
+            None => builder.with_no_client_auth(),
+            Some(p) => builder
+                .with_client_auth_cert(
+                    CertificateDer::pem_file_iter(p.path("cert.pem"))
+                        .unwrap()
+                        .map(Result::unwrap)
+                        .collect(),
+                    PrivateKeyDer::from_pem_file(p.path("key.pem")).unwrap(),
+                )
+                .unwrap(),
+        })
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// An HCL `tls` block naming the three files, plus `extra` keys.
+    fn block(&self, block: &str, key: &Path, extra: &str) -> String {
+        format!(
+            "tls {{\n  {block} {{\n    ca_file = \"{}\"\n    cert_file = \"{}\"\n    key_file = \"{}\"\n{extra}\n  }}\n}}",
+            self.path("ca.pem").display(),
+            self.path("cert.pem").display(),
+            key.display(),
+        )
+    }
+}
+
+fn config(hcl: &str) -> Config {
+    load(&server_hcl(hcl)).unwrap().config
+}
+
+fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
+/// A handshake of `client` against `tls.server` over an in-memory pipe: the
+/// negotiated version, or `Err` if either side fails.
+async fn handshake(
+    tls: &RpcTls,
+    client: Arc<rustls::ClientConfig>,
+) -> Result<ProtocolVersion, String> {
+    let (server_io, client_io) = tokio::io::duplex(64 << 10);
+    let accept = TlsAcceptor::from(Arc::clone(&tls.server)).accept(server_io);
+    let connect = TlsConnector::from(client).connect(tls.server_name.clone(), client_io);
+    let (accepted, connected) = tokio::join!(accept, connect);
+    // The client side first: when both fail, the client's error says why.
+    let mut client = connected.map_err(|e| format!("client: {e}"))?;
+    let mut server = accepted.map_err(|e| format!("server: {e}"))?;
+    // TLS 1.3 reports a refused client certificate after the handshake.
+    let (written, read) = tokio::join!(client.write_all(b"x"), server.read_u8());
+    written.map_err(|e| format!("client: {e}"))?;
+    read.map_err(|e| format!("server: {e}"))?;
+    client
+        .get_ref()
+        .1
+        .protocol_version()
+        .ok_or_else(|| "no version".to_owned())
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn tls_loads_rcgen_material() {
+    let pki = Pki::new();
+    assert!(rpc_tls(&config("")).unwrap().is_none());
+    let c = config(&pki.block(
+        "internal_rpc",
+        &pki.path("key.pem"),
+        "    verify_incoming = true\n    verify_server_hostname = true",
+    ));
+    let tls = rpc_tls(&c).unwrap().unwrap();
+    // ruling M4c-Q22: server.<datacenter>.<domain without the trailing dot>.
+    assert_eq!(
+        tls.server_name,
+        ServerName::try_from("server.dc1.consul").unwrap()
+    );
+    assert!(tls.verify_incoming && tls.verify_server_hostname);
+    assert!(format!("{tls:?}").contains("server.dc1.consul"));
+
+    // The pair's own client config presents the certificate and is accepted.
+    handshake(&tls, Arc::clone(&tls.client)).await.unwrap();
+
+    // A client without a certificate is refused when verify_incoming is set.
+    let anonymous = pki.client(None, &[&TLS13, &TLS12]);
+    let e = handshake(&tls, Arc::clone(&anonymous)).await.unwrap_err();
+    assert!(e.starts_with("server:"), "{e}");
+
+    // Without verify_incoming the same client is accepted.
+    let open = rpc_tls(&config(&pki.block("defaults", &pki.path("key.pem"), "")))
+        .unwrap()
+        .unwrap();
+    assert!(!open.verify_incoming);
+    handshake(&open, anonymous).await.unwrap();
+}
+
+// req: SEC-004
+#[test]
+fn tls_key_errors_name_the_path_only() {
+    let pki = Pki::new();
+    for (name, text) in [
+        ("garbage.pem", "SECRET-MARKER not a key\n".to_owned()),
+        (
+            "armoured.pem",
+            "-----BEGIN PRIVATE KEY-----\nSECRET-MARKER\n-----END PRIVATE KEY-----\n".to_owned(),
+        ),
+        (
+            "line.pem",
+            "-----BEGIN PRIVATE KEY SECRET-MARKER\n".to_owned(),
+        ),
+    ] {
+        let key = pki.path(name);
+        std::fs::write(&key, text).unwrap();
+        let e = rpc_tls(&config(&pki.block("defaults", &key, ""))).unwrap_err();
+        for shown in [e.to_string(), format!("{e:?}")] {
+            assert!(shown.contains(&key.display().to_string()), "{shown}");
+            assert!(!shown.contains("SECRET-MARKER"), "{shown}");
+        }
+    }
+    // A missing file is a read error naming the path.
+    let missing = pki.path("missing.pem");
+    let e = rpc_tls(&config(&pki.block("defaults", &missing, ""))).unwrap_err();
+    assert!(
+        e.to_string().contains(&missing.display().to_string()),
+        "{e}"
+    );
+
+    // A certificate file without a certificate is named too.
+    let hcl = pki
+        .block("defaults", &pki.path("key.pem"), "")
+        .replace("cert.pem", "garbage.pem");
+    let e = rpc_tls(&config(&hcl)).unwrap_err().to_string();
+    assert!(e.ends_with("garbage.pem: no valid PEM certificate"), "{e}");
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn ca_comes_from_ca_file_or_ca_path() {
+    // ruling M4c-Q45: outgoing Raft TLS always verifies the server
+    // (M4c-Q22), so a CA is needed: `ca_file`, or every certificate of the
+    // regular files in `ca_path`.
+    let pki = Pki::new();
+    let pair = format!(
+        "    cert_file = \"{}\"\n    key_file = \"{}\"\n",
+        pki.path("cert.pem").display(),
+        pki.path("key.pem").display()
+    );
+    let no_ca = "tls.internal_rpc: ca_file or ca_path must be set with cert_file and key_file";
+    let hcl = format!("tls {{\n  defaults {{\n{pair}  }}\n}}");
+    assert_eq!(rpc_tls(&config(&hcl)).unwrap_err().to_string(), no_ca);
+
+    let dir = tempfile::tempdir().unwrap();
+    let hcl = format!(
+        "tls {{\n  defaults {{\n{pair}    ca_path = \"{}\"\n  }}\n  internal_rpc {{\n    verify_incoming = true\n  }}\n}}",
+        dir.path().display()
+    );
+    // A directory without certificates is no CA.
+    std::fs::write(dir.path().join("README"), "no certificate here\n").unwrap();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    // A binary, non-UTF-8 file holds no certificate either: skipped.
+    std::fs::write(dir.path().join("blob.der"), [0xff, 0xfe, 0x00, 0x80, 0xc3]).unwrap();
+    assert_eq!(rpc_tls(&config(&hcl)).unwrap_err().to_string(), no_ca);
+
+    std::fs::copy(pki.path("ca.pem"), dir.path().join("ca.crt")).unwrap();
+    let tls = rpc_tls(&config(&hcl)).unwrap().unwrap();
+    handshake(&tls, Arc::clone(&tls.client)).await.unwrap();
+
+    // A malformed certificate block still fails, naming the file.
+    std::fs::write(
+        dir.path().join("bad.pem"),
+        "-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n",
+    )
+    .unwrap();
+    let e = rpc_tls(&config(&hcl)).unwrap_err().to_string();
+    assert!(e.ends_with("bad.pem: no valid PEM certificate"), "{e}");
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn ca_file_takes_precedence_over_ca_path() {
+    // ruling M4c-Q46: the effective `ca_file` wins; `ca_path` is read only
+    // when it is unset, and the two are never combined.
+    let a = Pki::new();
+    let b = Pki::new();
+    let b_dir = tempfile::tempdir().unwrap();
+    std::fs::copy(b.path("ca.pem"), b_dir.path().join("b.pem")).unwrap();
+    let path = |p: &Path| p.display().to_string();
+    let pair = format!(
+        "    cert_file = \"{}\"\n    key_file = \"{}\"\n",
+        path(&a.path("cert.pem")),
+        path(&a.path("key.pem"))
+    );
+    let same_block = format!(
+        "tls {{\n  internal_rpc {{\n{pair}    ca_file = \"{}\"\n    ca_path = \"{}\"\n    verify_incoming = true\n  }}\n}}",
+        path(&a.path("ca.pem")),
+        path(b_dir.path())
+    );
+    let inherited = format!(
+        "tls {{\n  defaults {{\n{pair}    ca_path = \"{}\"\n  }}\n  internal_rpc {{\n    ca_file = \"{}\"\n    verify_incoming = true\n  }}\n}}",
+        path(b_dir.path()),
+        path(&a.path("ca.pem"))
+    );
+    let b_tls = rpc_tls(&config(&b.block("internal_rpc", &b.path("key.pem"), "")))
+        .unwrap()
+        .unwrap();
+    for hcl in [same_block, inherited] {
+        let tls = rpc_tls(&config(&hcl)).unwrap().unwrap();
+        // A peer signed by A is accepted.
+        handshake(&tls, Arc::clone(&tls.client)).await.unwrap();
+        // A client certificate signed by B is refused by the server ...
+        let e = handshake(&tls, a.client(Some(&b), &[&TLS13, &TLS12]))
+            .await
+            .unwrap_err();
+        assert!(e.starts_with("server:"), "{e}");
+        // ... and a server certificate signed by B by the client.
+        let to_b = RpcTls {
+            server: Arc::clone(&b_tls.server),
+            client: Arc::clone(&tls.client),
+            server_name: tls.server_name.clone(),
+            verify_incoming: false,
+            verify_server_hostname: false,
+        };
+        let e = handshake(&to_b, Arc::clone(&tls.client)).await.unwrap_err();
+        assert!(e.starts_with("client:"), "{e}");
+    }
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn tls_versions_follow_tls_min_version() {
+    // ruling M4c-Q44. The lists are explicit in `rpc_tls`, and `TLS12`
+    // exists only with rustls' `tls12` feature, so a build without it fails
+    // to compile rather than silently dropping TLS 1.2.
+    let pki = Pki::new();
+    let with = |extra: &str| config(&pki.block("internal_rpc", &pki.path("key.pem"), extra));
+    let both = rpc_tls(&with("")).unwrap().unwrap();
+    let only13 = rpc_tls(&with("    tls_min_version = \"TLSv1_3\""))
+        .unwrap()
+        .unwrap();
+    let client12 = pki.client(None, &[&TLS12]);
+    let client13 = pki.client(None, &[&TLS13]);
+
+    // The default serves a 1.2-only client and prefers 1.3.
+    assert_eq!(
+        handshake(&both, Arc::clone(&client12)).await,
+        Ok(ProtocolVersion::TLSv1_2)
+    );
+    assert_eq!(
+        handshake(&both, Arc::clone(&both.client)).await,
+        Ok(ProtocolVersion::TLSv1_3)
+    );
+    // The default client also speaks 1.2 to a 1.2-only server.
+    let server12 = Arc::new(
+        rustls::ServerConfig::builder_with_provider(provider())
+            .with_protocol_versions(&[&TLS12])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                CertificateDer::pem_file_iter(pki.path("cert.pem"))
+                    .unwrap()
+                    .map(Result::unwrap)
+                    .collect(),
+                PrivateKeyDer::from_pem_file(pki.path("key.pem")).unwrap(),
+            )
+            .unwrap(),
+    );
+    let as12 = |client: &RpcTls| RpcTls {
+        server: Arc::clone(&server12),
+        client: Arc::clone(&client.client),
+        server_name: client.server_name.clone(),
+        verify_incoming: false,
+        verify_server_hostname: false,
+    };
+    assert_eq!(
+        handshake(&as12(&both), Arc::clone(&both.client)).await,
+        Ok(ProtocolVersion::TLSv1_2)
+    );
+
+    // TLSv1_3 refuses 1.2 on both sides.
+    handshake(&only13, client12.clone()).await.unwrap_err();
+    handshake(&as12(&only13), Arc::clone(&only13.client))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        handshake(&only13, client13).await,
+        Ok(ProtocolVersion::TLSv1_3)
+    );
+
+    // TLSv1_0 and TLSv1_1 warn and give TLS 1.2 and up.
+    for old in ["TLSv1_0", "TLSv1_1"] {
+        let loaded = load(&server_hcl(&pki.block(
+            "internal_rpc",
+            &pki.path("key.pem"),
+            &format!("    tls_min_version = \"{old}\""),
+        )))
+        .unwrap();
+        let warning = format!("tls_min_version {old} is not supported, using TLSv1_2");
+        assert!(loaded.warnings.contains(&warning), "{:?}", loaded.warnings);
+        let tls = rpc_tls(&loaded.config).unwrap().unwrap();
+        assert_eq!(
+            handshake(&tls, Arc::clone(&client12)).await,
+            Ok(ProtocolVersion::TLSv1_2)
+        );
+    }
+
+    // Any other value is refused when the config is built, naming the key.
+    for (hcl, key) in [
+        ("tls_min_version = \"tls13\"", "tls_min_version"),
+        (
+            "tls {\n  defaults {\n    tls_min_version = \"TLSv1.3\"\n  }\n}",
+            "tls.defaults.tls_min_version",
+        ),
+        (
+            "tls {\n  internal_rpc {\n    tls_min_version = \"TLSV1_3\"\n  }\n}",
+            "tls.internal_rpc.tls_min_version",
+        ),
+    ] {
+        let e = load(&server_hcl(hcl)).unwrap_err().to_string();
+        let value = hcl.split('"').nth(1).unwrap();
+        assert_eq!(
+            e,
+            format!("{key}: unsupported TLS version \"{value}\"; use TLSv1_2 or TLSv1_3")
+        );
+    }
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn foreign_certificates_are_refused() {
+    let pki = Pki::new();
+    let tls = rpc_tls(&config(&pki.block(
+        "internal_rpc",
+        &pki.path("key.pem"),
+        "    verify_incoming = true",
+    )))
+    .unwrap()
+    .unwrap();
+
+    // A client certificate from another CA is refused by the server.
+    let other = Pki::new();
+    let e = handshake(&tls, pki.client(Some(&other), &[&TLS13, &TLS12]))
+        .await
+        .unwrap_err();
+    assert!(e.starts_with("server:"), "{e}");
+
+    // The client refuses a server certificate from another CA ...
+    let e = handshake(&tls, other.client(Some(&other), &[&TLS13, &TLS12]))
+        .await
+        .unwrap_err();
+    assert!(e.starts_with("client:"), "{e}");
+
+    // ... and one for another name (ruling M4c-Q22).
+    let dc2 = Pki::for_name("server.dc2.consul");
+    let wrong = rpc_tls(&config(&dc2.block(
+        "internal_rpc",
+        &dc2.path("key.pem"),
+        "",
+    )))
+    .unwrap()
+    .unwrap();
+    let e = handshake(&wrong, Arc::clone(&wrong.client))
+        .await
+        .unwrap_err();
+    assert!(e.starts_with("client:"), "{e}");
+}
+
+// req: WIRE-006
+#[test]
+fn internal_rpc_inherits_defaults() {
+    // config.md §5.4: sub-blocks inherit `defaults`; `internal_rpc` sets only
+    // its own `verify_incoming`.
+    let pki = Pki::new();
+    let hcl = pki
+        .block(
+            "defaults",
+            &pki.path("key.pem"),
+            "    verify_server_hostname = true",
+        )
+        .replace(
+            "\n}",
+            "\n  internal_rpc {\n    verify_incoming = true\n  }\n}",
+        );
+    let tls = rpc_tls(&config(&hcl)).unwrap().unwrap();
+    assert!(tls.verify_incoming && tls.verify_server_hostname);
+
+    // Only `internal_rpc` material counts for RPC TLS: no cert there or in
+    // `defaults` means no TLS.
+    let https_only = pki.block("https", &pki.path("key.pem"), "");
+    assert!(rpc_tls(&config(&https_only)).unwrap().is_none());
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn verify_server_hostname_asks_for_client_certificates() {
+    // ruling: M4c-Q22. Without verify_incoming the server still asks for a client certificate
+    // and verifies one that is sent, so a Raft peer's name can be checked (rpc.md §8.3); a
+    // client without one is still accepted (agents on 0x04).
+    let pki = Pki::new();
+    let tls = rpc_tls(&config(&pki.block(
+        "internal_rpc",
+        &pki.path("key.pem"),
+        "    verify_server_hostname = true",
+    )))
+    .unwrap()
+    .unwrap();
+    assert!(!tls.verify_incoming && tls.verify_server_hostname);
+
+    let (server_io, client_io) = tokio::io::duplex(64 << 10);
+    let accept = TlsAcceptor::from(Arc::clone(&tls.server)).accept(server_io);
+    let connect =
+        TlsConnector::from(Arc::clone(&tls.client)).connect(tls.server_name.clone(), client_io);
+    let (accepted, connected) = tokio::join!(accept, connect);
+    let (server, _client) = (accepted.unwrap(), connected.unwrap());
+    assert_eq!(
+        server.get_ref().1.peer_certificates().map(<[_]>::len),
+        Some(1)
+    );
+
+    handshake(&tls, pki.client(None, &[&TLS13, &TLS12]))
+        .await
+        .unwrap();
+    let other = Pki::new();
+    let e = handshake(&tls, pki.client(Some(&other), &[&TLS13, &TLS12]))
+        .await
+        .unwrap_err();
+    assert!(e.starts_with("server:"), "{e}");
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn ca_keys_are_inherited_as_one_unit() {
+    // ruling: M4c-Q46 (amended). `internal_rpc` sets `ca_path`, so the
+    // `ca_file` of `defaults` is not inherited: RPC trusts A only.
+    let a = Pki::new();
+    let b = Pki::new();
+    let a_dir = tempfile::tempdir().unwrap();
+    std::fs::copy(a.path("ca.pem"), a_dir.path().join("a.pem")).unwrap();
+    let hcl = format!(
+        "tls {{\n  defaults {{\n    ca_file = \"{}\"\n    cert_file = \"{}\"\n    key_file = \"{}\"\n  }}\n  internal_rpc {{\n    ca_path = \"{}\"\n    verify_incoming = true\n  }}\n}}",
+        b.path("ca.pem").display(),
+        a.path("cert.pem").display(),
+        a.path("key.pem").display(),
+        a_dir.path().display()
+    );
+    let c = config(&hcl);
+    assert_eq!(c.tls.internal_rpc.ca_file, None);
+    assert_eq!(c.tls.internal_rpc.ca_path.as_deref(), Some(a_dir.path()));
+    let tls = rpc_tls(&c).unwrap().unwrap();
+    // A peer signed by A is accepted; a client certificate signed by B is not.
+    handshake(&tls, Arc::clone(&tls.client)).await.unwrap();
+    let e = handshake(&tls, a.client(Some(&b), &[&TLS13, &TLS12]))
+        .await
+        .unwrap_err();
+    assert!(e.starts_with("server:"), "{e}");
+}
+
+// req: WIRE-006, SEC-004
+#[test]
+fn half_pair_is_refused() {
+    let pki = Pki::new();
+    let ca = pki.path("ca.pem");
+    let cert = pki.path("cert.pem");
+    let key = pki.path("key.pem");
+    for (block, keys) in [
+        (
+            "internal_rpc",
+            format!("cert_file = \"{}\"", cert.display()),
+        ),
+        ("internal_rpc", format!("key_file = \"{}\"", key.display())),
+        // Inherited from `defaults`, with no verify flag anywhere.
+        ("defaults", format!("cert_file = \"{}\"", cert.display())),
+    ] {
+        let hcl = format!(
+            "tls {{\n  {block} {{\n    ca_file = \"{}\"\n    {keys}\n  }}\n}}",
+            ca.display()
+        );
+        let e = rpc_tls(&config(&hcl)).unwrap_err().to_string();
+        assert_eq!(
+            e, "tls.internal_rpc: cert_file and key_file must be set together",
+            "{hcl}"
+        );
+    }
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn hand_built_tls_min_version_is_checked() {
+    // ruling: M4c-Q44, also for a `Config` that did not come from `load`.
+    let pki = Pki::new();
+    let mut c = config(&pki.block("internal_rpc", &pki.path("key.pem"), ""));
+    c.tls.internal_rpc.tls_min_version = "TLSv1.3".to_owned();
+    let e = rpc_tls(&c).unwrap_err().to_string();
+    assert!(e.contains("unsupported TLS version"), "{e}");
+    c.tls.internal_rpc.tls_min_version = "TLSv1_1".to_owned();
+    let tls = rpc_tls(&c).unwrap().unwrap();
+    assert_eq!(
+        handshake(&tls, pki.client(None, &[&TLS12])).await,
+        Ok(ProtocolVersion::TLSv1_2)
+    );
+    c.tls.internal_rpc.tls_min_version = "TLSv1_3".to_owned();
+    let tls = rpc_tls(&c).unwrap().unwrap();
+    assert!(handshake(&tls, pki.client(None, &[&TLS12])).await.is_err());
+}

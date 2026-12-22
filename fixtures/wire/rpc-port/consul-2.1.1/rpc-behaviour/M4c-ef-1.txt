@@ -1,0 +1,152 @@
+# 06:36:20 initial: list-peers on server-1, then Status.Leader and Status.Peers on each server
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-3  00000000-0000-4000-8000-000000000003  10.89.233.13:8300  leader    true   3             30            -
+server-2  00000000-0000-4000-8000-000000000002  10.89.233.12:8300  follower  true   3             30            0 commits
+server-1  00000000-0000-4000-8000-000000000001  10.89.233.11:8300  follower  true   3             30            0 commits
+10.89.233.11: Status.Leader : 0.000 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.13:8300" Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+10.89.233.12: Status.Leader : 0.000 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.13:8300" Status.Peers : 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+10.89.233.13: Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.13:8300" Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+# 06:36:21 transfer 1: POST /v1/operator/raft/transfer-leader on the client agent
+{"Success":true} 200
+# 06:36:31 after transfer 1: list-peers on server-1, then Status.Leader and Status.Peers on each server
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-3  00000000-0000-4000-8000-000000000003  10.89.233.13:8300  follower  true   3             32            0 commits
+server-2  00000000-0000-4000-8000-000000000002  10.89.233.12:8300  leader    true   3             32            -
+server-1  00000000-0000-4000-8000-000000000001  10.89.233.11:8300  follower  true   3             32            0 commits
+10.89.233.11: Status.Leader : 0.000 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.12:8300" Status.Peers : 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+10.89.233.12: Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.12:8300" Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+10.89.233.13: Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.12:8300" Status.Peers : 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+# 06:36:33 transfer 2: POST /v1/operator/raft/transfer-leader on the client agent
+{"Success":true} 200
+# 06:36:43 after transfer 2: list-peers on server-1, then Status.Leader and Status.Peers on each server
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-3  00000000-0000-4000-8000-000000000003  10.89.233.13:8300  leader    true   3             35            -
+server-2  00000000-0000-4000-8000-000000000002  10.89.233.12:8300  follower  true   3             35            0 commits
+server-1  00000000-0000-4000-8000-000000000001  10.89.233.11:8300  follower  true   3             35            0 commits
+10.89.233.11: Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.13:8300" Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+10.89.233.12: Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.13:8300" Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+10.89.233.13: Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.13:8300" Status.Peers : 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+# 06:36:45 transfer 3: POST /v1/operator/raft/transfer-leader on the client agent
+{"Success":true} 200
+# 06:36:55 after transfer 3: list-peers on server-1, then Status.Leader and Status.Peers on each server
+Node      ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+server-3  00000000-0000-4000-8000-000000000003  10.89.233.13:8300  follower  true   3             38            0 commits
+server-2  00000000-0000-4000-8000-000000000002  10.89.233.12:8300  leader    true   3             38            -
+server-1  00000000-0000-4000-8000-000000000001  10.89.233.11:8300  follower  true   3             38            0 commits
+10.89.233.11: Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.12:8300" Status.Peers : 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+10.89.233.12: Status.Leader : 0.000 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.12:8300" Status.Peers : 0.001 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+10.89.233.13: Status.Leader : 0.001 s; header {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"}; body "10.89.233.12:8300" Status.Peers : 0.000 s; header {"Error": "", "Seq": 2, "ServiceMethod": "Status.Peers"}; body ["10.89.233.13:8300", "10.89.233.12:8300", "10.89.233.11:8300"] 
+# 06:36:59 0x08 connections recorded (first byte 08), decoded
+== tap-s2-from-13/003.log (0x08)
+c2s first byte 08, preface "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+c2s SETTINGS stream 0 flags 0x00 len 0 raw 000000040000000000
+c2s SETTINGS stream 0 flags 0x01 len 0 raw 000000040100000000
+c2s HEADERS stream 1 flags 0x04 len 94 raw 00005e010400000001838645af6271a27310f656b90f522da1735492d950e85cf596c1a4f62faab2d8349ecdc5b3b9885637d83a91296cce51c85b3f4185a0a390b67f5f8b1d75d0620d263d4c4d65647a8a9acac8b4c7602bbccae240027465864d833505b11f
+    :method: POST
+    :scheme: http
+    :path: /hashicorp.consul.internal.operator.OperatorService/TransferLeader
+    :authority: leader
+    content-type: application/grpc
+    user-agent: grpc-go/1.83.2
+    te: trailers
+c2s DATA stream 1 flags 0x01 len 5 raw 0000050001000000010000000000
+    gRPC message compressed=0 len 0 bytes : 
+c2s PING stream 0 flags 0x01 len 8 raw 00000806010000000002041010090e0707
+c2s WINDOW_UPDATE stream 0 flags 0x00 len 4 raw 00000408000000000000000007
+c2s PING stream 0 flags 0x00 len 8 raw 00000806000000000002041010090e0707
+s2c SETTINGS stream 0 flags 0x00 len 6 raw 000006040000000000000500004000
+s2c SETTINGS stream 0 flags 0x01 len 0 raw 000000040100000000
+s2c WINDOW_UPDATE stream 0 flags 0x00 len 4 raw 00000408000000000000000005
+s2c PING stream 0 flags 0x00 len 8 raw 00000806000000000002041010090e0707
+s2c HEADERS stream 1 flags 0x04 len 14 raw 00000e010400000001885f8b1d75d0620d263d4c4d6564
+    :status: 200
+    content-type: application/grpc
+s2c DATA stream 1 flags 0x00 len 7 raw 00000700000000000100000000020801
+    gRPC message compressed=0 len 2 bytes 0801: field 1 varint 1
+s2c HEADERS stream 1 flags 0x05 len 24 raw 00001801050000000140889acac8b21234da8f013040899acac8b5254207317f00
+    grpc-status: 0
+    grpc-message: 
+== tap-s2-from-13/005.log (0x08)
+c2s first byte 08, preface "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+c2s SETTINGS stream 0 flags 0x00 len 0 raw 000000040000000000
+c2s SETTINGS stream 0 flags 0x01 len 0 raw 000000040100000000
+s2c SETTINGS stream 0 flags 0x00 len 6 raw 000006040000000000000500004000
+s2c SETTINGS stream 0 flags 0x01 len 0 raw 000000040100000000
+== tap-s3-from-31/000.log (0x08)
+c2s first byte 08, preface "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+c2s SETTINGS stream 0 flags 0x00 len 0 raw 000000040000000000
+c2s SETTINGS stream 0 flags 0x01 len 0 raw 000000040100000000
+c2s HEADERS stream 1 flags 0x04 len 95 raw 00005f010400000001838645af6271a27310f656b90f522da1735492d950e85cf596c1a4f62faab2d8349ecdc5b3b9885637d83a91296cce51c85b3f4186416cee5b16675f8b1d75d0620d263d4c4d65647a8a9acac8b4c7602bbccae240027465864d833505b11f
+    :method: POST
+    :scheme: http
+    :path: /hashicorp.consul.internal.operator.OperatorService/TransferLeader
+    :authority: server-3
+    content-type: application/grpc
+    user-agent: grpc-go/1.83.2
+    te: trailers
+c2s DATA stream 1 flags 0x01 len 5 raw 0000050001000000010000000000
+    gRPC message compressed=0 len 0 bytes : 
+c2s PING stream 0 flags 0x01 len 8 raw 00000806010000000002041010090e0707
+c2s WINDOW_UPDATE stream 0 flags 0x00 len 4 raw 00000408000000000000000007
+c2s PING stream 0 flags 0x00 len 8 raw 00000806000000000002041010090e0707
+c2s HEADERS stream 3 flags 0x04 len 7 raw 0000070104000000038386c2c1c0bfbe
+    :method: POST
+    :scheme: http
+    :path: /hashicorp.consul.internal.operator.OperatorService/TransferLeader
+    :authority: server-3
+    content-type: application/grpc
+    user-agent: grpc-go/1.83.2
+    te: trailers
+c2s DATA stream 3 flags 0x01 len 5 raw 0000050001000000030000000000
+    gRPC message compressed=0 len 0 bytes : 
+c2s PING stream 0 flags 0x01 len 8 raw 00000806010000000002041010090e0707
+c2s WINDOW_UPDATE stream 0 flags 0x00 len 4 raw 00000408000000000000000007
+c2s PING stream 0 flags 0x00 len 8 raw 00000806000000000002041010090e0707
+c2s HEADERS stream 5 flags 0x04 len 7 raw 0000070104000000058386c2c1c0bfbe
+    :method: POST
+    :scheme: http
+    :path: /hashicorp.consul.internal.operator.OperatorService/TransferLeader
+    :authority: server-3
+    content-type: application/grpc
+    user-agent: grpc-go/1.83.2
+    te: trailers
+c2s DATA stream 5 flags 0x01 len 5 raw 0000050001000000050000000000
+    gRPC message compressed=0 len 0 bytes : 
+c2s PING stream 0 flags 0x01 len 8 raw 00000806010000000002041010090e0707
+c2s WINDOW_UPDATE stream 0 flags 0x00 len 4 raw 00000408000000000000000007
+c2s PING stream 0 flags 0x00 len 8 raw 00000806000000000002041010090e0707
+s2c SETTINGS stream 0 flags 0x00 len 6 raw 000006040000000000000500004000
+s2c SETTINGS stream 0 flags 0x01 len 0 raw 000000040100000000
+s2c WINDOW_UPDATE stream 0 flags 0x00 len 4 raw 00000408000000000000000005
+s2c PING stream 0 flags 0x00 len 8 raw 00000806000000000002041010090e0707
+s2c HEADERS stream 1 flags 0x04 len 14 raw 00000e010400000001885f8b1d75d0620d263d4c4d6564
+    :status: 200
+    content-type: application/grpc
+s2c DATA stream 1 flags 0x00 len 7 raw 00000700000000000100000000020801
+    gRPC message compressed=0 len 2 bytes 0801: field 1 varint 1
+s2c HEADERS stream 1 flags 0x05 len 24 raw 00001801050000000140889acac8b21234da8f013040899acac8b5254207317f00
+    grpc-status: 0
+    grpc-message: 
+s2c PING stream 0 flags 0x01 len 8 raw 00000806010000000002041010090e0707
+s2c WINDOW_UPDATE stream 0 flags 0x00 len 4 raw 00000408000000000000000005
+s2c PING stream 0 flags 0x00 len 8 raw 00000806000000000002041010090e0707
+s2c HEADERS stream 3 flags 0x04 len 2 raw 00000201040000000388c0
+    :status: 200
+    content-type: application/grpc
+s2c DATA stream 3 flags 0x00 len 7 raw 00000700000000000300000000020801
+    gRPC message compressed=0 len 2 bytes 0801: field 1 varint 1
+s2c HEADERS stream 3 flags 0x05 len 2 raw 000002010500000003bfbe
+    grpc-status: 0
+    grpc-message: 
+s2c PING stream 0 flags 0x01 len 8 raw 00000806010000000002041010090e0707
+s2c WINDOW_UPDATE stream 0 flags 0x00 len 4 raw 00000408000000000000000005
+s2c PING stream 0 flags 0x00 len 8 raw 00000806000000000002041010090e0707
+s2c HEADERS stream 5 flags 0x04 len 2 raw 00000201040000000588c0
+    :status: 200
+    content-type: application/grpc
+s2c DATA stream 5 flags 0x00 len 7 raw 00000700000000000500000000020801
+    gRPC message compressed=0 len 2 bytes 0801: field 1 varint 1
+s2c HEADERS stream 5 flags 0x05 len 2 raw 000002010500000005bfbe
+    grpc-status: 0
+    grpc-message: 
+s2c PING stream 0 flags 0x01 len 8 raw 00000806010000000002041010090e0707
