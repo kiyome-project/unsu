@@ -13,7 +13,7 @@ use rustls::{ClientConfig, RootCertStore, ServerConfig};
 
 use crate::config::Config;
 use crate::error::ConfigError;
-use crate::{read_text, refuse};
+use crate::{dir_files, read_text, refuse};
 
 /// The server and client TLS configs of the RPC port.
 pub struct RpcTls {
@@ -45,25 +45,43 @@ impl fmt::Debug for RpcTls {
 /// what it inherits) sets both `cert_file` and `key_file`.
 ///
 /// # Errors
-/// A file that cannot be read or holds no usable PEM, a missing `ca_file`,
-/// or a certificate and key that do not form a pair.
+/// A file that cannot be read or holds no usable PEM, no CA in `ca_file`
+/// or `ca_path`, or a certificate and key that do not form a pair.
 pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     let t = &c.tls.internal_rpc;
     let (Some(cert_file), Some(key_file)) = (&t.cert_file, &t.key_file) else {
         return Ok(None);
     };
-    let Some(ca_file) = &t.ca_file else {
+    // ruling: M4c-Q45. Outgoing Raft TLS verifies the server even with
+    // `verify_outgoing = false` (M4c-Q22): Raft runs only between unsu
+    // servers (WIRE-005), so the CA is required.
+    let mut ca = Vec::new();
+    if let Some(ca_file) = &t.ca_file {
+        ca.push((ca_file.clone(), certs(ca_file)?));
+    }
+    if let Some(ca_path) = &t.ca_path {
+        for file in dir_files(ca_path)? {
+            let found = pem_certs(&file)?;
+            if !found.is_empty() {
+                ca.push((file, found));
+            }
+        }
+    }
+    if ca.is_empty() {
         // unsu text
         return Err(ConfigError::Invalid(
-            "tls.internal_rpc.ca_file must be set with cert_file and key_file".to_owned(),
+            "tls.internal_rpc: ca_file or ca_path must be set with cert_file and key_file"
+                .to_owned(),
         ));
-    };
+    }
     let mut roots = RootCertStore::empty();
-    for der in certs(ca_file)? {
-        roots
-            // unsu text
-            .add(der)
-            .map_err(|e| refuse(ca_file, format!("invalid CA certificate: {e}")))?;
+    for (file, ders) in ca {
+        for der in ders {
+            roots
+                .add(der)
+                // unsu text
+                .map_err(|e| refuse(&file, format!("invalid CA certificate: {e}")))?;
+        }
     }
     let roots = Arc::new(roots);
     let chain = certs(cert_file)?;
@@ -84,11 +102,12 @@ pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     };
 
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    // rustls has no TLS 1.0 or 1.1, so only `TLSv1_3` narrows the default.
-    let versions = if t.tls_min_version == "TLSv1_3" {
-        &[&rustls::version::TLS13][..]
+    // ruling: M4c-Q44. Config build refused other values; rustls has no
+    // TLS 1.0 or 1.1, so those mean 1.2. `TLS12` needs rustls' `tls12`.
+    let versions: &[&rustls::SupportedProtocolVersion] = if t.tls_min_version == "TLSv1_3" {
+        &[&rustls::version::TLS13]
     } else {
-        rustls::DEFAULT_VERSIONS
+        &[&rustls::version::TLS13, &rustls::version::TLS12]
     };
     let verifier = if t.verify_incoming {
         WebPkiClientVerifier::builder_with_provider(Arc::clone(&roots), Arc::clone(&provider))
@@ -124,16 +143,22 @@ pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     }))
 }
 
+// unsu text
+const NO_CERT: &str = "no valid PEM certificate";
+
 /// The PEM certificates of `path`; at least one.
 fn certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, ConfigError> {
-    let text = read_text(path)?;
-    // unsu text
-    let bad = || refuse(path, "no valid PEM certificate".to_owned());
-    let certs = CertificateDer::pem_slice_iter(text.as_bytes())
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| bad())?;
+    let certs = pem_certs(path)?;
     if certs.is_empty() {
-        return Err(bad());
+        return Err(refuse(path, NO_CERT.to_owned()));
     }
     Ok(certs)
+}
+
+/// The PEM certificates of `path`, perhaps none; malformed PEM fails.
+fn pem_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, ConfigError> {
+    let text = read_text(path)?;
+    CertificateDer::pem_slice_iter(text.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| refuse(path, NO_CERT.to_owned()))
 }

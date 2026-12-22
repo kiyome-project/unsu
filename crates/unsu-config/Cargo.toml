@@ -11,7 +11,8 @@ publish.workspace = true
 [dependencies]
 hcl-rs.workspace = true
 kiyome-gotypes.workspace = true
-rustls.workspace = true
+# tls12: the workspace entry has no TLS 1.2, the tls_min_version default (M4c-Q44).
+rustls = { workspace = true, features = ["tls12"] }
 serde_json.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true

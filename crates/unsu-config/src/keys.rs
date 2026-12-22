@@ -120,7 +120,7 @@ const KEYS: &[Key] = &[
     Key("acl.tokens.agent_master", Ty::Str, I),
     // §5.4: tls; `defaults` and `internal_rpc` are read, `https` and `grpc` not
     Key("tls.defaults.ca_file", Ty::Str, U),
-    Key("tls.defaults.ca_path", Ty::Any, I),
+    Key("tls.defaults.ca_path", Ty::Str, U),
     Key("tls.defaults.cert_file", Ty::Str, U),
     Key("tls.defaults.key_file", Ty::Str, U),
     Key("tls.defaults.tls_min_version", Ty::Str, U),
@@ -130,7 +130,7 @@ const KEYS: &[Key] = &[
     Key("tls.defaults.verify_outgoing", Ty::Bool, U),
     Key("tls.defaults.verify_server_hostname", Ty::Bool, U),
     Key("tls.internal_rpc.ca_file", Ty::Str, U),
-    Key("tls.internal_rpc.ca_path", Ty::Any, I),
+    Key("tls.internal_rpc.ca_path", Ty::Str, U),
     Key("tls.internal_rpc.cert_file", Ty::Str, U),
     Key("tls.internal_rpc.key_file", Ty::Str, U),
     Key("tls.internal_rpc.tls_min_version", Ty::Str, U),

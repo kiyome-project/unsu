@@ -156,6 +156,8 @@ pub struct Limits {
 pub struct Tls {
     /// `ca_file`.
     pub ca_file: Option<PathBuf>,
+    /// `ca_path`, a directory of CA certificates.
+    pub ca_path: Option<PathBuf>,
     /// `cert_file`.
     pub cert_file: Option<PathBuf>,
     /// `key_file`, a path; the key itself is read later.
@@ -166,7 +168,8 @@ pub struct Tls {
     pub verify_outgoing: bool,
     /// `verify_server_hostname`, false.
     pub verify_server_hostname: bool,
-    /// `tls_min_version`, `TLSv1_2`.
+    /// `tls_min_version`, `TLSv1_2`; one of `TLSv1_0` to `TLSv1_3`, where
+    /// `TLSv1_0` and `TLSv1_1` mean 1.2 (ruling M4c-Q44).
     pub tls_min_version: String,
 }
 
@@ -199,6 +202,7 @@ pub struct Autopilot {
 fn tls_defaults() -> Tls {
     Tls {
         ca_file: None,
+        ca_path: None,
         cert_file: None,
         key_file: None,
         verify_incoming: false,
@@ -308,6 +312,7 @@ impl Tree {
         };
         Tls {
             ca_file: file("ca_file", &fallback.ca_file),
+            ca_path: file("ca_path", &fallback.ca_path),
             cert_file: file("cert_file", &fallback.cert_file),
             key_file: file("key_file", &fallback.key_file),
             verify_incoming: self
@@ -394,6 +399,31 @@ fn check_datacenter(dc: &str) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// A `tls_min_version` value (ruling M4c-Q44): rustls has nothing below
+/// TLS 1.2, so `TLSv1_0` and `TLSv1_1` warn and mean 1.2.
+fn check_tls_min_version(
+    key: &str,
+    v: &str,
+    warnings: &mut Vec<String>,
+) -> Result<(), ConfigError> {
+    match v {
+        "TLSv1_2" | "TLSv1_3" => Ok(()),
+        "TLSv1_0" | "TLSv1_1" => {
+            // unsu text
+            let w = format!("tls_min_version {v} is not supported, using TLSv1_2");
+            if !warnings.contains(&w) {
+                warnings.push(w);
+            }
+            Ok(())
+        }
+        // unsu text
+        _ => Err(ConfigError::Invalid(format!(
+            "{key}: unsupported TLS version {}; use TLSv1_2 or TLSv1_3",
+            quote(v)
+        ))),
+    }
+}
+
 /// The typed config of a merged, key-checked `tree`, with its warnings.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn build(
@@ -471,6 +501,7 @@ pub(crate) fn build(
     // Deprecated top-level TLS keys feed `tls.defaults` (config.md §5.4).
     let top = Tls {
         ca_file: t.str("ca_file").map(PathBuf::from),
+        ca_path: None,
         cert_file: t.str("cert_file").map(PathBuf::from),
         key_file: t.str("key_file").map(PathBuf::from),
         verify_incoming: t.bool("verify_incoming").unwrap_or(false),
@@ -480,6 +511,15 @@ pub(crate) fn build(
             .str("tls_min_version")
             .map_or_else(|| tls_defaults().tls_min_version, str::to_owned),
     };
+    for key in [
+        "tls_min_version",
+        "tls.defaults.tls_min_version",
+        "tls.internal_rpc.tls_min_version",
+    ] {
+        if let Some(v) = t.str(key) {
+            check_tls_min_version(key, v, warnings)?;
+        }
+    }
     let defaults = t.tls("defaults", &top);
     let mut rpc_fallback = defaults.clone();
     if let Some(v) = t.bool("verify_incoming_rpc") {
