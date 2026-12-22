@@ -31,7 +31,8 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
         handshake_timeout: c.limits.rpc_handshake_timeout,
         tls: tls.map(|t| Arc::clone(&t.server)),
         // rpc.md §8.1: with verify_incoming every plain byte the table does not allow is refused.
-        require_tls: tls.is_some_and(|t| t.verify_incoming),
+        // Read from the config too, so options built by hand fail closed (review B M1).
+        require_tls: c.tls.internal_rpc.verify_incoming || tls.is_some_and(|t| t.verify_incoming),
         // config.md §5.7: 100 by default; 0 sets no cap.
         max_conns_per_ip: usize::try_from(c.limits.rpc_max_conns_per_client)
             .ok()
@@ -78,7 +79,9 @@ impl Serving {
             name: tls.map_or(ServerName::IpAddress(Ipv4Addr::UNSPECIFIED.into()), |t| {
                 t.server_name.clone()
             }),
-            verify_server_hostname: tls.is_some_and(|t| t.verify_server_hostname),
+            // From the config too: without TLS, `authorize_server_conn` then refuses (review B M1).
+            verify_server_hostname: c.tls.internal_rpc.verify_server_hostname
+                || tls.is_some_and(|t| t.verify_server_hostname),
             // ruling: M4c-Q48 (amended): the length prefix within limits.rpc_handshake_timeout
             // (rpc.md §8.1, 5 s).
             prefix_deadline: c.limits.rpc_handshake_timeout,

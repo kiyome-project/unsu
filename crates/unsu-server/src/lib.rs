@@ -2,6 +2,23 @@
 //!
 //! - [`Server`]: the Raft node over the state machine, the RPC port and the propose lane.
 //! - [`raft`]: the state machine, the log entry and the frame limits.
+//!
+//! # Accepted risks
+//!
+//! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
+//!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
+//! - **Raft is not authenticated without TLS** (WIRE-006). Any host that reaches port 8300
+//!   can speak `0x55` and send Raft RPCs. `verify_incoming` with `verify_server_hostname` is
+//!   the defence.
+//! - **`RAFT_BUDGET` starvation** (ruling M4c-Q48). Without TLS, hosts on several IPs (4
+//!   connections each) can hold all of [`raft::RAFT_BUDGET`] for up to
+//!   `limits.rpc_client_timeout` (60 s), so real peers' frames are refused and retried. TLS
+//!   with `verify_server_hostname` is the defence: authorization comes before any permit.
+//! - **Restore limits are for user restores only** (ruling M4c-Q51). The node's own snapshot
+//!   pairs and Raft installs from the leader are read with no size or element limit, so a
+//!   cluster that grows past `limits.restore_max_*` still restarts and catches up. A hostile
+//!   Raft peer without TLS can therefore exhaust a follower's memory with an install (inside
+//!   the risk above).
 
 mod listen;
 mod propose;

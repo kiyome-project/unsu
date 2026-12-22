@@ -129,10 +129,12 @@ impl ServerOptions {
                 "{key} {ip} is unspecified: set advertise_addr to the address other servers reach this one at"
             )));
         }
-        let tls = rpc_tls(&cfg)?;
-        if tls.is_none() {
-            refuse_verify_without_material(&cfg.tls.internal_rpc)?;
+        let t = &cfg.tls.internal_rpc;
+        // Before `rpc_tls`, which refuses a half pair in its own words.
+        if t.cert_file.is_none() || t.key_file.is_none() {
+            refuse_verify_without_material(t)?;
         }
+        let tls = rpc_tls(&cfg)?;
         let node_id = node_id(cfg.node_id.as_deref(), data_dir, ids)?;
         Ok(Self {
             node_id,
@@ -149,8 +151,9 @@ impl ServerOptions {
         })
     }
 
-    /// The snapshot restore limits: `limits.restore_max_bytes` and `restore_max_elements`, and
-    /// the fixed 1 MiB of the small members (ruling M4c-Q10).
+    /// The limits of user restores: `limits.restore_max_bytes` and `restore_max_elements`, and
+    /// the fixed 1 MiB of the small members (ruling M4c-Q10). The node's own snapshots and Raft
+    /// installs are not held to them (ruling M4c-Q51).
     #[must_use]
     pub fn restore_limits(&self) -> RestoreLimits {
         let r = self.config.restore();
@@ -179,10 +182,15 @@ fn refuse_verify_without_material(t: &unsu_config::Tls) -> Result<(), StartError
         .into_iter()
         .filter_map(|(key, set)| set.is_none().then_some(key))
         .collect();
+    // Both set: options built by hand without their `tls`.
+    let missing = if missing.is_empty() {
+        "ServerOptions::tls".to_owned()
+    } else {
+        missing.join(" and ")
+    };
     // ruling: M4c-Q47. unsu text
     Err(StartError::TlsMaterial(format!(
-        "tls.internal_rpc.{flag} is set without {}: set both cert_file and key_file",
-        missing.join(" and ")
+        "tls.internal_rpc.{flag} is set without {missing}: set both cert_file and key_file"
     )))
 }
 
@@ -272,8 +280,9 @@ impl Server {
     /// says, and serves the RPC port on `listener`.
     ///
     /// # Errors
-    /// [`StartError`] when the data directory, the log or the snapshots cannot be opened, or
-    /// openraft refuses to start or to initialise.
+    /// [`StartError`] when the data directory, the log or the snapshots cannot be opened,
+    /// openraft refuses to start or to initialise, or the config sets a TLS verify flag and
+    /// `opts.tls` is `None` ([`StartError::TlsMaterial`]).
     pub async fn start<N: Net>(
         net: N,
         listener: N::Listener,
@@ -281,6 +290,10 @@ impl Server {
         env: Env,
     ) -> Result<Self, StartError> {
         let cfg = Arc::clone(&opts.config);
+        // ruling: M4c-Q47: also for options not built by `from_config` (review B M1).
+        if opts.tls.is_none() {
+            refuse_verify_without_material(&cfg.tls.internal_rpc)?;
+        }
         // ruling: M4c-Q13: one info line per ignored key.
         for line in raft_timings(&cfg).1 {
             tracing::info!("{line}");

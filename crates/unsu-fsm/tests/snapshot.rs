@@ -10,9 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use kiyome_codec::{Options, Value};
-use kiyome_snapshot::{
-    ArchiveError, Configuration, Limits, SnapshotMeta, StateBin, read_archive, write_archive,
-};
+use kiyome_snapshot::{Configuration, Limits, SnapshotMeta, StateBin, read_archive, write_archive};
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde::Serialize;
@@ -515,10 +513,10 @@ fn restore_refuses_an_archive_over_its_limits() {
     assert!(
         matches!(
             err,
-            SnapshotError::Archive(ArchiveError::TooLarge {
+            SnapshotError::TooLarge {
                 member: "state.bin",
                 ..
-            })
+            }
         ),
         "{err}"
     );
@@ -535,10 +533,10 @@ fn archive_limits_are_applied_as_given() {
     assert!(
         matches!(
             err,
-            SnapshotError::Archive(ArchiveError::TooLarge {
+            SnapshotError::TooLarge {
                 member: "state.bin",
                 limit: 1024
-            })
+            }
         ),
         "{err}"
     );
@@ -565,7 +563,10 @@ fn budget_is_exact_on_the_phase1_snapshot() {
     );
     assert_eq!(
         err.to_string(),
-        format!("snapshot needs more than {} decoded elements", need - 1)
+        format!(
+            "snapshot needs more than {} decoded elements (limits.restore_max_elements)",
+            need - 1
+        )
     );
 }
 
@@ -1146,4 +1147,22 @@ fn save_snapshot_writes_a_held_state() {
     again.restore(via_fn.as_slice()).unwrap();
     assert!(again.snapshot().kv_get("later").0.is_none());
     assert_eq!(data(&again.snapshot()), data(&held));
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn restore_limit_errors_name_the_config_key() {
+    // ruling: M4c-Q51; the operator sees which key to raise (M4c-Q10).
+    let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits(1024, 1 << 22)));
+    let err = refused(&mut fsm, &archive(PHASE1)).to_string();
+    assert_eq!(
+        err,
+        "snapshot state.bin is larger than the limit of 1024 bytes (limits.restore_max_bytes)"
+    );
+    let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits(1 << 30, 10)));
+    let err = refused(&mut fsm, &archive(PHASE1)).to_string();
+    assert_eq!(
+        err,
+        "snapshot needs more than 10 decoded elements (limits.restore_max_elements)"
+    );
 }

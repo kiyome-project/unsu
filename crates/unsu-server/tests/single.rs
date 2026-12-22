@@ -5,7 +5,6 @@
 
 mod support;
 
-use std::fmt::Write as _;
 use std::future::poll_fn;
 use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
@@ -16,9 +15,7 @@ use std::time::Duration;
 use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::network::{RPCOption, RaftNetwork as _, RaftNetworkFactory as _};
 use kiyome_raft::openraft::raft::VoteRequest;
-use kiyome_raft::openraft::storage::RaftStateMachine as _;
 use kiyome_raft::openraft::{BasicNode, Vote};
-use kiyome_raft::openraft::{CommittedLeaderId, LogId, SnapshotMeta, StoredMembership};
 use kiyome_rpc::rustls::pki_types::ServerName;
 use kiyome_rpc::{ClientTls, Preamble, RequestHeader, ResponseHeader, TurmoilNet, ValueReader};
 use kiyome_testkit::{FakeClock, SeqIdGen};
@@ -117,18 +114,18 @@ fn apply_error_halts_the_server() {
     sim.run().unwrap();
 }
 
-/// The Phase 1 snapshot under limits from `hcl`, installed as openraft does.
-async fn install_phase1(hcl: &str) -> (Machine, HaltCell, Result<(), String>) {
+/// The Phase 1 snapshot under limits from `hcl`, restored as a user restore
+/// (M4c-2's `0x05`) is.
+fn restore_phase1(hcl: &str) -> (Machine, Result<(), String>) {
     let tmp = tempfile::tempdir().unwrap();
     let cfg = config(tmp.path(), "", hcl);
     let limits = ServerOptions::from_config(cfg, &SeqIdGen::default())
         .unwrap()
         .restore_limits();
-    let halt = HaltCell::default();
-    let mut m = Machine::open(
+    let m = Machine::open(
         &tmp.path().join("snapshots"),
         limits,
-        halt.clone(),
+        HaltCell::default(),
         Arc::new(FakeClock::default()),
     )
     .unwrap();
@@ -136,43 +133,31 @@ async fn install_phase1(hcl: &str) -> (Machine, HaltCell, Result<(), String>) {
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap"
     );
-    let mut buf = m.begin_receiving_snapshot().await.unwrap();
-    buf.write_all(&std::fs::read(path).unwrap()).await.unwrap();
-    let meta = SnapshotMeta {
-        last_log_id: Some(LogId::new(CommittedLeaderId::new(1, 1), 9)),
-        last_membership: StoredMembership::default(),
-        snapshot_id: "0-1-9-1".into(),
-    };
-    // The error with its sources: AnyError keeps the chain as text.
-    let r = m.install_snapshot(&meta, buf).await.map_err(|e| {
-        let mut text = e.to_string();
-        let mut source = std::error::Error::source(&e);
-        while let Some(s) = source {
-            write!(text, ": {s}").unwrap();
-            source = s.source();
-        }
-        text
-    });
-    (m, halt, r)
+    let r = m
+        .restore_user(&std::fs::read(path).unwrap())
+        .map(drop)
+        .map_err(|e| e.to_string());
+    (m, r)
 }
 
 // req: RFT-003, FSM-3
-#[tokio::test]
-async fn restore_limits_come_from_config() {
-    // ruling: M4c-Q10.
-    let (m, halt, r) = install_phase1("limits {\n  restore_max_elements = 10\n}").await;
-    let e = r.unwrap_err();
-    assert!(
-        e.contains("snapshot needs more than 10 decoded elements"),
-        "{e}"
+#[test]
+fn restore_limits_come_from_config() {
+    // ruling: M4c-Q10, M4c-Q51.
+    let (m, r) = restore_phase1("limits {\n  restore_max_elements = 10\n}");
+    assert_eq!(
+        r.unwrap_err(),
+        "snapshot needs more than 10 decoded elements (limits.restore_max_elements)"
     );
     assert_eq!(m.store_index(), 0);
-    // ruling: M4c-Q26.
-    let reason = halt.get().unwrap();
-    assert!(reason.starts_with("snapshot install refused: "), "{reason}");
+    let (m, r) = restore_phase1("limits {\n  restore_max_bytes = 1024\n}");
+    assert_eq!(
+        r.unwrap_err(),
+        "snapshot state.bin is larger than the limit of 1024 bytes (limits.restore_max_bytes)"
+    );
+    assert_eq!(m.store_index(), 0);
 
-    let (m, halt, r) = install_phase1("").await;
-    assert_eq!(halt.get(), None);
+    let (m, r) = restore_phase1("");
     r.unwrap();
     assert!(m.store_index() > 0);
     let tmp = tempfile::tempdir().unwrap();
@@ -632,6 +617,132 @@ fn dropping_every_server_stops_it() {
             tokio::time::sleep(10 * TICK).await;
         }
         assert!(refused);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// A `0x55` vote to `s1` through `connector`.
+async fn vote(connector: RaftConnector<TurmoilNet>) -> bool {
+    let mut factory = StreamNetworkFactory::<TypeConfig, _>::new(connector);
+    let mut net = factory.new_client(2, &BasicNode::new(addr(1))).await;
+    net.vote(
+        VoteRequest::new(Vote::new(1, 2), None),
+        RPCOption::new(Duration::from_secs(5)),
+    )
+    .await
+    .is_ok()
+}
+
+// req: RFT-002, WIRE-006
+#[test]
+fn verify_incoming_server_refuses_plain_raft_and_rpc() {
+    let pki = Pki::new();
+    let opts = Opts {
+        hcl: pki.hcl("verify_incoming = true\n    verify_server_hostname = true"),
+        ..Opts::default()
+    };
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        // rpc.md §8.1: with verify_incoming a plain `0x55` is refused at once ...
+        let mut s = raft_conn(&[]).await;
+        assert!(closed_within(&mut s, Duration::from_secs(1)).await);
+        let plain = RaftConnector {
+            net: TurmoilNet,
+            tls: None,
+            timeout: Duration::from_secs(5),
+        };
+        assert!(!vote(plain).await);
+        // ... and so is a plain `0x04` session.
+        let pool = kiyome_rpc::Pool::new(
+            TurmoilNet,
+            kiyome_rpc::PoolConfig::new(Preamble {
+                tls: None,
+                byte: 0x04,
+            }),
+        );
+        let r = tokio::time::timeout(
+            Duration::from_secs(10),
+            pool.call(&addr(1), "Status.Leader", &kiyome_rpc::EMPTY_MAP),
+        )
+        .await;
+        assert!(matches!(r, Ok(Err(_))), "{r:?}");
+        // `0x03` + `0x55` with the server certificate is answered (rpc.md §8.3).
+        let tls = RaftConnector {
+            net: TurmoilNet,
+            tls: Some(ClientTls {
+                byte: Some(0x03),
+                config: pki.client("server.dc1.consul"),
+                server_name: ServerName::try_from("server.dc1.consul")?.to_owned(),
+            }),
+            timeout: Duration::from_secs(5),
+        };
+        assert!(vote(tls).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-002, WIRE-006
+#[test]
+fn unauthorized_raft_connection_without_prefix_is_closed_at_once() {
+    // ruling: M4c-Q48 (amended): (b) authorization comes before (c) the prefix, so a host
+    // without a server certificate cannot hold a Raft slot for the 5 s prefix deadline.
+    let pki = Pki::new();
+    let opts = Opts {
+        hcl: pki.hcl("verify_server_hostname = true"),
+        ..Opts::default()
+    };
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let preamble = Preamble {
+            tls: Some(ClientTls {
+                byte: Some(0x03),
+                config: pki.client("client.dc1.consul"),
+                server_name: ServerName::try_from("server.dc1.consul")?.to_owned(),
+            }),
+            byte: 0x55,
+        };
+        let mut io =
+            kiyome_rpc::dial(&TurmoilNet, &addr(1), &preamble, Duration::from_secs(5)).await?;
+        // No prefix at all.
+        let mut buf = [0u8; 1];
+        let read = tokio::time::timeout(Duration::from_secs(1), io.read(&mut buf)).await;
+        assert!(matches!(read, Ok(Ok(0) | Err(_))), "{read:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-006
+#[test]
+fn hand_built_options_without_tls_fail_closed() {
+    // ruling: M4c-Q47: a verify flag in the config without RPC TLS refuses start, whoever
+    // built the options.
+    let pki = Pki::new();
+    let mut sim = sim(10);
+    sim.client("s1", async move {
+        for flag in ["verify_incoming", "verify_server_hostname"] {
+            let tmp = tempfile::tempdir()?;
+            let cfg = config(tmp.path(), "", &pki.hcl(&format!("{flag} = true")));
+            let mut opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
+            opts.tls = None;
+            let env = kiyome_core::Env::new(
+                Arc::new(FakeClock::default()),
+                Arc::new(kiyome_testkit::SeededRng::new(1)),
+                Arc::new(SeqIdGen::default()),
+            );
+            let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+            let r = unsu_server::Server::start(TurmoilNet, listener, opts, env).await;
+            let e = r.err().unwrap();
+            assert!(matches!(e, StartError::TlsMaterial(_)), "{e:?}");
+            assert!(e.to_string().contains(flag), "{e}");
+        }
         Ok(())
     });
     sim.run().unwrap();

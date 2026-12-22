@@ -31,7 +31,7 @@ use kiyome_raft::openraft::{
     SnapshotMeta, StorageError, StorageIOError, StoredMembership,
 };
 use kiyome_snapshot::{Configuration, Server};
-use unsu_fsm::{Applied, Fsm, RestoreLimits, SnapshotError, save_snapshot};
+use unsu_fsm::{Applied, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError, save_snapshot};
 
 use super::{LogEntry, SnapshotBuf, TypeConfig};
 
@@ -146,6 +146,7 @@ pub struct Machine {
     dir: Arc<Path>,
     /// Held while pairs are published, read or removed.
     files: Arc<Mutex<()>>,
+    /// For user restores only (ruling M4c-Q51).
     limits: RestoreLimits,
     halt: HaltCell,
     clock: Arc<dyn Clock>,
@@ -158,8 +159,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Machine {
     /// The machine keeping its snapshots in `dir`, from whose newest
-    /// readable snapshot it starts. Archives it installs must stay within
-    /// `limits`; `clock` dates the snapshots it builds.
+    /// readable snapshot it starts. User restores
+    /// ([`restore_user`](Self::restore_user)) must stay within `limits`;
+    /// its own pairs and installs from the leader need not (ruling
+    /// M4c-Q51). `clock` dates the snapshots it builds.
     ///
     /// # Errors
     /// [`MachineError`] when the directory cannot be read, or no pair in it
@@ -173,7 +176,7 @@ impl Machine {
         fs::create_dir_all(dir)?;
         tidy(dir)?;
         let pairs = pairs(dir)?;
-        let fsm = Fsm::new().with_restore_limits(limits);
+        let fsm = Fsm::new();
         let machine = Self {
             reader: fsm.reader(),
             inner: Arc::new(Mutex::new(Inner {
@@ -201,9 +204,9 @@ impl Machine {
                 read_pair(dir, n).and_then(|(meta, data)| machine.load(&meta, &data).map(drop));
             match &loaded {
                 Ok(()) => break,
-                // A failing read may pass: that pair stays.
-                Err(MachineError::Io(_)) => {}
-                Err(_) => unreadable.push(n),
+                Err(e) if is_corrupt(e) => unreadable.push(n),
+                // A failing read may pass: that pair stays (ruling M4c-Q51).
+                Err(_) => {}
             }
         }
         loaded?;
@@ -247,6 +250,18 @@ impl Machine {
         lock(&self.inner).base
     }
 
+    /// Replaces the state with a user's archive (M4c-2's `0x05`), within the
+    /// restore limits (ruling M4c-Q51). A refused archive changes nothing.
+    ///
+    /// # Errors
+    /// [`MachineError::Snapshot`] when the archive is refused.
+    pub fn restore_user(
+        &self,
+        archive: &[u8],
+    ) -> Result<kiyome_snapshot::SnapshotMeta, MachineError> {
+        Ok(lock(&self.inner).fsm.restore_within(archive, self.limits)?)
+    }
+
     /// Replaces the state with the archive `data` that `meta` describes, and
     /// returns the pair number to keep it under (drawn in the same lock). A
     /// refused archive changes nothing.
@@ -254,7 +269,8 @@ impl Machine {
         let base = base_of(&meta.snapshot_id)
             .ok_or_else(|| MachineError::SnapshotId(meta.snapshot_id.clone()))?;
         let mut inner = lock(&self.inner);
-        match inner.fsm.restore(data) {
+        // ruling: M4c-Q51; the node's own pair, or its leader's.
+        match inner.fsm.restore_within(data, NO_RESTORE_LIMITS) {
             // Index 0: no write precedes the snapshot's last log ID, and this
             // store is at an earlier log ID (or is new), so it is empty too.
             Ok(_) | Err(SnapshotError::Install(kiyome_state::Error::ZeroIndex)) => {}
@@ -296,6 +312,18 @@ impl Machine {
             .map(|n| read_pair(&self.dir, n))
             .transpose()
     }
+}
+
+/// Whether `e` means the pair itself is bad, so a newer pair that fails
+/// this way may be removed; a read or limit failure keeps it (ruling
+/// M4c-Q51).
+fn is_corrupt(e: &MachineError) -> bool {
+    !matches!(
+        e,
+        MachineError::Io(_)
+            | MachineError::PairsExhausted
+            | MachineError::Snapshot(SnapshotError::Budget { .. } | SnapshotError::TooLarge { .. })
+    )
 }
 
 /// The archive metadata of a snapshot at store index `index` (`snapshot.md`
@@ -517,13 +545,9 @@ impl RaftStateMachine<TypeConfig> for Machine {
     }
 
     async fn begin_receiving_snapshot(&mut self) -> Result<Box<SnapshotBuf>, StorageError<u128>> {
-        // ruling: M4c-Q15; the buffer holds the compressed archive.
-        let a = self.limits.archive;
-        let max = a
-            .state_bin
-            .saturating_add(a.small_member.saturating_mul(2))
-            .saturating_add(1 << 20);
-        Ok(Box::new(SnapshotBuf::new(max)))
+        // ruling: M4c-Q51: a leader's snapshot is not held to the restore
+        // limits, so neither is the buffer it is received into (M4c-Q15).
+        Ok(Box::new(SnapshotBuf::new(u64::MAX)))
     }
 
     async fn install_snapshot(

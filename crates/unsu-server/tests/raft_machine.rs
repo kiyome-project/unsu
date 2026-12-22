@@ -25,11 +25,12 @@ use kiyome_raft::openraft::{
     BasicNode, CommittedLeaderId, Entry, EntryPayload, LogId, Membership, RaftSnapshotBuilder as _,
     Snapshot, StorageError,
 };
+use kiyome_snapshot::Limits;
 use kiyome_testkit::FakeClock;
 use serde::Serialize;
 use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, oneshot};
-use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, SnapshotError};
+use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, RestoreLimits, SnapshotError};
 use unsu_server::raft::{
     ConsulArchive, HaltCell, LogEntry, MAX_ENTRY, Machine, MachineError, SnapshotBuf,
     SnapshotWriter, TypeConfig, UNSU_RAFT_FRAME,
@@ -765,4 +766,57 @@ fn a_pair_numbered_u64_max_refuses_the_open() {
     .err()
     .unwrap();
     assert!(matches!(err, MachineError::PairsExhausted), "{err}");
+}
+
+/// Limits no snapshot of these tests fits in.
+const TINY: RestoreLimits = RestoreLimits {
+    archive: Limits {
+        state_bin: 16,
+        small_member: 16,
+    },
+    max_elements: 1,
+};
+
+// req: RFT-003, FSM-3
+#[tokio::test]
+async fn own_snapshot_over_the_restore_limit_still_opens() {
+    // ruling: M4c-Q51: the restore limits are for user restores only.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![membership(1), kv_set(2, "a"), kv_set(3, "b")])
+        .await
+        .unwrap();
+    m.get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    drop(m);
+    let before = pairs(tmp.path());
+    let m = Machine::open(tmp.path(), TINY, HaltCell::default(), clock()).unwrap();
+    assert_eq!(m.applied(), Some(log_id(3)));
+    assert!(m.reader().snapshot().kv_get("b").0.is_some());
+    assert_eq!(pairs(tmp.path()), before);
+}
+
+// req: RFT-003, FSM-3
+#[tokio::test]
+async fn leader_install_ignores_the_restore_limit() {
+    // ruling: M4c-Q51.
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    a.apply(vec![membership(1), kv_set(2, "a"), kv_set(3, "b")])
+        .await
+        .unwrap();
+    let snap = a
+        .get_snapshot_builder()
+        .await
+        .build_snapshot()
+        .await
+        .unwrap();
+    let halt = HaltCell::default();
+    let mut b = Machine::open(b_dir.path(), TINY, halt.clone(), clock()).unwrap();
+    transfer(snap, &mut b).await.unwrap();
+    assert_eq!(halt.get(), None);
+    assert_eq!(**b.reader().snapshot(), **a.reader().snapshot());
 }

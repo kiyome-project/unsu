@@ -35,6 +35,8 @@ pub const UNSU_RAFT_FRAME: u32 = 4 << 20;
 pub const MAX_ENTRY: usize = (4 << 20) - (64 << 10);
 
 /// The bytes all incoming Raft frames of one listener may hold together: 16 frames of
-/// [`UNSU_RAFT_FRAME`], apart from the `0x04` sessions' budget.
+/// [`UNSU_RAFT_FRAME`], apart from the `0x04` sessions' budget. The memory peak is up to
+/// about 3× the permits: kiyome-raft's read buffer grows by doubling (a frame of 2 MiB + 1
+/// holds 4 MiB), and the decoded entries come on top.
 // ruling: M4c-Q48 (amended)
 pub const RAFT_BUDGET: usize = 16 * (UNSU_RAFT_FRAME as usize);

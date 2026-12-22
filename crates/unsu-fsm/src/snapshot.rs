@@ -71,6 +71,16 @@ pub const DEFAULT_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
     max_elements: 1 << 22,
 };
 
+/// No limit: for the node's own snapshots and installs from its leader,
+/// which are not user restores (ruling M4c-Q51).
+pub const NO_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
+    archive: Limits {
+        state_bin: u64::MAX,
+        small_member: u64::MAX,
+    },
+    max_elements: u64::MAX,
+};
+
 /// The first record type of Consul Enterprise (§5.1).
 const ENTERPRISE: u8 = 64;
 
@@ -116,9 +126,22 @@ pub enum SnapshotError {
     /// The records cost more decode units (one per record plus its
     /// elements) than
     /// [`RestoreLimits::max_elements`] (ruling M4c-Q9).
-    #[error("snapshot needs more than {limit} decoded elements")]
+    // unsu text: names the config key (ruling M4c-Q10).
+    #[error("snapshot needs more than {limit} decoded elements (limits.restore_max_elements)")]
     Budget {
         /// The budget.
+        limit: u64,
+    },
+    /// `state.bin`, or the whole decompressed archive, is larger than
+    /// [`Limits::state_bin`] allows.
+    // unsu text: names the config key (ruling M4c-Q10).
+    #[error(
+        "snapshot {member} is larger than the limit of {limit} bytes (limits.restore_max_bytes)"
+    )]
+    TooLarge {
+        /// `state.bin` or `archive`.
+        member: &'static str,
+        /// The limit it exceeded.
         limit: u64,
     },
     /// The restored state cannot be installed (index 0).
@@ -285,8 +308,30 @@ impl Fsm {
     /// that is not persisted (§5.1), a record that does not decode, or
     /// index 0. The store is then unchanged.
     pub fn restore<R: Read>(&mut self, input: R) -> Result<SnapshotMeta, SnapshotError> {
-        let archive =
-            kiyome_snapshot::read_archive_with_limits(input, self.restore_limits.archive)?;
+        self.restore_within(input, self.restore_limits)
+    }
+
+    /// [`restore`](Self::restore) under `limits` instead of this machine's
+    /// own; [`NO_RESTORE_LIMITS`] for a snapshot that is not a user restore
+    /// (ruling M4c-Q51).
+    ///
+    /// # Errors
+    /// As [`restore`](Self::restore).
+    pub fn restore_within<R: Read>(
+        &mut self,
+        input: R,
+        limits: RestoreLimits,
+    ) -> Result<SnapshotMeta, SnapshotError> {
+        let archive = kiyome_snapshot::read_archive_with_limits(input, limits.archive).map_err(
+            |e| match e {
+                // Both follow `limits.restore_max_bytes`; the small members have no key.
+                ArchiveError::TooLarge {
+                    member: member @ ("state.bin" | "archive"),
+                    limit,
+                } => SnapshotError::TooLarge { member, limit },
+                e => SnapshotError::Archive(e),
+            },
+        )?;
         let (last_index, records) = StateBin::parse(&archive.state_bin)?;
         if last_index > archive.meta.index {
             return Err(SnapshotError::IndexMismatch {
@@ -296,7 +341,7 @@ impl Fsm {
         }
         // ruling: M4c-Q9; this pass allocates nothing, so a state too large to decode is refused
         // before any record is.
-        let limit = self.restore_limits.max_elements;
+        let limit = limits.max_elements;
         let mut budget = Budget::new(limit);
         for rec in records.clone() {
             let rec = rec?;
