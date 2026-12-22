@@ -454,3 +454,40 @@ fn internal_rpc_inherits_defaults() {
     let https_only = pki.block("https", &pki.path("key.pem"), "");
     assert!(rpc_tls(&config(&https_only)).unwrap().is_none());
 }
+
+// req: WIRE-006
+#[tokio::test]
+async fn verify_server_hostname_asks_for_client_certificates() {
+    // ruling: M4c-Q22. Without verify_incoming the server still asks for a client certificate
+    // and verifies one that is sent, so a Raft peer's name can be checked (rpc.md §8.3); a
+    // client without one is still accepted (agents on 0x04).
+    let pki = Pki::new();
+    let tls = rpc_tls(&config(&pki.block(
+        "internal_rpc",
+        &pki.path("key.pem"),
+        "    verify_server_hostname = true",
+    )))
+    .unwrap()
+    .unwrap();
+    assert!(!tls.verify_incoming && tls.verify_server_hostname);
+
+    let (server_io, client_io) = tokio::io::duplex(64 << 10);
+    let accept = TlsAcceptor::from(Arc::clone(&tls.server)).accept(server_io);
+    let connect =
+        TlsConnector::from(Arc::clone(&tls.client)).connect(tls.server_name.clone(), client_io);
+    let (accepted, connected) = tokio::join!(accept, connect);
+    let (server, _client) = (accepted.unwrap(), connected.unwrap());
+    assert_eq!(
+        server.get_ref().1.peer_certificates().map(<[_]>::len),
+        Some(1)
+    );
+
+    handshake(&tls, pki.client(None, &[&TLS13, &TLS12]))
+        .await
+        .unwrap();
+    let other = Pki::new();
+    let e = handshake(&tls, pki.client(Some(&other), &[&TLS13, &TLS12]))
+        .await
+        .unwrap_err();
+    assert!(e.starts_with("server:"), "{e}");
+}

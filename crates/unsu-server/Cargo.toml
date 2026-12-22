@@ -11,21 +11,32 @@ publish.workspace = true
 [dependencies]
 kiyome-core.workspace = true
 kiyome-raft.workspace = true
+kiyome-rpc.workspace = true
 kiyome-snapshot.workspace = true
 kiyome-state.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+unsu-config.workspace = true
 unsu-fsm.workspace = true
+unsu-rpc.workspace = true
 unsu-state.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 jiff.workspace = true
 kiyome-codec.workspace = true
+# The tests run the server on turmoil (M4c-Q32).
+kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-testkit.workspace = true
+rcgen = { workspace = true, features = ["pem"] }
 tempfile.workspace = true
+turmoil.workspace = true
 unsu-structs.workspace = true
+yamux.workspace = true
 
 [lints]
 workspace = true

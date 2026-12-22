@@ -18,7 +18,8 @@ use crate::{dir_files, read_bytes, refuse};
 /// The server and client TLS configs of the RPC port.
 pub struct RpcTls {
     /// Accepts `0x03` connections; requires a client certificate when
-    /// `verify_incoming` is set.
+    /// `verify_incoming` is set, and asks for one (verifying it when sent)
+    /// when only `verify_server_hostname` is.
     pub server: Arc<ServerConfig>,
     /// Dials servers, presenting the same certificate, and always checks
     /// `server_name` (ruling M4c-Q22).
@@ -110,8 +111,15 @@ pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     } else {
         &[&rustls::version::TLS13, &rustls::version::TLS12]
     };
+    let client_certs =
+        WebPkiClientVerifier::builder_with_provider(Arc::clone(&roots), Arc::clone(&provider));
     let verifier = if t.verify_incoming {
-        WebPkiClientVerifier::builder_with_provider(Arc::clone(&roots), Arc::clone(&provider))
+        client_certs.build().map_err(|e| invalid(&e))?
+    } else if t.verify_server_hostname {
+        // ruling: M4c-Q22. A Raft peer's certificate name is checked (rpc.md §8.3), so it is
+        // asked for and verified when sent; a client without one is still accepted.
+        client_certs
+            .allow_unauthenticated()
             .build()
             .map_err(|e| invalid(&e))?
     } else {

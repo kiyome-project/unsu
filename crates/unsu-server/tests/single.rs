@@ -1,0 +1,369 @@
+//! One server with `bootstrap = true` on turmoil (RFT-001, ARC-7), and the options it reads from
+//! the config (M4c-Q10, Q16).
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test-only crate
+
+mod support;
+
+use std::fmt::Write as _;
+use std::future::poll_fn;
+use std::os::unix::fs::PermissionsExt as _;
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::Duration;
+
+use kiyome_raft::openraft::storage::RaftStateMachine as _;
+use kiyome_raft::openraft::{CommittedLeaderId, LogId, SnapshotMeta, StoredMembership};
+use kiyome_rpc::{RequestHeader, ResponseHeader, TurmoilNet, ValueReader};
+use kiyome_testkit::{FakeClock, SeqIdGen};
+use support::{Cluster, ELECTION_MAX, Opts, PORT, TICK, addr, call, config, kv_set, sim};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
+use unsu_fsm::DEFAULT_RESTORE_LIMITS;
+use unsu_server::raft::{HaltCell, MAX_ENTRY, Machine};
+use unsu_server::{ProposeError, ServerOptions, StartError};
+use unsu_state::KvRead as _;
+
+// req: RFT-001, ARC-7
+#[test]
+fn bootstrap_true_single_server_elects_itself_and_answers_status_leader() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let s = c.server(1).unwrap();
+        assert_eq!(c.wait_leader(&[1]).await?, 1);
+        assert!(turmoil::sim_elapsed().unwrap() <= 2 * ELECTION_MAX);
+        assert!(s.leadership().borrow().is_some());
+        assert_eq!(s.leader_addr().as_deref(), Some("s1:8300"));
+        assert_eq!(s.peers(), ["s1:8300"]);
+        // rpc.md §9.3: the leader's RPC address; the voters' addresses.
+        assert_eq!(call::<String>(&addr(1), "Status.Leader").await, "s1:8300");
+        assert_eq!(
+            call::<Vec<String>>(&addr(1), "Status.Peers").await,
+            ["s1:8300"]
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-001, RFT-003
+#[test]
+fn restart_does_not_initialise_again() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let before = c.server(1).unwrap();
+        c.propose(&[1], kv_set("k", b"v".to_vec())).await?;
+        let (id, membership) = {
+            let m = before.raft().metrics();
+            let m = m.borrow();
+            (m.id, *m.membership_config.log_id())
+        };
+        assert_eq!(membership.map(|l| l.index), Some(0));
+        let index = before.reader().snapshot().index();
+
+        c.crash(1);
+        support::wait_until("crash", || c.running().is_empty()).await?;
+        c.restart(1);
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let after = c.server(1).unwrap();
+        // The same node (data_dir/node-id), the same membership entry, the state kept.
+        let m = after.raft().metrics().borrow().clone();
+        assert_eq!(m.id, id);
+        assert_eq!(*m.membership_config.log_id(), membership);
+        assert!(m.current_term > membership.unwrap().leader_id.term);
+        let snap = after.reader().snapshot();
+        assert!(snap.index() >= index);
+        assert!(snap.kv_get("k").0.is_some());
+        c.propose(&[1], kv_set("k2", b"v".to_vec())).await?;
+        assert!(after.reader().snapshot().kv_get("k2").0.is_some());
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: FSM-2
+#[test]
+fn apply_error_halts_the_server() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        // Type 127 without the ignore flag is unknown: FSM-2 halts.
+        assert!(s.propose(vec![0x7f, 0x80]).await.is_err());
+        let reason = s.halted().unwrap();
+        assert!(reason.contains("127"), "{reason}");
+        assert_eq!(
+            s.propose(kv_set("k", b"v".to_vec())).await,
+            Err(ProposeError::Halted(reason))
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The Phase 1 snapshot under limits from `hcl`, installed as openraft does.
+async fn install_phase1(hcl: &str) -> (Machine, Result<(), String>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = config(tmp.path(), "", hcl);
+    let limits = ServerOptions::from_config(cfg, &SeqIdGen::default())
+        .unwrap()
+        .restore_limits();
+    let mut m = Machine::open(
+        &tmp.path().join("snapshots"),
+        limits,
+        HaltCell::default(),
+        Arc::new(FakeClock::default()),
+    )
+    .unwrap();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap"
+    );
+    let mut buf = m.begin_receiving_snapshot().await.unwrap();
+    buf.write_all(&std::fs::read(path).unwrap()).await.unwrap();
+    let meta = SnapshotMeta {
+        last_log_id: Some(LogId::new(CommittedLeaderId::new(1, 1), 9)),
+        last_membership: StoredMembership::default(),
+        snapshot_id: "0-1-9-1".into(),
+    };
+    // The error with its sources: AnyError keeps the chain as text.
+    let r = m.install_snapshot(&meta, buf).await.map_err(|e| {
+        let mut text = e.to_string();
+        let mut source = std::error::Error::source(&e);
+        while let Some(s) = source {
+            write!(text, ": {s}").unwrap();
+            source = s.source();
+        }
+        text
+    });
+    (m, r)
+}
+
+// req: RFT-003, FSM-3
+#[tokio::test]
+async fn restore_limits_come_from_config() {
+    // ruling: M4c-Q10.
+    let (m, r) = install_phase1("limits {\n  restore_max_elements = 10\n}").await;
+    let e = r.unwrap_err();
+    assert!(
+        e.contains("snapshot needs more than 10 decoded elements"),
+        "{e}"
+    );
+    assert_eq!(m.store_index(), 0);
+
+    let (m, r) = install_phase1("").await;
+    r.unwrap();
+    assert!(m.store_index() > 0);
+    let tmp = tempfile::tempdir().unwrap();
+    let defaults = ServerOptions::from_config(config(tmp.path(), "", ""), &SeqIdGen::default())
+        .unwrap()
+        .restore_limits();
+    assert_eq!(defaults, DEFAULT_RESTORE_LIMITS);
+}
+
+// req: RFT-002
+#[test]
+fn oversized_entry_is_refused_before_propose() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let s = c.server(1).unwrap();
+        let index = s.raft().metrics().borrow().last_log_index;
+        // ruling: M4c-Q18.
+        assert_eq!(
+            s.propose(vec![0; MAX_ENTRY + 1]).await,
+            Err(ProposeError::TooLarge)
+        );
+        assert_eq!(s.raft().metrics().borrow().last_log_index, index);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-7
+#[test]
+fn shutdown_drains_for_leave_drain_time() {
+    let mut sim = sim(60);
+    let opts = Opts {
+        performance: "  leave_drain_time = \"2s\"".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let io = kiyome_rpc::dial(
+            &TurmoilNet,
+            &addr(1),
+            &kiyome_rpc::Preamble {
+                tls: None,
+                byte: 0x04,
+            },
+            Duration::from_secs(5),
+        )
+        .await?;
+        let mut conn =
+            yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
+        let stream = poll_fn(|cx| conn.poll_new_outbound(cx)).await?;
+        let driver = tokio::spawn(poll_fn(move |cx| {
+            loop {
+                match conn.poll_next_inbound(cx) {
+                    Poll::Ready(Some(Ok(_))) => {}
+                    Poll::Ready(_) => return Poll::Ready(()),
+                    Poll::Pending => return Poll::Pending,
+                }
+            }
+        }));
+        let mut stream = ValueReader::new(stream.compat(), 1 << 20);
+        // The header now: the call is in progress until its body arrives (M4c-Q5).
+        let head = RequestHeader {
+            seq: 1,
+            service_method: "Status.Leader".into(),
+        };
+        let head = kiyome_codec::to_vec_with(&head, kiyome_codec::Options::consul())?;
+        stream.get_mut().write_all(&head).await?;
+        stream.get_mut().flush().await?;
+        tokio::time::sleep(10 * TICK).await;
+
+        let start = tokio::time::Instant::now();
+        let shutdown = tokio::spawn(c.server(1).unwrap().shutdown());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        stream.get_mut().write_all(&kiyome_rpc::EMPTY_MAP).await?;
+        stream.get_mut().flush().await?;
+        let reply: ResponseHeader = kiyome_codec::from_slice(&stream.next().await?.unwrap())?;
+        assert_eq!((reply.seq, reply.error.as_str()), (1, ""));
+        let body: String = kiyome_codec::from_slice(&stream.next().await?.unwrap())?;
+        assert_eq!(body, "s1:8300");
+        shutdown.await?;
+        let took = start.elapsed();
+        let s = c.server(1).unwrap();
+        support::wait_until("leadership to end", || s.leadership().borrow().is_none()).await?;
+        assert!(took >= Duration::from_secs(1), "{took:?}");
+        assert!(took <= Duration::from_secs(2) + TICK, "{took:?}");
+        driver.abort();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-7
+#[test]
+fn idle_raft_connection_is_closed() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let mut s = turmoil::net::TcpStream::connect(("s1", PORT)).await?;
+        s.write_all(&[0x55]).await?;
+        let start = tokio::time::Instant::now();
+        let mut buf = [0u8; 1];
+        let read = s.read(&mut buf).await;
+        assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+        // ruling: the 0x55 deadline is limits.rpc_client_timeout, 60 s (config.md §5.7).
+        let took = start.elapsed();
+        assert!(took >= Duration::from_secs(60), "{took:?}");
+        assert!(took <= Duration::from_secs(60) + 10 * TICK, "{took:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-7
+#[test]
+fn node_id_is_kept_in_the_data_dir() {
+    // ruling: M4c-Q16.
+    let tmp = tempfile::tempdir().unwrap();
+    let ids = SeqIdGen::default();
+    let first = ServerOptions::from_config(config(tmp.path(), "", ""), &ids).unwrap();
+    assert_eq!(first.node_id, 1);
+    let file = tmp.path().join("node-id");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap().trim(),
+        "00000000-0000-0000-0000-000000000001"
+    );
+    assert_eq!(
+        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let again = ServerOptions::from_config(config(tmp.path(), "", ""), &ids).unwrap();
+    assert_eq!(again.node_id, 1);
+
+    // The config's node_id wins; the RPC address is the advertise address and the server port.
+    let set = ServerOptions::from_config(
+        config(
+            tmp.path(),
+            "",
+            "node_id = \"00000000-0000-4000-8000-000000000007\"\nadvertise_addr = \"10.0.0.7\"",
+        ),
+        &ids,
+    )
+    .unwrap();
+    assert_eq!(set.node_id, 0x0000_0000_0000_4000_8000_0000_0000_0007);
+    assert_eq!(set.rpc_addr, "10.0.0.7:8300");
+    assert_eq!(set.propose_timeout, Duration::from_secs(7));
+
+    let bad = ServerOptions::from_config(config(tmp.path(), "", "node_id = \"nope\""), &ids);
+    assert!(matches!(bad, Err(StartError::NodeId(_))), "{bad:?}");
+    std::fs::write(&file, "garbage").unwrap();
+    let bad = ServerOptions::from_config(config(tmp.path(), "", ""), &ids);
+    assert!(matches!(bad, Err(StartError::NodeId(_))), "{bad:?}");
+}
+
+// req: RFT-001
+#[test]
+fn server_without_bootstrap_waits_unelected() {
+    let mut sim = sim(30);
+    let opts = Opts {
+        no_bootstrap: true,
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let s = c.server(1).unwrap();
+        tokio::time::sleep(2 * ELECTION_MAX).await;
+        assert!(!s.raft().is_initialized().await?);
+        assert_eq!(s.leadership().borrow().clone(), None);
+        // rpc.md §9.3: no leader is "", a never-elected server's peers are [].
+        assert_eq!(call::<String>(&addr(1), "Status.Leader").await, "");
+        assert_eq!(
+            call::<Vec<String>>(&addr(1), "Status.Peers").await,
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            s.propose(kv_set("k", b"v".to_vec())).await,
+            Err(ProposeError::NotLeader { leader: None })
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-6
+#[test]
+fn options_refuse_what_they_cannot_use() {
+    // `-dev` without a data_dir: M4d's.
+    let mut dev = unsu_config::Sources::default();
+    dev.flags.dev = true;
+    let cfg = Arc::new(unsu_config::load(&dev).unwrap().config);
+    let r = ServerOptions::from_config(cfg, &SeqIdGen::default());
+    assert!(matches!(r, Err(StartError::NoDataDir)), "{r:?}");
+
+    // A node-id that cannot be read.
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("node-id")).unwrap();
+    let r = ServerOptions::from_config(config(tmp.path(), "", ""), &SeqIdGen::default());
+    assert!(matches!(r, Err(StartError::Io(_))), "{r:?}");
+    assert!(r.unwrap_err().to_string().starts_with("data_dir: "));
+}
