@@ -92,6 +92,9 @@ fn snapshot_save_restore_round_trips_over_0x05() {
             c.propose(&c.all(), kv_set(k, k.as_bytes().to_vec()))
                 .await?;
         }
+        // An archive longer than the header's read chunk (ruling M4c-Q119).
+        c.propose(&c.all(), kv_set("pad", random(5, 4 << 10)))
+            .await?;
         let (reply, archive) =
             snapshot_call(&addr(l), &snapshot_header(SAVE, false, DC), None, false).await?;
         assert_eq!(reply.error, "");
@@ -114,8 +117,11 @@ fn snapshot_save_restore_round_trips_over_0x05() {
     sim.client("test", async move {
         b.started().await?;
         b.wait_leader(&[1]).await?;
-        let header = snapshot_header(RESTORE, false, DC);
-        let (reply, rest) = snapshot_call(&addr(1), &header, Some(&archive), true).await?;
+        // ruling: M4c-Q119: the header and the archive in one segment; the archive is restored
+        // byte for byte, the part read with the header included.
+        let one = [&snapshot_header(RESTORE, false, DC)[..], &archive[..]].concat();
+        assert!(archive.len() > 1 << 10);
+        let (reply, rest) = snapshot_call(&addr(1), &one, None, true).await?;
         // rpc.md §9.7: Error "", Index 0, KnownLeader false; nothing follows.
         refused(&reply, "");
         assert_eq!(rest, [] as [u8; 0]);
@@ -471,14 +477,22 @@ fn snapshot_header_refusals() {
         assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
         refused(&reply, "No path to datacenter");
         assert!(rest.is_empty() && end.is_err(), "{end:?}");
-        // Review M1: an archive that arrives with its header, in one segment, is not read
-        // either (§9.17 r used a 4 326-byte archive).
-        let small = archive_with(50, &[("a".into(), b"1".to_vec())]);
-        assert!(small.len() < 8 << 10);
+        // Review M1, ruling M4c-Q119: an archive that arrives with its header, in one segment,
+        // is read at most to the end of the header's 1 KiB chunk (§9.17 r used a 4 326-byte
+        // archive): the rest stays unread, a reset.
+        let small = archive_with(50, &[("a".into(), random(6, 4000))]);
+        assert!(small.len() > 1 << 10);
         let one = [&header[..], &small[..]].concat();
         let (reply, rest, end) = snapshot_raw(&addr(l), &one, None, true).await?;
         refused(&reply, "No path to datacenter");
         assert!(rest.is_empty() && end.is_err(), "{end:?}");
+        // The accepted cost: an archive inside that chunk is all read, so the close is a FIN.
+        let tiny = archive_with(50, &[("a".into(), b"1".to_vec())]);
+        assert!(header.len() + tiny.len() <= 1 << 10);
+        let one = [&header[..], &tiny[..]].concat();
+        let (reply, rest, end) = snapshot_raw(&addr(l), &one, None, true).await?;
+        refused(&reply, "No path to datacenter");
+        assert!(rest.is_empty() && end.is_ok(), "{end:?}");
         // A save: at once, a close, and no archive.
         let header = snapshot_header(SAVE, false, "dc2");
         let start = Instant::now();
@@ -829,6 +843,41 @@ fn follower_save_drops_bytes_after_the_header() {
         s.shutdown().await?;
         let (bytes, _) = read_all(&mut s).await;
         assert_eq!(bytes, [] as [u8; 0]);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, SNAP-001
+#[test]
+fn relay_whose_upload_fails_answers_the_forwarded_error() {
+    let mut sim = sim(120);
+    let opts = Opts {
+        hcl: "limits {\n  rpc_client_timeout = \"2s\"\n}".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let l = c.wait_leader(&c.all()).await?;
+        let f = followers(&c, l)[0];
+        let big = archive_with(60, &[("big".into(), random(4, 3 << 20))]);
+        let header = snapshot_header(RESTORE, false, DC);
+        let mut s = snapshot_open(&addr(f), &header, Some(&big)).await?;
+        s.shutdown().await?;
+        // The leader goes out of the follower's reach while the archive is uploaded: the
+        // upload's write times out and no reply comes.
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        support::isolate(l, &[f]);
+        let (bytes, end) = read_all(&mut s).await;
+        end?;
+        let (reply, rest) = snapshot_reply(&bytes).await?;
+        // ruling: M4c-Q118: unsu text after Consul's prefix (rpc.md §9.4).
+        refused(
+            &reply,
+            "rpc error making call: the peer read nothing within the timeout",
+        );
+        assert_eq!(rest, [] as [u8; 0]);
         Ok(())
     });
     sim.run().unwrap();

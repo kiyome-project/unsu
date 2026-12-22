@@ -41,54 +41,151 @@ const GZIP_HEADER: usize = 10;
 /// The most bytes one read takes from the client or the leader.
 const CHUNK: usize = 8 << 10;
 
-type Io = BoxIo;
+/// The most bytes one read takes while the header is read.
+// ruling: M4c-Q119
+const HEADER_CHUNK: usize = 1 << 10;
+
+/// The connection's stream after the header: the bytes read past it first.
+type Io = Pushback<BoxIo>;
 
 /// Serves one `0x05` connection.
-pub(crate) async fn serve_snapshot(server: Server, mut conn: Conn<Route>) {
-    if let Err(why) = serve(&server, &mut conn.io).await {
+pub(crate) async fn serve_snapshot(server: Server, conn: Conn<Route>) {
+    let mut io = conn.io;
+    let idle = server.0.config.limits.rpc_client_timeout;
+    let budget = Arc::clone(&server.0.listener_budget);
+    let outcome = match timeout(idle, read_header(&mut io, budget)).await {
+        Ok(Ok((raw, left))) => serve(&server, &mut Pushback::new(io, left), &raw).await,
+        Ok(Err(e)) => Err(e),
+        // unsu text
+        Err(_) => Err("no header within the client timeout".to_owned()),
+    };
+    if let Err(why) = outcome {
         tracing::debug!("snapshot connection from {}: {why}", conn.peer);
     }
 }
 
-/// Reads one byte at a time from the stream, so a [`ValueReader`] over it takes nothing past
-/// its value: the archive stays unread until the checks and the slot (review M1; rpc.md §9.11,
-/// §9.17 r: a refusal then closes with it unread, a reset).
-struct OneByte<'a>(&'a mut Io);
+/// Hands a [`ValueReader`] at most [`HEADER_CHUNK`] bytes per read, keeping a copy of the last
+/// chunk and the count of all of them, so the bytes read past the header can be recovered.
+struct Chunks<'a, R> {
+    io: &'a mut R,
+    last: Vec<u8>,
+    total: usize,
+}
 
-impl AsyncRead for OneByte<'_> {
+impl<R: AsyncRead + Unpin> AsyncRead for Chunks<'_, R> {
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        let mut one = [0u8; 1];
-        let mut byte = ReadBuf::new(&mut one);
-        if buf.remaining() > 0 {
-            ready!(Pin::new(&mut *self.get_mut().0).poll_read(cx, &mut byte))?;
-            buf.put_slice(byte.filled());
+        let this = self.get_mut();
+        let mut chunk = [0u8; HEADER_CHUNK];
+        let room = buf.remaining().min(HEADER_CHUNK);
+        let mut read = ReadBuf::new(chunk.get_mut(..room).unwrap_or_default());
+        ready!(Pin::new(&mut *this.io).poll_read(cx, &mut read))?;
+        let got = read.filled();
+        if !got.is_empty() {
+            buf.put_slice(got);
+            this.last.clear();
+            this.last.extend_from_slice(got);
+            this.total += got.len();
         }
         Poll::Ready(Ok(()))
     }
 }
 
-async fn serve(server: &Server, io: &mut Io) -> Result<(), String> {
+/// Reads the request header: one msgpack map within 4 MiB (rulings M4c-Q37, Q93), charged to
+/// `budget`, and returns it with the bytes read past it.
+///
+/// ruling: M4c-Q119: in chunks of at most 1 KiB, so a 4 MiB header costs about 4 Ki reads, not
+/// one per byte; up to 1 KiB of the archive may be read with the header, so a refused archive
+/// that fits in the header's last chunk closes with a FIN, not a reset. The left-over is the
+/// tail of the last chunk because the header is the stream's first value and `ValueReader`
+/// scans what it holds before every read (kiyome-rpc v0.8.1): its value ends inside the last
+/// chunk. A kiyome-rpc upgrade must re-check this.
+async fn read_header<R: AsyncRead + Unpin>(
+    io: &mut R,
+    budget: Arc<tokio::sync::Semaphore>,
+) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let chunks = Chunks {
+        io,
+        last: Vec::new(),
+        total: 0,
+    };
+    let mut reader = ValueReader::new(chunks, SNAPSHOT_HEADER_MAX).with_budget(budget);
+    let raw = reader
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        // unsu text
+        .ok_or("closed before a header")?;
+    let chunks = reader.get_mut();
+    let past = chunks.total.checked_sub(raw.len());
+    debug_assert!(past.is_some_and(|p| p <= chunks.last.len()));
+    let left = past
+        .and_then(|p| chunks.last.len().checked_sub(p))
+        .and_then(|at| chunks.last.get(at..))
+        // unsu text
+        .ok_or("header read past its last chunk")?;
+    Ok((raw, left.to_vec()))
+}
+
+/// A stream that yields `front` before its own bytes; writes pass through (ruling M4c-Q119).
+pub(crate) struct Pushback<R> {
+    front: Vec<u8>,
+    at: usize,
+    inner: R,
+}
+
+impl<R> Pushback<R> {
+    fn new(inner: R, front: Vec<u8>) -> Self {
+        Self {
+            front,
+            at: 0,
+            inner,
+        }
+    }
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for Pushback<R> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let front = this.front.get(this.at..).unwrap_or_default();
+        if front.is_empty() {
+            return Pin::new(&mut this.inner).poll_read(cx, buf);
+        }
+        let n = front.len().min(buf.remaining());
+        buf.put_slice(front.get(..n).unwrap_or_default());
+        this.at += n;
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl<R: AsyncWrite + Unpin> AsyncWrite for Pushback<R> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.get_mut().inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+    }
+}
+
+async fn serve(server: &Server, io: &mut Io, raw: &[u8]) -> Result<(), String> {
     let idle = server.0.config.limits.rpc_client_timeout;
-    // ruling: M4c-Q37, Q93: one msgpack map within 4 MiB; anything else closes without a reply.
-    // Headers read at once share the `0x04` listener budget, so they cannot exhaust memory.
-    let budget = Arc::clone(&server.0.listener_budget);
-    let raw = timeout(
-        idle,
-        ValueReader::new(OneByte(io), SNAPSHOT_HEADER_MAX)
-            .with_budget(budget)
-            .next(),
-    )
-    .await
-    // unsu text
-    .map_err(|_| "no header within the client timeout".to_owned())?
-    .map_err(|e| e.to_string())?
-    // unsu text
-    .ok_or("closed before a header")?;
-    let req: SnapshotRequest = decode_body(&raw).map_err(|e| e.text)?;
+    let req: SnapshotRequest = decode_body(raw).map_err(|e| e.text)?;
     let restore = req.op == RESTORE;
     // ruling: M4c-Q93: refusals before anything else, the archive unread (rpc.md §9.11, §9.17 r).
     let dc = &req.datacenter;
@@ -106,7 +203,8 @@ async fn serve(server: &Server, io: &mut Io) -> Result<(), String> {
     let Some(leader) = server.await_leader(Duration::ZERO).await else {
         return refuse(io, NO_LEADER).await;
     };
-    // ruling: M4c-Q102: after the header checks, before any archive byte.
+    // ruling: M4c-Q102: after the header checks, before any archive byte past the header's
+    // last chunk (ruling M4c-Q119).
     let Some(slot) = server.snapshot_slot() else {
         let busy = if restore {
             RestoreError::Busy.to_string()
@@ -123,7 +221,7 @@ async fn serve(server: &Server, io: &mut Io) -> Result<(), String> {
     if !restore {
         return match leader {
             Leader::Me => save(server, io, slot, idle).await,
-            Leader::Other(addr) => relay_save(server, io, &addr, &raw, idle).await,
+            Leader::Other(addr) => relay_save(server, io, &addr, raw, idle).await,
         };
     }
     // ruling: M4c-Q93: up to the half-close, under the bound of Q15.
@@ -160,7 +258,7 @@ async fn serve(server: &Server, io: &mut Io) -> Result<(), String> {
                 .propose_timeout
                 .saturating_mul(parts)
                 .saturating_add(idle);
-            relay_restore(server, io, &addr, &raw, &archive, wait).await
+            relay_restore(server, io, &addr, raw, &archive, wait).await
         }
     }
 }
@@ -465,7 +563,108 @@ fn restore_text(e: &RestoreError, cut: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)] // test-only
+
+    use tokio::sync::Semaphore;
+
     use super::*;
+
+    /// A stream over `data` that counts its reads.
+    struct Counting<'a> {
+        data: &'a [u8],
+        reads: usize,
+    }
+
+    impl AsyncRead for Counting<'_> {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            let this = self.get_mut();
+            this.reads += 1;
+            let (now, rest) = this.data.split_at(this.data.len().min(buf.remaining()));
+            buf.put_slice(now);
+            this.data = rest;
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    /// A save header of exactly `len` bytes, its `Token` padded.
+    fn header(len: usize) -> Vec<u8> {
+        // The padding's string header is 1, 2, 3 or 5 bytes; the empty Token's is 1.
+        let bare = header_with(0).len();
+        [1, 2, 3, 5]
+            .into_iter()
+            .filter_map(|k| (len + 1).checked_sub(bare + k))
+            .map(header_with)
+            .find(|h| h.len() == len)
+            .unwrap()
+    }
+
+    fn header_with(n: usize) -> Vec<u8> {
+        let r = SnapshotRequest {
+            token: "t".repeat(n),
+            ..SnapshotRequest::default()
+        };
+        kiyome_codec::to_vec_with(&r, Options::consul()).unwrap()
+    }
+
+    /// Reads a header off `header` followed by `archive`, then the rest through [`Pushback`];
+    /// returns the header, the bytes after it and the reads taken for the header.
+    async fn split(header: &[u8], archive: &[u8]) -> (Vec<u8>, Vec<u8>, usize) {
+        let data = [header, archive].concat();
+        let mut io = Counting {
+            data: &data,
+            reads: 0,
+        };
+        let budget = Arc::new(Semaphore::new(64 << 20));
+        let (raw, left) = read_header(&mut io, budget).await.unwrap();
+        let reads = io.reads;
+        let mut rest = Vec::new();
+        Pushback::new(io, left)
+            .read_to_end(&mut rest)
+            .await
+            .unwrap();
+        (raw, rest, reads)
+    }
+
+    // req: WIRE-004, ARC-6
+    #[tokio::test]
+    async fn header_and_archive_in_one_segment_come_back_whole() {
+        // ruling: M4c-Q119: the bytes read past the header are the archive's prefix.
+        let archive: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+        for len in [45, 1000, 1500] {
+            let h = header(len);
+            let (raw, rest, _) = split(&h, &archive).await;
+            assert_eq!((raw, rest), (h, archive.clone()), "{len}");
+        }
+    }
+
+    // req: WIRE-004, ARC-6
+    #[tokio::test]
+    async fn header_ending_at_a_chunk_boundary_leaves_nothing_behind() {
+        for len in [HEADER_CHUNK, 2 * HEADER_CHUNK] {
+            let h = header(len);
+            let (raw, rest, _) = split(&h, b"archive").await;
+            assert_eq!((raw, rest), (h.clone(), b"archive".to_vec()), "{len}");
+            let (raw, rest, _) = split(&h, b"").await;
+            assert_eq!((raw, rest), (h, Vec::new()), "{len}");
+        }
+    }
+
+    // req: WIRE-004, ARC-6
+    #[tokio::test]
+    async fn largest_header_takes_about_4_ki_reads() {
+        // ruling: M4c-Q119: 1 KiB per read, not one byte.
+        let h = header(SNAPSHOT_HEADER_MAX);
+        let (raw, rest, reads) = split(&h, b"archive").await;
+        assert_eq!(
+            (raw.len(), rest),
+            (SNAPSHOT_HEADER_MAX, b"archive".to_vec())
+        );
+        assert!(reads <= SNAPSHOT_HEADER_MAX / HEADER_CHUNK + 1, "{reads}");
+    }
 
     // req: ARC-6
     #[test]

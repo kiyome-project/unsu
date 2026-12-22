@@ -61,7 +61,9 @@
 //!   its connection open holds the server's one snapshot slot, sending a byte at least every
 //!   `limits.rpc_client_timeout`, so other saves and restores there are refused meanwhile.
 //!   `0x05` headers of up to 4 MiB being read share the `0x04` listener budget, so many large
-//!   headers at once can refuse `0x04` calls until they are read.
+//!   headers at once can refuse `0x04` calls until they are read. The header is read in 1 KiB
+//!   chunks (ruling M4c-Q119), so up to 1 KiB of an archive is read with it: a refused archive
+//!   that fits there closes with a FIN, not the reset Consul's does.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
