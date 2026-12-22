@@ -749,7 +749,11 @@ fn expansion_growth_is_bounded() {
     let mut q = with(40);
     q.service.near = "${name.full}".repeat(25);
     assert!(unsu_state::expand_query(&q, &name).is_err());
-    q.service.near = "${name.prefix}".repeat(1000);
+    // Task 30 re-review: `near` (expanded first) fills the budget exactly, then `tags` give
+    // bytes back before they grow again, so only the give-back lets the last tag fit.
+    let mut q = template(query(1, "", "web"), "");
+    q.service.near = "${name.full}".repeat(64);
+    q.service.tags = Some(vec!["${name.prefix}".repeat(1000), "${name.full}".into()]);
     assert!(unsu_state::expand_query(&q, &name).is_ok());
     // resolve_query passes the refusal through.
     let mut store = Store::new();
