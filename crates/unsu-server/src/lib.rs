@@ -15,21 +15,45 @@
 //!   `limits.rpc_client_timeout` (60 s), so real peers' frames are refused and retried. TLS
 //!   with `verify_server_hostname` is the defence: authorization comes before any permit.
 //! - **Unauthenticated RPC data access** (ruling M4c-Q75). Phase 1 has no ACLs (M4-Q11): any
-//!   host that reaches port 8300 can read and write KV entries, sessions and transactions over
-//!   `0x04`. A config that turns ACLs on (`acl.enabled`, or an `acl.default_policy` other than
-//!   `allow`) refuses start rather than run open. `verify_incoming` and network ACLs are the
-//!   defence.
+//!   host that reaches port 8300 can read and write KV entries, sessions and transactions,
+//!   register and deregister any node, service or check (`Catalog.Register`, `Deregister`) and
+//!   create, change or delete prepared queries (`PreparedQuery.Apply`) over `0x04`. A config
+//!   that turns ACLs on (`acl.enabled`, or an `acl.default_policy` other than `allow`) refuses
+//!   start rather than run open. `verify_incoming` and network ACLs are the defence.
 //! - **Unauthenticated snapshots** (rulings M4c-Q75, Q121; M4-Q11). Until ACLs exist, any host
 //!   that reaches port 8300 can read the whole state with a `0x05` save (`Op` 0), a Connect CA
 //!   private key included (`rpc.md` §6), and replace it on every server with a `0x05` restore
 //!   (`Op` 1), as in Consul with ACLs off. A config that turns ACLs on refuses start rather
 //!   than run open. `verify_incoming` and network ACLs are the defence.
-//! - **Unauthenticated operator writes** (rulings M4c-Q121, Q138, Q139). Until ACLs exist, any host that
-//!   reaches port 8300 can remove servers from the Raft membership
+//! - **Unauthenticated operator writes** (rulings M4c-Q121, Q138, Q139). Until ACLs exist, any
+//!   host that reaches port 8300 can remove servers from the Raft membership
 //!   (`Operator.RaftRemovePeerByID`, `ByAddress`), replace the autopilot configuration
 //!   (`Operator.AutopilotSetConfiguration`) and move the leadership (gRPC `TransferLeader` on
-//!   `0x08`; rulings M4c-Q138, Q139), as in Consul with ACLs off. TLS with `verify_incoming`
-//!   is the defence.
+//!   `0x08`), as in Consul with ACLs off. TLS with `verify_incoming` is the defence.
+//! - **Leadership transfer under load** (ruling M4c-Q139). openraft 0.9.26 has no transfer:
+//!   the leader pauses its heartbeats until another leader shows, for at most 3 ×
+//!   `election_timeout_max`. Writes still send entries, which renew the followers' leases, so
+//!   under steady writes a transfer can run into its bound and answer that it did not complete.
+//!   With an `ID`, any other server may win.
+//! - **`TransferLeader` relays** (ruling M4c-Q147). A follower relays at most 4 calls at once,
+//!   each on its own `0x08` connection to the leader. They count against the follower's per-IP
+//!   cap at the leader (`limits.rpc_max_conns_per_client`), which its Raft and forwarding dials
+//!   share.
+//! - **`Subscribe` not served** (ruling M4c-Q138; `rpc.md` §9.18). `0x08` serves only
+//!   `TransferLeader` and answers `Subscribe` with status 12. A Go 2.1.1 client agent then
+//!   answers its streaming health reads (`/v1/health/service/:name` with `?index=` or
+//!   `?cached`) with HTTP 500, and from about 65 s on with HTTP 200 `[]` after the full wait:
+//!   a wrong "no instances". It never falls back to `Health.ServiceNodes`. Go client agents
+//!   must not use unsu servers until Phase 2 serves `Subscribe`.
+//! - **Approximate health figures** (ruling M4c-Q137). openraft 0.9 has no per-follower
+//!   contact time: on the leader, every follower's `LastContact` in `Operator.ServerHealth`
+//!   and `AutopilotState` is the age of the leader's last quorum ack. So in a quiet 3-server
+//!   cluster a dead follower stays healthy, and `FailureTolerance` stays 1, until it trails by
+//!   `MaxTrailingLogs`. The Serf status is alive for every server until M4d.
+//! - **Filter cost** (rulings M4c-Q126, Q141). A read's `Filter` is at most 64 KiB, 256 terms,
+//!   64 levels deep and 16 distinct regular expressions. It is evaluated on every instance or
+//!   entry the read lists, again on every wake of a blocking read, so many blocked reads with
+//!   large filters on a large service cost CPU at each write that wakes them.
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
