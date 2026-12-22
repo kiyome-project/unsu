@@ -551,42 +551,12 @@ async fn catalog_rows(c: &Cluster, raw: &mut Raw) -> Result {
         })),
         ..id_node("")
     };
-    let rows: Vec<(&str, Vec<u8>, String, u64)> = vec![
-        (
-            "Catalog.Register",
-            enc(&RegisterRequest::default()),
-            "Must provide node".into(),
-            0,
-        ),
-        (
-            "Catalog.Register",
-            enc(&RegisterRequest {
-                node: "n1".into(),
-                ..RegisterRequest::default()
-            }),
-            "Must provide address if SkipNodeUpdate is not set".into(),
-            0,
-        ),
-        (
-            "Catalog.Register",
-            enc(&with_service("web-1", "")),
-            "Must provide service name (Service.Service) when service ID is provided".into(),
-            0,
-        ),
-        (
-            "Catalog.Register",
-            enc(&with_service("", "")),
-            "service name (Service.Service) is required; both Service ID (Service.ID) and \
-                 Service Name cannot be empty"
-                .into(),
-            0,
-        ),
-        (
-            "Catalog.Deregister",
-            enc(&DeregisterRequest::default()),
-            "Must provide node".into(),
-            0,
-        ),
+    // rpc.md §9.17 v: refused before the proposal.
+    let mut rows: Vec<(&str, Vec<u8>, String, u64)> = catalog_refusals()
+        .into_iter()
+        .map(|(method, body, text)| (method, body, text.to_owned(), 0))
+        .collect();
+    rows.extend([
         // ruling: M4c-Q131: nothing proposed.
         (
             "Catalog.Register",
@@ -604,7 +574,7 @@ async fn catalog_rows(c: &Cluster, raw: &mut Raw) -> Result {
             ),
             1,
         ),
-    ];
+    ]);
     for (method, body, text, entries) in rows {
         let (before, log) = (index(c), last_log(c));
         let (error, reply) = raw.call(method, &body).await?;
@@ -681,8 +651,17 @@ fn catalog_refusals_carry_one_prefix_through_a_follower() {
         c.started().await?;
         let leader = c.wait_leader(&c.all()).await?;
         let follower = c.all().into_iter().find(|i| *i != leader).unwrap();
-        // rpc.md §9.17 v, §9.4: the follower's one prefix.
-        for (method, body, text) in catalog_refusals() {
+        // rpc.md §9.17 v, §9.4: the follower's one prefix; ruling M4c-Q126: a `Filter`
+        // refusal too.
+        let filter = (
+            "Catalog.ListNodes",
+            enc(&unsu_structs::DCSpecificRequest {
+                filter: "Nope == 1".into(),
+                ..unsu_structs::DCSpecificRequest::default()
+            }),
+            "Failed to create boolean expression evaluator: Selector \"Nope\" is not valid",
+        );
+        for (method, body, text) in catalog_refusals().into_iter().chain([filter]) {
             match rpc(&addr(follower), method, &body).await {
                 Err(CallError::Remote(e)) => {
                     assert_eq!(e, format!("rpc error making call: {text}"));

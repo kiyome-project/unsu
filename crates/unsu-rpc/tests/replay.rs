@@ -346,25 +346,23 @@ fn served(
             assert_eq!(kiyome_codec::to_vec(&reply[1]).unwrap(), [0x80]);
         }
     }
-    // The server's own stream reports: a stream a refused method ended says so. A served
-    // stream stays open until the session ends, so its report may come later.
+    // The server's own stream reports, complete: the session has ended (its result is in, and
+    // kiyome-rpc reports a session's streams before it returns). One per stream a refused
+    // method ended, saying so; a served stream is cut off by the session's end, which
+    // kiyome-rpc does not report (review m7).
     let reports: Vec<_> = s.streams.lock().unwrap()[before.1..]
         .iter()
         .map(|r| r.closed.as_ref().map(ToString::to_string))
         .collect();
-    assert!(reports.len() <= counts.2.len(), "{name}");
-    let refused = reports
-        .iter()
-        .filter(|e| {
+    let refused = want.values().filter(|w| ended(w)).count();
+    assert_eq!(reports.len(), refused, "{name}: {reports:?}");
+    for e in &reports {
+        assert!(
             e.as_ref()
-                .is_some_and(|e| e.starts_with("ended by the error reply: rpc: can't find "))
-        })
-        .count();
-    assert_eq!(
-        refused,
-        want.values().filter(|w| ended(w)).count(),
-        "{name}"
-    );
+                .is_some_and(|e| e.starts_with("ended by the error reply: rpc: can't find ")),
+            "{name}: {e:?}"
+        );
+    }
     got
 }
 

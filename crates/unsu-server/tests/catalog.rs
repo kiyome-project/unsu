@@ -29,7 +29,7 @@ use unsu_structs::{
     ChecksInStateRequest, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest,
     HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks, IndexedNodeServiceList,
     IndexedNodeServices, IndexedNodes, IndexedServiceNodes, IndexedServices, NodeService,
-    NodeSpecificRequest, QueryMeta, QuerySource, RegisterRequest, ServiceSpecificRequest,
+    NodeSpecificRequest, QueryMeta, QuerySource, RegisterRequest, ServiceSpecificRequest, Weights,
 };
 
 /// "At once", on a pool already used.
@@ -399,6 +399,13 @@ fn catalog_reads_answer_each_method() {
                 "dc1",
             )
         );
+        // ruling: M4c-Q142: registered without `Weights`, stored with {1, 1}.
+        let ones = Weights {
+            passing: 1,
+            warning: 1,
+        };
+        assert_eq!(sn[0].service_weights, ones);
+        assert_eq!(web.weights.as_deref(), Some(&ones));
         // fixtures/api/recorded/catalog.json `service-web`: the instance's own indexes.
         assert_eq!(
             (sn[0].create_index, sn[0].modify_index),
@@ -743,6 +750,26 @@ fn catalog_filters_follow_section_9_17() {
             let b = body(method, arg, &Q::filter("Node =="));
             refused_then_leader(&mut raw, method, &b, |e| e.starts_with(EVALUATOR)).await?;
         }
+        // Review m1: a `Filter` that fails while matching answers at once too.
+        let current = de::<QueryMeta>(
+            &rpc(
+                &addr(1),
+                "Catalog.ListNodes",
+                &body("Catalog.ListNodes", "", &Q::default()),
+            )
+            .await?,
+        )
+        .index;
+        let q = Q {
+            min: current,
+            wait: Duration::from_secs(30),
+            filter: "CreateIndex matches \"1\"".into(),
+            ..Q::default()
+        };
+        let start = Instant::now();
+        let e = refused(1, "Catalog.ListNodes", &body("Catalog.ListNodes", "", &q)).await;
+        assert!(start.elapsed() <= AT_ONCE + TICK, "{:?}", start.elapsed());
+        assert!(e.starts_with(EVALUATOR), "{e}");
         // ruling: M4c-Q126: compiled before the read, so a blocking read is refused at once.
         let q = Q {
             min: 1 << 40,
@@ -788,20 +815,49 @@ fn filter_limits_refuse_hostile_selectors() {
         up(&c).await?;
         write_all(1, state()).await?;
         let mut raw = Raw::open(&addr(1)).await?;
-        let terms = vec!["Node == \"x\""; 257].join(" and ");
-        let nested = format!("{}Node == \"x\"{}", "(".repeat(65), ")".repeat(65));
-        let regexes = (0..17)
-            .map(|i| format!("Node matches \"a{i}\""))
-            .collect::<Vec<_>>()
-            .join(" or ");
-        // kiyome_bexpr::{MAX_TERMS, MAX_DEPTH, MAX_REGEXES}: 256, 64 and 16.
-        for f in [terms, nested, regexes] {
+        let terms = |n| vec!["Node == \"x\""; n].join(" and ");
+        let nested = |n| format!("{}Node == \"x\"{}", "(".repeat(n), ")".repeat(n));
+        let regexes = |n| {
+            (0..n)
+                .map(|i| format!("Node matches \"a{i}\""))
+                .collect::<Vec<_>>()
+                .join(" or ")
+        };
+        // kiyome_bexpr::{MAX_TERMS, MAX_DEPTH, MAX_REGEXES}: 256, 64 and 16 are parsed, one
+        // more is refused.
+        for f in [terms(256), nested(64), regexes(16)] {
+            let b = body("Catalog.ListNodes", "", &Q::filter(&f));
+            let (error, _) = raw.call("Catalog.ListNodes", &b).await?;
+            assert_eq!(error, "", "{}", &f[..40]);
+        }
+        for f in [terms(257), nested(65), regexes(17)] {
             let b = body("Catalog.ListNodes", "", &Q::filter(&f));
             refused_then_leader(&mut raw, "Catalog.ListNodes", &b, |e| {
-                e.starts_with(EVALUATOR)
+                e.starts_with(EVALUATOR) && !e.contains("longer than")
             })
             .await?;
         }
+        // ruling: M4c-Q141: over 64 KiB is refused unread, at once.
+        let long = format!("{EVALUATOR}filter is longer than 65536 bytes");
+        let selector = format!("Node{} == 1", ".a".repeat(512 << 10));
+        for f in [selector, "(".repeat(1 << 20)] {
+            assert!(f.len() >= 1 << 20);
+            let b = body("Catalog.ListNodes", "", &Q::filter(&f));
+            let start = Instant::now();
+            refused_then_leader(&mut raw, "Catalog.ListNodes", &b, |e| e == long).await?;
+            assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+        }
+        // Exactly 64 KiB is parsed: kiyome-bexpr decides; one byte more is not.
+        let exact = |len: usize| {
+            let f = format!("Node == \"{}\"", "x".repeat(len - 10));
+            assert_eq!(f.len(), len);
+            body("Catalog.ListNodes", "", &Q::filter(&f))
+        };
+        let (error, reply) = raw.call("Catalog.ListNodes", &exact(64 << 10)).await?;
+        assert_eq!(error, "");
+        assert_eq!(entries("Catalog.ListNodes", &reply), None);
+        let b = exact((64 << 10) + 1);
+        refused_then_leader(&mut raw, "Catalog.ListNodes", &b, |e| e == long).await?;
         raw.driver.abort();
         Ok(())
     });

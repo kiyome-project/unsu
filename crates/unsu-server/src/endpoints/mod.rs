@@ -497,6 +497,27 @@ impl Server {
     }
 }
 
+impl Server {
+    /// [`read`](Self::read) of an answer that can fail, such as a `Filter` that fails while
+    /// matching: a failure answers at once, without the blocking wait (review m1).
+    async fn read_or_fail<T>(
+        &self,
+        min_index: u64,
+        max_query_time: i64,
+        mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (Result<T, ErrorReply>, u64),
+    ) -> Result<(T, QueryMeta), ErrorReply> {
+        let (answer, meta) = self
+            .read(min_index, max_query_time, |s, set| {
+                let (answer, index) = run(s, set);
+                // Above any `MinQueryIndex`; an error reply carries no query meta.
+                let index = if answer.is_err() { u64::MAX } else { index };
+                (answer, index)
+            })
+            .await;
+        Ok((answer?, meta))
+    }
+}
+
 /// One in a count, until dropped.
 struct Counted<'a>(&'a AtomicUsize);
 

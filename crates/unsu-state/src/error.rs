@@ -15,8 +15,6 @@ pub enum StateError {
     /// A service without a name.
     #[error("Must provide service name (Service.Service) when service ID is provided")]
     MissingServiceName,
-    // ruling: the text recorded for a session on an unknown node (without the RPC layer's
-    // "apply failed: " prefix) also rejects a service or check on one — no other text is recorded.
     /// A node registered again under its name with another non-empty `ID` (`rpc.md` §9.12,
     /// ruling M4c-Q132).
     #[error(
@@ -34,6 +32,8 @@ pub enum StateError {
         /// The stored node's `Address`.
         address: String,
     },
+    // ruling: the text recorded for a session on an unknown node (without the RPC layer's
+    // "apply failed: " prefix) also rejects a service or check on one — no other text is recorded.
     /// A service or check for a node that is not registered.
     #[error("Missing node registration")]
     MissingNodeRegistration,

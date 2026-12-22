@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use kiyome_bexpr::Filter;
 use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
 use kiyome_state::WatchSet;
@@ -18,6 +18,7 @@ use unsu_structs::{
     DCSpecificRequest, DeregisterRequest, IndexedNodeServiceList, IndexedNodeServices,
     IndexedNodes, IndexedServiceNodes, IndexedServices, Node, NodeService, NodeServiceList,
     NodeServices, NodeSpecificRequest, RegisterRequest, ServiceNode, ServiceSpecificRequest,
+    Weights,
 };
 
 use super::filter::{compile, keep};
@@ -25,6 +26,14 @@ use super::near::by_distance;
 use super::read::not_modified;
 use super::{Served, WithMeta as _, entry, refused, unexpected};
 use crate::Server;
+
+/// The weights of a service registered without `Weights`
+/// (`fixtures/api/recorded/catalog.json` step `service-web`).
+// ruling: M4c-Q142
+const DEFAULT_WEIGHTS: Weights = Weights {
+    passing: 1,
+    warning: 1,
+};
 
 /// A service-node entry (`http-api.md` §4.3): the node's fields and the `Service*` fields of
 /// `service`, with the instance's own indexes (`fixtures/api/recorded/catalog.json` step
@@ -53,7 +62,11 @@ pub(super) fn service_node(node: &Node, service: &NodeService) -> ServiceNode {
         service_socket_path: service.socket_path.clone(),
         service_tagged_addresses: service.tagged_addresses.clone(),
         service_tags: service.tags.clone(),
-        service_weights: service.weights.as_deref().cloned().unwrap_or_default(),
+        service_weights: service
+            .weights
+            .as_deref()
+            .cloned()
+            .unwrap_or(DEFAULT_WEIGHTS),
         create_index: service.create_index,
         modify_index: service.modify_index,
     }
@@ -81,7 +94,7 @@ pub(super) fn node_meta_matches(
 fn tags_match(r: &ServiceSpecificRequest, service: &NodeService) -> bool {
     let wanted: Vec<&String> = match r.service_tags.as_deref() {
         Some(tags) if !tags.is_empty() => tags.iter().collect(),
-        // ruling: an empty `ServiceTag` filters nothing (no row of rpc.md §9.17 t sends one).
+        // ruling: M4c-Q143: an empty `ServiceTag` filters nothing.
         _ if r.service_tag.is_empty() => return true,
         _ => vec![&r.service_tag],
     };
@@ -197,7 +210,12 @@ impl Server {
                 "Must provide service name (Service.Service) when service ID is provided"
             });
         }
-        let checked = self.propose_checked(entry(MessageType::Register, r)?, |snap, _| {
+        // ruling: M4c-Q142: stored with the default weights.
+        let mut stored = r.clone();
+        if let Some(s) = stored.service.as_deref_mut() {
+            s.weights.get_or_insert(Box::new(DEFAULT_WEIGHTS));
+        }
+        let checked = self.propose_checked(entry(MessageType::Register, &stored)?, |snap, _| {
             unknown_service(snap, r).map_or(Ok(()), Err)
         });
         match checked.await.map_err(|e| refused("", e))? {
@@ -227,7 +245,7 @@ impl Server {
     pub(super) async fn catalog_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<Node>(&r.filter)?;
         let (nodes, mut meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
                 set.table(Table::Nodes);
                 let found = s
                     .nodes()
@@ -237,8 +255,8 @@ impl Server {
                 let nodes = listed(s, found, filter.as_ref(), &r.source.node, |n| &n.node);
                 (nodes, index)
             })
-            .await;
-        let mut nodes = nodes?;
+            .await?;
+        let mut nodes = nodes;
         if not_modified(r.allow_not_modified_response, r.min_query_index, &mut meta) {
             nodes = None;
         }
@@ -254,13 +272,13 @@ impl Server {
     pub(super) async fn catalog_list_services(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<ServiceNode>(&r.filter)?;
         let (services, mut meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
                 set.table(Table::Services);
                 let index = s.table_index_for(&[Table::Services]);
                 (union(s, r, filter.as_ref()), index)
             })
-            .await;
-        let mut services = services?;
+            .await?;
+        let mut services = services;
         if not_modified(r.allow_not_modified_response, r.min_query_index, &mut meta) {
             services = None;
         }
@@ -275,16 +293,16 @@ impl Server {
     pub(super) async fn catalog_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
         let filter = compile::<ServiceNode>(&r.filter)?;
         let (found, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
                 let entries = instances(s, r, set)
                     .into_iter()
                     .map(|(n, svc)| service_node(n, svc));
                 let found = listed(s, entries, filter.as_ref(), &r.source.node, |x| &x.node);
                 (found, s.service_index(&r.service_name))
             })
-            .await;
+            .await?;
         let reply = IndexedServiceNodes {
-            service_nodes: found?,
+            service_nodes: found,
             ..IndexedServiceNodes::default()
         };
         encode_reply(Method::CatalogServiceNodes, &reply.with_meta(&meta))
@@ -294,7 +312,7 @@ impl Server {
     pub(super) async fn catalog_node_services(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<NodeService>(&r.filter)?;
         let (found, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
                 let index = watch_node(s, &r.node, set);
                 let found = node_services(s, &r.node, filter.as_ref()).map(|o| {
                     o.map(|l| NodeServices {
@@ -306,9 +324,9 @@ impl Server {
                 });
                 (found, index)
             })
-            .await;
+            .await?;
         let reply = IndexedNodeServices {
-            node_services: found?.map(Box::new),
+            node_services: found.map(Box::new),
             ..IndexedNodeServices::default()
         };
         encode_reply(Method::CatalogNodeServices, &reply.with_meta(&meta))
@@ -318,14 +336,14 @@ impl Server {
     pub(super) async fn catalog_node_service_list(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<NodeService>(&r.filter)?;
         let (found, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
                 let index = watch_node(s, &r.node, set);
                 let found = node_services(s, &r.node, filter.as_ref());
                 (found, index)
             })
-            .await;
+            .await?;
         let reply = IndexedNodeServiceList {
-            node_services: found?.unwrap_or_default(),
+            node_services: found.unwrap_or_default(),
             ..IndexedNodeServiceList::default()
         };
         encode_reply(Method::CatalogNodeServiceList, &reply.with_meta(&meta))
@@ -364,30 +382,37 @@ fn node_services(
 }
 
 /// The `Catalog.ListServices` map: each name with an instance that passes `NodeMetaFilters`
-/// and `filter`, with the union of those instances' tags.
+/// and `filter`, with the union of those instances' tags, first seen first; without either,
+/// [`Data::services`].
 fn union(
     s: &Data,
     r: &DCSpecificRequest,
     filter: Option<&Filter>,
 ) -> Result<Option<IndexMap<String, Vec<String>>>, ErrorReply> {
+    let owned = |tags: Vec<&str>| tags.into_iter().map(str::to_owned).collect();
+    let filters = r.node_meta_filters.as_ref().filter(|f| !f.is_empty());
+    if filters.is_none() && filter.is_none() {
+        let all: IndexMap<String, Vec<String>> = s
+            .services()
+            .into_iter()
+            .map(|(name, tags)| (name.to_owned(), owned(tags)))
+            .collect();
+        return Ok((!all.is_empty()).then_some(all));
+    }
     let mut out = IndexMap::new();
-    for name in s.services().into_keys() {
-        let mut tags: Option<Vec<String>> = None;
+    for name in s.service_names() {
+        // An insertion-ordered set: linear in the tags (security review S2).
+        let mut tags: Option<IndexSet<&str>> = None;
         for (node, service) in s.service_nodes(name) {
-            let kept = meta_matches(node, r.node_meta_filters.as_ref())
+            let kept = meta_matches(node, filters)
                 && (filter.is_none() || keep(filter, &service_node(node, service))?);
-            if !kept {
-                continue;
-            }
-            let tags = tags.get_or_insert_default();
-            for tag in service.tags.iter().flatten() {
-                if !tags.contains(tag) {
-                    tags.push(tag.clone());
-                }
+            if kept {
+                let tags = tags.get_or_insert_default();
+                tags.extend(service.tags.iter().flatten().map(String::as_str));
             }
         }
         if let Some(tags) = tags {
-            out.insert(name.to_owned(), tags);
+            out.insert(name.to_owned(), owned(tags.into_iter().collect()));
         }
     }
     Ok((!out.is_empty()).then_some(out))

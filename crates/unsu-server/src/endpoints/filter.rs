@@ -9,6 +9,10 @@ use serde::de::DeserializeOwned;
 /// rpc.md §9.17 s: the prefix of every refusal.
 const EVALUATOR: &str = "Failed to create boolean expression evaluator: ";
 
+/// The longest `Filter` parsed, in bytes (security review S1, ARC-6).
+// ruling: M4c-Q141
+pub(super) const FILTER_MAX_BYTES: usize = 64 << 10;
+
 /// A refusal: rpc.md §9.17 s's text for an unknown selector, else kiyome-bexpr's after the
 /// prefix (ruling M4c-Q126).
 fn refusal(e: &FilterError) -> ErrorReply {
@@ -34,7 +38,8 @@ fn selectors(expr: &Expr) -> Vec<&[String]> {
     }
 }
 
-/// Parses `filter` for items of type `T`; `None` for `""`. Every selector's first segment must
+/// Parses `filter` for items of type `T`; `None` for `""`. One over [`FILTER_MAX_BYTES`] is
+/// refused unread (ruling M4c-Q141). Every selector's first segment must
 /// be a wire key of `T`, checked here so that an empty result refuses it too (ruling
 /// M4c-Q126).
 ///
@@ -43,6 +48,12 @@ fn selectors(expr: &Expr) -> Vec<&[String]> {
 pub(super) fn compile<T: DeserializeOwned>(filter: &str) -> Result<Option<Filter>, ErrorReply> {
     if filter.is_empty() {
         return Ok(None);
+    }
+    if filter.len() > FILTER_MAX_BYTES {
+        // unsu text, ruling M4c-Q141
+        return Err(ErrorReply::from(format!(
+            "{EVALUATOR}filter is longer than {FILTER_MAX_BYTES} bytes"
+        )));
     }
     let parsed = kiyome_bexpr::parse(filter).map_err(|e| refusal(&e))?;
     let fields = kiyome_bexpr::fields_of::<T>();

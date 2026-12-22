@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use indexmap::IndexSet;
 use unsu_structs::{
     AutopilotConfig, DeregisterRequest, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
     RegisterRequest, SystemMetadataEntry,
@@ -108,16 +109,25 @@ impl Data {
     /// `catalog.json` step `services` records).
     #[must_use]
     pub fn services(&self) -> BTreeMap<&str, Vec<&str>> {
-        let mut out: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        // An insertion-ordered set: linear in the tags, however many repeat.
+        let mut sets: BTreeMap<&str, IndexSet<&str>> = BTreeMap::new();
         for s in self.services.values() {
-            let tags = out.entry(s.service.as_str()).or_default();
-            for tag in s.tags.iter().flatten() {
-                if !tags.contains(&tag.as_str()) {
-                    tags.push(tag);
-                }
-            }
+            let tags = sets.entry(s.service.as_str()).or_default();
+            tags.extend(s.tags.iter().flatten().map(String::as_str));
         }
-        out
+        sets.into_iter()
+            .map(|(name, tags)| (name, tags.into_iter().collect()))
+            .collect()
+    }
+
+    /// Every service name that has an instance, in name order.
+    pub fn service_names(&self) -> impl Iterator<Item = &str> {
+        let mut last: Option<&str> = None;
+        self.services_by_name.iter().filter_map(move |(name, _)| {
+            let new = last != Some(name.as_str());
+            last = Some(name);
+            new.then_some(name.as_str())
+        })
     }
 
     /// The instances of the service `name`, each with its node, by node then
@@ -700,6 +710,7 @@ mod tests {
             .collect();
         // http-api.md §4.4: the service's checks and the node's, here by check ID.
         assert_eq!(ids, ["c-web", "n1"]);
+        assert_eq!(snap.service_names().collect::<Vec<_>>(), ["db", "web"]);
     }
 
     // req: CAT-001
