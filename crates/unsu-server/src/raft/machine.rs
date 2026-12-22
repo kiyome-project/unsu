@@ -575,7 +575,8 @@ impl Machine {
         let decoded = tokio::task::spawn_blocking(move || {
             #[cfg(test)]
             tests::record_decode_thread();
-            let mut bytes = Vec::new();
+            // Final review M5: one allocation, not a doubling Vec.
+            let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
             file.take(len).read_to_end(&mut bytes)?;
             if u64::try_from(bytes.len()).ok() != Some(len) {
                 return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
@@ -992,6 +993,7 @@ impl RaftSnapshotBuilder<TypeConfig> for Machine {
             let mut data = fs::read(&file)?;
             if let Some((staging, len)) = stage {
                 let start = data.len();
+                data.reserve_exact(usize::try_from(len).unwrap_or(0));
                 staging.take(len).read_to_end(&mut data)?;
                 let staged = data.get(start..).unwrap_or_default();
                 if u64::try_from(staged.len()).ok() != Some(len) {
