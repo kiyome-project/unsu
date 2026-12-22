@@ -86,19 +86,36 @@ pub(super) fn node_meta_matches(
     filters.is_none() || s.node(node).is_some_and(|n| meta_matches(n, filters))
 }
 
-/// Whether `service` has the tags `r` asks for (ruling M4c-Q127): only with `TagFilter`,
-/// `ServiceTags` when it is not empty, else `ServiceTag`, each present exactly.
-fn tags_match(r: &ServiceSpecificRequest, service: &NodeService) -> bool {
-    let wanted: Vec<&String> = match r.service_tags.as_deref() {
-        Some(tags) if !tags.is_empty() => tags.iter().collect(),
+/// The strings of `list`, each once, in the order of first occurrence.
+// Final review A-M1: a request or a stored query can repeat one string 65 536 times; each
+// instance is matched against the distinct strings only.
+pub(super) fn distinct<'a>(list: impl IntoIterator<Item = &'a String>) -> IndexSet<&'a str> {
+    list.into_iter().map(String::as_str).collect()
+}
+
+/// The tags `r` asks for (ruling M4c-Q127): none without `TagFilter`, else `ServiceTags` when
+/// it is not empty, else `ServiceTag`.
+fn wanted_tags(r: &ServiceSpecificRequest) -> Option<IndexSet<&str>> {
+    if !r.tag_filter {
+        return None;
+    }
+    let tags = distinct(r.service_tags.iter().flatten());
+    if !tags.is_empty() {
+        Some(tags)
+    } else if r.service_tag.is_empty() {
         // ruling: M4c-Q143: an empty `ServiceTag` filters nothing.
-        _ if r.service_tag.is_empty() => return true,
-        _ => vec![&r.service_tag],
-    };
-    !r.tag_filter
-        || wanted
-            .iter()
-            .all(|t| service.tags.iter().flatten().any(|have| have == *t))
+        None
+    } else {
+        Some(IndexSet::from([r.service_tag.as_str()]))
+    }
+}
+
+/// Whether `service` has each of `wanted`, exactly; anything matches without `wanted`.
+fn tags_match(wanted: Option<&IndexSet<&str>>, service: &NodeService) -> bool {
+    wanted.is_none_or(|w| {
+        w.iter()
+            .all(|t| service.tags.iter().flatten().any(|have| have == t))
+    })
 }
 
 /// The instances of `r`'s service that pass `NodeMetaFilters` and the tags, by node then ID;
@@ -125,8 +142,11 @@ pub(super) fn instances<'a>(
         return Vec::new();
     }
     let filters = r.node_meta_filters.as_ref();
+    let wanted = wanted_tags(r);
     all.into_iter()
-        .filter(|(node, service)| meta_matches(node, filters) && tags_match(r, service))
+        .filter(|(node, service)| {
+            meta_matches(node, filters) && tags_match(wanted.as_ref(), service)
+        })
         .collect()
 }
 
@@ -413,6 +433,26 @@ fn union(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // req: CAT-003, ARC-6
+    #[test]
+    fn repeated_service_tags_count_once() {
+        // Final review A-M1: 65 536 copies of one tag answer like one.
+        let tagged = |tags: Vec<String>| ServiceSpecificRequest {
+            service_tags: Some(tags),
+            tag_filter: true,
+            ..ServiceSpecificRequest::default()
+        };
+        let (many, one) = (tagged(vec!["a".into(); 1 << 16]), tagged(vec!["a".into()]));
+        assert_eq!(wanted_tags(&many), wanted_tags(&one));
+        assert_eq!(wanted_tags(&many), Some(IndexSet::from(["a"])));
+        let svc = |tags: &[&str]| NodeService {
+            tags: Some(tags.iter().map(|t| (*t).to_owned()).collect()),
+            ..NodeService::default()
+        };
+        assert!(tags_match(wanted_tags(&many).as_ref(), &svc(&["b", "a"])));
+        assert!(!tags_match(wanted_tags(&many).as_ref(), &svc(&["b"])));
+    }
 
     fn node_with(meta: &[(&str, &str)]) -> Node {
         Node {

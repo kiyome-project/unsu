@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use indexmap::IndexSet;
 use kiyome_core::Rng;
 use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
@@ -15,7 +16,7 @@ use unsu_structs::{
     PreparedQueryExplainResponse, PreparedQueryRequest, PreparedQuerySpecificRequest, ServiceQuery,
 };
 
-use super::catalog::{meta_matches, pairs_match};
+use super::catalog::{distinct, meta_matches, pairs_match};
 use super::near::by_distance;
 use super::session::DRAWS;
 use super::{RAFT_APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
@@ -81,28 +82,20 @@ fn queries_reply(
 
 /// Whether `service` has every tag of `tags`, and none of the `!`-prefixed ones (ruling
 /// M4c-Q136).
-fn tags_match(tags: Option<&Vec<String>>, service: &NodeService) -> bool {
+fn tags_match(tags: &IndexSet<&str>, service: &NodeService) -> bool {
     let has = |t: &str| service.tags.iter().flatten().any(|have| have == t);
-    tags.into_iter()
-        .flatten()
-        .all(|t| match t.strip_prefix('!') {
-            Some(absent) => !has(absent),
-            None => has(t),
-        })
+    tags.iter().all(|t| match t.strip_prefix('!') {
+        Some(absent) => !has(absent),
+        None => has(t),
+    })
 }
 
 /// Whether an instance with `checks` is kept (ruling M4c-Q136): no critical check, nor a
-/// warning one with `OnlyPassing`, among those `IgnoreCheckIDs` does not name.
-fn healthy(q: &ServiceQuery, checks: &[HealthCheck]) -> bool {
-    let ignored = |c: &HealthCheck| {
-        q.ignore_check_i_ds
-            .iter()
-            .flatten()
-            .any(|i| *i == c.check_id)
-    };
+/// warning one with `OnlyPassing`, among those not `ignored` (`IgnoreCheckIDs`).
+fn healthy(q: &ServiceQuery, ignored: &IndexSet<&str>, checks: &[HealthCheck]) -> bool {
     !checks
         .iter()
-        .filter(|c| !ignored(c))
+        .filter(|c| !ignored.contains(c.check_id.as_str()))
         .any(|c| c.status == "critical" || (q.only_passing && c.status == "warning"))
 }
 
@@ -127,19 +120,23 @@ fn instances(
     if q.connect || r.connect || !q.peer.is_empty() || !q.sameness_group.is_empty() {
         return Vec::new();
     }
+    let (tags, ignored) = (
+        distinct(q.tags.iter().flatten()),
+        distinct(q.ignore_check_i_ds.iter().flatten()),
+    );
     let mut nodes: Vec<CheckServiceNode> = s
         .service_nodes(&q.service)
         .filter(|(node, svc)| {
             meta_matches(node, q.node_meta.as_ref())
                 && pairs_match(svc.meta.as_ref(), q.service_meta.as_ref())
-                && tags_match(q.tags.as_ref(), svc)
+                && tags_match(&tags, svc)
         })
         .filter_map(|(node, svc)| {
             let checks: Vec<HealthCheck> = s
                 .instance_checks(&node.node, &svc.id)
                 .map(|c| (**c).clone())
                 .collect();
-            healthy(q, &checks).then(|| CheckServiceNode {
+            healthy(q, &ignored, &checks).then(|| CheckServiceNode {
                 node: Some(Box::new((**node).clone())),
                 service: Some(Box::new((**svc).clone())),
                 // ruling: M4c-Q136: the ignored checks too; nil when there is none.
@@ -315,19 +312,40 @@ mod tests {
     fn tags_and_health_follow_http_api_7_2() {
         let want = |t: &[&str]| t.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
         let tags = want(&["a", "!b"]);
-        assert!(tags_match(Some(&tags), &svc(&["a"])));
-        assert!(!tags_match(Some(&tags), &svc(&["a", "b"])));
-        assert!(!tags_match(Some(&tags), &svc(&["c"])));
-        assert!(tags_match(None, &svc(&[])));
+        let tags = distinct(&tags);
+        assert!(tags_match(&tags, &svc(&["a"])));
+        assert!(!tags_match(&tags, &svc(&["a", "b"])));
+        assert!(!tags_match(&tags, &svc(&["c"])));
+        assert!(tags_match(&IndexSet::new(), &svc(&[])));
 
         let mut q = ServiceQuery::default();
+        let none = IndexSet::new();
         let (warn, crit) = (checks(&[("w", "warning")]), checks(&[("c", "critical")]));
-        assert!(healthy(&q, &warn) && !healthy(&q, &crit));
+        assert!(healthy(&q, &none, &warn) && !healthy(&q, &none, &crit));
         q.only_passing = true;
-        assert!(!healthy(&q, &warn));
-        assert!(healthy(&q, &checks(&[("p", "passing")])));
-        q.ignore_check_i_ds = Some(want(&["w", "c"]));
-        assert!(healthy(&q, &warn) && healthy(&q, &crit));
+        assert!(!healthy(&q, &none, &warn));
+        assert!(healthy(&q, &none, &checks(&[("p", "passing")])));
+        let ignored = want(&["w", "c"]);
+        let ignored = distinct(&ignored);
+        assert!(healthy(&q, &ignored, &warn) && healthy(&q, &ignored, &crit));
+    }
+
+    // req: PQ-001, ARC-6
+    #[test]
+    fn repeated_tags_and_check_ids_count_once() {
+        // Final review A-M1: 65 536 copies of one string answer like one.
+        let many = |t: &str| vec![t.to_owned(); 1 << 16];
+        let (a, not_b, w) = (many("a"), many("!b"), many("w"));
+        for (list, one) in [(&a, ["a"]), (&not_b, ["!b"]), (&w, ["w"])] {
+            assert_eq!(distinct(list), IndexSet::from(one));
+        }
+        let q = ServiceQuery {
+            only_passing: true,
+            ..ServiceQuery::default()
+        };
+        assert!(tags_match(&distinct(&a), &svc(&["a"])));
+        assert!(!tags_match(&distinct(&not_b), &svc(&["b"])));
+        assert!(healthy(&q, &distinct(&w), &checks(&[("w", "warning")])));
     }
 
     // req: ARC-7
