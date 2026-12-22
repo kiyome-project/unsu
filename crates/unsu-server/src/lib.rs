@@ -17,7 +17,8 @@
 //! - **Unauthenticated RPC data access** (ruling M4c-Q75). Phase 1 has no ACLs (M4-Q11): any
 //!   host that reaches port 8300 can read and write KV entries, sessions and transactions over
 //!   `0x04`. A config that turns ACLs on (`acl.enabled`, or an `acl.default_policy` other than
-//!   `allow`) refuses start rather than run open. `verify_incoming` and network ACLs are the defence.
+//!   `allow`) refuses start rather than run open. `verify_incoming` and network ACLs are the
+//!   defence.
 //! - **Unauthenticated snapshots** (rulings M4c-Q75, Q121; M4-Q11). Until ACLs exist, any host
 //!   that reaches port 8300 can read the whole state with a `0x05` save (`Op` 0), a Connect CA
 //!   private key included (`rpc.md` §6), and replace it on every server with a `0x05` restore
@@ -82,12 +83,12 @@
 //!   entries (16 384). So the parts stay until that many later entries are in a snapshot, on a
 //!   quiet cluster indefinitely, and until a snapshot covers the `Restore` entry every restart
 //!   stages and decodes the restore again.
-//! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up
-//!   to 4 GiB) and decodes up to 16 GiB of `state.bin` on every server, and snapshot builds and
-//!   sends hold a pair's archive and staging in memory. The leader also holds the user's
-//!   archive until its last part is proposed, and a relaying follower until it has sent it on. A server with less memory than the
-//!   archive needs is killed by the OOM killer and crash-loops replaying the entry; the
-//!   operator lowers `limits.restore_max_bytes` on every server that can lead. Without verified
+//! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
+//!   GiB) and decodes up to 16 GiB of `state.bin` on every server, and snapshot builds and sends
+//!   hold a pair's archive and staging in memory. The leader also holds the user's archive until
+//!   its last part is proposed, and a relaying follower until it has sent it on. A server with less
+//!   memory than the archive needs is killed by the OOM killer and crash-loops replaying the entry;
+//!   the operator lowers `limits.restore_max_bytes` on every server that can lead. Without verified
 //!   TLS, any host that reaches port 8300 can send a follower an install of about 20 GiB (the
 //!   archive's bound of 16 GiB and 3 MiB, plus a staging of 4 GiB; ruling M4c-Q117), which it
 //!   buffers in memory: the unauthenticated Raft of M4c-Q48 is the cause, and TLS with
@@ -100,8 +101,9 @@
 //!   chunks (ruling M4c-Q119), so up to 1 KiB of an archive is read with it: a refused archive
 //!   that fits there closes with a FIN, not the reset Consul's does. A restore keeps the slot
 //!   until its apply ends, past the deadline of its answer (ruling M4c-Q123), so a leader that
-//!   lost quorum, which openraft 0.9 keeps leader (M4c-Q30), refuses every save and restore
-//!   until it steps down or restarts.
+//!   loses quorum while a `Restore` entry is pending, and which openraft 0.9 keeps leader
+//!   (M4c-Q30), refuses every save and restore until the entry is applied or truncated or the
+//!   server restarts.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
