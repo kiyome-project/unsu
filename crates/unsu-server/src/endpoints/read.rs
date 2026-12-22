@@ -7,8 +7,9 @@ use kiyome_core::Rng;
 use kiyome_state::WatchSet;
 use unsu_state::{Reader, Snapshot, Table};
 use unsu_structs::{
-    FeatureGateGetResponse, IndexedCoordinates, IndexedDirEntries, IndexedKeyList, IndexedSessions,
-    QueryMeta,
+    FeatureGateGetResponse, IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries,
+    IndexedHealthChecks, IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
+    IndexedServiceNodes, IndexedServices, IndexedSessions, QueryMeta,
 };
 
 /// `rpc.md` §9.5, `http-api.md` §3.4.1: the wait without `MaxQueryTime`, and its cap.
@@ -92,6 +93,14 @@ pub(crate) fn query_meta(
     }
 }
 
+/// Whether a read answers `NotModified` (`rpc.md` §9.5, ruling M4c-Q130): `allow`
+/// (`AllowNotModifiedResponse`) is set, `min_index` is above 0 and the read answers exactly that
+/// index. Then `meta` says so, and the caller answers its payload nil.
+pub(super) fn not_modified(allow: bool, min_index: u64, meta: &mut QueryMeta) -> bool {
+    meta.not_modified = allow && min_index > 0 && meta.index == min_index;
+    meta.not_modified
+}
+
 /// A reply that carries the query meta.
 pub(crate) trait WithMeta {
     /// The reply with `meta`'s fields.
@@ -122,7 +131,14 @@ with_meta!(
     IndexedKeyList,
     IndexedSessions,
     IndexedCoordinates,
-    FeatureGateGetResponse
+    FeatureGateGetResponse,
+    IndexedNodes,
+    IndexedServices,
+    IndexedServiceNodes,
+    IndexedNodeServices,
+    IndexedNodeServiceList,
+    IndexedHealthChecks,
+    IndexedCheckServiceNodes
 );
 
 #[cfg(test)]
@@ -135,6 +151,24 @@ mod tests {
     use super::*;
 
     const SEC: i64 = 1_000_000_000;
+
+    // req: WIRE-004
+    #[test]
+    fn not_modified_needs_the_flag_and_the_same_index() {
+        // rpc.md §9.5; ruling: M4c-Q130.
+        let at = |index| QueryMeta {
+            index,
+            ..QueryMeta::default()
+        };
+        let mut m = at(7);
+        assert!(not_modified(true, 7, &mut m));
+        assert!(m.not_modified);
+        for (allow, min, index) in [(false, 7, 7), (true, 0, 1), (true, 6, 7)] {
+            let mut m = at(index);
+            assert!(!not_modified(allow, min, &mut m));
+            assert!(!m.not_modified);
+        }
+    }
 
     // req: WIRE-004, ARC-7
     #[test]

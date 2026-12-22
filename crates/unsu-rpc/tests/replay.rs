@@ -218,10 +218,14 @@ fn replays_rpc_port_captures() {
                 s.streams.lock().unwrap().len(),
             );
             let s2c = match &counts {
-                Some(((_, _, ids), _)) => {
+                Some(_) => {
+                    let want = answers(&c2s[1..]);
                     replay(&c2s, |got| {
-                        ids.iter()
-                            .all(|id| got.get(id).is_some_and(|(_, fin)| *fin))
+                        want.iter().all(|(id, w)| {
+                            got.get(id).is_some_and(|(values, fin)| {
+                                values.len() == 2 * w.len() && *fin == w.contains(&false)
+                            })
+                        })
                     })
                     .await
                 }
@@ -258,9 +262,31 @@ fn replays_rpc_port_captures() {
     replays_m3_session();
 }
 
+/// Per stream of a client's yamux bytes (no type byte), whether each request it is answered is
+/// served (`true`) or refused by the RPC layer (`false`): a refused method ends the stream
+/// (`rpc.md` §9.2, ruling M4c-Q20), so nothing after it is answered.
+fn answers(c2s: &[u8]) -> BTreeMap<u32, Vec<bool>> {
+    streams(c2s)
+        .into_iter()
+        .map(|(id, (values, _))| {
+            let mut out = Vec::new();
+            // rpc.md §2: a request is its header, then its body.
+            for pair in values.chunks(2) {
+                let ok = unsu_rpc::parse_method(&seq_method(&pair[0]).1).is_ok();
+                out.push(ok);
+                if !ok {
+                    break;
+                }
+            }
+            (id, out)
+        })
+        .collect()
+}
+
 /// Checks a served `0x04` replay from the server's side: the session read every recorded frame
-/// and ended cleanly, and `s2c` holds one ACK per stream (rpc.md §8.5) and one reply per stream.
-/// `before` is the count of sessions and stream reports before it. Returns the c2s counts.
+/// and ended cleanly, and `s2c` holds one ACK per stream (rpc.md §8.5) and one reply per
+/// answered request. `before` is the count of sessions and stream reports before it. Returns
+/// the c2s counts.
 fn served(
     name: &str,
     c2s: &[u8],
@@ -278,9 +304,11 @@ fn served(
     let got = yamux_counts(read);
     assert_eq!(&got, counts, "{name}");
     // What it sent. rpc.md §8.5 records one ACK per stream; yamux 0.14.1 sets it on its
-    // first frame of the stream, the reply, where Consul sends a window update (§2). Per
-    // stream: that reply to the first request, `rpc: can't find ...` (M4c-Q20), then an
-    // empty FIN frame; before them one ping (type 2, SYN, stream 0) of yamux's own.
+    // first frame of the stream, the first reply, where Consul sends a window update (§2). Per
+    // stream: the stub's `{}` with an empty `Error` for each request whose method unsu serves,
+    // up to the first it does not, which gets `rpc: can't find ...` (M4c-Q20) and then an empty
+    // FIN frame; before them one ping (type 2, SYN, stream 0) of yamux's own.
+    let want = answers(&c2s[1..]);
     let f = frames(s2c);
     let mut acked: Vec<u32> = f
         .iter()
@@ -293,7 +321,9 @@ fn served(
     let pings = f.iter().filter(|(k, ..)| *k == 2).count();
     assert_eq!(pings, 1, "{name}");
     assert!(f.iter().all(|(k, ..)| *k == 0 || *k == 2), "{name}");
-    assert_eq!(f.len(), 1 + 2 * counts.2.len(), "{name}");
+    let ended = |w: &Vec<bool>| w.contains(&false);
+    let frames_sent: usize = want.values().map(|w| w.len() + usize::from(ended(w))).sum();
+    assert_eq!(f.len(), 1 + frames_sent, "{name}");
     let requests = streams(&c2s[1..]);
     let replies = streams(s2c);
     assert_eq!(
@@ -302,26 +332,39 @@ fn served(
         "{name}"
     );
     for (id, (values, fin)) in &replies {
-        assert!(fin, "{name} stream {id}");
-        assert_eq!(values.len(), 2, "{name} stream {id}: {values:?}");
-        let first = seq_method(&requests[id].0[0]);
-        assert_eq!(seq_method(&values[0]), first, "{name} stream {id}");
-        let error = values[0].get("Error").and_then(Value::as_str).unwrap();
-        assert!(error.starts_with("rpc: can't find "), "{name}: {error}");
-        assert_eq!(kiyome_codec::to_vec(&values[1]).unwrap(), [0x80]);
+        let w = &want[id];
+        assert_eq!(*fin, ended(w), "{name} stream {id}");
+        assert_eq!(values.len(), 2 * w.len(), "{name} stream {id}: {values:?}");
+        for ((reply, request), ok) in values.chunks(2).zip(requests[id].0.chunks(2)).zip(w) {
+            assert_eq!(seq_method(&reply[0]), seq_method(&request[0]), "{name}");
+            let error = reply[0].get("Error").and_then(Value::as_str).unwrap();
+            if *ok {
+                assert_eq!(error, "", "{name} stream {id}");
+            } else {
+                assert!(error.starts_with("rpc: can't find "), "{name}: {error}");
+            }
+            assert_eq!(kiyome_codec::to_vec(&reply[1]).unwrap(), [0x80]);
+        }
     }
-    // The server's own stream reports: each stream ended by that reply.
-    let ended: Vec<_> = s.streams.lock().unwrap()[before.1..]
+    // The server's own stream reports: a stream a refused method ended says so. A served
+    // stream stays open until the session ends, so its report may come later.
+    let reports: Vec<_> = s.streams.lock().unwrap()[before.1..]
         .iter()
         .map(|r| r.closed.as_ref().map(ToString::to_string))
         .collect();
-    assert_eq!(ended.len(), counts.2.len(), "{name}");
-    for e in ended {
-        assert!(
-            e.is_some_and(|e| e.starts_with("ended by the error reply: rpc: can't find ")),
-            "{name}"
-        );
-    }
+    assert!(reports.len() <= counts.2.len(), "{name}");
+    let refused = reports
+        .iter()
+        .filter(|e| {
+            e.as_ref()
+                .is_some_and(|e| e.starts_with("ended by the error reply: rpc: can't find "))
+        })
+        .count();
+    assert_eq!(
+        refused,
+        want.values().filter(|w| ended(w)).count(),
+        "{name}"
+    );
     got
 }
 

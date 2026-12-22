@@ -1024,6 +1024,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiyome-bexpr"
+version = "0.8.1"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.8.1#d575db368fc75609a4f4a1e5dac4d66bc09f33fe"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kiyome-codec"
 version = "0.8.1"
 source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.8.1#d575db368fc75609a4f4a1e5dac4d66bc09f33fe"
@@ -2541,9 +2551,12 @@ name = "unsu-server"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "indexmap",
  "jiff",
+ "kiyome-bexpr",
  "kiyome-codec",
  "kiyome-core",
+ "kiyome-gossip",
  "kiyome-raft",
  "kiyome-rpc",
  "kiyome-snapshot",

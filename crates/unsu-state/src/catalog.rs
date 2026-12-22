@@ -163,6 +163,17 @@ impl Data {
         of_node(&self.checks, node)
     }
 
+    /// The checks of one instance (`http-api.md` §4.4): the node checks of `node` and the
+    /// checks bound to its service `service_id`, by check ID.
+    pub fn instance_checks<'a>(
+        &'a self,
+        node: &'a str,
+        service_id: &'a str,
+    ) -> impl Iterator<Item = &'a Arc<HealthCheck>> + 'a {
+        of_node(&self.checks, node)
+            .filter(move |c| c.service_id.is_empty() || c.service_id == service_id)
+    }
+
     /// The checks of the instances of the service `name`, by node, service
     /// ID, then check ID. Node checks are not included.
     pub fn service_checks<'a>(
@@ -290,12 +301,26 @@ impl Write<'_> {
     /// identical node is not written.
     ///
     /// # Errors
-    /// [`StateError::MissingNode`] for a node without a name.
+    /// [`StateError::MissingNode`] for a node without a name, [`StateError::NodeIdTaken`] for
+    /// a node whose stored `ID` differs from the new one, both not empty.
     pub fn ensure_node(&mut self, mut node: Node) -> Result<(), StateError> {
         if node.node.is_empty() {
             return Err(StateError::MissingNode);
         }
         let old = self.data().nodes.get(&node.node).cloned();
+        // rpc.md §9.12; ruling: M4c-Q132.
+        if let Some(old) = old.as_deref()
+            && !old.id.is_empty()
+            && !node.id.is_empty()
+            && old.id != node.id
+        {
+            return Err(StateError::NodeIdTaken {
+                name: node.node,
+                new_id: node.id,
+                old_id: old.id.clone(),
+                address: old.address.clone(),
+            });
+        }
         if !stamp(&mut node, old.as_deref(), self.index()) {
             return Ok(());
         }
@@ -612,5 +637,107 @@ impl Data {
             check.service_id.clone(),
             check.check_id.clone(),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use unsu_structs::{HealthCheck, NodeService, RegisterRequest};
+
+    use crate::data::{Store, write};
+    use crate::error::StateError;
+
+    fn register(store: &mut Store, index: u64, req: &RegisterRequest) -> Result<(), StateError> {
+        let mut w = write(store, index).unwrap();
+        w.ensure_registration(req)?;
+        w.commit();
+        Ok(())
+    }
+
+    fn check(id: &str, service: &str) -> HealthCheck {
+        HealthCheck {
+            check_id: id.into(),
+            service_id: service.into(),
+            status: "passing".into(),
+            ..HealthCheck::default()
+        }
+    }
+
+    fn service(name: &str) -> Box<NodeService> {
+        Box::new(NodeService {
+            service: name.into(),
+            ..NodeService::default()
+        })
+    }
+
+    // req: CAT-001
+    #[test]
+    fn instance_checks_are_node_and_service_checks() {
+        let mut store = Store::new();
+        let n1 = |index: u64, svc: &str, c: HealthCheck| {
+            (
+                index,
+                RegisterRequest {
+                    node: "n1".into(),
+                    address: "192.0.2.1".into(),
+                    service: Some(service(svc)),
+                    check: Some(Box::new(c)),
+                    ..RegisterRequest::default()
+                },
+            )
+        };
+        for (index, req) in [
+            n1(1, "web", check("c-web", "web")),
+            n1(2, "db", check("c-db", "db")),
+            n1(3, "web", check("n1", "")),
+        ] {
+            register(&mut store, index, &req).unwrap();
+        }
+        let snap = store.reader().snapshot();
+        let ids: Vec<&str> = snap
+            .instance_checks("n1", "web")
+            .map(|c| c.check_id.as_str())
+            .collect();
+        // http-api.md §4.4: the service's checks and the node's, here by check ID.
+        assert_eq!(ids, ["c-web", "n1"]);
+    }
+
+    // req: CAT-001
+    #[test]
+    fn node_id_rename_is_refused() {
+        let node = |id: &str| RegisterRequest {
+            node: "server-1".into(),
+            id: id.into(),
+            address: "10.0.0.1".into(),
+            ..RegisterRequest::default()
+        };
+        let mut store = Store::new();
+        register(&mut store, 1, &node("A")).unwrap();
+        let before = store.reader().snapshot().index();
+        // rpc.md §9.12; ruling: M4c-Q132.
+        let err = register(&mut store, 2, &node("B")).unwrap_err();
+        assert_eq!(
+            err,
+            StateError::NodeIdTaken {
+                name: "server-1".into(),
+                new_id: "B".into(),
+                old_id: "A".into(),
+                address: "10.0.0.1".into(),
+            }
+        );
+        assert_eq!(
+            err.to_string(),
+            "failed inserting node: Error while renaming Node ID: \"B\": Node name server-1 is \
+             reserved by node A with name server-1 (10.0.0.1)"
+        );
+        let snap = store.reader().snapshot();
+        assert_eq!(snap.index(), before);
+        assert_eq!(snap.node("server-1").unwrap().id, "A");
+        drop(snap);
+        // An empty ID on either side is written (http-api.md §4.3).
+        register(&mut store, 3, &node("")).unwrap();
+        assert_eq!(store.reader().snapshot().node("server-1").unwrap().id, "");
+        register(&mut store, 4, &node("A")).unwrap();
+        assert_eq!(store.reader().snapshot().node("server-1").unwrap().id, "A");
     }
 }

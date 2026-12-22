@@ -5,9 +5,10 @@ use kiyome_codec::Options;
 use kiyome_rpc::{ErrorReply, Reply};
 use serde::{Deserialize, Serialize};
 use unsu_structs::{
-    AutopilotSetConfigRequest, CoordinateUpdateRequest, DCSpecificRequest, FeatureGateGetRequest,
-    KVSRequest, KeyListRequest, KeyRequest, NodeSpecificRequest, RaftRemovePeerRequest,
-    SessionRequest, SessionSpecificRequest, TxnRequest,
+    AutopilotSetConfigRequest, ChecksInStateRequest, CoordinateUpdateRequest, DCSpecificRequest,
+    DatacentersRequest, DeregisterRequest, FeatureGateGetRequest, KVSRequest, KeyListRequest,
+    KeyRequest, NodeSpecificRequest, RaftRemovePeerRequest, RegisterRequest,
+    ServiceSpecificRequest, SessionRequest, SessionSpecificRequest, TxnRequest,
 };
 
 use crate::decode::decode_body;
@@ -40,6 +41,30 @@ pub enum Request {
     StatusLeader(Box<DCSpecificRequest>),
     /// `Status.Peers`.
     StatusPeers(Box<DCSpecificRequest>),
+    /// `Catalog.Register`.
+    CatalogRegister(Box<RegisterRequest>),
+    /// `Catalog.Deregister`.
+    CatalogDeregister(Box<DeregisterRequest>),
+    /// `Catalog.ListDatacenters`.
+    CatalogListDatacenters(Box<DatacentersRequest>),
+    /// `Catalog.ListNodes`.
+    CatalogListNodes(Box<DCSpecificRequest>),
+    /// `Catalog.ListServices`.
+    CatalogListServices(Box<DCSpecificRequest>),
+    /// `Catalog.ServiceNodes`.
+    CatalogServiceNodes(Box<ServiceSpecificRequest>),
+    /// `Catalog.NodeServices`.
+    CatalogNodeServices(Box<NodeSpecificRequest>),
+    /// `Catalog.NodeServiceList`.
+    CatalogNodeServiceList(Box<NodeSpecificRequest>),
+    /// `Health.NodeChecks`.
+    HealthNodeChecks(Box<NodeSpecificRequest>),
+    /// `Health.ServiceChecks`.
+    HealthServiceChecks(Box<ServiceSpecificRequest>),
+    /// `Health.ServiceNodes`.
+    HealthServiceNodes(Box<ServiceSpecificRequest>),
+    /// `Health.ChecksInState`.
+    HealthChecksInState(Box<ChecksInStateRequest>),
     /// `KVS.Apply`.
     KvsApply(Box<KVSRequest>),
     /// `KVS.Get`.
@@ -113,6 +138,18 @@ impl Request {
         match self {
             Self::StatusLeader(_) => Method::StatusLeader,
             Self::StatusPeers(_) => Method::StatusPeers,
+            Self::CatalogRegister(_) => Method::CatalogRegister,
+            Self::CatalogDeregister(_) => Method::CatalogDeregister,
+            Self::CatalogListDatacenters(_) => Method::CatalogListDatacenters,
+            Self::CatalogListNodes(_) => Method::CatalogListNodes,
+            Self::CatalogListServices(_) => Method::CatalogListServices,
+            Self::CatalogServiceNodes(_) => Method::CatalogServiceNodes,
+            Self::CatalogNodeServices(_) => Method::CatalogNodeServices,
+            Self::CatalogNodeServiceList(_) => Method::CatalogNodeServiceList,
+            Self::HealthNodeChecks(_) => Method::HealthNodeChecks,
+            Self::HealthServiceChecks(_) => Method::HealthServiceChecks,
+            Self::HealthServiceNodes(_) => Method::HealthServiceNodes,
+            Self::HealthChecksInState(_) => Method::HealthChecksInState,
             Self::KvsApply(_) => Method::KvsApply,
             Self::KvsGet(_) => Method::KvsGet,
             Self::KvsList(_) => Method::KvsList,
@@ -142,18 +179,30 @@ impl Request {
         match self {
             Self::StatusLeader(r)
             | Self::StatusPeers(r)
+            | Self::CatalogListNodes(r)
+            | Self::CatalogListServices(r)
             | Self::CoordinateListNodes(r)
             | Self::OperatorRaftGetConfiguration(r)
             | Self::OperatorAutopilotGetConfiguration(r) => &r.datacenter,
+            Self::CatalogRegister(r) => &r.datacenter,
+            Self::CatalogDeregister(r) => &r.datacenter,
+            Self::CatalogListDatacenters(_) | Self::CoordinateListDatacenters(_) => "",
+            Self::CatalogServiceNodes(r)
+            | Self::HealthServiceChecks(r)
+            | Self::HealthServiceNodes(r) => &r.datacenter,
+            Self::HealthChecksInState(r) => &r.datacenter,
             Self::KvsApply(r) => &r.datacenter,
             Self::KvsGet(r) | Self::KvsList(r) => &r.datacenter,
             Self::KvsListKeys(r) => &r.datacenter,
             Self::SessionApply(r) => &r.datacenter,
             Self::SessionRenew(r) | Self::SessionGet(r) | Self::SessionList(r) => &r.datacenter,
-            Self::SessionNodeSessions(r) | Self::CoordinateNode(r) => &r.datacenter,
+            Self::CatalogNodeServices(r)
+            | Self::CatalogNodeServiceList(r)
+            | Self::HealthNodeChecks(r)
+            | Self::SessionNodeSessions(r)
+            | Self::CoordinateNode(r) => &r.datacenter,
             Self::TxnApply(r) => &r.datacenter,
             Self::CoordinateUpdate(r) => &r.datacenter,
-            Self::CoordinateListDatacenters(_) => "",
             Self::OperatorRaftRemovePeerById(r) | Self::OperatorRaftRemovePeerByAddress(r) => {
                 &r.datacenter
             }
@@ -166,11 +215,21 @@ impl Request {
     #[must_use]
     pub fn read_options(&self) -> Option<ReadOptions> {
         match self {
+            Self::CatalogServiceNodes(r)
+            | Self::HealthServiceChecks(r)
+            | Self::HealthServiceNodes(r) => read_options!(r),
+            Self::HealthChecksInState(r) => read_options!(r),
             Self::KvsGet(r) | Self::KvsList(r) => read_options!(r),
             Self::KvsListKeys(r) => read_options!(r),
             Self::SessionGet(r) | Self::SessionList(r) => read_options!(r),
-            Self::SessionNodeSessions(r) | Self::CoordinateNode(r) => read_options!(r),
-            Self::CoordinateListNodes(r) => read_options!(r),
+            Self::CatalogNodeServices(r)
+            | Self::CatalogNodeServiceList(r)
+            | Self::HealthNodeChecks(r)
+            | Self::SessionNodeSessions(r)
+            | Self::CoordinateNode(r) => read_options!(r),
+            Self::CatalogListNodes(r)
+            | Self::CatalogListServices(r)
+            | Self::CoordinateListNodes(r) => read_options!(r),
             Self::OperatorFeatureGateGet(r) => read_options!(r),
             // ruling: M4c-Q99: not index-based, so never blocking (rpc.md §9.17 q).
             Self::OperatorRaftGetConfiguration(r) | Self::OperatorAutopilotGetConfiguration(r) => {
@@ -183,6 +242,9 @@ impl Request {
             }
             Self::StatusLeader(_)
             | Self::StatusPeers(_)
+            | Self::CatalogRegister(_)
+            | Self::CatalogDeregister(_)
+            | Self::CatalogListDatacenters(_)
             | Self::KvsApply(_)
             | Self::SessionApply(_)
             | Self::SessionRenew(_)
@@ -204,6 +266,18 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
     Ok(match method {
         Method::StatusLeader => Request::StatusLeader(decode_body(body)?),
         Method::StatusPeers => Request::StatusPeers(decode_body(body)?),
+        Method::CatalogRegister => Request::CatalogRegister(decode_body(body)?),
+        Method::CatalogDeregister => Request::CatalogDeregister(decode_body(body)?),
+        Method::CatalogListDatacenters => Request::CatalogListDatacenters(decode_body(body)?),
+        Method::CatalogListNodes => Request::CatalogListNodes(decode_body(body)?),
+        Method::CatalogListServices => Request::CatalogListServices(decode_body(body)?),
+        Method::CatalogServiceNodes => Request::CatalogServiceNodes(decode_body(body)?),
+        Method::CatalogNodeServices => Request::CatalogNodeServices(decode_body(body)?),
+        Method::CatalogNodeServiceList => Request::CatalogNodeServiceList(decode_body(body)?),
+        Method::HealthNodeChecks => Request::HealthNodeChecks(decode_body(body)?),
+        Method::HealthServiceChecks => Request::HealthServiceChecks(decode_body(body)?),
+        Method::HealthServiceNodes => Request::HealthServiceNodes(decode_body(body)?),
+        Method::HealthChecksInState => Request::HealthChecksInState(decode_body(body)?),
         Method::KvsApply => Request::KvsApply(decode_body(body)?),
         Method::KvsGet => Request::KvsGet(decode_body(body)?),
         Method::KvsList => Request::KvsList(decode_body(body)?),

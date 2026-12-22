@@ -18,6 +18,30 @@ pub enum Method {
     StatusLeader,
     /// `Status.Peers`.
     StatusPeers,
+    /// `Catalog.Register`.
+    CatalogRegister,
+    /// `Catalog.Deregister`.
+    CatalogDeregister,
+    /// `Catalog.ListDatacenters`.
+    CatalogListDatacenters,
+    /// `Catalog.ListNodes`.
+    CatalogListNodes,
+    /// `Catalog.ListServices`.
+    CatalogListServices,
+    /// `Catalog.ServiceNodes`.
+    CatalogServiceNodes,
+    /// `Catalog.NodeServices`.
+    CatalogNodeServices,
+    /// `Catalog.NodeServiceList`.
+    CatalogNodeServiceList,
+    /// `Health.NodeChecks`.
+    HealthNodeChecks,
+    /// `Health.ServiceChecks`.
+    HealthServiceChecks,
+    /// `Health.ServiceNodes`.
+    HealthServiceNodes,
+    /// `Health.ChecksInState`.
+    HealthChecksInState,
     /// `KVS.Apply`.
     KvsApply,
     /// `KVS.Get`.
@@ -73,9 +97,21 @@ pub enum Class {
 
 impl Method {
     /// Every method, in `rpc.md` §5.1 order.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 34] = [
         Self::StatusLeader,
         Self::StatusPeers,
+        Self::CatalogRegister,
+        Self::CatalogDeregister,
+        Self::CatalogListDatacenters,
+        Self::CatalogListNodes,
+        Self::CatalogListServices,
+        Self::CatalogServiceNodes,
+        Self::CatalogNodeServices,
+        Self::CatalogNodeServiceList,
+        Self::HealthNodeChecks,
+        Self::HealthServiceChecks,
+        Self::HealthServiceNodes,
+        Self::HealthChecksInState,
         Self::KvsApply,
         Self::KvsGet,
         Self::KvsList,
@@ -104,6 +140,18 @@ impl Method {
         match self {
             Self::StatusLeader => "Status.Leader",
             Self::StatusPeers => "Status.Peers",
+            Self::CatalogRegister => "Catalog.Register",
+            Self::CatalogDeregister => "Catalog.Deregister",
+            Self::CatalogListDatacenters => "Catalog.ListDatacenters",
+            Self::CatalogListNodes => "Catalog.ListNodes",
+            Self::CatalogListServices => "Catalog.ListServices",
+            Self::CatalogServiceNodes => "Catalog.ServiceNodes",
+            Self::CatalogNodeServices => "Catalog.NodeServices",
+            Self::CatalogNodeServiceList => "Catalog.NodeServiceList",
+            Self::HealthNodeChecks => "Health.NodeChecks",
+            Self::HealthServiceChecks => "Health.ServiceChecks",
+            Self::HealthServiceNodes => "Health.ServiceNodes",
+            Self::HealthChecksInState => "Health.ChecksInState",
             Self::KvsApply => "KVS.Apply",
             Self::KvsGet => "KVS.Get",
             Self::KvsList => "KVS.List",
@@ -131,11 +179,21 @@ impl Method {
     #[must_use]
     pub fn class(self) -> Class {
         match self {
-            // ruling: M4c-Q96: `Coordinate.ListDatacenters` too.
-            Self::StatusLeader | Self::StatusPeers | Self::CoordinateListDatacenters => {
-                Class::Status
-            }
-            Self::KvsGet
+            // ruling: M4c-Q96, Q131: both `ListDatacenters` too.
+            Self::StatusLeader
+            | Self::StatusPeers
+            | Self::CatalogListDatacenters
+            | Self::CoordinateListDatacenters => Class::Status,
+            Self::CatalogListNodes
+            | Self::CatalogListServices
+            | Self::CatalogServiceNodes
+            | Self::CatalogNodeServices
+            | Self::CatalogNodeServiceList
+            | Self::HealthNodeChecks
+            | Self::HealthServiceChecks
+            | Self::HealthServiceNodes
+            | Self::HealthChecksInState
+            | Self::KvsGet
             | Self::KvsList
             | Self::KvsListKeys
             | Self::SessionGet
@@ -146,7 +204,9 @@ impl Method {
             | Self::OperatorRaftGetConfiguration
             | Self::OperatorAutopilotGetConfiguration
             | Self::OperatorFeatureGateGet => Class::Read,
-            Self::KvsApply
+            Self::CatalogRegister
+            | Self::CatalogDeregister
+            | Self::KvsApply
             | Self::SessionApply
             | Self::SessionRenew
             | Self::TxnApply

@@ -528,10 +528,10 @@ async fn relay_restore(
             tokio::select! {
                 w = &mut upload, if written.is_none() => written = Some(w),
                 end = &mut recv => break (end, written),
-                // Final review M3: once the upload failed, a reply comes soon or not at all.
+                // Final review M3: once the upload failed, a reply comes soon or not at all;
+                // the failed write is the answer.
                 () = tokio::time::sleep(idle), if matches!(written, Some(Err(_))) => {
-                    // unsu text
-                    break (Err("no reply after the upload failed".to_owned()), written);
+                    break (Ok(()), written);
                 }
             }
         }

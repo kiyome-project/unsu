@@ -10,8 +10,11 @@ publish.workspace = true
 
 [dependencies]
 flate2.workspace = true
+indexmap.workspace = true
+kiyome-bexpr.workspace = true
 kiyome-codec.workspace = true
 kiyome-core.workspace = true
+kiyome-gossip.workspace = true
 kiyome-raft.workspace = true
 kiyome-rpc.workspace = true
 kiyome-snapshot.workspace = true

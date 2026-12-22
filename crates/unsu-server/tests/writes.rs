@@ -1,5 +1,6 @@
 //! The write lane over RPC on one `bootstrap = true` server: `KVS.Apply`, `Session.Apply`,
-//! `Session.Renew` and `Txn.Apply` (`rpc.md` §5.1, §9.12, §9.16 i, k, l; `server.md` §6).
+//! `Session.Renew`, `Txn.Apply`, `Catalog.Register` and `Catalog.Deregister` (`rpc.md` §5.1,
+//! §9.12, §9.16 i, k, l, §9.17 v; `server.md` §6).
 
 #![allow(
     clippy::unwrap_used,
@@ -24,8 +25,9 @@ use unsu_server::raft::MAX_ENTRY;
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, IndexedSessions, KVSRequest, Node, Session, SessionRequest, SessionSpecificRequest,
-    TxnError, TxnKVOp, TxnNodeOp, TxnOp, TxnRequest, TxnResponse,
+    DeregisterRequest, DirEntry, HealthCheck, IndexedSessions, KVSRequest, Node, NodeService,
+    RegisterRequest, Session, SessionRequest, SessionSpecificRequest, TxnError, TxnKVOp, TxnNodeOp,
+    TxnOp, TxnRequest, TxnResponse,
 };
 
 const SECOND: i64 = 1_000_000_000;
@@ -517,7 +519,256 @@ fn rpc_error_texts_match_http_api() {
             c.server(1).unwrap().reader().snapshot().kv_get("e/k").0,
             None
         );
+        catalog_rows(&c, &mut raw).await?;
         raw.driver.abort();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The Catalog rows of [`rpc_error_texts_match_http_api`]: the five of rpc.md §9.17 v, then
+/// the two of §9.12, bare, each with the body `{}`; only the last takes a Raft entry.
+async fn catalog_rows(c: &Cluster, raw: &mut Raw) -> Result {
+    let (old_id, new_id) = (
+        "4f6d2b1a-0000-4000-8000-000000000001",
+        "4f6d2b1a-0000-4000-8000-000000000002",
+    );
+    let id_node = |id: &str| RegisterRequest {
+        node: "idn".into(),
+        id: id.into(),
+        address: "192.0.2.9".into(),
+        ..RegisterRequest::default()
+    };
+    assert_eq!(
+        rpc(&addr(1), "Catalog.Register", &enc(&id_node(old_id))).await?,
+        EMPTY_MAP
+    );
+    let unknown_service = RegisterRequest {
+        check: Some(Box::new(HealthCheck {
+            check_id: "c1".into(),
+            service_id: "no-such-service".into(),
+            ..HealthCheck::default()
+        })),
+        ..id_node("")
+    };
+    let rows: Vec<(&str, Vec<u8>, String, u64)> = vec![
+        (
+            "Catalog.Register",
+            enc(&RegisterRequest::default()),
+            "Must provide node".into(),
+            0,
+        ),
+        (
+            "Catalog.Register",
+            enc(&RegisterRequest {
+                node: "n1".into(),
+                ..RegisterRequest::default()
+            }),
+            "Must provide address if SkipNodeUpdate is not set".into(),
+            0,
+        ),
+        (
+            "Catalog.Register",
+            enc(&with_service("web-1", "")),
+            "Must provide service name (Service.Service) when service ID is provided".into(),
+            0,
+        ),
+        (
+            "Catalog.Register",
+            enc(&with_service("", "")),
+            "service name (Service.Service) is required; both Service ID (Service.ID) and \
+                 Service Name cannot be empty"
+                .into(),
+            0,
+        ),
+        (
+            "Catalog.Deregister",
+            enc(&DeregisterRequest::default()),
+            "Must provide node".into(),
+            0,
+        ),
+        // ruling: M4c-Q131: nothing proposed.
+        (
+            "Catalog.Register",
+            enc(&unknown_service),
+            "Unknown service ID 'no-such-service' for check ID 'c1'".into(),
+            0,
+        ),
+        // ruling: M4c-Q132: refused by the apply, one Raft entry.
+        (
+            "Catalog.Register",
+            enc(&id_node(new_id)),
+            format!(
+                "failed inserting node: Error while renaming Node ID: \"{new_id}\": Node \
+                     name idn is reserved by node {old_id} with name idn (192.0.2.9)"
+            ),
+            1,
+        ),
+    ];
+    for (method, body, text, entries) in rows {
+        let (before, log) = (index(c), last_log(c));
+        let (error, reply) = raw.call(method, &body).await?;
+        assert_eq!(
+            (error.as_str(), reply.as_slice()),
+            (text.as_str(), &[0x80][..])
+        );
+        assert_eq!(
+            (index(c), last_log(c)),
+            (before, log.map(|l| l + entries)),
+            "{text}"
+        );
+        let (error, _) = raw.call("Status.Leader", &EMPTY_MAP).await?;
+        assert_eq!(error, "");
+    }
+    Ok(())
+}
+
+/// A `Catalog.Register` of `n1` with a `Service` of `id` and `name`.
+fn with_service(id: &str, name: &str) -> RegisterRequest {
+    RegisterRequest {
+        node: "n1".into(),
+        address: "192.0.2.1".into(),
+        service: Some(Box::new(NodeService {
+            id: id.into(),
+            service: name.into(),
+            ..NodeService::default()
+        })),
+        ..RegisterRequest::default()
+    }
+}
+
+/// The five refusals of `rpc.md` §9.17 v and their texts.
+fn catalog_refusals() -> Vec<(&'static str, Vec<u8>, &'static str)> {
+    vec![
+        (
+            "Catalog.Register",
+            enc(&RegisterRequest::default()),
+            "Must provide node",
+        ),
+        (
+            "Catalog.Register",
+            enc(&RegisterRequest {
+                node: "n1".into(),
+                ..RegisterRequest::default()
+            }),
+            "Must provide address if SkipNodeUpdate is not set",
+        ),
+        (
+            "Catalog.Register",
+            enc(&with_service("web-1", "")),
+            "Must provide service name (Service.Service) when service ID is provided",
+        ),
+        (
+            "Catalog.Register",
+            enc(&with_service("", "")),
+            "service name (Service.Service) is required; both Service ID (Service.ID) and Service \
+             Name cannot be empty",
+        ),
+        (
+            "Catalog.Deregister",
+            enc(&DeregisterRequest::default()),
+            "Must provide node",
+        ),
+    ]
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn catalog_refusals_carry_one_prefix_through_a_follower() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let follower = c.all().into_iter().find(|i| *i != leader).unwrap();
+        // rpc.md §9.17 v, §9.4: the follower's one prefix.
+        for (method, body, text) in catalog_refusals() {
+            match rpc(&addr(follower), method, &body).await {
+                Err(CallError::Remote(e)) => {
+                    assert_eq!(e, format!("rpc error making call: {text}"));
+                }
+                other => panic!("{method}: {other:?}"),
+            }
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn catalog_writes_apply_and_answer_empty_maps() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let snapshot = || c.server(1).unwrap().reader().snapshot();
+        // rpc.md §5.1, §9.17 v: `{}` after the commit.
+        let mut r = with_service("web-1", "web");
+        r.checks = Some(vec![
+            HealthCheck {
+                check_id: "c-web".into(),
+                service_id: "web-1".into(),
+                status: "passing".into(),
+                ..HealthCheck::default()
+            },
+            HealthCheck {
+                check_id: "c-node".into(),
+                status: "passing".into(),
+                ..HealthCheck::default()
+            },
+        ]);
+        assert_eq!(
+            rpc(&addr(1), "Catalog.Register", &enc(&r)).await?,
+            EMPTY_MAP
+        );
+        let ids = |s: &unsu_state::Snapshot| -> (Vec<String>, Vec<String>) {
+            (
+                s.node_services("n1").map(|x| x.id.clone()).collect(),
+                s.node_checks("n1").map(|x| x.check_id.clone()).collect(),
+            )
+        };
+        let s = snapshot();
+        assert_eq!(
+            ids(&s),
+            (vec!["web-1".into()], vec!["c-node".into(), "c-web".into()])
+        );
+        drop(s);
+        let dereg = |service_id: &str, check_id: &str, node: &str| {
+            enc(&DeregisterRequest {
+                node: node.into(),
+                service_id: service_id.into(),
+                check_id: check_id.into(),
+                ..DeregisterRequest::default()
+            })
+        };
+        // http-api.md §4.3: by `CheckID`, by `ServiceID` (with its checks), then the node.
+        let deregister = |b: Vec<u8>| async move {
+            assert_eq!(
+                rpc(&addr(1), "Catalog.Deregister", &b).await.unwrap(),
+                EMPTY_MAP
+            );
+        };
+        deregister(dereg("", "c-node", "n1")).await;
+        assert_eq!(
+            ids(&snapshot()),
+            (vec!["web-1".into()], vec!["c-web".into()])
+        );
+        deregister(dereg("web-1", "", "n1")).await;
+        assert_eq!(ids(&snapshot()), (vec![], vec![]));
+        assert!(snapshot().node("n1").is_some());
+        deregister(dereg("", "", "n1")).await;
+        assert!(snapshot().node("n1").is_none());
+        // rpc.md §9.12: what does not exist answers `{}` too.
+        let before = c.data(1).unwrap();
+        for b in [
+            dereg("", "", "nope"),
+            dereg("nope", "", "n1"),
+            dereg("", "nope", "n1"),
+        ] {
+            deregister(b).await;
+        }
+        assert_eq!(c.data(1).unwrap(), before);
         Ok(())
     });
     sim.run().unwrap();

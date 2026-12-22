@@ -117,16 +117,17 @@ async fn rpc_layer_errors_match_section_9_2() {
         ("KVS.Nope", "rpc: can't find method KVS.Nope"),
         ("Session.Nope", "rpc: can't find method Session.Nope"),
         ("Txn.Nope", "rpc: can't find method Txn.Nope"),
-        // rulings M4c-Q20, Q87: Catalog, Health and PreparedQuery wait for M4c-2b-2, and so
-        // do the Operator methods that need autopilot state.
+        // rpc.md §9.5 names both; ruling M4c-Q20: a method unsu does not serve.
         (
-            "Catalog.ListNodes",
-            "rpc: can't find service Catalog.ListNodes",
+            "Catalog.GatewayServices",
+            "rpc: can't find method Catalog.GatewayServices",
         ),
         (
-            "Health.NodeChecks",
-            "rpc: can't find service Health.NodeChecks",
+            "Internal.NodeDump",
+            "rpc: can't find service Internal.NodeDump",
         ),
+        // rulings M4c-Q20, Q87: PreparedQuery waits for Task 30, and the Operator methods that
+        // need autopilot state for Task 31.
         (
             "PreparedQuery.List",
             "rpc: can't find service PreparedQuery.List",
@@ -250,7 +251,7 @@ async fn status_replies_match_section_9_3() {
 }
 
 // req: WIRE-004
-// rpc.md §5.1: the 22 methods unsu serves in M4c-2b-1, each parsed back from its name.
+// rpc.md §5.1: the 34 methods unsu serves after Task 29, each parsed back from its name.
 #[test]
 fn every_method_name_parses_back() {
     let names = Method::ALL.map(Method::name);
@@ -259,6 +260,18 @@ fn every_method_name_parses_back() {
         [
             "Status.Leader",
             "Status.Peers",
+            "Catalog.Register",
+            "Catalog.Deregister",
+            "Catalog.ListDatacenters",
+            "Catalog.ListNodes",
+            "Catalog.ListServices",
+            "Catalog.ServiceNodes",
+            "Catalog.NodeServices",
+            "Catalog.NodeServiceList",
+            "Health.NodeChecks",
+            "Health.ServiceChecks",
+            "Health.ServiceNodes",
+            "Health.ChecksInState",
             "KVS.Apply",
             "KVS.Get",
             "KVS.List",
@@ -288,13 +301,26 @@ fn every_method_name_parses_back() {
 
 // req: WIRE-004
 // rpc.md §9.4: writes are forwarded, reads may be stale; ruling M4c-Q67: `Session.Renew` is a
-// write; ruling M4c-Q96: `Coordinate.ListDatacenters` is answered by any server.
+// write; rulings M4c-Q96, Q131: `Coordinate.ListDatacenters` and `Catalog.ListDatacenters` are
+// answered by any server.
 #[test]
 fn method_classes_follow_section_9_4() {
     use Method::*;
     let want = [
         (StatusLeader, Class::Status),
         (StatusPeers, Class::Status),
+        (CatalogRegister, Class::Write),
+        (CatalogDeregister, Class::Write),
+        (CatalogListDatacenters, Class::Status),
+        (CatalogListNodes, Class::Read),
+        (CatalogListServices, Class::Read),
+        (CatalogServiceNodes, Class::Read),
+        (CatalogNodeServices, Class::Read),
+        (CatalogNodeServiceList, Class::Read),
+        (HealthNodeChecks, Class::Read),
+        (HealthServiceChecks, Class::Read),
+        (HealthServiceNodes, Class::Read),
+        (HealthChecksInState, Class::Read),
         (KvsApply, Class::Write),
         (KvsGet, Class::Read),
         (KvsList, Class::Read),
@@ -411,6 +437,18 @@ async fn nil_body_is_the_default_request() {
     let want = [
         Request::StatusLeader(Box::default()),
         Request::StatusPeers(Box::default()),
+        Request::CatalogRegister(Box::default()),
+        Request::CatalogDeregister(Box::default()),
+        Request::CatalogListDatacenters(Box::default()),
+        Request::CatalogListNodes(Box::default()),
+        Request::CatalogListServices(Box::default()),
+        Request::CatalogServiceNodes(Box::default()),
+        Request::CatalogNodeServices(Box::default()),
+        Request::CatalogNodeServiceList(Box::default()),
+        Request::HealthNodeChecks(Box::default()),
+        Request::HealthServiceChecks(Box::default()),
+        Request::HealthServiceNodes(Box::default()),
+        Request::HealthChecksInState(Box::default()),
         Request::KvsApply(Box::default()),
         Request::KvsGet(Box::default()),
         Request::KvsList(Box::default()),

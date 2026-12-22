@@ -1,8 +1,12 @@
 //! The RPC endpoints (`rpc.md` §5.1): the datacenter check, the route to the leader
 //! (`rpc.md` §9.3, §9.4), then the method.
 
+mod catalog;
 mod coordinate;
+mod filter;
+mod health;
 mod kvs;
+mod near;
 mod operator;
 mod read;
 mod session;
@@ -433,6 +437,18 @@ impl Server {
         match request {
             Request::StatusLeader(_) => Ok(status_leader_reply(self.leader_addr().as_deref())),
             Request::StatusPeers(_) => Ok(status_peers_reply(&self.peers())),
+            Request::CatalogRegister(r) => self.catalog_register(r).await,
+            Request::CatalogDeregister(r) => self.catalog_deregister(r).await,
+            Request::CatalogListDatacenters(_) => Ok(self.catalog_datacenters()?),
+            Request::CatalogListNodes(r) => Ok(self.catalog_list_nodes(r).await?),
+            Request::CatalogListServices(r) => Ok(self.catalog_list_services(r).await?),
+            Request::CatalogServiceNodes(r) => Ok(self.catalog_service_nodes(r).await?),
+            Request::CatalogNodeServices(r) => Ok(self.catalog_node_services(r).await?),
+            Request::CatalogNodeServiceList(r) => Ok(self.catalog_node_service_list(r).await?),
+            Request::HealthNodeChecks(r) => Ok(self.health_node_checks(r).await?),
+            Request::HealthServiceChecks(r) => Ok(self.health_service_checks(r).await?),
+            Request::HealthServiceNodes(r) => Ok(self.health_service_nodes(r).await?),
+            Request::HealthChecksInState(r) => Ok(self.health_checks_in_state(r).await?),
             Request::KvsGet(r) => Ok(self.kvs_get(r).await?),
             Request::KvsList(r) => Ok(self.kvs_list(r).await?),
             Request::KvsListKeys(r) => Ok(self.kvs_list_keys(r).await?),

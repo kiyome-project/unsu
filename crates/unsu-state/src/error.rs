@@ -17,6 +17,23 @@ pub enum StateError {
     MissingServiceName,
     // ruling: the text recorded for a session on an unknown node (without the RPC layer's
     // "apply failed: " prefix) also rejects a service or check on one — no other text is recorded.
+    /// A node registered again under its name with another non-empty `ID` (`rpc.md` §9.12,
+    /// ruling M4c-Q132).
+    #[error(
+        "failed inserting node: Error while renaming Node ID: {}: Node name {name} is reserved \
+         by node {old_id} with name {name} ({address})",
+        quote(new_id)
+    )]
+    NodeIdTaken {
+        /// The node name.
+        name: String,
+        /// The request's `ID`.
+        new_id: String,
+        /// The stored node's `ID`.
+        old_id: String,
+        /// The stored node's `Address`.
+        address: String,
+    },
     /// A service or check for a node that is not registered.
     #[error("Missing node registration")]
     MissingNodeRegistration,
