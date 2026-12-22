@@ -17,18 +17,19 @@ use kiyome_testkit::wire::{self, Connection, Message};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use unsu_structs::{
-    AutopilotConfig, AutopilotHealthReply, AutopilotSetConfigRequest, CAConfiguration,
-    CAConsulProviderState, CARoot, ChecksInStateRequest, ChunkingState, CoordinateUpdateRequest,
-    Coordinates, DCSpecificRequest, DatacenterMap, DatacentersRequest, DeregisterRequest, DirEntry,
-    FeatureGateGetRequest, FeatureGateGetResponse, FederationStateRequest, IndexEntry,
-    IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries, IndexedHealthChecks,
-    IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
-    IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions, KVSRequest,
-    KeyListRequest, KeyRequest, NodeSpecificRequest, PreparedQuery, PreparedQueryExecuteRequest,
-    PreparedQueryExecuteResponse, PreparedQueryExplainResponse, PreparedQueryRequest,
-    PreparedQuerySpecificRequest, RaftConfigurationResponse, RaftRemovePeerRequest,
-    RegisterRequest, ServiceSpecificRequest, Session, SessionRequest, SessionSpecificRequest,
-    SnapshotRequest, SnapshotResponse, SystemMetadataEntry, TxnRequest, TxnResponse,
+    AutopilotConfig, AutopilotHealthReply, AutopilotSetConfigRequest, AutopilotStateReply,
+    CAConfiguration, CAConsulProviderState, CARoot, ChecksInStateRequest, ChunkingState,
+    CoordinateUpdateRequest, Coordinates, DCSpecificRequest, DatacenterMap, DatacentersRequest,
+    DeregisterRequest, DirEntry, FeatureGateGetRequest, FeatureGateGetResponse,
+    FederationStateRequest, IndexEntry, IndexedCheckServiceNodes, IndexedCoordinates,
+    IndexedDirEntries, IndexedHealthChecks, IndexedKeyList, IndexedNodeServiceList,
+    IndexedNodeServices, IndexedNodes, IndexedPreparedQueries, IndexedServiceNodes,
+    IndexedServices, IndexedSessions, KVSRequest, KeyListRequest, KeyRequest, NodeSpecificRequest,
+    PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse,
+    PreparedQueryExplainResponse, PreparedQueryRequest, PreparedQuerySpecificRequest,
+    RaftConfigurationResponse, RaftRemovePeerRequest, RegisterRequest, ServiceSpecificRequest,
+    Session, SessionRequest, SessionSpecificRequest, SnapshotRequest, SnapshotResponse,
+    SystemMetadataEntry, TxnRequest, TxnResponse,
 };
 
 /// Totals of both captures (rpc.md sections 4 and 5.1, snapshot.md sections 4 and 8): msgpack-RPC
@@ -89,6 +90,7 @@ fn reencode(ty: &str, bytes: &[u8]) -> Result<Vec<u8>, Error> {
         AutopilotConfig,
         AutopilotHealthReply,
         AutopilotSetConfigRequest,
+        AutopilotStateReply,
         CAConfiguration,
         CAConsulProviderState,
         CARoot,
