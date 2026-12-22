@@ -1520,6 +1520,51 @@ fn member_ip_is_not_held_to_the_client_cap() {
     sim.run().unwrap();
 }
 
+// req: WIRE-004, ARC-6
+#[test]
+fn writes_beyond_the_server_cap_wait_and_all_apply() {
+    // ruling: M4c-Q110 (amended): `WRITES_MAX`, 1024 writes served at once on a server.
+    const CAP: usize = 1024;
+    // 17 client IPs of 64 slots each: 1088 slots taken, 64 more writes than the cap.
+    const HOSTS: usize = CAP / 64 + 1;
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let shared = Handoff::default();
+    for h in 0..HOSTS {
+        let shared = std::sync::Arc::clone(&shared);
+        sim.client(format!("w{h}"), async move {
+            wait_until("the cut", || shared.lock().unwrap().is_some()).await?;
+            let (leader, _) = shared.lock().unwrap().clone().unwrap();
+            for w in sets(leader, &format!("c{h}/"), 64) {
+                w.await??;
+            }
+            Ok(())
+        });
+    }
+    sim.client("test", async move {
+        let leader = cut_off(&c).await?;
+        let s = c.server(leader).unwrap();
+        *shared.lock().unwrap() = Some((leader, Vec::new()));
+        wait_until("every slot", || s.client_writes() == HOSTS * 64).await?;
+        tokio::time::sleep(5 * TICK).await;
+        assert_eq!(s.detached_writes(), CAP);
+        // Before the hold ends: the writes commit, and the waiting ones take the freed permits.
+        heal(leader, &but(&c, leader));
+        wait_until("every write", || {
+            (0..HOSTS).all(|h| has(&c, leader, &format!("c{h}/63")))
+        })
+        .await?;
+        wait_until("the writes to end", || s.detached_writes() == 0).await?;
+        for h in 0..HOSTS {
+            for k in 0..64 {
+                assert!(has(&c, leader, &format!("c{h}/{k}")), "c{h}/{k}");
+            }
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: WIRE-004, ARC-7
 #[test]
 fn queued_write_reset_before_its_slot_is_not_applied() {
