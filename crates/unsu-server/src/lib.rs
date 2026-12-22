@@ -55,7 +55,8 @@
 //!   halts (FSM-2), on that server only.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up
 //!   to 4 GiB) and decodes up to 16 GiB of `state.bin` on every server, and snapshot builds and
-//!   sends hold a pair's archive and staging in memory. A server with less memory than the
+//!   sends hold a pair's archive and staging in memory. The leader also holds the user's
+//!   archive until its last part is proposed, and a relaying follower until it has sent it on. A server with less memory than the
 //!   archive needs is killed by the OOM killer and crash-loops replaying the entry; the
 //!   operator lowers `limits.restore_max_bytes` on every server that can lead. Without verified
 //!   TLS, any host that reaches port 8300 can send a follower an install of about 20 GiB (the

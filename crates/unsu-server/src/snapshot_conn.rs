@@ -258,7 +258,7 @@ async fn serve(server: &Server, io: &mut Io, raw: &[u8]) -> Result<(), String> {
                 .propose_timeout
                 .saturating_mul(parts)
                 .saturating_add(idle);
-            relay_restore(server, io, &addr, raw, &archive, wait).await
+            relay_restore(server, io, &addr, raw, archive, wait).await
         }
     }
 }
@@ -488,7 +488,7 @@ async fn relay_restore(
     io: &mut Io,
     addr: &str,
     header: &[u8],
-    archive: &[u8],
+    archive: Vec<u8>,
     wait: Duration,
 ) -> Result<(), String> {
     let idle = server.0.config.limits.rpc_client_timeout;
@@ -498,10 +498,12 @@ async fn relay_restore(
     };
     let (mut from, mut to) = tokio::io::split(leader);
     let (copied, end, written) = {
-        let upload = async {
+        let upload = async move {
             for chunk in archive.chunks(CHUNK) {
                 write(&mut to, chunk, idle).await?;
             }
+            // Final review M1: not held while the leader applies it.
+            drop(archive);
             to.shutdown().await.map_err(|e| e.to_string())
         };
         let recv = relay(io, &mut from, wait, idle);

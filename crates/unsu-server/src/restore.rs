@@ -92,6 +92,8 @@ impl Server {
                 .map_err(RestoreError::Propose)?;
             offset = offset.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
         }
+        // Final review M1: not held through the apply, which reads its own staged copy.
+        drop(archive);
         // ruling: M4c-Q101: the apply decodes the whole archive on every server.
         let deadline = self
             .0
