@@ -82,11 +82,12 @@ fn queries_reply(
 
 /// Whether `service` has every tag of `tags`, and none of the `!`-prefixed ones (ruling
 /// M4c-Q136).
+// Security review F13: the instance's tags are hashed once, so the cost is linear in both lists.
 fn tags_match(tags: &IndexSet<&str>, service: &NodeService) -> bool {
-    let has = |t: &str| service.tags.iter().flatten().any(|have| have == t);
+    let have = distinct(service.tags.iter().flatten());
     tags.iter().all(|t| match t.strip_prefix('!') {
-        Some(absent) => !has(absent),
-        None => has(t),
+        Some(absent) => !have.contains(absent),
+        None => have.contains(t),
     })
 }
 
@@ -346,6 +347,16 @@ mod tests {
         assert!(tags_match(&distinct(&a), &svc(&["a"])));
         assert!(!tags_match(&distinct(&not_b), &svc(&["b"])));
         assert!(healthy(&q, &distinct(&w), &checks(&[("w", "warning")])));
+
+        // Security review F13: many distinct wanted and absent tags against many service tags.
+        let mut want: Vec<String> = (0..4096).map(|i| format!("t{i}")).collect();
+        let have: Vec<&str> = want.iter().map(String::as_str).collect();
+        let service = svc(&have);
+        want.extend((0..4096).map(|i| format!("!x{i}")));
+        assert!(tags_match(&distinct(&want), &service));
+        want.push("!t4095".into());
+        assert!(!tags_match(&distinct(&want), &service));
+        assert!(!tags_match(&distinct(&["T0".to_owned()]), &service));
     }
 
     // req: ARC-7

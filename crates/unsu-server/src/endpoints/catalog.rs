@@ -111,10 +111,11 @@ fn wanted_tags(r: &ServiceSpecificRequest) -> Option<IndexSet<&str>> {
 }
 
 /// Whether `service` has each of `wanted`, exactly; anything matches without `wanted`.
+// Security review F13: the instance's tags are hashed once, so the cost is linear in both lists.
 fn tags_match(wanted: Option<&IndexSet<&str>>, service: &NodeService) -> bool {
     wanted.is_none_or(|w| {
-        w.iter()
-            .all(|t| service.tags.iter().flatten().any(|have| have == t))
+        let have = distinct(service.tags.iter().flatten());
+        w.iter().all(|t| have.contains(t))
     })
 }
 
@@ -453,6 +454,16 @@ mod tests {
         };
         assert!(tags_match(wanted_tags(&many).as_ref(), &svc(&["b", "a"])));
         assert!(!tags_match(wanted_tags(&many).as_ref(), &svc(&["b"])));
+        // Security review F13: many distinct tags on both sides, matched exactly.
+        let names: Vec<String> = (0..4096).map(|i| format!("t{i}")).collect();
+        let all: Vec<&str> = names.iter().map(String::as_str).collect();
+        let request = tagged(names.clone());
+        let wanted = wanted_tags(&request);
+        assert!(tags_match(wanted.as_ref(), &svc(&all)));
+        assert!(!tags_match(wanted.as_ref(), &svc(&all[1..])));
+        let upper: Vec<String> = names.iter().map(|t| t.to_uppercase()).collect();
+        let upper: Vec<&str> = upper.iter().map(String::as_str).collect();
+        assert!(!tags_match(wanted.as_ref(), &svc(&upper)));
     }
 
     fn node_with(meta: &[(&str, &str)]) -> Node {
