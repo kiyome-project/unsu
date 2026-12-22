@@ -76,6 +76,14 @@ pub(crate) const DETACHED_MAX: usize = 4096;
 // ruling: M4c-Q85
 pub(crate) const DETACHED_BYTES: usize = 64 << 20;
 
+/// The most writes served on this server that one client IP has in flight.
+// ruling: M4c-Q110
+const WRITES_PER_IP: usize = 64;
+
+/// The most writes in flight on this server, all clients together.
+// ruling: M4c-Q110
+pub(crate) const WRITES_MAX: usize = 1024;
+
 /// The largest body of a forwarded blocking read, which its detached task keeps a copy of.
 // ruling: M4c-Q84
 const DETACHED_BODY_MAX: usize = 64 << 10;
@@ -90,11 +98,13 @@ fn leader_changed() -> Reply {
 }
 
 impl Server {
-    /// Answers `request` from `peer`. `body` is the request as it came, kept for forwarding.
+    /// Answers `request` from `peer`. `body` is the request as it came, kept for forwarding;
+    /// a call answered here drops it (ruling M4c-Q111).
     ///
-    /// Dropped when the client resets the stream (ruling M4c-Q89): a write runs in a task of
-    /// its own, so its lane guard is held until its entry applied; a detached read is aborted.
-    pub(crate) async fn handle(&self, request: Request, body: Body, peer: SocketAddr) -> Reply {
+    /// Dropped when the client resets the stream (ruling M4c-Q89): a write served here runs in
+    /// a task of its own (ruling M4c-Q109), so it keeps its lane guard until its entry applied
+    /// or the hold or `propose_timeout` ends, whichever comes first; a detached read is aborted.
+    pub(crate) async fn handle(&self, request: Request, mut body: Body, peer: SocketAddr) -> Reply {
         // ruling: M4c-Q56: before anything else; empty or missing is local (rpc.md §9.16 h).
         let dc = request.datacenter();
         if !dc.is_empty() && dc != self.0.config.datacenter {
@@ -175,23 +185,22 @@ impl Server {
                     // ruling: M4c-Q59: a consistent read after a confirmed leadership.
                     Some(Leader::Me) => !consistent || self.linearizable(deadline).await,
                 };
+            if here && class != Class::Write {
+                // ruling: M4c-Q111: answered here, so the raw bytes go; a body still charged
+                // stays for its charge (M4c-Q88).
+                let _charged = (body.charged() > 0).then_some(body);
+                // Only a write proposes, so no other call is routed again.
+                return self.serve(&request).await.map_err(|r| match r {
+                    Refusal::Timeout(e) | Refusal::Reply(e) => e,
+                    Refusal::NotLeader | Refusal::Changed => ErrorReply::from(NO_LEADER),
+                });
+            }
             if here {
-                // Review M3: a write ends with the hold; a blocking read keeps its own wait. A
-                // write still queued on a backlogged but healthy leader at the hold's end
-                // answers `No cluster leader` too, not the Q30 text: one hold per call.
-                let served = if class == Class::Write {
-                    // ruling: M4c-Q89: not dropped with the call, so the lane stays in order.
-                    let (this, request) = (self.clone(), Arc::clone(&request));
-                    let write = tokio::spawn(async move {
-                        tokio::time::timeout_at(deadline, this.serve(&request)).await
-                    });
-                    // The task does not panic; a cancelled one (the runtime stopped) may have
-                    // proposed, so it is not routed again.
-                    let done = write.await.unwrap_or(Ok(Err(Refusal::Changed)));
-                    done.unwrap_or_else(|_| Err(ErrorReply::from(NO_LEADER).into()))
-                } else {
-                    self.serve(&request).await
-                };
+                // Review M3: a write ends with the hold. A write still queued on a backlogged
+                // but healthy leader at the hold's end answers `No cluster leader` too, not the
+                // Q30 text: one hold per call.
+                let (served, back) = self.detached_write(&request, body, peer, deadline).await?;
+                body = back;
                 let ended = Instant::now() >= deadline;
                 match served {
                     Ok(reply) => return Ok(reply),
@@ -207,6 +216,51 @@ impl Server {
                 return no_leader();
             }
         }
+    }
+
+    /// Serves the write `request` in a task of its own, so a reset that drops the call does not
+    /// drop the write (ruling M4c-Q109). The task holds its client IP's slot, a permit of the
+    /// server's and `body`, whose charge lives until the write ends; either bound full refuses
+    /// it at once (ruling M4c-Q110). It ends with the hold, and at shutdown as
+    /// [`Refusal::Changed`]. Gives the write's answer and `body` back.
+    async fn detached_write(
+        &self,
+        request: &Arc<Request>,
+        body: Body,
+        peer: SocketAddr,
+        deadline: Instant,
+    ) -> Result<(Served, Body), ErrorReply> {
+        // ruling: M4c-Q110
+        let Some(slot) = IpSlot::take(&self.0.write_ips, peer.ip(), WRITES_PER_IP) else {
+            // unsu text
+            return Err(ErrorReply::from(format!(
+                "more than {WRITES_PER_IP} writes in flight for this address"
+            )));
+        };
+        let Ok(permit) = Arc::clone(&self.0.writes).try_acquire_owned() else {
+            // unsu text
+            return Err(ErrorReply::from(format!(
+                "more than {WRITES_MAX} writes in flight on this server"
+            )));
+        };
+        let (this, request) = (self.clone(), Arc::clone(request));
+        // ruling: M4c-Q109: not dropped with the call, so the lane stays in order.
+        let write = tokio::spawn(async move {
+            let (_slot, _permit) = (slot, permit);
+            let serve = tokio::time::timeout_at(deadline, this.serve(&request));
+            let served = match this.0.stop.run_until_cancelled(serve).await {
+                Some(Ok(served)) => served,
+                Some(Err(_)) => Err(ErrorReply::from(NO_LEADER).into()),
+                // ruling: M4c-Q110: stopped by `shutdown`; it may have proposed.
+                None => Err(Refusal::Changed),
+            };
+            (served, body)
+        });
+        // The task does not panic; a cancelled one (the runtime stopped) may have proposed, so
+        // it is not routed again.
+        write
+            .await
+            .map_err(|_| ErrorReply::from(format!("{FORWARDED}{LEADER_CHANGED}")))
     }
 
     /// Runs a forwarded blocking read detached, with its client IP's `slot` and permits for

@@ -145,7 +145,7 @@ pub trait Endpoints: Clone + Send + Sync + 'static {
 /// The `kiyome_rpc::Router` of port 8300: parses the method and decodes the body, answering the
 /// RPC-layer errors of `rpc.md` §9.2, then calls the endpoint. A body of at most
 /// [`RELEASE_BODY_MAX`] reaches the endpoint without its listener-budget charge; a larger one
-/// keeps it until the call ends (ruling M4c-Q88).
+/// keeps it until the call ends (rulings M4c-Q88, Q111).
 #[derive(Debug, Clone)]
 pub struct RpcRouter<E>(pub E);
 
@@ -157,7 +157,7 @@ impl<E: Endpoints> Router for RpcRouter<E> {
     // ruling: M4c-Q107
     async fn call_body(&self, method: String, mut body: Body, peer: SocketAddr) -> Reply {
         let request = decode_request(parse_method(&method)?, &body)?;
-        // ruling: M4c-Q88: an ordinary body holds no listener budget while its call waits.
+        // ruling: M4c-Q88, Q111: a small body holds no listener budget while its call waits.
         if body.len() <= RELEASE_BODY_MAX {
             body.release();
         }
@@ -165,9 +165,9 @@ impl<E: Endpoints> Router for RpcRouter<E> {
     }
 }
 
-/// The largest request body whose listener-budget charge is released once decoded (ruling:
-/// M4c-Q88).
-pub const RELEASE_BODY_MAX: usize = 64 << 10;
+/// The largest request body whose listener-budget charge is released once decoded (rulings:
+/// M4c-Q88, Q111).
+pub const RELEASE_BODY_MAX: usize = 4 << 10;
 
 /// The listener-wide read budget shared by all sessions, in bytes (ruling: M4c-Q33).
 pub const LISTENER_BUDGET: usize = 256 << 20;

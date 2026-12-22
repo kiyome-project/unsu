@@ -605,12 +605,15 @@ fn refused_writes_hold_the_lane_one_round_each() {
         rpc(&to, "KVS.Apply", &kv_op("set", "r", "")).await?;
         let r = start.elapsed();
         let locks = refused_locks(&to, &lock);
-        // The locks go out first.
-        tokio::task::yield_now().await;
+        // The locks hold the lane when the set arrives.
+        tokio::time::sleep(2 * TICK).await;
         let start = tokio::time::Instant::now();
         rpc(&to, "KVS.Apply", &kv_op("set", "s", "")).await?;
+        let took = start.elapsed();
+        // It queued behind the locks: alone it takes `r`.
+        assert!(took >= 5 * r, "{took:?}, r {r:?}");
         // ruling: M4c-Q100: each refusal holds the lane for one round.
-        assert!(start.elapsed() <= 22 * r, "{:?}, r {r:?}", start.elapsed());
+        assert!(took <= 22 * r, "{took:?}, r {r:?}");
         for l in locks {
             assert!(!l.await?);
         }

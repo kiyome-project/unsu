@@ -21,6 +21,7 @@ use support::{
     wait_until,
 };
 use tokio::time::Instant;
+use unsu_rpc::LISTENER_BUDGET;
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -733,16 +734,21 @@ type Call = tokio::task::JoinHandle<std::result::Result<Vec<u8>, CallError>>;
 /// Sends `n` copies of `read` to `f` from this host, over as many client sessions of its own
 /// as their 256 streams need, so all are in flight at once.
 fn spread(f: usize, read: &[u8], n: usize) -> Vec<Call> {
+    calls(f, "KVS.Get", read, n)
+}
+
+/// Sends `n` copies of `method` with `body` to host `i` from this host, as [`spread`] does.
+fn calls(i: usize, method: &'static str, body: &[u8], n: usize) -> Vec<Call> {
     let pools: Vec<_> = (0..n.div_ceil(256))
         .map(|_| std::sync::Arc::new(own_pool()))
         .collect();
     (0..n)
-        .map(|i| {
-            let (pool, read) = (
-                std::sync::Arc::clone(&pools[i % pools.len()]),
-                read.to_vec(),
+        .map(|k| {
+            let (pool, body) = (
+                std::sync::Arc::clone(&pools[k % pools.len()]),
+                body.to_vec(),
             );
-            tokio::spawn(async move { pool.call(&addr(f), "KVS.Get", &read).await })
+            tokio::spawn(async move { pool.call(&addr(i), method, &body).await })
         })
         .collect()
 }
@@ -846,7 +852,7 @@ type Handoff = std::sync::Arc<std::sync::Mutex<Option<(usize, Vec<u8>)>>>;
 
 // req: WIRE-004
 #[test]
-fn abandon_cycles_do_not_bypass_the_blocking_cap() {
+fn abandoned_reads_do_not_pile_up_across_cycles() {
     let mut sim = sim(300);
     let c = Cluster::start(&mut sim, 3, &Opts::default());
     let shared = Handoff::default();
@@ -870,19 +876,25 @@ fn abandon_cycles_do_not_bypass_the_blocking_cap() {
         *shared.lock().unwrap() = Some((f, blocked(&c, f, Duration::from_secs(1))));
         let (follower, leading) = (c.server(f).unwrap(), c.server(leader).unwrap());
         let read = blocked(&c, f, Duration::from_secs(60));
-        // ruling: M4c-Q85, Q89: each cycle's reads end with their client, on the follower and
-        // on the leader, so no cycle adds to the next: the leader never holds more than 512 of
-        // them, besides the other client's one.
+        // ruling: M4c-Q89: each cycle's reads end with their client, on the follower and on the
+        // leader, within 10 ticks, so reads do not pile up across cycles: each cycle is served
+        // in full (none capped, M4c-Q85), and only the other client's read is left after it.
         for cycle in 1..=18 {
             assert_eq!(
                 abandon(f, &read, Duration::from_millis(200)).await,
                 0,
                 "cycle {cycle}"
             );
+            let start = Instant::now();
             wait_until("the cycle's reads to end", || {
                 follower.detached_reads() <= 1 && leading.blocking_reads() <= 1
             })
             .await?;
+            assert!(
+                start.elapsed() <= 10 * TICK,
+                "cycle {cycle}: {:?}",
+                start.elapsed()
+            );
         }
         Ok(())
     });
@@ -1307,7 +1319,8 @@ fn blocking_replies_share_the_reply_budget() {
             failed,
             format!("{PREFIX}RPC reply: buffer budget exhausted")
         );
-        for _ in 0..2 {
+        // Six reads of 100 KiB: a charge leaked by each would exhaust the 512 KiB.
+        for _ in 0..6 {
             let small: IndexedDirEntries = de(&rpc(&addr(f), "KVS.Get", &read("small")).await?);
             assert_eq!(small.entries.unwrap()[0].key, "small");
         }
@@ -1368,6 +1381,136 @@ fn follower_forwards_over_tls() {
             .collect();
         assert_ne!(from.len(), 0);
         assert!(from.iter().all(|b| *b == 0x03), "{from:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Starts the cluster and cuts the leader off from its followers: it keeps leading (ruling
+/// M4c-Q30), so a write served on it waits for a commit until its hold ends.
+async fn cut_off(c: &Cluster) -> Result<usize> {
+    let (leader, _) = up(c).await?;
+    isolate(leader, &but(c, leader));
+    Ok(leader)
+}
+
+/// The refusals of ruling M4c-Q110 (unsu texts).
+const WRITES_CAPPED_IP: &str = "more than 64 writes in flight for this address";
+const WRITES_CAPPED_SERVER: &str = "more than 1024 writes in flight on this server";
+
+// req: WIRE-004, ARC-6
+#[test]
+fn detached_writes_are_capped_per_ip_and_server() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let shared = Handoff::default();
+    let full = Handoff::default();
+    // 15 more client IPs with 64 writes each: 1024 with the test client's.
+    for h in 1..=15 {
+        let shared = std::sync::Arc::clone(&shared);
+        sim.client(format!("w{h}"), async move {
+            wait_until("the cluster", || shared.lock().unwrap().is_some()).await?;
+            let (leader, set) = shared.lock().unwrap().clone().unwrap();
+            for w in calls(leader, "KVS.Apply", &set, 64) {
+                assert!(w.await?.is_err());
+            }
+            Ok(())
+        });
+    }
+    let probe = std::sync::Arc::clone(&full);
+    sim.client("probe", async move {
+        // Another IP, under its own cap, once the server is full.
+        wait_until("1024 writes", || probe.lock().unwrap().is_some()).await?;
+        let (leader, set) = probe.lock().unwrap().clone().unwrap();
+        let refused = own_pool().call(&addr(leader), "KVS.Apply", &set).await;
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == WRITES_CAPPED_SERVER),
+            "{refused:?}"
+        );
+        Ok(())
+    });
+    sim.client("test", async move {
+        let leader = cut_off(&c).await?;
+        let s = c.server(leader).unwrap();
+        let set = kvs("set", "w", "");
+        let mine = calls(leader, "KVS.Apply", &set, 64);
+        wait_until("64 writes", || s.detached_writes() == 64).await?;
+        // ruling: M4c-Q110: refused at once, not queued.
+        let (refused, took) = timed(leader, "KVS.Apply", &set).await;
+        assert!(
+            matches!(&refused, Err(CallError::Remote(e)) if e == WRITES_CAPPED_IP),
+            "{refused:?}"
+        );
+        assert!(took <= AT_ONCE, "{took:?}");
+        *shared.lock().unwrap() = Some((leader, set.clone()));
+        wait_until("1024 writes", || s.detached_writes() == 1024).await?;
+        *full.lock().unwrap() = Some((leader, set));
+        // Each ends with its hold, answered `No cluster leader`.
+        for w in mine {
+            assert!(w.await?.is_err());
+        }
+        wait_until("the writes to end", || s.detached_writes() == 0).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn detached_write_keeps_its_body_charge_until_it_ends() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = cut_off(&c).await?;
+        let s = c.server(leader).unwrap();
+        let set = enc(&KVSRequest {
+            op: "set".into(),
+            dir_ent: DirEntry {
+                key: "big".into(),
+                value: Some(Bytes(vec![b'x'; 1 << 20])),
+                ..DirEntry::default()
+            },
+            ..KVSRequest::default()
+        });
+        let mut raw = Raw::open(&addr(leader)).await?;
+        raw.send("KVS.Apply", &set).await?;
+        wait_until("the write", || s.detached_writes() == 1).await?;
+        raw.reset();
+        tokio::time::sleep(10 * TICK).await;
+        // ruling: M4c-Q110: the call is gone, but the write and its body's charge are not.
+        assert_eq!(s.detached_writes(), 1);
+        let free = s.listener_budget_free();
+        assert!(free <= LISTENER_BUDGET - (1 << 20), "{free}");
+        wait_until("the write to end", || s.detached_writes() == 0).await?;
+        assert_eq!(s.listener_budget_free(), LISTENER_BUDGET);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn detached_writes_stop_at_shutdown() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = cut_off(&c).await?;
+        let writes = calls(leader, "KVS.Apply", &kvs("set", "w", ""), 3);
+        let s = c.take(leader).unwrap();
+        wait_until("3 writes", || s.detached_writes() == 3).await?;
+        let start = Instant::now();
+        s.clone().shutdown().await;
+        // ruling: M4c-Q110: `shutdown` stops them at once, not at the end of their hold.
+        wait_until("the baseline", || s.detached_writes() == 0).await?;
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+        for w in writes {
+            // Answered that the leader changed, or cut with the session.
+            assert!(w.await?.is_err());
+        }
         Ok(())
     });
     sim.run().unwrap();

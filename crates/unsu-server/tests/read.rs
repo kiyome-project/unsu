@@ -422,7 +422,7 @@ fn small_request_bodies_release_the_listener_budget() {
         up(&c, vec![kv_set("a", b"1".to_vec())]).await?;
         let s = c.server(1).unwrap();
         let free = || s.listener_budget_free();
-        // ruling: M4c-Q88: a body of at most 64 KiB is released once decoded.
+        // ruling: M4c-Q88, Q111: a body of at most 4 KiB is released once decoded.
         let small = padded_get(1 << 10, Duration::from_secs(30));
         assert!(small.len() >= 1 << 10);
         let waiting: Vec<_> = (0..10)

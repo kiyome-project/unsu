@@ -300,6 +300,9 @@ pub(crate) struct Inner {
     pub(crate) detached: Arc<Semaphore>,
     /// Permits for the bytes of their bodies, one per byte (ruling M4c-Q85).
     pub(crate) detached_bytes: Arc<Semaphore>,
+    /// Writes served here by client IP, and their permits (ruling M4c-Q110).
+    pub(crate) write_ips: IpSlots,
+    pub(crate) writes: Arc<Semaphore>,
     /// The reads inside `block` now.
     pub(crate) blocking_reads: AtomicUsize,
     /// The read budget of `0x04` sessions (ruling M4c-Q33).
@@ -412,6 +415,8 @@ impl Server {
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
             detached_bytes: Arc::new(Semaphore::new(crate::endpoints::DETACHED_BYTES)),
+            write_ips: IpSlots::default(),
+            writes: Arc::new(Semaphore::new(crate::endpoints::WRITES_MAX)),
             blocking_reads: AtomicUsize::new(0),
             listener_budget: Arc::new(Semaphore::new(LISTENER_BUDGET)),
             stop: CancellationToken::new(),
@@ -485,6 +490,13 @@ impl Server {
     #[must_use]
     pub fn detached_reads(&self) -> usize {
         crate::endpoints::DETACHED_MAX - self.0.detached.available_permits()
+    }
+
+    /// The writes served here that are in flight, each in a task of its own (rulings M4c-Q109,
+    /// Q110).
+    #[must_use]
+    pub fn detached_writes(&self) -> usize {
+        crate::endpoints::WRITES_MAX - self.0.writes.available_permits()
     }
 
     /// The reads waiting in a blocking query on this server now.

@@ -351,11 +351,11 @@ fn body_of(len: usize) -> Vec<u8> {
 }
 
 // req: ARC-6
-// ruling M4c-Q88: a body of at most 64 KiB reaches the endpoint released; a larger one keeps
-// its charge for the call.
+// ruling M4c-Q88, Q111: a body of at most 4 KiB reaches the endpoint released; a larger one
+// keeps its charge for the call.
 #[tokio::test(start_paused = true)]
 async fn small_bodies_reach_the_endpoint_released() {
-    assert_eq!(RELEASE_BODY_MAX, 64 << 10);
+    assert_eq!(RELEASE_BODY_MAX, 4 << 10);
     let (_client, mut s, stub) = recorded().await;
     for (seq, len) in [(1, RELEASE_BODY_MAX), (2, RELEASE_BODY_MAX + 1)] {
         assert_eq!(
