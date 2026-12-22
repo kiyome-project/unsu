@@ -6,9 +6,10 @@ use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
 use unsu_fsm::{Applied, IGNORE_UNKNOWN_FLAG, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{Snapshot, Table, TableIndexFor as _};
+use unsu_structs::go::quote;
 use unsu_structs::{
-    Coordinate, CoordinateUpdateRequest, DCSpecificRequest, DatacenterMap, IndexedCoordinates,
-    NodeSpecificRequest,
+    Coordinate, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest, DatacenterMap,
+    IndexedCoordinates, NodeSpecificRequest,
 };
 
 use super::{Served, WithMeta as _, entry, refused, unexpected};
@@ -32,6 +33,25 @@ fn listed<'a>(
     )
 }
 
+/// The entry of one checked update: `0x80 | 6`, a `CoordinateBatchUpdate` older servers skip
+/// (`snapshot.md` §5.1), then the msgpack `Coordinates` of one coordinate (`server.md` §8.1).
+fn update_entry(
+    r: &CoordinateUpdateRequest,
+    coord: &CoordinateCoordinate,
+) -> Result<Vec<u8>, ErrorReply> {
+    let batch = vec![Coordinate {
+        coord: Some(Box::new(coord.clone())),
+        node: r.node.clone(),
+        segment: r.segment.clone(),
+        ..Coordinate::default()
+    }];
+    let mut entry = entry(MessageType::CoordinateBatchUpdate, &Some(batch))?;
+    if let Some(kind) = entry.first_mut() {
+        *kind |= IGNORE_UNKNOWN_FLAG;
+    }
+    Ok(entry)
+}
+
 impl Server {
     /// Checks the coordinate and proposes it at once as a batch of one (ruling M4c-Q94); the
     /// reply `{}` comes after the commit. An unregistered node's update stores nothing
@@ -52,17 +72,16 @@ impl Server {
             // server.md §8.1
             return Err(ErrorReply::from("invalid coordinate".to_owned()).into());
         }
-        let batch = vec![Coordinate {
-            coord: Some(coord.clone()),
-            node: r.node.clone(),
-            segment: r.segment.clone(),
-            ..Coordinate::default()
-        }];
-        // snapshot.md §5.1: `0x80 | 6`, a `CoordinateBatchUpdate` older servers skip.
-        let mut entry = entry(MessageType::CoordinateBatchUpdate, &Some(batch))?;
-        if let Some(kind) = entry.first_mut() {
-            *kind |= IGNORE_UNKNOWN_FLAG;
+        // ruling: M4c-Q122: network segments are Enterprise.
+        if !r.segment.is_empty() {
+            // unsu text
+            return Err(ErrorReply::from(format!(
+                "network segment {} is not supported: Segment must be empty",
+                quote(&r.segment)
+            ))
+            .into());
         }
+        let entry = update_entry(r, coord)?;
         let committed = self.propose(entry).await.map_err(|e| refused("", e))?;
         match committed.applied {
             Applied::None => Ok(EMPTY_MAP.to_vec()),
@@ -113,5 +132,34 @@ impl Server {
             ..IndexedCoordinates::default()
         };
         encode_reply(Method::CoordinateNode, &reply.with_meta(&meta))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // req: WIRE-004
+    #[test]
+    fn update_entry_carries_the_ignore_flag() {
+        let coord = CoordinateCoordinate {
+            vec: Some(vec![0.5; DIMENSIONS]),
+            error: 1.5,
+            ..CoordinateCoordinate::default()
+        };
+        let r = CoordinateUpdateRequest {
+            node: "n1".into(),
+            ..CoordinateUpdateRequest::default()
+        };
+        let entry = update_entry(&r, &coord).unwrap();
+        // snapshot.md §5.1: `0x80 | 6`.
+        assert_eq!(entry[0], 0x86);
+        let batch: unsu_structs::Coordinates = kiyome_codec::from_slice(&entry[1..]).unwrap();
+        let want = Coordinate {
+            coord: Some(Box::new(coord)),
+            node: "n1".into(),
+            ..Coordinate::default()
+        };
+        assert_eq!(batch, Some(vec![want]));
     }
 }

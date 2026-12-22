@@ -140,6 +140,33 @@ fn incompatible_coordinate_is_refused() {
 
 // req: WIRE-004
 #[test]
+fn update_with_a_segment_is_refused() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, follower) = up(&c, &["n1"]).await?;
+        // ruling: M4c-Q122; http-api.md §7.1 shows `seg1`, which unsu refuses.
+        let body = enc(&CoordinateUpdateRequest {
+            node: "n1".into(),
+            segment: "seg1".into(),
+            coord: Some(Box::new(good())),
+            ..CoordinateUpdateRequest::default()
+        });
+        let text = "network segment \"seg1\" is not supported: Segment must be empty";
+        let before = indexes(&c, leader);
+        assert_eq!(refused(leader, "Coordinate.Update", &body).await, text);
+        assert_eq!(
+            refused(follower, "Coordinate.Update", &body).await,
+            format!("{PREFIX}{text}")
+        );
+        assert_eq!(indexes(&c, leader), before);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
 fn update_without_coord_answers_an_error_and_stays_up() {
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 3, &Opts::default());

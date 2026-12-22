@@ -18,6 +18,11 @@
 //!   host that reaches port 8300 can read and write KV entries, sessions and transactions over
 //!   `0x04`. A config that turns ACLs on (`acl.enabled`, or an `acl.default_policy` other than
 //!   `allow`) refuses start rather than run open. `verify_incoming` and network ACLs are the defence.
+//! - **Unauthenticated operator writes** (ruling M4c-Q121). Until ACLs exist, any host that
+//!   reaches port 8300 can remove servers from the Raft membership
+//!   (`Operator.RaftRemovePeerByID`, `ByAddress`) and replace the autopilot configuration
+//!   (`Operator.AutopilotSetConfiguration`), as in Consul with ACLs off. TLS with
+//!   `verify_incoming` is the defence.
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with

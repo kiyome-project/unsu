@@ -263,6 +263,82 @@ fn remove_peer_drops_the_leader() {
     sim.run().unwrap();
 }
 
+// req: WIRE-004
+#[test]
+fn remove_leader_through_a_follower_answers_leader_changed() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        // ruling: M4c-Q120: the follower sees the leader go before its reply comes, so it
+        // answers the M4c-Q83 text, and the removal has committed all the same.
+        let e = refused(
+            followers[0],
+            "Operator.RaftRemovePeerByID",
+            &remove(&id(leader), ""),
+        )
+        .await;
+        assert_eq!(e, format!("{PREFIX}the leader changed during the call"));
+        c.wait_leader(&followers).await?;
+        for i in &followers {
+            wait_until("two peers", || c.server(*i).unwrap().peers().len() == 2).await?;
+            assert!(!peers(*i).await.contains(&addr(leader)));
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn remove_last_voter_is_refused() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let own = c.server(1).unwrap().metrics().borrow().id;
+        let own = uuid::Uuid::from_u128(own).to_string();
+        // ruling: M4c-Q98; unsu text: openraft refuses an empty membership.
+        assert_eq!(
+            refused(1, "Operator.RaftRemovePeerByID", &remove(&own, "")).await,
+            "cannot remove the last voter of the Raft configuration"
+        );
+        assert_eq!(peers(1).await, [addr(1)]);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn concurrent_removal_is_refused_while_one_is_in_progress() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        let call = |gone: usize| {
+            tokio::spawn(async move {
+                let body = remove("", &addr(gone));
+                rpc(&addr(leader), "Operator.RaftRemovePeerByAddress", &body).await
+            })
+        };
+        let (a, b) = (call(followers[0]), call(followers[1]));
+        let mut answers = [a.await?, b.await?];
+        answers.sort_by_key(std::result::Result::is_err);
+        // unsu text: openraft refuses a second change before the first commits.
+        assert_eq!(answers[0].as_deref().unwrap(), EMPTY_MAP);
+        match &answers[1] {
+            Err(CallError::Remote(e)) => {
+                assert_eq!(e, "a Raft configuration change is in progress; try again");
+            }
+            other => panic!("{other:?}"),
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 /// http-api.md §7.4, rpc.md §9.17 q: a fresh configuration's values.
 fn defaults() -> AutopilotConfig {
     AutopilotConfig {
@@ -360,13 +436,20 @@ fn operator_reads_ignore_min_query_index() {
     let c = Cluster::start(&mut sim, 3, &named());
     sim.client("test", async move {
         let (leader, followers) = up(&c).await?;
-        // rpc.md §9.17 q: 2^40 and 3 s answer at once.
-        let body = enc(&DCSpecificRequest {
-            min_query_index: 1 << 40,
-            max_query_time: 3 * SECOND,
-            ..DCSpecificRequest::default()
-        });
-        for i in [leader, followers[0]] {
+        // rpc.md §9.17 q: 2^40 and 3 s answer at once, without and with `AllowStale`.
+        let body = |allow_stale| {
+            enc(&DCSpecificRequest {
+                min_query_index: 1 << 40,
+                max_query_time: 3 * SECOND,
+                allow_stale,
+                ..DCSpecificRequest::default()
+            })
+        };
+        for (i, stale) in [leader, followers[0]]
+            .into_iter()
+            .flat_map(|i| [(i, false), (i, true)])
+        {
+            let body = body(stale);
             for method in [
                 "Operator.RaftGetConfiguration",
                 "Operator.AutopilotGetConfiguration",
@@ -375,7 +458,7 @@ fn operator_reads_ignore_min_query_index() {
                 rpc(&addr(i), method, &body).await?;
                 assert!(
                     start.elapsed() <= AT_ONCE,
-                    "{method} on s{i}: {:?}",
+                    "{method} on s{i}, stale {stale}: {:?}",
                     start.elapsed()
                 );
             }
