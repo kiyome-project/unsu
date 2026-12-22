@@ -182,9 +182,9 @@ fn refuse(path: &Path, message: String) -> ConfigError {
     }
 }
 
-/// `path` as text: a regular file of at most [`MAX_FILE_BYTES`]. A FIFO or
+/// `path` as bytes: a regular file of at most [`MAX_FILE_BYTES`]. A FIFO or
 /// device is refused before it is opened, so reading cannot block.
-fn read_text(path: &Path) -> Result<Zeroizing<String>, ConfigError> {
+fn read_bytes(path: &Path) -> Result<Zeroizing<Vec<u8>>, ConfigError> {
     use std::io::Read as _;
     let meta = std::fs::metadata(path).map_err(|e| read_error(path, &e))?;
     if !meta.is_file() {
@@ -194,16 +194,32 @@ fn read_text(path: &Path) -> Result<Zeroizing<String>, ConfigError> {
     if meta.len() > MAX_FILE_BYTES {
         return Err(too_big());
     }
-    // The text may hold `encrypt`; it is zeroized when dropped.
-    let mut text = Zeroizing::new(String::new());
+    // The bytes may hold `encrypt` or a key; they are zeroized when dropped.
+    let mut bytes = Zeroizing::new(Vec::new());
     std::fs::File::open(path)
-        .and_then(|f| f.take(MAX_FILE_BYTES + 1).read_to_string(&mut text))
+        .and_then(|f| f.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
         .map_err(|e| read_error(path, &e))?;
     // The file may have grown since it was checked.
-    if u64::try_from(text.len()).map_or(true, |n| n > MAX_FILE_BYTES) {
+    if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_FILE_BYTES) {
         return Err(too_big());
     }
-    Ok(text)
+    Ok(bytes)
+}
+
+/// `path` as text, through [`read_bytes`].
+fn read_text(path: &Path) -> Result<Zeroizing<String>, ConfigError> {
+    let mut bytes = read_bytes(path)?;
+    match String::from_utf8(std::mem::take(&mut *bytes)) {
+        Ok(text) => Ok(Zeroizing::new(text)),
+        Err(e) => {
+            drop(Zeroizing::new(e.into_bytes()));
+            // The text of `std::io::Read::read_to_string`.
+            Err(refuse(
+                path,
+                "stream did not contain valid UTF-8".to_owned(),
+            ))
+        }
+    }
 }
 
 fn read(path: &Path, format: Format) -> Result<Map, ConfigError> {

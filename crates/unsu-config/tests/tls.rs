@@ -223,11 +223,72 @@ async fn ca_comes_from_ca_file_or_ca_path() {
     // A directory without certificates is no CA.
     std::fs::write(dir.path().join("README"), "no certificate here\n").unwrap();
     std::fs::create_dir(dir.path().join("sub")).unwrap();
+    // A binary, non-UTF-8 file holds no certificate either: skipped.
+    std::fs::write(dir.path().join("blob.der"), [0xff, 0xfe, 0x00, 0x80, 0xc3]).unwrap();
     assert_eq!(rpc_tls(&config(&hcl)).unwrap_err().to_string(), no_ca);
 
     std::fs::copy(pki.path("ca.pem"), dir.path().join("ca.crt")).unwrap();
     let tls = rpc_tls(&config(&hcl)).unwrap().unwrap();
     handshake(&tls, Arc::clone(&tls.client)).await.unwrap();
+
+    // A malformed certificate block still fails, naming the file.
+    std::fs::write(
+        dir.path().join("bad.pem"),
+        "-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n",
+    )
+    .unwrap();
+    let e = rpc_tls(&config(&hcl)).unwrap_err().to_string();
+    assert!(e.ends_with("bad.pem: no valid PEM certificate"), "{e}");
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn ca_file_takes_precedence_over_ca_path() {
+    // ruling M4c-Q46: the effective `ca_file` wins; `ca_path` is read only
+    // when it is unset, and the two are never combined.
+    let a = Pki::new();
+    let b = Pki::new();
+    let b_dir = tempfile::tempdir().unwrap();
+    std::fs::copy(b.path("ca.pem"), b_dir.path().join("b.pem")).unwrap();
+    let path = |p: &Path| p.display().to_string();
+    let pair = format!(
+        "    cert_file = \"{}\"\n    key_file = \"{}\"\n",
+        path(&a.path("cert.pem")),
+        path(&a.path("key.pem"))
+    );
+    let same_block = format!(
+        "tls {{\n  internal_rpc {{\n{pair}    ca_file = \"{}\"\n    ca_path = \"{}\"\n    verify_incoming = true\n  }}\n}}",
+        path(&a.path("ca.pem")),
+        path(b_dir.path())
+    );
+    let inherited = format!(
+        "tls {{\n  defaults {{\n{pair}    ca_path = \"{}\"\n  }}\n  internal_rpc {{\n    ca_file = \"{}\"\n    verify_incoming = true\n  }}\n}}",
+        path(b_dir.path()),
+        path(&a.path("ca.pem"))
+    );
+    let b_tls = rpc_tls(&config(&b.block("internal_rpc", &b.path("key.pem"), "")))
+        .unwrap()
+        .unwrap();
+    for hcl in [same_block, inherited] {
+        let tls = rpc_tls(&config(&hcl)).unwrap().unwrap();
+        // A peer signed by A is accepted.
+        handshake(&tls, Arc::clone(&tls.client)).await.unwrap();
+        // A client certificate signed by B is refused by the server ...
+        let e = handshake(&tls, a.client(Some(&b), &[&TLS13, &TLS12]))
+            .await
+            .unwrap_err();
+        assert!(e.starts_with("server:"), "{e}");
+        // ... and a server certificate signed by B by the client.
+        let to_b = RpcTls {
+            server: Arc::clone(&b_tls.server),
+            client: Arc::clone(&tls.client),
+            server_name: tls.server_name.clone(),
+            verify_incoming: false,
+            verify_server_hostname: false,
+        };
+        let e = handshake(&to_b, Arc::clone(&tls.client)).await.unwrap_err();
+        assert!(e.starts_with("client:"), "{e}");
+    }
 }
 
 // req: WIRE-006

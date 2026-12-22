@@ -13,7 +13,7 @@ use rustls::{ClientConfig, RootCertStore, ServerConfig};
 
 use crate::config::Config;
 use crate::error::ConfigError;
-use crate::{dir_files, read_text, refuse};
+use crate::{dir_files, read_bytes, refuse};
 
 /// The server and client TLS configs of the RPC port.
 pub struct RpcTls {
@@ -55,11 +55,12 @@ pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     // ruling: M4c-Q45. Outgoing Raft TLS verifies the server even with
     // `verify_outgoing = false` (M4c-Q22): Raft runs only between unsu
     // servers (WIRE-005), so the CA is required.
+    // ruling: M4c-Q46. The effective `ca_file` wins over `ca_path`; the
+    // two are never combined, so the trust store is never widened.
     let mut ca = Vec::new();
     if let Some(ca_file) = &t.ca_file {
         ca.push((ca_file.clone(), certs(ca_file)?));
-    }
-    if let Some(ca_path) = &t.ca_path {
+    } else if let Some(ca_path) = &t.ca_path {
         for file in dir_files(ca_path)? {
             let found = pem_certs(&file)?;
             if !found.is_empty() {
@@ -86,10 +87,10 @@ pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     let roots = Arc::new(roots);
     let chain = certs(cert_file)?;
     let key = {
-        let text = read_text(key_file)?;
+        let bytes = read_bytes(key_file)?;
         // The PEM error can quote the file, so only the path is reported.
         // unsu text
-        PrivateKeyDer::from_pem_slice(text.as_bytes())
+        PrivateKeyDer::from_pem_slice(&bytes)
             .map_err(|_| refuse(key_file, "no valid PEM private key".to_owned()))?
     };
     // unsu text
@@ -157,8 +158,10 @@ fn certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, ConfigError> {
 
 /// The PEM certificates of `path`, perhaps none; malformed PEM fails.
 fn pem_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, ConfigError> {
-    let text = read_text(path)?;
-    CertificateDer::pem_slice_iter(text.as_bytes())
+    // Bytes, not text: a binary file in `ca_path` holds no certificate and
+    // is skipped, while a malformed PEM certificate block still fails.
+    let bytes = read_bytes(path)?;
+    CertificateDer::pem_slice_iter(&bytes)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| refuse(path, NO_CERT.to_owned()))
 }

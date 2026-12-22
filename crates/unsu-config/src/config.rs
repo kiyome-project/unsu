@@ -156,7 +156,8 @@ pub struct Limits {
 pub struct Tls {
     /// `ca_file`.
     pub ca_file: Option<PathBuf>,
-    /// `ca_path`, a directory of CA certificates.
+    /// `ca_path`, a directory of CA certificates; used only when `ca_file`
+    /// is unset (ruling M4c-Q46).
     pub ca_path: Option<PathBuf>,
     /// `cert_file`.
     pub cert_file: Option<PathBuf>,
