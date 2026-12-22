@@ -21,6 +21,8 @@
 #               10.89.244.0/24) with static IPs and joins by IP only. No port is published and there
 #               is no forwarder: the tests run on that network at 10.89.244.50
 #               (NETWORK=unsu_gossip IP=10.89.244.50 ./dev ...). Each agent's HTTP is on its own :8500.
+#               One test run per `up`: the joiner's retry_join stops after its first success, so a
+#               rerun needs `down -v`, then `up -d`.
 
 name: unsu
 

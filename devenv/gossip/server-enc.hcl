@@ -9,3 +9,4 @@ enable_local_script_checks = false
 bootstrap_expect = 1
 # M4b-Q14: base64 of "unsu-test-key-not-a-secret-00001" (config.md section 9.6), not a secret.
 encrypt = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE="
+disable_update_check = true # no egress: never reach checkpoint-api

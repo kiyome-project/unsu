@@ -7,3 +7,4 @@ log_level   = "INFO"
 enable_script_checks       = false
 enable_local_script_checks = false
 bootstrap_expect = 1
+disable_update_check = true # no egress: never reach checkpoint-api

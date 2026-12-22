@@ -2,7 +2,8 @@
 //! `gossip`). Run only through `NETWORK=unsu_gossip IP=10.89.244.50 ./dev cargo nextest run -p
 //! unsu-agent --run-ignored only --test-threads 1`, so the test container sits on the internal
 //! network at the address the agents know, and no agent gains egress. One test at a time, so no
-//! node refutes another's state.
+//! node refutes another's state. A rerun needs a fresh pool: `./dev compose --profile gossip
+//! down -v`, then `up -d` (the joiner's `retry_join` stops after its first success).
 
 #![allow(
     clippy::unwrap_used,
@@ -157,7 +158,7 @@ async fn get(host: &str, path: &str) -> Option<Value> {
         let mut s = TcpStream::connect((host, 8500)).await.ok()?;
         s.write_all(req.as_bytes()).await.ok()?;
         let mut raw = Vec::new();
-        s.read_to_end(&mut raw).await.ok()?;
+        s.take(1 << 20).read_to_end(&mut raw).await.ok()?; // 1 MiB
         Some(raw)
     })
     .await
@@ -179,13 +180,15 @@ fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     loop {
         let eol = b.windows(2).position(|w| w == b"\r\n")?;
-        let size = std::str::from_utf8(&b[..eol]).ok()?.split(';').next()?;
+        let size = std::str::from_utf8(b.get(..eol)?).ok()?.split(';').next()?;
         let n = usize::from_str_radix(size.trim(), 16).ok()?;
         if n == 0 {
             return Some(out);
         }
-        out.extend_from_slice(b.get(eol + 2..eol + 2 + n)?);
-        b = b.get(eol + 4 + n..)?;
+        let start = eol.checked_add(2)?;
+        let stop = start.checked_add(n)?;
+        out.extend_from_slice(b.get(start..stop)?);
+        b = b.get(stop.checked_add(2)?..)?;
     }
 }
 
@@ -285,9 +288,12 @@ async fn joins_consul_pool(
     })
     .await;
 
-    // ADR-0004: still alive after 35 s of probing.
-    tokio::time::sleep(35 * S).await;
-    consul_status(host, name, 1, S).await;
+    // ADR-0004: alive on every sample through 35 s of probing.
+    for _ in 0..35 {
+        tokio::time::sleep(S).await;
+        let m = consul_member(host, name).await.expect("listed");
+        assert_eq!(m["Status"], 1, "{m}");
+    }
     let c = pool
         .coordinate_of(server)
         .expect("a coordinate of the server");
@@ -371,14 +377,18 @@ async fn plaintext_member_is_refused_by_the_encrypted_pool() {
         "{err}"
     );
     // The same plaintext push/pull, with the reply opened by the key: Consul's text (§7).
-    let mut s = TcpStream::connect((SERVER_ENC, 8301)).await.unwrap();
     let request = encode_push_pull(&PushPull {
         join: true,
         ..PushPull::default()
     });
     let request = Framing::new().seal_stream(&request).unwrap();
-    s.write_all(&request).await.unwrap();
-    let reply = keyed().read_stream_reply(&mut s).await.unwrap();
+    let reply = tokio::time::timeout(10 * S, async {
+        let mut s = TcpStream::connect((SERVER_ENC, 8301)).await.unwrap();
+        s.write_all(&request).await.unwrap();
+        keyed().read_stream_reply(&mut s).await.unwrap()
+    })
+    .await
+    .expect("the err reply within 10 s");
     let Msg::Err(e) = decode(&reply).unwrap() else {
         panic!("not an err reply: {reply:?}");
     };
@@ -429,6 +439,7 @@ async fn long_lzw_stream_is_accepted_by_consul() {
         nodes: Vec::new(),
         user_state: state,
     });
+    // A lower bound on the bytes sent: the event buffer travels whole (§12.4), plus the nodes.
     let compressed = lzw_compress(&push_pull).len();
     assert!(compressed > 8192, "{compressed}");
 
@@ -438,11 +449,13 @@ async fn long_lzw_stream_is_accepted_by_consul() {
     pool.shutdown().await;
 }
 
-/// `TokioTransport` that drops all traffic with `peer` while `cut` is on.
+/// `TokioTransport` that drops all traffic with `peer` while `cut` is on, and streams `peer`
+/// opens to it while `inbound` is on.
 #[derive(Clone)]
 struct Partition {
     peer: IpAddr,
     cut: Arc<AtomicBool>,
+    inbound: Arc<AtomicBool>,
 }
 
 impl Partition {
@@ -475,7 +488,8 @@ impl Transport for Partition {
     async fn accept(&self, l: &TcpListener) -> io::Result<(TcpStream, SocketAddr)> {
         loop {
             let (s, from) = TokioTransport.accept(l).await?;
-            if !self.blocks(from.ip()) {
+            let inbound = from.ip() == self.peer && self.inbound.load(Ordering::SeqCst);
+            if !self.blocks(from.ip()) && !inbound {
                 return Ok((s, from));
             }
         }
@@ -507,10 +521,14 @@ impl Transport for Partition {
 async fn late_partition_heals_through_reconnect() {
     leader(SERVER_HEAL).await;
     let (name, server) = ("kiyome-heal", "gossip-server-heal");
-    let cut = Arc::new(AtomicBool::new(false));
+    let (cut, inbound) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
     let t = Partition {
         peer: SERVER_HEAL.parse().unwrap(),
         cut: cut.clone(),
+        inbound: inbound.clone(),
     };
     let tags = tags("gossip-heal", "00000000-0000-4000-8000-000000000106");
     let (pool, _events) = start(t, name, 8351, tags, false).await;
@@ -523,10 +541,14 @@ async fn late_partition_heals_through_reconnect() {
     pool_status(&pool, server, MemberStatus::Failed, 120 * S).await;
     // gossip.md §9.1: past the 30 s gossip-to-the-dead window, so only a reconnect (§13.6) heals.
     tokio::time::sleep(45 * S).await;
+    // Consul's reconnect streams stay refused, so only kiyome's own reconnect can heal; UDP is
+    // open both ways.
+    inbound.store(true, Ordering::SeqCst);
     cut.store(false, Ordering::SeqCst);
 
-    let end = tokio::time::Instant::now() + 75 * S;
-    consul_status(SERVER_HEAL, name, 1, 75 * S).await;
+    // §9.2: one 30 s reconnect tick (probability 1 with one failed member, §13.6), plus slack.
+    let end = tokio::time::Instant::now() + 40 * S;
+    consul_status(SERVER_HEAL, name, 1, 40 * S).await;
     pool_status(
         &pool,
         server,
@@ -534,6 +556,7 @@ async fn late_partition_heals_through_reconnect() {
         end - tokio::time::Instant::now(),
     )
     .await;
+    inbound.store(false, Ordering::SeqCst);
     pool.leave().await.unwrap();
     pool.shutdown().await;
 }
