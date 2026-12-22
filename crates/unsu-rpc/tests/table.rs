@@ -29,9 +29,6 @@ use unsu_rpc::{
     GO_RAFT_REASON_ALPN_RAFT, RAFT_BYTE, Route, authorize_server_conn, dispatch_table,
 };
 
-/// ruling: M4c-Q19.
-const NOT_YET: &str = "not served before M4c-2";
-
 /// Dials native TLS (`rpc.md` §8.4) offering `alpn`; returns what the server sent until it
 /// closed, or the handshake error.
 async fn native(pki: &Pki, alpn: &str) -> io::Result<Vec<u8>> {
@@ -355,9 +352,9 @@ async fn gossip_alpn_fails_with_alert_120() {
 }
 
 // req: WIRE-006
-// ruling M4c-Q19: gRPC is refused until M4c-2; the snapshot stream is served (Task 26).
+// The snapshot stream is served (Task 26), and so is internal gRPC (ruling M4c-Q138).
 #[test]
-fn snapshot_is_served_and_grpc_refused() {
+fn snapshot_and_grpc_are_served() {
     let pki = Arc::new(Pki::new());
     let mut sim = sim();
     let server = Server::start(
@@ -377,15 +374,11 @@ fn snapshot_is_served_and_grpc_refused() {
         assert_eq!(upgraded(&pki, 0x08).await, b"");
         assert_eq!(native(&pki, "consul/rpc-grpc").await.unwrap(), b"");
         let r = s.wait_reports(6).await;
-        for r in &r[..3] {
-            assert_eq!(
-                (r.route, &r.closed),
-                (Some(Route::Snapshot), &None),
-                "{r:?}"
-            );
-        }
-        for r in &r[3..] {
-            assert_eq!(refused(r), NOT_YET);
+        for (r, route) in r
+            .iter()
+            .zip([Route::Snapshot, Route::Grpc].map(|x| [x; 3]).concat())
+        {
+            assert_eq!((r.route, &r.closed), (Some(route), &None), "{r:?}");
         }
         Ok(())
     });

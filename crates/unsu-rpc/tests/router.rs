@@ -126,18 +126,14 @@ async fn rpc_layer_errors_match_section_9_2() {
             "Internal.NodeDump",
             "rpc: can't find service Internal.NodeDump",
         ),
-        // rulings M4c-Q20, Q87: the Operator methods that need autopilot state wait for Task 31.
         (
             "PreparedQuery.Nope",
             "rpc: can't find method PreparedQuery.Nope",
         ),
+        // rpc.md §8.3: a server-to-server method; ruling M4c-Q20: unsu does not serve it.
         (
-            "Operator.ServerHealth",
-            "rpc: can't find method Operator.ServerHealth",
-        ),
-        (
-            "Operator.AutopilotState",
-            "rpc: can't find method Operator.AutopilotState",
+            "Status.RaftStats",
+            "rpc: can't find method Status.RaftStats",
         ),
     ];
     for (seq, (sm, text)) in (1..).zip(cases) {
@@ -250,7 +246,7 @@ async fn status_replies_match_section_9_3() {
 }
 
 // req: WIRE-004
-// rpc.md §5.1: the 39 methods unsu serves after Task 30, each parsed back from its name.
+// rpc.md §5.1: the 41 methods unsu serves after Task 31, each parsed back from its name.
 #[test]
 fn every_method_name_parses_back() {
     let names = Method::ALL.map(Method::name);
@@ -295,6 +291,8 @@ fn every_method_name_parses_back() {
             "Operator.RaftRemovePeerByAddress",
             "Operator.AutopilotGetConfiguration",
             "Operator.AutopilotSetConfiguration",
+            "Operator.ServerHealth",
+            "Operator.AutopilotState",
             "Operator.FeatureGateGet",
         ]
     );
@@ -349,6 +347,8 @@ fn method_classes_follow_section_9_4() {
         (OperatorRaftRemovePeerByAddress, Class::Write),
         (OperatorAutopilotGetConfiguration, Class::Read),
         (OperatorAutopilotSetConfiguration, Class::Write),
+        (OperatorServerHealth, Class::Read),
+        (OperatorAutopilotState, Class::Read),
         (OperatorFeatureGateGet, Class::Read),
     ];
     assert_eq!(want.map(|(m, _)| m), Method::ALL);
@@ -435,6 +435,34 @@ fn execute_and_explain_never_block() {
     }
 }
 
+// req: WIRE-004, RFT-005
+// rulings: M4c-Q108, Q137: the autopilot replies are reads computed on each call, never
+// blocking; `AllowStale` and `RequireConsistent` act as for any read.
+#[test]
+fn autopilot_reads_never_block() {
+    let r = Box::new(DCSpecificRequest {
+        min_query_index: 5,
+        max_query_time: 3_000_000_000,
+        allow_stale: true,
+        require_consistent: true,
+        ..DCSpecificRequest::default()
+    });
+    for request in [
+        Request::OperatorServerHealth(r.clone()),
+        Request::OperatorAutopilotState(r),
+    ] {
+        assert_eq!(
+            request.read_options(),
+            Some(ReadOptions {
+                min_query_index: 0,
+                max_query_time: 0,
+                allow_stale: true,
+                require_consistent: true,
+            })
+        );
+    }
+}
+
 /// A `KVS.Get` body of exactly `len` bytes, padded in its key.
 fn body_of(len: usize) -> Vec<u8> {
     (len.saturating_sub(512)..len)
@@ -509,6 +537,8 @@ async fn nil_body_is_the_default_request() {
         Request::OperatorRaftRemovePeerByAddress(Box::default()),
         Request::OperatorAutopilotGetConfiguration(Box::default()),
         Request::OperatorAutopilotSetConfiguration(Box::default()),
+        Request::OperatorServerHealth(Box::default()),
+        Request::OperatorAutopilotState(Box::default()),
         Request::OperatorFeatureGateGet(Box::default()),
     ];
     let (_client, mut s, stub) = recorded().await;

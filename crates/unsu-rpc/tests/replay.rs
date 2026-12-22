@@ -167,12 +167,16 @@ impl Router for AllOk {
 #[test]
 fn replays_rpc_port_captures() {
     use Want::{Refused, Served, TlsHandshake};
-    let not_yet = Refused("not served before M4c-2"); // ruling: M4c-Q19
     let go_raft = Refused(GO_RAFT_REASON_0X01);
     // rpc.md §8.5, in capture order: the type byte, the outcome, the c2s yamux counts and the
     // s2c window updates with ACK.
     let conns: [(&str, u8, Want, Option<Session>); 9] = [
-        ("plain/client-to-server-2/000", 0x08, not_yet, None),
+        (
+            "plain/client-to-server-2/000",
+            0x08,
+            Served(Route::Grpc),
+            None,
+        ),
         (
             "plain/client-to-server-2/001",
             0x04,
@@ -193,7 +197,12 @@ fn replays_rpc_port_captures() {
             Served(Route::Rpc),
             Some(((3, 17, vec![1, 3, 5]), 3)),
         ),
-        ("plain/server-2-to-server-1/001", 0x08, not_yet, None),
+        (
+            "plain/server-2-to-server-1/001",
+            0x08,
+            Served(Route::Grpc),
+            None,
+        ),
         ("tls/client-to-server/000", 0x03, TlsHandshake, None),
         ("tls/client-to-server/001", 0x03, TlsHandshake, None),
     ];

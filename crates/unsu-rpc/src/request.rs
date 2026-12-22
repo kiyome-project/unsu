@@ -114,6 +114,10 @@ pub enum Request {
     OperatorAutopilotGetConfiguration(Box<DCSpecificRequest>),
     /// `Operator.AutopilotSetConfiguration`.
     OperatorAutopilotSetConfiguration(Box<AutopilotSetConfigRequest>),
+    /// `Operator.ServerHealth`.
+    OperatorServerHealth(Box<DCSpecificRequest>),
+    /// `Operator.AutopilotState`.
+    OperatorAutopilotState(Box<DCSpecificRequest>),
     /// `Operator.FeatureGateGet`.
     OperatorFeatureGateGet(Box<FeatureGateGetRequest>),
 }
@@ -185,6 +189,8 @@ impl Request {
             Self::OperatorRaftRemovePeerByAddress(_) => Method::OperatorRaftRemovePeerByAddress,
             Self::OperatorAutopilotGetConfiguration(_) => Method::OperatorAutopilotGetConfiguration,
             Self::OperatorAutopilotSetConfiguration(_) => Method::OperatorAutopilotSetConfiguration,
+            Self::OperatorServerHealth(_) => Method::OperatorServerHealth,
+            Self::OperatorAutopilotState(_) => Method::OperatorAutopilotState,
             Self::OperatorFeatureGateGet(_) => Method::OperatorFeatureGateGet,
         }
     }
@@ -200,7 +206,9 @@ impl Request {
             | Self::CoordinateListNodes(r)
             | Self::PreparedQueryList(r)
             | Self::OperatorRaftGetConfiguration(r)
-            | Self::OperatorAutopilotGetConfiguration(r) => &r.datacenter,
+            | Self::OperatorAutopilotGetConfiguration(r)
+            | Self::OperatorServerHealth(r)
+            | Self::OperatorAutopilotState(r) => &r.datacenter,
             Self::CatalogRegister(r) => &r.datacenter,
             Self::CatalogDeregister(r) => &r.datacenter,
             Self::CatalogListDatacenters(_) | Self::CoordinateListDatacenters(_) => "",
@@ -258,15 +266,17 @@ impl Request {
                 ..read_options!(r)?
             }),
             Self::OperatorFeatureGateGet(r) => read_options!(r),
-            // ruling: M4c-Q99: not index-based, so never blocking (rpc.md §9.17 q).
-            Self::OperatorRaftGetConfiguration(r) | Self::OperatorAutopilotGetConfiguration(r) => {
-                Some(ReadOptions {
-                    min_query_index: 0,
-                    max_query_time: 0,
-                    allow_stale: r.allow_stale,
-                    require_consistent: r.require_consistent,
-                })
-            }
+            // ruling: M4c-Q99: not index-based, so never blocking (rpc.md §9.17 q); rulings
+            // M4c-Q108, Q137: the autopilot replies are computed on each call.
+            Self::OperatorRaftGetConfiguration(r)
+            | Self::OperatorAutopilotGetConfiguration(r)
+            | Self::OperatorServerHealth(r)
+            | Self::OperatorAutopilotState(r) => Some(ReadOptions {
+                min_query_index: 0,
+                max_query_time: 0,
+                allow_stale: r.allow_stale,
+                require_consistent: r.require_consistent,
+            }),
             Self::StatusLeader(_)
             | Self::StatusPeers(_)
             | Self::CatalogRegister(_)
@@ -340,6 +350,8 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
         Method::OperatorAutopilotSetConfiguration => {
             Request::OperatorAutopilotSetConfiguration(decode_body(body)?)
         }
+        Method::OperatorServerHealth => Request::OperatorServerHealth(decode_body(body)?),
+        Method::OperatorAutopilotState => Request::OperatorAutopilotState(decode_body(body)?),
         Method::OperatorFeatureGateGet => Request::OperatorFeatureGateGet(decode_body(body)?),
     })
 }

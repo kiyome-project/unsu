@@ -36,6 +36,10 @@ unsu-testkit = { path = "crates/unsu-testkit" }
 
 # runtime
 anyhow = "1.0.104"
+# internal gRPC on 0x08: HTTP/2 with prior knowledge (ruling M4c-Q138); `http` and `bytes` are its types
+bytes = "1.12.2"
+h2 = "0.4.21"
+http = "1.6.0"
 clap = { version = "4.6.7", features = ["derive"] }
 # kiyome-snapshot's gzip; unsu-server reads a user archive to its end (ruling M4c-Q115)
 flate2 = "1.1.10"

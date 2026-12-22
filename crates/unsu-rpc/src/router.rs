@@ -90,6 +90,10 @@ pub enum Method {
     OperatorAutopilotGetConfiguration,
     /// `Operator.AutopilotSetConfiguration`.
     OperatorAutopilotSetConfiguration,
+    /// `Operator.ServerHealth`.
+    OperatorServerHealth,
+    /// `Operator.AutopilotState`.
+    OperatorAutopilotState,
     /// `Operator.FeatureGateGet` (`rpc.md` §9.13).
     OperatorFeatureGateGet,
 }
@@ -107,7 +111,7 @@ pub enum Class {
 
 impl Method {
     /// Every method, in `rpc.md` §5.1 order.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 41] = [
         Self::StatusLeader,
         Self::StatusPeers,
         Self::CatalogRegister,
@@ -146,6 +150,8 @@ impl Method {
         Self::OperatorRaftRemovePeerByAddress,
         Self::OperatorAutopilotGetConfiguration,
         Self::OperatorAutopilotSetConfiguration,
+        Self::OperatorServerHealth,
+        Self::OperatorAutopilotState,
         Self::OperatorFeatureGateGet,
     ];
 
@@ -191,6 +197,8 @@ impl Method {
             Self::OperatorRaftRemovePeerByAddress => "Operator.RaftRemovePeerByAddress",
             Self::OperatorAutopilotGetConfiguration => "Operator.AutopilotGetConfiguration",
             Self::OperatorAutopilotSetConfiguration => "Operator.AutopilotSetConfiguration",
+            Self::OperatorServerHealth => "Operator.ServerHealth",
+            Self::OperatorAutopilotState => "Operator.AutopilotState",
             Self::OperatorFeatureGateGet => "Operator.FeatureGateGet",
         }
     }
@@ -227,6 +235,8 @@ impl Method {
             | Self::PreparedQueryExplain
             | Self::OperatorRaftGetConfiguration
             | Self::OperatorAutopilotGetConfiguration
+            | Self::OperatorServerHealth
+            | Self::OperatorAutopilotState
             | Self::OperatorFeatureGateGet => Class::Read,
             Self::CatalogRegister
             | Self::CatalogDeregister

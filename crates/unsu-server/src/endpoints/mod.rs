@@ -1,6 +1,7 @@
 //! The RPC endpoints (`rpc.md` §5.1): the datacenter check, the route to the leader
 //! (`rpc.md` §9.3, §9.4), then the method.
 
+mod autopilot;
 mod catalog;
 mod coordinate;
 mod filter;
@@ -25,7 +26,8 @@ use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{
-    Class, FORWARDED, Method, NO_LEADER, NO_PATH, Request, status_leader_reply, status_peers_reply,
+    Class, FORWARDED, Method, NO_LEADER, NO_PATH, Request, encode_reply, status_leader_reply,
+    status_peers_reply,
 };
 use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
@@ -474,6 +476,13 @@ impl Server {
             Request::OperatorRaftRemovePeerByAddress(r) => self.remove_peer(r, false).await,
             Request::OperatorAutopilotGetConfiguration(_) => Ok(self.autopilot_get()?),
             Request::OperatorAutopilotSetConfiguration(r) => self.autopilot_set(r).await,
+            Request::OperatorServerHealth(_) => {
+                Ok(encode_reply(Method::OperatorServerHealth, &self.health())?)
+            }
+            Request::OperatorAutopilotState(_) => Ok(encode_reply(
+                Method::OperatorAutopilotState,
+                &self.autopilot_state(),
+            )?),
             Request::OperatorFeatureGateGet(r) => Ok(self.feature_gate_get(r).await?),
         }
     }
