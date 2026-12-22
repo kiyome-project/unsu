@@ -251,14 +251,7 @@ async fn serve(server: &Server, io: &mut Io, raw: &[u8]) -> Result<(), String> {
             answer(io, &reply, idle).await
         }
         Leader::Other(addr) => {
-            // The leader proposes the archive in parts, each within propose_timeout, then
-            // waits for the Restore entry (ruling M4c-Q101).
-            let parts = u32::try_from(archive.len().div_ceil(RESTORE_PART) + 1).unwrap_or(u32::MAX);
-            let wait = server
-                .0
-                .propose_timeout
-                .saturating_mul(parts)
-                .saturating_add(idle);
+            let wait = first_byte_wait(server, u64::try_from(archive.len()).unwrap_or(u64::MAX));
             relay_restore(server, io, &addr, raw, archive, wait).await
         }
     }
@@ -368,6 +361,8 @@ async fn save(
     let (_slot, saved) = tokio::task::spawn_blocking(move || (slot, machine.save_user()))
         .await
         .map_err(|e| e.to_string())?;
+    #[cfg(test)]
+    tokio::time::sleep(tests::save_delay()).await;
     let (archive, index) = match saved {
         Ok(saved) => saved,
         Err(e) => return answer(io, &failure(e.to_string())?, idle).await,
@@ -403,9 +398,9 @@ async fn dial_leader(
     Ok(leader)
 }
 
-/// Copies `from` to the client until `from` ends or fails, each read within `wait`; sets
-/// `copied` once a byte reached the client. Returns how `from` ended: the bytes read before an
-/// error are passed on first (review I1).
+/// Copies `from` to the client until `from` ends or fails, the first read within `wait`, the
+/// others within `idle`; sets `copied` once a byte reached the client. Returns how `from` ended:
+/// the bytes read before an error are passed on first (review I1).
 async fn relay(
     io: &mut Io,
     from: &mut (impl AsyncRead + Unpin),
@@ -415,13 +410,30 @@ async fn relay(
 ) -> Result<(), String> {
     let mut buf = vec![0; CHUNK];
     loop {
-        let n = match read_some(from, &mut buf, wait).await? {
+        let within = if copied.load(Ordering::Relaxed) {
+            idle
+        } else {
+            wait
+        };
+        let n = match read_some(from, &mut buf, within).await? {
             0 => return Ok(()),
             n => n,
         };
         copied.store(true, Ordering::Relaxed);
         write(io, buf.get(..n).unwrap_or_default(), idle).await?;
     }
+}
+
+/// How long a relay waits for the leader's first byte when the leader proposes an archive of
+/// `len` bytes: each part within `propose_timeout`, then the `Restore` entry (ruling M4c-Q101),
+/// and the client timeout on top.
+fn first_byte_wait(server: &Server, len: u64) -> Duration {
+    let parts = len.div_ceil(RESTORE_PART as u64).saturating_add(1);
+    server
+        .0
+        .propose_timeout
+        .saturating_mul(u32::try_from(parts).unwrap_or(u32::MAX))
+        .saturating_add(server.0.config.limits.rpc_client_timeout)
 }
 
 /// Ends a relay: a client that got none of the leader's reply gets the error after Consul's
@@ -471,9 +483,12 @@ async fn relay_save(
         leader.shutdown().await.map_err(|e| e.to_string())?;
         Ok::<_, String>(leader)
     };
+    // Final review M9: the leader builds the whole archive before its first byte; it is given
+    // the time a restore at this server's bound would take, as its build has no bound of its own.
+    let wait = first_byte_wait(server, server.0.machine.user_bound());
     let copied = AtomicBool::new(false);
     let end = match sent.await {
-        Ok(mut leader) => relay(io, &mut leader, idle, idle, &copied).await,
+        Ok(mut leader) => relay(io, &mut leader, wait, idle, &copied).await,
         Err(e) => Err(e),
     };
     finish(io, copied.load(Ordering::Relaxed), end, idle).await
@@ -572,9 +587,21 @@ fn restore_text(e: &RestoreError, cut: bool) -> String {
 mod tests {
     #![allow(clippy::unwrap_used)] // test-only
 
+    use std::cell::Cell;
+
     use tokio::sync::Semaphore;
 
     use super::*;
+    use crate::support::{Cluster, Opts, addr, sim, snapshot_call, snapshot_header};
+
+    thread_local! {
+        /// How long a save on this thread waits after its build, before its first byte.
+        static SAVE_DELAY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    }
+
+    pub(super) fn save_delay() -> Duration {
+        SAVE_DELAY.with(Cell::get)
+    }
 
     /// A stream over `data` that counts its reads.
     struct Counting<'a> {
@@ -687,5 +714,30 @@ mod tests {
             v.resize(v.len() + room, 0);
         }
         assert_eq!(v.capacity(), limit);
+    }
+
+    // req: WIRE-004, SNAP-001
+    #[test]
+    fn relayed_save_waits_for_a_slow_leader() {
+        // Final review M9: the leader builds for longer than the client timeout.
+        let mut sim = sim(120);
+        let opts = Opts {
+            hcl: "limits {\n  rpc_client_timeout = \"2s\"\n}".into(),
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 3, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let f = c.all().into_iter().find(|i| *i != l).unwrap();
+            SAVE_DELAY.with(|d| d.set(Duration::from_secs(5)));
+            let header = snapshot_header(SAVE, false, "dc1");
+            let (reply, archive) = snapshot_call(&addr(f), &header, None, true).await?;
+            SAVE_DELAY.with(|d| d.set(Duration::ZERO));
+            assert_eq!(reply.error, "");
+            kiyome_snapshot::read_archive(&archive[..])?;
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 }
