@@ -726,6 +726,220 @@ impl GoZero for AutopilotSetConfigRequest {
     }
 }
 
+/// Go `AutopilotStateReply`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AutopilotStateReply {
+    /// Wire key `Ext`, Go type `interface{}`.
+    #[serde(rename = "Ext")]
+    pub ext: Opaque,
+    /// Wire key `FailureTolerance`, Go type `int`.
+    #[serde(rename = "FailureTolerance")]
+    pub failure_tolerance: i64,
+    /// Wire key `Healthy`, Go type `bool`.
+    #[serde(rename = "Healthy")]
+    pub healthy: bool,
+    /// Wire key `Leader`, Go type `string`.
+    #[serde(rename = "Leader")]
+    pub leader: String,
+    /// Wire key `Servers`, Go type `map[string]AutopilotStateServer`.
+    #[serde(rename = "Servers")]
+    pub servers: Option<IndexMap<String, AutopilotStateServer>>,
+    /// Wire key `Voters`, Go type `[]string`.
+    #[serde(rename = "Voters")]
+    pub voters: Option<Vec<String>>,
+}
+
+impl Serialize for AutopilotStateReply {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AutopilotStateReply", 6)?;
+        st.serialize_field("Ext", &self.ext)?;
+        st.serialize_field("FailureTolerance", &self.failure_tolerance)?;
+        st.serialize_field("Healthy", &self.healthy)?;
+        st.serialize_field("Leader", &self.leader)?;
+        st.serialize_field("Servers", &self.servers)?;
+        st.serialize_field("Voters", &self.voters)?;
+        st.end()
+    }
+}
+
+impl GoZero for AutopilotStateReply {
+    fn is_go_zero(&self) -> bool {
+        self.ext.is_go_zero()
+            && self.failure_tolerance.is_go_zero()
+            && self.healthy.is_go_zero()
+            && self.leader.is_go_zero()
+            && self.servers.is_go_zero()
+            && self.voters.is_go_zero()
+    }
+}
+
+/// Go `AutopilotStateServer`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AutopilotStateServer {
+    /// Wire key `Health`, Go type `AutopilotStateServerHealth`.
+    #[serde(rename = "Health")]
+    pub health: AutopilotStateServerHealth,
+    /// Wire key `Server`, Go type `AutopilotStateServerInfo`.
+    #[serde(rename = "Server")]
+    pub server: AutopilotStateServerInfo,
+    /// Wire key `State`, Go type `string`.
+    #[serde(rename = "State")]
+    pub state: String,
+    /// Wire key `Stats`, Go type `AutopilotStateServerStats`.
+    #[serde(rename = "Stats")]
+    pub stats: AutopilotStateServerStats,
+}
+
+impl Serialize for AutopilotStateServer {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AutopilotStateServer", 4)?;
+        st.serialize_field("Health", &self.health)?;
+        st.serialize_field("Server", &self.server)?;
+        st.serialize_field("State", &self.state)?;
+        st.serialize_field("Stats", &self.stats)?;
+        st.end()
+    }
+}
+
+impl GoZero for AutopilotStateServer {
+    fn is_go_zero(&self) -> bool {
+        self.health.is_go_zero()
+            && self.server.is_go_zero()
+            && self.state.is_go_zero()
+            && self.stats.is_go_zero()
+    }
+}
+
+/// Go `AutopilotStateServerHealth`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AutopilotStateServerHealth {
+    /// Wire key `Healthy`, Go type `bool`.
+    #[serde(rename = "Healthy")]
+    pub healthy: bool,
+    /// Wire key `StableSince`, Go type `time.Time`.
+    #[serde(rename = "StableSince")]
+    pub stable_since: GoTime,
+}
+
+impl Serialize for AutopilotStateServerHealth {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AutopilotStateServerHealth", 2)?;
+        st.serialize_field("Healthy", &self.healthy)?;
+        st.serialize_field("StableSince", &self.stable_since)?;
+        st.end()
+    }
+}
+
+impl GoZero for AutopilotStateServerHealth {
+    fn is_go_zero(&self) -> bool {
+        self.healthy.is_go_zero() && self.stable_since.is_go_zero()
+    }
+}
+
+/// Go `AutopilotStateServerInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AutopilotStateServerInfo {
+    /// Wire key `Address`, Go type `string`.
+    #[serde(rename = "Address")]
+    pub address: String,
+    /// Wire key `Ext`, Go type `interface{}`.
+    #[serde(rename = "Ext")]
+    pub ext: Opaque,
+    /// Wire key `ID`, Go type `string`.
+    #[serde(rename = "ID")]
+    pub id: String,
+    /// Wire key `IsLeader`, Go type `bool`.
+    #[serde(rename = "IsLeader")]
+    pub is_leader: bool,
+    /// Wire key `Meta`, Go type `map[string]string`.
+    #[serde(rename = "Meta")]
+    pub meta: Option<IndexMap<String, String>>,
+    /// Wire key `Name`, Go type `string`.
+    #[serde(rename = "Name")]
+    pub name: String,
+    /// Wire key `NodeStatus`, Go type `string`.
+    #[serde(rename = "NodeStatus")]
+    pub node_status: String,
+    /// Wire key `NodeType`, Go type `string`.
+    #[serde(rename = "NodeType")]
+    pub node_type: String,
+    /// Wire key `RaftVersion`, Go type `int`.
+    #[serde(rename = "RaftVersion")]
+    pub raft_version: i64,
+    /// Wire key `Version`, Go type `string`.
+    #[serde(rename = "Version")]
+    pub version: String,
+}
+
+impl Serialize for AutopilotStateServerInfo {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AutopilotStateServerInfo", 10)?;
+        st.serialize_field("Address", &self.address)?;
+        st.serialize_field("Ext", &self.ext)?;
+        st.serialize_field("ID", &self.id)?;
+        st.serialize_field("IsLeader", &self.is_leader)?;
+        st.serialize_field("Meta", &self.meta)?;
+        st.serialize_field("Name", &self.name)?;
+        st.serialize_field("NodeStatus", &self.node_status)?;
+        st.serialize_field("NodeType", &self.node_type)?;
+        st.serialize_field("RaftVersion", &self.raft_version)?;
+        st.serialize_field("Version", &self.version)?;
+        st.end()
+    }
+}
+
+impl GoZero for AutopilotStateServerInfo {
+    fn is_go_zero(&self) -> bool {
+        self.address.is_go_zero()
+            && self.ext.is_go_zero()
+            && self.id.is_go_zero()
+            && self.is_leader.is_go_zero()
+            && self.meta.is_go_zero()
+            && self.name.is_go_zero()
+            && self.node_status.is_go_zero()
+            && self.node_type.is_go_zero()
+            && self.raft_version.is_go_zero()
+            && self.version.is_go_zero()
+    }
+}
+
+/// Go `AutopilotStateServerStats`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AutopilotStateServerStats {
+    /// Wire key `LastContact`, Go type `int`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `LastIndex`, Go type `uint64`.
+    #[serde(rename = "LastIndex")]
+    pub last_index: u64,
+    /// Wire key `LastTerm`, Go type `uint64`.
+    #[serde(rename = "LastTerm")]
+    pub last_term: u64,
+}
+
+impl Serialize for AutopilotStateServerStats {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("AutopilotStateServerStats", 3)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("LastIndex", &self.last_index)?;
+        st.serialize_field("LastTerm", &self.last_term)?;
+        st.end()
+    }
+}
+
+impl GoZero for AutopilotStateServerStats {
+    fn is_go_zero(&self) -> bool {
+        self.last_contact.is_go_zero()
+            && self.last_index.is_go_zero()
+            && self.last_term.is_go_zero()
+    }
+}
+
 /// Go `CAConfiguration` (`connect_ca.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -7698,6 +7912,11 @@ pub fn reencode_msgpack(
         "AutopilotHealthReply" => go::<AutopilotHealthReply>(bytes),
         "AutopilotServerHealth" => go::<AutopilotServerHealth>(bytes),
         "AutopilotSetConfigRequest" => go::<AutopilotSetConfigRequest>(bytes),
+        "AutopilotStateReply" => go::<AutopilotStateReply>(bytes),
+        "AutopilotStateServer" => go::<AutopilotStateServer>(bytes),
+        "AutopilotStateServerHealth" => go::<AutopilotStateServerHealth>(bytes),
+        "AutopilotStateServerInfo" => go::<AutopilotStateServerInfo>(bytes),
+        "AutopilotStateServerStats" => go::<AutopilotStateServerStats>(bytes),
         "CAConfiguration" => go::<CAConfiguration>(bytes),
         "CAConsulProviderState" => go::<CAConsulProviderState>(bytes),
         "CARoot" => go::<CARoot>(bytes),
