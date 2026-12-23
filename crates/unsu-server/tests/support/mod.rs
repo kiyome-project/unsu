@@ -285,6 +285,8 @@ pub struct Cluster {
     dirs: Arc<Mutex<Vec<tempfile::TempDir>>>,
     /// The `ServerNode`s of [`Cluster::start_nodes`] by host number.
     nodes: Arc<Mutex<BTreeMap<usize, Node>>>,
+    /// How often each node host started a `ServerNode`.
+    starts: Arc<Mutex<BTreeMap<usize, u64>>>,
     /// Each node host's shutdown requests (turmoil drops a socket only on its own host).
     stops: Arc<Mutex<BTreeMap<usize, Stops>>>,
     requests: Arc<Mutex<Vec<Request>>>,
@@ -312,6 +314,7 @@ impl Cluster {
             clocks,
             dirs: Arc::new(Mutex::new(dirs)),
             nodes: Arc::default(),
+            starts: Arc::default(),
             stops: Arc::default(),
             requests: Arc::default(),
             frames: (0..n).map(|_| Frames::default()).collect(),
@@ -554,7 +557,8 @@ pub struct NodeOpts {
     pub host_hcl: Vec<String>,
     /// Each host's clock offset from [`EPOCH`], in seconds; 0 when missing.
     pub offsets: Vec<i64>,
-    /// Host `i` starts `start_after[i - 1]` into the simulation; at once when missing.
+    /// Host `i` (up to `n`) starts `start_after[i - 1]` into the simulation; at once when
+    /// missing.
     pub start_after: Vec<Duration>,
 }
 
@@ -575,6 +579,7 @@ impl Cluster {
             clocks: Vec::new(),
             dirs: Arc::default(),
             nodes: Arc::default(),
+            starts: Arc::default(),
             stops: Arc::default(),
             requests: Arc::default(),
             frames: Vec::new(),
@@ -587,7 +592,8 @@ impl Cluster {
     }
 
     /// Adds host `s<k>`, `k` one past the last host, with an empty data directory and `opts`'
-    /// settings. A host past `opts.n` starts at once and is never in a bootstrap map.
+    /// settings. A host past `opts.n` starts at once and never bootstraps: it is in no
+    /// bootstrap map, never `bootstrap = true`, and gets `bootstrap_expect` only from 2 up.
     pub fn add_node(&self, sim: &mut turmoil::Sim<'_>, opts: &NodeOpts) {
         let i = {
             let mut dirs = self.dirs.lock().unwrap();
@@ -598,7 +604,10 @@ impl Cluster {
         sim.host(host(i), move || {
             let (c, o) = (c.clone(), o.clone());
             async move {
-                let delay = o.start_after.get(i - 1).copied().unwrap_or_default();
+                let delay = match o.start_after.get(i - 1) {
+                    Some(d) if i <= o.n => *d,
+                    _ => Duration::ZERO,
+                };
                 // A restarted host does not wait again.
                 let elapsed = turmoil::sim_elapsed().unwrap_or_default();
                 tokio::time::sleep(delay.saturating_sub(elapsed)).await;
@@ -607,6 +616,7 @@ impl Cluster {
                 c.stops.lock().unwrap().insert(i, tx);
                 c.servers.lock().unwrap().insert(i, node.server().clone());
                 c.nodes.lock().unwrap().insert(i, node.clone());
+                *c.starts.lock().unwrap().entry(i).or_default() += 1;
                 let first = format!("{}:{SERF_LAN}", turmoil::lookup(host(1)));
                 if i > 1 && !o.retry_join_to_first {
                     // Until host 1 is up; `join.rs` is Task 11's.
@@ -638,9 +648,10 @@ impl Cluster {
             host(i),
             node_uuid(i)
         );
-        if o.expect > 0 {
+        let added = i > o.n;
+        if o.expect > 1 || (o.expect == 1 && !added) {
             writeln!(extra, "bootstrap_expect = {}", o.expect)?;
-        } else if o.n == 1 {
+        } else if o.n == 1 && !added {
             extra.push_str("bootstrap = true\n");
         }
         if o.retry_join_to_first && i > 1 {
@@ -684,6 +695,11 @@ impl Cluster {
     /// the simulation.
     pub fn restart_node(&self, i: usize) {
         self.requests.lock().unwrap().push(Request::RestartNode(i));
+    }
+
+    /// How often host `i` started its `ServerNode`; a restart counts once it is in the cluster.
+    pub fn starts(&self, i: usize) -> u64 {
+        self.starts.lock().unwrap().get(&i).copied().unwrap_or(0)
     }
 
     /// A handle on host `i`'s `ServerNode`.

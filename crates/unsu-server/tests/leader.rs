@@ -11,7 +11,6 @@
 
 mod support;
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use kiyome_gossip::MemberStatus;
@@ -242,14 +241,9 @@ fn a_restarted_leader_and_an_added_node_start_without_subsystems() {
         })
         .await?;
         let old = established(&h, &h.all()).await?;
-        // Each start has a log of its own.
-        let first = h.node(old).unwrap().shutdown_log();
+        assert_eq!(h.starts(old), 1);
         h.restart_node(old);
-        wait_until("the old leader is back", || {
-            h.node(old)
-                .is_some_and(|n| !Arc::ptr_eq(&n.shutdown_log(), &first))
-        })
-        .await?;
+        wait_until("the old leader is back", || h.starts(old) == 2).await?;
         let l = established(&h, &h.all()).await?;
         // A new process counts from 0; it may win again (ruling M4d-Q27).
         assert_eq!(h.node(old).unwrap().establishments(), u64::from(l == old));

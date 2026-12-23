@@ -340,7 +340,7 @@ fn spawn(sim: &mut turmoil::Sim<'_>, hosts: &Hosts, spec: Spec) {
                 let m = Arc::into_inner(m).unwrap();
                 // A pool still shared is stopped without waiting for it.
                 let wan = m.wan().cloned();
-                m.shutdown().await;
+                assert!(!m.shutdown().await);
                 drop(wan);
                 hosts.shut.lock().unwrap().push(s.i);
                 return Ok(());

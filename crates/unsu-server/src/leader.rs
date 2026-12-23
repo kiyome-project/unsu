@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kiyome_core::{Env, Supervisor};
+use kiyome_core::{Clock, Env, Supervisor};
 use kiyome_gossip::{Pool, PoolError, Transport};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tracing::warn;
@@ -83,11 +83,36 @@ struct Held {
 
 /// Establishes leadership when [`Server::leadership`] turns `Some(term)`, revokes it when that
 /// turns `None` or changes term, revokes and establishes again when a restore is installed
-/// while leading (ruling M4d-Q17), and revokes when `leader` shuts down.
+/// while leading (ruling M4d-Q17), and revokes when `leader` shuts down. The subsystems start
+/// in `server.md` §4's order; the loop drops `ctx`, and its pool clone, when it ends.
 pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
+    let (leadership, restores) = (ctx.server.leadership(), ctx.server.restores());
+    let (state, clock) = (Arc::clone(&ctx.state), Arc::clone(ctx.env.clock()));
+    let l = leader.clone();
+    follow(leadership, restores, leader, state, clock, move |t| {
+        spawn(&ctx.state, &l, t, "new-leader-event", {
+            let lan = Arc::clone(&ctx.lan);
+            async move { new_leader_event(&*lan) }
+        });
+        // M4d-2 inserts its subsystems here.
+        spawn(&ctx.state, &l, t, "reconciler", {
+            let (token, events) = (t.token.clone(), ctx.events.resubscribe());
+            reconciler(token, events)
+        });
+    })
+    .await;
+}
+
+/// The loop of [`leader_loop`], with `subsystems` spawning each establishment's tasks.
+async fn follow(
+    mut leadership: watch::Receiver<Option<u64>>,
+    mut restores: watch::Receiver<u64>,
+    leader: Supervisor,
+    state: Arc<LeaderState>,
+    clock: Arc<dyn Clock>,
+    mut subsystems: impl FnMut(&Held),
+) {
     let stop = leader.token();
-    let mut leadership = ctx.server.leadership();
-    let mut restores = ctx.server.restores();
     let mut current: Option<Held> = None;
     let mut seen = *restores.borrow_and_update();
     loop {
@@ -100,9 +125,23 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
             .is_some_and(|t| Some(t.term) == want && !reassert);
         if !keep {
             if let Some(t) = current.take() {
-                revoke(&ctx, t).await;
+                revoke(&*clock, t).await;
+                // The revoke may take seconds: establish only what holds now (review I1).
+                if stop.is_cancelled() {
+                    break;
+                }
             }
-            current = want.map(|term| establish(&ctx, &leader, term));
+            current = leadership.borrow_and_update().map(|term| {
+                state.establishments.fetch_add(1, Ordering::SeqCst);
+                let t = Held {
+                    term,
+                    token: leader.token(),
+                    tracker: TaskTracker::new(),
+                };
+                subsystems(&t);
+                t.tracker.close();
+                t
+            });
         }
         tokio::select! {
             biased;
@@ -112,43 +151,21 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
         }
     }
     if let Some(t) = current.take() {
-        revoke(&ctx, t).await;
+        revoke(&*clock, t).await;
     }
-}
-
-/// Starts the subsystems, in `server.md` §4's order, under `leader` with a token and tracker
-/// of their own.
-fn establish(ctx: &LeaderCtx, leader: &Supervisor, term: u64) -> Held {
-    ctx.state.establishments.fetch_add(1, Ordering::SeqCst);
-    let t = Held {
-        term,
-        token: leader.token(),
-        tracker: TaskTracker::new(),
-    };
-    spawn(ctx, leader, &t, "new-leader-event", {
-        let lan = Arc::clone(&ctx.lan);
-        async move { new_leader_event(&*lan) }
-    });
-    // M4d-2 inserts its subsystems here.
-    spawn(ctx, leader, &t, "reconciler", {
-        let (token, events) = (t.token.clone(), ctx.events.resubscribe());
-        reconciler(token, events)
-    });
-    t.tracker.close();
-    t
 }
 
 /// Runs `task` as subsystem `name` of term `t`, listed in [`LeaderState::running`] until it
 /// ends.
 fn spawn(
-    ctx: &LeaderCtx,
+    state: &Arc<LeaderState>,
     leader: &Supervisor,
     t: &Held,
     name: &'static str,
     task: impl Future<Output = ()> + Send + 'static,
 ) {
-    ctx.state.running().push(name);
-    let listed = Listed(Arc::clone(&ctx.state), name);
+    state.running().push(name);
+    let listed = Listed(Arc::clone(state), name);
     let task = t.tracker.track_future(async move {
         task.await;
         drop(listed);
@@ -169,11 +186,11 @@ impl Drop for Listed {
 }
 
 /// Cancels term `t` and waits for its subsystems, for at most [`REVOKE_GRACE`].
-async fn revoke(ctx: &LeaderCtx, t: Held) {
+async fn revoke(clock: &dyn Clock, t: Held) {
     t.token.cancel();
     tokio::select! {
         () = t.tracker.wait() => {}
-        () = ctx.env.clock().sleep(REVOKE_GRACE) => {
+        () = clock.sleep(REVOKE_GRACE) => {
             // unsu text
             warn!(remaining = t.tracker.len(), "leader subsystems still running after revoke");
         }
@@ -197,6 +214,8 @@ async fn reconciler(stop: CancellationToken, _events: broadcast::Receiver<Gossip
 
 #[cfg(test)]
 mod tests {
+    use kiyome_testkit::FakeClock;
+
     use super::*;
 
     /// A LAN pool that records the user events sent, or refuses them.
@@ -248,6 +267,119 @@ mod tests {
         };
         new_leader_event(&fake);
         assert!(fake.sent.lock().unwrap().is_empty());
+    }
+
+    /// A loop in term 1 whose one subsystem, once cancelled, flags `revoking` and holds the
+    /// revoke until `release` turns true. The clock is a frozen `FakeClock`, so the revoke never
+    /// times out.
+    struct Rig {
+        lead: watch::Sender<Option<u64>>,
+        _restores: watch::Sender<u64>,
+        release: watch::Sender<bool>,
+        revoking: watch::Receiver<bool>,
+        state: Arc<LeaderState>,
+        leader: Supervisor,
+        clock: Arc<dyn Clock>,
+    }
+
+    async fn rig() -> Rig {
+        let (lead, leadership) = watch::channel(Some(1));
+        let (restores_tx, restores) = watch::channel(0);
+        let (release, released) = watch::channel(false);
+        let (flag, revoking) = watch::channel(false);
+        let flag = Arc::new(flag);
+        let state = Arc::new(LeaderState::default());
+        let leader = Supervisor::new("leader");
+        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(jiff::Timestamp::UNIX_EPOCH));
+        let (l, st) = (leader.clone(), Arc::clone(&state));
+        let subsystems = move |t: &Held| {
+            let (token, mut released, flag) =
+                (t.token.clone(), released.clone(), Arc::clone(&flag));
+            spawn(&st, &l, t, "slow", async move {
+                token.cancelled().await;
+                flag.send_replace(true);
+                let _ = released.wait_for(|r| *r).await;
+            });
+        };
+        let run = follow(
+            leadership,
+            restores,
+            leader.clone(),
+            Arc::clone(&state),
+            Arc::clone(&clock),
+            subsystems,
+        );
+        drop(leader.spawn(|_| run));
+        let rig = Rig {
+            lead,
+            _restores: restores_tx,
+            release,
+            revoking,
+            state,
+            leader,
+            clock,
+        };
+        until(|| rig.establishments() == 1).await;
+        rig
+    }
+
+    impl Rig {
+        fn establishments(&self) -> u64 {
+            self.state.establishments.load(Ordering::SeqCst)
+        }
+
+        /// Starts term 2, and waits until term 1's revoke is held.
+        async fn hold_a_revoke(&self) {
+            self.lead.send_replace(Some(2));
+            until(|| *self.revoking.borrow()).await;
+        }
+    }
+
+    /// Yields to the loop until `cond`, then a few times more.
+    async fn until(mut cond: impl FnMut() -> bool) {
+        for _ in 0..1000 {
+            if cond() {
+                for _ in 0..10 {
+                    tokio::task::yield_now().await;
+                }
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("condition never held");
+    }
+
+    // req: RFT-004, ARC-3
+    #[tokio::test]
+    async fn leadership_lost_during_a_slow_revoke_is_not_established() {
+        let rig = rig().await;
+        rig.hold_a_revoke().await;
+        rig.lead.send_replace(None);
+        rig.release.send_replace(true);
+        until(|| rig.state.running().is_empty()).await;
+        assert_eq!(rig.establishments(), 1);
+        assert_eq!(*rig.state.running(), [] as [&str; 0]);
+        rig.leader
+            .shutdown(&*rig.clock, REVOKE_GRACE)
+            .await
+            .unwrap();
+        assert_eq!(rig.establishments(), 1);
+    }
+
+    // req: RFT-004, ARC-3
+    #[tokio::test]
+    async fn shutdown_during_a_revoke_does_not_establish() {
+        let rig = rig().await;
+        rig.hold_a_revoke().await;
+        let shutdown = tokio::spawn({
+            let (leader, clock) = (rig.leader.clone(), Arc::clone(&rig.clock));
+            async move { leader.shutdown(&*clock, REVOKE_GRACE).await }
+        });
+        until(|| rig.leader.is_cancelled()).await;
+        rig.release.send_replace(true);
+        shutdown.await.unwrap().unwrap();
+        assert_eq!(rig.establishments(), 1);
+        assert_eq!(*rig.state.running(), [] as [&str; 0]);
     }
 
     // req: ARC-3

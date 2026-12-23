@@ -226,8 +226,8 @@ impl<T: Transport> ServerNode<T> {
         self.0.server.clone().shutdown().await;
         log("server".into());
         if let Ok(inner) = Arc::try_unwrap(self.0) {
-            inner.membership.shutdown().await;
-            log("pools".into());
+            let waited = inner.membership.shutdown().await;
+            log(if waited { "pools" } else { "pools: shared" }.into());
         } else {
             // unsu text
             warn!("server node still shared at shutdown: the pools are stopped, not waited for");

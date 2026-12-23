@@ -671,19 +671,25 @@ impl<T: Transport> Membership<T> {
     }
 
     /// Stops both pools and the pump. Call it after every other `Arc` of the pools is
-    /// dropped; a pool still shared is only stopped, without waiting for it.
-    pub async fn shutdown(self) {
+    /// dropped; a pool still shared is only stopped, without waiting for it. Returns whether
+    /// every pool was waited for.
+    pub async fn shutdown(self) -> bool {
+        let mut waited = true;
         for (pool, name) in [(Some(self.lan), "LAN"), (self.wan, "WAN")] {
             match pool.map(Arc::try_unwrap) {
                 Some(Ok(p)) => p.shutdown().await,
-                // unsu text
-                Some(Err(_)) => warn!(pool = name, "gossip pool still shared at shutdown"),
+                Some(Err(_)) => {
+                    // unsu text
+                    warn!(pool = name, "gossip pool still shared at shutdown");
+                    waited = false;
+                }
                 None => {}
             }
         }
         self.stop.cancel();
         self.tasks.close();
         self.tasks.wait().await;
+        waited
     }
 }
 

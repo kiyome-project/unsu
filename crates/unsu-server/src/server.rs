@@ -719,6 +719,29 @@ impl Endpoints for Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::{Cluster, Opts, sim, wait_until};
+
+    // req: RFT-004, FSM-2
+    #[test]
+    fn a_halt_ends_leadership_while_raft_still_runs() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let (halt, halted) = watch::channel(false);
+            let lead = leadership(&s.0.raft, halted);
+            wait_until("leadership", || lead.borrow().is_some()).await?;
+            halt.send_replace(true);
+            wait_until("no leadership", || lead.borrow().is_none()).await?;
+            // Only the watch ended it: this Raft still leads, and the machine never halted.
+            assert_eq!(s.metrics().borrow().state, ServerState::Leader);
+            assert!(s.halted().is_none());
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
 
     // req: RFT-003
     #[test]
