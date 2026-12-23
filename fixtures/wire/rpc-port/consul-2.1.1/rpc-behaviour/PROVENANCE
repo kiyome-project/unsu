@@ -53,3 +53,17 @@ m4c2b_driver = "NET=unsu-m4c3 P=10.89.235 PFX=m4c3 m4c-probes.sh ITEM RUN (items
 # M4c-q-*, M4c-s-* and M4c-t-* are the runs of the first commit: their FRESH=1 calls went on one stream (a new stream
 # only after an error reply); no fact of rpc.md 9.17 depends on fresh streams (every reply there is far below the
 # 256 KiB stream window), so they were not rerun. The other files are unchanged.
+
+# M4c-2b2 task 31 Step 0 (files M4c-x-*), docs/protocol/rpc.md section 9.18.
+m4c2b2_captured = "2026-12-22T22:56Z to 23:08Z"
+m4c2b2_driver = "NET=unsu-m4c4 P=10.89.238 PFX=m4c4 m4c-probes.sh x RUN (runs 1 and 2)"
+m4c2b2_build_image = "ghcr.io/kiyome-project/kiyome-dev@sha256:c426df994465f3b08c053d8b1a54fd39f0726288f9ba029635cae9e936fbda5f"
+# Same consul, probe and podman versions as above. Isolation as above: one --internal network (unsu-m4c4, 10.89.238.0/24),
+# static addresses, the client agent joins by address, nothing published. The stubs run in the server container's network
+# namespace (so only on that network): m4c_probe.py stub relays the client's 0x04 msgpack-RPC unchanged and pipes its 0x08
+# connection to m4c_h2stub.go, which answers Subscribe with grpc-status 12 (run part SUB=1); in the control part (SUB=0)
+# the 0x08 connection is piped to the server unchanged. m4c_h2stub.go is built from Go's standard library in the dev image
+# above with --network none; the binary stays in WORK. All containers (prefix m4c4-) and the network were removed after
+# each run. Two earlier takes of both runs (22:44Z to 22:54Z, not committed) used the same stubs: the first had x1 and x2
+# only, the second added the plain read and x3, and in its run 1 the x3 read already answered 200 with an empty list, so x4
+# was added and both runs taken again. Run files drop the HTTP Date and Content-Length headers. No unsu code was used.

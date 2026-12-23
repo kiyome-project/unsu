@@ -120,8 +120,14 @@ impl Server {
         });
         let committed = match tokio::time::timeout(left, write).await {
             Ok(Ok(Some(r))) => r.map_err(RestoreError::Propose)?,
-            // The deadline passed, or `shutdown` or the runtime stopped it; it may still apply.
-            Err(_) | Ok(Ok(None) | Err(_)) => return Err(RestoreError::NotApplied(deadline)),
+            // ruling: M4c-Q140: stopped by `shutdown`, or its task cancelled, as a write (Q110).
+            Ok(Ok(None) | Err(_)) => {
+                return Err(RestoreError::Propose(ProposeError::LeaderChanged {
+                    leader: None,
+                }));
+            }
+            // The deadline passed; it may still apply.
+            Err(_) => return Err(RestoreError::NotApplied(deadline)),
         };
         match committed.applied {
             Applied::Error(e) => Err(RestoreError::Applied(e)),
@@ -236,6 +242,43 @@ mod tests {
             set_restore_delay(Duration::ZERO);
             wait_until("the apply to end", || s.snapshot_slot().is_some()).await?;
             s.restore(archive).await?;
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-003
+    #[test]
+    fn shutdown_during_the_restore_apply_answers_leader_changed() {
+        // ruling: M4c-Q140: as a write stopped by `shutdown` (Q110); only the deadline of Q101
+        // answers `NotApplied`.
+        let mut sim = sim(300);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let archive = archive_with(5, &[("k".into(), b"v".to_vec())]);
+            set_restore_delay(Duration::from_secs(5));
+            let before = last_log_index(&s);
+            let task = tokio::spawn({
+                let s = s.clone();
+                async move { s.restore(archive).await }
+            });
+            // The part and the `Restore` entry are in the log: the apply waits.
+            wait_until("the restore entry", || last_log_index(&s) == before + 2).await?;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            s.clone().shutdown().await;
+            let err = task.await?.unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    RestoreError::Propose(ProposeError::LeaderChanged { leader: None })
+                ),
+                "{err}"
+            );
+            assert_eq!(err.to_string(), "the leader changed after the proposal");
+            set_restore_delay(Duration::ZERO);
             Ok(())
         });
         sim.run().unwrap();

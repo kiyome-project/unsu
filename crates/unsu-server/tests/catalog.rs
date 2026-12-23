@@ -1,0 +1,1253 @@
+//! `Catalog.*` and `Health.*` reads over RPC (`rpc.md` §5.1, §9.5, §9.16 g, §9.17 s to u;
+//! `http-api.md` §3.4.2, §4.3, §4.4, §7.7; rulings M4c-Q126 to Q131).
+//!
+//! The state of `rpc.md` §9.17 s and t: nodes `n-a` {`env` `prod`, `rack` `r1`} and `n-b`
+//! {`env` `prod`, `rack` `r2`}; `web` with tags `a`, `common` on `n-a` and `b`, `common` on
+//! `n-b`; `db` on `n-b`; `hf-1` passing, `hf-2` warning and `hf-3` critical instances of `hf` on
+//! `n-a`; checks `c-web` on `n-a`'s `web`, `c-web-b` on `n-b`'s, `c-db` on `db` and the node
+//! check `n-a-node` of `n-a`.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only crate
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use kiyome_rpc::{CallError, EMPTY_MAP};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use support::{Cluster, Opts, Raw, Result, TICK, addr, enc, rpc, sim};
+use tokio::time::Instant;
+use unsu_state::{IndexKey, Table, TableIndexFor as _};
+use unsu_structs::{
+    ChecksInStateRequest, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest,
+    DeregisterRequest, HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks,
+    IndexedNodeServiceList, IndexedNodeServices, IndexedNodes, IndexedPreparedQueries,
+    IndexedServiceNodes, IndexedServices, NodeService, NodeSpecificRequest, PreparedQuery,
+    PreparedQueryRequest, QueryMeta, QuerySource, RegisterRequest, ServiceQuery,
+    ServiceSpecificRequest, TxnOp, TxnRequest, TxnResponse, TxnServiceOp, Weights,
+};
+
+/// "At once", on a pool already used.
+const AT_ONCE: Duration = Duration::from_millis(50);
+/// rpc.md §9.17 s, ruling M4c-Q126: the prefix of every `Filter` refusal.
+const EVALUATOR: &str = "Failed to create boolean expression evaluator: ";
+
+fn de<T: DeserializeOwned>(body: &[u8]) -> T {
+    kiyome_codec::from_slice(body).unwrap()
+}
+
+fn nanos(d: Duration) -> i64 {
+    i64::try_from(d.as_nanos()).unwrap()
+}
+
+fn strings(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// Calls `method` on host `i` and returns the reply body and how long it took.
+async fn timed(i: usize, method: &str, body: &[u8]) -> (Vec<u8>, Duration) {
+    let start = Instant::now();
+    let reply = rpc(&addr(i), method, body).await.unwrap();
+    (reply, start.elapsed())
+}
+
+/// The `Error` of a refused call.
+async fn refused(i: usize, method: &str, body: &[u8]) -> String {
+    match rpc(&addr(i), method, body).await {
+        Err(CallError::Remote(e)) => e,
+        other => panic!("{method} on s{i}: {other:?}"),
+    }
+}
+
+fn service(id: &str, name: &str, tags: &[&str]) -> NodeService {
+    NodeService {
+        id: id.into(),
+        service: name.into(),
+        tags: (!tags.is_empty()).then(|| strings(tags)),
+        port: 80,
+        ..NodeService::default()
+    }
+}
+
+fn check(id: &str, service_id: &str, status: &str) -> HealthCheck {
+    HealthCheck {
+        check_id: id.into(),
+        name: id.into(),
+        service_id: service_id.into(),
+        status: status.into(),
+        ..HealthCheck::default()
+    }
+}
+
+/// A `Catalog.Register` of `node` at `address` with `meta`, `service` and `checks`; it names
+/// the datacenter, as the probe of `rpc.md` §9.17 does.
+fn register(
+    node: &str,
+    address: &str,
+    meta: &[(&str, &str)],
+    service: Option<NodeService>,
+    checks: Vec<HealthCheck>,
+) -> Vec<u8> {
+    enc(&RegisterRequest {
+        node: node.into(),
+        address: address.into(),
+        datacenter: "dc1".into(),
+        node_meta: (!meta.is_empty()).then(|| pairs(meta)),
+        service: service.map(Box::new),
+        checks: Some(checks),
+        ..RegisterRequest::default()
+    })
+}
+
+fn pairs<M: FromIterator<(String, String)>>(meta: &[(&str, &str)]) -> M {
+    meta.iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+const N_A: &[(&str, &str)] = &[("env", "prod"), ("rack", "r1")];
+const N_B: &[(&str, &str)] = &[("env", "prod"), ("rack", "r2")];
+
+/// The registrations of the state of rpc.md §9.17 s and t.
+fn state() -> Vec<Vec<u8>> {
+    let a = |s, c| register("n-a", "192.0.2.1", N_A, s, c);
+    let b = |s, c| register("n-b", "192.0.2.2", N_B, s, c);
+    vec![
+        a(
+            Some(service("web", "web", &["a", "common"])),
+            vec![check("c-web", "web", "passing")],
+        ),
+        a(
+            Some(service("hf-1", "hf", &[])),
+            vec![check("c-hf-1", "hf-1", "passing")],
+        ),
+        a(
+            Some(service("hf-2", "hf", &[])),
+            vec![check("c-hf-2", "hf-2", "warning")],
+        ),
+        a(
+            Some(service("hf-3", "hf", &[])),
+            vec![check("c-hf-3", "hf-3", "critical")],
+        ),
+        a(None, vec![check("n-a-node", "", "passing")]),
+        b(
+            Some(service("web", "web", &["b", "common"])),
+            vec![check("c-web-b", "web", "passing")],
+        ),
+        b(
+            Some(service("db", "db", &[])),
+            vec![check("c-db", "db", "passing")],
+        ),
+    ]
+}
+
+/// Sends `registrations` to host `i`, each answered `{}`.
+async fn write_all(i: usize, registrations: Vec<Vec<u8>>) -> Result {
+    for r in registrations {
+        assert_eq!(rpc(&addr(i), "Catalog.Register", &r).await?, EMPTY_MAP);
+    }
+    Ok(())
+}
+
+/// Starts host 1, waits for it to lead and opens the test pool.
+async fn up(c: &Cluster) -> Result {
+    c.started().await?;
+    c.wait_leader(&[1]).await?;
+    rpc(&addr(1), "Status.Leader", &EMPTY_MAP).await?;
+    Ok(())
+}
+
+/// The query options of a read.
+#[derive(Clone, Default)]
+struct Q {
+    min: u64,
+    wait: Duration,
+    allow_not_modified: bool,
+    stale: bool,
+    filter: String,
+    meta: Vec<(&'static str, &'static str)>,
+    source: &'static str,
+}
+
+impl Q {
+    fn filter(f: &str) -> Self {
+        Self {
+            filter: f.into(),
+            ..Self::default()
+        }
+    }
+
+    fn source(&self) -> QuerySource {
+        QuerySource {
+            node: self.source.into(),
+            ..QuerySource::default()
+        }
+    }
+
+    fn meta<M: FromIterator<(String, String)>>(&self) -> Option<M> {
+        (!self.meta.is_empty()).then(|| pairs(&self.meta))
+    }
+}
+
+/// The body of a read `method` of `arg` (a service, node or state name; unused by the list
+/// methods) with `q`.
+fn body(method: &str, arg: &str, q: &Q) -> Vec<u8> {
+    match method {
+        "Catalog.ListNodes" | "Catalog.ListServices" => enc(&DCSpecificRequest {
+            min_query_index: q.min,
+            max_query_time: nanos(q.wait),
+            allow_not_modified_response: q.allow_not_modified,
+            allow_stale: q.stale,
+            filter: q.filter.clone(),
+            node_meta_filters: q.meta(),
+            source: q.source(),
+            ..DCSpecificRequest::default()
+        }),
+        "Catalog.ServiceNodes" | "Health.ServiceChecks" | "Health.ServiceNodes" => {
+            enc(&ServiceSpecificRequest {
+                service_name: arg.into(),
+                min_query_index: q.min,
+                max_query_time: nanos(q.wait),
+                allow_not_modified_response: q.allow_not_modified,
+                allow_stale: q.stale,
+                filter: q.filter.clone(),
+                node_meta_filters: q.meta(),
+                source: q.source(),
+                ..ServiceSpecificRequest::default()
+            })
+        }
+        "Catalog.NodeServices" | "Catalog.NodeServiceList" | "Health.NodeChecks" => {
+            enc(&NodeSpecificRequest {
+                node: arg.into(),
+                min_query_index: q.min,
+                max_query_time: nanos(q.wait),
+                allow_not_modified_response: q.allow_not_modified,
+                allow_stale: q.stale,
+                filter: q.filter.clone(),
+                ..NodeSpecificRequest::default()
+            })
+        }
+        "Health.ChecksInState" => enc(&ChecksInStateRequest {
+            state: arg.into(),
+            min_query_index: q.min,
+            max_query_time: nanos(q.wait),
+            allow_not_modified_response: q.allow_not_modified,
+            allow_stale: q.stale,
+            filter: q.filter.clone(),
+            node_meta_filters: q.meta(),
+            source: q.source(),
+            ..ChecksInStateRequest::default()
+        }),
+        other => panic!("not a read: {other}"),
+    }
+}
+
+/// The entries of a read reply, `None` for a nil list: node names for `Catalog.ListNodes`,
+/// the instances' node names for the service reads, `<node>/<check ID>` for the check reads,
+/// service IDs for the node reads and service names for `Catalog.ListServices`.
+fn entries(method: &str, reply: &[u8]) -> Option<Vec<String>> {
+    let checks = |r: IndexedHealthChecks| {
+        r.health_checks.map(|l| {
+            l.into_iter()
+                .map(|c| format!("{}/{}", c.node, c.check_id))
+                .collect()
+        })
+    };
+    match method {
+        "Catalog.ListNodes" => de::<IndexedNodes>(reply)
+            .nodes
+            .map(|l| l.into_iter().map(|n| n.node).collect()),
+        "Catalog.ListServices" => de::<IndexedServices>(reply)
+            .services
+            .map(|m| m.into_keys().collect()),
+        "Catalog.ServiceNodes" => de::<IndexedServiceNodes>(reply)
+            .service_nodes
+            .map(|l| l.into_iter().map(|s| s.node).collect()),
+        "Health.ServiceNodes" => de::<IndexedCheckServiceNodes>(reply)
+            .nodes
+            .map(|l| l.into_iter().map(|n| n.node.unwrap().node).collect()),
+        "Catalog.NodeServices" => de::<IndexedNodeServices>(reply)
+            .node_services
+            .and_then(|n| n.services)
+            .map(|m| m.into_keys().collect()),
+        "Catalog.NodeServiceList" => de::<IndexedNodeServiceList>(reply)
+            .node_services
+            .services
+            .map(|l| l.into_iter().map(|s| s.id).collect()),
+        "Health.NodeChecks" | "Health.ServiceChecks" | "Health.ChecksInState" => checks(de(reply)),
+        other => panic!("not a read: {other}"),
+    }
+}
+
+/// The node of an entry of [`entries`].
+fn node_of(entry: &str) -> &str {
+    entry.split('/').next().unwrap()
+}
+
+/// The nine reads of rpc.md §9.17 s with their argument.
+const READS: [(&str, &str); 9] = [
+    ("Catalog.ListNodes", ""),
+    ("Catalog.ListServices", ""),
+    ("Catalog.ServiceNodes", "web"),
+    ("Catalog.NodeServices", "n-b"),
+    ("Catalog.NodeServiceList", "n-b"),
+    ("Health.NodeChecks", "n-b"),
+    ("Health.ServiceChecks", "web"),
+    ("Health.ServiceNodes", "web"),
+    ("Health.ChecksInState", "any"),
+];
+
+/// rpc.md §9.16 g: the query meta of every read reply.
+fn assert_meta(method: &str, reply: &[u8], index: u64) {
+    let m: QueryMeta = de(reply);
+    assert_eq!(
+        (
+            m.index,
+            m.known_leader,
+            m.last_contact,
+            m.consistency_level.as_str()
+        ),
+        (index, true, 0, ""),
+        "{method}"
+    );
+    assert!(!m.not_modified, "{method}");
+}
+
+// req: CAT-001, CAT-003, WIRE-004
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one assertion per method of the reply table"
+)]
+fn catalog_reads_answer_each_method() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        write_all(1, state()).await?;
+        let s = c.server(1).unwrap().reader().snapshot();
+        // http-api.md §4.3; ruling M4c-Q131: the local datacenter, no query meta.
+        let (reply, took) = timed(1, "Catalog.ListDatacenters", &EMPTY_MAP).await;
+        assert!(took <= AT_ONCE, "{took:?}");
+        assert_eq!(de::<Vec<String>>(&reply), ["dc1"]);
+        let q = Q::default();
+        let read = |method: &'static str, arg: &'static str| {
+            let b = body(method, arg, &q);
+            async move { rpc(&addr(1), method, &b).await.unwrap() }
+        };
+
+        // http-api.md §4.3: by name; index nodes and services (§3.4.2).
+        let reply = read("Catalog.ListNodes", "").await;
+        assert_meta(
+            "ListNodes",
+            &reply,
+            s.table_index_for(&[Table::Nodes, Table::Services]),
+        );
+        let nodes = de::<IndexedNodes>(&reply).nodes.unwrap();
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(
+            (nodes[0].node.as_str(), nodes[0].address.as_str()),
+            ("n-a", "192.0.2.1")
+        );
+        assert_eq!(nodes[1].meta, Some(pairs(N_B)));
+
+        // http-api.md §4.3: name to the union of tags.
+        let reply = read("Catalog.ListServices", "").await;
+        assert_meta(
+            "ListServices",
+            &reply,
+            s.table_index_for(&[Table::Services]),
+        );
+        let services = de::<IndexedServices>(&reply).services.unwrap();
+        let want: Vec<(String, Vec<String>)> = vec![
+            ("db".into(), vec![]),
+            ("hf".into(), vec![]),
+            ("web".into(), strings(&["a", "common", "b"])),
+        ];
+        assert_eq!(services.into_iter().collect::<Vec<_>>(), want);
+
+        // http-api.md §4.3: the node fields and the `Service*` fields.
+        let reply = read("Catalog.ServiceNodes", "web").await;
+        assert_meta("ServiceNodes", &reply, s.service_index("web"));
+        let sn = de::<IndexedServiceNodes>(&reply).service_nodes.unwrap();
+        assert_eq!(sn.len(), 2);
+        let web = s.node_services("n-a").find(|x| x.id == "web").unwrap();
+        assert_eq!(
+            (
+                sn[0].node.as_str(),
+                sn[0].address.as_str(),
+                sn[0].service_id.as_str(),
+                sn[0].service_name.as_str(),
+                sn[0].service_port,
+                sn[0].service_tags.clone(),
+                sn[0].node_meta.clone(),
+                sn[0].datacenter.as_str(),
+            ),
+            (
+                "n-a",
+                "192.0.2.1",
+                "web",
+                "web",
+                80,
+                Some(strings(&["a", "common"])),
+                Some(pairs(N_A)),
+                "dc1",
+            )
+        );
+        // ruling: M4c-Q142: registered without `Weights`, stored with {1, 1}.
+        let ones = Weights {
+            passing: 1,
+            warning: 1,
+        };
+        assert_eq!(sn[0].service_weights, ones);
+        assert_eq!(web.weights.as_deref(), Some(&ones));
+        // fixtures/api/recorded/catalog.json `service-web`: the instance's own indexes.
+        assert_eq!(
+            (sn[0].create_index, sn[0].modify_index),
+            (web.create_index, web.modify_index)
+        );
+        // ruling: M4c-Q129: nil for an unknown service.
+        let reply = read("Catalog.ServiceNodes", "nope").await;
+        assert_meta("ServiceNodes", &reply, s.service_index("nope"));
+        assert_eq!(de::<IndexedServiceNodes>(&reply).service_nodes, None);
+
+        // http-api.md §4.3: `Services` a map by ID; index the node's entry.
+        let reply = read("Catalog.NodeServices", "n-b").await;
+        assert_meta(
+            "NodeServices",
+            &reply,
+            s.index_entry(&IndexKey::Node("n-b".into())),
+        );
+        let ns = de::<IndexedNodeServices>(&reply).node_services.unwrap();
+        assert_eq!(ns.node.unwrap().node, "n-b");
+        let ids: Vec<String> = ns.services.unwrap().into_keys().collect();
+        assert_eq!(ids, ["db", "web"]);
+        // http-api.md §4.3: an unknown node is nil, index 1.
+        let reply = read("Catalog.NodeServices", "nope").await;
+        assert_meta("NodeServices", &reply, 1);
+        assert_eq!(de::<IndexedNodeServices>(&reply).node_services, None);
+
+        // http-api.md §4.3: `Services` a list.
+        let reply = read("Catalog.NodeServiceList", "n-b").await;
+        assert_meta(
+            "NodeServiceList",
+            &reply,
+            s.index_entry(&IndexKey::Node("n-b".into())),
+        );
+        let nl = de::<IndexedNodeServiceList>(&reply).node_services;
+        assert_eq!(nl.node.unwrap().node, "n-b");
+        let ids: Vec<String> = nl.services.unwrap().into_iter().map(|x| x.id).collect();
+        assert_eq!(ids, ["db", "web"]);
+
+        // http-api.md §4.4: check lists; index checks.
+        let checks_index = s.table_index_for(&[Table::Checks]);
+        for (method, arg, want) in [
+            (
+                "Health.NodeChecks",
+                "n-a",
+                &[
+                    "n-a/c-hf-1",
+                    "n-a/c-hf-2",
+                    "n-a/c-hf-3",
+                    "n-a/c-web",
+                    "n-a/n-a-node",
+                ][..],
+            ),
+            ("Health.ServiceChecks", "web", &["n-a/c-web", "n-b/c-web-b"]),
+            (
+                "Health.ChecksInState",
+                "passing",
+                &[
+                    "n-a/c-hf-1",
+                    "n-a/c-web",
+                    "n-a/n-a-node",
+                    "n-b/c-db",
+                    "n-b/c-web-b",
+                ],
+            ),
+        ] {
+            let reply = read(method, arg).await;
+            assert_meta(method, &reply, checks_index);
+            assert_eq!(entries(method, &reply), Some(strings(want)), "{method}");
+        }
+
+        // http-api.md §4.4: `Checks` holds the service's checks and the node's.
+        let reply = read("Health.ServiceNodes", "web").await;
+        assert_meta("Health.ServiceNodes", &reply, s.service_index("web"));
+        let csn = de::<IndexedCheckServiceNodes>(&reply).nodes.unwrap();
+        let got: Vec<(String, String, Vec<String>)> = csn
+            .into_iter()
+            .map(|n| {
+                (
+                    n.node.unwrap().node,
+                    n.service.unwrap().id,
+                    n.checks.unwrap().into_iter().map(|c| c.check_id).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("n-a".into(), "web".into(), strings(&["c-web", "n-a-node"])),
+                ("n-b".into(), "web".into(), strings(&["c-web-b"])),
+            ]
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+
+    // Without a leader: a server that never bootstraps answers it all the same, at once.
+    let mut sim = support::sim(60);
+    let opts = Opts {
+        no_bootstrap: true,
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        // A pool of its own: the test pool still holds the first simulation's session.
+        let start = Instant::now();
+        let dcs: Vec<String> = support::call(&addr(1), "Catalog.ListDatacenters").await;
+        assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+        assert_eq!(dcs, ["dc1"]);
+        assert_eq!(c.server(1).unwrap().leader_addr(), None);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: CAT-001
+#[test]
+fn service_weights_default_on_every_write_path() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        // A `Catalog.Register` and a Txn service `set`, both without `Weights`.
+        write_all(
+            1,
+            vec![
+                register(
+                    "n-r",
+                    "192.0.2.1",
+                    &[],
+                    Some(service("w", "w", &[])),
+                    vec![],
+                ),
+                register("n-t", "192.0.2.2", &[], None, vec![]),
+            ],
+        )
+        .await?;
+        let op = TxnOp {
+            service: Some(Box::new(TxnServiceOp {
+                node: "n-t".into(),
+                service: service("w", "w", &[]),
+                verb: "set".into(),
+            })),
+            ..TxnOp::default()
+        };
+        let txn = enc(&TxnRequest {
+            ops: Some(vec![op]),
+            ..TxnRequest::default()
+        });
+        let reply: TxnResponse = de(&rpc(&addr(1), "Txn.Apply", &txn).await?);
+        assert_eq!(reply.errors, None);
+        // ruling: M4c-Q142: every read shows {1, 1}.
+        let ones = Weights {
+            passing: 1,
+            warning: 1,
+        };
+        let q = Q::default();
+        let reply = rpc(
+            &addr(1),
+            "Catalog.ServiceNodes",
+            &body("Catalog.ServiceNodes", "w", &q),
+        )
+        .await?;
+        let sn = de::<IndexedServiceNodes>(&reply).service_nodes.unwrap();
+        let got: Vec<_> = sn
+            .iter()
+            .map(|x| (x.node.as_str(), &x.service_weights))
+            .collect();
+        assert_eq!(got, [("n-r", &ones), ("n-t", &ones)]);
+        let reply = rpc(
+            &addr(1),
+            "Health.ServiceNodes",
+            &body("Health.ServiceNodes", "w", &q),
+        )
+        .await?;
+        let nodes = de::<IndexedCheckServiceNodes>(&reply).nodes.unwrap();
+        assert_eq!(nodes.len(), 2);
+        for n in nodes {
+            assert_eq!(n.service.unwrap().weights.as_deref(), Some(&ones));
+        }
+        for node in ["n-r", "n-t"] {
+            let reply = rpc(
+                &addr(1),
+                "Catalog.NodeServices",
+                &body("Catalog.NodeServices", node, &q),
+            )
+            .await?;
+            let ns = de::<IndexedNodeServices>(&reply).node_services.unwrap();
+            let w = ns.services.unwrap().swap_remove("w").unwrap().unwrap();
+            assert_eq!(w.weights.as_deref(), Some(&ones), "{node}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Blocks `method` of `arg` on its current index with `MaxQueryTime` 6 s, sends the
+/// `Catalog.Register` `write` 1 s later, and returns the index before, the reply's index and
+/// its time from the send (`http-api.md` §3.4.2 runs W, W2, W3).
+async fn wake(method: &'static str, arg: &'static str, write: Vec<u8>) -> (u64, u64, Duration) {
+    let (before, reply, took) = wake_on(method, arg, "Catalog.Register", write).await;
+    (before, de::<QueryMeta>(&reply).index, took)
+}
+
+/// [`wake`] with the write `write_method`; returns the reply itself.
+async fn wake_on(
+    method: &'static str,
+    arg: &'static str,
+    write_method: &str,
+    write: Vec<u8>,
+) -> (u64, Vec<u8>, Duration) {
+    let wait = Duration::from_secs(6);
+    let (first, _) = timed(1, method, &body(method, arg, &Q::default())).await;
+    let before = de::<QueryMeta>(&first).index;
+    let q = Q {
+        min: before,
+        wait,
+        ..Q::default()
+    };
+    let blocked = tokio::spawn(async move { timed(1, method, &body(method, arg, &q)).await });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        rpc(&addr(1), write_method, &write).await.unwrap(),
+        EMPTY_MAP
+    );
+    let (reply, took) = blocked.await.unwrap();
+    (before, reply, took)
+}
+
+fn woke(method: &str, (before, after, took): (u64, u64, Duration)) {
+    assert!(after > before, "{method}: {before} -> {after}");
+    assert!(
+        took >= Duration::from_secs(1) && took <= Duration::from_millis(1200),
+        "{method}: {took:?}"
+    );
+}
+
+// req: WIRE-004, CAT-001
+#[test]
+fn catalog_indexes_and_wakes_follow_http_api_3_4_2() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        write_all(1, state()).await?;
+        // http-api.md §3.4.2 run W3: a service register does not wake `catalog/nodes`, but a
+        // fresh read reports a higher index.
+        let w3 = register(
+            "n-a",
+            "192.0.2.1",
+            N_A,
+            Some(service("w3", "w3", &[])),
+            vec![],
+        );
+        let (before, after, took) = wake("Catalog.ListNodes", "", w3).await;
+        assert_eq!(after, before);
+        assert!(took >= Duration::from_secs(6), "{took:?}");
+        assert!(took <= Duration::from_millis(6400), "{took:?}");
+        let (fresh, _) = timed(
+            1,
+            "Catalog.ListNodes",
+            &body("Catalog.ListNodes", "", &Q::default()),
+        )
+        .await;
+        assert!(de::<QueryMeta>(&fresh).index > before);
+
+        // Run W: a node check wakes `health/service/:name`.
+        let node_check = register(
+            "n-a",
+            "192.0.2.1",
+            N_A,
+            None,
+            vec![check("n-a-node-2", "", "passing")],
+        );
+        woke(
+            "Health.ServiceNodes",
+            wake("Health.ServiceNodes", "web", node_check).await,
+        );
+        // Run W2: a service register wakes `catalog/node-services/:node`.
+        let svc = register(
+            "n-b",
+            "192.0.2.2",
+            N_B,
+            Some(service("w2", "w2", &[])),
+            vec![],
+        );
+        woke(
+            "Catalog.NodeServiceList",
+            wake("Catalog.NodeServiceList", "n-b", svc).await,
+        );
+        // Run W2: a status change wakes `health/state/any`.
+        let status = register(
+            "n-a",
+            "192.0.2.1",
+            N_A,
+            None,
+            vec![check("c-web", "web", "warning")],
+        );
+        woke(
+            "Health.ChecksInState",
+            wake("Health.ChecksInState", "any", status).await,
+        );
+        // ruling: M4c-Q148: a deregistration answers a blocked node read at once, with the
+        // index 1 of an unknown node (http-api.md §4.3) and no node.
+        for method in ["Catalog.NodeServices", "Catalog.NodeServiceList"] {
+            let gone = enc(&DeregisterRequest {
+                node: "n-b".into(),
+                datacenter: "dc1".into(),
+                ..DeregisterRequest::default()
+            });
+            let (before, reply, took) = wake_on(method, "n-b", "Catalog.Deregister", gone).await;
+            assert!(before > 1, "{method}");
+            assert_meta(method, &reply, 1);
+            assert_eq!(entries(method, &reply), None, "{method}");
+            assert!(
+                took >= Duration::from_secs(1) && took <= Duration::from_millis(1200),
+                "{method}: {took:?}"
+            );
+            write_all(1, state()).await?;
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn not_modified_only_for_list_nodes_and_list_services() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        write_all(1, state()).await?;
+        let wait = Duration::from_secs(2);
+        // rpc.md §9.5 B4, B5; ruling M4c-Q130.
+        for (method, arg) in [
+            ("Catalog.ListNodes", ""),
+            ("Catalog.ListServices", ""),
+            ("Catalog.ServiceNodes", "web"),
+            ("Catalog.NodeServices", "n-b"),
+            ("Health.ServiceNodes", "web"),
+            ("Health.NodeChecks", "n-b"),
+            ("Health.ChecksInState", "any"),
+        ] {
+            let (first, _) = timed(1, method, &body(method, arg, &Q::default())).await;
+            let index = de::<QueryMeta>(&first).index;
+            let q = Q {
+                min: index,
+                wait,
+                allow_not_modified: true,
+                ..Q::default()
+            };
+            let (reply, took) = timed(1, method, &body(method, arg, &q)).await;
+            assert!(took >= wait, "{method}: {took:?}");
+            assert!(took <= Duration::from_millis(2200), "{method}: {took:?}");
+            let m: QueryMeta = de(&reply);
+            assert_eq!(m.index, index, "{method}");
+            let lists = method.ends_with("ListNodes") || method.ends_with("ListServices");
+            assert_eq!(m.not_modified, lists, "{method}");
+            let payload = if lists { None } else { entries(method, &first) };
+            assert_eq!(entries(method, &reply), payload, "{method}");
+        }
+        // With the flag false, the payload; with an index behind, at once with the payload.
+        let method = "Catalog.ListNodes";
+        let (first, _) = timed(1, method, &body(method, "", &Q::default())).await;
+        let index = de::<QueryMeta>(&first).index;
+        let q = Q {
+            min: index,
+            wait,
+            ..Q::default()
+        };
+        let (reply, _) = timed(1, method, &body(method, "", &q)).await;
+        assert!(!de::<QueryMeta>(&reply).not_modified);
+        assert_eq!(entries(method, &reply), Some(strings(&["n-a", "n-b"])));
+        let q = Q {
+            min: 1,
+            wait,
+            allow_not_modified: true,
+            ..Q::default()
+        };
+        let (reply, took) = timed(1, method, &body(method, "", &q)).await;
+        assert!(took <= AT_ONCE, "{took:?}");
+        assert!(!de::<QueryMeta>(&reply).not_modified);
+        assert_eq!(entries(method, &reply), Some(strings(&["n-a", "n-b"])));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// rpc.md §9.17 s: the selector that keeps one entry, and that entry, per method of
+/// [`READS`].
+const SELECTORS: [&str; 9] = [
+    "Node == \"n-a\"",
+    "ServiceName == \"web\"",
+    "Node == \"n-a\"",
+    "Service == \"db\"",
+    "Service == \"db\"",
+    "ServiceName == \"db\"",
+    "Node == \"n-a\"",
+    "Node.Node == \"n-a\"",
+    "Node == \"n-a\" and CheckID == \"c-web\"",
+];
+const KEPT: [&str; 9] = [
+    "n-a",
+    "web",
+    "n-a",
+    "db",
+    "db",
+    "n-b/c-db",
+    "n-a/c-web",
+    "n-a",
+    "n-a/c-web",
+];
+
+/// Calls `method` on `raw`, expects an `Error` that `check` accepts with the body `{}`, then
+/// `Status.Leader` on the same stream (`rpc.md` §3.1).
+async fn refused_then_leader(
+    raw: &mut Raw,
+    method: &str,
+    body: &[u8],
+    check: impl Fn(&str) -> bool,
+) -> Result {
+    let (error, reply) = raw.call(method, body).await?;
+    assert!(check(&error), "{method}: {error}");
+    assert_eq!(reply, EMPTY_MAP, "{method}");
+    let (error, reply) = raw.call("Status.Leader", &EMPTY_MAP).await?;
+    assert_eq!((error.as_str(), de::<String>(&reply)), ("", addr(1)));
+    Ok(())
+}
+
+// req: CAT-003, WIRE-004
+#[test]
+fn catalog_filters_follow_section_9_17() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let mut raw = Raw::open(&addr(1)).await?;
+        let nope = format!("{EVALUATOR}Selector \"Nope\" is not valid");
+        // ruling: M4c-Q126: checked at parse time, so refused with nothing to match.
+        let b = body("Catalog.ListNodes", "", &Q::filter("Nope == 1"));
+        refused_then_leader(&mut raw, "Catalog.ListNodes", &b, |e| e == nope).await?;
+        write_all(1, state()).await?;
+        for ((method, arg), (selector, kept)) in
+            READS.into_iter().zip(SELECTORS.into_iter().zip(KEPT))
+        {
+            // rpc.md §9.17 s: one entry kept.
+            let reply = rpc(&addr(1), method, &body(method, arg, &Q::filter(selector))).await?;
+            assert_eq!(entries(method, &reply).unwrap(), [kept], "{method}");
+            let b = body(method, arg, &Q::filter("Nope == 1"));
+            refused_then_leader(&mut raw, method, &b, |e| e == nope).await?;
+            let b = body(method, arg, &Q::filter("Node =="));
+            refused_then_leader(&mut raw, method, &b, |e| e.starts_with(EVALUATOR)).await?;
+        }
+        // Review m1: a `Filter` that fails while matching answers at once too.
+        let current = de::<QueryMeta>(
+            &rpc(
+                &addr(1),
+                "Catalog.ListNodes",
+                &body("Catalog.ListNodes", "", &Q::default()),
+            )
+            .await?,
+        )
+        .index;
+        let q = Q {
+            min: current,
+            wait: Duration::from_secs(30),
+            filter: "CreateIndex matches \"1\"".into(),
+            ..Q::default()
+        };
+        let start = Instant::now();
+        let e = refused(1, "Catalog.ListNodes", &body("Catalog.ListNodes", "", &q)).await;
+        assert!(start.elapsed() <= AT_ONCE + TICK, "{:?}", start.elapsed());
+        assert!(e.starts_with(EVALUATOR), "{e}");
+        // ruling: M4c-Q126: compiled before the read, so a blocking read is refused at once.
+        let q = Q {
+            min: 1 << 40,
+            wait: Duration::from_secs(30),
+            filter: "Nope == 1".into(),
+            ..Q::default()
+        };
+        let start = Instant::now();
+        let e = refused(
+            1,
+            "Catalog.ServiceNodes",
+            &body("Catalog.ServiceNodes", "web", &q),
+        )
+        .await;
+        assert!(start.elapsed() <= AT_ONCE + TICK, "{:?}", start.elapsed());
+        assert_eq!(e, nope);
+        // rpc.md §9.17 s: `PreparedQuery.List` and the Coordinate reads ignore all three.
+        for name in ["q-a", "q-b"] {
+            let q = PreparedQueryRequest {
+                op: "create".into(),
+                query: Some(Box::new(PreparedQuery {
+                    name: name.into(),
+                    service: ServiceQuery {
+                        service: "web".into(),
+                        ..ServiceQuery::default()
+                    },
+                    ..PreparedQuery::default()
+                })),
+                ..PreparedQueryRequest::default()
+            };
+            rpc(&addr(1), "PreparedQuery.Apply", &enc(&q)).await?;
+        }
+        for f in ["Name == \"q-a\"", "Nope == 1", "Node =="] {
+            let b = enc(&DCSpecificRequest {
+                filter: f.into(),
+                ..DCSpecificRequest::default()
+            });
+            let reply = rpc(&addr(1), "PreparedQuery.List", &b).await?;
+            let mut names: Vec<String> = de::<IndexedPreparedQueries>(&reply)
+                .queries
+                .unwrap()
+                .into_iter()
+                .map(|q| q.name)
+                .collect();
+            names.sort();
+            assert_eq!(names, ["q-a", "q-b"], "{f}");
+        }
+        for f in ["Node == \"n-a\"", "Nope == 1", "Node =="] {
+            let b = enc(&DCSpecificRequest {
+                filter: f.into(),
+                ..DCSpecificRequest::default()
+            });
+            rpc(&addr(1), "Coordinate.ListNodes", &b).await?;
+            let b = enc(&NodeSpecificRequest {
+                node: "n-a".into(),
+                filter: f.into(),
+                ..NodeSpecificRequest::default()
+            });
+            rpc(&addr(1), "Coordinate.Node", &b).await?;
+        }
+        raw.driver.abort();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: ARC-6
+#[test]
+fn filter_limits_refuse_hostile_selectors() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        write_all(1, state()).await?;
+        let mut raw = Raw::open(&addr(1)).await?;
+        let terms = |n| vec!["Node == \"x\""; n].join(" and ");
+        let nested = |n| format!("{}Node == \"x\"{}", "(".repeat(n), ")".repeat(n));
+        let regexes = |n| {
+            (0..n)
+                .map(|i| format!("Node matches \"a{i}\""))
+                .collect::<Vec<_>>()
+                .join(" or ")
+        };
+        // kiyome_bexpr::{MAX_TERMS, MAX_DEPTH, MAX_REGEXES}: 256, 64 and 16 are parsed, one
+        // more is refused.
+        for f in [terms(256), nested(64), regexes(16)] {
+            let b = body("Catalog.ListNodes", "", &Q::filter(&f));
+            let (error, _) = raw.call("Catalog.ListNodes", &b).await?;
+            assert_eq!(error, "", "{}", &f[..40]);
+        }
+        for f in [terms(257), nested(65), regexes(17)] {
+            let b = body("Catalog.ListNodes", "", &Q::filter(&f));
+            refused_then_leader(&mut raw, "Catalog.ListNodes", &b, |e| {
+                e.starts_with(EVALUATOR) && !e.contains("longer than")
+            })
+            .await?;
+        }
+        // ruling: M4c-Q141: over 64 KiB is refused unread, at once.
+        let long = format!("{EVALUATOR}filter is longer than 65536 bytes");
+        let selector = format!("Node{} == 1", ".a".repeat(512 << 10));
+        for f in [selector, "(".repeat(1 << 20)] {
+            assert!(f.len() >= 1 << 20);
+            let b = body("Catalog.ListNodes", "", &Q::filter(&f));
+            let start = Instant::now();
+            refused_then_leader(&mut raw, "Catalog.ListNodes", &b, |e| e == long).await?;
+            assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+        }
+        // Exactly 64 KiB is parsed: kiyome-bexpr decides; one byte more is not.
+        let exact = |len: usize| {
+            let f = format!("Node == \"{}\"", "x".repeat(len - 10));
+            assert_eq!(f.len(), len);
+            body("Catalog.ListNodes", "", &Q::filter(&f))
+        };
+        let (error, reply) = raw.call("Catalog.ListNodes", &exact(64 << 10)).await?;
+        assert_eq!(error, "");
+        assert_eq!(entries("Catalog.ListNodes", &reply), None);
+        let b = exact((64 << 10) + 1);
+        refused_then_leader(&mut raw, "Catalog.ListNodes", &b, |e| e == long).await?;
+        raw.driver.abort();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The `Health.NodeChecks` body with `NodeMetaFilters`, a field `NodeSpecificRequest` lacks.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct NodeChecksWithMeta {
+    node: String,
+    node_meta_filters: BTreeMap<String, String>,
+}
+
+/// A body with `ServiceName` alone: every other field left out.
+#[derive(Serialize)]
+struct ServiceName {
+    #[serde(rename = "ServiceName")]
+    name: &'static str,
+}
+
+/// A tag row of rpc.md §9.17 t: `ServiceTag`, `ServiceTags`, `TagFilter` and the nodes kept.
+type TagRow<'a> = (&'a str, &'a [&'a str], bool, Option<Vec<String>>);
+
+/// A `ServiceSpecificRequest` for `web` with the tag fields.
+fn tagged(tag: &str, tags: &[&str], tag_filter: bool) -> Vec<u8> {
+    enc(&ServiceSpecificRequest {
+        service_name: "web".into(),
+        service_tag: tag.into(),
+        service_tags: (!tags.is_empty()).then(|| strings(tags)),
+        tag_filter,
+        ..ServiceSpecificRequest::default()
+    })
+}
+
+/// The service IDs of a `Health.ServiceNodes` reply.
+fn instance_ids(reply: &[u8]) -> Vec<String> {
+    de::<IndexedCheckServiceNodes>(reply)
+        .nodes
+        .unwrap_or_default()
+        .into_iter()
+        .map(|n| n.service.unwrap().id)
+        .collect()
+}
+
+// req: CAT-003, WIRE-004
+#[test]
+fn catalog_read_options_follow_section_9_17_t() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        write_all(1, state()).await?;
+        // rpc.md §9.17 t; ruling M4c-Q127: every pair must match.
+        for (meta, node) in [(vec![("rack", "r1")], "n-a"), (N_B.to_vec(), "n-b")] {
+            for (method, arg) in [
+                ("Catalog.ListNodes", ""),
+                ("Catalog.ServiceNodes", "web"),
+                ("Health.ServiceNodes", "web"),
+                ("Health.ServiceChecks", "web"),
+                ("Health.ChecksInState", "any"),
+            ] {
+                let q = Q {
+                    meta: meta.clone(),
+                    ..Q::default()
+                };
+                let reply = rpc(&addr(1), method, &body(method, arg, &q)).await?;
+                let got = entries(method, &reply).unwrap();
+                assert!(!got.is_empty(), "{method}");
+                assert!(got.iter().all(|e| node_of(e) == node), "{method}: {got:?}");
+            }
+        }
+        // rpc.md §9.17 t: `Health.NodeChecks` ignores it.
+        let b = enc(&NodeChecksWithMeta {
+            node: "n-a".into(),
+            node_meta_filters: pairs(N_B),
+        });
+        let reply = rpc(&addr(1), "Health.NodeChecks", &b).await?;
+        assert_eq!(entries("Health.NodeChecks", &reply).unwrap().len(), 5);
+
+        // rpc.md §9.17 t: the tag rows, alike on both methods.
+        let both = Some(strings(&["n-a", "n-b"]));
+        let rows: [TagRow<'_>; 8] = [
+            ("", &[], false, both.clone()),
+            ("a", &[], false, both.clone()),
+            ("a", &[], true, Some(strings(&["n-a"]))),
+            ("", &["a", "common"], false, both.clone()),
+            ("", &["a", "common"], true, Some(strings(&["n-a"]))),
+            ("", &["a", "b"], true, None),
+            ("", &["common"], true, both.clone()),
+            ("A", &[], true, None),
+        ];
+        for method in ["Catalog.ServiceNodes", "Health.ServiceNodes"] {
+            for (tag, tags, filter, want) in &rows {
+                let reply = rpc(&addr(1), method, &tagged(tag, tags, *filter)).await?;
+                assert_eq!(
+                    &entries(method, &reply),
+                    want,
+                    "{method} {tag:?} {tags:?} {filter}"
+                );
+            }
+        }
+
+        // rpc.md §9.17 t: `HealthFilterType`, left out, 0 to 3.
+        let all = strings(&["hf-1", "hf-2", "hf-3"]);
+        let reply = rpc(
+            &addr(1),
+            "Health.ServiceNodes",
+            &enc(&ServiceName { name: "hf" }),
+        )
+        .await?;
+        assert_eq!(instance_ids(&reply), all);
+        for (kind, want) in [
+            (0, all.clone()),
+            (1, strings(&["hf-1", "hf-2"])),
+            (2, strings(&["hf-1"])),
+            (3, all.clone()),
+        ] {
+            let b = enc(&ServiceSpecificRequest {
+                service_name: "hf".into(),
+                health_filter_type: kind,
+                ..ServiceSpecificRequest::default()
+            });
+            let reply = rpc(&addr(1), "Health.ServiceNodes", &b).await?;
+            assert_eq!(instance_ids(&reply), want, "{kind}");
+        }
+
+        // ruling: M4c-Q127: the mesh and peering options answer nil.
+        for (connect, ingress, peer) in [(true, false, ""), (false, true, ""), (false, false, "p")]
+        {
+            let r = ServiceSpecificRequest {
+                service_name: "web".into(),
+                connect,
+                ingress,
+                peer_name: peer.into(),
+                ..ServiceSpecificRequest::default()
+            };
+            for method in [
+                "Catalog.ServiceNodes",
+                "Health.ServiceNodes",
+                "Health.ServiceChecks",
+            ] {
+                let reply = rpc(&addr(1), method, &enc(&r)).await?;
+                assert_eq!(entries(method, &reply), None, "{method}");
+            }
+        }
+
+        // rpc.md §9.17 t: an unknown state is nil, no error.
+        let reply = rpc(
+            &addr(1),
+            "Health.ChecksInState",
+            &body("Health.ChecksInState", "bogus", &Q::default()),
+        )
+        .await?;
+        assert_eq!(entries("Health.ChecksInState", &reply), None);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// rpc.md §9.17 u: the nodes in registration order with their `Vec[0]`, `None` for no
+/// coordinate.
+const U_NODES: [(&str, Option<f64>); 6] = [
+    ("u-far", Some(2.0)),
+    ("u-b", Some(0.75)),
+    ("u-c", None),
+    ("u-src", Some(0.5)),
+    ("u-a", Some(0.25)),
+    ("u-0", None),
+];
+
+// req: CAT-003, WIRE-004
+#[test]
+fn near_sorts_by_coordinate_distance() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let follower = c.all().into_iter().find(|i| *i != leader).unwrap();
+        for (i, (node, x)) in U_NODES.iter().enumerate() {
+            let address = format!("192.0.2.{}", i + 10);
+            let r = register(
+                node,
+                &address,
+                &[],
+                Some(service("u-svc", "u-svc", &[])),
+                vec![check("u-chk", "u-svc", "passing")],
+            );
+            assert_eq!(rpc(&addr(leader), "Catalog.Register", &r).await?, EMPTY_MAP);
+            let Some(x) = x else { continue };
+            // rpc.md §9.17 u: the other components 0, `Error` 1.5, `Height` 0.0001.
+            let mut vec = vec![0.0; 8];
+            vec[0] = *x;
+            let u = enc(&CoordinateUpdateRequest {
+                node: (*node).into(),
+                coord: Some(Box::new(CoordinateCoordinate {
+                    vec: Some(vec),
+                    error: 1.5,
+                    adjustment: 0.0,
+                    height: 0.0001,
+                })),
+                ..CoordinateUpdateRequest::default()
+            });
+            assert_eq!(
+                rpc(&addr(leader), "Coordinate.Update", &u).await?,
+                EMPTY_MAP
+            );
+        }
+        c.converged(&c.all()).await?;
+        let near = strings(&["u-src", "u-a", "u-b", "u-far", "u-0", "u-c"]);
+        let by_name = strings(&["u-0", "u-a", "u-b", "u-c", "u-far", "u-src"]);
+        let methods = [
+            ("Catalog.ListNodes", ""),
+            ("Catalog.ServiceNodes", "u-svc"),
+            ("Health.ServiceNodes", "u-svc"),
+            ("Health.ServiceChecks", "u-svc"),
+            ("Health.ChecksInState", "any"),
+        ];
+        let order = |method: &str, reply: &[u8]| -> Vec<String> {
+            entries(method, reply)
+                .unwrap()
+                .iter()
+                .map(|e| node_of(e).to_owned())
+                .collect()
+        };
+        // rpc.md §9.17 u, http-api.md §7.7; ruling M4c-Q128.
+        for (method, arg) in methods {
+            for (source, want) in [("u-src", &near), ("nobody", &by_name), ("", &by_name)] {
+                let q = Q {
+                    source,
+                    ..Q::default()
+                };
+                for _ in 0..3 {
+                    let reply = rpc(&addr(leader), method, &body(method, arg, &q)).await?;
+                    assert_eq!(&order(method, &reply), want, "{method} {source:?}");
+                }
+            }
+            // rpc.md §9.17 u: a stale read on a follower gives the leader's order.
+            let q = Q {
+                source: "u-src",
+                stale: true,
+                ..Q::default()
+            };
+            let reply = rpc(&addr(follower), method, &body(method, arg, &q)).await?;
+            assert_eq!(order(method, &reply), near, "{method} stale");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}

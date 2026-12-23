@@ -1737,3 +1737,87 @@ fn more_than_256_waiting_writes_per_ip_are_refused() {
     });
     sim.run().unwrap();
 }
+
+/// Holds the link of follower `f` to `leader`, sends 64 `KVS.Apply` `set`s (`w0`..`w63`) from
+/// one client to `f`, waits until they hold its 64 slots, then sends a 65th (`x0`), which waits
+/// for a slot.
+async fn slots_taken(c: &Cluster, leader: usize, f: usize) -> Result<(Vec<Call>, Call)> {
+    turmoil::hold(support::host(f), support::host(leader));
+    let first = sets(f, "w", 64);
+    let s = c.server(f).unwrap();
+    wait_until("64 slots", || s.client_writes() == 64).await?;
+    let mut last = sets(f, "x", 1);
+    tokio::time::sleep(10 * TICK).await;
+    assert_eq!(s.client_writes(), 64);
+    Ok((first, last.pop().unwrap()))
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn follower_write_rechecks_the_leader_after_its_slot_wait() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        let term = c.server(leader).unwrap().metrics().borrow().current_term;
+        let start = Instant::now();
+        let (first, last) = slots_taken(&c, leader, f).await?;
+        // Below election_timeout_min, so no election starts.
+        assert!(start.elapsed() < Duration::from_millis(500));
+        turmoil::release(support::host(f), support::host(leader));
+        for w in first {
+            w.await??;
+        }
+        last.await??;
+        // ruling M4c-Q113: the leader after the wait is the same, so the 65th goes to it.
+        for k in 0..64 {
+            assert!(has(&c, leader, &format!("w{k}")), "w{k}");
+        }
+        assert!(has(&c, leader, "x0"));
+        assert_eq!(c.leader(&c.all()), Some(leader));
+        assert_eq!(
+            c.server(leader).unwrap().metrics().borrow().current_term,
+            term
+        );
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn leader_change_during_the_slot_wait_reroutes_the_write() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        let (first, last) = slots_taken(&c, leader, f).await?;
+        c.crash(leader);
+        turmoil::release(support::host(f), support::host(leader));
+        let rest = but(&c, leader);
+        let mut failed = Vec::new();
+        for (k, w) in first.into_iter().enumerate() {
+            match w.await? {
+                Ok(_) => {}
+                // ruling M4c-Q83: it may have reached the old leader, so it is not resent.
+                Err(CallError::Remote(e)) => {
+                    assert_eq!(e, format!("{PREFIX}the leader changed during the call"));
+                    failed.push(k);
+                }
+                Err(e) => panic!("w{k}: {e:?}"),
+            }
+        }
+        // ruling M4c-Q113: the 65th sees the new leader after its wait and goes there.
+        last.await??;
+        let new = c.wait_leader(&rest).await?;
+        assert!(has(&c, new, "x0"));
+        for k in (0..64).filter(|k| !failed.contains(k)) {
+            assert!(has(&c, new, &format!("w{k}")), "w{k}");
+        }
+        let named: String = de(&rpc(&addr(f), "Status.Leader", &EMPTY_MAP).await?);
+        assert_eq!(named, addr(new));
+        Ok(())
+    });
+    cc.run(&mut sim);
+}

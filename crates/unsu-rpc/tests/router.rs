@@ -21,7 +21,7 @@ use unsu_rpc::{
     Class, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions, Request, RpcRouter, decode_body,
     encode_reply, parse_method, session_config, status_leader_reply, status_peers_reply,
 };
-use unsu_structs::{DCSpecificRequest, KeyRequest};
+use unsu_structs::{DCSpecificRequest, KeyRequest, PreparedQueryExecuteRequest};
 
 fn cfg() -> kiyome_rpc::SessionConfig {
     session_config(Arc::new(Semaphore::new(LISTENER_BUDGET)))
@@ -117,27 +117,23 @@ async fn rpc_layer_errors_match_section_9_2() {
         ("KVS.Nope", "rpc: can't find method KVS.Nope"),
         ("Session.Nope", "rpc: can't find method Session.Nope"),
         ("Txn.Nope", "rpc: can't find method Txn.Nope"),
-        // rulings M4c-Q20, Q87: Catalog, Health and PreparedQuery wait for M4c-2b-2, and so
-        // do the Operator methods that need autopilot state.
+        // rpc.md §9.5 names both; ruling M4c-Q20: a method unsu does not serve.
         (
-            "Catalog.ListNodes",
-            "rpc: can't find service Catalog.ListNodes",
+            "Catalog.GatewayServices",
+            "rpc: can't find method Catalog.GatewayServices",
         ),
         (
-            "Health.NodeChecks",
-            "rpc: can't find service Health.NodeChecks",
+            "Internal.NodeDump",
+            "rpc: can't find service Internal.NodeDump",
         ),
         (
-            "PreparedQuery.List",
-            "rpc: can't find service PreparedQuery.List",
+            "PreparedQuery.Nope",
+            "rpc: can't find method PreparedQuery.Nope",
         ),
+        // rpc.md §8.3: a server-to-server method; ruling M4c-Q20: unsu does not serve it.
         (
-            "Operator.ServerHealth",
-            "rpc: can't find method Operator.ServerHealth",
-        ),
-        (
-            "Operator.AutopilotState",
-            "rpc: can't find method Operator.AutopilotState",
+            "Status.RaftStats",
+            "rpc: can't find method Status.RaftStats",
         ),
     ];
     for (seq, (sm, text)) in (1..).zip(cases) {
@@ -250,7 +246,7 @@ async fn status_replies_match_section_9_3() {
 }
 
 // req: WIRE-004
-// rpc.md §5.1: the 22 methods unsu serves in M4c-2b-1, each parsed back from its name.
+// rpc.md §5.1: the 41 methods unsu serves after Task 31, each parsed back from its name.
 #[test]
 fn every_method_name_parses_back() {
     let names = Method::ALL.map(Method::name);
@@ -259,6 +255,18 @@ fn every_method_name_parses_back() {
         [
             "Status.Leader",
             "Status.Peers",
+            "Catalog.Register",
+            "Catalog.Deregister",
+            "Catalog.ListDatacenters",
+            "Catalog.ListNodes",
+            "Catalog.ListServices",
+            "Catalog.ServiceNodes",
+            "Catalog.NodeServices",
+            "Catalog.NodeServiceList",
+            "Health.NodeChecks",
+            "Health.ServiceChecks",
+            "Health.ServiceNodes",
+            "Health.ChecksInState",
             "KVS.Apply",
             "KVS.Get",
             "KVS.List",
@@ -273,11 +281,18 @@ fn every_method_name_parses_back() {
             "Coordinate.ListDatacenters",
             "Coordinate.ListNodes",
             "Coordinate.Node",
+            "PreparedQuery.Apply",
+            "PreparedQuery.List",
+            "PreparedQuery.Get",
+            "PreparedQuery.Execute",
+            "PreparedQuery.Explain",
             "Operator.RaftGetConfiguration",
             "Operator.RaftRemovePeerByID",
             "Operator.RaftRemovePeerByAddress",
             "Operator.AutopilotGetConfiguration",
             "Operator.AutopilotSetConfiguration",
+            "Operator.ServerHealth",
+            "Operator.AutopilotState",
             "Operator.FeatureGateGet",
         ]
     );
@@ -288,13 +303,26 @@ fn every_method_name_parses_back() {
 
 // req: WIRE-004
 // rpc.md §9.4: writes are forwarded, reads may be stale; ruling M4c-Q67: `Session.Renew` is a
-// write; ruling M4c-Q96: `Coordinate.ListDatacenters` is answered by any server.
+// write; rulings M4c-Q96, Q131: `Coordinate.ListDatacenters` and `Catalog.ListDatacenters` are
+// answered by any server.
 #[test]
 fn method_classes_follow_section_9_4() {
     use Method::*;
     let want = [
         (StatusLeader, Class::Status),
         (StatusPeers, Class::Status),
+        (CatalogRegister, Class::Write),
+        (CatalogDeregister, Class::Write),
+        (CatalogListDatacenters, Class::Status),
+        (CatalogListNodes, Class::Read),
+        (CatalogListServices, Class::Read),
+        (CatalogServiceNodes, Class::Read),
+        (CatalogNodeServices, Class::Read),
+        (CatalogNodeServiceList, Class::Read),
+        (HealthNodeChecks, Class::Read),
+        (HealthServiceChecks, Class::Read),
+        (HealthServiceNodes, Class::Read),
+        (HealthChecksInState, Class::Read),
         (KvsApply, Class::Write),
         (KvsGet, Class::Read),
         (KvsList, Class::Read),
@@ -309,11 +337,18 @@ fn method_classes_follow_section_9_4() {
         (CoordinateListDatacenters, Class::Status),
         (CoordinateListNodes, Class::Read),
         (CoordinateNode, Class::Read),
+        (PreparedQueryApply, Class::Write),
+        (PreparedQueryList, Class::Read),
+        (PreparedQueryGet, Class::Read),
+        (PreparedQueryExecute, Class::Read),
+        (PreparedQueryExplain, Class::Read),
         (OperatorRaftGetConfiguration, Class::Read),
         (OperatorRaftRemovePeerById, Class::Write),
         (OperatorRaftRemovePeerByAddress, Class::Write),
         (OperatorAutopilotGetConfiguration, Class::Read),
         (OperatorAutopilotSetConfiguration, Class::Write),
+        (OperatorServerHealth, Class::Read),
+        (OperatorAutopilotState, Class::Read),
         (OperatorFeatureGateGet, Class::Read),
     ];
     assert_eq!(want.map(|(m, _)| m), Method::ALL);
@@ -373,6 +408,61 @@ async fn requests_reach_the_endpoint_typed() {
     assert_eq!(*raw, body);
 }
 
+// req: WIRE-004, PQ-001
+// ruling: M4c-Q134: `Execute` and `Explain` answer `Index` 1, so their `MinQueryIndex` is
+// ignored; the other options act as for any read.
+#[test]
+fn execute_and_explain_never_block() {
+    let r = Box::new(PreparedQueryExecuteRequest {
+        min_query_index: 5,
+        max_query_time: 3_000_000_000,
+        allow_stale: true,
+        ..PreparedQueryExecuteRequest::default()
+    });
+    for request in [
+        Request::PreparedQueryExecute(r.clone()),
+        Request::PreparedQueryExplain(r),
+    ] {
+        assert_eq!(
+            request.read_options(),
+            Some(ReadOptions {
+                min_query_index: 0,
+                max_query_time: 3_000_000_000,
+                allow_stale: true,
+                require_consistent: false,
+            })
+        );
+    }
+}
+
+// req: WIRE-004, RFT-005
+// rulings: M4c-Q108, Q137: the autopilot replies are reads computed on each call, never
+// blocking; `AllowStale` and `RequireConsistent` act as for any read.
+#[test]
+fn autopilot_reads_never_block() {
+    let r = Box::new(DCSpecificRequest {
+        min_query_index: 5,
+        max_query_time: 3_000_000_000,
+        allow_stale: true,
+        require_consistent: true,
+        ..DCSpecificRequest::default()
+    });
+    for request in [
+        Request::OperatorServerHealth(r.clone()),
+        Request::OperatorAutopilotState(r),
+    ] {
+        assert_eq!(
+            request.read_options(),
+            Some(ReadOptions {
+                min_query_index: 0,
+                max_query_time: 0,
+                allow_stale: true,
+                require_consistent: true,
+            })
+        );
+    }
+}
+
 /// A `KVS.Get` body of exactly `len` bytes, padded in its key.
 fn body_of(len: usize) -> Vec<u8> {
     (len.saturating_sub(512)..len)
@@ -411,6 +501,18 @@ async fn nil_body_is_the_default_request() {
     let want = [
         Request::StatusLeader(Box::default()),
         Request::StatusPeers(Box::default()),
+        Request::CatalogRegister(Box::default()),
+        Request::CatalogDeregister(Box::default()),
+        Request::CatalogListDatacenters(Box::default()),
+        Request::CatalogListNodes(Box::default()),
+        Request::CatalogListServices(Box::default()),
+        Request::CatalogServiceNodes(Box::default()),
+        Request::CatalogNodeServices(Box::default()),
+        Request::CatalogNodeServiceList(Box::default()),
+        Request::HealthNodeChecks(Box::default()),
+        Request::HealthServiceChecks(Box::default()),
+        Request::HealthServiceNodes(Box::default()),
+        Request::HealthChecksInState(Box::default()),
         Request::KvsApply(Box::default()),
         Request::KvsGet(Box::default()),
         Request::KvsList(Box::default()),
@@ -425,11 +527,18 @@ async fn nil_body_is_the_default_request() {
         Request::CoordinateListDatacenters(Box::default()),
         Request::CoordinateListNodes(Box::default()),
         Request::CoordinateNode(Box::default()),
+        Request::PreparedQueryApply(Box::default()),
+        Request::PreparedQueryList(Box::default()),
+        Request::PreparedQueryGet(Box::default()),
+        Request::PreparedQueryExecute(Box::default()),
+        Request::PreparedQueryExplain(Box::default()),
         Request::OperatorRaftGetConfiguration(Box::default()),
         Request::OperatorRaftRemovePeerById(Box::default()),
         Request::OperatorRaftRemovePeerByAddress(Box::default()),
         Request::OperatorAutopilotGetConfiguration(Box::default()),
         Request::OperatorAutopilotSetConfiguration(Box::default()),
+        Request::OperatorServerHealth(Box::default()),
+        Request::OperatorAutopilotState(Box::default()),
         Request::OperatorFeatureGateGet(Box::default()),
     ];
     let (_client, mut s, stub) = recorded().await;

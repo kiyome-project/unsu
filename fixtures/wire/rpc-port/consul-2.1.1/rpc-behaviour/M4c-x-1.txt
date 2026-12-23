@@ -1,0 +1,441 @@
+# 22:56:06 x0. build m4c_h2stub.go (Go standard library) in the dev image, --network none
+# 22:56:12 x1. client agent behind a stub server; SUB=1 (1: 0x08 Subscribe refused with grpc-status 12, 0: 0x08 relayed)
+register {"Node":"n-web","Address":"192.0.2.9","Service":{"ID":"web",...: 200
+Node      Address            Status  Type    Build  Protocol  DC        Partition  Segment
+server-1  10.89.238.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+client-1  10.89.238.31:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+# 22:56:57 x2. GET /v1/health/service/web?index=1&wait=2s on the client agent (call 1)
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+
+unknown method
+(HTTP 500, 0.049385 s)
+# 22:56:58 x2. GET /v1/health/service/web?cached on the client agent (call 1)
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+
+unknown method
+(HTTP 500, 0.205758 s)
+# 22:56:58 x2. GET /v1/health/service/web?index=1&wait=2s on the client agent (call 2)
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+
+unknown method
+(HTTP 500, 0.680788 s)
+# 22:56:59 x2. GET /v1/health/service/web?cached on the client agent (call 2)
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+
+unknown method
+(HTTP 500, 1.129173 s)
+# 22:57:00 x2. GET /v1/health/service/web on the client agent (extra: no index, not cached)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+X-Consul-Effective-Consistency: leader
+X-Consul-Index: 20
+X-Consul-Knownleader: true
+X-Consul-Lastcontact: 0
+X-Consul-Query-Backend: blocking-query
+
+[{"Node":{"ID":"","Node":"n-web","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":20,"ModifyIndex":20},"Service":{"ID":"web","Service":"web","Tags":[],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":20,"ModifyIndex":20},"Checks":[{"Node":"n-web","CheckID":"c-web","Name":"c-web","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":20,"ModifyIndex":20}]}]
+(HTTP 200, 0.004370 s)
+# 22:57:00 x3. 60 s with no call, then the blocking call once more
+# 22:58:00 x2. GET /v1/health/service/web?index=1&wait=2s on the client agent (call 3, 60 s later)
+HTTP/1.1 500 Internal Server Error
+Content-Type: text/plain; charset=utf-8
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+
+unknown method
+(HTTP 500, 0.464963 s)
+# 22:58:01 x4. for 60 s: the blocking call again, 1 s after each answer (one line per call)
+22:58:01 HTTP 200 2.001921 s index 1 backend streaming body []
+22:58:04 HTTP 200 2.002175 s index 1 backend streaming body []
+22:58:07 HTTP 200 2.002245 s index 1 backend streaming body []
+22:58:10 HTTP 200 2.002676 s index 1 backend streaming body []
+22:58:13 HTTP 200 2.001884 s index 1 backend streaming body []
+22:58:16 HTTP 200 2.002354 s index 1 backend streaming body []
+22:58:19 HTTP 200 2.001237 s index 1 backend streaming body []
+22:58:22 HTTP 200 2.001815 s index 1 backend streaming body []
+22:58:25 HTTP 200 2.001898 s index 1 backend streaming body []
+22:58:28 HTTP 200 2.001689 s index 1 backend streaming body []
+22:58:31 HTTP 200 2.002421 s index 1 backend streaming body []
+22:58:34 HTTP 200 2.002457 s index 1 backend streaming body []
+22:58:37 HTTP 200 2.907473 s index 1 backend streaming body []
+22:58:41 HTTP 200 2.002621 s index 1 backend streaming body []
+22:58:44 HTTP 200 2.001394 s index 1 backend streaming body []
+22:58:47 HTTP 200 2.001781 s index 1 backend streaming body []
+22:58:50 HTTP 200 2.001385 s index 1 backend streaming body []
+22:58:53 HTTP 200 2.002941 s index 1 backend streaming body []
+22:58:56 HTTP 200 2.002374 s index 1 backend streaming body []
+22:58:59 HTTP 200 2.002972 s index 1 backend streaming body []
+# 22:59:08 stub log (SUB=1)
+    0.00 stub on :8431, upstream 10.89.238.11:8300, FeatureGateGet relayed
+   14.51 conn 1 from 10.89.238.31: first byte 08
+   14.54 conn 1: 0x08 piped to the h2 stub 127.0.0.1:8432
+   15.03 conn 2 from 10.89.238.31: first byte 04
+   15.03 conn 2 stream 1 seq 1 Catalog.NodeServiceList {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   15.03 conn 2 stream 1 seq 2 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   15.08 conn 2 stream 1 seq 3 Catalog.Register {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.01 s, Error ''
+   19.51 conn 2 stream 1 seq 4 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   43.34 conn 2 stream 3 seq 6 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   47.24 conn 2 stream 3 seq 7 Health.ServiceNodes {"AllowStale": false, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   68.02 conn 2 stream 3 seq 8 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   82.88 conn 2 stream 1 seq 5 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 9}: relayed, 63.37 s, Error ''
+   83.60 conn 2 stream 3 seq 10 Catalog.NodeServiceList {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   83.60 conn 2 stream 3 seq 11 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   85.27 conn 2 stream 3 seq 12 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  104.60 conn 2 stream 3 seq 13 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  121.36 conn 2 stream 3 seq 14 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  134.51 conn 2 stream 3 seq 15 Status.Ping {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  138.19 conn 2 stream 3 seq 16 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  146.62 conn 2 stream 1 seq 9 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 9}: relayed, 63.73 s, Error ''
+  164.09 conn 2 stream 3 seq 18 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+# 22:59:08 h2 stub log
+22:56:13.426 h2 stub on 127.0.0.1:8432, upstream 10.89.238.11:8300, Subscribe refused
+22:56:27.868 conn 127.0.0.1:60158 new
+22:56:27.868 conn 127.0.0.1:60158 active
+22:56:27.868 conn 127.0.0.1:60158 idle
+22:56:58.052 conn 127.0.0.1:60158 active
+22:56:58.052 call 1 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:56:58.052 call 1: answered grpc-status 12 unknown method
+22:56:58.052 conn 127.0.0.1:60158 idle
+22:56:58.100 conn 127.0.0.1:60158 active
+22:56:58.100 call 2 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:56:58.100 call 2: answered grpc-status 12 unknown method
+22:56:58.100 conn 127.0.0.1:60158 idle
+22:56:58.404 conn 127.0.0.1:60158 active
+22:56:58.405 call 3 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:56:58.405 call 3: answered grpc-status 12 unknown method
+22:56:58.405 conn 127.0.0.1:60158 idle
+22:56:59.206 conn 127.0.0.1:60158 active
+22:56:59.206 call 4 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:56:59.206 call 4: answered grpc-status 12 unknown method
+22:56:59.206 conn 127.0.0.1:60158 idle
+22:57:00.469 conn 127.0.0.1:60158 active
+22:57:00.469 call 5 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:57:00.469 call 5: answered grpc-status 12 unknown method
+22:57:00.469 conn 127.0.0.1:60158 idle
+22:57:03.554 conn 127.0.0.1:60158 active
+22:57:03.554 call 6 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:57:03.554 call 6: answered grpc-status 12 unknown method
+22:57:03.554 conn 127.0.0.1:60158 idle
+22:57:09.751 conn 127.0.0.1:60158 active
+22:57:09.751 call 7 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:57:09.751 call 7: answered grpc-status 12 unknown method
+22:57:09.751 conn 127.0.0.1:60158 idle
+22:57:16.785 conn 127.0.0.1:60158 active
+22:57:16.785 call 8 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:57:16.785 call 8: answered grpc-status 12 unknown method
+22:57:16.785 conn 127.0.0.1:60158 idle
+22:57:31.497 conn 127.0.0.1:60158 active
+22:57:31.497 call 9 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:57:31.497 call 9: answered grpc-status 12 unknown method
+22:57:31.497 conn 127.0.0.1:60158 idle
+22:58:01.200 conn 127.0.0.1:60158 active
+22:58:01.200 call 10 POST /subscribe.StateChangeSubscription/Subscribe authority "server-1" content-type "application/grpc" grpc-timeout "" te "trailers" message 19 bytes "\b\x01*\bunsu-refR\x05\n\x03web"
+22:58:01.200 call 10: answered grpc-status 12 unknown method
+22:58:01.200 conn 127.0.0.1:60158 idle
+# 22:59:08 client agent log (SUB=1)
+==> Starting Consul agent...
+               Version: '2.1.1'
+            Build Date: '2026-11-30 11:31:51 +0000 UTC'
+               Node ID: '00000000-0000-4000-8000-000000000004'
+             Node name: 'client-1'
+            Datacenter: 'unsu-ref' (Segment: '')
+                Server: false (Bootstrap: false)
+           Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: -1, DNS: 8600)
+          Cluster Addr: 10.89.238.31 (LAN: 8301, WAN: 8302)
+     Gossip Encryption: false
+      Auto-Encrypt-TLS: false
+           ACL Enabled: false
+    ACL Default Policy: allow
+             HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+              gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+      Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+
+==> Log data will now stream in as it occurs:
+
+2026-12-22T22:56:27.836Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: client-1 10.89.238.31
+2026-12-22T22:56:27.836Z [INFO]  agent.router: Initializing LAN area manager
+2026-12-22T22:56:27.836Z [WARN]  agent.router.manager: No servers available
+2026-12-22T22:56:27.836Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+2026-12-22T22:56:27.836Z [WARN]  agent.router.manager: No servers available
+2026-12-22T22:56:27.836Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+2026-12-22T22:56:27.837Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+2026-12-22T22:56:27.837Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/exportedservices
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/namespaceexportedservices
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/partitionexportedservices
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/computedexportedservices
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/executive
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/recordlabel
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/artist
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/artist
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/album
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/internal/v1/tombstone
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/album
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/concept
+2026-12-22T22:56:27.839Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/festival
+2026-12-22T22:56:27.839Z [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+2026-12-22T22:56:27.839Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+2026-12-22T22:56:27.839Z [INFO]  agent: Joining cluster...: cluster=LAN
+2026-12-22T22:56:27.839Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.238.11"]
+2026-12-22T22:56:27.839Z [INFO]  agent: started state syncer
+2026-12-22T22:56:27.839Z [INFO]  agent: Consul agent running!
+2026-12-22T22:56:27.839Z [WARN]  agent.router.manager: No servers available
+2026-12-22T22:56:27.839Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+2026-12-22T22:56:27.841Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: server-1 10.89.238.11
+2026-12-22T22:56:27.841Z [INFO]  agent.client: adding server: server="server-1 (Addr: tcp/10.89.238.11:8300) (DC: unsu-ref)"
+2026-12-22T22:56:27.841Z [INFO]  agent: (LAN) joined: number_of_nodes=1
+2026-12-22T22:56:27.841Z [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+2026-12-22T22:56:28.451Z [INFO]  agent: Synced node info
+2026-12-22T22:56:30.725Z [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=1459a91d-b6d3-61cf-aa5d-1a4392e4d7a2&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.89.238.1:53: no such host"
+2026-12-22T22:56:58.099Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=1 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:56:58.099Z [ERROR] agent.http: Request error: method=GET url="/v1/health/service/web?index=1&wait=2s" from=127.0.0.1:45196 error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:56:58.100Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=2 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:56:58.406Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=3 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:56:58.406Z [ERROR] agent.http: Request error: method=GET url=/v1/health/service/web?cached from=127.0.0.1:45208 error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:56:59.207Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=4 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:56:59.207Z [ERROR] agent.http: Request error: method=GET url="/v1/health/service/web?index=1&wait=2s" from=127.0.0.1:45220 error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:57:00.469Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=5 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:57:00.470Z [ERROR] agent.http: Request error: method=GET url=/v1/health/service/web?cached from=127.0.0.1:45228 error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:57:03.554Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=6 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:57:09.752Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=7 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:57:16.786Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=8 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:57:31.498Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=9 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:58:01.201Z [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method" failure_count=10 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = unknown method"
+2026-12-22T22:58:01.201Z [ERROR] agent.http: Request error: method=GET url="/v1/health/service/web?index=1&wait=2s" from=127.0.0.1:37774 error="rpc error: code = Unimplemented desc = unknown method"
+# 22:59:12 x1. client agent behind a stub server; SUB=0 (1: 0x08 Subscribe refused with grpc-status 12, 0: 0x08 relayed)
+register {"Node":"n-web","Address":"192.0.2.9","Service":{"ID":"web",...: 200
+Node      Address            Status  Type    Build  Protocol  DC        Partition  Segment
+server-1  10.89.238.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+client-1  10.89.238.31:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+# 22:59:57 x2. GET /v1/health/service/web?index=1&wait=2s on the client agent (call 1)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+X-Consul-Effective-Consistency: leader
+X-Consul-Index: 20
+X-Consul-Knownleader: false
+X-Consul-Lastcontact: 0
+X-Consul-Query-Backend: streaming
+
+[{"Node":{"ID":"","Node":"n-web","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":20,"ModifyIndex":20},"Service":{"ID":"web","Service":"web","Tags":[],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":20,"ModifyIndex":20},"Checks":[{"Node":"n-web","CheckID":"c-web","Name":"c-web","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":20,"ModifyIndex":20}]}]
+(HTTP 200, 0.011763 s)
+# 22:59:58 x2. GET /v1/health/service/web?cached on the client agent (call 1)
+HTTP/1.1 200 OK
+Age: 0
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Cache: HIT
+X-Consul-Default-Acl-Policy: allow
+X-Consul-Effective-Consistency: leader
+X-Consul-Index: 20
+X-Consul-Knownleader: false
+X-Consul-Lastcontact: 0
+X-Consul-Query-Backend: streaming
+
+[{"Node":{"ID":"","Node":"n-web","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":20,"ModifyIndex":20},"Service":{"ID":"web","Service":"web","Tags":[],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":20,"ModifyIndex":20},"Checks":[{"Node":"n-web","CheckID":"c-web","Name":"c-web","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":20,"ModifyIndex":20}]}]
+(HTTP 200, 0.001243 s)
+# 22:59:58 x2. GET /v1/health/service/web?index=1&wait=2s on the client agent (call 2)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+X-Consul-Effective-Consistency: leader
+X-Consul-Index: 20
+X-Consul-Knownleader: false
+X-Consul-Lastcontact: 0
+X-Consul-Query-Backend: streaming
+
+[{"Node":{"ID":"","Node":"n-web","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":20,"ModifyIndex":20},"Service":{"ID":"web","Service":"web","Tags":[],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":20,"ModifyIndex":20},"Checks":[{"Node":"n-web","CheckID":"c-web","Name":"c-web","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":20,"ModifyIndex":20}]}]
+(HTTP 200, 0.001643 s)
+# 22:59:58 x2. GET /v1/health/service/web?cached on the client agent (call 2)
+HTTP/1.1 200 OK
+Age: 0
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Cache: HIT
+X-Consul-Default-Acl-Policy: allow
+X-Consul-Effective-Consistency: leader
+X-Consul-Index: 20
+X-Consul-Knownleader: false
+X-Consul-Lastcontact: 0
+X-Consul-Query-Backend: streaming
+
+[{"Node":{"ID":"","Node":"n-web","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":20,"ModifyIndex":20},"Service":{"ID":"web","Service":"web","Tags":[],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":20,"ModifyIndex":20},"Checks":[{"Node":"n-web","CheckID":"c-web","Name":"c-web","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":20,"ModifyIndex":20}]}]
+(HTTP 200, 0.002392 s)
+# 22:59:59 x2. GET /v1/health/service/web on the client agent (extra: no index, not cached)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+X-Consul-Effective-Consistency: leader
+X-Consul-Index: 20
+X-Consul-Knownleader: true
+X-Consul-Lastcontact: 0
+X-Consul-Query-Backend: blocking-query
+
+[{"Node":{"ID":"","Node":"n-web","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":20,"ModifyIndex":20},"Service":{"ID":"web","Service":"web","Tags":[],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":20,"ModifyIndex":20},"Checks":[{"Node":"n-web","CheckID":"c-web","Name":"c-web","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":20,"ModifyIndex":20}]}]
+(HTTP 200, 0.007530 s)
+# 22:59:59 x3. 60 s with no call, then the blocking call once more
+# 23:00:59 x2. GET /v1/health/service/web?index=1&wait=2s on the client agent (call 3, 60 s later)
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Accept-Encoding
+X-Consul-Default-Acl-Policy: allow
+X-Consul-Effective-Consistency: leader
+X-Consul-Index: 20
+X-Consul-Knownleader: false
+X-Consul-Lastcontact: 0
+X-Consul-Query-Backend: streaming
+
+[{"Node":{"ID":"","Node":"n-web","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":20,"ModifyIndex":20},"Service":{"ID":"web","Service":"web","Tags":[],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":20,"ModifyIndex":20},"Checks":[{"Node":"n-web","CheckID":"c-web","Name":"c-web","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":20,"ModifyIndex":20}]}]
+(HTTP 200, 0.001300 s)
+# 23:00:59 x4. for 60 s: the blocking call again, 1 s after each answer (one line per call)
+23:00:59 HTTP 200 0.001435 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:00 HTTP 200 0.001220 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:01 HTTP 200 0.001541 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:02 HTTP 200 0.001380 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:03 HTTP 200 0.001303 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:04 HTTP 200 0.001625 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:05 HTTP 200 0.001206 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:06 HTTP 200 0.001466 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:07 HTTP 200 0.001520 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:08 HTTP 200 0.001386 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:09 HTTP 200 0.001309 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:10 HTTP 200 0.001087 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:11 HTTP 200 0.001393 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:12 HTTP 200 0.001074 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:13 HTTP 200 0.001468 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:14 HTTP 200 0.001274 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:15 HTTP 200 0.001392 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:17 HTTP 200 0.001305 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:18 HTTP 200 0.001324 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:19 HTTP 200 0.001400 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:20 HTTP 200 0.001426 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:21 HTTP 200 0.001318 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:22 HTTP 200 0.001395 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:23 HTTP 200 0.001564 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:24 HTTP 200 0.001331 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:25 HTTP 200 0.001294 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:26 HTTP 200 0.001531 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:27 HTTP 200 0.001055 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:28 HTTP 200 0.001090 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:29 HTTP 200 0.001236 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:30 HTTP 200 0.001475 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:31 HTTP 200 0.001258 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:32 HTTP 200 0.001446 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:33 HTTP 200 0.001093 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:34 HTTP 200 0.001217 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:35 HTTP 200 0.001333 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:36 HTTP 200 0.001499 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:37 HTTP 200 0.001406 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:38 HTTP 200 0.001021 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:39 HTTP 200 0.001163 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:40 HTTP 200 0.001253 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:41 HTTP 200 0.001413 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:42 HTTP 200 0.001431 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:43 HTTP 200 0.001501 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:44 HTTP 200 0.001268 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:45 HTTP 200 0.001536 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:46 HTTP 200 0.001119 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:47 HTTP 200 0.001492 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:48 HTTP 200 0.002109 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:49 HTTP 200 0.001053 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:50 HTTP 200 0.001571 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:51 HTTP 200 0.001098 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:52 HTTP 200 0.001144 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:53 HTTP 200 0.001186 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:54 HTTP 200 0.001585 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:56 HTTP 200 0.001018 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:57 HTTP 200 0.001095 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+23:01:58 HTTP 200 0.001021 s index 20 backend streaming body [{"Node":{"ID":"","Node"
+# 23:02:04 stub log (SUB=0)
+    0.00 stub on :8431, upstream 10.89.238.11:8300, FeatureGateGet relayed
+   14.50 conn 1 from 10.89.238.31: first byte 08
+   15.51 conn 2 from 10.89.238.31: first byte 04
+   15.52 conn 2 stream 1 seq 1 Catalog.NodeServiceList {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   15.52 conn 2 stream 1 seq 2 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   15.57 conn 2 stream 1 seq 3 Catalog.Register {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.01 s, Error ''
+   19.50 conn 2 stream 1 seq 4 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   30.46 conn 2 stream 3 seq 6 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   46.35 conn 2 stream 3 seq 7 Health.ServiceNodes {"AllowStale": false, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+   56.73 conn 2 stream 3 seq 8 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   73.39 conn 2 stream 3 seq 9 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+   81.74 conn 2 stream 1 seq 5 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 7}: relayed, 62.23 s, Error ''
+   92.78 conn 2 stream 3 seq 11 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  109.30 conn 2 stream 3 seq 12 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  132.45 conn 2 stream 3 seq 13 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  133.98 conn 2 stream 3 seq 14 Catalog.NodeServiceList {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+  133.98 conn 2 stream 3 seq 15 Health.NodeChecks {"AllowStale": true, "MaxQueryTime": 0, "MinQueryIndex": 0}: relayed, 0.00 s, Error ''
+  134.50 conn 2 stream 3 seq 16 Status.Ping {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+  145.13 conn 2 stream 1 seq 10 Operator.FeatureGateGet {"AllowStale": true, "MaxQueryTime": 60000000000, "MinQueryIndex": 7}: relayed, 63.39 s, Error ''
+  148.49 conn 2 stream 3 seq 18 Coordinate.Update {"AllowStale": null, "MaxQueryTime": null, "MinQueryIndex": null}: relayed, 0.00 s, Error ''
+# 23:02:04 client agent log (SUB=0)
+==> Starting Consul agent...
+               Version: '2.1.1'
+            Build Date: '2026-11-30 11:31:51 +0000 UTC'
+               Node ID: '00000000-0000-4000-8000-000000000004'
+             Node name: 'client-1'
+            Datacenter: 'unsu-ref' (Segment: '')
+                Server: false (Bootstrap: false)
+           Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: -1, DNS: 8600)
+          Cluster Addr: 10.89.238.31 (LAN: 8301, WAN: 8302)
+     Gossip Encryption: false
+      Auto-Encrypt-TLS: false
+           ACL Enabled: false
+    ACL Default Policy: allow
+             HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+              gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+      Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+
+==> Log data will now stream in as it occurs:
+
+2026-12-22T22:59:27.395Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: client-1 10.89.238.31
+2026-12-22T22:59:27.395Z [INFO]  agent.router: Initializing LAN area manager
+2026-12-22T22:59:27.395Z [WARN]  agent.router.manager: No servers available
+2026-12-22T22:59:27.395Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+2026-12-22T22:59:27.395Z [WARN]  agent.router.manager: No servers available
+2026-12-22T22:59:27.395Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+2026-12-22T22:59:27.395Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+2026-12-22T22:59:27.395Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/album
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/exportedservices
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/artist
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/festival
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/namespaceexportedservices
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/partitionexportedservices
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/computedexportedservices
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/internal/v1/tombstone
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/executive
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/recordlabel
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/album
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/concept
+2026-12-22T22:59:27.396Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/artist
+2026-12-22T22:59:27.396Z [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+2026-12-22T22:59:27.396Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+2026-12-22T22:59:27.396Z [INFO]  agent: Joining cluster...: cluster=LAN
+2026-12-22T22:59:27.396Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.238.11"]
+2026-12-22T22:59:27.396Z [INFO]  agent: started state syncer
+2026-12-22T22:59:27.396Z [INFO]  agent: Consul agent running!
+2026-12-22T22:59:27.396Z [WARN]  agent.router.manager: No servers available
+2026-12-22T22:59:27.396Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+2026-12-22T22:59:27.398Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: server-1 10.89.238.11
+2026-12-22T22:59:27.398Z [INFO]  agent.client: adding server: server="server-1 (Addr: tcp/10.89.238.11:8300) (DC: unsu-ref)"
+2026-12-22T22:59:27.398Z [INFO]  agent: (LAN) joined: number_of_nodes=1
+2026-12-22T22:59:27.398Z [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=1
+2026-12-22T22:59:28.499Z [INFO]  agent: Synced node info
+2026-12-22T22:59:49.680Z [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=8ce4e943-2642-40eb-5947-932fd5d0d72d&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.89.238.1:53: no such host"

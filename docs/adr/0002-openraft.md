@@ -18,6 +18,7 @@ Use openraft 0.9.x through the raft crate shared with ronin (ADR-0006). Raft tra
 - Agents, WAN federation and peering stay wire-compatible (WIRE-001…003).
 - A Go server that tries to join is rejected with a clear error (WIRE-005).
 - openraft upgrades happen together with ronin, each with its own ADR and the chaos suite.
+- openraft 0.9.26 has no leadership transfer (M4c-Q139): `TransferLeader` (`rpc.md` §9.14) pauses the leader's heartbeats until another server is elected, for at most 3 × `election_timeout_max`. With `?id`, any other server may win, and under steady writes, whose replication renews the followers' leases, a transfer can run into the bound.
 
 ## Evidence
 

@@ -1,4 +1,5 @@
-//! The RPC port (ADR-0015, `rpc.md` §8.1): `0x04` sessions and the unsu Raft stream.
+//! The RPC port (ADR-0015, `rpc.md` §8.1): `0x04` sessions, the snapshot stream, internal
+//! gRPC and the unsu Raft stream.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -14,6 +15,7 @@ use unsu_config::{Config, RpcTls};
 use unsu_rpc::{Endpoints, Request, Route, RpcRouter, authorize_server_conn, session_config};
 
 use crate::Server;
+use crate::grpc_conn::serve_grpc;
 use crate::raft::UNSU_RAFT_FRAME;
 use crate::server::Inner;
 use crate::snapshot_conn::serve_snapshot;
@@ -114,8 +116,11 @@ impl Handler<Route> for Serving {
                     serve_snapshot(Server(inner), conn).await;
                 }
             }
-            // The table refuses it before a handler sees it (ruling M4c-Q19).
-            Route::Grpc => {}
+            Route::Grpc => {
+                if let Some(inner) = self.server.upgrade() {
+                    serve_grpc(Server(inner), conn).await;
+                }
+            }
         }
     }
 }

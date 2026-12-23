@@ -1,15 +1,20 @@
 //! `Operator.RaftGetConfiguration`, `RaftRemovePeerByID`, `RaftRemovePeerByAddress`,
 //! `AutopilotGetConfiguration`, `AutopilotSetConfiguration` and `FeatureGateGet` (`rpc.md`
-//! §5.1, §9.13, §9.16 n, §9.17 p, q; `http-api.md` §7.3, §7.4).
+//! §5.1, §9.13, §9.16 n, §9.17 p, q; `http-api.md` §7.3, §7.4), and the leadership transfer of
+//! gRPC `TransferLeader` (`rpc.md` §5.1, §9.14; ruling M4c-Q139).
 
 use std::collections::BTreeSet;
+use std::sync::PoisonError;
+use std::time::Duration;
 
 use kiyome_raft::openraft::error::{ChangeMembershipError, ClientWriteError, RaftError};
 use kiyome_raft::openraft::{ChangeMembers, ServerState};
 use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
+use tokio::time::Instant;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::Table;
+use unsu_structs::go::duration::format_go;
 use unsu_structs::go::quote;
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, FeatureGate, FeatureGateGetRequest,
@@ -28,7 +33,7 @@ const SECOND: i64 = 1_000_000_000;
 
 /// The configuration before any write: `http-api.md` §7.4, `rpc.md` §9.17 q.
 // ruling: M4c-Q99: `CreateIndex` and `ModifyIndex` 0 until M4d writes it.
-fn autopilot_defaults() -> AutopilotConfig {
+pub(super) fn autopilot_defaults() -> AutopilotConfig {
     AutopilotConfig {
         cleanup_dead_servers: true,
         last_contact_threshold: SECOND / 5,
@@ -86,7 +91,84 @@ fn membership_refusal(e: &ChangeMembershipError<u128>) -> &'static str {
     }
 }
 
+/// Heartbeats paused while held (ruling M4c-Q139): dropped on every path, also with a call the
+/// client reset, it resumes them once no other transfer holds one.
+struct HeartbeatPause(Server);
+
+impl HeartbeatPause {
+    fn new(server: &Server) -> Self {
+        let mut held = server
+            .0
+            .heartbeat_pauses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *held += 1;
+        server.0.raft.runtime_config().heartbeat(false);
+        Self(server.clone())
+    }
+}
+
+impl Drop for HeartbeatPause {
+    fn drop(&mut self) {
+        let inner = &self.0.0;
+        let mut held = inner
+            .heartbeat_pauses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *held = held.saturating_sub(1);
+        if *held == 0 {
+            inner.raft.runtime_config().heartbeat(true);
+        }
+    }
+}
+
 impl Server {
+    /// How long a leader waits for another leader after it pauses heartbeats: 3 ×
+    /// `election_timeout_max` (ruling M4c-Q139).
+    pub(crate) fn transfer_bound(&self) -> Duration {
+        Duration::from_millis(self.0.raft.config().election_timeout_max).saturating_mul(3)
+    }
+
+    /// Steps down from the leadership as `TransferLeader` asks (ruling M4c-Q139): refuses with
+    /// the texts of `rpc.md` §5.1 first, then pauses heartbeats until the metrics show another
+    /// leader, for at most 3 × `election_timeout_max`. With an `id`, any other server may win.
+    /// The `Err` is the `grpc-message`.
+    pub(crate) async fn transfer_leader(&self, id: Option<&str>) -> Result<(), String> {
+        // An empty `ID` is an absent one in protobuf.
+        let id = id.filter(|id| !id.is_empty());
+        {
+            let m = self.0.raft.metrics();
+            let m = m.borrow();
+            let uuid = |n: u128| uuid::Uuid::from_u128(n).to_string();
+            let membership = m.membership_config.membership();
+            let mut others = membership.voter_ids().filter(|v| *v != m.id);
+            // rpc.md §5.1, http-api.md §7.3
+            match id {
+                Some(id) if id == uuid(m.id) => {
+                    return Err("cannot transfer leadership to itself".to_owned());
+                }
+                Some(id) if !others.any(|v| uuid(v) == id) => {
+                    return Err(format!("Could not find address for server id {id}"));
+                }
+                None if others.next().is_none() => return Err("cannot find peer".to_owned()),
+                _ => {}
+            }
+        }
+        let bound = self.transfer_bound();
+        let _paused = HeartbeatPause::new(self);
+        let moved = self.wait_for(Instant::now() + bound, |m| {
+            m.current_leader.filter(|l| *l != m.id)
+        });
+        match moved.await {
+            Some(_) => Ok(()),
+            // unsu text
+            None => Err(format!(
+                "leadership transfer did not complete within {}",
+                format_go(bound)
+            )),
+        }
+    }
+
     /// The membership in its order, with this server's `last_log_index` and name (ruling
     /// M4c-Q97).
     pub(super) fn raft_configuration(&self) -> Reply {

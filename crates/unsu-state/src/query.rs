@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use regex::Regex;
 use unsu_structs::{PreparedQuery, PreparedQueryRequest};
 
 use crate::catalog::stamp;
@@ -19,6 +20,161 @@ const NAME_PREFIX_MATCH: &str = "name_prefix_match";
 
 fn is_template(q: &PreparedQuery) -> bool {
     !q.template.r#type.is_empty()
+}
+
+/// Compiles a template's `Regexp` with the bounds of the apply (see `validate_query`), for the
+/// apply and the expansion alike.
+fn compile_regexp(re: &str) -> Result<Regex, regex::Error> {
+    regex::RegexBuilder::new(re)
+        .size_limit(REGEXP_SIZE_LIMIT)
+        .nest_limit(REGEXP_NEST_LIMIT)
+        .build()
+}
+
+/// The most bytes an expansion may add over the template's own string bytes.
+// ruling: M4c-Q144
+pub const EXPANSION_GROWTH_MAX: usize = 64 << 10;
+
+/// `query` with its template's variables filled from `name` (`http-api.md` §7.2, ruling
+/// M4c-Q135): `${name.full}` is `name`, `${name.prefix}` the template's `Name`,
+/// `${name.suffix}` the rest of `name`, `${match(N)}` capture group N of `Regexp` against
+/// `name`, `""` for a group that did not match or a `name` the regexp does not match. Every
+/// string of `Service` is expanded: `Service`, `Near`, `Peer`, `SamenessGroup`, each of `Tags`,
+/// `IgnoreCheckIDs` and `Failover.Datacenters`, and the values of `NodeMeta` and `ServiceMeta`;
+/// any other `${...}` stays as written. `RemoveEmptyTags` drops the tags that expand to `""`.
+/// A query that is not a template is returned as it is.
+///
+/// # Errors
+/// [`StateError::QueryExpansionTooLarge`] when the expansion would add more than
+/// [`EXPANSION_GROWTH_MAX`] bytes over the template's own (ruling M4c-Q144); nothing past that
+/// is allocated.
+// ruling: the text is scanned once, so a value put in is never expanded again; a group number
+// the regexp does not have gives "" like a group that did not match.
+// shortcut: the regexp is compiled on every expansion; cache it per query if executions show
+// it.
+pub fn expand_query(query: &PreparedQuery, name: &str) -> Result<PreparedQuery, StateError> {
+    let mut q = query.clone();
+    if !is_template(query) {
+        return Ok(q);
+    }
+    let t = &query.template;
+    // A regexp that does not compile, or longer than the apply allows, matches nothing: only a
+    // restored snapshot can hold one (ruling M4c-Q144).
+    let regexp = (!t.regexp.is_empty() && t.regexp.len() <= MAX_REGEXP_LEN)
+        .then(|| compile_regexp(&t.regexp).ok())
+        .flatten();
+    let captures = regexp.as_ref().and_then(|re| re.captures(name));
+    let suffix = name.strip_prefix(query.name.as_str()).unwrap_or_default();
+    let var = |v: &str| -> Option<&str> {
+        Some(match v {
+            "name.full" => name,
+            "name.prefix" => &query.name,
+            "name.suffix" => suffix,
+            _ => {
+                let n = v.strip_prefix("match(")?.strip_suffix(')')?;
+                // ruling: M4c-Q145: ASCII digits only, so `${match(+1)}` stays as written.
+                let n: usize = n
+                    .bytes()
+                    .all(|b| b.is_ascii_digit())
+                    .then(|| n.parse().ok())??;
+                let group = captures.as_ref().and_then(|c| c.get(n));
+                group.map_or("", |m| m.as_str())
+            }
+        })
+    };
+    // The bytes still allowed over the template's own; a value shorter than its token gives
+    // the difference back.
+    let mut budget = EXPANSION_GROWTH_MAX;
+    let mut fill = |s: &mut String| -> Result<(), StateError> {
+        *s = expand(s, &var, &mut budget)?;
+        Ok(())
+    };
+    let s = &mut q.service;
+    for field in [
+        &mut s.service,
+        &mut s.near,
+        &mut s.peer,
+        &mut s.sameness_group,
+    ] {
+        fill(field)?;
+    }
+    let lists = [
+        &mut s.tags,
+        &mut s.ignore_check_i_ds,
+        &mut s.failover.datacenters,
+    ];
+    for item in lists.into_iter().flatten().flatten() {
+        fill(item)?;
+    }
+    for value in [&mut s.node_meta, &mut s.service_meta]
+        .into_iter()
+        .flatten()
+        .flat_map(|m| m.values_mut())
+    {
+        fill(value)?;
+    }
+    if t.remove_empty_tags
+        && let Some(tags) = &mut s.tags
+    {
+        tags.retain(|tag| !tag.is_empty());
+    }
+    Ok(q)
+}
+
+/// `text` with each `${v}` for which `var` gives a value replaced by it, in one pass, each
+/// replacement charged to `budget` before it is written.
+// Final review A-I1: the `}` after a `${` is searched once and kept until the scan passes it,
+// so a text of many `${` without a `}` costs linear time, not a search per `${`.
+fn expand<'a>(
+    text: &str,
+    var: &impl Fn(&str) -> Option<&'a str>,
+    budget: &mut usize,
+) -> Result<String, StateError> {
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    // The first `}` at or after the last search, `text.len()` for none; 0 before any search.
+    let mut close = 0;
+    while let Some(start) = text
+        .get(done..)
+        .and_then(|t| t.find("${"))
+        .map(|i| done + i)
+    {
+        out.push_str(text.get(done..start).unwrap_or_default());
+        let from = start + 2;
+        if close < from {
+            close = close_from(text, from);
+        }
+        let end = close;
+        let filled = text
+            .get(from..end)
+            .filter(|_| end < text.len())
+            .and_then(var);
+        if let Some(value) = filled {
+            // `${`, the variable and `}`.
+            let token = end - start + 1;
+            *budget = (*budget + token)
+                .checked_sub(value.len())
+                .ok_or(StateError::QueryExpansionTooLarge(EXPANSION_GROWTH_MAX))?;
+            out.push_str(value);
+            done = end + 1;
+        } else {
+            out.push_str("${");
+            done = from;
+        }
+    }
+    out.push_str(text.get(done..).unwrap_or_default());
+    Ok(out)
+}
+
+/// The position of the first `}` in `text` at or after `from`, or `text.len()`.
+fn close_from(text: &str, from: usize) -> usize {
+    let end = text
+        .get(from..)
+        .and_then(|t| t.find('}'))
+        .map_or(text.len(), |i| from + i);
+    #[cfg(test)]
+    tests::SCANNED.with(|s| s.set(s.get() + (end + 1).min(text.len()) - from));
+    end
 }
 
 impl Data {
@@ -79,6 +235,62 @@ impl Data {
             .filter(|q| is_template(q) && name.starts_with(q.name.as_str()))
             .max_by_key(|q| q.name.len())
     }
+
+    /// The query `id_or_name` names, as `PreparedQuery.Execute` and `Explain` run it (ruling
+    /// M4c-Q134): the query with that ID as stored, else the static query with that name, else
+    /// the [template](Self::query_template_for) for it, expanded with [`expand_query`];
+    /// `None` when nothing matches.
+    ///
+    /// # Errors
+    /// The expansion's refusal (ruling M4c-Q144).
+    pub fn resolve_query(&self, id_or_name: &str) -> Result<Option<PreparedQuery>, StateError> {
+        if let Some(q) = self.queries.get(id_or_name) {
+            return Ok(Some((**q).clone()));
+        }
+        let found = (self.queries_by_name.get(id_or_name))
+            .and_then(|id| self.queries.get(id))
+            .filter(|q| !is_template(q))
+            .or_else(|| self.query_template_for(id_or_name));
+        found.map(|q| expand_query(q, id_or_name)).transpose()
+    }
+
+    /// What [`Write::prepared_query_apply`] refuses `req` with on this state, without writing;
+    /// the apply calls it first.
+    ///
+    /// # Errors
+    /// The apply's refusal.
+    pub fn check_prepared_query(&self, req: &PreparedQueryRequest) -> Result<(), StateError> {
+        self.checked_query(req).map(drop)
+    }
+
+    /// [`check_prepared_query`](Self::check_prepared_query), giving the query an update or
+    /// delete replaces.
+    fn checked_query(
+        &self,
+        req: &PreparedQueryRequest,
+    ) -> Result<Option<Arc<PreparedQuery>>, StateError> {
+        let default = PreparedQuery::default();
+        let q = req.query.as_deref().unwrap_or(&default);
+        match req.op.as_str() {
+            "create" => {
+                self.validate_query(q)?;
+                if q.id.is_empty() || self.queries.contains_key(&q.id) {
+                    return Err(StateError::InvalidQueryId(q.id.clone()));
+                }
+                Ok(None)
+            }
+            "update" => {
+                let old = self.existing_query(&q.id)?;
+                self.validate_query(q)?;
+                Ok(Some(old))
+            }
+            "delete" => self.existing_query(&q.id).map(Some),
+            op => Err(StateError::UnknownOperation {
+                kind: "prepared query",
+                op: op.to_owned(),
+            }),
+        }
+    }
 }
 
 /// Go's text for the regexp errors a template can hit.
@@ -117,9 +329,9 @@ impl Write<'_> {
     /// [`StateError::QueryLookup`] and [`StateError::QueryNotFound`]
     /// (update, delete), or [`StateError::UnknownOperation`] for another
     /// `Op`.
-    // ruling: the checks the endpoint makes before the Raft apply in the recordings ("Invalid
-    // prepared query: ...", the non-existent update) are made here too, so one place holds them;
-    // the RPC layer adds the "raft apply failed: " prefix §7.2 shows for the rest.
+    // ruling: M4c-Q133: the checks are [`Data::check_prepared_query`], which the endpoint runs
+    // before proposing and answers bare; what reaches the apply and fails gets the RPC layer's
+    // "raft apply failed: " prefix.
     // ruling: a delete of a name or any ID that is not 36 characters is the same lookup failure
     // as an update (§7.2 records it for update only); an empty-named query with a session and no
     // template is allowed more than once.
@@ -128,41 +340,37 @@ impl Write<'_> {
         &mut self,
         req: &PreparedQueryRequest,
     ) -> Result<String, StateError> {
+        let old = self.data().checked_query(req)?;
         let q = req.query.as_deref().cloned().unwrap_or_default();
-        match req.op.as_str() {
-            "create" => {
-                self.validate_query(&q)?;
-                if q.id.is_empty() || self.data().queries.contains_key(&q.id) {
-                    return Err(StateError::InvalidQueryId(q.id));
-                }
+        match (req.op.as_str(), old) {
+            ("create", None) => {
                 let id = q.id.clone();
                 self.put_query(q, None);
                 Ok(id)
             }
-            "update" => {
-                let old = self.existing_query(&q.id)?;
-                self.validate_query(&q)?;
+            ("update", Some(old)) => {
                 self.put_query(q, Some(&old));
                 Ok(String::new())
             }
-            "delete" => {
-                let old = self.existing_query(&q.id)?;
+            ("delete", Some(old)) => {
                 self.remove_query(&old);
                 Ok(String::new())
             }
-            op => Err(StateError::UnknownOperation {
+            // `checked_query` gives no other pair; refused, so nothing is written.
+            (op, _) => Err(StateError::UnknownOperation {
                 kind: "prepared query",
                 op: op.to_owned(),
             }),
         }
     }
+}
 
+impl Data {
     fn existing_query(&self, id: &str) -> Result<Arc<PreparedQuery>, StateError> {
         if id.len() != ID_LEN {
             return Err(StateError::QueryLookup);
         }
-        self.data()
-            .queries
+        self.queries
             .get(id)
             .cloned()
             .ok_or_else(|| StateError::QueryNotFound(id.to_owned()))
@@ -185,7 +393,7 @@ impl Write<'_> {
                 "Bad NearestN '{n}', must be >= 0"
             )));
         }
-        let data = self.data();
+        let data = self;
         if !q.session.is_empty() && !data.sessions.contains_key(&q.session) {
             return Err(StateError::InvalidSession(q.session.clone()));
         }
@@ -207,10 +415,7 @@ impl Write<'_> {
                 )));
             }
             if !t.regexp.is_empty() {
-                regex::RegexBuilder::new(&t.regexp)
-                    .size_limit(REGEXP_SIZE_LIMIT)
-                    .nest_limit(REGEXP_NEST_LIMIT)
-                    .build()
+                compile_regexp(&t.regexp)
                     .map_err(|e| StateError::BadTemplate(go_regexp_error(&t.regexp, &e)))?;
             }
         }
@@ -232,7 +437,9 @@ impl Write<'_> {
         }
         Ok(())
     }
+}
 
+impl Write<'_> {
     /// Stores `new` over `old`, unless it changes nothing.
     fn put_query(&mut self, mut new: PreparedQuery, old: Option<&PreparedQuery>) {
         if !stamp(&mut new, old, self.index()) {
@@ -265,6 +472,37 @@ impl Write<'_> {
         };
         for q in &bound {
             self.remove_query(q);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    thread_local! {
+        /// The bytes the `}` searches of [`expand`] read on this thread.
+        pub(super) static SCANNED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    // req: PQ-001, ARC-6
+    #[test]
+    fn expansion_scans_each_byte_once() {
+        // Final review A-I1: about 3.9 MiB of `${`, then `${x}`: each `${` but the last runs to
+        // the same `}`, which a search per `${` would read about 2 million times.
+        let opens = "${".repeat(2_044_723);
+        let var = |v: &str| (v == "x").then_some("y");
+        for (text, want) in [
+            (opens.clone(), opens.clone()),
+            (format!("{opens}${{x}}"), format!("{opens}y")),
+        ] {
+            SCANNED.with(|s| s.set(0));
+            let mut budget = EXPANSION_GROWTH_MAX;
+            assert_eq!(expand(&text, &var, &mut budget).unwrap(), want);
+            let scanned = SCANNED.with(Cell::get);
+            assert!(scanned <= text.len(), "{scanned} of {}", text.len());
         }
     }
 }

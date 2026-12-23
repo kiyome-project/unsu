@@ -1,9 +1,15 @@
 //! The RPC endpoints (`rpc.md` §5.1): the datacenter check, the route to the leader
 //! (`rpc.md` §9.3, §9.4), then the method.
 
+mod autopilot;
+mod catalog;
 mod coordinate;
+mod filter;
+mod health;
 mod kvs;
+mod near;
 mod operator;
+mod query;
 mod read;
 mod session;
 mod txn;
@@ -20,7 +26,8 @@ use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{
-    Class, FORWARDED, Method, NO_LEADER, NO_PATH, Request, status_leader_reply, status_peers_reply,
+    Class, FORWARDED, Method, NO_LEADER, NO_PATH, Request, encode_reply, status_leader_reply,
+    status_peers_reply,
 };
 use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
@@ -433,6 +440,18 @@ impl Server {
         match request {
             Request::StatusLeader(_) => Ok(status_leader_reply(self.leader_addr().as_deref())),
             Request::StatusPeers(_) => Ok(status_peers_reply(&self.peers())),
+            Request::CatalogRegister(r) => self.catalog_register(r).await,
+            Request::CatalogDeregister(r) => self.catalog_deregister(r).await,
+            Request::CatalogListDatacenters(_) => Ok(self.catalog_datacenters()?),
+            Request::CatalogListNodes(r) => Ok(self.catalog_list_nodes(r).await?),
+            Request::CatalogListServices(r) => Ok(self.catalog_list_services(r).await?),
+            Request::CatalogServiceNodes(r) => Ok(self.catalog_service_nodes(r).await?),
+            Request::CatalogNodeServices(r) => Ok(self.catalog_node_services(r).await?),
+            Request::CatalogNodeServiceList(r) => Ok(self.catalog_node_service_list(r).await?),
+            Request::HealthNodeChecks(r) => Ok(self.health_node_checks(r).await?),
+            Request::HealthServiceChecks(r) => Ok(self.health_service_checks(r).await?),
+            Request::HealthServiceNodes(r) => Ok(self.health_service_nodes(r).await?),
+            Request::HealthChecksInState(r) => Ok(self.health_checks_in_state(r).await?),
             Request::KvsGet(r) => Ok(self.kvs_get(r).await?),
             Request::KvsList(r) => Ok(self.kvs_list(r).await?),
             Request::KvsListKeys(r) => Ok(self.kvs_list_keys(r).await?),
@@ -447,11 +466,23 @@ impl Server {
             Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),
             Request::CoordinateListNodes(r) => Ok(self.coordinate_list_nodes(r).await?),
             Request::CoordinateNode(r) => Ok(self.coordinate_node(r).await?),
+            Request::PreparedQueryApply(r) => self.query_apply(r).await,
+            Request::PreparedQueryList(r) => Ok(self.query_list(r).await?),
+            Request::PreparedQueryGet(r) => Ok(self.query_get(r).await?),
+            Request::PreparedQueryExecute(r) => Ok(self.query_execute(r).await?),
+            Request::PreparedQueryExplain(r) => Ok(self.query_explain(r).await?),
             Request::OperatorRaftGetConfiguration(_) => Ok(self.raft_configuration()?),
             Request::OperatorRaftRemovePeerById(r) => self.remove_peer(r, true).await,
             Request::OperatorRaftRemovePeerByAddress(r) => self.remove_peer(r, false).await,
             Request::OperatorAutopilotGetConfiguration(_) => Ok(self.autopilot_get()?),
             Request::OperatorAutopilotSetConfiguration(r) => self.autopilot_set(r).await,
+            Request::OperatorServerHealth(_) => {
+                Ok(encode_reply(Method::OperatorServerHealth, &self.health())?)
+            }
+            Request::OperatorAutopilotState(_) => Ok(encode_reply(
+                Method::OperatorAutopilotState,
+                &self.autopilot_state(),
+            )?),
             Request::OperatorFeatureGateGet(r) => Ok(self.feature_gate_get(r).await?),
         }
     }
@@ -481,6 +512,27 @@ impl Server {
     }
 }
 
+impl Server {
+    /// [`read`](Self::read) of an answer that can fail, such as a `Filter` that fails while
+    /// matching: a failure answers at once, without the blocking wait (review m1).
+    async fn read_or_fail<T>(
+        &self,
+        min_index: u64,
+        max_query_time: i64,
+        mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (Result<T, ErrorReply>, u64),
+    ) -> Result<(T, QueryMeta), ErrorReply> {
+        let (answer, meta) = self
+            .read(min_index, max_query_time, |s, set| {
+                let (answer, index) = run(s, set);
+                // Above any `MinQueryIndex`; an error reply carries no query meta.
+                let index = if answer.is_err() { u64::MAX } else { index };
+                (answer, index)
+            })
+            .await;
+        Ok((answer?, meta))
+    }
+}
+
 /// One in a count, until dropped.
 struct Counted<'a>(&'a AtomicUsize);
 
@@ -497,7 +549,8 @@ impl Drop for Counted<'_> {
     }
 }
 
-/// The prefix of a state refusal of `KVS.Apply` (`rpc.md` §9.12; ruling M4c-Q65).
+/// The prefix of a state refusal of `KVS.Apply` and `PreparedQuery.Apply` (`rpc.md` §9.12;
+/// rulings M4c-Q65, Q133).
 pub(crate) const RAFT_APPLY_FAILED: &str = "raft apply failed: ";
 /// The prefix of a state refusal of `Session.Apply` (`rpc.md` §9.12; ruling M4c-Q65).
 pub(crate) const APPLY_FAILED: &str = "apply failed: ";

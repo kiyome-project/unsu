@@ -9,7 +9,7 @@ pub enum Route {
     Rpc,
     /// A snapshot save or restore (`0x05`, ALPN `consul/rpc-snapshot`; `rpc.md` §6).
     Snapshot,
-    /// Internal gRPC (`0x08`); refused until M4c-2 (ruling: M4c-Q19).
+    /// Internal gRPC (`0x08`, ALPN `consul/rpc-grpc`; `rpc.md` §8.2, ruling M4c-Q138).
     Grpc,
     /// The unsu Raft stream ([`RAFT_BYTE`]).
     Raft,
@@ -51,8 +51,6 @@ pub const GO_RAFT_REASON_ALPN_FORWARDING: &str = "Raft from a Consul (Go) server
     consul/raft-forwarding): unsu servers run openraft on type byte 0x55 and cannot share a Raft \
     group with Go servers (WIRE-005)";
 
-/// ruling: M4c-Q19.
-const NOT_YET: &str = "not served before M4c-2";
 /// ADR-0015: `0x07` is closed until auto-encrypt is built.
 const NO_AUTO_ENCRYPT: &str = "auto-encrypt is not built";
 
@@ -71,7 +69,7 @@ pub fn dispatch_table() -> DispatchTable<Route> {
         .native_tls(NATIVE_TLS)
         .alpn(ALPN_RPC_MULTI, Action::Serve(Route::Rpc))
         .alpn(ALPN_RPC_SNAPSHOT, Action::Serve(Route::Snapshot))
-        .alpn(ALPN_RPC_GRPC, Action::Refuse(NOT_YET))
+        .alpn(ALPN_RPC_GRPC, Action::Serve(Route::Grpc))
         .alpn(ALPN_RAFT, Action::Refuse(GO_RAFT_REASON_ALPN_RAFT))
         .alpn(
             ALPN_RAFT_FORWARDING,
@@ -85,7 +83,7 @@ pub fn dispatch_table() -> DispatchTable<Route> {
         (RPC_MULTIPLEX_V2, Action::Serve(Route::Rpc)),
         (RAFT_BYTE, Action::Serve(Route::Raft)),
         (RPC_SNAPSHOT, Action::Serve(Route::Snapshot)),
-        (RPC_GRPC, Action::Refuse(NOT_YET)),
+        (RPC_GRPC, Action::Serve(Route::Grpc)),
         (RPC_RAFT, Action::Refuse(GO_RAFT_REASON_0X01)),
         (RPC_RAFT_FORWARDING, Action::Refuse(GO_RAFT_REASON_0X09)),
     ] {

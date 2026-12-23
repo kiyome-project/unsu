@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 imbl.workspace = true
+indexmap.workspace = true
 kiyome-state.workspace = true
 regex.workspace = true
 # Direct only so the exact pins hold the lockfile (FSM-1); unused in code.
@@ -19,7 +20,6 @@ thiserror.workspace = true
 unsu-structs.workspace = true
 
 [dev-dependencies]
-indexmap.workspace = true
 kiyome-codec.workspace = true
 kiyome-testkit.workspace = true
 proptest.workspace = true

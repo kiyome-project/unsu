@@ -1,0 +1,390 @@
+//! Internal gRPC on `0x08` and ALPN `consul/rpc-grpc` (`rpc.md` §8.2, §9.14; rulings M4c-Q138,
+//! Q139): HTTP/2 with prior knowledge, serving `OperatorService/TransferLeader` only.
+
+use std::future::poll_fn;
+use std::sync::{Arc, PoisonError};
+
+use bytes::Bytes;
+use h2::RecvStream;
+use h2::server::SendResponse;
+use http::header::CONTENT_TYPE;
+use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
+use kiyome_rpc::Conn;
+use tokio::task::JoinSet;
+use tokio::time::timeout;
+use tokio_util::task::AbortOnDropHandle;
+use unsu_rpc::{FORWARDED, NO_LEADER, Route};
+
+use crate::Server;
+use crate::forward::Leader;
+
+/// The one method served (`rpc.md` §5.1, §9.14).
+pub(crate) const TRANSFER_LEADER: &str =
+    "/hashicorp.consul.internal.operator.OperatorService/TransferLeader";
+
+/// rpc.md §1: the internal gRPC type byte.
+const RPC_GRPC: u8 = 0x08;
+
+// ruling: M4c-Q138: the bounds of one connection.
+const MAX_STREAMS: u32 = 16;
+const MAX_HEADER_LIST: u32 = 16 << 10;
+const MAX_MESSAGE: usize = 4 << 10;
+
+/// The 5-byte prefix of a gRPC message: the compressed flag and the big-endian length
+/// (`rpc.md` §8.2).
+const PREFIX: usize = 5;
+
+/// rpc.md §9.14: the success message, `success` true.
+const SUCCESS: &[u8] = &[0, 0, 0, 0, 2, 0x08, 0x01];
+
+// rpc.md §5.1, §9.14: 0 and 2; ruling: M4c-Q138: 8 and 12; M4c-Q146: 2 for unsu's own failures.
+const OK: u8 = 0;
+const UNKNOWN: u8 = 2;
+const RESOURCE_EXHAUSTED: u8 = 8;
+const UNIMPLEMENTED: u8 = 12;
+
+/// The most `TransferLeader` calls a follower relays at once (ruling M4c-Q147).
+pub(crate) const RELAYS_MAX: usize = 4;
+
+/// The authorities [`Server::grpc_authorities`] keeps.
+// shortcut: a test hook, so only the latest are kept and nothing counts per peer; upgrade if
+// anything other than tests reads it.
+const AUTHORITIES_KEPT: usize = 64;
+
+/// A call's answer: the response head, the body (one gRPC message or none), and the trailers.
+/// No body and no trailers is a trailers-only reply (ruling M4c-Q138).
+struct Answer {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Bytes,
+    trailers: Option<HeaderMap>,
+}
+
+/// `content-type` `application/grpc` (`rpc.md` §8.2).
+fn grpc_head() -> HeaderMap {
+    HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/grpc"))])
+}
+
+/// `grpc-status` and `grpc-message` (`rpc.md` §5.1). A byte that is not visible ASCII or a
+/// space becomes `?`, without percent-encoding, so any text makes a header value (ruling:
+/// M4c-Q146).
+fn grpc_status(code: u8, message: &str) -> HeaderMap {
+    let clean: String = message
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect();
+    let message = HeaderValue::from_str(&clean).unwrap_or(HeaderValue::from_static(""));
+    HeaderMap::from_iter([
+        (
+            HeaderName::from_static("grpc-status"),
+            HeaderValue::from(u16::from(code)),
+        ),
+        (HeaderName::from_static("grpc-message"), message),
+    ])
+}
+
+/// A trailers-only reply: one `HEADERS` frame with `END_STREAM` (ruling M4c-Q138).
+fn refused(code: u8, message: &str) -> Answer {
+    let mut headers = grpc_head();
+    headers.extend(grpc_status(code, message));
+    Answer {
+        status: StatusCode::OK,
+        headers,
+        body: Bytes::new(),
+        trailers: None,
+    }
+}
+
+/// rpc.md §9.14: `HEADERS`, one `DATA`, then trailers with `grpc-status` 0 and an empty
+/// `grpc-message`.
+fn success() -> Answer {
+    Answer {
+        status: StatusCode::OK,
+        headers: grpc_head(),
+        body: Bytes::from_static(SUCCESS),
+        trailers: Some(grpc_status(OK, "")),
+    }
+}
+
+/// Serves one `0x08` connection (ruling M4c-Q138): the preface within
+/// `limits.rpc_handshake_timeout`, then calls until it is idle for `limits.rpc_client_timeout`.
+pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
+    let limits = &server.0.config.limits;
+    let (handshake, idle) = (limits.rpc_handshake_timeout, limits.rpc_client_timeout);
+    let peer = conn.peer;
+    let mut builder = h2::server::Builder::new();
+    builder
+        .max_concurrent_streams(MAX_STREAMS)
+        .max_header_list_size(MAX_HEADER_LIST);
+    let mut h2 = match timeout(handshake, builder.handshake::<_, Bytes>(conn.io)).await {
+        Ok(Ok(h2)) => h2,
+        Ok(Err(e)) => return tracing::debug!("gRPC connection from {peer}: {e}"),
+        // unsu text
+        Err(_) => return tracing::debug!("gRPC connection from {peer}: no preface in time"),
+    };
+    // Dropped with the connection, so no call outlives it.
+    let mut calls = JoinSet::new();
+    let mut draining = false;
+    loop {
+        let next = tokio::select! {
+            next = timeout(idle, h2.accept()) => next,
+            () = conn.draining.cancelled(), if !draining => {
+                h2.graceful_shutdown();
+                draining = true;
+                continue;
+            }
+        };
+        match next {
+            Ok(Some(Ok((request, respond)))) => {
+                calls.spawn(call(server.clone(), request, respond));
+            }
+            Ok(Some(Err(e))) => {
+                tracing::debug!("gRPC connection from {peer}: {e}");
+                break;
+            }
+            Ok(None) => break,
+            // Not idle while a call runs.
+            Err(_) if h2.has_streams() => {}
+            // unsu text
+            Err(_) => return tracing::debug!("gRPC connection from {peer}: idle"),
+        }
+        while calls.try_join_next().is_some() {}
+    }
+    if let Err(e) = poll_fn(|cx| h2.poll_closed(cx)).await {
+        tracing::debug!("gRPC connection from {peer}: {e}");
+    }
+}
+
+/// Answers one call; a client that resets the stream drops it, and with it any heartbeat
+/// pause (ruling M4c-Q139).
+async fn call(server: Server, request: Request<RecvStream>, mut respond: SendResponse<Bytes>) {
+    let answer = tokio::select! {
+        answer = answer(&server, request) => answer,
+        _ = poll_fn(|cx| respond.poll_reset(cx)) => return,
+    };
+    if let Err(e) = send(&mut respond, answer) {
+        tracing::debug!("gRPC reply: {e}");
+    }
+}
+
+fn send(respond: &mut SendResponse<Bytes>, a: Answer) -> Result<(), h2::Error> {
+    let mut response = Response::new(());
+    *response.status_mut() = a.status;
+    *response.headers_mut() = a.headers;
+    let only = a.body.is_empty() && a.trailers.is_none();
+    let mut stream = respond.send_response(response, only)?;
+    if !a.body.is_empty() {
+        stream.send_data(a.body, a.trailers.is_none())?;
+    }
+    if let Some(trailers) = a.trailers {
+        stream.send_trailers(trailers)?;
+    }
+    Ok(())
+}
+
+async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
+    let (head, body) = request.into_parts();
+    let authority = head.uri.authority().map_or("", |a| a.as_str()).to_owned();
+    {
+        let mut seen = server
+            .0
+            .grpc_authorities
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if seen.len() >= AUTHORITIES_KEPT {
+            seen.remove(0);
+        }
+        seen.push(authority);
+    }
+    let path = head.uri.path();
+    if path != TRANSFER_LEADER {
+        // unsu text
+        return refused(UNIMPLEMENTED, &format!("unknown method {path}"));
+    }
+    let idle = server.0.config.limits.rpc_client_timeout;
+    let message = match timeout(idle, read_message(body)).await {
+        Ok(Ok(message)) => message,
+        Ok(Err((code, text))) => return refused(code, &text),
+        // ruling: M4c-Q146: status 2, unsu text.
+        Err(_) => return refused(UNKNOWN, "no request message within the client timeout"),
+    };
+    let Some(id) = payload(&message).and_then(transfer_id) else {
+        // ruling: M4c-Q146: status 2, unsu text.
+        return refused(UNKNOWN, "malformed TransferLeader request");
+    };
+    // ruling: M4c-Q138: held as a write (Q61).
+    let hold = server.0.config.performance.rpc_hold_timeout;
+    match server.await_leader(hold).await {
+        // ruling: M4c-Q146: status 2 with the rpc.md §9.3 text.
+        None => refused(UNKNOWN, NO_LEADER),
+        Some(Leader::Me) => match server.transfer_leader(Some(&id)).await {
+            Ok(()) => success(),
+            Err(text) => refused(UNKNOWN, &text),
+        },
+        Some(Leader::Other(addr)) => {
+            // ruling: M4c-Q147: refused at once beyond the bound.
+            let Ok(_relay) = Arc::clone(&server.0.grpc_relays).try_acquire_owned() else {
+                // unsu text
+                return refused(UNKNOWN, "too many leadership transfers in flight");
+            };
+            // Final review B-M1: the leader's own bound (its hold, then the step-down), plus
+            // one `rpc_client_timeout` for the exchange; same config on every server assumed.
+            let deadline = hold
+                .saturating_add(server.transfer_bound())
+                .saturating_add(idle);
+            match timeout(deadline, relay(server, &addr, message)).await {
+                Ok(Ok(answer)) => answer,
+                // ruling: M4c-Q146: status 2 and the msgpack-RPC prefix of rpc.md §9.4, reused.
+                Ok(Err(e)) => refused(UNKNOWN, &format!("{FORWARDED}{e}")),
+                // ruling: M4c-Q146: as a failed relay, unsu text.
+                Err(_) => refused(UNKNOWN, &format!("{FORWARDED}no reply within the timeout")),
+            }
+        }
+    }
+}
+
+/// The request's one gRPC message, prefix included, of at most [`MAX_MESSAGE`] bytes
+/// (ruling M4c-Q138); the refusal's code and text otherwise.
+async fn read_message(mut body: RecvStream) -> Result<Vec<u8>, (u8, String)> {
+    // ruling: M4c-Q146: status 2.
+    let failed = |e: h2::Error| (UNKNOWN, e.to_string());
+    let mut message = Vec::new();
+    while let Some(chunk) = body.data().await {
+        let chunk = chunk.map_err(failed)?;
+        body.flow_control()
+            .release_capacity(chunk.len())
+            .map_err(failed)?;
+        message.extend_from_slice(&chunk);
+        let announced = message.get(1..PREFIX).map_or(0, |len| {
+            u32::from_be_bytes(len.try_into().unwrap_or_default()) as usize
+        });
+        if message.len() > PREFIX + MAX_MESSAGE || announced > MAX_MESSAGE {
+            // ruling: M4c-Q146: unsu text; the limit counts the payload.
+            let text = format!("request message larger than {MAX_MESSAGE} bytes");
+            return Err((RESOURCE_EXHAUSTED, text));
+        }
+    }
+    Ok(message)
+}
+
+/// An uncompressed message's payload, when the prefix announces its length (`rpc.md` §8.2).
+fn payload(message: &[u8]) -> Option<&[u8]> {
+    let (head, payload) = message.split_at_checked(PREFIX)?;
+    let [0, len @ ..] = head else {
+        return None;
+    };
+    let len = u32::from_be_bytes(len.try_into().ok()?);
+    (usize::try_from(len).ok()? == payload.len()).then_some(payload)
+}
+
+/// The `ID` of an uncompressed `TransferLeaderRequest` message after its prefix (`rpc.md`
+/// §5.1: field 1, tag `0a`), `""` when absent; `None` when malformed.
+fn transfer_id(proto: &[u8]) -> Option<String> {
+    let [0x0a, rest @ ..] = proto else {
+        return proto.is_empty().then(String::new);
+    };
+    let (len, rest) = varint(rest)?;
+    (rest.len() == len).then(|| String::from_utf8(rest.to_vec()).ok())?
+}
+
+/// A protobuf varint of at most 4 bytes, enough for any length within [`MAX_MESSAGE`], and
+/// the bytes after it.
+fn varint(b: &[u8]) -> Option<(usize, &[u8])> {
+    let mut n = 0;
+    for (i, byte) in b.iter().enumerate().take(4) {
+        n |= usize::from(byte & 0x7f) << (7 * i);
+        if byte & 0x80 == 0 {
+            return Some((n, b.get(i + 1..)?));
+        }
+    }
+    None
+}
+
+/// Forwards the client's `message` to the leader at `addr` on a new `0x08` connection with
+/// `:authority` `leader`, and gives back its reply (`rpc.md` §9.14).
+async fn relay(
+    server: &Server,
+    addr: &str,
+    message: Vec<u8>,
+) -> Result<Answer, Box<dyn std::error::Error + Send + Sync>> {
+    let io = server.0.forward.dial(addr, RPC_GRPC).await?;
+    let (send, conn) = h2::client::handshake(io).await?;
+    let _conn = AbortOnDropHandle::new(tokio::spawn(conn));
+    let request = Request::post(format!("http://leader{TRANSFER_LEADER}"))
+        .header(CONTENT_TYPE, "application/grpc")
+        .header("te", "trailers")
+        .body(())?;
+    // Kept until the reply is read.
+    let (response, mut stream) = send.ready().await?.send_request(request, false)?;
+    stream.send_data(Bytes::from(message), true)?;
+    let (head, mut body) = response.await?.into_parts();
+    let mut answer = Answer {
+        status: head.status,
+        headers: head.headers,
+        body: Bytes::new(),
+        trailers: None,
+    };
+    if body.is_end_stream() {
+        return Ok(answer);
+    }
+    let mut reply = Vec::new();
+    while let Some(chunk) = body.data().await {
+        let chunk = chunk?;
+        body.flow_control().release_capacity(chunk.len())?;
+        reply.extend_from_slice(&chunk);
+        if reply.len() > PREFIX + MAX_MESSAGE {
+            // unsu text
+            return Err("the leader's reply is too large".into());
+        }
+    }
+    answer.body = reply.into();
+    answer.trailers = body.trailers().await?;
+    Ok(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // req: WIRE-007
+    #[test]
+    fn transfer_ids_parse_as_section_5_1() {
+        // rpc.md §5.1: tag 0a, then the length and the ID; empty without one.
+        assert_eq!(transfer_id(&[]), Some(String::new()));
+        let mut m = vec![0x0a, 36];
+        m.extend_from_slice(&[b'a'; 36]);
+        assert_eq!(transfer_id(&m), Some("a".repeat(36)));
+        // A two-byte length.
+        let mut long = vec![0x0a, 0xac, 1];
+        long.extend_from_slice(&[b'b'; 172]);
+        assert_eq!(transfer_id(&long), Some("b".repeat(172)));
+        for bad in [
+            &[0x0a, 3, b'a'][..],
+            &[0x12, 0],
+            &[0x0a],
+            &[0x0a, 0x80, 0x80, 0x80, 0x80],
+        ] {
+            assert_eq!(transfer_id(bad), None, "{bad:?}");
+        }
+        assert_eq!(transfer_id(&[0x0a, 1, 0xff]), None);
+        // rpc.md §8.2: the flag and the length.
+        assert_eq!(payload(&[0, 0, 0, 0, 1, 7]), Some(&[7][..]));
+        for bad in [&[1, 0, 0, 0, 0][..], &[0, 0, 0, 0, 2, 7], &[0, 0, 0]] {
+            assert_eq!(payload(bad), None, "{bad:?}");
+        }
+    }
+
+    // req: WIRE-007
+    #[test]
+    fn grpc_message_is_a_header_value() {
+        let h = grpc_status(UNKNOWN, "id \u{e9}\n");
+        assert_eq!(h["grpc-status"], "2");
+        assert_eq!(h["grpc-message"], "id ??");
+    }
+}

@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_rpc::{Endpoints, LISTENER_BUDGET, RaftConnector, Request, dispatch_table};
-use unsu_structs::go::quote;
+use unsu_structs::go::{GoTime, quote};
 
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
@@ -280,6 +280,10 @@ fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
     .map_err(|e| StartError::Raft(e.to_string()))
 }
 
+/// A leadership term, and by server ID its last health and when that last flipped (ruling
+/// M4c-Q137).
+pub(crate) type Stability = (Option<u64>, BTreeMap<u128, (bool, GoTime)>);
+
 /// A server: the Raft node over the state machine, and the RPC port. Clones share it.
 #[derive(Clone)]
 pub struct Server(pub(crate) Arc<Inner>);
@@ -322,6 +326,15 @@ pub(crate) struct Inner {
     pub(crate) listener_budget: Arc<Semaphore>,
     /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
+    /// The leadership term the map belongs to (`None` while not leading), and each server's
+    /// last health and when it last flipped (ruling M4c-Q137); emptied when the term changes.
+    pub(crate) stable_since: Mutex<Stability>,
+    /// The leadership transfers holding heartbeats paused (ruling M4c-Q139).
+    pub(crate) heartbeat_pauses: Mutex<usize>,
+    /// The `:authority` of the latest gRPC calls served here, for the tests.
+    pub(crate) grpc_authorities: Mutex<Vec<String>>,
+    /// Permits for `TransferLeader` relays to the leader (ruling M4c-Q147).
+    pub(crate) grpc_relays: Arc<Semaphore>,
     leadership: watch::Receiver<Option<u64>>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
     pub(crate) stop: CancellationToken,
@@ -426,6 +439,10 @@ impl Server {
                 opts.blocking_reply_budget,
             )),
             last_contact: Mutex::new(None),
+            stable_since: Mutex::default(),
+            heartbeat_pauses: Mutex::new(0),
+            grpc_authorities: Mutex::default(),
+            grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
@@ -538,6 +555,34 @@ impl Server {
     #[must_use]
     pub fn raft_budget_free(&self) -> usize {
         self.0.raft_budget.available_permits()
+    }
+
+    /// Whether a leadership transfer holds this server's heartbeats paused now (ruling
+    /// M4c-Q139).
+    #[must_use]
+    pub fn heartbeats_paused(&self) -> bool {
+        *self
+            .0
+            .heartbeat_pauses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            > 0
+    }
+
+    /// The `:authority` of each gRPC call served here, oldest first; the latest 64 only.
+    #[must_use]
+    pub fn grpc_authorities(&self) -> Vec<String> {
+        self.0
+            .grpc_authorities
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The `TransferLeader` calls this server relays to the leader now (ruling M4c-Q147).
+    #[must_use]
+    pub fn grpc_relays(&self) -> usize {
+        crate::grpc_conn::RELAYS_MAX - self.0.grpc_relays.available_permits()
     }
 
     /// Why the state machine halted, if it did (FSM-2, ruling M4c-Q26).

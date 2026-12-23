@@ -7,8 +7,10 @@ use kiyome_core::Rng;
 use kiyome_state::WatchSet;
 use unsu_state::{Reader, Snapshot, Table};
 use unsu_structs::{
-    FeatureGateGetResponse, IndexedCoordinates, IndexedDirEntries, IndexedKeyList, IndexedSessions,
-    QueryMeta,
+    FeatureGateGetResponse, IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries,
+    IndexedHealthChecks, IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
+    IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions,
+    PreparedQueryExecuteResponse, PreparedQueryExplainResponse, QueryMeta,
 };
 
 /// `rpc.md` §9.5, `http-api.md` §3.4.1: the wait without `MaxQueryTime`, and its cap.
@@ -41,7 +43,9 @@ fn clamped(max_query_time: i64) -> u64 {
 
 /// Runs `run` on the latest snapshot and answers when the index it reports is above
 /// `min_index`, at once for `min_index` 0, or when `wait` has passed. Between runs it waits
-/// for a change to what `run` put in the watch set (ruling M4c-Q58).
+/// for a change to what `run` put in the watch set (ruling M4c-Q58). A rerun after a wake that
+/// reports an index below `min_index` answers at once: what it watched went away, as a
+/// deregistered node reports 1 (`http-api.md` §4.3; ruling M4c-Q148).
 ///
 /// A restore wakes it with the answer it had (`http-api.md` §3.4.3 run R).
 ///
@@ -71,6 +75,10 @@ pub(crate) async fn block<T>(
         set = WatchSet::new();
         answer = run(&snapshot, &mut set);
         index = snapshot.index();
+        // ruling: M4c-Q148
+        if answer.1 < min_index {
+            break;
+        }
     }
     answer
 }
@@ -90,6 +98,14 @@ pub(crate) fn query_meta(
         consistency_level: level.to_owned(),
         ..QueryMeta::default()
     }
+}
+
+/// Whether a read answers `NotModified` (`rpc.md` §9.5, ruling M4c-Q130): `allow`
+/// (`AllowNotModifiedResponse`) is set, `min_index` is above 0 and the read answers exactly that
+/// index. Then `meta` says so, and the caller answers its payload nil.
+pub(super) fn not_modified(allow: bool, min_index: u64, meta: &mut QueryMeta) -> bool {
+    meta.not_modified = allow && min_index > 0 && meta.index == min_index;
+    meta.not_modified
 }
 
 /// A reply that carries the query meta.
@@ -122,7 +138,17 @@ with_meta!(
     IndexedKeyList,
     IndexedSessions,
     IndexedCoordinates,
-    FeatureGateGetResponse
+    FeatureGateGetResponse,
+    IndexedNodes,
+    IndexedServices,
+    IndexedServiceNodes,
+    IndexedNodeServices,
+    IndexedNodeServiceList,
+    IndexedHealthChecks,
+    IndexedCheckServiceNodes,
+    IndexedPreparedQueries,
+    PreparedQueryExecuteResponse,
+    PreparedQueryExplainResponse
 );
 
 #[cfg(test)]
@@ -135,6 +161,24 @@ mod tests {
     use super::*;
 
     const SEC: i64 = 1_000_000_000;
+
+    // req: WIRE-004
+    #[test]
+    fn not_modified_needs_the_flag_and_the_same_index() {
+        // rpc.md §9.5; ruling: M4c-Q130.
+        let at = |index| QueryMeta {
+            index,
+            ..QueryMeta::default()
+        };
+        let mut m = at(7);
+        assert!(not_modified(true, 7, &mut m));
+        assert!(m.not_modified);
+        for (allow, min, index) in [(false, 7, 7), (true, 0, 1), (true, 6, 7)] {
+            let mut m = at(index);
+            assert!(!not_modified(allow, min, &mut m));
+            assert!(!m.not_modified);
+        }
+    }
 
     // req: WIRE-004, ARC-7
     #[test]

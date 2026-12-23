@@ -24,9 +24,9 @@ use crate::Server;
 const TTL_MIN: Duration = Duration::from_secs(10);
 const TTL_MAX: Duration = Duration::from_hours(24);
 
-/// How often a taken session ID is drawn again before the apply is left to refuse it.
-// ruling: M4c-Q78
-const DRAWS: usize = 16;
+/// How often a taken session or query ID is drawn again before the apply is left to refuse it.
+// ruling: M4c-Q78 (sessions), Q133 (prepared queries)
+pub(super) const DRAWS: usize = 16;
 
 /// The sessions `found` in `s`, `None` when there are none, and the `Sessions` index.
 // ruling: M4c-Q77: an empty list is nil, like Q67's KV rule.

@@ -15,6 +15,23 @@ pub enum StateError {
     /// A service without a name.
     #[error("Must provide service name (Service.Service) when service ID is provided")]
     MissingServiceName,
+    /// A node registered again under its name with another non-empty `ID` (`rpc.md` §9.12,
+    /// ruling M4c-Q132).
+    #[error(
+        "failed inserting node: Error while renaming Node ID: {}: Node name {name} is reserved \
+         by node {old_id} with name {name} ({address})",
+        quote(new_id)
+    )]
+    NodeIdTaken {
+        /// The node name.
+        name: String,
+        /// The request's `ID`.
+        new_id: String,
+        /// The stored node's `ID`.
+        old_id: String,
+        /// The stored node's `Address`.
+        address: String,
+    },
     // ruling: the text recorded for a session on an unknown node (without the RPC layer's
     // "apply failed: " prefix) also rejects a service or check on one — no other text is recorded.
     /// A service or check for a node that is not registered.
@@ -96,6 +113,10 @@ pub enum StateError {
     /// A query create with an empty or taken ID.
     #[error("invalid prepared query ID '{0}'")]
     InvalidQueryId(String),
+    // ruling: M4c-Q144: the text is unsu's.
+    /// A template expansion that would add more than the limit's bytes.
+    #[error("prepared query template expansion would add more than {0} bytes")]
+    QueryExpansionTooLarge(usize),
     // ruling: an entry needs a key — no text is recorded for system metadata, this one is unsu's.
     /// A system metadata write without an entry or with an empty key.
     #[error("system metadata needs a key")]
