@@ -434,9 +434,9 @@ impl std::fmt::Debug for Server {
 }
 
 impl Server {
-    /// Opens the state machine (`data_dir/raft/snapshots`) and the Raft log
-    /// (`data_dir/raft/raft.redb`), starts Raft, initialises an empty log as `opts.bootstrap`
-    /// says, and serves the RPC port on `listener`.
+    /// Opens the Raft log (`data_dir/raft/raft.redb`), which one process at a time can, and the
+    /// state machine (`data_dir/raft/snapshots`), starts Raft, initialises an empty log as
+    /// `opts.bootstrap` says, and serves the RPC port on `listener`.
     ///
     /// # Errors
     /// [`StartError`] when the data directory, the log or the snapshots cannot be opened, the
@@ -462,6 +462,8 @@ impl Server {
         let data_dir = cfg.data_dir.as_deref().ok_or(StartError::NoDataDir)?;
         let raft_dir = data_dir.join("raft");
         private_dir(&raft_dir)?;
+        // First: its file lock keeps a second process from tidying the running server's snapshots.
+        let log = RedbLogStore::<TypeConfig>::open(raft_dir.join("raft.redb"))?;
         let halt = HaltCell::default();
         let machine = Machine::open(
             &raft_dir.join("snapshots"),
@@ -472,7 +474,6 @@ impl Server {
         // ruling: M4c-Q53: peers are authenticated servers only with TLS and verify_server_hostname.
         .with_verified_peers(opts.tls.as_ref().is_some_and(|t| t.verify_server_hostname))
         .with_snapshot_limits(opts.snapshot_limits);
-        let log = RedbLogStore::<TypeConfig>::open(raft_dir.join("raft.redb"))?;
         // Raft relies on the log, the vote and the pairs, so on the entries that lead to them
         // outlasting a power loss, once all of them exist.
         sync_dir(&raft_dir)?;

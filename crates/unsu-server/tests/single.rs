@@ -883,6 +883,29 @@ fn a_log_purged_beyond_the_snapshots_refuses_start() {
     cc.run(&mut sim);
 }
 
+// req: RFT-003, FSM-3
+#[test]
+fn a_second_server_on_a_data_directory_changes_nothing_in_it() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        // As the running server has them during a restore and a build.
+        let dir = c.snapshots(1);
+        std::fs::write(dir.join("staging"), b"staged")?;
+        std::fs::write(dir.join(format!("{:020}.snap.tmp", 9)), b"written")?;
+        let before = files(&dir);
+        let logs = support::capture::Logs::default();
+        let e = start_on(&c.dir(1), &logs).await?.err().unwrap();
+        assert!(matches!(e, StartError::Log(_)), "{e:?}");
+        assert_eq!(files(&dir), before);
+        assert_eq!(before.len(), 2);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: AGT-001
 #[test]
 fn acl_enabled_refuses_start() {
