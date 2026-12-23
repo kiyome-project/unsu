@@ -530,12 +530,13 @@ fn oversized_update_is_refused() {
 
 // req: CAT-003, WIRE-004
 #[test]
-fn updates_near_the_cap_are_all_applied() -> Result {
+fn smoke_updates_near_the_cap_are_applied() -> Result {
     let mut sim = sim(120);
     let c = Cluster::start_nodes(&mut sim, &three());
     sim.client("test", async move {
         let l = nodes_up(&c).await?;
-        // ruling: M4d-Q65: 128 names a little under the cap, each update accepted.
+        // ruling: M4d-Q65: 128 names a little under the cap, each update accepted. They fit one
+        // entry, so the byte limit of the slices is shown by the unit tests, not here.
         let names: Vec<String> = (0..128).map(|i| long_name(i, 3900)).collect();
         for n in &names {
             c.propose(&[l], register(n)).await?;
@@ -577,6 +578,13 @@ fn update_without_the_batch_loop_is_proposed_at_once() {
             let one = coordinates(leader, "Coordinate.Node", &node("n1")).await;
             assert_eq!(one.coordinates, Some(vec![stored("n1", cc)]));
         }
+        // An unregistered node's update makes no Raft entry on this path either (rpc.md §9.12).
+        let before = indexes(&c, leader);
+        for i in [leader, follower] {
+            let reply = rpc(&addr(i), "Coordinate.Update", &update("nope", Some(good()))).await?;
+            assert_eq!(reply, EMPTY_MAP);
+        }
+        assert_eq!(indexes(&c, leader), before);
         Ok(())
     });
     sim.run().unwrap();
