@@ -253,8 +253,9 @@
 //!   only. So does one that cannot write a snapshot the leader sends; the log is not purged for
 //!   it, so the server starts again once there is space (M4d-Q84). openraft 0.9.26 purges only
 //!   entries at least `max_in_snapshot_log_to_keep` behind the last snapshot, which unsu
-//!   sets to `raft_trailing_logs` plus `raft_snapshot_threshold` (26 624 by default, M4c-Q49), and a snapshot follows every `raft_snapshot_threshold`
-//!   entries (16 384) when the state fits the apply ceiling (M4d-Q77). So the parts stay until
+//!   sets to `raft_trailing_logs` plus `raft_snapshot_threshold` (26 624 by default,
+//!   M4c-Q49), and a snapshot follows every `raft_snapshot_threshold` entries (16 384) when the
+//!   state fits the apply ceiling (M4d-Q77). So the parts stay until
 //!   that many later entries are in a snapshot, on a quiet cluster indefinitely, and until a
 //!   snapshot covers the `Restore` entry every restart stages and decodes the restore again.
 //! - **An install blocks Raft on its server** (rulings M4d-Q84, Q86). While a snapshot from the
@@ -269,15 +270,19 @@
 //!   pair helps only while the log reaches back to it, which it may not after a refused, failed
 //!   or slow build or an install. Each pair that did not load is logged with its error and
 //!   kept, so a passing read error or a repaired file lets the server start again. Otherwise:
-//!   - If the cluster has a leader, remove the server (`operator raft remove-peer`), take
-//!     `bootstrap` or `bootstrap_expect = 1` out of its config, move its data directory away and
-//!     start it again, so that it joins. The removal comes first: emptied but still a member
-//!     under its node ID, it could vote a second time in a term. With either key left in, it
-//!     starts a cluster of its own beside the real one (`server.md` §3).
-//!   - If it is the only server, or no leader is left, its data directory may hold the only copy
-//!     of the state: keep it, start with an empty one and restore the newest saved snapshot.
-//!     Without one, the `raft/snapshots/*.snap` files are Consul archives: the newest that reads
-//!     is the last resort, without the writes after it.
+//!   - If it is one of several servers, start the others first: "no leader" often means only
+//!     "not yet", and they may hold newer writes than any snapshot. Once they have a leader,
+//!     remove the server (`operator raft remove-peer`), take `bootstrap` or
+//!     `bootstrap_expect = 1` out of its config, move its data directory away and start it
+//!     again, so that it joins. The removal comes first: emptied but still a member under its
+//!     node ID, it could vote a second time in a term. With either key left in, it starts a
+//!     cluster of its own beside the real one (`server.md` §3).
+//!   - Only if it is the only server, or the others can never elect a leader again, give the
+//!     cluster up as a whole: stop every server, keep every data directory, start a new cluster
+//!     on empty ones, with `bootstrap` or `bootstrap_expect` set (without either it gets no
+//!     leader to restore through), and restore the newest snapshot. That may be a saved one or
+//!     a `raft/snapshots/*.snap` file of any of the servers: those are Consul archives, and may
+//!     be newer than the saved one. The writes after it are lost.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the

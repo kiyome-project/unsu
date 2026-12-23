@@ -118,11 +118,12 @@ pub enum StartError {
     /// are gone (ruling M4d-Q84). The two ways out are explained in the crate docs.
     // unsu text
     #[error(
-        "raft: {0}; this server cannot continue from its data. If the cluster has a leader: \
-         remove this server (operator raft remove-peer), take bootstrap or bootstrap_expect = 1 \
-         out of its config, move its data directory away and start it again. If this is the only \
-         server, or no leader is left: keep the data directory, start with an empty one and \
-         restore the newest saved snapshot"
+        "raft: {0}; this server cannot continue from its data. Keep its data directory. If it is \
+         one of several servers, first start the others: once they have a leader, remove this \
+         server (operator raft remove-peer), take bootstrap or bootstrap_expect = 1 out of its \
+         config, move its data directory away and start it again. If it is the only server, or the \
+         others can never elect a leader again: stop them all, keep every data directory, start a \
+         new cluster on empty ones and restore the newest snapshot"
     )]
     LogPurged(String),
     /// openraft refused the config, did not start or did not initialise.
@@ -1232,12 +1233,14 @@ mod tests {
                     .await?;
             }
             c.purged_past(&rest, lag).await?;
+            // Its log ends here; only an installed snapshot can take it further.
+            let last = c.server(lag).unwrap().metrics().borrow().last_log_index;
             // Longer than the test: the install starts and never publishes.
             set_install_delay(Duration::from_hours(1));
             heal(lag, &rest);
             wait_until("an install", || {
                 let applied = c.server(lag).and_then(|s| s.0.machine.applied());
-                applied.is_some_and(|id| id.index >= 20)
+                applied.map(|id| id.index) > last
             })
             .await?;
             // Time for a purge that did not wait.

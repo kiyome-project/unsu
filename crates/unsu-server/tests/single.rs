@@ -843,13 +843,16 @@ fn a_log_purged_beyond_the_snapshots_refuses_start() {
         let e = start_on(&c.dir(1), &logs).await?.err().unwrap();
         assert!(matches!(e, StartError::LogPurged(_)), "{e:?}");
         let text = e.to_string();
-        // Both cases: a cluster with a leader, and a server that holds the only copy.
+        // Without a leader the other servers start first: they may hold newer state than any
+        // snapshot. A restore is for a cluster given up as a whole.
         for part in [
             "purged beyond the state machine",
-            "If the cluster has a leader: remove this server (operator raft remove-peer), take \
+            "Keep its data directory. If it is one of several servers, first start the others: \
+             once they have a leader, remove this server (operator raft remove-peer), take \
              bootstrap or bootstrap_expect = 1 out of its config, move its data directory away",
-            "If this is the only server, or no leader is left: keep the data directory, start \
-             with an empty one and restore the newest saved snapshot",
+            "If it is the only server, or the others can never elect a leader again: stop them \
+             all, keep every data directory, start a new cluster on empty ones and restore the \
+             newest snapshot",
         ] {
             assert!(text.contains(part), "{text}");
         }
