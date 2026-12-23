@@ -174,9 +174,10 @@ pub(crate) fn caught_up(
 }
 
 /// The `autopilot` subsystem (`server.md` §9.1; rulings M4d-Q56, Q57): a tick every
-/// [`AUTOPILOT_INTERVAL`] from its start, the phase fixed then, promotes and then prunes; a kick
-/// ([`Server::kick_autopilot`]) prunes the learners at once (ruling M4d-Q72 (b)). Each step
-/// waits for the end of a leadership transfer (ruling M4d-Q82). `stop` ends it within one await.
+/// [`AUTOPILOT_INTERVAL`] from its start, the phase fixed then, finishes a joint membership a
+/// lost leader left, promotes and then prunes; a kick ([`Server::kick_autopilot`]) prunes the
+/// learners at once (ruling M4d-Q72 (b)). Each step waits for the end of a leadership transfer
+/// (ruling M4d-Q82). `stop` ends it within one await.
 pub(crate) async fn run(
     server: Server,
     lan: Arc<dyn Members>,
@@ -196,6 +197,10 @@ pub(crate) async fn run(
                 }
             }
             let began = clock.monotonic();
+            if let Err(e) = server.finish_joint().await {
+                // unsu text
+                warn!(error = %e, "failed to finish a membership change");
+            }
             promote(&server, &*clock, started).await;
             prune(&server, &*lan, Steps::All).await;
             // The next tick keeps the phase, whatever the wall clock does.
@@ -1037,6 +1042,69 @@ mod tests {
             Ok(())
         });
         sim.run().unwrap();
+    }
+
+    // req: RFT-005, RFT-004
+    #[test]
+    fn a_joint_membership_a_lost_leader_left_is_finished() {
+        use kiyome_raft::openraft::ChangeMembers;
+
+        use crate::support::{wait_until, within};
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 4, &by_ip());
+        let cc = c.clone();
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let change = |s: &Server, change, retain| {
+                let raft = s.0.raft.clone();
+                async move { raft.change_membership(change, retain).await }
+            };
+            let learner = others(&s)[0];
+            let one = BTreeSet::from([learner]);
+            change(&s, ChangeMembers::RemoveVoters(one.clone()), true).await?;
+            let sets = |s: &Server| {
+                let m = s.metrics();
+                let m = m.borrow();
+                m.membership_config.membership().get_joint_config().len()
+            };
+            // The leader is lost between the joint and the uniform step of a promotion.
+            let promotion = tokio::spawn(change(&s, ChangeMembers::AddVoterIds(one), false));
+            let mut metrics = s.metrics();
+            while sets(&s) == 1 {
+                metrics.changed().await?;
+            }
+            promotion.abort();
+            let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
+            wait_until("the joint step everywhere", || {
+                let at = last_index(&s);
+                rest.iter()
+                    .all(|i| last_index(&c.server(*i).unwrap()) == at)
+            })
+            .await?;
+            drop((s, metrics));
+            c.crash(l);
+            wait_until("the crash", || c.server(l).is_none()).await?;
+            let new = c.server(c.wait_leader(&rest).await?).unwrap();
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert_eq!(sets(&new), 2);
+            let stop = CancellationToken::new();
+            let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
+            let lan: Arc<dyn Members> = Arc::new(Forced::default());
+            tokio::spawn(run(new.clone(), lan, clock, stop.clone()));
+            within(Duration::from_secs(11), "a uniform membership", || {
+                sets(&new) == 1
+            })
+            .await?;
+            // The promotion took effect.
+            let voters = new.view().nodes.into_iter().filter(|n| n.voter);
+            assert_eq!(voters.count(), 4);
+            stop.cancel();
+            Ok(())
+        });
+        cc.run(&mut sim);
     }
 
     /// A clock whose wall time a test moves; its monotonic time is the simulation's.

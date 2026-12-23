@@ -1012,6 +1012,32 @@ impl Server {
         .await
     }
 
+    /// Finishes a joint membership a lost leader left behind (ruling M4c-Q109's uniform step):
+    /// one change that adds no voter takes it to its new voters, and drops the removed ones as
+    /// [`Server::remove_server`] does. A uniform membership is not changed.
+    ///
+    /// # Errors
+    /// As [`Server::add_nonvoter`].
+    pub(crate) async fn finish_joint(&self) -> Result<(), MembershipError> {
+        let joint = || {
+            let metrics = self.0.raft.metrics();
+            let m = metrics.borrow();
+            m.membership_config.membership().get_joint_config().len() > 1
+        };
+        // The usual case does not wait for the lock.
+        if !joint() {
+            return Ok(());
+        }
+        let raft = self.0.raft.clone();
+        self.change(|| {
+            Ok(joint().then_some(async move {
+                raft.change_membership(ChangeMembers::AddVoterIds(BTreeSet::new()), false)
+                    .await
+            }))
+        })
+        .await
+    }
+
     /// Whether `id` is a member, and a voter, of the membership now.
     fn membership_of(&self, id: u128) -> (bool, bool) {
         let metrics = self.0.raft.metrics();
