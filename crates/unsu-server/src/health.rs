@@ -226,7 +226,7 @@ fn healthy(s: &ServerHealth, lead: Option<(u64, u64)>, config: &AutopilotConfig)
 
 /// The health of `servers` against the leader's `lead` figures (`server.md` §9.2, §9.3): each
 /// server's `Healthy`, its `StableSince` kept from `prev` unless its `Healthy` flipped (set to
-/// `now` when first seen or flipped, ruling M4d-Q53), and the overall figures.
+/// `now` when first seen, at its address, or flipped, rulings M4d-Q53, Q71), and the overall figures.
 /// `OptimisticFailureTolerance` is `FailureTolerance` (`server.md` §9.3, M4d-2 item b).
 pub(crate) fn assess(
     prev: &HealthState,
@@ -235,14 +235,15 @@ pub(crate) fn assess(
     config: &AutopilotConfig,
     now: GoTime,
 ) -> HealthState {
-    let before: BTreeMap<u128, (bool, GoTime)> = prev
+    // ruling: M4d-Q71: by node ID and address, so a move dates it anew.
+    let before: BTreeMap<(u128, &str), (bool, GoTime)> = prev
         .servers
         .iter()
-        .map(|s| (s.id, (s.healthy, s.stable_since)))
+        .map(|s| ((s.id, s.addr.as_str()), (s.healthy, s.stable_since)))
         .collect();
     for s in &mut servers {
         s.healthy = healthy(s, lead, config);
-        s.stable_since = match before.get(&s.id) {
+        s.stable_since = match before.get(&(s.id, s.addr.as_str())) {
             Some((was, since)) if *was == s.healthy => *since,
             _ => now,
         };

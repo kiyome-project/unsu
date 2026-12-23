@@ -914,6 +914,10 @@ mod tests {
             // Added by the reconciler, so bound to `x` this term.
             r.handle(&unsu("x", MemberStatus::Alive, 7), false).await;
             assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
+            // server.md §9.1: the add kicks autopilot's cleanup.
+            let kicked = s.0.autopilot_kick.notified();
+            let kicked = tokio::time::timeout(Duration::ZERO, kicked).await;
+            assert!(kicked.is_ok());
             let last = s.metrics().borrow().last_log_index.unwrap();
             r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
             // ruling: M4d-Q44 (c): `SetNodes`, still a learner, never removed: one membership

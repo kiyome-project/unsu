@@ -54,30 +54,38 @@
 //!   lasts until its slowest poll ends; one poll timeout more per further 16 hung members).
 //!   Any Raft member can answer with figures of its choice; a reply is read only up to 64 KiB
 //!   and 256 elements, and one that does not parse leaves that member unhealthy.
-//! - **Crafted servers can become voters** (rulings M4d-Q47, Q56). Without `encrypt`, a crafted
-//!   member with server tags is added as a learner (the gossip row below). It becomes a voter
-//!   once it is alive in Serf, answers `Status.RaftStats` with healthy figures and has taken
-//!   the leader's replication for `ServerStabilizationTime`, which needs a host that runs
-//!   unsu's Raft; Consul promotes on the reported figures alone. Several such members, at
-//!   distinct addresses, can take a voter majority, the more easily after forged failures (the
-//!   next row) have removed real voters. The defence is `encrypt` with `encrypt_verify_incoming`,
-//!   and TLS with `verify_server_hostname`: the health poll and the Raft stream then need a
-//!   server certificate.
-//! - **Forged failures drive dead-server cleanup** (rulings M4d-Q47, Q57). Without `encrypt`, a
-//!   forged `failed` or `left` for a live voter, or a forged tag update that moves its node ID
-//!   or port (it is then `unknown` at its entry), removes it at the next 10 s tick, at most
-//!   `(voters − 1) / 2` per tick and never below `MinQuorum`, and forces a `failed` or `left`
-//!   one out of the pool first. It comes back as a learner and is promoted after the
-//!   stabilisation time. Repeated every tick, this shrinks a cluster to two voters. Set
-//!   `min_quorum` to the cluster size to stop voter removals. Only a leader that a quorum
-//!   confirms at that moment removes anything, so an isolated leader does not.
-//! - **A new server at a member's Raft address** (ruling M4d-Q57). A server rebuilt on an
+//! - **Crafted servers can become voters** (rulings M4d-Q47, Q56, Q71). Without `encrypt`, a
+//!   crafted member with server tags is added as a learner (the gossip row below). It becomes a
+//!   voter once it is alive in Serf and has answered `Status.RaftStats` with healthy figures, at
+//!   the address it was added at, for `ServerStabilizationTime`, if at that tick the leader's
+//!   own replication has caught it up (matched within `MaxTrailingLogs`), which needs a host
+//!   that runs unsu's Raft; Consul promotes on the reported figures alone. In the first
+//!   `ServerStabilizationTime` after each leadership establishment the stabilisation time
+//!   counts as 0 (`server.md` §9.5), so such a learner is promoted at the first tick. Several
+//!   such members, at distinct addresses, can take a voter majority, the more easily after
+//!   forged failures (the next row) have removed real voters. The defence is `encrypt` with
+//!   `encrypt_verify_incoming`, and TLS with `verify_server_hostname`: the health poll and the
+//!   Raft stream then need a server certificate.
+//! - **Forged failures drive dead-server cleanup** (rulings M4d-Q47, Q57, Q72). Without
+//!   `encrypt`, a forged `failed` or `left` for a live voter removes it at the next 10 s tick,
+//!   at most `(voters − 1) / 2` per tick and never below `MinQuorum`, and forces it out of the
+//!   pool first. A voter only missing from gossip (`unknown` at its entry: a forged tag update
+//!   that moves its node ID or port, or gossip cut off while Raft still reaches it) is removed
+//!   only while its health polls fail too. The prune after a learner is added removes
+//!   learners only, so the bound per tick holds. A removed voter comes back as a learner and is
+//!   promoted after the stabilisation time. Repeated every tick, this shrinks a cluster to two
+//!   voters. Set `min_quorum` to the cluster size to stop voter removals. Only a leader that a
+//!   quorum confirms at that moment removes anything, so an isolated leader does not.
+//! - **A new server at a member's Raft address** (rulings M4d-Q57, Q70). A server rebuilt on an
 //!   empty data directory gets a new node ID; started at the old one's `<IP>:<port>`, it is
 //!   reached by the leader's replication and by vote requests meant for the old entry, and
-//!   answers them, until autopilot removes that entry: at the first tick after Serf shows the
-//!   new ID there. The Raft frames name no target, so nothing refuses this; openraft 0.9.26
-//!   asserts on it in debug builds. Keep the node ID when rebuilding a server, or remove the
-//!   old entry (`operator raft remove-peer`) before it starts.
+//!   answers them: it can cast a second vote in a term the old node ID already voted in, and a
+//!   release build accepts the log it lost (openraft 0.9.26 asserts on that only in debug
+//!   builds). It also answers the health polls for that entry, so autopilot does not remove it
+//!   (M4d-Q72), and the reconciler does not add the new node ID at the taken address. The Raft
+//!   frames name no target until Task 17b (kiyome-raft v0.10.0, M4d-Q70). Keep the node ID
+//!   when rebuilding a server, or remove the old entry (`operator raft remove-peer`) before it
+//!   starts.
 //! - **Coordinate updates acknowledged before they are stored** (ruling M4d-Q51). A leader
 //!   change drops up to 5 s of updates; agents send theirs again every 15 to 30 s (`server.md`
 //!   §8.2).
@@ -200,8 +208,9 @@
 //!   remove a voter, and without `encrypt` any host can forge one for a live server, as in
 //!   Consul: the leader removes it from Raft at once. The server refutes the leave and comes
 //!   back as a learner, which autopilot promotes once it is healthy and stable for
-//!   `ServerStabilizationTime` (ruling M4d-Q56), so each forged leave costs one voter seat for
-//!   that long; repeated faster than that, it leaves the leader the only voter. The leave also
+//!   `ServerStabilizationTime` (ruling M4d-Q56; at the first tick in that long after an
+//!   establishment, `server.md` §9.5), so each forged leave costs one voter seat for that long;
+//!   repeated faster than that, it leaves the leader the only voter. The leave also
 //!   frees the server's node ID (M4d-Q41): until the server's refutation arrives, a crafted
 //!   member under another name can take that ID, after which the refutation is refused, the
 //!   real server drops out of the pool, and the crafted member is added as the learner for that

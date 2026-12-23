@@ -915,14 +915,33 @@ impl Server {
         member.then_some(async move { raft.change_membership(change, false).await })
     }
 
-    /// Makes learners `ids` voters in one `AddVoterIds` change (ruling M4d-Q56).
+    /// Makes voters, in one `AddVoterIds` change, those of `learners` (node ID to the address
+    /// they were judged at) that are still learners at that address once the membership lock is
+    /// held (rulings M4d-Q56, Q71); none left changes nothing.
     ///
     /// # Errors
-    /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] when one is no member.
-    pub(crate) async fn promote(&self, ids: BTreeSet<u128>) -> Result<(), MembershipError> {
+    /// As [`Server::add_nonvoter`].
+    pub(crate) async fn promote(
+        &self,
+        learners: BTreeMap<u128, String>,
+    ) -> Result<(), MembershipError> {
         let raft = self.0.raft.clone();
         self.change(|| {
-            Ok(Some(async move {
+            let ids: BTreeSet<u128> = {
+                let metrics = self.0.raft.metrics();
+                let m = metrics.borrow();
+                let membership = m.membership_config.membership();
+                let now: BTreeSet<u128> = membership.learner_ids().collect();
+                learners
+                    .iter()
+                    .filter(|(id, addr)| {
+                        now.contains(id)
+                            && membership.get_node(id).is_some_and(|n| n.addr == **addr)
+                    })
+                    .map(|(id, _)| *id)
+                    .collect()
+            };
+            Ok((!ids.is_empty()).then_some(async move {
                 raft.change_membership(ChangeMembers::AddVoterIds(ids), false)
                     .await
             }))
@@ -1141,7 +1160,14 @@ mod tests {
             assert_eq!(s.membership_of(id), (true, false));
             let promote = tokio::spawn({
                 let s = s.clone();
-                async move { s.promote(BTreeSet::from([id])).await }
+                let at = s
+                    .view()
+                    .nodes
+                    .into_iter()
+                    .find(|n| n.id == id)
+                    .unwrap()
+                    .addr;
+                async move { s.promote(BTreeMap::from([(id, at)])).await }
             });
             tokio::time::sleep(Duration::from_millis(10)).await;
             let readdress = tokio::spawn({
@@ -1159,6 +1185,50 @@ mod tests {
                 Err(MembershipError::Refused("a voter's address is not changed"))
             );
             assert_eq!(s.membership_of(id), (true, true));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn promotion_skips_a_learner_gone_or_moved() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let view = s.view();
+            let others: BTreeMap<u128, String> = view
+                .nodes
+                .iter()
+                .filter(|n| n.id != view.me)
+                .map(|n| (n.id, n.addr.clone()))
+                .collect();
+            let demote = |ids: BTreeSet<u128>| {
+                let raft = s.0.raft.clone();
+                async move {
+                    raft.change_membership(ChangeMembers::RemoveVoters(ids), true)
+                        .await
+                }
+            };
+            demote(others.keys().copied().collect()).await?;
+            let (moved, gone) = {
+                let mut ids = others.keys().copied();
+                (ids.next().unwrap(), ids.next().unwrap())
+            };
+            assert_eq!(s.membership_of(moved), (true, false));
+            // ruling M4d-Q71: `gone` is removed after it was judged; `moved` still promotes.
+            s.remove_server(gone).await?;
+            s.promote(others.clone()).await?;
+            assert_eq!(s.membership_of(moved), (true, true));
+            assert_eq!(s.membership_of(gone), (false, false));
+            // A learner judged at another address than it is at now is not promoted.
+            demote(BTreeSet::from([moved])).await?;
+            s.promote(BTreeMap::from([(moved, "192.0.2.9:8300".to_owned())]))
+                .await?;
+            assert_eq!(s.membership_of(moved), (true, false));
             Ok(())
         });
         sim.run().unwrap();

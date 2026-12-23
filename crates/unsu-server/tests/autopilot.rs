@@ -890,15 +890,25 @@ fn two_dead_of_five_are_removed_in_one_tick() {
         // server.md §9.6 (AP6b): (5 − 1) / 2 = 2 in one tick, by the second tick after both
         // show failed (the first may read the health of a tick before).
         let end = Instant::now() + 2 * Duration::from_secs(10) + Duration::from_secs(1);
+        let mut gone: BTreeMap<usize, Instant> = BTreeMap::new();
         loop {
             let voters = raft(&c, leader).0;
             assert!(voters.len() >= 3, "{voters:?}");
-            if dead.iter().all(|h| !voters.contains(&uid(*h))) {
+            for h in dead {
+                if !voters.contains(&uid(h)) {
+                    gone.entry(h).or_insert_with(Instant::now);
+                }
+            }
+            if gone.len() == 2 {
                 break;
             }
             assert!(Instant::now() < end, "{voters:?}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        // One prune removed both: the tick after it is 10 s later.
+        let (a, b) = (gone[&dead[0]], gone[&dead[1]]);
+        let apart = a.max(b) - a.min(b);
+        assert!(apart < Duration::from_secs(1), "{apart:?}");
         assert_eq!(raft(&c, leader).0.len(), 3);
         // server.md §9.3: 3 healthy voters of 3.
         health_until(leader, false, 4 * INTERVAL, |r| {
