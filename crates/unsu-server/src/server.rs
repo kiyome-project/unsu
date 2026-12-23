@@ -641,11 +641,11 @@ impl Server {
         self.0.session_expiries.load(Ordering::SeqCst)
     }
 
-    /// The nodes whose coordinate updates wait for the next flush; 0 unless the `coordinates`
-    /// subsystem runs (ruling M4d-Q51).
+    /// The nodes whose coordinate updates wait for the next flush; `None` while the buffer is
+    /// inactive, that is unless the `coordinates` subsystem runs (rulings M4d-Q51, Q66).
     #[doc(hidden)]
     #[must_use]
-    pub fn pending_coordinates(&self) -> usize {
+    pub fn pending_coordinates(&self) -> Option<usize> {
         crate::coordinates::lock(&self.0.coordinates).len()
     }
 

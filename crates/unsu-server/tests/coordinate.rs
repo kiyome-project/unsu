@@ -17,8 +17,8 @@ use std::time::Duration;
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, NodeOpts, Opts, Result, addr, coordinate_batch, enc, heal, isolate, register, rpc,
-    sim, wait_until, within,
+    Cluster, NodeOpts, Opts, Result, addr, coordinate_batch, enc, isolate, register, rpc, sim,
+    transfer_leader, wait_until, within,
 };
 use tokio::time::Instant;
 use unsu_state::{Table, TableIndexFor as _};
@@ -136,7 +136,8 @@ fn incompatible_coordinate_is_refused() {
                 format!("{PREFIX}{text}")
             );
         }
-        // ruling M4c-Q95: refused before the proposal.
+        // ruling M4c-Q95: refused before the proposal, which a plain `Server` would make at once
+        // (ruling M4d-Q67).
         assert_eq!(indexes(&c, leader), before);
         Ok(())
     });
@@ -301,16 +302,16 @@ fn three() -> NodeOpts {
 /// `server.md` §8.1, C1: readable 0 to 5 s after the reply, plus the apply.
 const BATCH_WAIT: Duration = Duration::from_secs(6);
 
-/// Waits for an established leader whose `coordinates` subsystem runs and whose catalog lists
+/// Waits for an established leader whose coordinate buffer is active and whose catalog lists
 /// `s1` to `s3` (the reconciler registers them, `server.md` §5.1), and returns it.
 async fn nodes_up(c: &Cluster) -> Result<usize> {
     c.started().await?;
     let l = c.wait_leader(&c.all()).await?;
-    wait_until("the coordinates subsystem and the servers' nodes", || {
-        let s = c.server(l).unwrap().reader().snapshot();
-        c.node(l)
-            .is_some_and(|n| n.leader_tasks().contains(&"coordinates"))
-            && ["s1", "s2", "s3"].iter().all(|n| s.node(n).is_some())
+    wait_until("the coordinate buffer and the servers' nodes", || {
+        let s = c.server(l).unwrap();
+        let snap = s.reader().snapshot();
+        s.pending_coordinates().is_some()
+            && ["s1", "s2", "s3"].iter().all(|n| snap.node(n).is_some())
     })
     .await?;
     Ok(l)
@@ -365,7 +366,7 @@ fn coordinate_batch_applies_on_the_documented_period() -> Result {
             assert_eq!(reply, EMPTY_MAP);
             assert_eq!(coordinates_index(&c, l), index);
         }
-        assert_eq!(c.server(l).unwrap().pending_coordinates(), 2);
+        assert_eq!(c.server(l).unwrap().pending_coordinates(), Some(2));
         // Polled every 20 ms, both appear in the same read: one entry.
         loop {
             let late: Vec<String> = listed_nodes(l)
@@ -386,7 +387,7 @@ fn coordinate_batch_applies_on_the_documented_period() -> Result {
             "{:?}",
             start.elapsed()
         );
-        assert_eq!(c.server(l).unwrap().pending_coordinates(), 0);
+        assert_eq!(c.server(l).unwrap().pending_coordinates(), Some(0));
         Ok(())
     });
     sim.run()
@@ -444,7 +445,7 @@ fn update_for_an_unknown_node_is_not_buffered() -> Result {
         for n in 0..1000 {
             let body = update(&format!("ghost-{n}"), Some(good()));
             assert_eq!(rpc(&addr(l), "Coordinate.Update", &body).await?, EMPTY_MAP);
-            assert_eq!(s.pending_coordinates(), 0);
+            assert_eq!(s.pending_coordinates(), Some(0));
         }
         tokio::time::sleep(BATCH_WAIT).await;
         let ghosts = listed_nodes(l).await;
@@ -469,28 +470,114 @@ fn pending_updates_are_dropped_at_revoke() -> Result {
         let s = c.server(old).unwrap();
         let reply = rpc(&addr(old), "Coordinate.Update", &update("s2", Some(good()))).await?;
         assert_eq!(reply, EMPTY_MAP);
-        assert_eq!(s.pending_coordinates(), 1);
-        // Pre-flight C6: isolate, wait for a new leader, heal; only then is the old one deposed
-        // (ruling M4d-Q16).
-        isolate(old, &others);
+        assert_eq!(s.pending_coordinates(), Some(1));
+        // Right after a flush, so the step-down comes long before the next one; the cluster stays
+        // connected, so a flush that took s2 first would commit it and show it below.
+        transfer_leader(old).await?; // ruling: M4c-Q139
         let new = c.wait_leader(&others).await?;
-        // No flush yet: the update is still buffered when the old leader steps down.
-        assert_eq!(s.pending_coordinates(), 1);
-        heal(old, &others);
         within(
             Duration::from_secs(5),
             "the old leader's subsystems stop",
             || c.node(old).unwrap().leader_tasks().is_empty(),
         )
         .await?;
-        assert_eq!(s.pending_coordinates(), 0);
+        assert_eq!(s.pending_coordinates(), None);
         // Forwarded to the new leader, which buffers and applies it.
         let reply = rpc(&addr(old), "Coordinate.Update", &update("s3", Some(good()))).await?;
         assert_eq!(reply, EMPTY_MAP);
-        assert_eq!(s.pending_coordinates(), 0);
+        assert_eq!(s.pending_coordinates(), None);
         listed_within(new, "s3").await?;
-        assert!(!listed_nodes(new).await.contains(&"s2".to_owned()));
+        tokio::time::sleep(BATCH_WAIT).await;
+        for i in c.all() {
+            assert!(
+                !listed_nodes(i).await.contains(&"s2".to_owned()),
+                "s2 on s{i}"
+            );
+        }
         Ok(())
     });
     sim.run()
+}
+
+/// A node name of `len` bytes, unique by `i`.
+fn long_name(i: usize, len: usize) -> String {
+    let n = format!("{i:03}");
+    format!("{n}{}", "x".repeat(len - n.len()))
+}
+
+// req: CAT-003, WIRE-004
+#[test]
+fn oversized_update_is_refused() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let big = long_name(0, 4096);
+        let (leader, follower) = up(&c, &[&big]).await?;
+        // ruling: M4d-Q65: an update's encoding is capped at 4 KiB.
+        let text = "coordinate update is larger than 4096 bytes";
+        let body = update(&big, Some(good()));
+        let before = indexes(&c, leader);
+        assert_eq!(refused(leader, "Coordinate.Update", &body).await, text);
+        assert_eq!(
+            refused(follower, "Coordinate.Update", &body).await,
+            format!("{PREFIX}{text}")
+        );
+        assert_eq!(indexes(&c, leader), before);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: CAT-003, WIRE-004
+#[test]
+fn updates_near_the_cap_are_all_applied() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    sim.client("test", async move {
+        let l = nodes_up(&c).await?;
+        // ruling: M4d-Q65: 128 names a little under the cap, each update accepted.
+        let names: Vec<String> = (0..128).map(|i| long_name(i, 3900)).collect();
+        for n in &names {
+            c.propose(&[l], register(n)).await?;
+        }
+        for n in &names {
+            let reply = rpc(&addr(l), "Coordinate.Update", &update(n, Some(good()))).await?;
+            assert_eq!(reply, EMPTY_MAP);
+        }
+        within(BATCH_WAIT, "every update applied", || {
+            let snap = c.server(l).unwrap().reader().snapshot();
+            names.iter().all(|n| snap.coordinate(n, "").is_some())
+        })
+        .await
+    });
+    sim.run()
+}
+
+// req: CAT-003, WIRE-004
+#[test]
+fn update_without_the_batch_loop_is_proposed_at_once() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        // Plain `Server`s run no batch loop: their buffer is never active, as on a leader
+        // before the loop's first poll (ruling M4d-Q67).
+        let (leader, follower) = up(&c, &["n1"]).await?;
+        assert_eq!(c.server(leader).unwrap().pending_coordinates(), None);
+        for (i, x) in [(leader, 0.1), (follower, 0.2)] {
+            let mut cc = good();
+            cc.vec.as_mut().unwrap()[0] = x;
+            let reply = rpc(
+                &addr(i),
+                "Coordinate.Update",
+                &update("n1", Some(cc.clone())),
+            )
+            .await?;
+            assert_eq!(reply, EMPTY_MAP);
+            // Answered after the commit: readable on the leader at once.
+            let one = coordinates(leader, "Coordinate.Node", &node("n1")).await;
+            assert_eq!(one.coordinates, Some(vec![stored("n1", cc)]));
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
 }

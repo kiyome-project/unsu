@@ -75,6 +75,8 @@ struct Timers {
     generations: HashMap<String, u64>,
     /// The next generation; kept across terms, so no expiry of an earlier term is current.
     next_generation: u64,
+    /// The establishment the set belongs to; kept across terms (ruling M4d-Q66).
+    term: u64,
     /// Expiries taken by `expired` that have not ended: waiting for a slot or in flight.
     pending: HashSet<String>,
     /// The sessions whose TTL was logged as not armed.
@@ -88,23 +90,30 @@ impl SessionTimers {
         self.0.timers.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Turns the set active, then arms every TTL session `reader`'s state holds now, so a create
-    /// that commits meanwhile is armed by this or by its endpoint (ruling M4d-Q59).
-    pub(crate) fn activate(&self, reader: &Reader, now: Duration) {
-        self.lock().active = true;
+    /// Turns the set active and empty for a new establishment, then arms every TTL session
+    /// `reader`'s state holds now, so a create that commits meanwhile is armed by this or by its
+    /// endpoint (ruling M4d-Q59). Returns the establishment's term (ruling M4d-Q66).
+    pub(crate) fn activate(&self, reader: &Reader, now: Duration) -> u64 {
+        let term = {
+            let mut t = self.lock();
+            let term = t.term.wrapping_add(1);
+            t.reset(term);
+            t.active = true;
+            term
+        };
         for s in reader.snapshot().sessions() {
             self.arm(&s.id, &s.ttl, now);
         }
+        term
     }
 
-    /// Drops every timer and stops arming.
-    pub(crate) fn deactivate(&self) {
+    /// Drops every timer and stops arming, if `term` is still the current establishment: a
+    /// late cleanup of an earlier one changes nothing (ruling M4d-Q66).
+    pub(crate) fn deactivate(&self, term: u64) {
         let mut t = self.lock();
-        let next_generation = t.next_generation;
-        *t = Timers {
-            next_generation,
-            ..Timers::default()
-        };
+        if t.term == term {
+            t.reset(term);
+        }
     }
 
     /// Arms session `id` at `now + timer_ttl(ttl)`, replacing its deadline (also the renew).
@@ -251,6 +260,15 @@ impl SessionTimers {
 }
 
 impl Timers {
+    /// Empty and inactive, in `term`; keeps the generation counter.
+    fn reset(&mut self, term: u64) {
+        *self = Self {
+            next_generation: self.next_generation,
+            term,
+            ..Self::default()
+        };
+    }
+
     /// Sets `id`'s deadline and attempt, replacing its timer; whether it is now the earliest.
     fn set(&mut self, id: String, due: Duration, attempt: u32) -> bool {
         self.unset(&id);
@@ -301,15 +319,15 @@ pub(crate) async fn run(
     stop: CancellationToken,
 ) {
     /// Deactivates the set however `run` ends.
-    struct Off(SessionTimers);
+    struct Off(SessionTimers, u64);
     impl Drop for Off {
         fn drop(&mut self) {
-            self.0.deactivate();
+            self.0.deactivate(self.1);
         }
     }
 
-    timers.activate(&reader, clock.monotonic());
-    let _off = Off(timers.clone());
+    let term = timers.activate(&reader, clock.monotonic());
+    let _off = Off(timers.clone(), term);
     // Bounds (ruling M4d-Q49): at most EXPIRY_IN_FLIGHT tasks; `waiting` holds timers already
     // taken from the set, so at most the set's size.
     let mut in_flight = JoinSet::new();
@@ -495,14 +513,32 @@ mod tests {
         let t = SessionTimers::default();
         t.arm("s1", "10s", Duration::ZERO);
         assert_eq!(t.len(), 0);
-        t.activate(&Store::new().reader(), Duration::ZERO);
+        let term = t.activate(&Store::new().reader(), Duration::ZERO);
         t.arm("s1", "10s", Duration::ZERO);
         assert_eq!(t.len(), 1);
-        t.deactivate();
+        t.deactivate(term);
         assert_eq!((t.len(), t.next_deadline()), (0, None));
         t.arm("s2", "10s", Duration::ZERO);
         assert!(!t.retry("s3".into(), 1, 0, Duration::ZERO));
         t.resync(&store(&ids(3, "10s")).snapshot(), Duration::ZERO);
+        assert_eq!(t.len(), 0);
+    }
+
+    // req: KV-001, ARC-7
+    #[test]
+    fn late_cleanup_does_not_disable_the_next_term() {
+        // ruling: M4d-Q66: term 1's cleanup runs after term 2 activated.
+        let t = SessionTimers::default();
+        let first = t.activate(&Store::new().reader(), Duration::ZERO);
+        t.arm("s1", "10s", Duration::ZERO);
+        let second = t.activate(&Store::new().reader(), Duration::ZERO);
+        assert_eq!(t.len(), 0, "a new term starts empty");
+        t.deactivate(first);
+        t.arm("s2", "10s", Duration::ZERO);
+        assert_eq!(t.len(), 1);
+        t.deactivate(second);
+        assert_eq!(t.len(), 0);
+        t.arm("s3", "10s", Duration::ZERO);
         assert_eq!(t.len(), 0);
     }
 

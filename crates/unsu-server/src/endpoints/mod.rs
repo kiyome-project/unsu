@@ -36,7 +36,7 @@ use unsu_structs::QueryMeta;
 use crate::forward::Leader;
 use crate::listen::{IpSlot, NoSlot, WriteSlot};
 use crate::{ProposeError, Server};
-pub(crate) use coordinate::batch_entries;
+pub(crate) use coordinate::{batch_entry, batch_slices};
 use read::{WithMeta, block, longest_wait, query_meta, wait_time};
 
 /// Why an endpoint did not answer:
@@ -515,7 +515,7 @@ impl Server {
             Request::SessionRenew(r) => Ok(self.session_renew(r)?),
             Request::SessionApply(r) => self.session_apply((**r).clone()).await,
             Request::TxnApply(r) => self.txn_apply(r).await,
-            Request::CoordinateUpdate(r) => self.coordinate_update(r),
+            Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
             Request::CoordinateListDatacenters(_) => Ok(self.coordinate_datacenters()?),
             Request::CoordinateListNodes(r) => Ok(self.coordinate_list_nodes(r).await?),
             Request::CoordinateNode(r) => Ok(self.coordinate_node(r).await?),
