@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kiyome_core::{Clock, Env, IdGen, Rng};
+use kiyome_raft::durable;
 use kiyome_raft::log_store::{RedbLogStore, StoreError};
 use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::error::{
@@ -112,6 +113,15 @@ pub enum StartError {
     // unsu text
     #[error("raft log: {0}")]
     Log(#[from] StoreError),
+    /// The Raft log is purged beyond the newest snapshot pair, so the entries between are gone
+    /// (ruling M4d-Q84). With its node ID still a member, an emptied server could vote twice in
+    /// a term, so the removal comes first.
+    // unsu text
+    #[error(
+        "raft: {0}; to recover, remove this server from the cluster (operator raft remove-peer), \
+         remove the data directory and join again"
+    )]
+    LogPurged(String),
     /// openraft refused the config, did not start or did not initialise.
     // unsu text
     #[error("raft: {0}")]
@@ -426,10 +436,10 @@ impl Server {
     /// says, and serves the RPC port on `listener`.
     ///
     /// # Errors
-    /// [`StartError`] when the data directory, the log or the snapshots cannot be opened,
-    /// openraft refuses to start or to initialise, the config turns ACLs on
-    /// ([`StartError::Acl`]), or the config sets a TLS verify flag and `opts.tls` is `None`
-    /// ([`StartError::TlsMaterial`]).
+    /// [`StartError`] when the data directory, the log or the snapshots cannot be opened, the
+    /// log is purged beyond the snapshots ([`StartError::LogPurged`]), openraft refuses to
+    /// start or to initialise, the config turns ACLs on ([`StartError::Acl`]), or the config
+    /// sets a TLS verify flag and `opts.tls` is `None` ([`StartError::TlsMaterial`]).
     pub async fn start<N: Net>(
         net: N,
         listener: N::Listener,
@@ -467,15 +477,16 @@ impl Server {
         // ruling: M4c-Q29.
         let network = StreamNetworkFactory::new(raft_connector(net.clone(), &opts))
             .with_max_frame(UNSU_RAFT_FRAME);
-        let raft = Raft::new(
-            opts.node_id,
-            Arc::new(raft_config(&opts.timings)?),
-            network,
-            log,
-            machine.clone(),
-        )
-        .await
-        .map_err(|e| StartError::Raft(e.to_string()))?;
+        let config = Arc::new(raft_config(&opts.timings)?);
+        // ruling: M4d-Q84: the log is purged only up to a published pair. Nothing may touch
+        // `machine` between the two calls.
+        let (log, wrapped) = (durable::pair(log, machine.clone()).await).map_err(|e| match e {
+            durable::StartError::Storage(_) => StartError::Raft(e.to_string()),
+            _ => StartError::LogPurged(e.to_string()),
+        })?;
+        let raft = Raft::new(opts.node_id, config, network, log, wrapped)
+            .await
+            .map_err(|e| StartError::Raft(e.to_string()))?;
         bootstrap(&raft, &opts).await?;
 
         let replies = Arc::new(Semaphore::new(opts.blocking_reply_budget));
@@ -1161,8 +1172,60 @@ impl Endpoints for Server {
 
 #[cfg(test)]
 mod tests {
+    use unsu_state::KvRead as _;
+
     use super::*;
-    use crate::support::{Cluster, Opts, sim, wait_until};
+    use crate::raft::set_install_delay;
+    use crate::support::{Cluster, Opts, heal, isolate, kv_set, sim, wait_until};
+
+    // req: RFT-003, FSM-3
+    #[test]
+    fn a_crash_inside_an_install_leaves_a_server_that_starts_again() {
+        // ruling: M4d-Q84: the log is purged only once the installed pair is published.
+        let mut sim = sim(300);
+        let opts = Opts {
+            hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 3, &opts);
+        let cc = c.clone();
+        sim.client("test", async move {
+            c.started().await?;
+            let leader = c.wait_leader(&c.all()).await?;
+            let lag = c.all().into_iter().find(|i| *i != leader).unwrap();
+            let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != lag).collect();
+            isolate(lag, &rest);
+            for i in 0..50 {
+                c.propose(&rest, kv_set(&format!("k{i}"), b"v".to_vec()))
+                    .await?;
+            }
+            wait_until("log purge", || {
+                let leader = c.leader(&rest).and_then(|l| c.server(l));
+                leader.is_some_and(|l| l.metrics().borrow().purged.is_some())
+            })
+            .await?;
+            // Longer than the test: the install starts and never publishes.
+            set_install_delay(Duration::from_hours(1));
+            heal(lag, &rest);
+            wait_until("an install", || {
+                let applied = c.server(lag).and_then(|s| s.0.machine.applied());
+                applied.is_some_and(|id| id.index >= 20)
+            })
+            .await?;
+            // Time for a purge that did not wait.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(std::fs::read_dir(c.snapshots(lag))?.count(), 0);
+            c.crash(lag);
+            wait_until("crash", || !c.running().contains(&lag)).await?;
+            set_install_delay(Duration::ZERO);
+            c.restart(lag);
+            c.started().await?;
+            let data = c.converged(&c.all()).await?;
+            assert!(data.kv_get("k49").0.is_some());
+            Ok(())
+        });
+        cc.run(&mut sim);
+    }
 
     // req: RFT-004, FSM-2
     #[test]

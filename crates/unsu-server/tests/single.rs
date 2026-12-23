@@ -766,6 +766,51 @@ fn hand_built_options_without_tls_fail_closed() {
     sim.run().unwrap();
 }
 
+// req: RFT-003, FSM-3
+#[test]
+fn a_log_purged_beyond_the_snapshots_refuses_start() {
+    // ruling: M4d-Q84: the entries between are gone, and the text names the way back.
+    let mut sim = sim(120);
+    let opts = Opts {
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        for i in 0..40 {
+            c.propose(&[1], kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        support::wait_until("log purge", || {
+            c.server(1).unwrap().metrics().borrow().purged.is_some()
+        })
+        .await?;
+        c.crash(1);
+        support::wait_until("crash", || c.running().is_empty()).await?;
+        std::fs::remove_dir_all(c.snapshots(1))?;
+        let cfg = config(&c.dir(1), "", "bootstrap = true");
+        let opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
+        let env = kiyome_core::Env::new(
+            Arc::new(FakeClock::default()),
+            Arc::new(kiyome_testkit::SeededRng::new(1)),
+            Arc::new(SeqIdGen::default()),
+        );
+        let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+        let r = unsu_server::Server::start(TurmoilNet, listener, opts, env).await;
+        let e = r.err().unwrap();
+        assert!(matches!(e, StartError::LogPurged(_)), "{e:?}");
+        let text = e.to_string();
+        assert!(text.contains("state machine at index none"), "{text}");
+        assert!(text.contains("remove-peer"), "{text}");
+        assert!(text.contains("remove the data directory"), "{text}");
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
 // req: AGT-001
 #[test]
 fn acl_enabled_refuses_start() {

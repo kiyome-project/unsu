@@ -235,12 +235,26 @@
 //!   (the file `staging` in the snapshot directory), a snapshot taken meanwhile keeps a copy
 //!   beside its pair, and the log holds the parts: about 2 S to 3 S of disk per server. A
 //!   server that runs out of disk while it stages or decodes halts (FSM-2), on that server
-//!   only. openraft 0.9.26 purges only entries at least `max_in_snapshot_log_to_keep` behind
+//!   only. So does one that cannot write a snapshot the leader sends; the log is not purged for
+//!   it, so the server starts again once there is space (M4d-Q84). openraft 0.9.26 purges only entries at least `max_in_snapshot_log_to_keep` behind
 //!   the last snapshot, which unsu sets to `raft_trailing_logs` plus `raft_snapshot_threshold`
 //!   (26 624 by default, M4c-Q49), and a snapshot follows every `raft_snapshot_threshold`
 //!   entries (16 384) when the state fits the apply ceiling (M4d-Q77). So the parts stay until
 //!   that many later entries are in a snapshot, on a quiet cluster indefinitely, and until a
 //!   snapshot covers the `Restore` entry every restart stages and decodes the restore again.
+//! - **An install blocks Raft on its server** (rulings M4d-Q84, Q86). While a snapshot from the
+//!   leader is decoded and written (seconds to minutes for a large state), and what was queued
+//!   to the state machine before it is applied, openraft waits with the purge of the log: the
+//!   server answers no votes, heartbeats or appends, its metrics stand still, and a shutdown
+//!   waits too. It was behind the leader's log already, but it counts for no quorum meanwhile,
+//!   and there is no deadline. A server killed in between keeps its old pair and log and gets
+//!   the snapshot again.
+//! - **A lost snapshot pair can end a server** (ruling M4d-Q84). A server whose log is purged
+//!   beyond the newest pair that loads refuses to start: the entries between are gone. Remove it
+//!   from the cluster (`operator raft remove-peer`), remove its data directory and join again.
+//!   The removal comes first: emptied but still a member under its node ID, it could vote a
+//!   second time in a term. The older pair helps only while the log reaches back to it, which
+//!   it may not after a refused, failed or slow build or an install.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the

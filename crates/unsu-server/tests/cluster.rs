@@ -146,6 +146,12 @@ fn lagging_follower_catches_up_from_a_consul_format_snapshot() {
         let data = c.converged(&c.all()).await?;
         assert!(data.kv_get("k49").0.is_some());
         assert!(c.server(lag).unwrap().metrics().borrow().snapshot.is_some());
+        // Its purge waits for the installed pair (ruling M4d-Q84), and then runs.
+        wait_until("the follower's purge", || {
+            let s = c.server(lag).unwrap();
+            s.metrics().borrow().purged.is_some()
+        })
+        .await?;
 
         let mut snaps: Vec<_> = std::fs::read_dir(c.snapshots(lag))?
             .map(|e| e.unwrap().path())
@@ -159,6 +165,60 @@ fn lagging_follower_catches_up_from_a_consul_format_snapshot() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+// req: RFT-003, FSM-2
+#[test]
+fn a_failed_install_leaves_a_server_that_starts_again() {
+    // ruling: M4d-Q84: an install that cannot be written purges nothing.
+    let mut sim = sim(300);
+    let opts = Opts {
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        for i in 0..15 {
+            c.propose(&c.all(), kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        c.converged(&c.all()).await?;
+        let lag = follower(&c, leader);
+        let rest = but(&c, lag);
+        isolate(lag, &rest);
+        for i in 15..65 {
+            c.propose(&rest, kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        let behind = c.server(lag).unwrap().metrics().borrow().last_log_index;
+        wait_until("a purge past the follower's log", || {
+            let leader = c.leader(&rest).and_then(|l| c.server(l));
+            leader.is_some_and(|l| l.metrics().borrow().purged.map(|p| p.index) > behind)
+        })
+        .await?;
+        // No pair can be written, as on a full disk.
+        let (dir, away) = (c.snapshots(lag), c.dir(lag).join("away"));
+        std::fs::rename(&dir, &away)?;
+        heal(lag, &rest);
+        wait_until("a failed install", || {
+            c.server(lag).unwrap().halted().is_some()
+        })
+        .await?;
+        let reason = c.server(lag).unwrap().halted().unwrap();
+        assert!(reason.contains("snapshot install failed"), "{reason}");
+        c.crash(lag);
+        wait_until("crash", || !c.running().contains(&lag)).await?;
+        std::fs::rename(&away, &dir)?;
+        c.restart(lag);
+        c.started().await?;
+        let data = c.converged(&c.all()).await?;
+        assert!(data.kv_get("k64").0.is_some());
+        Ok(())
+    });
+    cc.run(&mut sim);
 }
 
 // req: RFT-003, ARC-6

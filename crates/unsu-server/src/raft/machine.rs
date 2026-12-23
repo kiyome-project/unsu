@@ -1185,6 +1185,8 @@ impl RaftStateMachine<TypeConfig> for Machine {
         let n = self
             .load(meta, &data, self.install_limits())
             .map_err(|e| halt("refused", e))?;
+        #[cfg(test)]
+        tokio::time::sleep(tests::install_delay()).await;
         split(meta, &data)
             .and_then(|(_, staged, archive, stage)| {
                 write_synced(&tmp(&path(&self.dir, n, "snap")), |f| {
@@ -1261,6 +1263,20 @@ pub(crate) mod tests {
 
     pub(crate) fn raw_ceiling() -> Option<u64> {
         RAW_CEILING.with(Cell::get)
+    }
+
+    thread_local! {
+        /// How long an install waits before it writes its pair, on this thread's runtimes.
+        static INSTALL_DELAY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    }
+
+    pub(crate) fn install_delay() -> Duration {
+        INSTALL_DELAY.with(Cell::get)
+    }
+
+    /// Makes each install on this thread wait `d` before it writes its pair.
+    pub(crate) fn set_install_delay(d: Duration) {
+        INSTALL_DELAY.with(|c| c.set(d));
     }
 
     thread_local! {

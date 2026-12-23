@@ -12,7 +12,7 @@ pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter
 pub use snapshot_buf::SnapshotBuf;
 
 #[cfg(test)]
-pub(crate) use machine::tests::set_restore_delay;
+pub(crate) use machine::tests::{set_install_delay, set_restore_delay};
 
 use kiyome_raft::openraft::BasicNode;
 use kiyome_snapshot::Limits;
