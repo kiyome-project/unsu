@@ -1142,7 +1142,7 @@ fn save_snapshot_writes_a_held_state() {
         ),
     )
     .unwrap();
-    let via_fn = unsu_fsm::save_snapshot(&held, Vec::new(), &meta(at), 0).unwrap();
+    let via_fn = unsu_fsm::save_snapshot(&held, Vec::new(), &meta(at), 0, u64::MAX).unwrap();
     let mut again = Fsm::new();
     again.restore(via_fn.as_slice()).unwrap();
     assert!(again.snapshot().kv_get("later").0.is_none());

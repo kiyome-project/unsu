@@ -120,7 +120,11 @@ impl SnapshotWriter for ConsulArchive {
             .rsplit('-')
             .next()
             .and_then(|m| m.parse::<u64>().ok());
-        save_snapshot(snap, out, meta, millis.unwrap_or(0) / 1000).map(drop)
+        // ruling: M4d-Q75: a state past the apply ceiling is refused before it is built.
+        let ceiling = APPLY_RESTORE_LIMITS.archive.state_bin;
+        save_snapshot(snap, out, meta, millis.unwrap_or(0) / 1000, ceiling)
+            .map(drop)
+            .inspect_err(|e| tracing::error!("snapshot not built: {e}"))
     }
 }
 
@@ -364,7 +368,8 @@ impl Machine {
     /// # Errors
     /// - [`MachineError::Snapshot`] when the archive does not read or is over
     ///   the limits, a raw length over `state_bin + 2 × small_member + 1 MiB`
-    ///   included (`TooLarge` of the `archive`; ruling M4c-Q115);
+    ///   included (`TooLarge` of the `archive`; ruling M4c-Q115), or when its state would save
+    ///   above the apply ceiling (`SavesTooLarge`; ruling M4d-Q75);
     /// - [`MachineError::IndexTooLarge`] for an `Index` of 2^63 or more (Q114);
     /// - [`MachineError::Unread`] and [`MachineError::AfterGzip`] for bytes
     ///   after the tar or the gzip stream (Q115);
@@ -375,7 +380,10 @@ impl Machine {
         archive: &[u8],
     ) -> Result<kiyome_snapshot::SnapshotMeta, MachineError> {
         self.check_len(u64::try_from(archive.len()).unwrap_or(u64::MAX))?;
-        let meta = prepare_restore(archive, self.limits)?.meta().clone();
+        let prepared = prepare_restore(archive, self.limits)?;
+        // ruling: M4d-Q75: the state must save again within the apply ceiling.
+        prepared.check_saved(APPLY_RESTORE_LIMITS)?;
+        let meta = prepared.meta().clone();
         // ruling: M4c-Q114: so `base` stays at most 2^63 (Q36) and `log index + base` cannot
         // overflow. The tables' own indexes are taken as they are and enter no sum (a lock's
         // `LockIndex` saturates).
@@ -431,7 +439,13 @@ impl Machine {
         let archive = archive_meta(&meta, index, millis);
         // The tar mtime is the ID's time, as for the node's own snapshots (M4c-Q31).
         Ok((
-            save_snapshot(&snap, Vec::new(), &archive, millis / 1000)?,
+            save_snapshot(
+                &snap,
+                Vec::new(),
+                &archive,
+                millis / 1000,
+                APPLY_RESTORE_LIMITS.archive.state_bin,
+            )?,
             index,
         ))
     }
@@ -606,8 +620,9 @@ impl Machine {
                 return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
             }
             // ruling: M4c-Q51, Q92, Q115: the proposer checked its own limits; the apply takes
-            // the cluster-wide ceiling.
-            Ok(prepare_restore(&bytes[..], APPLY_RESTORE_LIMITS))
+            // the cluster-wide ceiling. M4d-Q75: and the saved size, as the proposer did.
+            Ok(prepare_restore(&bytes[..], APPLY_RESTORE_LIMITS)
+                .and_then(|p| p.check_saved(APPLY_RESTORE_LIMITS).map(|_| p)))
         })
         .await
         .map_err(|e| format!("restore decode: {e}"))?

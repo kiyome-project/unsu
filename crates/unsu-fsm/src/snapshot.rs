@@ -18,7 +18,7 @@ use kiyome_codec::{Budget, Options};
 use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
-use unsu_state::{KvRead, Restore, Snapshot, index_records};
+use unsu_state::{KvRead, Restore, Snapshot, Store, index_records, node_record};
 use unsu_structs::{Coordinates, IndexEntry};
 
 use crate::apply::{Fsm, MessageType};
@@ -144,6 +144,32 @@ pub enum SnapshotError {
         /// The limit it exceeded.
         limit: u64,
     },
+    /// A state whose `state.bin` would be longer than a save's limit (ruling M4d-Q75).
+    // unsu text
+    #[error("snapshot state.bin would be {bytes} bytes, over the save limit of {limit} bytes")]
+    SaveTooLarge {
+        /// The `state.bin` length.
+        bytes: u64,
+        /// The limit.
+        limit: u64,
+    },
+    /// A restore whose state would save as more units or bytes than the limits
+    /// [`PreparedRestore::check_saved`] was given (ruling M4d-Q75).
+    // unsu text
+    #[error(
+        "restored state would save as {units} elements and {bytes} bytes of state.bin, over the \
+         restore ceiling of {max_elements} elements and {max_bytes} bytes"
+    )]
+    SavesTooLarge {
+        /// The saved records' restore units.
+        units: u64,
+        /// The saved `state.bin` length.
+        bytes: u64,
+        /// The units limit.
+        max_elements: u64,
+        /// The bytes limit.
+        max_bytes: u64,
+    },
     /// The restored state cannot be installed (index 0).
     #[error(transparent)]
     Install(#[from] kiyome_state::Error),
@@ -218,75 +244,191 @@ pub fn restore_units(kind: u8, raw: &[u8]) -> Result<u64, SnapshotError> {
     Ok(u64::MAX - budget.remaining())
 }
 
-/// Appends one record of `kind` holding `value`.
-fn put<T: Serialize>(bin: &mut Vec<u8>, kind: MessageType, value: &T) -> Result<(), SnapshotError> {
-    let raw = kiyome_codec::to_vec_with(value, Options::consul()).map_err(SnapshotError::Encode)?;
-    StateBin::write_record(bin, kind.id(), &raw);
-    Ok(())
+fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, SnapshotError> {
+    kiyome_codec::to_vec_with(value, Options::consul()).map_err(SnapshotError::Encode)
 }
 
-/// Writes `snap` as a snapshot archive to `out`; [`Fsm::save`] with the point-in-time state
-/// given, so a caller can take the [`Snapshot`] on the apply path and write it elsewhere.
-///
-/// # Errors
-/// As [`Fsm::save`].
-pub fn save_snapshot<W: Write>(
-    snap: &Snapshot,
-    out: W,
-    meta: &SnapshotMeta,
-    mtime: u64,
-) -> Result<W, SnapshotError> {
-    let mut bin = Vec::new();
-    StateBin::write_header(&mut bin, meta.index).map_err(SnapshotError::Encode)?;
-    let opaque = |bin: &mut Vec<u8>, kinds: &[u8]| {
-        for &kind in kinds {
-            for (_, raw) in snap.opaque_records().filter(|(k, _)| *k == kind) {
-                StateBin::write_record(bin, kind, raw);
+/// Where a save's records go: a `state.bin` (`Vec<u8>`), or the count of its size
+/// ([`SavedSize`]).
+trait Sink {
+    /// One record of type `kind` holding the msgpack value `raw`.
+    fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError>;
+
+    /// The Register records of `snap`: per node, the node's, then one per service and one per
+    /// check, each repeating the node's fields (§6, §8.3).
+    fn registers(&mut self, snap: &Snapshot) -> Result<(), SnapshotError>;
+
+    /// One record of `kind` holding `value`.
+    fn put<T: Serialize>(&mut self, kind: MessageType, value: &T) -> Result<(), SnapshotError> {
+        self.raw(kind.id(), &encode(value)?)
+    }
+}
+
+impl Sink for Vec<u8> {
+    fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
+        StateBin::write_record(self, kind, raw);
+        Ok(())
+    }
+
+    fn registers(&mut self, snap: &Snapshot) -> Result<(), SnapshotError> {
+        for r in snap.register_records() {
+            self.put(M::Register, &r)?;
+        }
+        Ok(())
+    }
+}
+
+/// The size of the `state.bin` a save writes: its records' restore units ([`restore_units`])
+/// and its bytes, header included (ruling M4d-Q75).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SavedSize {
+    /// The sum of the records' [`restore_units`].
+    pub units: u64,
+    /// The length of `state.bin`.
+    pub bytes: u64,
+}
+
+fn len(raw: &[u8]) -> u64 {
+    u64::try_from(raw.len()).unwrap_or(u64::MAX)
+}
+
+impl SavedSize {
+    // ruling: M4d-Q75: saturating, so a sum past u64 stays over every limit.
+    fn add(&mut self, units: u64, bytes: u64) {
+        self.units = self.units.saturating_add(units);
+        self.bytes = self.bytes.saturating_add(bytes);
+    }
+}
+
+impl Sink for SavedSize {
+    fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
+        // The type byte, then the value.
+        self.add(restore_units(kind, raw)?, len(raw).saturating_add(1));
+        Ok(())
+    }
+
+    /// Counted without writing the records, which repeat each node's fields once per service
+    /// and check: a service or check record is the node's record with its `nil` `Service` or
+    /// `Check` replaced by the object (§6), so each node is encoded once.
+    fn registers(&mut self, snap: &Snapshot) -> Result<(), SnapshotError> {
+        let kind = M::Register.id();
+        let nil = encode(&None::<()>)?;
+        let nil_elements = restore_units(kind, &nil)?.saturating_sub(1);
+        for n in snap.nodes() {
+            let node = encode(&node_record(n))?;
+            let node_units = restore_units(kind, &node)?;
+            self.raw(kind, &node)?;
+            let services = snap.node_services(&n.node).map(|s| encode(&**s));
+            let checks = snap.node_checks(&n.node).map(|c| encode(&**c));
+            for object in services.chain(checks) {
+                let object = object?;
+                let elements = restore_units(kind, &object)?.saturating_sub(1);
+                let units = node_units
+                    .saturating_sub(nil_elements)
+                    .saturating_add(elements);
+                let bytes = len(&node)
+                    .saturating_sub(len(&nil))
+                    .saturating_add(len(&object));
+                self.add(units, bytes.saturating_add(1));
             }
         }
-    };
-    opaque(&mut bin, &BEFORE_CATALOG);
-    for r in snap.register_records() {
-        put(&mut bin, M::Register, &r)?;
+        Ok(())
     }
+}
+
+/// Sends the records of `snap` to `sink`, in the order of [`Fsm::save`].
+fn records<S: Sink>(snap: &Snapshot, sink: &mut S) -> Result<(), SnapshotError> {
+    let opaque = |sink: &mut S, kinds: &[u8]| -> Result<(), SnapshotError> {
+        for &kind in kinds {
+            for (_, raw) in snap.opaque_records().filter(|(k, _)| *k == kind) {
+                sink.raw(kind, raw)?;
+            }
+        }
+        Ok(())
+    };
+    opaque(sink, &BEFORE_CATALOG)?;
+    sink.registers(snap)?;
     for c in snap.coordinates() {
-        put(&mut bin, M::CoordinateBatchUpdate, &[&**c])?;
+        sink.put(M::CoordinateBatchUpdate, &[&**c])?;
     }
     for s in snap.sessions() {
-        put(&mut bin, M::Session, &**s)?;
+        sink.put(M::Session, &**s)?;
     }
-    opaque(&mut bin, &AFTER_SESSIONS);
+    opaque(sink, &AFTER_SESSIONS)?;
     for e in snap.kv_list("").0 {
-        put(&mut bin, M::Kvs, &*e)?;
+        sink.put(M::Kvs, &*e)?;
     }
     for t in snap.tombstones() {
-        put(&mut bin, M::Tombstone, &**t)?;
+        sink.put(M::Tombstone, &**t)?;
     }
     for q in snap.prepared_queries() {
-        put(&mut bin, M::PreparedQuery, &**q)?;
+        sink.put(M::PreparedQuery, &**q)?;
     }
     if let Some(a) = snap.autopilot_config() {
-        put(&mut bin, M::Autopilot, &**a)?;
+        sink.put(M::Autopilot, &**a)?;
     }
     let (early, metadata): (Vec<_>, Vec<_>) = snap
         .system_metadata_entries()
         .partition(|e| e.key == FEATURE_GATES_STATE);
     for e in early {
-        put(&mut bin, M::SystemMetadata, &**e)?;
+        sink.put(M::SystemMetadata, &**e)?;
     }
-    opaque(&mut bin, &AFTER_AUTOPILOT);
+    opaque(sink, &AFTER_AUTOPILOT)?;
     for e in metadata {
-        put(&mut bin, M::SystemMetadata, &**e)?;
+        sink.put(M::SystemMetadata, &**e)?;
     }
     for e in index_records(snap) {
-        put::<IndexEntry>(&mut bin, M::Index, &e)?;
+        sink.put::<IndexEntry>(M::Index, &e)?;
     }
-    opaque(&mut bin, &AFTER_INDEX);
+    opaque(sink, &AFTER_INDEX)?;
     if snap.opaque_records().any(|(k, _)| k == CHUNKING) {
-        opaque(&mut bin, &[CHUNKING]);
+        opaque(sink, &[CHUNKING])
     } else {
-        StateBin::write_record(&mut bin, CHUNKING, EMPTY_CHUNKING_STATE);
+        sink.raw(CHUNKING, EMPTY_CHUNKING_STATE)
     }
+}
+
+/// The size of the `state.bin` [`save_snapshot`] writes for `snap` with `LastIndex`
+/// `last_index`, computed in one pass over the stored objects without writing it (ruling
+/// M4d-Q75).
+///
+/// # Errors
+/// [`SnapshotError::Encode`] if an object does not encode.
+pub fn saved_size(snap: &Snapshot, last_index: u64) -> Result<SavedSize, SnapshotError> {
+    let mut header = Vec::new();
+    StateBin::write_header(&mut header, last_index).map_err(SnapshotError::Encode)?;
+    let mut size = SavedSize {
+        units: 0,
+        bytes: len(&header),
+    };
+    records(snap, &mut size)?;
+    Ok(size)
+}
+
+/// Writes `snap` as a snapshot archive to `out`; [`Fsm::save`] with the point-in-time state
+/// given, so a caller can take the [`Snapshot`] on the apply path and write it elsewhere.
+/// A `state.bin` longer than `max_bytes` is refused before it is built ([`saved_size`];
+/// ruling M4d-Q75).
+///
+/// # Errors
+/// As [`Fsm::save`], and [`SnapshotError::SaveTooLarge`] over `max_bytes`.
+pub fn save_snapshot<W: Write>(
+    snap: &Snapshot,
+    out: W,
+    meta: &SnapshotMeta,
+    mtime: u64,
+    max_bytes: u64,
+) -> Result<W, SnapshotError> {
+    let size = saved_size(snap, meta.index)?;
+    if size.bytes > max_bytes {
+        return Err(SnapshotError::SaveTooLarge {
+            bytes: size.bytes,
+            limit: max_bytes,
+        });
+    }
+    let mut bin = Vec::with_capacity(usize::try_from(size.bytes).unwrap_or(0));
+    StateBin::write_header(&mut bin, meta.index).map_err(SnapshotError::Encode)?;
+    records(snap, &mut bin)?;
     Ok(kiyome_snapshot::write_archive(out, meta, &bin, mtime)?)
 }
 
@@ -304,6 +446,8 @@ impl Fsm {
     /// they keep the order they were restored in, but records of different
     /// types that were interleaved in the restored file are regrouped.
     ///
+    /// No size limit: the server saves through [`save_snapshot`] with the apply ceiling.
+    ///
     /// # Errors
     /// [`SnapshotError::Archive`] if writing fails, [`SnapshotError::Encode`]
     /// if an object does not encode.
@@ -316,7 +460,7 @@ impl Fsm {
         meta: &SnapshotMeta,
         mtime: u64,
     ) -> Result<W, SnapshotError> {
-        save_snapshot(&self.snapshot(), out, meta, mtime)
+        save_snapshot(&self.snapshot(), out, meta, mtime, u64::MAX)
     }
 
     /// Replaces the state with a snapshot archive's, at the archive's
@@ -386,6 +530,33 @@ impl PreparedRestore {
     #[must_use]
     pub fn meta(&self) -> &SnapshotMeta {
         &self.meta
+    }
+
+    /// The size the restored state saves as ([`saved_size`], with the longest header), which
+    /// must stay within `limits`: `max_elements` units and `archive.state_bin` bytes. A node's
+    /// fields are repeated in each of its service and check records, so the saved state can
+    /// be many times the archive (ruling M4d-Q75). The same state gives the same answer on
+    /// every server.
+    ///
+    /// # Errors
+    /// [`SnapshotError::SavesTooLarge`] over `limits`; [`SnapshotError::Encode`] if an object
+    /// does not encode.
+    pub fn check_saved(&self, limits: RestoreLimits) -> Result<SavedSize, SnapshotError> {
+        // `Data` is persistent maps, so the clone is cheap; the scratch store is dropped.
+        let snap = self
+            .restore
+            .clone()
+            .install(&mut Store::new(), self.meta.index.max(1))?;
+        let size = saved_size(&snap, u64::MAX)?;
+        if size.units > limits.max_elements || size.bytes > limits.archive.state_bin {
+            return Err(SnapshotError::SavesTooLarge {
+                units: size.units,
+                bytes: size.bytes,
+                max_elements: limits.max_elements,
+                max_bytes: limits.archive.state_bin,
+            });
+        }
+        Ok(size)
     }
 }
 

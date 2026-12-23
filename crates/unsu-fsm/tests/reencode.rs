@@ -19,7 +19,8 @@ use unsu_config::{
     RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, RESTORE_USER_MAX_ELEMENTS,
 };
 use unsu_fsm::{
-    Fsm, MessageType as M, NO_RESTORE_LIMITS, prepare_restore, restore_units, save_snapshot,
+    Fsm, MessageType as M, NO_RESTORE_LIMITS, RestoreLimits, SavedSize, prepare_restore,
+    restore_units, save_snapshot, saved_size,
 };
 
 /// The length of every list (and map of structs) a probe sets.
@@ -205,7 +206,7 @@ fn reencoded_size_per_element_is_bounded() {
             1,
         )
         .unwrap();
-        let saved = save_snapshot(&fsm.snapshot(), Vec::new(), &meta, 0).unwrap();
+        let saved = save_snapshot(&fsm.snapshot(), Vec::new(), &meta, 0, u64::MAX).unwrap();
         let (out_units, out_bytes) = cost(&read_archive(saved.as_slice()).unwrap().state_bin);
 
         eprintln!(
@@ -226,6 +227,187 @@ fn reencoded_size_per_element_is_bounded() {
     }
     eprintln!(
         "max units out per unit in: {max_growth:.2}; max extra bytes per unit in: {max_extra:.2}"
+    );
+}
+
+/// Register records whose node's fields repeat in each of `n` checks (ruling M4d-Q75): large
+/// `NodeMeta`, `TaggedAddresses`, a long node name, and the node record last, after its checks
+/// (the last node record wins).
+fn amplifying(n: usize) -> Vec<(&'static str, Vec<Json>)> {
+    let map = |prefix: &str| -> Json {
+        Json::Object(
+            (0..n)
+                .map(|i| (format!("{prefix}{i}"), json!("")))
+                .collect(),
+        )
+    };
+    let checks = || -> Json {
+        Json::Array(
+            (0..n)
+                .map(|i| json!({"CheckID": format!("c{i}")}))
+                .collect(),
+        )
+    };
+    let services = || -> Vec<Json> {
+        (0..n)
+            .map(|i| json!({"Node": "n", "Service": {"Service": format!("s{i}")}}))
+            .collect()
+    };
+    let long = "x".repeat(n * 16);
+    let mut meta_last = services();
+    meta_last.push(json!({"Node": "n", "NodeMeta": map("m")}));
+    vec![
+        (
+            "NodeMeta × Checks",
+            vec![json!({"Node": "n", "NodeMeta": map("m"), "Checks": checks()})],
+        ),
+        (
+            "TaggedAddresses × Checks",
+            vec![json!({"Node": "n", "TaggedAddresses": map("t"), "Checks": checks()})],
+        ),
+        (
+            "long Node × Checks",
+            vec![json!({"Node": long, "Checks": checks()})],
+        ),
+        ("Services, then NodeMeta", meta_last),
+        (
+            "long Service name",
+            vec![json!({"Node": "n", "Service": {"Service": long}})],
+        ),
+    ]
+}
+
+/// A `state.bin` of `records` (of `kind`), restored, and the snapshot of its store.
+fn restored(kind: M, records: &[Json]) -> (unsu_fsm::PreparedRestore, Fsm) {
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, 1).unwrap();
+    for r in records {
+        StateBin::write_record(&mut bin, kind.id(), &kiyome_codec::to_vec(r).unwrap());
+    }
+    let archive = write_archive(Vec::new(), &meta(), &bin, 0).unwrap();
+    let prepared = || prepare_restore(archive.as_slice(), NO_RESTORE_LIMITS).unwrap();
+    let mut fsm = Fsm::new();
+    fsm.install_restore(prepared(), 1).unwrap();
+    (prepared(), fsm)
+}
+
+fn meta() -> SnapshotMeta {
+    SnapshotMeta::new(1, 1, 0, Configuration::default(), 0)
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn saved_size_is_the_size_of_the_save() {
+    // ruling: M4d-Q75: the count the restore check and the save limit rely on is exact.
+    let mut cases: Vec<(String, M, Vec<Json>)> = PROBES
+        .iter()
+        .map(|&(kind, path)| (format!("{kind:?} {path}"), kind, vec![probe(kind, path)]))
+        .collect();
+    for (name, records) in amplifying(256) {
+        cases.push((name.to_owned(), M::Register, records));
+    }
+    for (name, kind, records) in cases {
+        let (prepared, fsm) = restored(kind, &records);
+        let snap = fsm.snapshot();
+        let saved = save_snapshot(&snap, Vec::new(), &meta(), 0, u64::MAX).unwrap();
+        let (units, bytes) = cost(&read_archive(saved.as_slice()).unwrap().state_bin);
+        assert_eq!(
+            saved_size(&snap, 1).unwrap(),
+            SavedSize { units, bytes },
+            "{name}"
+        );
+        // The check counts the longest header: `LastIndex` u64::MAX is 8 bytes more than 1.
+        let checked = prepared.check_saved(NO_RESTORE_LIMITS).unwrap();
+        assert_eq!(
+            checked,
+            SavedSize {
+                units,
+                bytes: bytes + 8
+            },
+            "{name}"
+        );
+    }
+    // And the recorded Consul snapshots (`snapshot.md` §8).
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for dir in [
+        "fixtures/snapshot/consul-2.1.1",
+        "fixtures/wire/rpc/consul-2.1.1",
+        "fixtures/wire/rpc/consul-2.1.1-phase1",
+    ] {
+        let archive = std::fs::read(root.join(dir).join("snapshot.snap")).unwrap();
+        let mut fsm = Fsm::new();
+        let m = fsm.restore(archive.as_slice()).unwrap();
+        let snap = fsm.snapshot();
+        let saved = save_snapshot(&snap, Vec::new(), &m, 0, u64::MAX).unwrap();
+        let (units, bytes) = cost(&read_archive(saved.as_slice()).unwrap().state_bin);
+        assert_eq!(
+            saved_size(&snap, m.index).unwrap(),
+            SavedSize { units, bytes },
+            "{dir}"
+        );
+    }
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn restore_that_saves_over_its_limits_is_refused() {
+    // ruling: M4d-Q75: a node's fields repeat in each of its checks, so 256 meta entries and
+    // 256 checks (a few KiB) save as hundreds of KiB.
+    for (name, records) in amplifying(256) {
+        let (prepared, _) = restored(M::Register, &records);
+        let size = prepared.check_saved(NO_RESTORE_LIMITS).unwrap();
+        let limits = |max_elements, state_bin| RestoreLimits {
+            archive: kiyome_snapshot::Limits {
+                state_bin,
+                small_member: 1 << 20,
+            },
+            max_elements,
+        };
+        let at = prepared
+            .check_saved(limits(size.units, size.bytes))
+            .unwrap();
+        assert_eq!(at, size, "{name}");
+        for over in [
+            limits(size.units - 1, size.bytes),
+            limits(size.units, size.bytes - 1),
+        ] {
+            let err = prepared.check_saved(over).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                format!(
+                    "restored state would save as {} elements and {} bytes of state.bin, over \
+                     the restore ceiling of {} elements and {} bytes",
+                    size.units, size.bytes, over.max_elements, over.archive.state_bin
+                ),
+                "{name}"
+            );
+        }
+    }
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn save_over_its_limit_fails_before_writing() {
+    // ruling: M4d-Q75.
+    let (_, records) = amplifying(256).swap_remove(0);
+    let (_, fsm) = restored(M::Register, &records);
+    let snap = fsm.snapshot();
+    let size = saved_size(&snap, 1).unwrap();
+    let mut out = Vec::new();
+    let err = save_snapshot(&snap, &mut out, &meta(), 0, size.bytes - 1).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "snapshot state.bin would be {} bytes, over the save limit of {} bytes",
+            size.bytes,
+            size.bytes - 1
+        )
+    );
+    assert_eq!(out, Vec::<u8>::new());
+    save_snapshot(&snap, &mut out, &meta(), 0, size.bytes).unwrap();
+    assert_eq!(
+        read_archive(out.as_slice()).unwrap().state_bin.len() as u64,
+        size.bytes
     );
 }
 

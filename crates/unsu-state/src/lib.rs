@@ -35,6 +35,6 @@ pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
 pub use error::StateError;
 pub use kv::KvRead;
 pub use query::{EXPANSION_GROWTH_MAX, expand_query};
-pub use restore::{Restore, index_records};
+pub use restore::{Restore, index_records, node_record};
 pub use table::{IndexKey, Table};
 pub use watch::WatchKey;

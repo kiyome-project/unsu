@@ -114,10 +114,19 @@
 //!   user bounds whose records each grow so re-encodes within `APPLY_RESTORE_LIMITS`. Two
 //!   growths are not per unit: each service and check record of a node repeats the node's
 //!   fields (its name, `NodeMeta`, `TaggedAddresses`), so a node with large fields and many
-//!   checks grows with their product, and a service restored without an `ID` takes its name,
-//!   doubling that string. Such a restore can still re-encode far above
-//!   `APPLY_RESTORE_LIMITS`: every server builds its next snapshot's `state.bin` in memory,
-//!   and a follower halts at its next install.
+//!   checks grows with their product, and a service restored without an `ID` takes its name.
+//!   So the proposer and every server's `Restore` apply also compute the exact size the
+//!   restored state saves as, and refuse a restore above `APPLY_RESTORE_LIMITS` (ruling
+//!   M4d-Q75); the same state gives the same answer on every server.
+//! - **Snapshots past the ceiling** (ruling M4d-Q75). Normal writes amplify the same way:
+//!   `Catalog.Register` takes a node with large `NodeMeta` and many checks, and unsu's docs
+//!   record no Consul limit on node meta for it, so none is enforced. A snapshot whose
+//!   `state.bin` would be over the apply ceiling (16 GiB) is refused before it is built
+//!   (logged at ERROR, `snapshot not built`), so it never exhausts memory. openraft treats a
+//!   failed build as a storage error and stops Raft on that server; every server holds the
+//!   same state, so each stops at its next build. After a restart the log replays and the
+//!   next build fails the same way; no recovery path is built yet. A user save (`0x05`) of
+//!   such a state fails with the same error.
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to

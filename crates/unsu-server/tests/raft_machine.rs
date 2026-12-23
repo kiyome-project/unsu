@@ -1303,3 +1303,107 @@ async fn restore_index_follows_ruling_q36() {
     assert_eq!(m.store_index(), 352);
     assert_eq!(m.reader().snapshot().table_index(Table::Kvs), 5);
 }
+
+/// A Register record (`snapshot.md` §6) of node `n` with `meta` entries of `NodeMeta` and
+/// `checks` checks; each check record of a save repeats the node's fields. The node is stored
+/// once, so the restore holds about the archive's size: only the save would repeat it.
+#[derive(Serialize)]
+struct Amplifying {
+    #[serde(rename = "Node")]
+    node: String,
+    #[serde(rename = "NodeMeta")]
+    meta: BTreeMap<String, String>,
+    #[serde(rename = "Checks")]
+    checks: Vec<BTreeMap<&'static str, String>>,
+}
+
+/// An archive at `Index` 30 of one [`Amplifying`] record. Bounded: at most a few MiB.
+fn amplifying_archive(meta: usize, value_len: usize, checks: usize) -> Vec<u8> {
+    let record = Amplifying {
+        node: "n".into(),
+        meta: (0..meta)
+            .map(|i| (format!("m{i}"), "v".repeat(value_len)))
+            .collect(),
+        checks: (0..checks)
+            .map(|i| BTreeMap::from([("CheckID", format!("c{i}"))]))
+            .collect(),
+    };
+    let mut bin = Vec::new();
+    kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
+    // `snapshot.md` §5: type 0 is Register.
+    kiyome_snapshot::StateBin::write_record(&mut bin, 0, &enc(&record));
+    let meta =
+        kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
+    kiyome_snapshot::write_archive(Vec::new(), &meta, &bin, 0).unwrap()
+}
+
+/// 20 000 `NodeMeta` entries and 20 000 checks: about 10^5 units in, about 4 × 10^8 saved.
+fn over_the_unit_ceiling() -> Vec<u8> {
+    amplifying_archive(20_000, 0, 20_000)
+}
+
+// req: RFT-003, ARC-6
+#[test]
+fn restore_that_saves_over_the_ceiling_is_refused_before_propose() {
+    // ruling: M4d-Q75: within the user limits, but a node's fields repeat in each check.
+    let tmp = tempfile::tempdir().unwrap();
+    let m = open(tmp.path(), clock());
+    let ceiling = APPLY_RESTORE_LIMITS;
+    let err = m.check_user(&over_the_unit_ceiling()).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            MachineError::Snapshot(SnapshotError::SavesTooLarge { units, max_elements, .. })
+                if units > max_elements && max_elements == ceiling.max_elements
+        ),
+        "{err}"
+    );
+    // A 2 MiB `NodeMeta` value in 2^14 checks: 32 GiB saved, over the 16 GiB of `state.bin`,
+    // computed and never built.
+    let err = m
+        .check_user(&amplifying_archive(1, 2 << 20, 1 << 14))
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            MachineError::Snapshot(SnapshotError::SavesTooLarge { bytes, max_bytes, .. })
+                if bytes > max_bytes && max_bytes == ceiling.archive.state_bin
+        ),
+        "{err}"
+    );
+    assert!(
+        err.to_string().ends_with(&format!(
+            "over the restore ceiling of {} elements and {} bytes",
+            ceiling.max_elements, ceiling.archive.state_bin
+        )),
+        "{err}"
+    );
+}
+
+// req: RFT-003, ARC-6
+#[tokio::test]
+async fn restore_that_saves_over_the_ceiling_is_refused_at_apply() {
+    // ruling: M4d-Q75: forced past the proposer's check, every server refuses it the same.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let archive = over_the_unit_ceiling();
+    let p = thirds(&archive);
+    m.apply(vec![membership(1), kv_set(2, "old")])
+        .await
+        .unwrap();
+    let before = m.reader().snapshot();
+    m.apply(vec![
+        part(3, ID, &p, 0),
+        part(4, ID, &p, 1),
+        part(5, ID, &p, 2),
+    ])
+    .await
+    .unwrap();
+    let out = m.apply(vec![restore(6, ID, archive.len())]).await.unwrap();
+    let Applied::Error(text) = &out[0].applied else {
+        panic!("{:?}", out[0].applied);
+    };
+    assert!(text.starts_with("restored state would save as "), "{text}");
+    assert_eq!(**m.reader().snapshot(), **before);
+    assert_eq!(m.staged(), None);
+}

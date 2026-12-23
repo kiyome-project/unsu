@@ -49,7 +49,7 @@ const MIRRORS: [Mirror; 4] = [
 // record no Go behaviour for duplicate records. References are not validated, as a restore
 // installs a state the leader already accepted; a dangling lock stays held until its key is
 // written or deleted.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Restore {
     data: Data,
     tables: Vec<(Table, u64)>,
@@ -174,19 +174,7 @@ impl Data {
     /// carries the node's fields and indexes.
     pub fn register_records(&self) -> impl Iterator<Item = RegisterRequest> + '_ {
         self.nodes.values().flat_map(move |n| {
-            let node = RegisterRequest {
-                id: n.id.clone(),
-                node: n.node.clone(),
-                address: n.address.clone(),
-                datacenter: n.datacenter.clone(),
-                tagged_addresses: n.tagged_addresses.clone(),
-                node_meta: n.meta.clone(),
-                locality: n.locality.clone(),
-                peer_name: n.peer_name.clone(),
-                create_index: n.create_index,
-                modify_index: n.modify_index,
-                ..RegisterRequest::default()
-            };
+            let node = node_record(n);
             let services = self.node_services(&n.node).map({
                 let node = node.clone();
                 move |s| RegisterRequest {
@@ -203,6 +191,25 @@ impl Data {
             });
             std::iter::once(node).chain(services).chain(checks)
         })
+    }
+}
+
+/// The node-only Register record of `n` (§6): its node fields, with no `Service` or `Check`.
+/// [`Data::register_records`] repeats it in each of the node's service and check records.
+#[must_use]
+pub fn node_record(n: &Node) -> RegisterRequest {
+    RegisterRequest {
+        id: n.id.clone(),
+        node: n.node.clone(),
+        address: n.address.clone(),
+        datacenter: n.datacenter.clone(),
+        tagged_addresses: n.tagged_addresses.clone(),
+        node_meta: n.meta.clone(),
+        locality: n.locality.clone(),
+        peer_name: n.peer_name.clone(),
+        create_index: n.create_index,
+        modify_index: n.modify_index,
+        ..RegisterRequest::default()
     }
 }
 
