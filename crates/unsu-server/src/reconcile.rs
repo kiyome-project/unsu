@@ -182,6 +182,15 @@ impl Reconciler {
             self.handle(m, false).await;
         }
         let names: BTreeSet<&str> = members.iter().map(|m| m.name.as_str()).collect();
+        // Review M2: a term can last for weeks, and members churn names.
+        self.bindings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|name, _| names.contains(name.as_str()));
+        self.warned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(name, _)| names.contains(name.as_str()));
         let gone: BTreeSet<String> = {
             let snap = self.server.reader().snapshot();
             snap.checks_in_state("any")
@@ -398,10 +407,11 @@ impl Reconciler {
     }
 
     /// Records that member `m` is learner `id` at `addr`: always with `replace`, else only when
-    /// `m` has no binding yet (ruling M4d-Q44 (c)).
+    /// `m` has no binding yet or one to `id`, which a move that committed after its timeout left
+    /// at the old address (ruling M4d-Q44 (c)).
     fn bind(&self, m: &MemberView, id: u128, addr: &str, replace: bool) {
         let mut bindings = self.bindings.lock().unwrap_or_else(PoisonError::into_inner);
-        if replace || !bindings.contains_key(&m.name) {
+        if replace || bindings.get(&m.name).is_none_or(|(bound, _)| *bound == id) {
             bindings.insert(m.name.clone(), (id, addr.to_owned()));
         }
     }
@@ -921,6 +931,37 @@ mod tests {
         // Two reasons for one member: both logged (review Minor 4).
         assert_eq!(count(&logs, "why=no binding"), 1);
         assert_eq!(count(&logs, "why=another Raft member has its address"), 1);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_late_move_refreshes_the_binding() {
+        let logs = with_reconciler(vec![], async move |r, s| {
+            r.handle(&unsu("x", MemberStatus::Alive, 7), false).await;
+            // A move that committed after the reconciler gave up on it.
+            s.readdress_learner(7, "192.0.2.8:8300".into())
+                .await
+                .unwrap();
+            // First seen at the learner's new address: the binding follows it.
+            r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
+            r.handle(&unsu("x", MemberStatus::Alive, 9), false).await;
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.9:8300"));
+        });
+        assert_eq!(count(&logs, "why=no binding"), 0);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_reconcile_forgets_members_that_are_gone() {
+        with_reconciler(vec![], async move |r, _| {
+            let x = unsu("x", MemberStatus::Alive, 7);
+            r.handle(&x, false).await;
+            r.warn_once(&x, "a", || {});
+            assert_eq!(r.bindings.lock().unwrap().len(), 1);
+            r.reconcile_all().await;
+            assert!(r.bindings.lock().unwrap().is_empty());
+            assert!(r.warned.lock().unwrap().is_empty());
+        });
     }
 
     // req: RFT-004
