@@ -70,8 +70,9 @@ pub fn sim(secs: u64) -> turmoil::Sim<'static> {
 pub const EPOCH: i64 = 1_767_225_600;
 
 /// A clock that follows simulated time (ruling M4d-Q29): monotonic time and `sleep` are tokio's,
-/// which turmoil drives, and wall time is [`EPOCH`] plus the host's offset plus the elapsed
-/// monotonic time. Create it inside the host, so its start is the host's.
+/// which turmoil drives, and wall time is [`EPOCH`] plus the host's offset plus the time since
+/// the simulation started, so hosts started late or restarted agree with the others. Create it
+/// inside the host, so its monotonic start is the host's.
 #[derive(Debug, Clone)]
 pub struct SimClock {
     start: tokio::time::Instant,
@@ -89,7 +90,7 @@ impl SimClock {
 
 impl kiyome_core::Clock for SimClock {
     fn now(&self) -> jiff::Timestamp {
-        self.wall + self.monotonic()
+        self.wall + turmoil::sim_elapsed().unwrap_or_else(|| self.monotonic())
     }
 
     fn monotonic(&self) -> Duration {

@@ -190,6 +190,21 @@ fn gossip_options_never_show_the_key() {
     }
 }
 
+// req: SEC-002
+#[test]
+fn lan_and_wan_keyrings_are_separate() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = cfg(dir.path(), 1, &format!("encrypt = \"{}\"\n", key(1)));
+    let opts = gossip_options(&c, node_id(1), [192, 0, 2, 1].into()).unwrap();
+    let ring = |p: &kiyome_gossip::PoolConfig| p.memberlist.framing.keyring.clone().unwrap();
+    let (lan, wan) = (ring(&opts.lan), ring(opts.wan.as_ref().unwrap()));
+    let k1 = SecretKey::from_base64(&key(1)).unwrap();
+    let k2 = SecretKey::from_base64(&key(2)).unwrap();
+    lan.install(k2.clone());
+    assert_eq!(lan.list(), vec![k1.clone(), k2]);
+    assert_eq!(wan.list(), vec![k1]);
+}
+
 /// `bytes` as `Debug` lists them, without brackets.
 fn byte_list(bytes: &[u8]) -> String {
     let all: Vec<String> = bytes.iter().map(u8::to_string).collect();
@@ -547,6 +562,7 @@ fn keyring_file_wins_over_a_new_encrypt_key() -> Result {
     let dir = tempfile::tempdir()?;
     let serf = dir.path().join("serf");
     std::fs::create_dir(&serf)?;
+    std::fs::set_permissions(&serf, std::fs::Permissions::from_mode(0o755))?;
     for file in ["local.keyring", "remote.keyring"] {
         std::fs::write(serf.join(file), first_keyring_file())?;
     }
@@ -579,6 +595,11 @@ fn keyring_file_wins_over_a_new_encrypt_key() -> Result {
             first_keyring_file()
         );
     }
+    // A wider `serf/` is tightened (config.md §9.6).
+    assert_eq!(
+        std::fs::metadata(&serf)?.permissions().mode() & 0o777,
+        0o700
+    );
     Ok(())
 }
 
@@ -619,7 +640,7 @@ fn encrypted_pool_refuses_a_plaintext_member() -> Result {
 fn lan_merge_refuses_another_datacenter_and_a_taken_id() -> Result {
     let mut sim = sim(60);
     let hosts = Hosts::default();
-    let dirs: Vec<_> = (0..5).map(|_| tempfile::tempdir().unwrap()).collect();
+    let dirs: Vec<_> = (0..7).map(|_| tempfile::tempdir().unwrap()).collect();
     let c = |i: usize, extra: &str| cfg(dirs[i - 1].path(), i, extra);
     // s1 joins each refused member in turn, once s2 is in: the merge check is the joiner's
     // (a listener replies before it merges, gossip.md §10.10).
@@ -648,10 +669,22 @@ fn lan_merge_refuses_another_datacenter_and_a_taken_id() -> Result {
         o.lan.serf.tags.insert("segment".into(), "a".into());
     };
     spawn(&mut sim, &hosts, segment);
+    // Joiners that check nothing themselves, as a node without unsu's rules: s1 refuses them
+    // as listener only, so their joins succeed and s1 must still never list them.
+    let unchecked = |o: &mut GossipOptions| o.lan.merge_check = None;
+    let mut dc2 = Spec::new(6, c(6, "datacenter = \"dc2\"\n"))
+        .join(1, LAN)
+        .after(5);
+    dc2.tweak = unchecked;
+    spawn(&mut sim, &hosts, dc2);
+    let mut taken_joiner = Spec::new(7, c(7, "")).join(1, LAN).after(5);
+    taken_joiner.id = node_id(2);
+    taken_joiner.tweak = unchecked;
+    spawn(&mut sim, &hosts, taken_joiner);
     let h = hosts.clone();
     sim.client("test", async move {
         within(Duration::from_secs(10), "every join to end", || {
-            h.joined(1, 5).is_some()
+            h.joined(1, 5).is_some() && h.joined(6, 1).is_some() && h.joined(7, 1).is_some()
         })
         .await?;
         assert_eq!(h.joined(2, 1), Some(Ok(1)));
@@ -659,8 +692,17 @@ fn lan_merge_refuses_another_datacenter_and_a_taken_id() -> Result {
             let refused = h.joined(1, j).unwrap().unwrap_err();
             assert!(refused.contains(&format!("member s{j} ")), "{refused}");
         }
-        // s5 learned s1 and s2 as listener and gossips to them: its `alive` is refused too.
-        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(h.joined(6, 1), Some(Ok(1)));
+        assert_eq!(h.joined(7, 1), Some(Ok(1)));
+        // s5, s6 and s7 learned s1 and s2 and gossip to them: their `alive`s are refused too.
+        let s1 = h.node(1).unwrap();
+        for _ in 0..100 {
+            let names: Vec<String> = s1.lan().members().into_iter().map(|m| m.name).collect();
+            for j in 3..=7 {
+                assert!(!names.contains(&host(j)), "s1 lists s{j}: {names:?}");
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         for i in [1, 2] {
             let mut seen = h.alive(i, false);
             seen.sort();

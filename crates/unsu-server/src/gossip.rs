@@ -7,10 +7,10 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write as _};
 use std::net::{IpAddr, SocketAddr};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use kiyome_core::Env;
@@ -51,7 +51,11 @@ const MS: Duration = Duration::from_millis(1);
 /// columns), with [`UNSU_TAG`] (ruling M4d-Q10).
 #[must_use]
 pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, String> {
-    let rev = option_env!("UNSU_REVISION").and_then(|r| r.get(..8));
+    // ruling: M4d-Q11 — the first 8 characters; a shorter revision is used as given, and an
+    // unset or empty one is `00000000`.
+    let rev: Option<String> = option_env!("UNSU_REVISION")
+        .filter(|r| !r.is_empty())
+        .map(|r| r.chars().take(8).collect());
     let mut t: BTreeMap<String, String> = [
         ("role", SERVER_ROLE.to_owned()),       // §4 role
         ("dc", cfg.datacenter.clone()),         // §4 dc
@@ -68,7 +72,7 @@ pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<Str
         // §4 build; ruling: M4d-Q11
         (
             "build",
-            format!("{BUILD_VERSION}:{}", rev.unwrap_or(NO_REVISION)),
+            format!("{BUILD_VERSION}:{}", rev.as_deref().unwrap_or(NO_REVISION)),
         ),
         (UNSU_TAG, env!("CARGO_PKG_VERSION").to_owned()), // ruling: M4d-Q10
     ]
@@ -179,9 +183,16 @@ pub fn serf_timings(reconnect: Duration) -> SerfTimings {
     }
 }
 
-/// Node ID to node name of the LAN members that have not left, kept by the LAN merge check
-/// and [`Membership`]'s event pump (ruling M4d-Q33).
-type Ids = Arc<Mutex<BTreeMap<String, String>>>;
+/// Node ID to node name of the accepted LAN members that have not left, written only by
+/// [`Membership`]'s event pump and read by the LAN merge check (rulings M4d-Q33, Q41).
+type Ids = Arc<Mutex<BTreeMap<u128, String>>>;
+
+/// The node ID of a canonical `id` tag: a lowercase hyphenated UUID, so each ID has one
+/// spelling (ruling M4d-Q41).
+fn canonical_id(id: &str) -> Option<u128> {
+    let u = uuid::Uuid::parse_str(id).ok()?;
+    (u.hyphenated().to_string() == id).then_some(u.as_u128())
+}
 
 /// The two pools' configs, from [`gossip_options`]. `Debug` never shows a key (SEC-004).
 pub struct GossipOptions {
@@ -218,25 +229,28 @@ pub fn gossip_options(
     node_id: uuid::Uuid,
     advertise: IpAddr,
 ) -> Result<GossipOptions, StartError> {
-    let mut framing =
-        Framing::new().with_verify(cfg.encrypt_verify_incoming, cfg.encrypt_verify_outgoing);
-    if let Some(key) = &cfg.encrypt {
-        let key = SecretKey::from_base64(key.expose()).map_err(bad_key)?;
-        framing = framing.with_keyring(KeyringHandle::new(Keyring::new(Vec::new(), key)));
-    }
+    let key = cfg
+        .encrypt
+        .as_ref()
+        .map(|k| SecretKey::from_base64(k.expose()))
+        .transpose()
+        .map_err(bad_key)?;
+    // Each pool gets its own keyring, so a change to one leaves the other as it is.
+    let framing = || {
+        let f =
+            Framing::new().with_verify(cfg.encrypt_verify_incoming, cfg.encrypt_verify_outgoing);
+        match &key {
+            Some(k) => f.with_keyring(KeyringHandle::new(Keyring::new(Vec::new(), k.clone()))),
+            None => f,
+        }
+    };
     let ids: Ids = Arc::new(Mutex::new(BTreeMap::from([(
-        node_id.to_string(),
+        node_id.as_u128(),
         cfg.node_name.clone(),
     )])));
     let lan_check = lan_check(cfg.datacenter.clone(), Arc::clone(&ids));
-    let lan = pool_config(
-        cfg,
-        Which::Lan,
-        node_id,
-        advertise,
-        framing.clone(),
-        lan_check,
-    )?;
+    let lan = pool_config(cfg, Which::Lan, node_id, advertise, framing(), lan_check)?;
+    // ruling: M4d-Q42 — no WAN pool when `ports.serf_wan` ≤ 0, a disabled port.
     let wan = if cfg.ports.serf_wan > 0 {
         let ip = cfg.advertise_addr_wan.unwrap_or(advertise);
         Some(pool_config(
@@ -244,7 +258,7 @@ pub fn gossip_options(
             Which::Wan,
             node_id,
             ip,
-            framing,
+            framing(),
             wan_check(),
         )?)
     } else {
@@ -340,12 +354,14 @@ fn bad_key(e: KeyError) -> StartError {
     }
 }
 
-/// The LAN merge check (`gossip.md` §2, §13.8; ruling M4d-Q33): refuses a member of another
-/// datacenter, one with a network segment, and one whose node ID another name holds in `ids`.
-/// It runs under the memberlist core lock, so it never calls into the pool.
+/// The LAN merge check (`gossip.md` §2, §13.8; rulings M4d-Q33, Q41): refuses a member of
+/// another datacenter, one with a network segment, one whose `id` is not a canonical UUID, and
+/// one whose node ID another name holds in `ids`. It only reads `ids`: a member it passes may
+/// still be dropped by memberlist, so the event pump records the accepted ones. It runs under
+/// the memberlist core lock, so it never calls into the pool.
 fn lan_check(dc: String, ids: Ids) -> MergeCheck {
     Arc::new(move |members: &[SerfMember]| {
-        let mut held = ids.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = ids.lock().unwrap_or_else(PoisonError::into_inner);
         for m in members {
             let tag = |k: &str| m.tags.get(k).map_or("", String::as_str);
             let (name, theirs, id) = (&m.name, tag("dc"), tag("id"));
@@ -361,18 +377,19 @@ fn lan_check(dc: String, ids: Ids) -> MergeCheck {
                     tag("segment")
                 ));
             }
-            if let Some(other) = held.get(id).filter(|n| *n != name) {
+            if id.is_empty() {
+                continue;
+            }
+            let Some(key) = canonical_id(id) else {
+                return Err(format!(
+                    "member {name} has node ID {id:?}, not a lowercase hyphenated UUID"
+                ));
+            };
+            if let Some(other) = held.get(&key).filter(|n| *n != name) {
                 return Err(format!(
                     "member {name} has node ID {id}, which member {other} holds"
                 ));
             }
-        }
-        // A single member is an `alive` (§13.8), so it is live. A join set may hold left
-        // members, which the check cannot tell apart, so the event pump records those.
-        if let [m] = members
-            && let Some(id) = m.tags.get("id").filter(|id| !id.is_empty())
-        {
-            held.entry(id.clone()).or_insert_with(|| m.name.clone());
         }
         Ok(())
     })
@@ -457,19 +474,33 @@ impl GossipEvent {
     }
 }
 
-/// Keeps `ids` in step with the LAN events (ruling M4d-Q33): a joined or updated member holds
-/// its node ID; one that left or was reaped holds none. A failed one keeps it.
+/// Keeps `ids` in step with the LAN events (rulings M4d-Q33, Q41): a joined or updated member
+/// holds its node ID; one that left or was reaped holds none. A failed one keeps it.
 fn track(ids: &Ids, e: &SerfEvent) {
     let mut held = ids.lock().unwrap_or_else(PoisonError::into_inner);
     match e {
         SerfEvent::MemberJoin(m) | SerfEvent::MemberUpdate(m) => {
             held.retain(|_, n| *n != m.name);
-            if let Some(id) = m.tags.get("id").filter(|id| !id.is_empty()) {
-                held.insert(id.clone(), m.name.clone());
+            if let Some(id) = m.tags.get("id").and_then(|id| canonical_id(id)) {
+                held.insert(id, m.name.clone());
             }
         }
         SerfEvent::MemberLeave(m) | SerfEvent::MemberReap(m) => held.retain(|_, n| *n != m.name),
         _ => {}
+    }
+}
+
+/// Rebuilds `ids` from the pool's alive and leaving `members`, after the pool dropped events
+/// (M4b-Q80) that the pump never saw.
+fn rebuild(ids: &Ids, members: &[SerfMember]) {
+    let mut held = ids.lock().unwrap_or_else(PoisonError::into_inner);
+    held.clear();
+    for m in members {
+        if matches!(m.status, MemberStatus::Alive | MemberStatus::Leaving)
+            && let Some(id) = m.tags.get("id").and_then(|id| canonical_id(id))
+        {
+            held.insert(id, m.name.clone());
+        }
     }
 }
 
@@ -540,9 +571,11 @@ impl<T: Transport> Membership<T> {
             }
             None => None,
         };
+        let lan = Arc::new(lan);
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let drop_next = Arc::new(AtomicUsize::new(0));
         tasks.spawn(pump(
+            Arc::downgrade(&lan),
             lan_events,
             events.clone(),
             ids,
@@ -550,7 +583,7 @@ impl<T: Transport> Membership<T> {
             stop.clone(),
         ));
         Ok(Self {
-            lan: Arc::new(lan),
+            lan,
             wan,
             events,
             drop_next,
@@ -627,10 +660,19 @@ async fn leave<T: Transport>(p: &Pool<T>, name: &str) {
 
 /// Makes the `serf` directory and the first keyring file, then leaves the pool's keys to the
 /// file (rulings M4d-Q12, Q32).
+// shortcut: the keyring and directory I/O blocks the async start path (a few bytes, once);
+// move it into `spawn_blocking` when the files grow or start becomes latency-bound.
 fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(), StartError> {
     let dir = cfg.snapshot_path.as_deref().or(cfg.keyring_path.as_deref());
     if let Some(dir) = dir.and_then(Path::parent) {
         private_dir(dir)?; // config.md §9.6: `serf` is 0700
+        // An existing directory keeps its mode, so a wider one is tightened.
+        if fs::metadata(dir)?.permissions().mode() & 0o077 != 0 {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
+                // unsu text
+                StartError::Gossip(format!("{}: cannot set mode 0700: {e}", dir.display()))
+            })?;
+        }
     }
     let Some(path) = cfg.keyring_path.as_deref() else {
         return Ok(());
@@ -660,28 +702,51 @@ fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(),
 }
 
 /// Writes `["<key>"]` on one line without a newline, mode 0600, as Consul's first start does
-/// (`gossip.md` §8.5, `config.md` §9.6; ruling M4d-Q32): aside, synced, then renamed.
+/// (`gossip.md` §8.5, `config.md` §9.6; ruling M4d-Q32), as kiyome's `write_keyring_file` does:
+/// a new `<path>.tmp` (never an existing file or a symlink), synced, renamed over `path`, then
+/// the directory synced. On an error before the rename the temporary file is removed.
 fn write_first_keyring(path: &Path, key: &str) -> io::Result<()> {
-    // Standard base64 needs no JSON escape.
-    let body = Zeroizing::new(format!("[\"{key}\"]"));
+    // Standard base64 needs no JSON escape; one buffer, sized up front, so no unzeroized copy.
+    let mut body = Zeroizing::new(String::with_capacity(key.len() + 4));
+    body.push_str("[\"");
+    body.push_str(key);
+    body.push_str("\"]");
     let tmp = path.with_extension("keyring.tmp");
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    f.write_all(body.as_bytes())?;
-    f.sync_all()?;
-    fs::rename(&tmp, path)?;
+    let create = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+    };
+    // A stale temporary file (or a symlink) is removed once: `mode` applies only on creation,
+    // and `create_new` never follows a symlink.
+    let mut f = match create() {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            fs::remove_file(&tmp)?;
+            create()?
+        }
+        other => other?,
+    };
+    let written = f
+        .write_all(body.as_bytes())
+        .and_then(|()| f.sync_all())
+        .and_then(|()| fs::rename(&tmp, path));
+    if let Err(e) = written {
+        // Best effort: the error that matters is the write's.
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
     if let Some(dir) = path.parent() {
         fs::File::open(dir)?.sync_all()?;
     }
     Ok(())
 }
 
-/// Forwards the LAN events to the subscribers and keeps `ids` (rulings M4d-Q15, Q33).
-async fn pump(
+/// Forwards the LAN events to the subscribers and keeps `ids` (rulings M4d-Q15, Q33, Q41).
+/// When the pool dropped events (M4b-Q80), `ids` is rebuilt from `lan`'s members.
+async fn pump<T: Transport>(
+    lan: Weak<Pool<T>>,
     mut rx: EventStream,
     tx: broadcast::Sender<GossipEvent>,
     ids: Ids,
@@ -689,6 +754,7 @@ async fn pump(
     stop: CancellationToken,
 ) {
     let mut lagged: u64 = 0;
+    let mut dropped: u64 = 0;
     loop {
         let e = tokio::select! {
             () = stop.cancelled() => return,
@@ -698,6 +764,17 @@ async fn pump(
             },
         };
         track(&ids, &e);
+        if let Some(pool) = lan.upgrade()
+            && pool.dropped_events() != dropped
+        {
+            dropped = pool.dropped_events();
+            rebuild(&ids, &pool.members());
+            // unsu text
+            warn!(
+                dropped,
+                "gossip events dropped: node IDs rebuilt from the members"
+            );
+        }
         let Some(ev) = GossipEvent::from_serf(e) else {
             continue;
         };
@@ -722,5 +799,181 @@ async fn drain(mut rx: EventStream, stop: CancellationToken) {
             () = stop.cancelled() => return,
             e = rx.recv() => if e.is_none() { return },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use kiyome_gossip::internals::serf::{Serf, SerfDelegate, encode_tags};
+    use kiyome_gossip::{Delegate as _, Member, MemberState};
+    use kiyome_testkit::{FakeClock, SeededRng};
+
+    use super::*;
+
+    const S2: &str = "abcdef00-0000-4000-8000-00000000000b";
+
+    /// A `SerfMember` as a merge check gets it, from an `alive` of `name` with `tags`.
+    fn member(name: &str, tags: &[(&str, &str)]) -> SerfMember {
+        let got: Arc<Mutex<Vec<SerfMember>>> = Arc::default();
+        let g = Arc::clone(&got);
+        let cfg = SerfConfig::new(BTreeMap::new(), serf_timings(RECONNECT_TIMEOUT)).unwrap();
+        let rng = Arc::new(SeededRng::new(1));
+        let serf = Serf::new(
+            "local".into(),
+            cfg,
+            &lan_timings(false),
+            rng,
+            Duration::ZERO,
+        );
+        let clock = Arc::new(FakeClock::new(jiff::Timestamp::UNIX_EPOCH));
+        let d = SerfDelegate::new(serf, clock, 1).with_merge_check(Arc::new(move |m| {
+            g.lock().unwrap().extend_from_slice(m);
+            Ok(())
+        }));
+        let tags: BTreeMap<String, String> = tags
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        let addr = "192.0.2.9:8301".parse().unwrap();
+        let meta = encode_tags(&tags, 512).unwrap();
+        let m = Member::new(
+            name.into(),
+            addr,
+            meta,
+            VSN,
+            1,
+            MemberState::Alive,
+            Duration::ZERO,
+        );
+        d.notify_alive(&m).unwrap();
+        got.lock().unwrap().pop().unwrap()
+    }
+
+    fn dc1(name: &str, id: &str) -> SerfMember {
+        member(name, &[("dc", "dc1"), ("id", id)])
+    }
+
+    /// The map with `s2` accepted, and the LAN check over it.
+    fn held() -> (Ids, MergeCheck) {
+        let ids: Ids = Arc::default();
+        track(&ids, &SerfEvent::MemberJoin(dc1("s2", S2)));
+        let check = lan_check("dc1".into(), Arc::clone(&ids));
+        (ids, check)
+    }
+
+    // req: WIRE-001, SEC-004
+    #[test]
+    fn a_refused_member_leaves_no_entry() {
+        let (ids, check) = held();
+        let other = "00000000-0000-4000-8000-000000000003";
+        assert!(check(&[member("s3", &[("dc", "dc2"), ("id", other)])]).is_err());
+        assert_eq!(ids.lock().unwrap().len(), 1);
+        assert!(
+            !ids.lock()
+                .unwrap()
+                .contains_key(&canonical_id(other).unwrap())
+        );
+    }
+
+    // req: WIRE-001, SEC-004
+    #[test]
+    fn a_flood_of_alives_leaves_the_map_as_it_is() {
+        let (ids, check) = held();
+        for n in 0..200u128 {
+            let id = uuid::Uuid::from_u128(0x1000 + n).to_string();
+            // A stale `alive` of a known name, and one of a refused member, each with a new id.
+            assert!(check(&[dc1("s2", &id)]).is_ok());
+            assert!(check(&[member("x", &[("dc", "dc2"), ("id", &id)])]).is_err());
+        }
+        assert_eq!(
+            *ids.lock().unwrap(),
+            BTreeMap::from([(canonical_id(S2).unwrap(), "s2".to_owned())])
+        );
+    }
+
+    // req: WIRE-001
+    #[test]
+    fn another_spelling_of_a_held_id_is_refused() {
+        let (_, check) = held();
+        let upper = S2.to_uppercase();
+        let e = check(&[dc1("s3", &upper)]).unwrap_err();
+        assert!(
+            e.contains("member s3") && e.contains("not a lowercase hyphenated UUID"),
+            "{e}"
+        );
+        assert!(check(&[dc1("s2", &S2.replace('-', ""))]).is_err());
+        assert!(
+            check(&[dc1("s3", S2)])
+                .unwrap_err()
+                .contains("which member s2 holds")
+        );
+        assert!(check(&[dc1("s2", S2)]).is_ok());
+        assert!(check(&[member("s4", &[("dc", "dc1")])]).is_ok());
+    }
+
+    // req: WIRE-001
+    #[test]
+    fn events_and_a_rebuild_keep_the_ids_of_accepted_members() {
+        let (ids, _) = held();
+        let s2 = canonical_id(S2).unwrap();
+        track(&ids, &SerfEvent::MemberFailed(dc1("s2", S2)));
+        assert!(ids.lock().unwrap().contains_key(&s2));
+        track(&ids, &SerfEvent::MemberLeave(dc1("s2", S2)));
+        assert!(ids.lock().unwrap().is_empty());
+        let s3 = "00000000-0000-4000-8000-000000000003";
+        let mut left = dc1("s3", s3);
+        left.status = MemberStatus::Left;
+        let mut leaving = dc1("s4", "00000000-0000-4000-8000-000000000004");
+        leaving.status = MemberStatus::Leaving;
+        rebuild(&ids, &[dc1("s2", S2), left, leaving]);
+        let mut names: Vec<String> = ids.lock().unwrap().values().cloned().collect();
+        names.sort();
+        assert_eq!(names, vec!["s2".to_owned(), "s4".to_owned()]);
+    }
+
+    fn mode(p: &Path) -> u32 {
+        fs::symlink_metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_stale_temporary_keyring_file_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("local.keyring");
+        let tmp = dir.path().join("local.keyring.tmp");
+        fs::write(&tmp, "old").unwrap();
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644)).unwrap();
+        write_first_keyring(&path, "a2V5").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[\"a2V5\"]");
+        assert_eq!(mode(&path), 0o600);
+        assert!(!tmp.exists());
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_symlink_at_the_temporary_file_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("local.keyring");
+        let target = dir.path().join("elsewhere");
+        fs::write(&target, "untouched").unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join("local.keyring.tmp")).unwrap();
+        write_first_keyring(&path, "a2V5").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "untouched");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[\"a2V5\"]");
+        assert_eq!(mode(&path), 0o600);
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_failed_keyring_write_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // The rename fails: `path` is a directory that is not empty.
+        let path = dir.path().join("local.keyring");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("x"), "").unwrap();
+        assert!(write_first_keyring(&path, "a2V5").is_err());
+        assert!(!dir.path().join("local.keyring.tmp").exists());
     }
 }
