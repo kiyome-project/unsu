@@ -800,8 +800,8 @@ impl Machine {
 
     /// Publishes snapshot pair `n`, whose archive (and staging, if `meta`
     /// names one) is written to its temporary file already, with `meta`;
-    /// then removes all but the newest pairs. A pair that is not renamed and
-    /// synced is removed.
+    /// then removes all but the newest pairs, or logs that it could not. A
+    /// pair that is not renamed and synced is removed.
     fn publish(&self, n: u64, meta: &Meta) -> Result<(), MachineError> {
         let json = serde_json::to_vec(meta)?;
         write_synced(&tmp(&path(&self.dir, n, "json")), |f| {
@@ -821,10 +821,14 @@ impl Machine {
             let _ = remove_pair(&self.dir, n);
             return Err(e.into());
         }
-        for old in pairs(&self.dir)?.iter().rev().skip(KEEP) {
-            fs::remove_file(path(&self.dir, *old, "json"))?;
-            fs::remove_file(path(&self.dir, *old, "snap"))?;
-            remove_if_exists(&path(&self.dir, *old, "stage"))?;
+        // The new pair is on disk, so an old one that stays fails nothing: an error would discard
+        // the new one. The next publish or open tries again.
+        let removed = pairs(&self.dir).and_then(|pairs| {
+            let mut old = pairs.iter().rev().skip(KEEP);
+            old.try_for_each(|n| remove_pair(&self.dir, *n))
+        });
+        if let Err(e) = removed {
+            tracing::error!("old snapshot pairs not removed: {e}"); // unsu text
         }
         Ok(())
     }
@@ -1446,6 +1450,32 @@ pub(crate) mod tests {
         assert!(built.is_err() && installed.is_err());
         assert_eq!(served, first);
         assert_eq!(b.newest().unwrap().unwrap().0, first);
+    }
+
+    // req: RFT-003, FSM-3
+    #[tokio::test]
+    async fn an_old_pair_that_cannot_be_removed_keeps_the_new_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut m = applied_to(tmp.path(), 2).await;
+        m.build(None).unwrap();
+        let old = path(tmp.path(), 1, "snap");
+        // A directory: removing it as a file fails.
+        fs::remove_file(&old).unwrap();
+        fs::create_dir(&old).unwrap();
+        m.build(None).unwrap();
+        let next = Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), 3),
+            payload: EntryPayload::Blank,
+        };
+        m.apply(vec![next]).await.unwrap();
+        let logs = capture::Logs::default();
+        let built = tracing::subscriber::with_default(logs.clone(), || m.build(None));
+        let built = built.unwrap().0;
+        assert_eq!(built.last_log_id.unwrap().index, 3);
+        assert_eq!(m.newest().unwrap().unwrap().0, built);
+        let lines = logs.lines();
+        let text = "old snapshot pairs not removed: ";
+        assert!(matches!(&lines[..], [l] if l.contains(text)), "{lines:?}");
     }
 
     // req: SNAP-001, ARC-6
