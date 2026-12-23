@@ -247,6 +247,7 @@ mod snapshot_conn;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]
 mod support;
+mod tombstone_gc;
 
 pub use gossip::{
     EVENT_BUFFER, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG, gossip_options,

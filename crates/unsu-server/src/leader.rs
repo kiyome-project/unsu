@@ -96,6 +96,10 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
             async move { new_leader_event(&*lan) }
         });
         // M4d-2's subsystems, in server.md §4's order (ruling M4d-Q48).
+        spawn(&ctx.state, &l, t, "tombstone-gc", {
+            let s = &ctx.server;
+            crate::tombstone_gc::run(s.clone(), Arc::clone(&s.0.clock), t.token.clone())
+        });
         spawn(&ctx.state, &l, t, "session-timers", {
             let s = &ctx.server;
             crate::session_ttl::run(
