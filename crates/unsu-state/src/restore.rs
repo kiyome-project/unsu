@@ -202,6 +202,11 @@ fn len(s: &str) -> u64 {
 /// ([`node_copy_bytes`], [`service_copy_bytes`], [`check_copy_bytes`]). A record's checks all
 /// copy its node name, so a long name with many checks costs their product (ruling M4d-Q76).
 /// Saturating: past `u64` it is over every budget.
+///
+/// Replicated semantics: every server decides by this count, and those it calls, whether a
+/// `Restore` entry applies (rulings M4d-Q75, Q80). Servers that count differently answer the same
+/// entry differently, so a change needs a migration plan for mixed-version clusters, as a
+/// log-format change does (M4c-Q11), also when the in-memory indexes change.
 #[must_use]
 pub fn register_copy_bytes(req: &RegisterRequest) -> u64 {
     let services = req.service.iter().map(|s| service_copy_bytes(&req.node, s));
@@ -215,13 +220,14 @@ pub fn register_copy_bytes(req: &RegisterRequest) -> u64 {
 }
 
 /// The copies of a Register record's node name for the node itself: `Node.node` and its key.
+/// Replicated semantics, as [`register_copy_bytes`].
 #[must_use]
 pub fn node_copy_bytes(node: &str) -> u64 {
     len(node).saturating_mul(2)
 }
 
 /// The copies `put_service` makes: the key twice (one in the name index) and the name; an
-/// empty service ID takes the name first.
+/// empty service ID takes the name first. Replicated semantics, as [`register_copy_bytes`].
 #[must_use]
 pub fn service_copy_bytes(node: &str, s: &NodeService) -> u64 {
     let name = len(&s.service);
@@ -238,7 +244,8 @@ pub fn service_copy_bytes(node: &str, s: &NodeService) -> u64 {
 }
 
 /// The copies of a check: `HealthCheck.node`, then in `put_check` the key twice (one in the
-/// status index), the status, and the service index's node, service ID and check ID.
+/// status index), the status, and the service index's node, service ID and check ID. Replicated
+/// semantics, as [`register_copy_bytes`].
 #[must_use]
 pub fn check_copy_bytes(node: &str, c: &HealthCheck) -> u64 {
     len(node)

@@ -461,6 +461,10 @@ fn records<S: Sink>(snap: &Snapshot, sink: &mut S) -> Result<(), SnapshotError> 
 /// `last_index`, computed in one pass over the stored objects without writing it (ruling
 /// M4d-Q75).
 ///
+/// Replicated semantics: every server decides by this size whether a `Restore` entry applies, so
+/// anything that changes it (a newly modelled field or index record, another encoding) needs a
+/// migration plan for mixed-version clusters, as a log-format change does (M4c-Q11).
+///
 /// # Errors
 /// [`SnapshotError::Encode`] if an object does not encode.
 pub fn saved_size(snap: &Snapshot, last_index: u64) -> Result<SavedSize, SnapshotError> {

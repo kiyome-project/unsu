@@ -323,8 +323,10 @@ fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
         install_snapshot_timeout: t.install_snapshot_timeout_ms,
         // ruling: M4d-Q77: unsu triggers builds itself, after a size check (`snapshots`).
         snapshot_policy: SnapshotPolicy::Never,
-        // ruling: M4c-Q49: a snapshot is at least `threshold` entries after the one before,
-        // so this keeps the log back to the older pair, which a fallback replays from.
+        // ruling: M4c-Q49: the log usually reaches back to the older pair, which a fallback then
+        // replays from: builds that follow each other are about `threshold` entries apart. After
+        // a refused or failed build, a build that took longer than the entries kept here, or an
+        // install, it may not, and if the newest pair is then lost the server does not start.
         max_in_snapshot_log_to_keep: t.trailing_logs.saturating_add(t.snapshot_threshold),
         snapshot_max_chunk_size: t.chunk_bytes,
         ..RaftConfig::default()

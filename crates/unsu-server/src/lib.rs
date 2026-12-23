@@ -114,13 +114,23 @@
 //!   starts.
 //! - **Coordinate updates acknowledged before they are stored** (rulings M4d-Q51, Q82). A
 //!   leader change drops up to 5 s of updates, and one by a transfer those that came during it
-//!   too, up to 30 s by default; agents send theirs again every 15 to 30 s (`server.md` §8.2).
+//!   too, up to 30 s by default. A user restore drops the pending ones as well, a slice whose
+//!   proposal fails is dropped, and so are updates of further nodes once 640 nodes wait for the
+//!   same flush. Agents send theirs again every 15 to 30 s (`server.md` §8.2).
 //! - **Session expiry under load** (ruling M4d-Q49). Past 64 expiries at once, the rest wait for
 //!   proposals to commit; a leader without quorum expires nothing (its proposals end at
 //!   `propose_timeout`, M4c-Q30), and a new leader gives every session a full 2 × TTL, as
-//!   Consul does.
-//! - **A failed tombstone reap is not retried** (ruling M4d-Q50). Its tombstones stay until the
-//!   next bin's reap, or one TTL after the next leader change, as in Consul.
+//!   Consul does. Expiries are served one at a time: each holds the write lane until its entry
+//!   is applied, so many at once slow every other write on the leader. When a commit takes
+//!   longer than about 110 ms, the last of 64 pass the `propose_timeout` (7 s) and count as
+//!   failed attempts, tried again after 10 s and more.
+//! - **Tombstone reaps** (rulings M4d-Q50, Q60). A failed reap is not retried: its tombstones
+//!   stay until the next bin's reap, or one TTL after the next leader change, as in Consul.
+//!   After the leader's wall clock is set back, reaps wait for the latest bin, so tombstones stay
+//!   longer by up to that step. A reap that falls due while a user `Restore` entry is being
+//!   decoded (seconds to minutes for a large archive) is logged behind it and removes the
+//!   restored tombstones up to its index, up to 15 min early, so a prefix's index falls early
+//!   (`server.md` §7).
 //! - **Filter cost** (rulings M4c-Q126, Q141). A read's `Filter` is at most 64 KiB, 256 terms,
 //!   64 levels deep and 16 distinct regular expressions. It is evaluated on every instance or
 //!   entry the read lists, again on every wake of a blocking read, so many blocked reads with
@@ -159,7 +169,19 @@
 //!   entries and keeps running, and the **log keeps growing** (nothing is purged) until writes
 //!   shrink the state. Meanwhile the log takes disk without a bound, and every restart replays
 //!   all of it. The fix is M4d-Q79 (M4d-3): refuse the write that would cross the ceiling;
-//!   until then, monitor that ERROR. A user save (`0x05`) of such a state fails.
+//!   until then, monitor that ERROR. A user save (`0x05`) of such a state fails. A build that
+//!   fails for another reason, such as a full disk, logs the same ERROR, keeps the pair before it
+//!   and is tried again after another threshold of entries; without a pair before it, Raft stops
+//!   on that server.
+//! - **Snapshot builds hold the whole state** (rulings M4d-Q75, Q80). A build, and a user save
+//!   (`0x05`), write the uncompressed `state.bin` in memory before they compress it: up to the
+//!   ceiling of 16 GiB, for a state that fits it. Records repeat their node's fields, so one
+//!   `Catalog.Register` of about 3 MiB (2 MiB of `NodeMeta` and several thousand checks) is
+//!   enough for a `state.bin` near the ceiling, and until ACLs exist any host that reaches port
+//!   8300 can send it, or ask for saves. Every server builds at about the same entry, so all of
+//!   them can be killed by the OOM killer together, and again when they replay the log. M4d-3
+//!   streams `state.bin` into the archive and refuses such writes (M4d-Q79); until then, TLS
+//!   with `verify_incoming` is the defence.
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
@@ -224,7 +246,12 @@
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
 //!   struct's size, whatever their encoded length: a one-byte `{}` can become a few hundred
 //!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. Snapshot builds and sends
-//!   hold a pair's archive and staging in memory. The leader also holds the user's archive until
+//!   hold a pair's archive and staging in memory, and a build the whole `state.bin` too (the row
+//!   above). Up to four versions of the state exist at once (M4d-Q80): the current one, one a
+//!   build writes, one captured for the next build, and one being checked. They share what has
+//!   not changed between them, which after a user restore is nothing. A captured one can stay
+//!   while the state is over the ceiling, and its open staging then keeps up to 4 GiB of disk.
+//!   The leader also holds the user's archive until
 //!   its last part is proposed, and a relaying follower until it has sent it on. A server with less
 //!   memory than the archive needs is killed by the OOM killer and crash-loops replaying the entry;
 //!   the operator lowers `limits.restore_max_bytes` on every server that can lead. Without verified

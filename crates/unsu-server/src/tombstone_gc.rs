@@ -121,9 +121,10 @@ impl Reap for Server {
 
 /// The `tombstone-gc` subsystem (`server.md` §7): hints the state's index, then every rise of
 /// table `Tombstones`' index, its own reaps' included (ruling M4d-Q60), and proposes a reap for
-/// each due bin until `stop`. A failed reap is logged and not retried (ruling M4d-Q50). It ends
-/// when a restore moves the state back: the leader loop reasserts and starts a fresh run
-/// (ruling M4d-Q17).
+/// each due bin until `stop`. A failed reap is logged and not retried (ruling M4d-Q50). After a
+/// user restore the leader loop reasserts: it stops this run and starts a fresh one (ruling
+/// M4d-Q17). The run also ends by itself if the state's index moves back, which a user restore
+/// never does (ruling M4c-Q36).
 pub(crate) async fn run(
     reap: Arc<dyn Reap>,
     reader: Reader,
@@ -162,7 +163,7 @@ pub(crate) async fn run(
             () = stop.cancelled() => break,
             () = reader.watch(&set, index) => {
                 let snap = reader.snapshot();
-                // A restore moved the state back: the bins describe another history.
+                // The state moved back: the bins describe another history.
                 if snap.index() < index {
                     break;
                 }
