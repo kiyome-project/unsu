@@ -115,11 +115,8 @@ impl Server {
     /// Steps down from the leadership as `TransferLeader` asks (ruling M4c-Q139): refuses with
     /// the texts of `rpc.md` §5.1 first, then pauses heartbeats until the metrics show another
     /// leader, for at most 3 × `election_timeout_max`. With an `id`, any other server may win.
-    ///
-    /// # Errors
-    /// The `grpc-message`. Public as a test hook only.
-    #[doc(hidden)]
-    pub async fn transfer_leader(&self, id: Option<&str>) -> Result<(), String> {
+    /// The `Err` is the `grpc-message`.
+    pub(crate) async fn transfer_leader(&self, id: Option<&str>) -> Result<(), String> {
         // An empty `ID` is an absent one in protobuf.
         let id = id.filter(|id| !id.is_empty());
         {

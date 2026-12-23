@@ -247,13 +247,10 @@ impl Reconciler {
                     );
                     return Ok(());
                 }
-                if !self.in_raft(id) {
-                    self.server
-                        .add_nonvoter(id, addr.clone())
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    // unsu text
-                    info!(member = %m.name, %addr, "added server to the Raft configuration as a non-voter");
+                match self.raft(id).addr {
+                    None => self.add(m, id, &addr).await?,
+                    Some(old) if old != addr => self.readdress(m, id, &addr).await?,
+                    Some(_) => {}
                 }
                 Some(version)
             }
@@ -345,17 +342,98 @@ impl Reconciler {
             info!("deregistering self should be done by follower"); // server.md §5.3
             return Ok(());
         }
-        if let Some(ServerMember::Unsu { id, .. }) = server
-            && self.in_raft(id)
-        {
-            self.server
-                .remove_server(id)
-                .await
-                .map_err(|e| e.to_string())?;
-            // unsu text
-            info!(member = %m.name, "removed server from the Raft configuration");
+        if let Some(ServerMember::Unsu { id, addr, .. }) = server {
+            let raft = self.raft(id);
+            // ruling: M4d-Q43: only the Raft entry of this very member, at its address.
+            let why = match raft.addr {
+                None => None,
+                Some(_) if id == raft.local => Some("its node ID is this server's"),
+                Some(_) if !self.sole_holder(m, id) => Some("another member holds its node ID"),
+                Some(old) if old != addr => Some("its Raft address is another"),
+                Some(_) => {
+                    self.server
+                        .remove_server(id)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    // unsu text
+                    info!(member = %m.name, "removed server from the Raft configuration");
+                    None
+                }
+            };
+            if let Some(why) = why {
+                // unsu text
+                warn!(member = %m.name, why, "not removing the server from the Raft configuration");
+            }
         }
         self.deregister(&m.name, reason).await
+    }
+
+    /// Adds server `m` as a non-voter at `addr` (ruling M4d-Q20), unless another Raft member
+    /// has that address: the leader would replicate to that member, or to itself, under a second
+    /// node ID.
+    async fn add(&self, m: &MemberView, id: u128, addr: &str) -> Result<(), String> {
+        let taken = {
+            let metrics = self.server.metrics();
+            let config = metrics.borrow();
+            let mut nodes = config.membership_config.membership().nodes();
+            nodes.any(|(other, n)| *other != id && n.addr == addr)
+        };
+        if taken {
+            self.warn_once(m, || {
+                // unsu text
+                warn!(member = %m.name, %addr, "not adding the server: another Raft member has its address");
+            });
+            return Ok(());
+        }
+        self.server
+            .add_nonvoter(id, addr.to_owned())
+            .await
+            .map_err(|e| e.to_string())?;
+        // unsu text
+        info!(member = %m.name, %addr, "added server to the Raft configuration as a non-voter");
+        Ok(())
+    }
+
+    /// Moves the Raft entry of server `m` to its gossip address `addr`: removed, then added
+    /// again as a non-voter, one change after the other (ruling M4d-Q43). Skipped, with a
+    /// warning once per term, for this server, for an ID another member holds, and for a voter
+    /// whose removal would leave the others without a quorum.
+    async fn readdress(&self, m: &MemberView, id: u128, addr: &str) -> Result<(), String> {
+        let raft = self.raft(id);
+        // unsu text
+        let why = if id == raft.local {
+            Some("its node ID is this server's")
+        } else if !self.sole_holder(m, id) {
+            Some("another member holds its node ID")
+        } else if raft.voter && !keeps_quorum(raft.voters) {
+            Some("removing the voter would leave the others without a quorum")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            self.warn_once(m, || {
+                // unsu text
+                warn!(member = %m.name, %addr, why, "server address changed; the Raft configuration keeps the old one");
+            });
+            return Ok(());
+        }
+        self.server
+            .remove_server(id)
+            .await
+            .map_err(|e| e.to_string())?;
+        self.add(m, id, addr).await
+    }
+
+    /// Whether no other member that has not left carries node ID `id` (ruling M4d-Q43).
+    fn sole_holder(&self, m: &MemberView, id: u128) -> bool {
+        !self.lan.members().iter().any(|o| {
+            o.name != m.name
+                && o.status != MemberStatus::Left
+                && o.tags
+                    .get("id")
+                    .and_then(|t| uuid::Uuid::parse_str(t).ok())
+                    .is_some_and(|u| u.as_u128() == id)
+        })
     }
 
     /// Deregisters `node` with everything on it, if it exists (`server.md` §5.3).
@@ -403,10 +481,17 @@ impl Reconciler {
         })
     }
 
-    fn in_raft(&self, id: u128) -> bool {
+    /// Node `id` in the Raft configuration, as this leader sees it now.
+    fn raft(&self, id: u128) -> RaftView {
         let metrics = self.server.metrics();
         let m = metrics.borrow();
-        m.membership_config.membership().get_node(&id).is_some()
+        let membership = m.membership_config.membership();
+        RaftView {
+            addr: membership.get_node(&id).map(|n| n.addr.clone()),
+            voter: membership.voter_ids().any(|v| v == id),
+            voters: membership.voter_ids().count(),
+            local: m.id,
+        }
     }
 
     fn dc(&self) -> &str {
@@ -420,6 +505,19 @@ impl Reconciler {
             log();
         }
     }
+}
+
+/// One node of the Raft configuration, and the configuration's voter count and own ID.
+struct RaftView {
+    addr: Option<String>,
+    voter: bool,
+    voters: usize,
+    local: u128,
+}
+
+/// Whether `voters - 1` voters still make a quorum of `voters` (ruling M4d-Q43).
+fn keeps_quorum(voters: usize) -> bool {
+    voters.saturating_sub(1) > voters / 2
 }
 
 /// The `serfHealth` check of `m` (`server.md` §5.1, §5.2): nothing else is set.
@@ -527,7 +625,11 @@ mod tests {
         test: impl AsyncFnOnce(Reconciler, Server) + 'static,
     ) -> capture::Logs {
         let mut sim = sim(30);
-        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        let ip_addrs = Opts {
+            ip_addrs: true,
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 1, &ip_addrs);
         sim.client("test", async move {
             c.started().await?;
             c.wait_leader(&[1]).await?;
@@ -651,5 +753,101 @@ mod tests {
         let warned = logs.lines();
         let warned = warned.iter().filter(|l| l.contains("do not parse"));
         assert_eq!(warned.count(), 3);
+    }
+
+    /// Unsu server `name` with node ID 7 (as [`member`]) at `192.0.2.<ip>`, port tag 8300.
+    fn unsu(name: &str, status: MemberStatus, ip: u8) -> MemberView {
+        let tags = [("role", "consul"), ("port", "8300"), (UNSU_TAG, "0.0.0")];
+        let mut m = member(name, status, &tags);
+        m.addr = SocketAddr::from(([192, 0, 2, ip], 8301));
+        m
+    }
+
+    /// Node 7's Raft address, if it is a member.
+    fn addr_of(s: &Server, id: u128) -> Option<String> {
+        let m = s.metrics();
+        let m = m.borrow();
+        m.membership_config
+            .membership()
+            .get_node(&id)
+            .map(|n| n.addr.clone())
+    }
+
+    // req: RFT-004
+    #[test]
+    fn leave_removes_only_the_live_members_raft_entry() {
+        let logs = with_reconciler(vec![], async move |r, s| {
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            // ruling: M4d-Q43 (b): `y`, alive, holds node ID 7 too.
+            let holder = member("y", MemberStatus::Alive, &[]);
+            let shared = Reconciler::new(s.clone(), Arc::new(Fake(vec![holder])));
+            shared
+                .handle(&unsu("x", MemberStatus::Left, 7), false)
+                .await;
+            assert!(addr_of(&s, 7).is_some());
+            // (c): the leaving member is at another address than the Raft entry.
+            r.handle(&unsu("x", MemberStatus::Left, 9), false).await;
+            assert!(addr_of(&s, 7).is_some());
+            // (a): a leave that carries this server's own node ID.
+            let local = s.metrics().borrow().id;
+            let mut me = unsu("z", MemberStatus::Left, 1);
+            me.tags
+                .insert("id".into(), uuid::Uuid::from_u128(local).to_string());
+            let raft = addr_of(&s, local).unwrap();
+            me.addr = raft.parse::<SocketAddr>().unwrap();
+            r.handle(&me, false).await;
+            assert_eq!(addr_of(&s, local), Some(raft));
+            // The live member itself, at its Raft address.
+            r.handle(&unsu("x", MemberStatus::Left, 7), true).await;
+            assert_eq!(addr_of(&s, 7), None);
+        });
+        let refused = logs.lines();
+        let refused = refused
+            .iter()
+            .filter(|l| l.contains("not removing the server"));
+        assert_eq!(refused.count(), 3);
+        assert!(
+            !logs
+                .lines()
+                .iter()
+                .any(|l| l.contains("failed to reconcile"))
+        );
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_re_addressed_server_moves_in_raft() {
+        for (voters, kept) in [(1, false), (2, false), (3, true), (4, true), (5, true)] {
+            assert_eq!(keeps_quorum(voters), kept, "{voters}");
+        }
+        with_reconciler(vec![], async move |r, s| {
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
+            // ruling: M4d-Q43: removed, then added again as a non-voter at the new address.
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.8:8300"));
+            let voter = s
+                .metrics()
+                .borrow()
+                .membership_config
+                .membership()
+                .voter_ids()
+                .any(|v| v == 7);
+            assert!(!voter);
+            // This server's own entry is never moved.
+            let local = s.metrics().borrow().id;
+            let raft = addr_of(&s, local);
+            let mut me = unsu("z", MemberStatus::Alive, 1);
+            me.tags
+                .insert("id".into(), uuid::Uuid::from_u128(local).to_string());
+            r.handle(&me, false).await;
+            assert_eq!(addr_of(&s, local), raft);
+            // A new ID at this server's address is not added: it would replicate to itself.
+            me.tags
+                .insert("id".into(), uuid::Uuid::from_u128(9).to_string());
+            me.name = "w".into();
+            me.addr = raft.unwrap().parse::<SocketAddr>().unwrap();
+            r.handle(&me, false).await;
+            assert_eq!(addr_of(&s, 9), None);
+        });
     }
 }

@@ -469,7 +469,7 @@ fn new_leader_reconciles_at_once() -> Result {
         });
         rpc(&addr(l), "Catalog.Deregister", &delete).await?;
         // ruling: M4c-Q139
-        c.server(l).unwrap().transfer_leader(None).await?;
+        transfer_leader(l).await?;
         let others: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
         let new = c.wait_leader(&others).await?;
         wait_until("the new leader establishes", || {
@@ -483,6 +483,31 @@ fn new_leader_reconciles_at_once() -> Result {
         .await
     });
     sim.run()
+}
+
+/// gRPC `TransferLeader` without an ID on host `i`'s `0x08` (`rpc.md` §5.1, §8.2), answered
+/// with `grpc-status` 0.
+async fn transfer_leader(i: usize) -> Result {
+    use tokio::io::AsyncWriteExt as _;
+    let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
+    io.write_all(&[0x08]).await?; // rpc.md §8.2
+    let (send, conn) = h2::client::handshake(io).await?;
+    tokio::spawn(conn);
+    let path = "/hashicorp.consul.internal.operator.OperatorService/TransferLeader"; // rpc.md §5.1
+    let request = http::Request::post(format!("http://{}{path}", host(i)))
+        .header("content-type", "application/grpc")
+        .header("te", "trailers")
+        .body(())?;
+    let (response, mut stream) = send.ready().await?.send_request(request, false)?;
+    // An empty message: no flag, length 0.
+    stream.send_data(bytes::Bytes::from_static(&[0; 5]), true)?;
+    let mut body = response.await?.into_body();
+    while let Some(chunk) = body.data().await {
+        body.flow_control().release_capacity(chunk?.len())?;
+    }
+    let trailers = body.trailers().await?.ok_or("no trailers")?;
+    assert_eq!(trailers["grpc-status"], "0", "{trailers:?}");
+    Ok(())
 }
 
 // req: WIRE-001, ARC-7
@@ -560,9 +585,8 @@ fn subscriber_lag_is_counted_and_logged() -> Result {
         .filter(|l| l.contains("member events lost"))
         .collect();
     assert_eq!(lagged.len(), 1, "{lagged:?}");
-    // The reconciler may hold an event it has not read yet, so it lost at least as many.
-    let count: u64 = lagged[0].rsplit("lagged=").next().unwrap().parse()?;
-    assert!(count >= 44, "{lagged:?}");
+    // The reconciler had not read the new-leader user event yet: 301 events into 256.
+    assert!(lagged[0].ends_with("lagged=45"), "{lagged:?}");
     Ok(())
 }
 
@@ -768,4 +792,41 @@ fn remove_peer_not_found_confirms_leadership() -> Result {
         Ok(())
     });
     sim.run()
+}
+
+// req: RFT-004
+#[test]
+fn membership_change_without_a_quorum_ends_at_the_propose_timeout() -> Result {
+    let mut sim = sim(180);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let logs = capture::Logs::default();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = established(&c, &c.all()).await?;
+        next_tick(&c, l).await?;
+        let others: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
+        // openraft 0.9 keeps it leader (ruling M4c-Q30).
+        isolate(l, &others);
+        let n = c.node(l).unwrap();
+        let mut x = MemberView::from(&n.membership().lan().local_member());
+        x.name = "x1".into();
+        x.addr = "192.0.2.99:8301".parse()?;
+        x.tags.insert("id".into(), node_uuid(201).to_string());
+        n.membership().inject(GossipEvent::Join(x));
+        // Review Minor 2: the add ends at the propose timeout, and the reconciler goes on; its
+        // writes for the failed peers time out too, so the tick comes late but comes.
+        let seen = n.reconciles();
+        within(2 * MINUTE, "the next tick", || n.reconciles() > seen).await?;
+        assert!(n.leader_tasks().contains(&"reconciler"));
+        heal(l, &others);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    let failed = logs.lines().into_iter().filter(|l| {
+        l.contains("failed to reconcile member")
+            && l.contains("member=x1")
+            && l.contains("no commit within the propose timeout")
+    });
+    assert_eq!(failed.count(), 1, "{:?}", logs.lines());
+    Ok(())
 }

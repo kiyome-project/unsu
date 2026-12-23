@@ -725,7 +725,8 @@ impl Server {
     /// commit, not for the catch-up.
     ///
     /// # Errors
-    /// [`MembershipError`]: not the leader, the leadership lost, or a change in progress (F3).
+    /// [`MembershipError`]: not the leader, the leadership lost, a change in progress (F3), or
+    /// no commit within the propose timeout.
     pub async fn add_nonvoter(&self, id: u128, addr: String) -> Result<(), MembershipError> {
         let raft = self.0.raft.clone();
         self.change(async move { raft.add_learner(id, BasicNode::new(addr), false).await })
@@ -760,6 +761,7 @@ impl Server {
 
     /// Runs the membership change `change` in a task of its own, so the uniform step follows
     /// the joint one even when the caller goes away; only `shutdown` stops it (ruling M4c-Q109).
+    /// The caller waits for it up to the propose timeout ([`ProposeError::Timeout`]).
     async fn change(
         &self,
         change: impl Future<Output = Result<ClientWriteResponse<TypeConfig>, ChangeRaftError>>
@@ -769,7 +771,12 @@ impl Server {
         let stop = self.0.stop.clone();
         let task = tokio::spawn(async move { stop.run_until_cancelled(change).await });
         let changed = |leader| MembershipError::Propose(ProposeError::LeaderChanged { leader });
-        match task.await {
+        // Review Minor 2: a leader without a quorum stays leader (M4c-Q30), so the caller waits
+        // at most the propose timeout; the task goes on and may still commit.
+        let Ok(done) = tokio::time::timeout(self.0.propose_timeout, task).await else {
+            return Err(ProposeError::Timeout.into());
+        };
+        match done {
             Ok(Some(Ok(_))) => Ok(()),
             // ruling: M4c-Q83: it may have been appended, so it is not sent again; at shutdown
             // too (ruling M4c-Q110).
