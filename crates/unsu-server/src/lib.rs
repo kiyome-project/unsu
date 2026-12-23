@@ -31,12 +31,21 @@
 //!   host that reaches port 8300 can remove servers from the Raft membership
 //!   (`Operator.RaftRemovePeerByID`, `ByAddress`), replace the autopilot configuration
 //!   (`Operator.AutopilotSetConfiguration`) and move the leadership (gRPC `TransferLeader` on
-//!   `0x08`), as in Consul with ACLs off. TLS with `verify_incoming` is the defence.
-//! - **Leadership transfer under load** (ruling M4c-Q139). openraft 0.9.26 has no transfer:
-//!   the leader pauses its heartbeats until another leader shows, for at most 3 ×
-//!   `election_timeout_max`. Writes still send entries, which renew the followers' leases, so
-//!   under steady writes a transfer can run into its bound and answer that it did not complete.
-//!   With an `ID`, any other server may win.
+//!   `0x08`), as in Consul with ACLs off. The autopilot configuration acts: such a host can
+//!   clear `MinQuorum`, turn dead-server cleanup on and set `ServerStabilizationTime` to 0, so
+//!   the `min_quorum` advice below holds only while port 8300 is authenticated. Repeated
+//!   `TransferLeader` calls hold back the leader's own work (the next row). TLS with
+//!   `verify_incoming` is the defence.
+//! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82). openraft 0.9.26 has no
+//!   transfer: the leader pauses its heartbeats until another leader shows, for at most 3 ×
+//!   `election_timeout_max` (30 s by default). Client writes still send entries, and
+//!   consistent reads and refused checks confirm the leadership with a quorum; each renews the
+//!   followers' leases, so under a steady load of them a transfer can run into its bound and
+//!   answer that it did not complete. The leader's own subsystems do neither meanwhile: session
+//!   expiry, tombstone reaps, coordinate flushes, the reconciler, autopilot and its default
+//!   configuration wait until the transfer ends, so they run up to that bound late, on the new
+//!   leader or, after a failed transfer, on the old one. With an `ID`, any other server may
+//!   win.
 //! - **`TransferLeader` relays** (ruling M4c-Q147). A follower relays at most 4 calls at once,
 //!   each on its own `0x08` connection to the leader. They count against the follower's per-IP
 //!   cap at the leader (`limits.rpc_max_conns_per_client`), which its Raft and forwarding dials
@@ -57,25 +66,36 @@
 //! - **Crafted servers can become voters** (rulings M4d-Q47, Q56, Q71). Without `encrypt`, a
 //!   crafted member with server tags is added as a learner (the gossip row below). It becomes a
 //!   voter once it is alive in Serf and has answered `Status.RaftStats` with healthy figures, at
-//!   the address it was added at, for `ServerStabilizationTime`, if at that tick the leader's
-//!   own replication has caught it up (matched within `MaxTrailingLogs`), which needs a host
-//!   that runs unsu's Raft; Consul promotes on the reported figures alone. In the first
-//!   `ServerStabilizationTime` after each leadership establishment the stabilisation time
-//!   counts as 0 (`server.md` §9.5), so such a learner is promoted at the first tick. Several
-//!   such members, at distinct addresses, can take a voter majority, the more easily after
-//!   forged failures (the next row) have removed real voters. The defence is `encrypt` with
+//!   its current Raft address, for `ServerStabilizationTime`, if at that tick the leader's
+//!   own replication has caught it up (matched within `MaxTrailingLogs`); Consul promotes on
+//!   the reported figures alone. Being caught up takes a host that runs unsu's Raft, with two
+//!   exceptions: openraft keeps a learner's match when its address changes, so after a move
+//!   only the reported figures speak for the new address; and until Task 17b a host that
+//!   proxies port 8300 to a real server passes both checks, so one server can hold two votes.
+//!   Autopilot's first tick comes 10 s after an establishment, and the stabilisation time
+//!   counts as 0 while autopilot is younger than it (`server.md` §9.5): with the default of
+//!   10 s that never applies, with a longer one such a learner is promoted at the first tick.
+//!   Several such members, at distinct addresses, can take a voter majority, the more easily
+//!   after forged leaves have removed real voters. The defence is `encrypt` with
 //!   `encrypt_verify_incoming`, and TLS with `verify_server_hostname`: the health poll and the
 //!   Raft stream then need a server certificate.
-//! - **Forged failures drive dead-server cleanup** (rulings M4d-Q47, Q57, Q72). Without
-//!   `encrypt`, a forged `failed` or `left` for a live voter removes it at the next 10 s tick,
-//!   at most `(voters − 1) / 2` per tick and never below `MinQuorum`, and forces it out of the
-//!   pool first. A voter only missing from gossip (`unknown` at its entry: a forged tag update
-//!   that moves its node ID or port, or gossip cut off while Raft still reaches it) is removed
-//!   only while its health polls fail too. The prune after a learner is added removes
-//!   learners only, so the bound per tick holds. A removed voter comes back as a learner and is
-//!   promoted after the stabilisation time. Repeated every tick, this shrinks a cluster to two
-//!   voters. Set `min_quorum` to the cluster size to stop voter removals. Only a leader that a
-//!   quorum confirms at that moment removes anything, so an isolated leader does not.
+//! - **Forged failures and dead-server cleanup** (rulings M4d-Q47, Q57, Q72, Q83). Cleanup
+//!   removes a voter that is `failed`, `left` or missing in gossip only while the leader's
+//!   health loop shows it failing too: no answer to the last `Status.RaftStats` poll, or a
+//!   last contact past `LastContactThreshold`. So a failure forged without `encrypt`, or gossip
+//!   cut off while Raft still works, removes no voter that answers; one that misses a poll at
+//!   that moment, as a hung or overloaded one does, is forced out of the pool and removed at
+//!   the 10 s tick. Serf, the health and the membership are read again right before each
+//!   removal, and none is made unless the voters left that answer are a quorum of the voters
+//!   left, so cleanup does not take the quorum away. At most `(voters − 1) / 2` voters go per
+//!   tick, never below `MinQuorum`; the prune after a learner is added removes learners only.
+//!   Learners have no such guard: a forged failure removes one. A live server removed this way
+//!   refutes the forced leave, which sends no member event, so only the next full reconcile
+//!   (60 s) adds it back as a learner; by then it has raised its term in failed elections, so
+//!   it deposes the leader once, and it is promoted after the stabilisation time. A voter
+//!   whose gossip is broken for good but that answers its polls stays until `operator raft
+//!   remove-peer`. Set `min_quorum` to the cluster size to stop voter removals. Only a leader
+//!   that a quorum confirms at that moment removes anything, so an isolated leader does not.
 //! - **A new server at a member's Raft address** (rulings M4d-Q57, Q70). A server rebuilt on an
 //!   empty data directory gets a new node ID; started at the old one's `<IP>:<port>`, it is
 //!   reached by the leader's replication and by vote requests meant for the old entry, and
@@ -86,9 +106,9 @@
 //!   frames name no target until Task 17b (kiyome-raft v0.10.0, M4d-Q70). Keep the node ID
 //!   when rebuilding a server, or remove the old entry (`operator raft remove-peer`) before it
 //!   starts.
-//! - **Coordinate updates acknowledged before they are stored** (ruling M4d-Q51). A leader
-//!   change drops up to 5 s of updates; agents send theirs again every 15 to 30 s (`server.md`
-//!   §8.2).
+//! - **Coordinate updates acknowledged before they are stored** (rulings M4d-Q51, Q82). A
+//!   leader change drops up to 5 s of updates, and one by a transfer those that came during it
+//!   too, up to 30 s by default; agents send theirs again every 15 to 30 s (`server.md` §8.2).
 //! - **Session expiry under load** (ruling M4d-Q49). Past 64 expiries at once, the rest wait for
 //!   proposals to commit; a leader without quorum expires nothing (its proposals end at
 //!   `propose_timeout`, M4c-Q30), and a new leader gives every session a full 2 × TTL, as
@@ -235,10 +255,11 @@
 //!   remove a voter, and without `encrypt` any host can forge one for a live server, as in
 //!   Consul: the leader removes it from Raft at once. The server refutes the leave and comes
 //!   back as a learner, which autopilot promotes once it is healthy and stable for
-//!   `ServerStabilizationTime` (ruling M4d-Q56; at the first tick in that long after an
-//!   establishment, `server.md` §9.5), so each forged leave costs one voter seat for that long;
-//!   repeated faster than that, it leaves the leader the only voter. The leave also
-//!   frees the server's node ID (M4d-Q41): until the server's refutation arrives, a crafted
+//!   `ServerStabilizationTime` (ruling M4d-Q56), so each forged leave costs one voter
+//!   seat for that long; repeated faster than that, it leaves the leader the only voter. This
+//!   path has none of cleanup's guards (M4d-Q83): a forged leave of a live voter while another
+//!   voter is dead can leave voters that are no quorum, and writes then stop until the dead one
+//!   is back. The leave also frees the server's node ID (M4d-Q41): until the server's refutation arrives, a crafted
 //!   member under another name can take that ID, after which the refutation is refused, the
 //!   real server drops out of the pool, and the crafted member is added as the learner for that
 //!   ID. Gossip frees a dead server's name after 30 s (`gossip.md` §10.6), so a host that then
