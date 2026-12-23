@@ -11,7 +11,7 @@
 mod support;
 
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use kiyome_raft::network::MAX_FRAME;
 use kiyome_rpc::{Closed, Conn, Handler, Preamble, TokioNet, TurmoilNet, dial, serve};
@@ -19,14 +19,15 @@ use proptest::prelude::*;
 use rustls::AlertDescription;
 use rustls::pki_types::ServerName;
 use support::{
-    CLIENT_NAME, LONG, PORT, Pki, SERVER_NAME, Server, Setup, addr, client_tls, connect, connector,
+    CLIENT_NAME, LONG, Pki, SERVER_NAME, Server, Setup, addr, client_tls, connect, connector,
     exchange, sim, stub, vote,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 use unsu_rpc::{
     GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
-    GO_RAFT_REASON_ALPN_RAFT, RAFT_BYTE, Route, authorize_server_conn, dispatch_table,
+    GO_RAFT_REASON_ALPN_RAFT, GROUP_LEN, Group, RAFT_BYTE, RaftConnector, Route,
+    authorize_server_conn, dispatch_table,
 };
 
 /// Dials native TLS (`rpc.md` §8.4) offering `alpn`; returns what the server sent until it
@@ -216,6 +217,7 @@ fn raft_frame_over_max_frame_is_refused() {
     sim.client("peer", async move {
         let mut c = connect().await;
         c.write_all(&[RAFT_BYTE]).await.unwrap();
+        c.write_all(&[0; GROUP_LEN]).await.unwrap();
         c.write_all(&(MAX_FRAME + 1).to_be_bytes()).await.unwrap();
         // No payload follows: the server closes on the length alone.
         let mut out = Vec::new();
@@ -230,48 +232,54 @@ fn raft_frame_over_max_frame_is_refused() {
     sim.run().unwrap();
 }
 
-// req: WIRE-005
-// ADR-0015: the unsu Raft dialler writes 0x55, then the frame.
+// req: WIRE-005, RFT-004
+// ADR-0015, ruling M4d-Q94: the unsu Raft dialler writes 0x55, its group ID (zeros while it knows
+// none), then the frame; inside TLS too.
 #[test]
-fn raft_connector_writes_0x55_then_the_frame() {
-    let first = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&first);
-    let dir = Arc::new(tempfile::tempdir().unwrap());
+fn connector_sends_the_id_behind_the_type_byte() {
+    let pki = Arc::new(Pki::new());
     let mut sim = sim();
-    sim.host("server", move || {
-        let (seen, dir) = (Arc::clone(&seen), Arc::clone(&dir));
-        async move {
-            let raft = support::raft_node(dir.path().join("raft.redb")).await;
-            let l = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
-            let (mut io, peer) = l.accept().await?;
-            let first = io.read_u8().await?;
-            seen.lock().unwrap().push(first);
-            let conn = Conn {
-                route: Route::Raft,
-                io: Box::new(io),
-                peer,
-                tls: None,
-                draining: CancellationToken::new(),
-            };
-            kiyome_raft::network::serve(&raft, conn.io).await?;
-            Ok(())
-        }
-    });
+    let server = Server::start(
+        &mut sim,
+        Setup {
+            cfg: pki.listener(false),
+            raft: true,
+            ..Setup::new(stub())
+        },
+    );
+    let s = server.clone();
     sim.client("peer", async move {
-        // Retry while the server starts.
-        let mut answer = Err(String::new());
-        for _ in 0..100 {
-            answer = vote(connector(None), &addr()).await;
-            if answer.is_ok() {
-                break;
-            }
-            tokio::time::sleep(support::TICK).await;
+        let known = Group::default();
+        assert!(known.set([7; GROUP_LEN]));
+        let tls = Some(pki.client(SERVER_NAME, &[]));
+        let mut later = connector(None);
+        for (tls, group) in [
+            (None, known.clone()),
+            (None, Group::default()),
+            (tls, known),
+        ] {
+            let connector = RaftConnector {
+                group,
+                ..connector(tls)
+            };
+            // The frame behind the ID is answered.
+            assert!(vote(connector, &addr()).await.unwrap().vote_granted);
         }
-        assert!(answer.unwrap().vote_granted);
+        // An ID that is taken later is on the next connection.
+        later.group = Group::default();
+        vote(later.clone(), &addr()).await.unwrap();
+        assert!(later.group.set([9; GROUP_LEN]));
+        vote(later, &addr()).await.unwrap();
+        s.wait_raft(5).await;
+        let sent = [[7; GROUP_LEN], [0; 16], [7; 16], [0; 16], [9; 16]];
+        assert_eq!(*s.groups.lock().unwrap(), sent);
+        let reports = s.wait_reports(5).await;
+        for r in reports {
+            assert_eq!((r.route, &r.closed), (Some(Route::Raft), &None), "{r:?}");
+        }
         Ok(())
     });
     sim.run().unwrap();
-    assert_eq!(*first.lock().unwrap(), [RAFT_BYTE]);
 }
 
 // req: WIRE-006

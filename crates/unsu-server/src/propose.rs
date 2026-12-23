@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
 use kiyome_raft::openraft::error::{CheckIsLeaderError, ClientWriteError, RaftError};
+use unsu_rpc::GROUP_LEN;
 
 use crate::Server;
 use crate::raft::{Committed, LogEntry, MAX_ENTRY};
@@ -129,6 +130,16 @@ impl Server {
             self.write_entry(entry).await
         })
         .await
+    }
+
+    /// Proposes `id` as the Raft group's (ruling M4d-Q95), under the lane's read guard.
+    ///
+    /// # Errors
+    /// [`ProposeError`] as for [`propose`](Self::propose).
+    #[doc(hidden)]
+    pub async fn propose_group(&self, id: [u8; GROUP_LEN]) -> Result<Committed, ProposeError> {
+        self.propose_entry(LogEntry::Group { id }, self.0.propose_timeout)
+            .await
     }
 
     /// Refuses `entry` before Raft for its size or a halt.

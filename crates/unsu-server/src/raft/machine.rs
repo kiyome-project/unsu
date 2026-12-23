@@ -45,7 +45,10 @@ use unsu_fsm::{
     Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
     check_save, prepare_restore, save_snapshot,
 };
+use unsu_rpc::{GROUP_LEN, group_hex};
 use unsu_state::INSERTING_NODE;
+
+use crate::group::GroupFile;
 
 use super::{
     APPLY_RESTORE_LIMITS, Committed, LogEntry, RESTORE_ARCHIVE_CEILING, SnapshotBuf, TypeConfig,
@@ -192,6 +195,8 @@ struct Inner {
     next: u64,
     /// The open staging of a user restore; its bytes are in [`STAGING`].
     staging: Option<Staging>,
+    /// See [`Machine::group_entry_seen`].
+    group_entry_seen: bool,
 }
 
 /// A user restore being staged (rulings M4c-Q91, Q104).
@@ -259,6 +264,8 @@ pub struct Machine {
     restores: Arc<watch::Sender<u64>>,
     clock: Arc<dyn Clock>,
     writer: Arc<dyn SnapshotWriter>,
+    /// Takes the ID of the first `Group` entry; `None` on a machine without a server.
+    group: Option<GroupFile>,
     /// What a state must save within to be built: the apply ceiling, or a test's.
     snapshot_limits: RestoreLimits,
     /// The checked capture the next build writes (ruling M4d-Q80).
@@ -315,6 +322,7 @@ impl Machine {
                     None => 1,
                 },
                 staging: None,
+                group_entry_seen: false,
             })),
             dir: Arc::from(dir),
             files: Arc::default(),
@@ -324,6 +332,7 @@ impl Machine {
             restores: Arc::new(watch::Sender::new(0)),
             clock,
             writer: Arc::new(ConsulArchive),
+            group: None,
             snapshot_limits: APPLY_RESTORE_LIMITS,
             pending: Arc::default(),
             skipped: Arc::default(),
@@ -379,6 +388,21 @@ impl Machine {
     pub fn with_verified_peers(mut self, verified: bool) -> Self {
         self.verified_peers = verified;
         self
+    }
+
+    /// This machine with `group` taking the first `Group` entry applied (ruling M4d-Q95).
+    #[must_use]
+    pub(crate) fn with_group(mut self, group: GroupFile) -> Self {
+        self.group = Some(group);
+        self
+    }
+
+    /// Whether a `Group` entry was applied since the open, a replay of the log included: with
+    /// nothing purged and no snapshot, `false` proves that the log never named the group (ruling
+    /// M4d-Q95). A user restore does not reset it.
+    #[must_use]
+    pub fn group_entry_seen(&self) -> bool {
+        lock(&self.inner).group_entry_seen
     }
 
     /// The limits of an install from the leader (ruling M4c-Q53): the apply ceiling, not this
@@ -655,6 +679,13 @@ impl Machine {
                 self.drop_staging(inner).map_err(io)?;
                 // unsu text, ruling M4c-Q91
                 Applied::Error(format!("restore {id:032x} is not staged"))
+            }
+            EntryPayload::Normal(LogEntry::Group { id }) => {
+                inner.group_entry_seen = true;
+                if let Some(group) = &self.group {
+                    take_group(group, id);
+                }
+                Applied::None
             }
             EntryPayload::Membership(m) => {
                 inner.membership = StoredMembership::new(Some(log_id), m);
@@ -953,6 +984,17 @@ fn split<'a>(meta: &Meta, data: &'a [u8]) -> Result<Split<'a>, MachineError> {
         .ok_or_else(|| MachineError::ShortStage(id.clone()))?;
     let (archive, stage) = data.split_at(at);
     Ok((base, staged, archive, stage))
+}
+
+/// Takes the `id` of an applied `Group` entry if no ID is known (ruling M4d-Q95 (b)).
+fn take_group(group: &GroupFile, id: [u8; GROUP_LEN]) {
+    let entry = group_hex(&id);
+    if group.keep(id) {
+        tracing::info!(group = %entry, source = "log entry", "Raft group ID taken"); // unsu text
+    } else if let Some(own) = group.group().get().filter(|own| *own != id) {
+        // unsu text
+        tracing::error!(own = %group_hex(&own), %entry, "Raft group entry differs, ignored");
+    }
 }
 
 /// Records `applied` as the answer at `log_id`, with the store index after it.
@@ -1404,6 +1446,49 @@ pub(crate) mod tests {
             .await
             .unwrap();
         m
+    }
+
+    // req: RFT-004, RFT-003
+    #[tokio::test]
+    async fn a_group_entry_is_met_once_and_a_restore_does_not_reset_it() {
+        // ruling: M4d-Q95.
+        let tmp = tempfile::tempdir().unwrap();
+        let raft_dir = tempfile::tempdir().unwrap();
+        let group = GroupFile::open(raft_dir.path()).unwrap();
+        let mut m = applied_to(tmp.path(), 2).await.with_group(group.clone());
+        assert!(!m.group_entry_seen());
+        let entry = |index, entry| Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Normal(entry),
+        };
+        let at = m.store_index();
+        let first = entry(3, LogEntry::Group { id: [1; 16] });
+        let answer = m.apply(vec![first]).await.unwrap();
+        // It takes no store index.
+        let none = |index| Committed {
+            applied: Applied::None,
+            index,
+        };
+        assert_eq!(answer, [none(at)]);
+        assert!(m.group_entry_seen());
+        assert_eq!((group.group().get(), group.stored()), (Some([1; 16]), true));
+
+        // The archive of another machine.
+        let other = tempfile::tempdir().unwrap();
+        let (bytes, _) = applied_to(other.path(), 1).await.save_user().unwrap();
+        let len = u64::try_from(bytes.len()).unwrap();
+        let part = LogEntry::RestorePart {
+            id: 7,
+            offset: 0,
+            bytes,
+        };
+        let restore = entry(5, LogEntry::Restore { id: 7, len });
+        let answers = m.apply(vec![entry(4, part), restore]).await.unwrap();
+        assert!(matches!(answers[1].applied, Applied::None), "{answers:?}");
+        assert!(m.group_entry_seen());
+        let second = entry(6, LogEntry::Group { id: [2; 16] });
+        m.apply(vec![second]).await.unwrap();
+        assert_eq!(group.group().get(), Some([1; 16]));
     }
 
     // req: RFT-003, CAT-001

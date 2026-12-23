@@ -12,7 +12,7 @@
     clippy::indexing_slicing
 )] // each test crate uses a different part
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::future::poll_fn;
 use std::io;
@@ -26,6 +26,10 @@ use std::time::Duration;
 use kiyome_codec::Options;
 use kiyome_core::{Env, IdGen, Rng as _};
 use kiyome_gossip::TurmoilTransport;
+use kiyome_raft::openraft::raft::InstallSnapshotRequest;
+use kiyome_raft::openraft::{
+    BasicNode, CommittedLeaderId, LogId, Membership, SnapshotMeta, StoredMembership, Vote,
+};
 use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
 use kiyome_rpc::{
@@ -38,7 +42,7 @@ use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_config::{Config, Source, Sources, load};
-use unsu_server::raft::Committed;
+use unsu_server::raft::{Committed, TypeConfig};
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, Server, ServerNode, ServerOptions};
 use unsu_structs::{
     Coordinate, CoordinateCoordinate, DirEntry, KVSRequest, RegisterRequest, Session,
@@ -54,6 +58,8 @@ pub const ELECTION_MIN: Duration = Duration::from_secs(1);
 pub const ELECTION_MAX: Duration = Duration::from_secs(2);
 /// `unsu_rpc::RAFT_BYTE`.
 const RAFT_BYTE: u8 = 0x55;
+/// The type byte, the group ID and the frame length of a `0x55` connection (ruling M4d-Q94).
+const HEAD: usize = 1 + unsu_rpc::GROUP_LEN + 4;
 
 pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -163,7 +169,8 @@ pub type Frames = Arc<Mutex<Vec<u32>>>;
 pub type Accepted = Arc<Mutex<Vec<(IpAddr, u8)>>>;
 
 /// [`TurmoilNet`] whose accepted connections record the length of a `0x55` request frame
-/// (`kiyome_raft::network`: one big-endian `u32` length, then the frame; one per connection),
+/// (the 16 bytes of the group ID, then `kiyome_raft::network`: one big-endian `u32` length and
+/// the frame; one per connection),
 /// and their peer IP and first byte.
 #[derive(Clone, Default)]
 pub struct TapNet(Option<(Frames, Accepted)>);
@@ -207,17 +214,17 @@ impl AsyncRead for Tap {
     ) -> Poll<io::Result<()>> {
         let before = buf.filled().len();
         let r = Pin::new(&mut self.io).poll_read(cx, buf);
-        if self.taps.is_some() && self.head.len() < 5 {
+        if self.taps.is_some() && self.head.len() < HEAD {
             let new = &buf.filled()[before..];
-            let take = new.len().min(5 - self.head.len());
+            let take = new.len().min(HEAD - self.head.len());
             let first = self.head.is_empty() && take > 0;
             self.head.extend_from_slice(&new[..take]);
             let (frames, accepted, ip) = self.taps.as_ref().unwrap();
             if first {
                 accepted.lock().unwrap().push((*ip, self.head[0]));
             }
-            if self.head.len() == 5 && self.head[0] == RAFT_BYTE {
-                let len = u32::from_be_bytes(self.head[1..5].try_into().unwrap());
+            if self.head.len() == HEAD && self.head[0] == RAFT_BYTE {
+                let len = u32::from_be_bytes(self.head[HEAD - 4..].try_into().unwrap());
                 frames.lock().unwrap().push(len);
             }
         }
@@ -892,6 +899,35 @@ pub fn archive_with(index: u64, kv: &[(String, Vec<u8>)]) -> Vec<u8> {
         0,
     );
     fsm.save(Vec::new(), &meta, 0).unwrap()
+}
+
+/// A snapshot of `index` in one chunk, as `leader` sends it in term `term`, whose membership is
+/// `voters`; it holds the key `installed`.
+pub fn install(
+    leader: u128,
+    term: u64,
+    index: u64,
+    voters: &[u128],
+) -> InstallSnapshotRequest<TypeConfig> {
+    let nodes = voters
+        .iter()
+        .map(|id| (*id, BasicNode::new(format!("s{id}:8300"))));
+    let membership = Membership::new(
+        vec![voters.iter().copied().collect::<BTreeSet<_>>()],
+        nodes.collect::<BTreeMap<_, _>>(),
+    );
+    let last = LogId::new(CommittedLeaderId::new(term, leader), index);
+    InstallSnapshotRequest {
+        vote: Vote::new_committed(term, leader),
+        meta: SnapshotMeta {
+            last_log_id: Some(last),
+            last_membership: StoredMembership::new(Some(last), membership),
+            snapshot_id: format!("0-{term}-{index}-1"),
+        },
+        offset: 0,
+        data: archive_with(index, &[("installed".into(), b"v".to_vec())]),
+        done: true,
+    }
 }
 
 /// `len` incompressible bytes from a `SeededRng` seeded with `seed`.

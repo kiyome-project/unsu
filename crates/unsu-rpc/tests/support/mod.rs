@@ -24,14 +24,15 @@ use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use tokio_util::compat::{Compat, FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
 use tokio_util::sync::CancellationToken;
 use unsu_rpc::{
-    LISTENER_BUDGET, RaftConnector, Route, authorize_server_conn, dispatch_table, session_config,
+    GROUP_LEN, Group, LISTENER_BUDGET, RaftConnector, Route, authorize_server_conn, dispatch_table,
+    session_config,
 };
 
 /// The listener's port in the simulation (`rpc.md` §1: 8300 in the reference cluster).
@@ -67,6 +68,8 @@ pub struct Server {
     pub streams: Arc<Mutex<Vec<StreamReport>>>,
     /// Each Raft connection's TLS info and serve outcome.
     pub raft: Arc<Mutex<Vec<RaftServed>>>,
+    /// The group ID each authorized Raft connection carried.
+    pub groups: Arc<Mutex<Vec<[u8; GROUP_LEN]>>>,
     /// Each `Route::Rpc` session: the bytes the server read after the type byte, and
     /// `serve_session`'s result.
     pub sessions: Arc<Mutex<Vec<Session>>>,
@@ -122,7 +125,7 @@ impl AsyncWrite for Tap {
 }
 
 /// Serves `Route::Rpc` with `router` under `session_config(..)`, and `Route::Raft` with
-/// `authorize_server_conn` and `kiyome_raft::network::serve` when a Raft node is given.
+/// `authorize_server_conn` and [`Server::serve_raft`] when a Raft node is given.
 #[derive(Clone)]
 pub struct Serving<R> {
     router: R,
@@ -155,7 +158,7 @@ impl<R: Router> Handler<Route> for Serving<R> {
                 let name = ServerName::try_from(SERVER_NAME).unwrap();
                 let r =
                     match authorize_server_conn(tls.as_ref(), &name, self.verify_server_hostname) {
-                        Ok(()) => kiyome_raft::network::serve(raft, conn.io).await,
+                        Ok(()) => self.server.serve_raft(raft, conn.io).await,
                         Err(reason) => Err(std::io::Error::new(
                             std::io::ErrorKind::PermissionDenied,
                             reason,
@@ -189,6 +192,18 @@ impl<R: Router> Setup<R> {
 }
 
 impl Server {
+    /// Reads the group ID in front of the frame, then serves the frame.
+    async fn serve_raft(
+        &self,
+        raft: &Raft<KvConfig>,
+        mut io: kiyome_rpc::BoxIo,
+    ) -> std::io::Result<()> {
+        let mut group = [0; GROUP_LEN];
+        io.read_exact(&mut group).await?;
+        self.groups.lock().unwrap().push(group);
+        kiyome_raft::network::serve(raft, io).await
+    }
+
     /// Starts host `server` listening on [`PORT`] with `dispatch_table()`.
     pub fn start<R: Router>(sim: &mut turmoil::Sim<'_>, setup: Setup<R>) -> Self {
         let server = Self::default();
@@ -263,6 +278,7 @@ pub async fn raft_node(path: PathBuf) -> Raft<KvConfig> {
         net: TurmoilNet,
         tls: None,
         timeout: LONG,
+        group: Group::default(),
     });
     let config = Config {
         heartbeat_interval: 50,
@@ -554,6 +570,7 @@ pub fn connector(tls: Option<Arc<ClientConfig>>) -> RaftConnector<TurmoilNet> {
         net: TurmoilNet,
         tls: tls.map(|c| client_tls(c, true)),
         timeout: LONG,
+        group: Group::default(),
     }
 }
 

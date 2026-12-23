@@ -30,7 +30,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use tracing::instrument::WithSubscriber as _;
 use unsu_fsm::DEFAULT_RESTORE_LIMITS;
-use unsu_rpc::RaftConnector;
+use unsu_rpc::{GROUP_LEN, Group, RaftConnector};
 use unsu_server::raft::{MAX_ENTRY, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 use unsu_server::{ProposeError, Server, ServerOptions, StartError};
 use unsu_state::KvRead as _;
@@ -450,15 +450,24 @@ fn unspecified_advertise_address_refuses_start() {
     assert_eq!(opts.unwrap().rpc_addr, "192.0.2.9:8300");
 }
 
-/// Opens a `0x55` connection to `s1` and sends `bytes` after the type byte.
+/// Opens a `0x55` connection to `s1` and sends `bytes` after the type byte and a group ID of
+/// zeros.
 async fn raft_conn(bytes: &[u8]) -> turmoil::net::TcpStream {
     let mut s = turmoil::net::TcpStream::connect(("s1", PORT))
         .await
         .unwrap();
     s.write_all(&[0x55]).await.unwrap();
+    s.write_all(&[0; GROUP_LEN]).await.unwrap();
     // The server may close first: write errors are expected.
     let _ = s.write_all(bytes).await;
     s
+}
+
+/// The group of `s`, so it serves a candidate that is no member of its own (ruling M4d-Q96).
+fn group_of(s: &Server) -> Group {
+    let group = Group::default();
+    assert!(group.set(s.group().unwrap()));
+    group
 }
 
 /// Whether the server closed `s` within `within`.
@@ -569,6 +578,7 @@ fn idle_raft_connections_hold_no_budget() {
             net: TurmoilNet,
             tls: None,
             timeout: Duration::from_secs(5),
+            group: group_of(&s),
         };
         // The frame names s1's own id (kiyome-raft v0.10 refuses a frame for another node).
         let target = s.metrics().borrow().id;
@@ -612,6 +622,7 @@ fn unauthorized_raft_connection_takes_no_permits() {
         let mut io =
             kiyome_rpc::dial(&TurmoilNet, &addr(1), &preamble, Duration::from_secs(5)).await?;
         // The prefix of a 1 MiB frame: refused before it is read, so no permit is taken.
+        let _ = io.write_all(&[0; GROUP_LEN]).await;
         let _ = io.write_all(&(1_u32 << 20).to_be_bytes()).await;
         let _ = io.flush().await;
         let mut buf = [0u8; 1];
@@ -675,11 +686,13 @@ fn a_vote_for_another_node_id_is_refused() {
     sim.client("test", async move {
         c.started().await?;
         c.wait_leader(&[1]).await?;
-        let own = c.server(1).unwrap().metrics().borrow().id;
+        let s = c.server(1).unwrap();
+        let own = s.metrics().borrow().id;
         let plain = || RaftConnector {
             net: TurmoilNet,
             tls: None,
             timeout: Duration::from_secs(5),
+            group: group_of(&s),
         };
         assert!(!vote(plain(), own + 1).await);
         assert!(vote(plain(), own).await);
@@ -702,7 +715,8 @@ fn verify_incoming_server_refuses_plain_raft_and_rpc() {
         c.started().await?;
         c.wait_leader(&[1]).await?;
         // The frames name s1's own id (kiyome-raft v0.10 refuses a frame for another node).
-        let target = c.server(1).unwrap().metrics().borrow().id;
+        let server = c.server(1).unwrap();
+        let target = server.metrics().borrow().id;
         // rpc.md §8.1: with verify_incoming a plain `0x55` is refused at once ...
         let mut s = raft_conn(&[]).await;
         assert!(closed_within(&mut s, Duration::from_secs(1)).await);
@@ -710,6 +724,7 @@ fn verify_incoming_server_refuses_plain_raft_and_rpc() {
             net: TurmoilNet,
             tls: None,
             timeout: Duration::from_secs(5),
+            group: group_of(&server),
         };
         assert!(!vote(plain, target).await);
         // ... and so is a plain `0x04` session.
@@ -735,6 +750,7 @@ fn verify_incoming_server_refuses_plain_raft_and_rpc() {
                 server_name: ServerName::try_from("server.dc1.consul")?.to_owned(),
             }),
             timeout: Duration::from_secs(5),
+            group: group_of(&server),
         };
         assert!(vote(tls, target).await);
         Ok(())
