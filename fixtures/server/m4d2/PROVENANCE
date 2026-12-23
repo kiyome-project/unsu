@@ -1,0 +1,39 @@
+M4d-2 task 16 (Step 1) observations of the Consul 2.1.1 reference binary, recorded for docs/protocol/rpc.md (9.19), server.md
+(9.1, 9.3, 11) and http-api.md (7.4) on 2026-12-23 by the protocol team. Black-box runs only: no Consul source, release notes or
+changelogs were read.
+
+Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (as devenv/compose.yaml)
+Probe image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d (3.15-slim; python -I,
+  standard library only)
+Build: none. Nothing is compiled, so there is no WORK directory (fixtures/server/m4d keeps its mimic build in one).
+Network: podman --internal, static addresses, joins by address, nothing published, no container on a network with egress:
+  unsu_m4d2   10.89.254.0/24  servers s1-s5 at .11-.15, solo at .21, the probe at .50
+  run.sh stops before creating it if another podman network holds 10.89.254.0/24.
+Containers: all named m4d2-* (m4d2-s1 .. m4d2-s5, m4d2-solo, m4d2-probe).
+Configuration: conf/common.hcl (every server: datacenter unsu-ref, log_level debug, client_addr 0.0.0.0, server), conf/cluster.hcl
+  (s1-s5: retry_join by address to .11-.13); run.sh adds -node, -node-id (00000000-0000-4000-8000-0000000000<last octet>), -bind and,
+  for s1-s3 and solo, -bootstrap-expect=3.
+Clocks: host clock; every time is UTC.
+
+run.sh ITEM RUN   ITEM a | bc; writes logs/ITEM-RUN.txt
+  a    solo (bootstrap_expect 3, joins nobody, so never a leader): Status.RaftStats at 3, 10, 30 and 75 s after start, and with body
+       80; then s1-s3: the leader is paused (podman pause) for 4 s and a follower is called 1 s before, 1.5 s and 3 s into the
+       pause, and 0.5 s and 3 s after it
+  bc   items b and c of the brief in one run: s1-s3; PUT autopilot configuration (ServerStabilizationTime 300s,
+       CleanupDeadServers false); s4 and s5 join 310 s after the leader was seen (server.md 9.5: a younger autopilot state
+       counts the stabilisation time as 0); then watch phases of 30 to 40 s each: all five up, s5 killed (SIGKILL), a voter
+       killed (s3, or s2 when s3 leads), `consul force-leave -prune` of that voter on s1
+m4d2_probe.py     `raw` (m4d_probe.py's), `at` (raw calls at given times), `http` (urllib requests to port 8500), `watch` (autopilot
+                  state, autopilot health and raft configuration over HTTP, and Operator.ServerHealth over 0x04, all on s1,
+                  about every 0.3 s; a line set per change, then the last full answers); imports fixtures/server/m4d/m4d_probe.py,
+                  fixtures/wire/rpc-port/rpc_probe.py and .../rpc-behaviour/m4c_probe.py, unchanged
+teardown.sh       removes the containers m4d2-* and the network unsu_m4d2, and nothing else
+
+Runs: two of each item (a-1, a-2, bc-1, bc-2), each on fresh containers; teardown.sh runs at the start and the end of every run.
+bc-1 was recorded again with the final script, whose c2 watch starts 3 s before the force-leave (the first take started it after
+the command returned and missed the change); the first take is not kept. Item a's code did not change after a-1 and a-2.
+
+Known limits:
+- Every autopilot read is made on s1, which forwards to the leader when it is a follower.
+- `podman pause` returns about 0.1 s after the planned start, so "1.5 s into the pause" is about 1.4 s after the server stopped.
+- The watch reads are about 0.3 s apart plus their own time; a state shorter than that may be missed.
