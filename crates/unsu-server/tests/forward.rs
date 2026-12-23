@@ -33,8 +33,9 @@ use unsu_structs::{
 const AT_ONCE: Duration = Duration::from_millis(10);
 /// `performance.rpc_hold_timeout` by default (config.md §5.7).
 const HOLD: Duration = Duration::from_secs(7);
-/// openraft's heartbeat at `raft_multiplier` 1 (ruling M4d-Q68).
-const HEARTBEAT: Duration = Duration::from_millis(20);
+/// openraft's heartbeat at `raft_multiplier` 1 (rulings M4c-Q13, M4d-Q69); `Cluster::start` runs
+/// no contact ticker, so this is a follower's contact cadence here.
+const HEARTBEAT: Duration = Duration::from_millis(100);
 /// rpc.md §9.3: the `No cluster leader` error.
 const NO_LEADER: &str = "No cluster leader";
 /// rpc.md §9.4: the follower's one prefix.

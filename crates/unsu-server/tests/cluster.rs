@@ -21,7 +21,7 @@ use support::{
     register, rpc, sim, wait_until,
 };
 use unsu_server::ProposeError;
-use unsu_server::raft::UNSU_RAFT_FRAME;
+use unsu_server::raft::{MAX_ENTRY, UNSU_RAFT_FRAME};
 use unsu_state::KvRead as _;
 use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
 
@@ -643,6 +643,34 @@ fn write_reset_while_queued_in_the_lane_still_applies() {
         }
         let s = c.server(leader).unwrap();
         wait_until("the set", || s.reader().snapshot().kv_get("s").0.is_some()).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-002, RFT-006
+#[test]
+fn large_entry_commits_within_the_append_entries_deadline() {
+    // openraft uses its heartbeat interval as each `AppendEntries` deadline: 100 ms at
+    // `raft_multiplier` 1 (rulings M4c-Q13, Q29, M4d-Q69). A 30 ms link (a 60 ms round trip)
+    // fits it; the 20 ms of M4d-Q68 did not. turmoil models latency, not bandwidth, so the round
+    // trip stands for a large frame's send time.
+    let mut sim = turmoil::Builder::new()
+        .simulation_duration(Duration::from_secs(120))
+        .tick_duration(TICK)
+        .min_message_latency(Duration::from_millis(30))
+        .max_message_latency(Duration::from_millis(30))
+        .rng_seed(7)
+        .build();
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&c.all()).await?;
+        // ruling: M4c-Q29: one entry near the largest proposed.
+        let value = vec![b'x'; MAX_ENTRY - (4 << 10)];
+        c.propose(&c.all(), kv_set("big", value)).await?;
+        let s = c.converged(&c.all()).await?;
+        assert!(s.kv_get("big").0.is_some());
         Ok(())
     });
     sim.run().unwrap();

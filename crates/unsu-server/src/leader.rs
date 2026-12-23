@@ -95,6 +95,16 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
             let lan = Arc::clone(&ctx.lan);
             async move { new_leader_event(&*lan) }
         });
+        spawn(&ctx.state, &l, t, "contact-ticker", {
+            let s = &ctx.server;
+            let tick = unsu_config::raft_timings(&s.0.config).0.contact_tick_ms;
+            contact_ticker(
+                s.clone(),
+                Arc::clone(&s.0.clock),
+                Duration::from_millis(tick),
+                t.token.clone(),
+            )
+        });
         // M4d-2's subsystems, in server.md §4's order (ruling M4d-Q48).
         spawn(&ctx.state, &l, t, "tombstone-gc", {
             let s = &ctx.server;
@@ -234,6 +244,35 @@ async fn revoke(clock: &dyn Clock, t: Held) {
         () = clock.sleep(REVOKE_GRACE) => {
             // unsu text
             warn!(remaining = t.tracker.len(), "leader subsystems still running after revoke");
+        }
+    }
+}
+
+/// The contact ticker (ruling M4d-Q69): sends a heartbeat every `every` while leading, so a
+/// quiet follower's last contact stays at about `every` (at most 100 ms) below the 200 ms
+/// autopilot threshold, while openraft's own heartbeat, which is also each `AppendEntries`
+/// deadline, stays `N × 100 ms` (M4c-Q13, Q29). It skips while a leadership transfer holds
+/// heartbeats paused (M4c-Q139): openraft's trigger ignores that pause. A trigger error, Raft
+/// stopped or failed, ends it with one line.
+async fn contact_ticker(
+    server: Server,
+    clock: Arc<dyn Clock>,
+    every: Duration,
+    stop: CancellationToken,
+) {
+    while stop.run_until_cancelled(clock.sleep(every)).await.is_some() {
+        if server.heartbeats_paused() {
+            continue;
+        }
+        let trigger = server.0.raft.trigger();
+        match stop.run_until_cancelled(trigger.heartbeat()).await {
+            Some(Ok(())) => {}
+            None => return,
+            Some(Err(e)) => {
+                // unsu text
+                warn!(error = %e, "contact ticker stopped");
+                return;
+            }
         }
     }
 }
@@ -429,6 +468,83 @@ mod tests {
         let st = Arc::clone(&state);
         follow(leadership, restores, leader, st, clock, |_| {}).await;
         assert_eq!(state.establishments.load(Ordering::SeqCst), 0);
+    }
+
+    // req: RFT-005, RFT-006
+    #[test]
+    fn contact_ticker_keeps_followers_under_the_threshold() {
+        use crate::support::{Cluster, Opts, SimClock, capture, sim, wait_until};
+
+        let mut sim = sim(120);
+        // config.md §9.7: the default multiplier, so openraft's heartbeat is 500 ms.
+        let opts = Opts {
+            performance: "raft_multiplier = 5".into(),
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 3, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let followers: Vec<Server> = c
+                .all()
+                .into_iter()
+                .filter(|i| *i != l)
+                .map(|i| c.server(i).unwrap())
+                .collect();
+            // The largest contact age of the followers over `d`, sampled every 10 ms.
+            let worst = |d: Duration| {
+                let followers = followers.clone();
+                async move {
+                    let end = tokio::time::Instant::now() + d;
+                    let mut worst = Duration::ZERO;
+                    while tokio::time::Instant::now() < end {
+                        for f in &followers {
+                            worst = worst.max(f.contact_age());
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    worst
+                }
+            };
+            // Without the ticker, a quiet follower's contact ages to the 500 ms heartbeat.
+            assert!(worst(Duration::from_secs(2)).await > Duration::from_millis(400));
+            let tick = unsu_config::raft_timings(&s.0.config).0.contact_tick_ms;
+            assert_eq!(tick, 100);
+            let logs = capture::Logs::default();
+            let stop = CancellationToken::new();
+            let ticker = tokio::spawn(tracing::instrument::WithSubscriber::with_subscriber(
+                contact_ticker(
+                    s.clone(),
+                    Arc::new(SimClock::new(0)),
+                    Duration::from_millis(tick),
+                    stop.clone(),
+                ),
+                logs.clone(),
+            ));
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            // ruling M4d-Q69: at most the tick, plus the link.
+            let with_ticker = worst(Duration::from_secs(3)).await;
+            assert!(with_ticker <= Duration::from_millis(110), "{with_ticker:?}");
+            // ruling M4c-Q139: a transfer's pause holds, the ticker included.
+            *s.0.heartbeat_pauses.lock().unwrap() += 1;
+            s.0.raft.runtime_config().heartbeat(false);
+            assert!(worst(Duration::from_secs(1)).await > Duration::from_millis(800));
+            *s.0.heartbeat_pauses.lock().unwrap() -= 1;
+            s.0.raft.runtime_config().heartbeat(true);
+            // A stopped Raft ends it, with one line.
+            s.0.raft.shutdown().await?;
+            wait_until("the ticker ends", || ticker.is_finished()).await?;
+            let stopped = logs
+                .lines()
+                .into_iter()
+                .filter(|l| l.contains("contact ticker stopped"))
+                .count();
+            assert_eq!(stopped, 1);
+            assert!(!stop.is_cancelled());
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     // req: ARC-3

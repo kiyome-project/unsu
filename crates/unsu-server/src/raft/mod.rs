@@ -42,8 +42,8 @@ kiyome_raft::openraft::declare_raft_types!(
 );
 
 /// The largest Raft frame unsu sends: one crosses a 1 Gbit/s link well
-/// inside the 100 ms heartbeat of the default `raft_multiplier` 5 (ruling
-/// M4d-Q68).
+/// inside the 100 ms heartbeat of `raft_multiplier` 1, which openraft also
+/// uses as each `AppendEntries` deadline (rulings M4c-Q13, M4d-Q69).
 // ruling: M4c-Q29
 pub const UNSU_RAFT_FRAME: u32 = 4 << 20;
 

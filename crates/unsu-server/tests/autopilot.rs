@@ -594,23 +594,22 @@ fn bootstrap_writes_the_default_autopilot_config() {
     sim.run().unwrap();
 }
 
-// req: RFT-005, RFT-006
-#[test]
-fn quiet_cluster_stays_healthy_at_the_default_multiplier() {
-    let mut sim = sim(180);
-    // config.md §9.7: 5 is the default; the heartbeat is 100 ms there (ruling M4d-Q68), so a
-    // quiet follower's last contact stays under the 200 ms threshold.
+/// A quiet 3-server cluster at `raft_multiplier` `n` stays healthy for 30 s: openraft's own
+/// heartbeat is `n` × 100 ms, and the leader's contact ticker keeps each follower's last contact
+/// at most 100 ms, under the 200 ms threshold (ruling M4d-Q69).
+fn quiet_cluster_stays_healthy(n: u32) {
+    let mut sim = sim(240);
     let opts = NodeOpts {
-        performance: "raft_multiplier = 5".into(),
+        performance: format!("raft_multiplier = {n}"),
         ..three("")
     };
     let c = Cluster::start_nodes(&mut sim, &opts);
     sim.client("test", async move {
-        let (leader, _) = up(&c).await?;
+        let (leader, followers) = up(&c).await?;
         let (first, _) = health_until(leader, false, 4 * INTERVAL, all_healthy(3)).await?;
         let since = stable(&first);
         let end = Instant::now() + Duration::from_secs(30);
-        let mut reads = 0;
+        let (mut reads, mut worst) = (0, Duration::ZERO);
         while Instant::now() < end {
             let (reply, _) = health(leader, false).await?;
             assert_eq!(
@@ -619,11 +618,34 @@ fn quiet_cluster_stays_healthy_at_the_default_multiplier() {
                 "{reply:?}"
             );
             assert_eq!(stable(&reply), since);
+            // The health tick samples every 2 s, at a fixed phase in the simulation; the
+            // followers' own `LastContact` (rpc.md §9.19), read every 25 ms, shows the whole
+            // sawtooth.
+            for f in &followers {
+                let stats: RaftStats = de(&rpc(&addr(*f), "Status.RaftStats", &[0x80]).await?);
+                worst = worst.max(parse_go(&stats.last_contact).unwrap());
+            }
             reads += 1;
-            tokio::time::sleep(INTERVAL / 8).await;
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        assert!(reads >= 100, "{reads}");
+        assert!(reads >= 500, "{reads}");
+        // ruling M4d-Q69: the contact tick (100 ms) plus the link, under the 200 ms threshold.
+        assert!(worst <= Duration::from_millis(110), "{worst:?}");
         Ok(())
     });
     sim.run().unwrap();
+}
+
+// req: RFT-005, RFT-006
+#[test]
+fn quiet_cluster_stays_healthy_at_the_default_multiplier() {
+    // config.md §9.7: 5 is the default.
+    quiet_cluster_stays_healthy(5);
+}
+
+// req: RFT-005, RFT-006
+#[test]
+fn quiet_cluster_stays_healthy_at_multiplier_10() {
+    // config.md §9.7: 10 is the largest; openraft's heartbeat is 1 s there.
+    quiet_cluster_stays_healthy(10);
 }

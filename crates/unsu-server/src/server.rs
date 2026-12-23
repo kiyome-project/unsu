@@ -1029,6 +1029,7 @@ mod tests {
         // ruling: M4c-Q49: config.md §9.2's defaults keep 10240 + 16384 entries.
         let t = RaftTimings {
             heartbeat_ms: 100,
+            contact_tick_ms: 20,
             election_min_ms: 1000,
             election_max_ms: 2000,
             install_snapshot_timeout_ms: 1000,
