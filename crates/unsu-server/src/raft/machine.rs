@@ -1153,6 +1153,23 @@ fn pairs(dir: &Path) -> io::Result<Vec<u64>> {
     Ok(pairs)
 }
 
+/// Whether `dir` holds a complete snapshot pair, readable or not, of anything applied; changes
+/// nothing.
+pub(crate) fn has_pair(dir: &Path) -> io::Result<bool> {
+    if !dir.try_exists()? {
+        return Ok(false);
+    }
+    let nothing = |json: &[u8]| {
+        serde_json::from_slice::<Meta>(json).is_ok_and(|meta| meta.last_log_id.is_none())
+    };
+    for n in pairs(dir)? {
+        if path(dir, n, "snap").try_exists()? && !nothing(&fs::read(path(dir, n, "json"))?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Removes what an interrupted write or removal left in `dir`: temporary
 /// files, either file of a pair without the other, and a `.stage` without
 /// its pair (ruling M4c-Q104).
@@ -1446,6 +1463,27 @@ pub(crate) mod tests {
             .await
             .unwrap();
         m
+    }
+
+    // req: RFT-004, RFT-003
+    #[tokio::test]
+    async fn a_pair_counts_when_it_holds_anything_applied() {
+        // ruling: M4d-Q113.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        assert!(!has_pair(&dir.join("missing")).unwrap());
+        // Half a pair, and one of a server that applied nothing.
+        fs::write(path(dir, 9, "snap"), b"x").unwrap();
+        applied_to(dir, 0).await.build_snapshot().await.unwrap();
+        assert_eq!(pairs(dir).unwrap().len(), 1);
+        fs::write(path(dir, 8, "json"), b"x").unwrap();
+        assert!(!has_pair(dir).unwrap());
+        // One that does not read may hold anything.
+        fs::write(path(dir, 8, "snap"), b"x").unwrap();
+        assert!(has_pair(dir).unwrap());
+        remove_pair(dir, 8).unwrap();
+        applied_to(dir, 2).await.build_snapshot().await.unwrap();
+        assert!(has_pair(dir).unwrap());
     }
 
     // req: RFT-004, RFT-003

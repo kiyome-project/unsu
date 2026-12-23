@@ -14,7 +14,7 @@ use kiyome_raft::openraft::raft::AppendEntriesResponse;
 use kiyome_raft::openraft::{BasicNode, Raft, SnapshotMeta};
 use kiyome_rpc::rustls::pki_types::ServerName;
 use kiyome_rpc::{Body, ChargedReply, Conn, ErrorReply, Handler, ListenerConfig, serve_session};
-use tokio::io::{AsyncRead, AsyncReadExt as _};
+use tokio::io::AsyncReadExt as _;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{
@@ -23,7 +23,7 @@ use unsu_rpc::{
 };
 
 use crate::Server;
-use crate::group::{GroupFile, follows_member, serves};
+use crate::group::{GroupFile, follows_member, is_voter, serves};
 use crate::grpc_conn::serve_grpc;
 use crate::raft::{TypeConfig, UNSU_RAFT_FRAME};
 use crate::server::Inner;
@@ -68,8 +68,13 @@ pub(crate) struct Serving {
     raft_budget: Arc<Semaphore>,
     /// Open `0x55` connections by peer IP.
     raft_ips: IpSlots,
-    /// The peer IPs whose refusal for another group is logged (ruling M4d-Q96).
-    refused: Arc<Mutex<HashSet<IpAddr>>>,
+    /// Held by the one Raft request that runs while this server knows no group ID (ruling
+    /// M4d-Q96): from the check of the frame until its ID is taken. What holds it waits for this
+    /// server's Raft core and state machine only, so neither may ever wait for it.
+    unnamed: Arc<tokio::sync::Mutex<()>>,
+    /// The peers whose refusal is logged: for another group, and as this voter knows no ID.
+    foreign: Arc<LoggedPeers>,
+    unknown: Arc<LoggedPeers>,
     /// The name a Raft peer's certificate must carry, and whether it is checked (rpc.md §8.3).
     name: ServerName<'static>,
     verify_server_hostname: bool,
@@ -94,7 +99,9 @@ impl Serving {
             budget,
             raft_budget,
             raft_ips: Arc::default(),
-            refused: Arc::default(),
+            unnamed: Arc::default(),
+            foreign: Arc::default(),
+            unknown: Arc::default(),
             // Without TLS no name is checked.
             name: tls.map_or(ServerName::IpAddress(Ipv4Addr::UNSPECIFIED.into()), |t| {
                 t.server_name.clone()
@@ -155,10 +162,13 @@ impl Serving {
             .ok_or("too many Raft connections from this address")?;
         // (b) The peer's certificate name, before any byte is read (rpc.md §8.3).
         authorize_server_conn(conn.tls.as_ref(), &self.name, self.verify_server_hostname)?;
-        let (raft, group, requests) = self
+        let (raft, group, requests, stop) = self
             .server
             .upgrade()
-            .map(|s| (s.raft.clone(), s.group.clone(), s.raft_requests.clone()))
+            .map(|s| {
+                let requests = s.raft_requests.clone();
+                (s.raft.clone(), s.group.clone(), requests, s.stop.clone())
+            })
             .ok_or("server stopped")?;
         // (c) The group ID and the length prefix within the handshake timeout.
         let (mut read, write) = tokio::io::split(conn.io);
@@ -194,13 +204,34 @@ impl Serving {
         let replayed = std::io::Cursor::new(prefix).chain(read.take(u64::from(len)));
         let served = async {
             let mut write = write;
-            let peer = conn.peer;
-            let request = self.request(&raft, &group, theirs, peer, replayed).await?;
-            // A task of its own, with its slot and budget: the deadline of the connection ends
-            // neither a long install nor the ID that follows it. The server's stop waits for it.
+            let mut replayed = replayed;
+            let frame = read_frame(&mut replayed).await;
+            let envelope: Envelope<TypeConfig> = frame.map_err(|e| e.to_string())?;
+            check_target(&envelope, &raft.metrics().borrow().id).map_err(|e| e.to_string())?;
+            // Before the ID is known, one request at a time. The deadline and the server's stop
+            // end the wait, and with it the slot and the budget.
+            let mut alone = None;
+            if group.group().get().is_none() {
+                let lock = Arc::clone(&self.unnamed).lock_owned();
+                alone = Some(
+                    stop.run_until_cancelled(lock)
+                        .await
+                        .ok_or("server stopped")?,
+                );
+            }
+            // The request before this one gave the ID, which never changes.
+            if group.group().get().is_some() {
+                alone = None;
+            }
+            let request = envelope.request;
+            let joining = self
+                .admit(&raft, &group, theirs, conn.peer, &request)
+                .await?;
+            // A task of its own, with all it holds: the deadline of the connection ends neither a
+            // long install nor the ID that follows it. The server's stop waits for it.
             let run = async move {
-                let _held = (slot, permits);
-                run(raft, group, theirs, peer, request).await
+                let _held = (slot, permits, alone);
+                run(raft, group, theirs, conn.peer, request, joining).await
             };
             let response = requests.spawn(run).await.map_err(|e| e.to_string())?;
             let written = write_frame(&mut write, &response).await;
@@ -220,45 +251,40 @@ impl Serving {
         served
     }
 
-    /// Reads the request, for [`run`], and refuses it unless [`serves`] lets it (ruling M4d-Q96).
+    /// Refuses `request` unless [`serves`] lets it (ruling M4d-Q96). For [`run`]: the newest
+    /// snapshot of this server, if the request can make it part of the sender's group: it knows no
+    /// ID, the sender has one, and it is no voter yet.
     ///
     /// Not `kiyome_raft::network::serve_with`: the vote in the frame decides before Raft runs.
-    async fn request(
+    async fn admit(
         &self,
         raft: &Raft<TypeConfig>,
         group: &GroupFile,
         theirs: Option<[u8; GROUP_LEN]>,
         peer: SocketAddr,
-        mut read: impl AsyncRead + Unpin,
-    ) -> Result<Admitted, String> {
-        let me = raft.metrics().borrow().id;
-        let envelope: Envelope<TypeConfig> =
-            read_frame(&mut read).await.map_err(|e| e.to_string())?;
-        check_target(&envelope, &me).map_err(|e| e.to_string())?;
-        // The snapshot sent, for a server that knows no ID yet.
-        let (vote, mut installs) = match &envelope.request {
-            RaftRequest::Append(rpc) => (rpc.vote, None),
-            RaftRequest::Vote(rpc) => (rpc.vote, None),
-            RaftRequest::Snapshot(rpc) => (rpc.vote, Some(rpc.meta.clone())),
-        };
-        // Read again: it may have become known while the frame arrived.
+        request: &RaftRequest<TypeConfig>,
+    ) -> Result<Option<Meta>, String> {
         let own = group.group().get();
-        if own != theirs {
-            let state = raft.with_raft_state(move |st| {
-                let members = st.membership_state.effective().membership();
-                // New to a server that is no voter.
-                let voter = members.voter_ids().any(|id| id == me);
-                let installs = installs.filter(|meta| !voter && st.snapshot_meta != *meta);
-                let served = serves(own, theirs, vote.leader_id.node_id, members, me);
-                (served, installs)
-            });
-            let (served, new) = state.await.map_err(|e| e.to_string())?;
-            if !served {
-                return Err(self.other_group(peer, own, theirs));
-            }
-            installs = new;
+        if own == theirs {
+            return Ok(None);
         }
-        Ok((envelope.request, installs))
+        let me = raft.metrics().borrow().id;
+        let vote = match request {
+            RaftRequest::Append(rpc) => rpc.vote,
+            RaftRequest::Vote(rpc) => rpc.vote,
+            RaftRequest::Snapshot(rpc) => rpc.vote,
+        };
+        let state = raft.with_raft_state(move |st| {
+            let members = st.membership_state.effective().membership();
+            let joining = own.is_none() && !is_voter(members, me);
+            let served = serves(own, theirs, vote.leader_id.node_id, members, me);
+            (served, joining.then(|| st.snapshot_meta.clone()))
+        });
+        let (served, joining) = state.await.map_err(|e| e.to_string())?;
+        if served {
+            return Ok(joining);
+        }
+        Err(self.other_group(peer, own, theirs))
     }
 
     /// Logs a connection closed for its group ID, once per peer IP, and says why it is closed.
@@ -269,12 +295,40 @@ impl Serving {
         theirs: Option<[u8; GROUP_LEN]>,
     ) -> String {
         let hex = |id: Option<_>| id.map_or_else(|| "unknown".to_owned(), |id| group_hex(&id));
-        let mut logged = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
-        if logged.len() < REFUSED_LOGGED && logged.insert(peer.ip().to_canonical()) {
+        let other = hex(theirs);
+        if own.is_some() {
+            if self.foreign.first(peer.ip()) {
+                // unsu text
+                tracing::warn!(own = %hex(own), %other, %peer, "Raft connection from another group refused");
+            }
+        } else if self.unknown.first(peer.ip()) {
             // unsu text
-            tracing::warn!(own = %hex(own), other = %hex(theirs), %peer, "Raft connection from another group refused");
+            tracing::error!(%other, %peer, "Raft connection refused: this voter knows no Raft group ID and not the sender (raft/group is lost?); it needs a leader that it knows, or an empty data directory");
         }
         "not of this server's Raft group".to_owned() // unsu text
+    }
+}
+
+/// The peer IPs that one kind of refusal was logged for.
+#[derive(Default)]
+struct LoggedPeers(Mutex<HashSet<IpAddr>>);
+
+impl LoggedPeers {
+    /// Whether a refusal of `ip` is the first one, to be logged. Past [`REFUSED_LOGGED`]
+    /// addresses it logs once that no more are.
+    fn first(&self, ip: IpAddr) -> bool {
+        let mut logged = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if logged.len() > REFUSED_LOGGED || !logged.insert(ip.to_canonical()) {
+            return false;
+        }
+        if logged.len() > REFUSED_LOGGED {
+            // unsu text
+            tracing::warn!(
+                "Raft connections refused from more than {REFUSED_LOGGED} addresses: no further address is logged"
+            );
+            return false;
+        }
+        true
     }
 }
 
@@ -479,39 +533,37 @@ impl Endpoints for Endpoint {
     }
 }
 
-/// A request, and the snapshot in it that is new to this server and gives it the ID.
-type Admitted = (
-    RaftRequest<TypeConfig>,
-    Option<SnapshotMeta<u128, BasicNode>>,
-);
+type Meta = SnapshotMeta<u128, BasicNode>;
 
 /// Runs `request` and then takes `theirs`, before the answer goes out, if this server knows no
 /// ID and the sender leads it (ruling M4d-Q96): after a matched append of a leader that is a
-/// member, or after `installs`, a snapshot that is new to a server that was no voter. Such a
-/// server lets that leader replace all it has, and a leader that joined after the snapshot was
-/// built is no member in it: without the ID it would be refused from then on.
+/// member; or, for a server that was `joining` with that newest snapshot, after a snapshot that
+/// replaced it, or after entries that made it a voter. Such a server lets that leader replace all
+/// it has. The leader need be no member yet, if it joined later than what it sent: without the ID
+/// it would be refused from then on.
 async fn run(
     raft: Raft<TypeConfig>,
     group: GroupFile,
     theirs: Option<[u8; GROUP_LEN]>,
     peer: SocketAddr,
-    (request, installs): Admitted,
+    request: RaftRequest<TypeConfig>,
+    joining: Option<Meta>,
 ) -> Response<TypeConfig> {
     let me = raft.metrics().borrow().id;
     // The vote of an append that can match: a heartbeat without a log ID succeeds on any log.
-    let appends = match &request {
-        RaftRequest::Append(rpc) if rpc.prev_log_id.is_some() || !rpc.entries.is_empty() => {
-            Some(rpc.vote)
+    let (append, sent) = match &request {
+        RaftRequest::Append(rpc) => {
+            let matches = rpc.prev_log_id.is_some() || !rpc.entries.is_empty();
+            (matches.then_some(rpc.vote), None)
         }
-        _ => None,
+        RaftRequest::Vote(_) => (None, None),
+        RaftRequest::Snapshot(rpc) => (None, Some(rpc.meta.clone())),
     };
     let response: Response<TypeConfig> = match request {
         RaftRequest::Append(rpc) => Response::Append(raft.append_entries(rpc).await),
         RaftRequest::Vote(rpc) => Response::Vote(raft.vote(rpc).await),
         RaftRequest::Snapshot(rpc) => Response::Snapshot(raft.install_snapshot(rpc).await),
     };
-    #[cfg(test)]
-    tokio::time::sleep(tests::id_delay()).await;
     let succeeded = matches!(
         response,
         Response::Append(Ok(
@@ -524,10 +576,20 @@ async fn run(
     {
         let leads = raft.with_raft_state(move |st| {
             let members = st.membership_state.effective().membership();
-            // openraft answers a snapshot that it skips, and each chunk, with success too. The
-            // vote says nothing here: after a long install this server may have voted for itself.
-            installs.is_some_and(|meta| st.snapshot_meta == meta)
-                || appends.is_some_and(|vote| follows_member(&vote, st.vote_ref(), members, me))
+            match (append, sent) {
+                // Nothing else runs meanwhile, so it became a voter by these entries.
+                (Some(vote), _) => {
+                    follows_member(&vote, st.vote_ref(), members, me)
+                        || joining.is_some() && is_voter(members, me)
+                }
+                // openraft answers a snapshot that it skips, and each chunk, with success too.
+                // The vote says nothing here: after a long install this server may have voted for
+                // itself.
+                (None, Some(sent)) => {
+                    st.snapshot_meta == sent && joining.is_some_and(|before| before != sent)
+                }
+                (None, None) => false,
+            }
         });
         // A Raft that stopped follows nobody.
         if leads.await.unwrap_or(false) && group.keep(id) {
@@ -539,27 +601,33 @@ async fn run(
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use std::cell::Cell;
+mod tests {
     use std::net::Ipv6Addr;
+
+    use crate::support::capture::Logs;
 
     use super::*;
 
-    thread_local! {
-        /// How long a Raft request waits before it takes the ID, on this thread's runtimes.
-        static ID_DELAY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
-    }
-
-    pub(crate) fn id_delay() -> Duration {
-        ID_DELAY.with(Cell::get)
-    }
-
-    /// Makes each Raft request on this thread that starts to wait from now on wait `d`.
-    pub(crate) fn set_id_delay(d: Duration) {
-        ID_DELAY.with(|c| c.set(d));
-    }
-
     const IP: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+
+    // req: RFT-004
+    #[test]
+    fn a_refusal_is_logged_once_per_address_up_to_a_bound() {
+        let (peers, logs) = (LoggedPeers::default(), Logs::default());
+        let lines = logs.clone();
+        let ip = |n: usize| IpAddr::from(Ipv4Addr::from(u32::try_from(n).unwrap()));
+        tracing::subscriber::with_default(logs, || {
+            for n in 0..REFUSED_LOGGED {
+                assert!(peers.first(ip(n)) && !peers.first(ip(n)));
+            }
+            assert_eq!(lines.lines().len(), 0);
+            for n in 0..REFUSED_LOGGED + 3 {
+                assert!(!peers.first(ip(n)));
+            }
+        });
+        // Said once.
+        assert_eq!(lines.lines().len(), 1);
+    }
 
     // req: ARC-6
     #[tokio::test(start_paused = true)]

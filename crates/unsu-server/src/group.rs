@@ -4,8 +4,8 @@
 //! `0x55` frame keeps the two groups apart, so the rebuilt server cannot take the live cluster
 //! over and lose acknowledged writes. An ID comes from three sources only: `Bootstrap::Single`
 //! on a Raft that holds nothing, the first `LogEntry::Group` applied, and the leader of this
-//! server: with a matched append ([`follows_member`]) or with the first snapshot of a joining
-//! server. It is no secret and no authentication: that is TLS.
+//! server: with a matched append ([`follows_member`]), or with the snapshot or the entries that
+//! make a joining server part of the group. It is no secret and no authentication: that is TLS.
 
 use std::fs;
 use std::io;
@@ -160,6 +160,11 @@ pub(crate) fn follows_member(
     vote == current && vote.is_committed() && leader != me && members.get_node(&leader).is_some()
 }
 
+/// Whether server `me` is a voter in `members`.
+pub(crate) fn is_voter(members: &Membership<u128, BasicNode>, me: u128) -> bool {
+    members.voter_ids().any(|id| id == me)
+}
+
 /// Whether server `me` serves a frame whose vote names `vote_node`, on a connection that carried
 /// `theirs`, while it knows `own` and has `members` as its effective membership (ruling
 /// M4d-Q96). With both known they must be equal. With one known, the node in the vote must be a
@@ -174,7 +179,7 @@ pub(crate) fn serves(
     match (own, theirs) {
         (Some(own), Some(theirs)) => own == theirs,
         (None, None) => true,
-        (None, Some(_)) if !members.voter_ids().any(|id| id == me) => true,
+        (None, Some(_)) if !is_voter(members, me) => true,
         _ => members.get_node(&vote_node).is_some(),
     }
 }

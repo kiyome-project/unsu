@@ -310,13 +310,13 @@
 //!   and can stop the live leader; another one can vote a second time in a term. Restore a
 //!   snapshot, or start the server empty.
 //! - **A crash right after a first install** (ruling M4d-Q96). A server that joins stores the
-//!   group ID with its first snapshot. If it had the same node ID in the cluster before
-//!   (`node_id` is set) and is killed after the snapshot is on disk and before `raft/group` is,
-//!   it is a voter in that snapshot and knows no ID, so it refuses a leader that joined after
-//!   the snapshot was built (WARN `Raft connection from another group refused`) until a server
-//!   that the snapshot names leads. The same holds when `raft/group` could not be written
-//!   (ERROR `Raft group ID not stored`) and the server restarts. Empty its data directory
-//!   again, or give it a new node ID.
+//!   group ID with the snapshot, or the entries, that make it a member. If it had the same node
+//!   ID in the cluster before (`node_id` is set) and is killed after those are on disk and before
+//!   `raft/group` is, it is a voter there and knows no ID, so it refuses a leader that joined
+//!   later (ERROR `Raft connection refused: this voter knows no Raft group ID`) until a server
+//!   that it knows as a member leads. The same holds when `raft/group` could not be written
+//!   (ERROR `Raft group ID not stored`) and the server restarts. Empty its data directory again,
+//!   or give it a new node ID.
 //! - **A rebuilt server that bootstraps takes over the live cluster** (ruling M4d-Q88). A server
 //!   started on an empty data directory with `bootstrap = true` or `bootstrap_expect = 1` elects
 //!   itself (`server.md` §3). While its old cluster lives it does not stay beside it: it adds the

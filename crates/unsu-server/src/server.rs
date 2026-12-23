@@ -45,7 +45,7 @@ use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::propose::ProposeError;
 use crate::raft::{
     APPLY_RESTORE_LIMITS, HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig,
-    UNSU_RAFT_FRAME, sync_dir,
+    UNSU_RAFT_FRAME, has_pair, sync_dir,
 };
 use crate::session_ttl::SessionTimers;
 
@@ -515,6 +515,8 @@ impl Server {
         private_dir(&raft_dir)?;
         // First: its file lock keeps a second process from changing the running server's files.
         let mut log = RedbLogStore::<TypeConfig>::open(raft_dir.join("raft.redb"))?;
+        let empty = log_is_empty(&mut log, &raft_dir).await?;
+        keep_node_id(data_dir, &opts)?;
         let halt = HaltCell::default();
         let machine = Machine::open(
             &raft_dir.join("snapshots"),
@@ -525,8 +527,7 @@ impl Server {
         // ruling: M4c-Q53: peers are authenticated servers only with TLS and verify_server_hostname.
         .with_verified_peers(opts.tls.as_ref().is_some_and(|t| t.verify_server_hostname))
         .with_snapshot_limits(opts.snapshot_limits);
-        let group = open_group(&raft_dir, &mut log, &machine).await?;
-        keep_node_id(data_dir, &opts)?;
+        let group = open_group(&raft_dir, empty)?;
         let machine = machine.with_group(group.clone());
         // Raft relies on the node ID, the log, the vote and the pairs, so on the entries that lead
         // to them outlasting a power loss, once all of them exist.
@@ -887,26 +888,30 @@ impl Drop for Inner {
     }
 }
 
-/// The group ID in `raft_dir`. One beside a Raft that holds nothing is removed: a start that died
-/// or a deleted Raft directory left it (ruling M4d-Q95).
+/// Whether the Raft log holds nothing: no vote, no entry and no purge mark.
 ///
 /// # Errors
-/// [`StartError::LogLost`], before anything is changed, for a snapshot alone (ruling M4d-Q113):
+/// [`StartError::LogLost`] when there is a snapshot pair beside it (ruling M4d-Q113):
 /// Raft saves its vote before it installs a snapshot, and its log before it builds one, so only
-/// a lost log leaves that.
-async fn open_group(
-    raft_dir: &Path,
+/// a lost log leaves that. Called before anything there is changed.
+async fn log_is_empty(
     log: &mut RedbLogStore<TypeConfig>,
-    machine: &Machine,
-) -> Result<GroupFile, StartError> {
+    raft_dir: &Path,
+) -> Result<bool, StartError> {
     let raft_error = |e: StorageError<u128>| StartError::Raft(e.to_string());
     let vote = log.read_vote().await.map_err(raft_error)?;
     // Its last log ID is the purge mark when the log is empty.
     let state = log.get_log_state().await.map_err(raft_error)?;
     let empty = vote.unwrap_or_default() == Vote::default() && state.last_log_id.is_none();
-    if empty && machine.applied().is_some() {
+    if empty && has_pair(&raft_dir.join("snapshots"))? {
         return Err(StartError::LogLost);
     }
+    Ok(empty)
+}
+
+/// The group ID in `raft_dir`. One beside a Raft that is `empty` is removed: a start that died or a
+/// deleted Raft directory left it (ruling M4d-Q95).
+fn open_group(raft_dir: &Path, empty: bool) -> Result<GroupFile, StartError> {
     let mut group = GroupFile::open(raft_dir)?;
     if empty {
         group.discard()?;
@@ -1291,12 +1296,12 @@ impl Endpoints for Server {
 #[cfg(test)]
 mod tests {
     use kiyome_raft::network::{Envelope, Request, write_frame};
-    use kiyome_raft::openraft::raft::InstallSnapshotRequest;
+    use kiyome_raft::openraft::raft::{AppendEntriesRequest, VoteRequest};
+    use kiyome_raft::openraft::{CommittedLeaderId, LogId, Membership, StoredMembership};
     use tokio::io::AsyncWriteExt as _;
     use unsu_state::KvRead as _;
 
     use super::*;
-    use crate::listen::tests::set_id_delay;
     use crate::raft::{set_install_delay, set_sync_dir_fails};
     use crate::support::{
         Cluster, Opts, PORT, addr, config, env, heal, install, isolate, kv_set, read_all, sim,
@@ -1373,17 +1378,22 @@ mod tests {
         cc.run(&mut sim);
     }
 
-    /// Sends host 1 the snapshot `rpc` behind group ID `id`, and waits for no answer.
+    /// Sends host 1 `request` behind group ID `id`, and waits for no answer.
     async fn send(
         id: [u8; GROUP_LEN],
         target: u128,
-        rpc: InstallSnapshotRequest<TypeConfig>,
+        request: Request<TypeConfig>,
     ) -> crate::support::Result<turmoil::net::TcpStream> {
-        let request = Request::Snapshot(rpc);
         let mut io = turmoil::net::TcpStream::connect(addr(1)).await?;
         io.write_all(&[&[0x55], &id[..]].concat()).await?;
         write_frame(&mut io, &Envelope { target, request }).await?;
         Ok(io)
+    }
+
+    /// A vote request of node 8 in term 5000, which no election here reaches.
+    fn late_vote() -> Request<TypeConfig> {
+        let last = LogId::new(CommittedLeaderId::new(5, 7), 9);
+        Request::Vote(VoteRequest::new(Vote::new(5000, 8), Some(last)))
     }
 
     fn joiner() -> Opts {
@@ -1408,9 +1418,12 @@ mod tests {
             let free = s.raft_budget_free();
             set_install_delay(deadline * 2);
             let id = [0x61; GROUP_LEN];
-            let mut io = send(id, me, install(7, 5, 9, &[me, 8])).await?;
+            let snapshot = Request::Snapshot(install(7, 5, 9, &[me, 8]));
+            let mut io = send(id, me, snapshot).await?;
+            let mut waiter = send(id, me, late_vote()).await?;
             // The connection ends without an answer; the install still holds its budget.
             assert_eq!(read_all(&mut io).await.0, b"");
+            assert_eq!(read_all(&mut waiter).await.0, b"");
             assert_eq!(s.group(), None);
             assert!(s.raft_budget_free() < free);
             tokio::time::sleep(deadline * 2).await;
@@ -1418,6 +1431,8 @@ mod tests {
             assert_eq!(s.group(), Some(id));
             // By now it votes for itself, so its vote is not the leader's any more.
             assert_eq!(s.metrics().borrow().vote.leader_id.node_id, me);
+            // The request that still waited at its deadline has not run.
+            assert!(s.metrics().borrow().current_term < 5000);
             assert_eq!(s.raft_budget_free(), free);
             Ok(())
         });
@@ -1428,25 +1443,81 @@ mod tests {
     #[test]
     fn a_stop_during_an_install_waits_for_the_id() {
         // ruling: M4d-Q96 (amended): else the next start is a voter that refuses its leader.
-        let mut sim = sim(300);
+        // Shorter and longer than the listener waits for its connections.
+        for drains in [0.4, 4.0] {
+            let mut sim = crate::support::sim(300);
+            let c = Cluster::start(&mut sim, 1, &joiner());
+            sim.client("test", async move {
+                c.started().await?;
+                let s = c.take(1).unwrap();
+                let me = s.metrics().borrow().id;
+                let file = c.dir(1).join("raft/group");
+                set_install_delay(s.0.config.performance.leave_drain_time.mul_f32(drains));
+                let metrics = s.metrics();
+                let id = [0x61; GROUP_LEN];
+                let snapshot = Request::Snapshot(install(7, 5, 9, &[me, 8]));
+                let io = send(id, me, snapshot).await?;
+                let waiter = send(id, me, late_vote()).await?;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                assert!(!file.exists());
+                s.shutdown().await;
+                set_install_delay(Duration::ZERO);
+                assert_eq!(
+                    std::fs::read_to_string(file)?,
+                    format!("{}\n", "61".repeat(16))
+                );
+                // The stop ended the wait of the other request.
+                assert!(metrics.borrow().current_term < 5000);
+                drop((io, waiter));
+                Ok(())
+            });
+            sim.run().unwrap();
+        }
+    }
+
+    // req: RFT-004
+    #[test]
+    fn no_frame_of_another_group_runs_during_a_first_install() {
+        // ruling: M4d-Q96 (amended): the check of a frame, Raft and the ID it gives are one step.
+        let mut sim = sim(60);
         let c = Cluster::start(&mut sim, 1, &joiner());
         sim.client("test", async move {
             c.started().await?;
-            let s = c.take(1).unwrap();
+            let s = c.server(1).unwrap();
             let me = s.metrics().borrow().id;
-            let file = c.dir(1).join("raft/group");
-            // Longer than the listener waits for its connections.
-            set_install_delay(s.0.config.performance.leave_drain_time * 4);
-            let io = send([0x61; GROUP_LEN], me, install(7, 5, 9, &[me, 8])).await?;
+            let (ours, theirs) = ([0x61; GROUP_LEN], [0x72; GROUP_LEN]);
+            // `me` is a learner in it.
+            let mut snapshot = install(7, 5, 9, &[7, 8]);
+            let last = snapshot.meta.last_log_id;
+            let nodes = [7, 8, me].map(|id| (id, BasicNode::new("s1:8300")));
+            let voters = vec![[7, 8].into()];
+            let members = Membership::new(voters, BTreeMap::from(nodes));
+            snapshot.meta.last_membership = StoredMembership::new(last, members);
+            set_install_delay(Duration::from_secs(5));
+            let mut first = send(ours, me, Request::Snapshot(snapshot)).await?;
             tokio::time::sleep(Duration::from_secs(1)).await;
-            assert!(!file.exists());
-            s.shutdown().await;
+            let append = AppendEntriesRequest {
+                vote: Vote::new_committed(9, 9),
+                prev_log_id: None,
+                entries: Vec::new(),
+                leader_commit: None,
+            };
+            let mut others = Vec::new();
+            for request in [
+                Request::Vote(VoteRequest::new(Vote::new(9, 9), last)),
+                Request::Append(append),
+                Request::Snapshot(install(9, 9, 20, &[9, 8])),
+            ] {
+                others.push(send(theirs, me, request).await?);
+            }
+            assert_ne!(read_all(&mut first).await.0, b"");
             set_install_delay(Duration::ZERO);
-            assert_eq!(
-                std::fs::read_to_string(file)?,
-                format!("{}\n", "61".repeat(16))
-            );
-            drop(io);
+            for mut io in others {
+                assert_eq!(read_all(&mut io).await.0, b"");
+            }
+            assert_eq!(s.group(), Some(ours));
+            let m = s.metrics().borrow().clone();
+            assert_eq!((m.vote, m.snapshot), (Vote::new_committed(5, 7), last));
             Ok(())
         });
         sim.run().unwrap();
@@ -1454,28 +1525,36 @@ mod tests {
 
     // req: RFT-004
     #[test]
-    fn a_snapshot_replaced_before_its_answer_gives_no_id() {
-        // ruling: M4d-Q96 (amended).
+    fn a_founder_whose_start_failed_behind_its_id_starts_again() {
+        // ruling: M4d-Q95: the ID is on disk and Raft holds nothing, as after a failed
+        // `initialize`. The founder draws another one, any other start removes it.
         let mut sim = sim(60);
-        let c = Cluster::start(&mut sim, 1, &joiner());
-        sim.client("test", async move {
-            c.started().await?;
-            let s = c.server(1).unwrap();
-            let me = s.metrics().borrow().id;
-            let snapshot = |index| {
-                let at = s.metrics().borrow().snapshot;
-                at.is_some_and(|id| id.index == index)
-            };
-            set_id_delay(Duration::from_secs(5));
-            let mut first = send([0x61; GROUP_LEN], me, install(7, 5, 9, &[7, 8])).await?;
-            wait_until("the first install", || snapshot(9)).await?;
-            set_id_delay(Duration::ZERO);
-            // A second leader, which knows no ID.
-            let mut second = send([0; GROUP_LEN], me, install(8, 6, 20, &[7, 8])).await?;
-            assert_ne!(read_all(&mut second).await.0, b"");
-            assert!(snapshot(20));
-            assert_ne!(read_all(&mut first).await.0, b"");
-            assert_eq!(s.group(), None);
+        sim.client("s1", async move {
+            for bootstrap in [true, false] {
+                let tmp = tempfile::tempdir()?;
+                let file = tmp.path().join("raft/group");
+                let start = async |bootstrap: bool, i| {
+                    let cfg = config(tmp.path(), "", &format!("bootstrap = {bootstrap}"));
+                    let ids = kiyome_testkit::SeqIdGen::default();
+                    let opts = ServerOptions::from_config(cfg, &ids)?;
+                    let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+                    Server::start(kiyome_rpc::TurmoilNet, listener, opts, env(i)).await
+                };
+                set_sync_dir_fails(Some("group"));
+                let failed = start(true, 1).await;
+                set_sync_dir_fails(None);
+                assert!(matches!(failed, Err(StartError::Io(_))), "{failed:?}");
+                let left = std::fs::read_to_string(&file)?;
+                // The dropped Raft lets go of its log.
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let s = start(bootstrap, 2).await?;
+                assert_eq!(s.raft_data().await, bootstrap);
+                let now = std::fs::read_to_string(&file).ok();
+                assert_ne!(now.as_ref(), Some(&left));
+                assert_eq!(now.is_some(), bootstrap);
+                assert_eq!(s.group().is_some(), bootstrap);
+                s.shutdown().await;
+            }
             Ok(())
         });
         sim.run().unwrap();

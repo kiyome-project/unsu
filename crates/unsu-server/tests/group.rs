@@ -33,7 +33,7 @@ use support::{
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use turmoil::net::TcpStream;
 use unsu_rpc::{GROUP_LEN, group_hex};
-use unsu_server::raft::{RAFT_BUDGET, TypeConfig};
+use unsu_server::raft::{RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 use unsu_server::{Server, ServerOptions, StartError};
 use unsu_state::KvRead as _;
 
@@ -47,6 +47,7 @@ const STRANGER: u128 = 99;
 /// A term above every real one.
 const HIGH: u64 = 99;
 const REFUSED: &str = "Raft connection from another group refused";
+const UNNAMED: &str = "Raft connection refused: this voter knows no Raft group ID";
 
 fn group_file(dir: &Path) -> PathBuf {
     dir.join("raft").join("group")
@@ -296,6 +297,23 @@ fn foreign_group_is_refused_without_an_answer() {
     let lines = logs.clone();
     let ids = std::sync::Arc::new(std::sync::OnceLock::new());
     let known = std::sync::Arc::clone(&ids);
+    let seen = logs.clone();
+    // 4 connections per address and 4 MiB per frame: these hold the whole Raft budget.
+    for h in 1..=4 {
+        sim.client(format!("h{h}"), async move {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            let mut held = Vec::new();
+            for _ in 0..4 {
+                let mut io = TcpStream::connect(addr(1)).await?;
+                io.write_all(&[0x55]).await?;
+                io.write_all(&ZEROS).await?;
+                io.write_all(&UNSU_RAFT_FRAME.to_be_bytes()).await?;
+                held.push(io);
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            Ok(())
+        });
+    }
     sim.client("test", async move {
         c.started().await?;
         c.wait_leader(&[1]).await?;
@@ -304,6 +322,18 @@ fn foreign_group_is_refused_without_an_answer() {
         let own = s.group().unwrap();
         known.set(own).unwrap();
         let before = vote_of(&s);
+        // Before the frame arrives, and before budget is taken for it: there is none.
+        wait_until("no budget", || s.raft_budget_free() == 0).await?;
+        let mut io = TcpStream::connect(addr(1)).await?;
+        io.write_all(&[0x55]).await?;
+        io.write_all(&H).await?;
+        io.write_all(&1000_u32.to_be_bytes()).await?;
+        let read = tokio::time::timeout(10 * TICK, io.read(&mut [0; 1])).await?;
+        assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+        let warned = seen.lines().iter().filter(|l| l.contains(REFUSED)).count();
+        assert_eq!(warned, 1);
+        let free = || s.raft_budget_free() == RAFT_BUDGET;
+        wait_until("the budget", free).await?;
         for request in (0..4).flat_map(|_| every_kind(HIGH, STRANGER)).take(10) {
             assert!(ask(1, me, H, request).await.is_none());
         }
@@ -312,14 +342,6 @@ fn foreign_group_is_refused_without_an_answer() {
             assert!(ask(1, me, H, request).await.is_none());
         }
         assert_eq!(vote_of(&s), before);
-        // Before the frame arrives, and before budget is taken for it.
-        let mut io = TcpStream::connect(addr(1)).await?;
-        io.write_all(&[0x55]).await?;
-        io.write_all(&H).await?;
-        io.write_all(&1000_u32.to_be_bytes()).await?;
-        let read = tokio::time::timeout(10 * TICK, io.read(&mut [0; 1])).await?;
-        assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
-        assert_eq!(s.raft_budget_free(), RAFT_BUDGET);
         // The same ID is answered, a stranger's too: it may be a new member.
         for request in every_kind(0, STRANGER) {
             assert!(ask(1, me, own, request).await.is_some());
@@ -343,6 +365,8 @@ fn a_frame_without_an_id_needs_a_member() {
     // ruling: M4d-Q96: with one ID unknown the node in the frame's vote decides.
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let logs = Logs::default();
+    let lines = logs.clone();
     sim.client("test", async move {
         c.started().await?;
         let l = c.wait_leader(&c.all()).await?;
@@ -375,7 +399,13 @@ fn a_frame_without_an_id_needs_a_member() {
         assert_eq!(vote_of(&s), before);
         Ok(())
     });
-    sim.run().unwrap();
+    tracing::subscriber::with_default(logs, || sim.run()).unwrap();
+    // One line of each kind for the address: this server lost its ID, and a foreign frame.
+    let lines = lines.lines();
+    for text in [UNNAMED, REFUSED] {
+        let of_s1 = |l: &&String| l.contains(text);
+        assert_eq!(lines.iter().filter(of_s1).count(), 1, "{text}: {lines:?}");
+    }
 }
 
 // req: RFT-004
@@ -676,6 +706,10 @@ fn raft_files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 async fn refused_without_its_log(dir: &Path) -> support::Result {
     std::fs::remove_file(dir.join("raft/raft.redb"))?;
     let _ = std::fs::remove_file(dir.join("node-id"));
+    // Left by an interrupted write: a start that goes on removes them.
+    for stray in ["staging", "0.snap", "1.json.tmp"] {
+        std::fs::write(dir.join("raft/snapshots").join(stray), b"stray")?;
+    }
     let before = raft_files(dir);
     // The refused start leaves an empty store, which is refused as a missing one is.
     for bootstrap in [true, false, true] {
@@ -925,6 +959,42 @@ fn a_joiner_takes_the_id_with_its_first_install() {
 
 // req: RFT-004
 #[test]
+fn a_joiner_takes_the_id_with_the_entry_that_makes_it_a_voter() {
+    // ruling: M4d-Q96 (amended): as above, but the leader sends its whole log. The first batch
+    // ends before the entry that names the leader.
+    let mut sim = sim(60);
+    let opts = Opts {
+        no_bootstrap: true,
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let me = c.server(1).unwrap().metrics().borrow().id;
+        let lead = Vote::new_committed(5, LEADER);
+        let nodes = [me, OTHER].map(|id| (id, BasicNode::new(format!("s{id}:8300"))));
+        let members = Membership::new(vec![BTreeSet::from([me, OTHER])], BTreeMap::from(nodes));
+        let mut first = first_entry(me);
+        first.payload = EntryPayload::Membership(members);
+        // Entries that leave it no voter prove nothing.
+        let blank = |index| Entry {
+            log_id: log_id(1, index),
+            payload: EntryPayload::Blank,
+        };
+        assert!(succeeds(me, G, append(lead, None, vec![blank(0)])).await);
+        assert_eq!(c.server(1).unwrap().group(), None);
+        first.log_id = log_id(1, 1);
+        assert!(succeeds(me, G, append(lead, Some(log_id(1, 0)), vec![first])).await);
+        // The next one names nobody: it is answered.
+        let next = append(lead, Some(log_id(1, 1)), vec![blank(2)]);
+        assert!(succeeds(me, G, next).await);
+        wait_group(&c, &[1], G).await
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-004
+#[test]
 fn an_install_that_changes_nothing_gives_no_id() {
     // ruling: M4d-Q96 (amended).
     let mut sim = sim(60);
@@ -989,13 +1059,25 @@ fn a_voter_without_an_id_takes_none_from_an_install() {
         let foreign = install(LEADER, 6, 20, &[me, LEADER]);
         assert!(ask(1, me, H, Request::Snapshot(foreign)).await.is_none());
         assert_eq!(group(), None);
-        // OTHER is one: answered, and the append after it gives the ID, as before.
+        // OTHER is one: answered.
         let mut known = install(LEADER, 6, 20, &[me, OTHER]);
         known.vote = Vote::new_committed(6, OTHER);
         assert!(ask(1, me, G, Request::Snapshot(known)).await.is_some());
         assert_eq!(group(), None);
+        // Nor do its entries that take it out of the membership: this server was a voter before.
+        let nodes = [me, LEADER].map(|id| (id, BasicNode::new(format!("s{id}:8300"))));
+        let members = Membership::new(vec![BTreeSet::from([me, LEADER])], BTreeMap::from(nodes));
+        let entry = Entry {
+            log_id: log_id(6, 21),
+            payload: EntryPayload::Membership(members),
+        };
         let vote = Vote::new_committed(6, OTHER);
-        assert!(succeeds(me, G, append(vote, Some(log_id(6, 20)), Vec::new())).await);
+        let entries = append(vote, Some(log_id(6, 20)), vec![entry]);
+        assert!(succeeds(me, H, entries).await);
+        assert_eq!(group(), None);
+        // The append of a leader that is a member gives it, as before.
+        let vote = Vote::new_committed(7, LEADER);
+        assert!(succeeds(me, G, append(vote, Some(log_id(6, 21)), Vec::new())).await);
         wait_group(&c, &[1], G).await
     });
     sim.run().unwrap();
