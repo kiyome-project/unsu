@@ -1082,3 +1082,54 @@ fn write_size_limits_are_not_applied_over_rpc() {
     });
     sim.run().unwrap();
 }
+
+// req: WIRE-004, ARC-6
+#[test]
+fn stalled_write_reply_keeps_only_its_client_slot() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let s = c.server(1).unwrap();
+        let get = enc(&unsu_structs::KeyRequest {
+            key: "fill".into(),
+            ..unsu_structs::KeyRequest::default()
+        });
+        // A first reply of exactly the stream's yamux window: written whole, it fills the
+        // window, so the reply after it waits for the client to read.
+        let window = yamux::DEFAULT_CREDIT as usize;
+        let probe = 128 << 10;
+        // rpc.md §5.1: `false` for `set`.
+        assert!(!kv_apply(&kv_set("fill", vec![b'x'; probe])[1..]).await);
+        let mut raw = Raw::open(&addr(1)).await?;
+        let (_, body) = raw.call("KVS.Get", &get).await?;
+        let head = kiyome_rpc::ResponseHeader {
+            error: String::new(),
+            seq: 1,
+            service_method: "KVS.Get".into(),
+        };
+        let head = kiyome_codec::to_vec_with(&head, kiyome_codec::Options::consul())?;
+        let value = probe + window - head.len() - body.len();
+        assert!(!kv_apply(&kv_set("fill", vec![b'x'; value])[1..]).await);
+        let mut stalled = raw.stream().await?;
+        stalled.send("KVS.Get", &get).await?;
+        stalled
+            .send("KVS.Apply", &kv_set("w", b"v".to_vec())[1..])
+            .await?;
+        support::wait_until("the write to apply", || {
+            s.reader().snapshot().kv_get("w").0.is_some()
+        })
+        .await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        // ruling: M4d-Q40 (a): the server permit goes once the write is served; the client
+        // slot stays with the reply until it is written.
+        assert_eq!((s.detached_writes(), s.client_writes()), (0, 1));
+        let (seq, error, _) = stalled.reply().await?;
+        assert_eq!((seq, error.as_str()), (1, ""));
+        let (seq, error, reply) = stalled.reply().await?;
+        assert_eq!((seq, error.as_str(), de::<bool>(&reply)), (2, "", false));
+        support::wait_until("the slot to go", || s.client_writes() == 0).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}

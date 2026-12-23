@@ -182,14 +182,22 @@ impl Serving {
     }
 }
 
-/// Open slots by peer IP.
-pub(crate) type IpSlots = Arc<Mutex<HashMap<IpAddr, usize>>>;
+/// Open slots by peer IP, and the bytes they hold.
+pub(crate) type IpSlots = Arc<Mutex<HashMap<IpAddr, Open>>>;
+
+/// One IP's open slots and the bytes charged to them ([`IpSlot::charge`]).
+#[derive(Default)]
+pub(crate) struct Open {
+    slots: usize,
+    bytes: usize,
+}
 
 /// One of at most `max` slots of a peer IP (a `0x55` connection, a forwarded blocking read);
-/// dropping it frees the slot.
+/// dropping it frees the slot and the bytes charged to it.
 pub(crate) struct IpSlot {
     ips: IpSlots,
     ip: IpAddr,
+    bytes: usize,
 }
 
 impl IpSlot {
@@ -197,15 +205,33 @@ impl IpSlot {
         // ruling: M4c-Q113: an IPv4-mapped IPv6 source counts as its IPv4 address.
         let ip = ip.to_canonical();
         let mut open = ips.lock().unwrap_or_else(PoisonError::into_inner);
-        let n = open.entry(ip).or_insert(0);
-        if *n >= max {
+        let n = open.entry(ip).or_default();
+        if n.slots >= max {
             return None;
         }
-        *n += 1;
+        n.slots += 1;
         Some(Self {
             ips: Arc::clone(ips),
             ip,
+            bytes: 0,
         })
+    }
+
+    /// Charges `bytes` to the IP until this slot is dropped, unless the IP's slots would then
+    /// hold more than `max` bytes; `false` then, and nothing is charged.
+    pub(crate) fn charge(&mut self, bytes: usize, max: usize) -> bool {
+        let mut open = self.ips.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(n) = open.get_mut(&self.ip) else {
+            return false;
+        };
+        match n.bytes.checked_add(bytes) {
+            Some(total) if total <= max => {
+                n.bytes = total;
+                self.bytes += bytes;
+                true
+            }
+            _ => false,
+        }
     }
 }
 
@@ -213,8 +239,9 @@ impl Drop for IpSlot {
     fn drop(&mut self) {
         let mut open = self.ips.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(n) = open.get_mut(&self.ip) {
-            *n -= 1;
-            if *n == 0 {
+            n.slots -= 1;
+            n.bytes -= self.bytes;
+            if n.slots == 0 {
                 open.remove(&self.ip);
             }
         }
@@ -420,6 +447,26 @@ mod tests {
         let _held = slots.take(IP, 1, 0).await.unwrap();
         // ruling: M4c-Q113: the same IP, so no slot is left and no wait is allowed.
         assert_eq!(slots.take(mapped, 1, 0).await.err(), Some(NoSlot::Full));
+    }
+
+    // req: ARC-6
+    #[test]
+    fn ip_slot_bytes_are_capped_per_ip_and_freed_with_the_slot() {
+        let ips = IpSlots::default();
+        let (mut a, mut b) = (
+            IpSlot::take(&ips, IP, 8).unwrap(),
+            IpSlot::take(&ips, IP, 8).unwrap(),
+        );
+        // ruling: M4d-Q40 (b): the IP's slots together hold at most `max` bytes.
+        assert!(a.charge(600, 1000));
+        assert!(!b.charge(401, 1000));
+        assert!(b.charge(400, 1000));
+        drop(a);
+        assert!(b.charge(600, 1000));
+        drop(b);
+        assert!(ips.lock().unwrap().is_empty());
+        let mut c = IpSlot::take(&ips, IP, 8).unwrap();
+        assert!(c.charge(1000, 1000));
     }
 
     // req: ARC-6

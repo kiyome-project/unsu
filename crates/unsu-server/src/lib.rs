@@ -73,17 +73,27 @@
 //!   included, until one ends; Raft on `0x55` has its own budget. Released bodies and decoded
 //!   requests are outside the budget: up to 4 MiB of released bodies per session of 1024
 //!   streams.
-//! - **Replies until written** (rulings M4c-Q112, M4d-Q7). A `0x04` reply keeps what bounded
-//!   its call until kiyome-rpc has written it: a forwarded reply its reply-budget charge, its
-//!   detached-read slot and permits and its write slot; a write served here its write slot and
-//!   its server permit. A read served here holds nothing beyond its bytes. Each reply must be
-//!   written within `limits.rpc_client_timeout` (60 s by default); one that is not is cut with a
-//!   reset, and the session's other streams go on. Meanwhile a client that does not read keeps
-//!   one reply per stream in memory, held once plus a copy of up to 64 KiB: 1024 streams per
-//!   session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100 by default,
-//!   0 for no cap), with no cap on sessions per server. A forwarded reply is at most 64 MiB
-//!   (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a read served here is as large as what it
-//!   answers and holds no budget.
+//! - **Replies until written** (rulings M4c-Q112, M4d-Q7, Q40). Until kiyome-rpc has written
+//!   it, a `0x04` reply keeps:
+//!   - a forwarded blocking read: its reply-budget charge and its client IP's slot (of 512),
+//!     with the reply's bytes charged to that IP;
+//!   - a write, served here or forwarded: its client IP's write slot (of 64, 256 for a member);
+//!   - any other reply (a read served here, a forwarded non-blocking read, `Status.*`): nothing
+//!     beyond its bytes.
+//!
+//!   The server-wide bounds (1024 writes, 4096 detached reads and their body bytes) count
+//!   running work only and are freed once the call is served. Each reply must be written within
+//!   `limits.rpc_client_timeout` (60 s by default); one that is not is cut with a reset, and the
+//!   session's other streams go on. The risk left: a client that does not read holds its own
+//!   IP's slots, and up to 32 MiB of the follower's 256 MiB reply budget, for up to
+//!   `limits.rpc_client_timeout` at a time, renewable; past 32 MiB its next forwarded blocking
+//!   reply is refused with `RPC reply: buffer budget exhausted`, and eight such IPs fill the
+//!   budget, so every client's forwarded blocking reads on that follower fail meanwhile. Its
+//!   replies also stay in memory, one per stream, held once plus a copy of up to 64 KiB: 1024
+//!   streams per session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100
+//!   by default, 0 for no cap), with no cap on sessions per server. A forwarded reply is at most
+//!   64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a read served here is as large as
+//!   what it answers and holds no budget.
 //! - **Write slots** (rulings M4c-Q110 (amended), Q113). A server serves at most 64 writes at
 //!   once per client IP, 256 for the IP of a Raft member, and 1024 in all; up to 256 more per
 //!   IP wait, and a write past those is refused. Clients behind one NAT address share its 64

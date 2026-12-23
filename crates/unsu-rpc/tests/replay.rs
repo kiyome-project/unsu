@@ -356,8 +356,8 @@ fn served(
         }
     }
     // The server's own stream reports, complete, without a wait (re-review M3). In kiyome-rpc
-    // v0.8.1 (d575db3), `serve_session` joins every stream task and reports it through `ended`
-    // before it returns (`server.rs:450-454`, the report at `:483`); `Serving::handle` pushes
+    // v0.9.0 (832d71a), `serve_session` joins every stream task and reports it through `ended`
+    // before it returns (`server.rs:571-574`, the report at `:603`); `Serving::handle` pushes
     // the session's result after that return (`support/mod.rs`), and the listener reports the
     // connection, which the caller waited for, only after `handle` returns
     // (`listener.rs:302-315`). One report per stream a refused method ended, saying so; a

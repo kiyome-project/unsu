@@ -770,14 +770,15 @@ impl Raw {
     /// The reply's `Error` and its body.
     pub async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
         self.send(method, body).await?;
-        self.reply().await
+        let (seq, error, body) = self.reply().await?;
+        assert_eq!(seq, self.seq);
+        Ok((error, body))
     }
 
-    /// The `Error` and the body of the reply to the last call sent.
-    pub async fn reply(&mut self) -> Result<(String, Vec<u8>)> {
+    /// The next reply's `Seq`, `Error` and body.
+    pub async fn reply(&mut self) -> Result<(u64, String, Vec<u8>)> {
         let reply: ResponseHeader = kiyome_codec::from_slice(&self.stream.next().await?.unwrap())?;
-        assert_eq!(reply.seq, self.seq);
-        Ok((reply.error, self.stream.next().await?.unwrap()))
+        Ok((reply.seq, reply.error, self.stream.next().await?.unwrap()))
     }
 }
 
