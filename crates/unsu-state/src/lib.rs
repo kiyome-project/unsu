@@ -32,7 +32,7 @@ mod txn;
 mod watch;
 
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
-pub use error::StateError;
+pub use error::{INSERTING_NODE, StateError};
 pub use kv::KvRead;
 pub use query::{EXPANSION_GROWTH_MAX, expand_query};
 pub use restore::{

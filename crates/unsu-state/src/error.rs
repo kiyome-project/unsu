@@ -2,6 +2,10 @@
 
 use unsu_structs::go::quote;
 
+/// What [`StateError::InsertingNode`] puts before the refusal of a registration's node
+/// (`server.md` §5.6). No other error's text begins with it.
+pub const INSERTING_NODE: &str = "failed inserting node: ";
+
 /// A rejected write. `Display` is the text Consul answers with.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -39,7 +43,7 @@ pub enum StateError {
         address: Box<str>,
     },
     /// The node of a registration that the state refuses (`server.md` §5.6).
-    #[error("failed inserting node: {0}")]
+    #[error("{prefix}{0}", prefix = INSERTING_NODE)]
     InsertingNode(Box<StateError>),
     /// Two nodes of a snapshot with one `ID` (ruling M4d-Q109).
     // unsu text

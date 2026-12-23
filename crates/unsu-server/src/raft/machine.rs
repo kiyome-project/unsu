@@ -42,9 +42,10 @@ use kiyome_raft::openraft::{
 use kiyome_snapshot::{Configuration, EndError, Server, check_archive_end};
 use tokio::sync::watch;
 use unsu_fsm::{
-    Applied, Fsm, MessageType, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize,
-    SnapshotError, check_save, prepare_restore, save_snapshot,
+    Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
+    check_save, prepare_restore, save_snapshot,
 };
+use unsu_state::INSERTING_NODE;
 
 use super::{
     APPLY_RESTORE_LIMITS, Committed, LogEntry, RESTORE_ARCHIVE_CEILING, SnapshotBuf, TypeConfig,
@@ -587,10 +588,11 @@ impl Machine {
                     .apply(index, now_unix_nanos, &entry)
                     .map_err(|e| e.to_string())?;
                 if let Applied::Error(error) = &applied
-                    && entry.first() == Some(&MessageType::Register.id())
+                    && error.starts_with(INSERTING_NODE)
                 {
-                    // server.md §5.6: on every server.
-                    tracing::warn!(%error, "node registration refused"); // unsu text
+                    // server.md §5.6: on every server. `?`: a name in the text may hold control
+                    // characters.
+                    tracing::warn!(?error, "node registration refused"); // unsu text
                 }
                 applied
             }
@@ -1257,7 +1259,8 @@ pub(crate) mod tests {
 
     use kiyome_raft::openraft::CommittedLeaderId;
     use kiyome_testkit::FakeClock;
-    use unsu_fsm::DEFAULT_RESTORE_LIMITS;
+    use unsu_fsm::{DEFAULT_RESTORE_LIMITS, MessageType};
+    use unsu_structs::{HealthCheck, NodeService, RegisterRequest};
 
     use super::*;
     use crate::support::capture;
@@ -1397,20 +1400,47 @@ pub(crate) mod tests {
 
     // req: RFT-003, CAT-001
     #[test]
-    fn a_refused_registration_is_logged_at_apply() {
+    fn only_a_refused_node_id_is_logged_at_apply() {
         // server.md §5.6: every server logs it, as it applies the entry.
-        let entry = |index, kind: MessageType, body: &[u8]| Entry {
-            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
-            payload: EntryPayload::Normal(LogEntry::Fsm {
-                now_unix_nanos: 0,
-                entry: [&[kind.id()], body].concat(),
-            }),
+        let node = |name: &str, id: &str| RegisterRequest {
+            node: name.into(),
+            id: id.into(),
+            address: "192.0.2.1".into(),
+            check: Some(Box::new(HealthCheck {
+                check_id: "serfHealth".into(),
+                status: "passing".into(),
+                ..HealthCheck::default()
+            })),
+            ..RegisterRequest::default()
         };
-        // An empty map (`80`) registers no name; `Session.Apply` then has no operation.
-        let entries = vec![
-            entry(1, MessageType::Register, &[0x80]),
-            entry(2, MessageType::Session, &[0x80]),
+        // http-api.md §4.3.1: a key with a dot is refused, and the text shows the pair.
+        let bad_meta = RegisterRequest {
+            service: Some(Box::new(NodeService {
+                service: "web".into(),
+                meta: Some([("a.b".to_owned(), "hunter2".to_owned())].into()),
+                ..NodeService::default()
+            })),
+            ..node("n2", "")
+        };
+        let requests = [
+            node("n1\nforged", "i1"),
+            node("n1\nforged", "i2"),
+            bad_meta,
+            node("", ""),
         ];
+        let entries: Vec<_> = (1..)
+            .zip(&requests)
+            .map(|(index, request)| {
+                let body = kiyome_codec::to_vec(request).unwrap();
+                Entry {
+                    log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+                    payload: EntryPayload::Normal(LogEntry::Fsm {
+                        now_unix_nanos: 0,
+                        entry: [&[MessageType::Register.id()], &body[..]].concat(),
+                    }),
+                }
+            })
+            .collect();
         let tmp = tempfile::tempdir().unwrap();
         let logs = capture::Logs::default();
         let out = tracing::subscriber::with_default(logs.clone(), || {
@@ -1422,10 +1452,19 @@ pub(crate) mod tests {
                 m.apply(entries).await.unwrap()
             })
         });
-        assert!(out.iter().all(|c| matches!(c.applied, Applied::Error(_))));
+        let texts: Vec<&str> = out
+            .iter()
+            .filter_map(|c| match &c.applied {
+                Applied::Error(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(matches!(&texts[..], [_, meta, "Must provide node"] if meta.contains("hunter2")));
         assert_eq!(
             logs.lines(),
-            [" message=node registration refused error=Must provide node"]
+            [
+                r#" message=node registration refused error="failed inserting node: Error while renaming Node ID: \"i2\": Node name n1\nforged is reserved by node i1 with name n1\nforged (192.0.2.1)""#
+            ]
         );
     }
 
