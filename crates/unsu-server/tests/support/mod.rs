@@ -568,9 +568,6 @@ pub type Node = ServerNode<TurmoilTransport>;
 /// Shutdown requests to a node's host: the node, whether it leaves, and the reply.
 type Stops = tokio::sync::mpsc::UnboundedSender<(Node, bool, tokio::sync::oneshot::Sender<()>)>;
 
-/// The RPC port of a host [`Cluster::replace_node`] replaced.
-pub const REPLACED_PORT: u16 = 8310;
-
 /// The gossip ports (`gossip.md` §2).
 pub const SERF_LAN: u16 = 8301;
 pub const SERF_WAN: u16 = 8302;
@@ -681,9 +678,6 @@ impl Cluster {
             host(i),
             replaced.unwrap_or_else(|| node_uuid(i))
         );
-        if replaced.is_some() {
-            writeln!(extra, "ports {{\n  server = {REPLACED_PORT}\n}}")?;
-        }
         let added = i > o.n;
         let hcl = o.host_hcl.get(i - 1).map_or("", String::as_str);
         if hcl.contains("bootstrap_expect") {
@@ -729,12 +723,7 @@ impl Cluster {
                 None => None,
             },
         };
-        let port = if replaced.is_some() {
-            REPLACED_PORT
-        } else {
-            PORT
-        };
-        let rpc = turmoil::net::TcpListener::bind(("0.0.0.0", port)).await?;
+        let rpc = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
         Ok(ServerNode::start(TurmoilNet, rpc, gossip, opts, env).await?)
     }
 
@@ -745,10 +734,8 @@ impl Cluster {
     }
 
     /// Crashes host `i` and starts it again, when [`Cluster::run`] drives the simulation, at the
-    /// same IP and under the same name but on a new empty data directory with node ID `new_id`,
-    /// its RPC port [`REPLACED_PORT`]: a new server that never bootstraps. The port differs
-    /// because openraft 0.9.26 asserts, in debug builds, when another node answers Raft at a
-    /// member's address with a shorter log.
+    /// same address and under the same name but on a new empty data directory with node ID
+    /// `new_id`: a new server that never bootstraps.
     pub fn replace_node(&self, i: usize, new_id: uuid::Uuid) {
         self.replaced.lock().unwrap().insert(i, new_id);
         self.requests.lock().unwrap().push(Request::ReplaceNode(i));

@@ -951,8 +951,9 @@ fn dead_entry_at_a_reused_address_is_replaced() {
         let new = node_uuid(100 + h);
         c.replace_node(h, new);
         wait_until("the new server starts", || c.starts(h) == 2).await?;
-        // The old entry is unknown to Serf: the member at its IP and under its name carries
-        // another ID and port. It is removed without a force-leave (ruling M4d-Q57), so the
+        // The old entry is unknown to Serf: the member at its address and under its name carries
+        // another ID. The new server refuses the frames for the old one (ruling M4d-Q70), so the
+        // leader finds the old one failing. It is removed without a force-leave (ruling M4d-Q57), so the
         // new server is never forced out, and it is added as a learner and promoted.
         let want: BTreeSet<u128> = [leader, followers[0]]
             .iter()
@@ -973,6 +974,7 @@ fn dead_entry_at_a_reused_address_is_replaced() {
             }
             let (voters, learners) = raft(&c, leader);
             if voters == want && learners.is_empty() {
+                assert!(!voters.contains(&uid(h)));
                 return Ok(());
             }
             assert!(Instant::now() < end, "{voters:?} {learners:?}");

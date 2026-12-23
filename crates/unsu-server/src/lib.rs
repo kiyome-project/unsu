@@ -77,8 +77,9 @@
 //!   own replication has caught it up (matched within `MaxTrailingLogs`); Consul promotes on
 //!   the reported figures alone. Being caught up takes a host that runs unsu's Raft, with two
 //!   exceptions: openraft keeps a learner's match when its address changes, so after a move
-//!   only the reported figures speak for the new address; and until Task 17b a host that
-//!   proxies port 8300 to a real server passes both checks, so one server can hold two votes.
+//!   only the reported figures speak for the new address; and a host that proxies port 8300 to
+//!   a real server passes both checks if it also rewrites the target node each frame names
+//!   (M4d-Q70), so one server can hold two votes.
 //!   Autopilot's first tick comes 10 s after an establishment, and the stabilisation time
 //!   counts as 0 while autopilot is younger than it (`server.md` §9.5): with the default of
 //!   10 s that never applies, with a longer one such a learner is promoted at the first tick.
@@ -106,16 +107,6 @@
 //!   time stays until `operator raft remove-peer`. Set `min_quorum` to the cluster size to stop
 //!   voter removals. Only a leader that a quorum confirms at that moment removes anything, so an
 //!   isolated leader does not.
-//! - **A new server at a member's Raft address** (rulings M4d-Q57, Q70). A server rebuilt on an
-//!   empty data directory gets a new node ID; started at the old one's `<IP>:<port>`, it is
-//!   reached by the leader's replication and by vote requests meant for the old entry, and
-//!   answers them: it can cast a second vote in a term the old node ID already voted in, and a
-//!   release build accepts the log it lost (openraft 0.9.26 asserts on that only in debug
-//!   builds). It also answers the health polls for that entry, so autopilot does not remove it
-//!   (M4d-Q72), and the reconciler does not add the new node ID at the taken address. The Raft
-//!   frames name no target until Task 17b (kiyome-raft v0.10.0, M4d-Q70). Keep the node ID
-//!   when rebuilding a server, or remove the old entry (`operator raft remove-peer`) before it
-//!   starts.
 //! - **A node rebuilt under its old name stays out of the catalog** (ruling M4c-Q132). The
 //!   catalog refuses another node ID under a name while the old node is there (`rpc.md` §9.12),
 //!   and only a handled leave of the old ID takes the old node out. None is handled when a

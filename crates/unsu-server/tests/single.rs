@@ -657,6 +657,28 @@ async fn vote(connector: RaftConnector<TurmoilNet>, target: u128) -> bool {
     .is_ok()
 }
 
+// req: RFT-002
+#[test]
+fn a_vote_for_another_node_id_is_refused() {
+    // ruling: M4d-Q70: a server rebuilt at an old address casts no vote for the old node ID.
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let own = c.server(1).unwrap().metrics().borrow().id;
+        let plain = || RaftConnector {
+            net: TurmoilNet,
+            tls: None,
+            timeout: Duration::from_secs(5),
+        };
+        assert!(!vote(plain(), own + 1).await);
+        assert!(vote(plain(), own).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: RFT-002, WIRE-006
 #[test]
 fn verify_incoming_server_refuses_plain_raft_and_rpc() {
