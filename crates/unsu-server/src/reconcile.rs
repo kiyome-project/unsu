@@ -20,6 +20,7 @@ use unsu_structs::{DeregisterRequest, HealthCheck, NodeService, RegisterRequest,
 
 use crate::endpoints::entry;
 use crate::gossip::{GossipEvent, MemberView, UNSU_TAG};
+use crate::health::{SerfState, serf_state};
 use crate::leader::{LeaderState, Members};
 use crate::server::Server;
 
@@ -37,6 +38,10 @@ const CRITICAL: &str = "critical"; // server.md §5.2
 const CONSUL_SERVICE: &str = "consul"; // server.md §5.1
 /// Why a learner is not added or moved (ruling M4d-Q44). unsu text
 const ADDRESS_TAKEN: &str = "another Raft member has its address";
+/// The membership actions a warning is logged once for, per member and reason.
+const ADD: &str = "add";
+const REMOVE: &str = "remove";
+const MOVE: &str = "move";
 
 /// A `role=consul` member of this datacenter (ruling M4d-Q19).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,8 +109,8 @@ fn build_version(m: &MemberView) -> String {
 pub(crate) struct Reconciler {
     server: Server,
     lan: Arc<dyn Members>,
-    /// The (member, reason) warnings logged this term (rulings M4d-Q10, Q19, Q44).
-    warned: Mutex<BTreeSet<(String, &'static str)>>,
+    /// The (member, action, reason) warnings logged this term (rulings M4d-Q10, Q19, Q44).
+    warned: Mutex<BTreeSet<(String, &'static str, &'static str)>>,
     /// This term's evidence that a member is a learner: member name → its node ID and Raft
     /// address, recorded when the learner is added or the member is first seen at its address
     /// (ruling M4d-Q44 (c)).
@@ -190,7 +195,7 @@ impl Reconciler {
         self.warned
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(name, _)| names.contains(name.as_str()));
+            .retain(|(name, ..)| names.contains(name.as_str()));
         let gone: BTreeSet<String> = {
             let snap = self.server.reader().snapshot();
             snap.checks_in_state("any")
@@ -202,14 +207,42 @@ impl Reconciler {
         // Raft; a catalog write is unauthenticated, and Raft members unknown to Serf are
         // autopilot's (server.md §9.6 (2)).
         for node in gone {
+            // ruling: M4d-Q82: the members were read before a transfer that began since.
+            self.server.unpaused().await;
+            let members = self.lan.members();
+            if members
+                .iter()
+                .any(|m| m.name == node && m.status == MemberStatus::Alive)
+            {
+                continue;
+            }
             if let Err(e) = self.deregister(&node, "reaped").await {
                 error!(member = %node, error = %e, "failed to reconcile member");
             }
         }
     }
 
+    /// Whether a late leave, reap or failure of `m` leaves the catalog node of its name alone: a
+    /// member of that name is alive now with `m`'s node ID, at any address, or with another one
+    /// while the node's ID is not `m`'s either. Read right before the catalog write.
+    fn keeps_node(&self, m: &MemberView) -> bool {
+        let id = m.tags.get("id");
+        let members = self.lan.members();
+        let mut alive = members
+            .iter()
+            .filter(|now| now.name == m.name && now.status == MemberStatus::Alive);
+        let Some(now) = alive.next() else {
+            return false;
+        };
+        let snap = self.server.reader().snapshot();
+        let node = snap.node(&m.name);
+        now.tags.get("id") == id || node.is_some_and(|n| n.id != id.map_or("", String::as_str))
+    }
+
     /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
     pub(crate) async fn handle(&self, m: &MemberView, reaped: bool) {
+        // ruling: M4d-Q82: before its checks, which read the pool and the membership.
+        self.server.unpaused().await;
         let server = server_member(m, self.dc());
         // server.md §5: only clients and the servers of this datacenter.
         if server.is_none() && m.tags.get("role").map(String::as_str) != Some("node") {
@@ -232,7 +265,7 @@ impl Reconciler {
         let version = match server {
             Some(ServerMember::Go) => {
                 // ruling: M4d-Q10, Q36
-                self.warn_once(m, "go", || {
+                self.warn_once(m, ADD, "go", || {
                     warn!(
                         "not adding Consul (Go) server {}: unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)",
                         m.name
@@ -242,7 +275,7 @@ impl Reconciler {
             }
             Some(ServerMember::Malformed(why)) => {
                 // ruling: M4d-Q19. unsu text
-                self.warn_once(m, "malformed", || {
+                self.warn_once(m, ADD, "malformed", || {
                     warn!(member = %m.name, tag = %why, "server member tags do not parse: registered as a plain node");
                 });
                 None
@@ -255,7 +288,7 @@ impl Reconciler {
                 ..
             }) => {
                 if bootstrap && self.another_bootstrap(m) {
-                    self.warn_once(m, "bootstrap", || {
+                    self.warn_once(m, ADD, "bootstrap", || {
                         // server.md §3
                         warn!(
                             "Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer."
@@ -320,6 +353,9 @@ impl Reconciler {
 
     /// `server.md` §5.2.
     async fn failed(&self, m: &MemberView) -> Result<(), String> {
+        if self.keeps_node(m) {
+            return Ok(());
+        }
         let ip = m.addr.ip().to_string();
         {
             let snap = self.server.reader().snapshot();
@@ -370,21 +406,36 @@ impl Reconciler {
                 Some(_) if !self.sole_holder(m, id) => Some("another member holds its node ID"),
                 Some(old) if old != addr => Some("its Raft address is another"),
                 Some(_) => {
-                    self.server
-                        .remove_server(id)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    // unsu text
-                    info!(member = %m.name, "removed server from the Raft configuration");
+                    // `m` can be from before a transfer, and the lock takes time: a server
+                    // alive at this address again, also under another name, stays. At another
+                    // address its old entry goes, and its join adds it there.
+                    let mut gone = false;
+                    let still = || {
+                        let now = serf_state(&self.lan.members(), self.dc(), id, &addr);
+                        // Another removal may have won: then this one changes nothing.
+                        gone = now.0 != SerfState::Alive && self.raft(id).addr.is_some();
+                        gone
+                    };
+                    let removed = self.server.remove_server_if(id, still).await;
+                    removed.map_err(|e| e.to_string())?;
+                    if gone {
+                        // unsu text
+                        info!(member = %m.name, "removed server from the Raft configuration");
+                    }
                     None
                 }
             };
             if let Some(why) = why {
-                self.warn_once(m, why, || {
+                self.warn_once(m, REMOVE, why, || {
                     // unsu text
                     warn!(member = %m.name, why, "not removing the server from the Raft configuration");
                 });
             }
+        }
+        // ruling: M4d-Q82: the removal took time, and a transfer may have begun since.
+        self.server.unpaused().await;
+        if self.keeps_node(m) {
+            return Ok(());
         }
         self.deregister(&m.name, reason).await
     }
@@ -394,7 +445,7 @@ impl Reconciler {
     /// node ID.
     async fn add(&self, m: &MemberView, id: u128, addr: &str) -> Result<(), String> {
         if self.address_taken(id, addr) {
-            self.warn_once(m, ADDRESS_TAKEN, || {
+            self.warn_once(m, ADD, ADDRESS_TAKEN, || {
                 // unsu text
                 warn!(member = %m.name, %addr, "not adding the server: {ADDRESS_TAKEN}");
             });
@@ -407,6 +458,8 @@ impl Reconciler {
         self.bind(m, id, addr, true);
         // unsu text
         info!(member = %m.name, %addr, "added server to the Raft configuration as a non-voter");
+        // server.md §9.1: cleanup runs at once when a server joins.
+        self.server.kick_autopilot();
         Ok(())
     }
 
@@ -459,7 +512,7 @@ impl Reconciler {
             None
         };
         if let Some(why) = why {
-            self.warn_once(m, why, || {
+            self.warn_once(m, MOVE, why, || {
                 // unsu text
                 warn!(member = %m.name, %addr, why, "server address changed; the Raft configuration keeps the old one");
             });
@@ -512,7 +565,7 @@ impl Reconciler {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(entry.clone());
-        match self.server.propose(entry).await {
+        match self.server.propose_own(entry).await {
             Ok(c) => match c.applied {
                 Applied::Error(text) => Err(text),
                 _ => Ok(()),
@@ -548,10 +601,17 @@ impl Reconciler {
         &self.server.0.config.datacenter
     }
 
-    /// Runs `log` the first time this term for `m` and `reason`.
-    fn warn_once(&self, m: &MemberView, reason: &'static str, log: impl FnOnce()) {
+    /// Runs `log` the first time this term for `m`, `action` ([`ADD`], [`REMOVE`] or [`MOVE`])
+    /// and `reason`.
+    fn warn_once(
+        &self,
+        m: &MemberView,
+        action: &'static str,
+        reason: &'static str,
+        log: impl FnOnce(),
+    ) {
         let mut warned = self.warned.lock().unwrap_or_else(PoisonError::into_inner);
-        if warned.insert((m.name.clone(), reason)) {
+        if warned.insert((m.name.clone(), action, reason)) {
             log();
         }
     }
@@ -622,6 +682,7 @@ mod tests {
 
     use kiyome_codec::Options;
     use kiyome_gossip::{PoolError, Vsn};
+    use kiyome_raft::openraft::ChangeMembers;
 
     use super::*;
     use crate::server::MembershipError;
@@ -632,11 +693,11 @@ mod tests {
         include_str!("../../../fixtures/wire/gossip/consul-2.1.1-lan-client-tags.json");
 
     /// A LAN pool of `members`, the local node `s1`.
-    struct Fake(Vec<MemberView>);
+    struct Fake(Mutex<Vec<MemberView>>);
 
     impl Members for Fake {
         fn members(&self) -> Vec<MemberView> {
-            self.0.clone()
+            self.0.lock().unwrap().clone()
         }
 
         fn local_name(&self) -> String {
@@ -645,6 +706,13 @@ mod tests {
 
         fn user_event(&self, _: &str, _: &[u8]) -> Result<(), PoolError> {
             Ok(())
+        }
+
+        fn force_leave<'a>(
+            &'a self,
+            _: &'a str,
+        ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), PoolError>> + Send + 'a>> {
+            Box::pin(std::future::ready(Ok(())))
         }
     }
 
@@ -689,7 +757,11 @@ mod tests {
             let l = c.wait_leader(&c.all()).await?;
             c.converged(&c.all()).await?;
             let s = c.server(l).unwrap();
-            test(Reconciler::new(s.clone(), Arc::new(Fake(members))), s).await;
+            test(
+                Reconciler::new(s.clone(), Arc::new(Fake(members.into()))),
+                s,
+            )
+            .await;
             Ok(())
         });
         let logs = capture::Logs::default();
@@ -835,7 +907,7 @@ mod tests {
             s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
             // ruling: M4d-Q43 (b): `y`, alive, holds node ID 7 too.
             let holder = member("y", MemberStatus::Alive, &[]);
-            let shared = Reconciler::new(s.clone(), Arc::new(Fake(vec![holder])));
+            let shared = Reconciler::new(s.clone(), Arc::new(Fake(vec![holder].into())));
             shared
                 .handle(&unsu("x", MemberStatus::Left, 7), false)
                 .await;
@@ -894,6 +966,10 @@ mod tests {
             // Added by the reconciler, so bound to `x` this term.
             r.handle(&unsu("x", MemberStatus::Alive, 7), false).await;
             assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
+            // server.md §9.1: the add kicks autopilot's cleanup.
+            let kicked = s.0.autopilot_kick.notified();
+            let kicked = tokio::time::timeout(Duration::ZERO, kicked).await;
+            assert!(kicked.is_ok());
             let last = s.metrics().borrow().last_log_index.unwrap();
             r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
             // ruling: M4d-Q44 (c): `SetNodes`, still a learner, never removed: one membership
@@ -979,15 +1055,46 @@ mod tests {
     // req: RFT-004
     #[test]
     fn a_reconcile_forgets_members_that_are_gone() {
-        with_reconciler(vec![], async move |r, _| {
-            let x = unsu("x", MemberStatus::Alive, 7);
-            r.handle(&x, false).await;
-            r.warn_once(&x, "a", || {});
-            assert_eq!(r.bindings.lock().unwrap().len(), 1);
+        let x = unsu("x", MemberStatus::Alive, 7);
+        let mut z = unsu("z", MemberStatus::Alive, 8);
+        z.tags
+            .insert("id".into(), uuid::Uuid::from_u128(8).to_string());
+        with_reconciler(vec![x.clone()], async move |r, _| {
+            for m in [&x, &z] {
+                r.handle(m, false).await;
+                r.warn_once(m, MOVE, "a", || {});
+            }
+            assert_eq!(r.bindings.lock().unwrap().len(), 2);
             r.reconcile_all().await;
-            assert!(r.bindings.lock().unwrap().is_empty());
-            assert!(r.warned.lock().unwrap().is_empty());
+            // `z` is no member any more; `x`, still listed, keeps both (review M2).
+            let bound: Vec<String> = r.bindings.lock().unwrap().keys().cloned().collect();
+            assert_eq!(bound, ["x"]);
+            let warned = r.warned.lock().unwrap().clone();
+            assert_eq!(warned, BTreeSet::from([("x".to_owned(), MOVE, "a")]));
         });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn leave_and_move_refusals_warn_separately() {
+        // `y` holds node ID 7 too (ruling M4d-Q43 (b)).
+        let holder = member("y", MemberStatus::Alive, &[]);
+        let logs = with_reconciler(vec![holder], async move |r, s| {
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            for _ in 0..2 {
+                r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
+                r.handle(&unsu("x", MemberStatus::Left, 7), false).await;
+            }
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
+        });
+        let why = "why=another member holds its node ID";
+        let lines = logs.lines();
+        let logged = |text: &str| {
+            let hits = lines.iter().filter(|l| l.contains(text) && l.contains(why));
+            hits.count()
+        };
+        assert_eq!(logged("server address changed"), 1);
+        assert_eq!(logged("not removing the server"), 1);
     }
 
     // req: RFT-004
@@ -1017,6 +1124,289 @@ mod tests {
         assert_eq!(count(&logs, "why=it is a voter"), 1);
     }
 
+    /// Ends a transfer's pause 1 s from now; node `m` is back in `lan` by then.
+    async fn comes_back(lan: &Fake, m: &MemberView, s: &Server) {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        *lan.0.lock().unwrap() = vec![m.clone()];
+        s.0.transfers.send_modify(|t| t.running = false);
+    }
+
+    // req: RFT-004, RFT-005
+    #[test]
+    fn a_member_back_before_its_event_is_handled_is_kept() {
+        with_servers(3, vec![], async move |_, s| {
+            let local = s.metrics().borrow().id;
+            let nodes = s.view().nodes;
+            let voter = nodes.into_iter().find(|n| n.id != local).unwrap();
+            let seen = |status| {
+                let mut m = unsu("v", status, 0);
+                m.tags
+                    .insert("id".into(), uuid::Uuid::from_u128(voter.id).to_string());
+                m.addr = voter.addr.parse().unwrap();
+                m
+            };
+            let alive = seen(MemberStatus::Alive);
+            let left = seen(MemberStatus::Left);
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            r.handle(&alive, false).await;
+            let kept = |what: &str| {
+                assert!(is_voter(&s, voter.id), "{what}");
+                let snap = s.reader().snapshot();
+                let check = serf_check(&snap, "v").map(|c| c.status.clone());
+                assert_eq!(check.as_deref(), Some(PASSING), "{what}");
+            };
+            kept("before");
+            // The re-review's R1: the event is from before the pause.
+            let failed = seen(MemberStatus::Failed);
+            for (what, m, reaped) in [
+                ("left", &left, false),
+                ("failed", &failed, false),
+                ("reaped", &left, true),
+            ] {
+                *lan.0.lock().unwrap() = vec![m.clone()];
+                s.0.transfers.send_modify(|t| t.running = true);
+                tokio::join!(r.handle(m, reaped), comes_back(&lan, &alive, &s));
+                kept(what);
+            }
+            // Or the removal waits for the membership lock meanwhile.
+            *lan.0.lock().unwrap() = vec![left.clone()];
+            let held = s.membership_lock().lock().await;
+            tokio::join!(r.handle(&left, false), async {
+                comes_back(&lan, &alive, &s).await;
+                drop(held);
+            });
+            kept("locked");
+        });
+    }
+
+    /// Server `x` with node ID `id` at `192.0.2.<ip>`.
+    fn x(status: MemberStatus, id: u128, ip: u8) -> MemberView {
+        let mut m = unsu("x", status, ip);
+        m.tags
+            .insert("id".into(), uuid::Uuid::from_u128(id).to_string());
+        m
+    }
+
+    /// The node ID of `x` in the catalog.
+    fn registered(s: &Server) -> Option<u128> {
+        let snap = s.reader().snapshot();
+        let id = snap.node("x").map(|n| n.id.clone());
+        id.map(|id| uuid::Uuid::parse_str(&id).unwrap().as_u128())
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_rebuilt_server_does_not_keep_the_old_one_in_raft() {
+        with_reconciler(vec![], async move |_, s| {
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let (alive, left) = (MemberStatus::Alive, MemberStatus::Left);
+            r.handle(&x(alive, 7, 7), false).await;
+            // Rebuilt at its address, twice: the old ID left, then was reaped.
+            for (old, new, reaped) in [(7, 8, false), (8, 7, true)] {
+                *lan.0.lock().unwrap() = vec![x(alive, new, 7)];
+                r.handle(&x(left, old, 7), reaped).await;
+                assert_eq!((addr_of(&s, old), registered(&s)), (None, None));
+                // Its own join follows.
+                r.handle(&x(alive, new, 7), false).await;
+                assert_eq!(addr_of(&s, new).as_deref(), Some("192.0.2.7:8300"));
+                assert_eq!(registered(&s), Some(new));
+            }
+            // The same node ID under another name, seen while the removal waits.
+            *lan.0.lock().unwrap() = vec![x(left, 7, 7)];
+            let held = s.membership_lock().lock().await;
+            let leave = x(left, 7, 7);
+            tokio::join!(r.handle(&leave, false), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                *lan.0.lock().unwrap() = vec![unsu("y", alive, 7)];
+                drop(held);
+            });
+            assert!(addr_of(&s, 7).is_some());
+        });
+    }
+
+    // req: RFT-004, RFT-005
+    #[test]
+    fn a_removal_by_another_is_not_logged_as_ones_own() {
+        let logs = with_reconciler(vec![], async move |_, s| {
+            let leave = x(MemberStatus::Left, 7, 7);
+            let lan = Arc::new(Fake(Mutex::new(vec![leave.clone()])));
+            let r = Reconciler::new(s.clone(), lan);
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            // An operator removes the server while the leave waits for the lock.
+            let held = s.membership_lock().lock().await;
+            tokio::join!(r.handle(&leave, false), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let gone = ChangeMembers::RemoveNodes([7].into());
+                s.0.raft.change_membership(gone, false).await.unwrap();
+                drop(held);
+            });
+            assert_eq!(addr_of(&s, 7), None);
+        });
+        let removed = "removed server from the Raft configuration";
+        assert_eq!(count(&logs, removed), 0);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_voter_back_at_a_new_address_leaves_its_old_entry() {
+        with_servers(3, vec![], async move |_, s| {
+            let local = s.metrics().borrow().id;
+            let nodes = s.view().nodes;
+            let voters: Vec<_> = nodes.into_iter().filter(|n| n.id != local).collect();
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let at_old = |status| {
+                let mut m = x(status, voters[0].id, 0);
+                m.addr = voters[0].addr.parse().unwrap();
+                m
+            };
+            let moved = x(MemberStatus::Alive, voters[0].id, 9);
+            let id = voters[0].id;
+            r.handle(&at_old(MemberStatus::Alive), false).await;
+            // A full reconcile registers it at its new address; a voter is not moved.
+            *lan.0.lock().unwrap() = vec![moved.clone()];
+            r.reconcile_all().await;
+            assert_eq!(addr_of(&s, id).as_ref(), Some(&voters[0].addr));
+            let node = || s.reader().snapshot().node("x").cloned();
+            let before = node().unwrap();
+            assert_eq!(before.address, "192.0.2.9");
+            // A late failure does not mark it critical.
+            r.handle(&at_old(MemberStatus::Failed), false).await;
+            let passing = || {
+                let snap = s.reader().snapshot();
+                serf_check(&snap, "x").is_some_and(|c| c.status == PASSING)
+            };
+            assert!(passing());
+            // The leave takes the old entry out of Raft, and nothing out of the catalog.
+            r.handle(&at_old(MemberStatus::Left), false).await;
+            assert_eq!(addr_of(&s, id), None);
+            assert_eq!(node(), Some(before));
+            assert!(passing());
+            r.handle(&moved, false).await;
+            assert_eq!(addr_of(&s, id).as_deref(), Some("192.0.2.9:8300"));
+            assert!(!is_voter(&s, id));
+        });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_late_event_of_an_old_node_id_leaves_the_new_node() {
+        with_reconciler(vec![], async move |_, s| {
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let (alive, left) = (MemberStatus::Alive, MemberStatus::Left);
+            // A service of `x`, as its agent registers it.
+            let serve = async |id: u128| {
+                let request = RegisterRequest {
+                    node: "x".into(),
+                    id: uuid::Uuid::from_u128(id).to_string(),
+                    address: "192.0.2.7".into(),
+                    datacenter: "dc1".into(),
+                    service: Some(Box::new(NodeService {
+                        id: "web".into(),
+                        service: "web".into(),
+                        ..NodeService::default()
+                    })),
+                    ..RegisterRequest::default()
+                };
+                let entry = entry(MessageType::Register, &request).unwrap();
+                let done = s.propose(entry).await.unwrap().applied;
+                assert!(!matches!(done, Applied::Error(_)), "{done:?}");
+            };
+            let intact = |new: u128, what: &str| {
+                assert_eq!(registered(&s), Some(new), "{what}");
+                let snap = s.reader().snapshot();
+                assert!(snap.node_service("x", "web").is_some(), "{what}");
+                assert_eq!(serf_check(&snap, "x").unwrap().status, PASSING, "{what}");
+            };
+            let mut old = 10;
+            for (what, status, reaped) in [
+                ("left", left, false),
+                ("reaped", left, true),
+                ("failed", MemberStatus::Failed, false),
+                ("joined", alive, false),
+            ] {
+                // Each round has a node ID of its own, at an address of its own or its
+                // predecessor's.
+                for ip in [7, 9] {
+                    let new = old + 1;
+                    *lan.0.lock().unwrap() = vec![x(alive, old, 7)];
+                    r.reconcile_all().await;
+                    assert_eq!(registered(&s), Some(old), "{what}");
+                    // The state gives the name to no other node ID before the old node is gone
+                    // (rpc.md §9.12): reaped as no member, which keeps its Raft entry.
+                    lan.0.lock().unwrap().clear();
+                    r.reconcile_all().await;
+                    assert_eq!((registered(&s), addr_of(&s, old).is_some()), (None, true));
+                    *lan.0.lock().unwrap() = vec![x(alive, new, ip)];
+                    r.reconcile_all().await;
+                    serve(new).await;
+                    let added = addr_of(&s, new);
+                    intact(new, "before");
+                    r.handle(&x(status, old, 7), reaped).await;
+                    intact(new, what);
+                    assert_eq!(addr_of(&s, new), added, "{what}");
+                    if status == left {
+                        assert_eq!(addr_of(&s, old), None, "{what}");
+                    }
+                    // Both leave before the next round. With no other member of the name alive,
+                    // the old event deregisters the node, whatever its ID.
+                    lan.0.lock().unwrap().clear();
+                    r.handle(&x(left, old, 7), false).await;
+                    assert_eq!(registered(&s), None, "{what}");
+                    for id in [old, new] {
+                        for ip in [7, 9] {
+                            r.handle(&x(left, id, ip), false).await;
+                        }
+                        assert_eq!(addr_of(&s, id), None, "{what}");
+                    }
+                    old = new + 1;
+                }
+            }
+            // The new ID registers while the removal of the old one commits and a transfer
+            // then holds back the deregistration.
+            *lan.0.lock().unwrap() = vec![x(alive, old, 7)];
+            r.reconcile_all().await;
+            *lan.0.lock().unwrap() = vec![x(left, old, 7)];
+            let leave = x(left, old, 7);
+            tokio::join!(r.handle(&leave, false), async {
+                s.0.transfers.send_modify(|t| t.running = true);
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                assert_eq!(addr_of(&s, old), None);
+                let gone = DeregisterRequest {
+                    node: "x".into(),
+                    ..DeregisterRequest::default()
+                };
+                let gone = entry(MessageType::Deregister, &gone).unwrap();
+                s.propose(gone).await.unwrap();
+                serve(old + 1).await;
+                *lan.0.lock().unwrap() = vec![x(alive, old + 1, 7)];
+                s.0.transfers.send_modify(|t| t.running = false);
+            });
+            assert_eq!(registered(&s), Some(old + 1));
+        });
+    }
+
+    // req: RFT-004, RFT-005
+    #[test]
+    fn a_node_back_during_a_reconcile_is_not_reaped() {
+        with_reconciler(vec![], async move |_, s| {
+            let c1 = member("c1", MemberStatus::Alive, &[]);
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            r.handle(&c1, false).await;
+            s.0.transfers.send_modify(|t| t.running = true);
+            tokio::join!(r.reconcile_all(), comes_back(&lan, &c1, &s));
+            assert!(s.reader().snapshot().node("c1").is_some());
+            // Without it, the next reconcile reaps it.
+            lan.0.lock().unwrap().clear();
+            r.reconcile_all().await;
+            assert!(s.reader().snapshot().node("c1").is_none());
+        });
+    }
+
     // req: RFT-004
     #[test]
     fn a_second_bootstrap_server_is_logged_once() {
@@ -1039,7 +1429,7 @@ mod tests {
             let m = member("c1", MemberStatus::Alive, &[]);
             let mut n = 0;
             for reason in ["a", "a", "b", "b"] {
-                r.warn_once(&m, reason, || n += 1);
+                r.warn_once(&m, ADD, reason, || n += 1);
             }
             assert_eq!(n, 2);
         });

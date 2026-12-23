@@ -1,0 +1,116 @@
+//! `unsu_state::register_copy_bytes` against what `Restore::register` allocates (ruling
+//! M4d-Q76): it is counted by hand beside `put_service` and `put_check`, and decides whether a
+//! `Restore` entry applies. Its own test binary, so `dhat` can be the global allocator.
+
+#![allow(clippy::unwrap_used)] // test-only
+
+use unsu_state::{Restore, register_copy_bytes};
+use unsu_structs::{HealthCheck, NodeService, RegisterRequest};
+
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
+
+/// How long each string of a record is.
+#[derive(Clone, Copy)]
+struct Lens {
+    node: usize,
+    service: usize,
+    id: usize,
+    check: usize,
+    service_id: usize,
+    status: usize,
+}
+
+fn record(l: Lens) -> RegisterRequest {
+    let check = |c: &str| HealthCheck {
+        check_id: c.repeat(l.check),
+        service_id: "s".repeat(l.service_id),
+        status: "p".repeat(l.status),
+        ..HealthCheck::default()
+    };
+    RegisterRequest {
+        node: "n".repeat(l.node),
+        service: Some(Box::new(NodeService {
+            id: "i".repeat(l.id),
+            service: "w".repeat(l.service),
+            ..NodeService::default()
+        })),
+        check: Some(Box::new(check("a"))),
+        checks: Some(vec![check("b"), check("c")]),
+        ..RegisterRequest::default()
+    }
+}
+
+/// The bytes `register` allocates for `record(l)`, and the count.
+fn measure(l: Lens) -> (u64, u64) {
+    let req = record(l);
+    let counted = register_copy_bytes(&req);
+    let mut restore = Restore::new();
+    let before = dhat::HeapStats::get().total_bytes;
+    restore.register(req);
+    (dhat::HeapStats::get().total_bytes - before, counted)
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn register_copies_what_the_count_says() {
+    let _profiler = dhat::Profiler::builder().testing().build();
+    let base = Lens {
+        node: 10,
+        service: 10,
+        id: 10,
+        check: 10,
+        service_id: 10,
+        status: 10,
+    };
+    let no_id = Lens { id: 0, ..base };
+    // Lengthening one string changes only its copies: the maps and objects stay the same size.
+    for (name, from, to) in [
+        ("node", base, Lens { node: 1010, ..base }),
+        (
+            "service",
+            base,
+            Lens {
+                service: 1010,
+                ..base
+            },
+        ),
+        ("id", base, Lens { id: 1010, ..base }),
+        (
+            "service as id",
+            no_id,
+            Lens {
+                service: 1010,
+                ..no_id
+            },
+        ),
+        (
+            "check",
+            base,
+            Lens {
+                check: 1010,
+                ..base
+            },
+        ),
+        (
+            "service_id",
+            base,
+            Lens {
+                service_id: 1010,
+                ..base
+            },
+        ),
+        (
+            "status",
+            base,
+            Lens {
+                status: 1010,
+                ..base
+            },
+        ),
+    ] {
+        let ((a, counted_a), (b, counted_b)) = (measure(from), measure(to));
+        assert!(counted_b > counted_a, "{name}");
+        assert_eq!(b - a, counted_b - counted_a, "{name}");
+    }
+}

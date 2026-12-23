@@ -14,8 +14,8 @@ use unsu_fsm::{Applied, ApplyError, Fsm, IGNORE_UNKNOWN_FLAG, MessageType};
 use unsu_state::{Data, KvRead};
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, Coordinate, CoordinateUpdateRequest, DirEntry,
-    KVSRequest, Node, Session, SessionRequest, SystemMetadataEntry, SystemMetadataRequest,
-    TombstoneRequest, TxnKVOp, TxnOp, TxnRequest,
+    KVSRequest, Node, NodeService, RegisterRequest, Session, SessionRequest, SystemMetadataEntry,
+    SystemMetadataRequest, TombstoneRequest, TxnKVOp, TxnOp, TxnRequest,
 };
 
 fn corpus() -> Vec<Message> {
@@ -473,6 +473,42 @@ fn replicas_with_different_clocks_hold_equal_state() {
     let (a, b) = (run(1_000), run(9_000_000_000_000));
     // Lock delays are replica-local and outside equality; everything else matches.
     assert_eq!(Data::clone(&a), Data::clone(&b));
+}
+
+// req: FSM-1, CAT-001
+#[test]
+fn every_replica_refuses_a_bad_service_meta_alike() {
+    // ruling: M4d-Q78: refused at apply, by the entry alone.
+    let bad = |pairs: &[(&str, &str)]| {
+        let pairs = pairs.iter().map(|(k, v)| ((*k).into(), (*v).into()));
+        let req = RegisterRequest {
+            node: "n1".into(),
+            address: "192.0.2.1".into(),
+            service: Some(Box::new(NodeService {
+                id: "s1".into(),
+                service: "s1".into(),
+                meta: Some(pairs.collect()),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        };
+        entry(0, &enc(&req))
+    };
+    let entry = bad(&[("b.b", "v"), ("a.b", "v")]);
+    let refuse = |now: u64| {
+        let mut fsm = Fsm::new();
+        let applied = fsm.apply(1, now, &entry).unwrap();
+        assert!(fsm.snapshot().node("n1").is_none());
+        // It takes no store index.
+        assert_eq!(fsm.snapshot().index(), 0);
+        applied
+    };
+    let refusal = refuse(1_000);
+    assert_eq!(refusal, refuse(9_000_000_000_000));
+    let Applied::Error(text) = refusal else {
+        panic!("{refusal:?}");
+    };
+    assert!(text.contains("'a.b'"), "{text}");
 }
 
 // req: STS-1

@@ -5696,6 +5696,39 @@ impl GoZero for RaftServer {
     }
 }
 
+/// Go `RaftStats`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct RaftStats {
+    /// Wire key `LastContact`, Go type `string`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: String,
+    /// Wire key `LastIndex`, Go type `uint64`.
+    #[serde(rename = "LastIndex")]
+    pub last_index: u64,
+    /// Wire key `LastTerm`, Go type `uint64`.
+    #[serde(rename = "LastTerm")]
+    pub last_term: u64,
+}
+
+impl Serialize for RaftStats {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("RaftStats", 3)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("LastIndex", &self.last_index)?;
+        st.serialize_field("LastTerm", &self.last_term)?;
+        st.end()
+    }
+}
+
+impl GoZero for RaftStats {
+    fn is_go_zero(&self) -> bool {
+        self.last_contact.is_go_zero()
+            && self.last_index.is_go_zero()
+            && self.last_term.is_go_zero()
+    }
+}
+
 /// Go `RegisterRequest` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -7993,6 +8026,7 @@ pub fn reencode_msgpack(
         "RaftIndex" => go::<RaftIndex>(bytes),
         "RaftRemovePeerRequest" => go::<RaftRemovePeerRequest>(bytes),
         "RaftServer" => go::<RaftServer>(bytes),
+        "RaftStats" => go::<RaftStats>(bytes),
         "RegisterRequest" => go::<RegisterRequest>(bytes),
         "ServiceAddress" => go::<ServiceAddress>(bytes),
         "ServiceCheck" => go::<ServiceCheck>(bytes),

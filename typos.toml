@@ -3,6 +3,10 @@ extend-exclude = ["devenv/image.lock", "*.lock"]
 
 # Consul's own spellings, recorded verbatim: fixtures/cli and docs/protocol/cli.md; the wire key in the
 # KVS.ListKeys request (docs/protocol/rpc.md section 5.1).
+# Raft checksums in recorded server logs are hex, kept verbatim: fixtures/server/m4d2/logs.
+[default]
+extend-ignore-re = ["(?:leader|read)Checksum=[0-9a-f]+"]
+
 [default.extend-words]
 transfering = "transfering"
 identifer = "identifer"

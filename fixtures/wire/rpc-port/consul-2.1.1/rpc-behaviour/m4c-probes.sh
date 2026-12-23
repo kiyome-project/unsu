@@ -28,7 +28,7 @@ mkdir -p "$WORK"
 
 cleanup() {
     # shellcheck disable=SC2046 # one name per line
-    podman rm -f -t 0 $(podman ps -a --format '{{.Names}}' | grep "^$PFX-" || true) >/dev/null 2>&1 || true
+    podman rm -f -v -t 0 $(podman ps -a --format '{{.Names}}' | grep "^$PFX-" || true) >/dev/null 2>&1 || true
     podman network rm -f "$NET" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -100,7 +100,7 @@ item_a() {
     note "save the source's archive over 0x05"
     probe "$P.21" snap 0 0 "/work/a-$RUN.snap"
     podman run --rm --network none -v "$WORK:/work:z" "$CONSUL_IMAGE" snapshot inspect "/work/a-$RUN.snap"
-    podman rm -f -t 0 "$PFX-src" >/dev/null
+    podman rm -f -v -t 0 "$PFX-src" >/dev/null
     note "target: a fresh one-server cluster"
     agent dst 22 -server -bootstrap-expect=1 -node=dst
     leader_wait dst
@@ -198,7 +198,7 @@ item_d() {
     agent fresh 22 -server -bootstrap-expect=1 -node=fresh
     leader_wait fresh
     probe "$P.22" calls 'Operator.FeatureGateGet' 'Operator.FeatureGateGet={"AllowStale":true}'
-    podman rm -f -t 0 "$PFX-fresh" >/dev/null
+    podman rm -f -v -t 0 "$PFX-fresh" >/dev/null
     local fail
     for fail in 1 0; do
         note "d2. client agent behind a stub server; stub FAIL=$fail (1: FeatureGateGet refused as unknown, 0: relayed)"
@@ -223,7 +223,7 @@ item_d() {
         podman logs "$PFX-stub" 2>&1
         note "client agent log (FAIL=$fail)"
         podman logs "$PFX-c" 2>&1
-        for n in c stub s1; do podman rm -f -t 0 "$PFX-$n" >/dev/null; done
+        for n in c stub s1; do podman rm -f -v -t 0 "$PFX-$n" >/dev/null; done
     done
 }
 
@@ -247,7 +247,7 @@ item_ef() {
     done
     sleep 2
     note "0x08 connections recorded (first byte 08), decoded"
-    podman rm -f -t 0 "$PFX-c" >/dev/null # ends the client's connections, so the taps close them
+    podman rm -f -v -t 0 "$PFX-c" >/dev/null # ends the client's connections, so the taps close them
     sleep 2
     local f
     for f in "$WORK"/tap-*/*.log; do
@@ -367,7 +367,7 @@ item_i() {
             raftidx "i$cfg"
         done
         podman logs "$PFX-i$cfg" 2>&1 | grep -E '\[(ERROR|WARN)\]' | grep -viE 'update check|checkpoint' || true
-        podman rm -f -t 0 "$PFX-i$cfg" >/dev/null
+        podman rm -f -v -t 0 "$PFX-i$cfg" >/dev/null
     done
 }
 
@@ -815,7 +815,7 @@ item_x() { # M4c-2b2 task 31 Step 0 (rpc.md 9.18); run with NET=unsu-m4c4 P=10.8
         if [ $sub = 1 ]; then note "h2 stub log"; podman logs "$PFX-h2stub" 2>&1; fi
         note "client agent log (SUB=$sub)"
         podman logs "$PFX-c" 2>&1
-        for n in c stub h2stub s1; do podman rm -f -t 0 "$PFX-$n" >/dev/null 2>&1 || true; done
+        for n in c stub h2stub s1; do podman rm -f -v -t 0 "$PFX-$n" >/dev/null 2>&1 || true; done
     done
 }
 

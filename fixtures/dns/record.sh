@@ -14,7 +14,7 @@ IMAGE=docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840e
 # consul 2.1.1, the digest of devenv/compose.yaml
 CONSUL=docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
 TMP=$(mktemp -d)
-rmvar() { for f in "$HERE"/variants/*.hcl; do podman rm -f "unsu-dnsvar-$(basename "$f" .hcl)" >/dev/null 2>&1 || true; done; }
+rmvar() { for f in "$HERE"/variants/*.hcl; do podman rm -f -v "unsu-dnsvar-$(basename "$f" .hcl)" >/dev/null 2>&1 || true; done; }
 trap 'rmvar; "$ROOT/dev" compose --profile reference down -v >/dev/null 2>&1; rm -rf "$TMP"' EXIT
 trap 'exit 1' INT TERM # so the EXIT trap also runs when interrupted
 mkdir -p "$OUT"

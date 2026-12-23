@@ -1,0 +1,33 @@
+# 2026-12-23T14:14:33 item pernode run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+services on one node after 1000 catalog registers: 1000
+txn of a new node and its service with a bad Meta key: HTTP 409: {"Results":null,"Errors":[{"OpIndex":1,"What":"Invalid Service Meta for node both and serviceID s1: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters"}]}; stored absent
+one catalog register with 1000 Checks: HTTP 200: true; checks on the node: 1000
+txn of 64 Node operations: HTTP 200, stored 64: {"Results":[{"Node":{"ID":"","Node":"t4-64-0","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":1023,"ModifyIndex":1023}},{"Node":{"ID":"","Node":"t4-64-1"
+txn of 65 Node operations: HTTP 200, stored 65: {"Results":[{"Node":{"ID":"","Node":"t4-65-0","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":1024,"ModifyIndex":1024}},{"Node":{"ID":"","Node":"t4-65-1"
+txn of 128 Node operations: HTTP 200, stored 128: {"Results":[{"Node":{"ID":"","Node":"t4-128-0","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":1025,"ModifyIndex":1025}},{"Node":{"ID":"","Node":"t4-128-
+txn of 129 Node operations: HTTP 413, stored 0: Transaction contains too many operations (129 > 128)
+txn of 64 KV operations: HTTP 200, stored 64: {"Results":[{"KV":{"LockIndex":0,"Key":"t2-64-0","Flags":0,"Value":null,"CreateIndex":1026,"ModifyIndex":1026}},{"KV":{"LockIndex":0,"Key":"t2-64-1","Flags":0,"Value":null,"CreateIndex":1026,"ModifyIn
+txn of 65 KV operations: HTTP 200, stored 65: {"Results":[{"KV":{"LockIndex":0,"Key":"t2-65-0","Flags":0,"Value":null,"CreateIndex":1027,"ModifyIndex":1027}},{"KV":{"LockIndex":0,"Key":"t2-65-1","Flags":0,"Value":null,"CreateIndex":1027,"ModifyIn
+txn of 128 KV operations: HTTP 200, stored 128: {"Results":[{"KV":{"LockIndex":0,"Key":"t2-128-0","Flags":0,"Value":null,"CreateIndex":1028,"ModifyIndex":1028}},{"KV":{"LockIndex":0,"Key":"t2-128-1","Flags":0,"Value":null,"CreateIndex":1028,"Modify
+txn of 129 KV operations: HTTP 413, stored 0: Transaction contains too many operations (129 > 128)
+txn of 64 Node and KV operations: HTTP 200, stored 64: {"Results":[{"Node":{"ID":"","Node":"t11-64-0","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":1029,"ModifyIndex":1029}},{"KV":{"LockIndex":0,"Key":"t11-
+txn of 65 Node and KV operations: HTTP 200, stored 65: {"Results":[{"Node":{"ID":"","Node":"t11-65-0","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":1030,"ModifyIndex":1030}},{"KV":{"LockIndex":0,"Key":"t11-
+txn of 128 Node and KV operations: HTTP 200, stored 128: {"Results":[{"Node":{"ID":"","Node":"t11-128-0","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":1031,"ModifyIndex":1031}},{"KV":{"LockIndex":0,"Key":"t11
+txn of 129 Node and KV operations: HTTP 413, stored 0: Transaction contains too many operations (129 > 128)
+/v1/catalog/register with a body of 524288 bytes: HTTP 200, stored as sent: true
+/v1/txn with a body of 524288 bytes: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"<n*524215>","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":1033,"ModifyIndex":1033}}],"Errors":null}
+/v1/catalog/register with a body of 524289 bytes: HTTP 413, stored absent: Request body too large, max size: 524288 bytes
+/v1/txn with a body of 524289 bytes: HTTP 413, stored absent: Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.
+# WARN and ERROR lines of solo, long lines cut at 300 characters, first 40
+2026-12-23T14:14:33.780Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-23T14:14:33.780Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+2026-12-23T14:14:33.787Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-23T14:14:33.787Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+2026-12-23T14:14:41.613Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="No cluster leader" index=1
+2026-12-23T14:14:41.613Z [ERROR] agent.server.cert-manager: failed to handle cache update event: error="leaf cert watch returned an error: No cluster leader"
+2026-12-23T14:14:42.972Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-23T14:14:43.840Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+2026-12-23T14:14:53.934Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:50546 error="Transaction contains too many operations (129 > 128)"
+2026-12-23T14:14:53.962Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:50664 error="Transaction contains too many operations (129 > 128)"
+2026-12-23T14:14:53.991Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:50764 error="Transaction contains too many operations (129 > 128)"
+2026-12-23T14:14:54.111Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:50870 error="Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."

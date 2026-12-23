@@ -21,7 +21,7 @@ use support::{
     register, rpc, sim, wait_until,
 };
 use unsu_server::ProposeError;
-use unsu_server::raft::UNSU_RAFT_FRAME;
+use unsu_server::raft::{MAX_ENTRY, UNSU_RAFT_FRAME};
 use unsu_state::KvRead as _;
 use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest};
 
@@ -140,12 +140,17 @@ fn lagging_follower_catches_up_from_a_consul_format_snapshot() {
             c.propose(&rest, kv_set(&format!("k{i}"), b"v".to_vec()))
                 .await?;
         }
-        let l = c.server(c.leader(&rest).unwrap()).unwrap();
-        wait_until("log purge", || l.metrics().borrow().purged.is_some()).await?;
+        c.purged_past(&rest, lag).await?;
         heal(lag, &rest);
         let data = c.converged(&c.all()).await?;
         assert!(data.kv_get("k49").0.is_some());
         assert!(c.server(lag).unwrap().metrics().borrow().snapshot.is_some());
+        // Its purge waits for the installed pair (ruling M4d-Q84), and then runs.
+        wait_until("the follower's purge", || {
+            let s = c.server(lag).unwrap();
+            s.metrics().borrow().purged.is_some()
+        })
+        .await?;
 
         let mut snaps: Vec<_> = std::fs::read_dir(c.snapshots(lag))?
             .map(|e| e.unwrap().path())
@@ -159,6 +164,115 @@ fn lagging_follower_catches_up_from_a_consul_format_snapshot() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+// req: RFT-003, FSM-2
+#[test]
+fn a_failed_install_leaves_a_server_that_starts_again() {
+    // ruling: M4d-Q84: an install that cannot be written purges nothing.
+    let mut sim = sim(300);
+    let opts = Opts {
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        for i in 0..15 {
+            c.propose(&c.all(), kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        c.converged(&c.all()).await?;
+        let lag = follower(&c, leader);
+        let rest = but(&c, lag);
+        isolate(lag, &rest);
+        for i in 15..65 {
+            c.propose(&rest, kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        c.purged_past(&rest, lag).await?;
+        // No pair can be written, as on a full disk.
+        let (dir, away) = (c.snapshots(lag), c.dir(lag).join("away"));
+        std::fs::rename(&dir, &away)?;
+        heal(lag, &rest);
+        wait_until("a failed install", || {
+            c.server(lag).unwrap().halted().is_some()
+        })
+        .await?;
+        let reason = c.server(lag).unwrap().halted().unwrap();
+        assert!(reason.contains("snapshot install failed"), "{reason}");
+        c.crash(lag);
+        wait_until("crash", || !c.running().contains(&lag)).await?;
+        std::fs::rename(&away, &dir)?;
+        c.restart(lag);
+        c.started().await?;
+        let data = c.converged(&c.all()).await?;
+        assert!(data.kv_get("k64").0.is_some());
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-003, ARC-6
+#[test]
+fn state_over_the_snapshot_limits_is_not_built_and_the_cluster_runs_on() {
+    // ruling: M4d-Q77: limits of 1 unit and 1 byte make every state too large to save, so no
+    // build is triggered: no server stops, the log keeps growing, and each server logs one
+    // ERROR per threshold of entries.
+    let logs = support::capture::Logs::default();
+    let mut sim = sim(120);
+    let tiny = unsu_fsm::RestoreLimits {
+        archive: kiyome_snapshot::Limits {
+            state_bin: 1,
+            small_member: 1,
+        },
+        max_elements: 1,
+    };
+    let opts = Opts {
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        snapshot_limits: Some(tiny),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let applied = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let seen = std::sync::Arc::clone(&applied);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&c.all()).await?;
+        // Past the first threshold of 10 entries.
+        for i in 0..12 {
+            c.propose(&c.all(), kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        let data = c.converged(&c.all()).await?;
+        assert!(data.kv_get("k11").0.is_some());
+        for i in c.all() {
+            let s = c.server(i).unwrap();
+            assert_eq!(s.halted(), None, "s{i}");
+            let m = s.metrics();
+            let m = m.borrow();
+            assert!(m.snapshot.is_none() && m.purged.is_none(), "s{i}: {m:?}");
+            let next = m.last_applied.map_or(0, |l| l.index + 1);
+            seen.fetch_max(next, std::sync::atomic::Ordering::SeqCst);
+        }
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run().unwrap());
+    let refused = logs
+        .lines()
+        .iter()
+        .filter(|l| l.contains("snapshot not built"))
+        .count();
+    // Once per threshold crossing: no more than one per 10 entries on each server. The size
+    // check runs on a real thread, so not every server's need be done when the client ends.
+    let crossings = applied.load(std::sync::atomic::Ordering::SeqCst) / 10;
+    assert!(
+        (1..=3 * crossings).contains(&(refused as u64)),
+        "{refused} refusals, {crossings} crossings: {:?}",
+        logs.lines()
+    );
 }
 
 // req: RFT-001, WIRE-004
@@ -643,6 +757,34 @@ fn write_reset_while_queued_in_the_lane_still_applies() {
         }
         let s = c.server(leader).unwrap();
         wait_until("the set", || s.reader().snapshot().kv_get("s").0.is_some()).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-002, RFT-006
+#[test]
+fn slow_link_commits_within_the_append_entries_deadline() {
+    // openraft uses its heartbeat interval as each `AppendEntries` deadline: 100 ms at
+    // `raft_multiplier` 1 (rulings M4c-Q13, Q29, M4d-Q69). A 30 ms link (a 60 ms round trip)
+    // fits it; the 20 ms of M4d-Q68 did not. turmoil models latency, not bandwidth, so the
+    // entry's size is incidental: a small one takes as long.
+    let mut sim = turmoil::Builder::new()
+        .simulation_duration(Duration::from_secs(120))
+        .tick_duration(TICK)
+        .min_message_latency(Duration::from_millis(30))
+        .max_message_latency(Duration::from_millis(30))
+        .rng_seed(7)
+        .build();
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&c.all()).await?;
+        // ruling: M4c-Q29: one entry near the largest proposed.
+        let value = vec![b'x'; MAX_ENTRY - (4 << 10)];
+        c.propose(&c.all(), kv_set("big", value)).await?;
+        let s = c.converged(&c.all()).await?;
+        assert!(s.kv_get("big").0.is_some());
         Ok(())
     });
     sim.run().unwrap();

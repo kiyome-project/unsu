@@ -8,11 +8,12 @@ mod machine;
 mod snapshot_buf;
 
 pub use entry::LogEntry;
+pub(crate) use machine::sync_dir;
 pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
 pub use snapshot_buf::SnapshotBuf;
 
 #[cfg(test)]
-pub(crate) use machine::tests::set_restore_delay;
+pub(crate) use machine::tests::{set_install_delay, set_restore_delay, set_sync_dir_fails};
 
 use kiyome_raft::openraft::BasicNode;
 use kiyome_snapshot::Limits;
@@ -42,7 +43,8 @@ kiyome_raft::openraft::declare_raft_types!(
 );
 
 /// The largest Raft frame unsu sends: one crosses a 1 Gbit/s link well
-/// inside the 100 ms heartbeat of `raft_multiplier` 1.
+/// inside the 100 ms heartbeat of `raft_multiplier` 1, which openraft also
+/// uses as each `AppendEntries` deadline (rulings M4c-Q13, M4d-Q69).
 // ruling: M4c-Q29
 pub const UNSU_RAFT_FRAME: u32 = 4 << 20;
 

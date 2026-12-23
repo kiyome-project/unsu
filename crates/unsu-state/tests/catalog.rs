@@ -24,6 +24,7 @@ use unsu_structs::go::Bytes;
 use unsu_structs::{
     Coordinate, DeregisterRequest, DirEntry, HealthCheck, IndexEntry, KVSRequest, NodeService,
     PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceQuery, Session, SessionRequest,
+    TxnError, TxnOp, TxnRequest, TxnServiceOp,
 };
 
 fn root() -> &'static Path {
@@ -363,6 +364,199 @@ fn check_for_unknown_service_is_rejected() {
         w.ensure_check(unbound),
         Err(StateError::UnknownServiceForCheck { .. })
     ));
+}
+
+/// Consul's refusal in `limits-1.txt` of the service `Meta` case `title` over `path`, from the
+/// row that begins with `row`, or `None` for an accepted write.
+fn recorded_meta_refusal(path: &str, title: &str, row: &str) -> Option<String> {
+    let log = root().join("fixtures/server/m4d2-meta/logs/limits-1.txt");
+    let log = std::fs::read_to_string(log).unwrap();
+    let header = format!("== {path} ServiceMeta {title}");
+    let line = log
+        .lines()
+        .skip_while(|l| *l != header && !l.starts_with(&format!("{header}: ")))
+        .skip(1)
+        .take_while(|l| !l.starts_with("== "))
+        .find_map(|l| l.trim_start().strip_prefix(row))
+        .unwrap_or_else(|| panic!("no row {row:?} under {header:?}"));
+    if line.contains("HTTP 200") {
+        return None;
+    }
+    let text = if path == "txn" {
+        let reply: Value = serde_json::from_str(&line[line.find('{').unwrap()..]).unwrap();
+        assert_eq!(reply["Errors"][0]["OpIndex"], 0);
+        reply["Errors"][0]["What"].as_str().unwrap().to_owned()
+    } else {
+        line[line.find("failed ").unwrap()..].to_owned()
+    };
+    // `<c*N>` in the log stands for N characters c.
+    let mut parts = text.split('<');
+    let mut out = parts.next().unwrap().to_owned();
+    for part in parts {
+        let (run, rest) = part.split_once('>').unwrap();
+        let (c, n) = run.split_once('*').unwrap();
+        out.push_str(&c.repeat(n.parse().unwrap()));
+        out.push_str(rest);
+    }
+    Some(out)
+}
+
+/// A registration of `n1` with the service `s1` and `meta`.
+fn meta_req(meta: &IndexMap<String, String>) -> RegisterRequest {
+    let mut service = service("s1", "s1", &[]).unwrap();
+    service.meta = Some(meta.clone());
+    RegisterRequest {
+        service: Some(service),
+        ..node_req("n1")
+    }
+}
+
+/// The refusals of the service `s1` with `meta` on `n1` over `Catalog.Register` and as a
+/// transaction's set, each on a new store. A refused write stores nothing.
+fn meta_refusals(meta: &IndexMap<String, String>) -> [Option<String>; 2] {
+    let req = meta_req(meta);
+    let stored = |snap: &Snapshot| {
+        let found = snap.node_service("n1", "s1").map(|s| s.meta.clone());
+        assert_eq!(found, Some(Some(meta.clone())));
+    };
+
+    let mut store = Store::new();
+    let registered = match apply(&mut store, 1, |w| w.ensure_registration(&req)) {
+        Ok(snap) => {
+            stored(&snap);
+            None
+        }
+        Err(e) => {
+            assert!(store.snapshot().node("n1").is_none());
+            Some(e.to_string())
+        }
+    };
+
+    let mut store = Store::new();
+    register(&mut store, 1, &node_req("n1"));
+    let set = TxnOp {
+        service: Some(Box::new(TxnServiceOp {
+            node: "n1".into(),
+            service: *req.service.unwrap(),
+            verb: "set".into(),
+        })),
+        ..TxnOp::default()
+    };
+    let mut w = write(&mut store, 2).unwrap();
+    let done = w.txn(&TxnRequest {
+        ops: Some(vec![set]),
+        ..TxnRequest::default()
+    });
+    let set = match done {
+        Ok(_) => {
+            stored(&w.commit());
+            None
+        }
+        Err(errors) => {
+            drop(w);
+            assert_eq!(store.snapshot().node_services("n1").count(), 0);
+            let [TxnError { op_index: 0, what }] = &errors.unwrap()[..] else {
+                panic!("one error of op 0");
+            };
+            Some(what.clone())
+        }
+    };
+    [registered, set]
+}
+
+// req: CAT-001, TXN-001
+#[test]
+fn service_meta_limits_match_the_recording() {
+    // http-api.md §4.3.1; ruling: M4d-Q78.
+    let one = |k: &str, v: &str| map(&[(k, v)]).unwrap();
+    let pairs = |n: usize| -> IndexMap<String, String> {
+        (0..n).map(|i| (format!("k{i}"), "v".to_owned())).collect()
+    };
+    let k = |n: usize| "k".repeat(n);
+    let v = |n: usize| "v".repeat(n);
+    let mut pairs_and_bad = pairs(64);
+    pairs_and_bad.insert("a.b".into(), "v".into());
+    let whole = "";
+    let cases = [
+        ("pairs", "64:", pairs(64)),
+        ("pairs", "65:", pairs(65)),
+        ("key length", "128:", one(&k(128), "v")),
+        ("key length", "129:", one(&k(129), "v")),
+        ("value length", "512:", one("k", &v(512))),
+        ("value length", "513:", one("k", &v(513))),
+        ("key characters a?b", "' ':", one("a b", "v")),
+        ("key characters a?b", "'.':", one("a.b", "v")),
+        ("key characters a?b", "'/':", one("a/b", "v")),
+        ("key characters a?b", "'é':", one("aéb", "v")),
+        ("empty key", whole, one("", "v")),
+        ("empty value", whole, one("a", "")),
+        ("key consul-x", whole, one("consul-x", "v")),
+        ("key consul-", whole, one("consul-", "v")),
+        ("key consul-version", whole, one("consul-version", "v")),
+        ("key consul", whole, one("consul", "v")),
+        ("key consul_x", whole, one("consul_x", "v")),
+        ("key Consul-x", whole, one("Consul-x", "v")),
+        ("key rfc1035-x", whole, one("rfc1035-x", "v")),
+        (
+            "value of 256 e-acute (512 bytes)",
+            whole,
+            one("a", &"é".repeat(256)),
+        ),
+        (
+            "value of 257 e-acute (514 bytes)",
+            whole,
+            one("a", &"é".repeat(257)),
+        ),
+        ("value with newline and NUL", whole, one("a", "x\n\0y")),
+        // Two faults: the order of the checks.
+        ("65 pairs, one with a bad key", whole, pairs_and_bad),
+        (
+            "bad key of 129 characters",
+            whole,
+            one(&format!("a.{}", k(127)), "v"),
+        ),
+        ("bad key, value of 513", whole, one("a.b", &v(513))),
+        (
+            "reserved key of 129 characters",
+            whole,
+            one(&format!("consul-{}", k(122)), "v"),
+        ),
+        (
+            "reserved key with a bad character",
+            whole,
+            one("consul-a.b", "v"),
+        ),
+        (
+            "reserved key, value of 513",
+            whole,
+            one("consul-x", &v(513)),
+        ),
+    ];
+    for (title, row, meta) in cases {
+        let recorded = ["catalog", "txn"].map(|path| recorded_meta_refusal(path, title, row));
+        assert_eq!(meta_refusals(&meta), recorded, "{title} {row}");
+    }
+
+    // The whole character set, one key at a time.
+    let log = root().join("fixtures/server/m4d2-meta/logs/limits-1.txt");
+    let log = std::fs::read_to_string(log).unwrap();
+    let (_, accepted) = log
+        .split_once("== catalog ServiceMeta key characters a?b: accepted '")
+        .unwrap();
+    let (accepted, _) = accepted.split_once('\'').unwrap();
+    assert_eq!(accepted.len(), 64);
+    for c in (0..=127_u8).map(char::from).chain(['é', '日']) {
+        let refused = meta_refusals(&one(&format!("a{c}b"), "v"));
+        assert_eq!(refused[0].is_none(), accepted.contains(c), "{c:?}");
+        assert_eq!(refused[1].is_none(), accepted.contains(c), "{c:?}");
+    }
+
+    // ruling: M4d-Q78: of several bad pairs the first in key order is named, whatever their order
+    // in the request.
+    let bad = map(&[("c", &v(513)), ("b.b", "v"), ("b/b", "v")]).unwrap();
+    for refusal in meta_refusals(&bad) {
+        assert!(refusal.unwrap().contains("pair ('b.b', 'v')"));
+    }
 }
 
 // req: CAT-001

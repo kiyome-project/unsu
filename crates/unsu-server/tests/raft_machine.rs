@@ -6,7 +6,8 @@
     clippy::panic,
     clippy::indexing_slicing,
     clippy::case_sensitive_file_extension_comparisons,
-    clippy::result_large_err
+    clippy::result_large_err,
+    clippy::unused_async_trait_impl
 )] // test-only
 
 mod support;
@@ -15,17 +16,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, SeekFrom};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kiyome_codec::Options;
 use kiyome_core::{Clock, Sleep};
-use kiyome_raft::openraft::raft::ClientWriteResponse;
+use kiyome_raft::durable;
+use kiyome_raft::log_store::RedbLogStore;
+use kiyome_raft::openraft::error::{Infallible, InstallSnapshotError, RPCError, RaftError};
+use kiyome_raft::openraft::network::{RPCOption, RaftNetwork, RaftNetworkFactory};
+use kiyome_raft::openraft::raft::{
+    AppendEntriesRequest, AppendEntriesResponse, ClientWriteResponse, InstallSnapshotRequest,
+    InstallSnapshotResponse, VoteRequest, VoteResponse,
+};
 use kiyome_raft::openraft::storage::RaftStateMachine as _;
 use kiyome_raft::openraft::{
-    BasicNode, CommittedLeaderId, Entry, EntryPayload, LogId, Membership, RaftSnapshotBuilder as _,
-    Snapshot, StorageError,
+    BasicNode, CommittedLeaderId, Config, Entry, EntryPayload, LogId, Membership, Raft,
+    RaftMetrics, RaftSnapshotBuilder as _, Snapshot, SnapshotPolicy, StorageError,
 };
 use kiyome_snapshot::Limits;
 use kiyome_testkit::FakeClock;
@@ -1302,4 +1310,422 @@ async fn restore_index_follows_ruling_q36() {
     assert_eq!(m.base(), 312);
     assert_eq!(m.store_index(), 352);
     assert_eq!(m.reader().snapshot().table_index(Table::Kvs), 5);
+}
+
+/// A `Register` entry at `index` of a node with a 4 KiB name.
+fn long_node(index: u64) -> Entry<TypeConfig> {
+    let body = enc(&RegisterRequest {
+        node: "x".repeat(4096),
+        address: "10.0.0.9".into(),
+        ..RegisterRequest::default()
+    });
+    // `snapshot.md` §5: type 0 is Register.
+    fsm(index, T, raw(0, &body))
+}
+
+// req: RFT-003, ARC-6
+#[tokio::test]
+async fn build_writes_the_checked_state_and_not_a_later_write() {
+    // ruling: M4d-Q80.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let size = m.check_build().unwrap();
+    // Room for exactly this state.
+    let mut m = m.with_snapshot_limits(RestoreLimits {
+        archive: Limits {
+            state_bin: size.bytes.max(size.copies),
+            small_member: 1 << 20,
+        },
+        max_elements: size.units,
+    });
+    m.check_build().unwrap();
+    let checked = m.reader().snapshot();
+    // Between the check and the build, a write takes the state over the limits.
+    m.apply(vec![long_node(3)]).await.unwrap();
+    let first = m.build_snapshot().await.unwrap();
+    assert_eq!(first.meta.last_log_id, Some(log_id(2)));
+    let archive = first.snapshot.into_inner();
+    assert_eq!(**restored(&archive).snapshot(), **checked);
+
+    // The trigger's check refuses the state now, and a build without a capture answers the
+    // pair before instead of an error, which would stop Raft.
+    let err = m.check_build().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            MachineError::Snapshot(SnapshotError::SaveTooLarge { .. })
+        ),
+        "{err}"
+    );
+    let again = m.build_snapshot().await.unwrap();
+    assert_eq!(again.meta, first.meta);
+    assert_eq!(again.snapshot.into_inner(), archive);
+    // Under limits it fits, the next build moves on.
+    let mut m = m.with_snapshot_limits(APPLY_RESTORE_LIMITS);
+    let newer = m.build_snapshot().await.unwrap();
+    assert_eq!(newer.meta.last_log_id, Some(log_id(3)));
+}
+
+// req: RFT-003, ARC-6
+#[tokio::test]
+async fn oversize_build_without_a_pair_before_is_an_error() {
+    // ruling: M4d-Q80: there is nothing to answer instead.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock()).with_snapshot_limits(RestoreLimits {
+        archive: Limits {
+            state_bin: 1,
+            small_member: 1,
+        },
+        max_elements: 1,
+    });
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let err = m.build_snapshot().await.unwrap_err();
+    assert!(err.to_string().contains("over the save limit"), "{err}");
+    assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+}
+
+/// No peer: a network for one voter.
+struct NoPeers;
+
+type RpcResult<T, E = Infallible> = Result<T, RPCError<u128, BasicNode, RaftError<u128, E>>>;
+
+impl RaftNetworkFactory<TypeConfig> for NoPeers {
+    type Network = Self;
+
+    async fn new_client(&mut self, _: u128, _: &BasicNode) -> Self {
+        Self
+    }
+}
+
+impl RaftNetwork<TypeConfig> for NoPeers {
+    async fn append_entries(
+        &mut self,
+        _: AppendEntriesRequest<TypeConfig>,
+        _: RPCOption,
+    ) -> RpcResult<AppendEntriesResponse<u128>> {
+        std::future::pending().await
+    }
+
+    async fn install_snapshot(
+        &mut self,
+        _: InstallSnapshotRequest<TypeConfig>,
+        _: RPCOption,
+    ) -> RpcResult<InstallSnapshotResponse<u128>, InstallSnapshotError> {
+        std::future::pending().await
+    }
+
+    async fn vote(&mut self, _: VoteRequest<u128>, _: RPCOption) -> RpcResult<VoteResponse<u128>> {
+        std::future::pending().await
+    }
+}
+
+/// [`FullDisk`] while `full`, counting its writes; else [`ConsulArchive`].
+#[derive(Default)]
+struct SometimesFull {
+    full: AtomicBool,
+    failed: AtomicUsize,
+}
+
+impl SnapshotWriter for SometimesFull {
+    fn write(
+        &self,
+        snap: &unsu_state::Snapshot,
+        meta: &kiyome_snapshot::SnapshotMeta,
+        out: &mut std::fs::File,
+    ) -> Result<(), SnapshotError> {
+        if self.full.load(Ordering::SeqCst) {
+            self.failed.fetch_add(1, Ordering::SeqCst);
+            return FullDisk.write(snap, meta, out);
+        }
+        ConsulArchive.write(snap, meta, out)
+    }
+}
+
+// req: RFT-003, FSM-2
+#[tokio::test]
+async fn raft_goes_on_after_a_failed_build() {
+    // Final review M6, through a live Raft: openraft takes the older pair as nothing new.
+    let tmp = tempfile::tempdir().unwrap();
+    let writer = Arc::new(SometimesFull::default());
+    let m = open(&tmp.path().join("snapshots"), clock()).with_writer(writer.clone());
+    let log = RedbLogStore::<TypeConfig>::open(tmp.path().join("raft.redb")).unwrap();
+    let (log, wrapped) = durable::pair(log, m).await.unwrap();
+    let config = Config {
+        snapshot_policy: SnapshotPolicy::Never,
+        max_in_snapshot_log_to_keep: 0,
+        purge_batch_size: 1,
+        ..Config::default()
+    };
+    let raft = Raft::new(NODE_1, Arc::new(config), NoPeers, log, wrapped)
+        .await
+        .unwrap();
+    let one = BTreeMap::from([(NODE_1, BasicNode::new("10.89.231.10:8300"))]);
+    raft.initialize(one).await.unwrap();
+    let wait = || raft.wait(Some(Duration::from_secs(10)));
+    wait().current_leader(NODE_1, "one voter").await.unwrap();
+    let write = async |key: &str| {
+        let EntryPayload::Normal(entry) = kv_set(0, key).payload else {
+            unreachable!()
+        };
+        raft.client_write(entry).await.unwrap().log_id
+    };
+    let first = write("a").await;
+    raft.trigger().snapshot().await.unwrap();
+    wait().snapshot(first, "first").await.unwrap();
+    wait().purged(Some(first), "first").await.unwrap();
+
+    writer.full.store(true, Ordering::SeqCst);
+    write("b").await;
+    // The second failure starts only once openraft has taken the answer of the first.
+    for n in 1..=2 {
+        while writer.failed.load(Ordering::SeqCst) < n {
+            raft.trigger().snapshot().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+    let last = write("c").await;
+    let m = raft.metrics().borrow().clone();
+    assert_eq!((m.snapshot, m.purged), (Some(first), Some(first)));
+
+    writer.full.store(false, Ordering::SeqCst);
+    let moved = |m: &RaftMetrics<u128, BasicNode>| m.snapshot == Some(last);
+    for _ in 0..10_000 {
+        if moved(&raft.metrics().borrow()) {
+            break;
+        }
+        raft.trigger().snapshot().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    wait().snapshot(last, "the next build").await.unwrap();
+    wait().purged(Some(last), "the next build").await.unwrap();
+    raft.shutdown().await.unwrap();
+}
+
+/// Fails every write, after some bytes, as a full disk does.
+struct FullDisk;
+
+impl SnapshotWriter for FullDisk {
+    fn write(
+        &self,
+        _: &unsu_state::Snapshot,
+        _: &kiyome_snapshot::SnapshotMeta,
+        out: &mut std::fs::File,
+    ) -> Result<(), SnapshotError> {
+        std::io::Write::write_all(out, b"part").unwrap();
+        let full = std::io::Error::from(ErrorKind::StorageFull);
+        Err(SnapshotError::Archive(full.into()))
+    }
+}
+
+// req: RFT-003, FSM-2
+#[tokio::test]
+async fn a_build_that_cannot_write_answers_the_pair_before() {
+    // An error would stop Raft (final review M6); openraft ignores a pair it has.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let first = m.build_snapshot().await.unwrap().meta;
+    let before = pairs(tmp.path());
+    m.apply(vec![kv_set(3, "b")]).await.unwrap();
+    let mut full = m.clone().with_writer(Arc::new(FullDisk));
+    assert_eq!(full.build_snapshot().await.unwrap().meta, first);
+    // As the trigger does it, with a checked capture.
+    full.check_build().unwrap();
+    assert_eq!(full.build_snapshot().await.unwrap().meta, first);
+    // Nothing is left behind to fill the disk further.
+    assert_eq!(pairs(tmp.path()), before);
+    // A staging that cannot be read back fails after the archive is written.
+    let p = thirds(&small_archive());
+    m.apply(vec![part(4, ID, &p, 0)]).await.unwrap();
+    std::fs::write(tmp.path().join("staging"), b"").unwrap();
+    assert_eq!(m.build_snapshot().await.unwrap().meta, first);
+    std::fs::remove_file(tmp.path().join("staging")).unwrap();
+    // So does one that cannot be opened, in the capture.
+    assert_eq!(m.build_snapshot().await.unwrap().meta, first);
+    assert_eq!(pairs(tmp.path()), before);
+}
+
+// req: RFT-003, FSM-2
+#[tokio::test]
+async fn a_build_that_cannot_write_without_a_pair_before_is_an_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock()).with_writer(Arc::new(FullDisk));
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let err = m.build_snapshot().await.unwrap_err();
+    assert!(err.to_string().contains("no storage space"), "{err}");
+    assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+}
+
+/// Builds `m`'s kept capture and returns the snapshot's log index.
+async fn build_kept(m: &mut Machine) -> Option<u64> {
+    let built = m.build_snapshot().await.unwrap();
+    built.meta.last_log_id.map(|id| id.index)
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn a_kept_capture_built_after_an_install_stays_older() {
+    // ruling: M4d-Q80: the pair number is the capture's, so the installed pair stays newest.
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    a.apply(vec![membership(1), kv_set(2, "a"), kv_set(3, "b")])
+        .await
+        .unwrap();
+    let installed = a.build_snapshot().await.unwrap();
+    let mut b = open(b_dir.path(), clock());
+    b.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    b.check_build().unwrap();
+    transfer(installed, &mut b).await.unwrap();
+    assert_eq!(build_kept(&mut b).await, Some(2));
+    let current = b.get_current_snapshot().await.unwrap().unwrap();
+    assert_eq!(current.meta.last_log_id, Some(log_id(3)));
+    drop(b);
+    assert_eq!(open(b_dir.path(), clock()).applied(), Some(log_id(3)));
+}
+
+// req: RFT-003, SNAP-001
+#[tokio::test]
+async fn a_kept_capture_replays_a_restore_and_later_stagings() {
+    // ruling: M4d-Q80: captured with two of three parts staged; then the third, the restore and
+    // another staging change the state, `base` and the staging file.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let archive = small_archive();
+    let p = thirds(&archive);
+    m.apply(vec![
+        membership(1),
+        kv_set(2, "a"),
+        part(3, ID, &p, 0),
+        part(4, ID, &p, 1),
+    ])
+    .await
+    .unwrap();
+    let staged = m.staged();
+    m.check_build().unwrap();
+    let tail = || {
+        vec![
+            part(5, ID, &p, 2),
+            restore(6, ID, archive.len()),
+            part(7, ID + 1, &p, 0),
+        ]
+    };
+    m.apply(tail()).await.unwrap();
+    assert_eq!(build_kept(&mut m).await, Some(4));
+    let stage = std::fs::read(tmp.path().join(&ends(tmp.path(), ".stage")[0])).unwrap();
+    assert_eq!(stage, [&p[0][..], &p[1][..]].concat());
+    // A restart from the pair and the log after it reaches the same state.
+    let live = (m.staged(), m.base(), (**m.reader().snapshot()).clone());
+    drop(m);
+    let mut m = open(tmp.path(), clock());
+    assert_eq!((m.applied(), m.staged()), (Some(log_id(4)), staged));
+    m.apply(tail()).await.unwrap();
+    assert_eq!(
+        (m.staged(), m.base(), (**m.reader().snapshot()).clone()),
+        live
+    );
+}
+
+/// A Register record (`snapshot.md` §6) of node `n` with `meta` entries of `NodeMeta` and
+/// `checks` checks; each check record of a save repeats the node's fields. The node is stored
+/// once, so the restore holds about the archive's size: only the save would repeat it.
+#[derive(Serialize)]
+struct Amplifying {
+    #[serde(rename = "Node")]
+    node: String,
+    #[serde(rename = "NodeMeta")]
+    meta: BTreeMap<String, String>,
+    #[serde(rename = "Checks")]
+    checks: Vec<BTreeMap<&'static str, String>>,
+}
+
+/// An archive at `Index` 30 of one [`Amplifying`] record. Bounded: at most a few MiB.
+fn amplifying_archive(meta: usize, value_len: usize, checks: usize) -> Vec<u8> {
+    let record = Amplifying {
+        node: "n".into(),
+        meta: (0..meta)
+            .map(|i| (format!("m{i}"), "v".repeat(value_len)))
+            .collect(),
+        checks: (0..checks)
+            .map(|i| BTreeMap::from([("CheckID", format!("c{i}"))]))
+            .collect(),
+    };
+    let mut bin = Vec::new();
+    kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
+    // `snapshot.md` §5: type 0 is Register.
+    kiyome_snapshot::StateBin::write_record(&mut bin, 0, &enc(&record));
+    let meta =
+        kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
+    kiyome_snapshot::write_archive(Vec::new(), &meta, &bin, 0).unwrap()
+}
+
+/// 20 000 `NodeMeta` entries and 20 000 checks: about 10^5 units in, about 4 × 10^8 saved.
+fn over_the_unit_ceiling() -> Vec<u8> {
+    amplifying_archive(20_000, 0, 20_000)
+}
+
+// req: RFT-003, ARC-6
+#[test]
+fn restore_that_saves_over_the_ceiling_is_refused_before_propose() {
+    // ruling: M4d-Q75: within the user limits, but a node's fields repeat in each check.
+    let tmp = tempfile::tempdir().unwrap();
+    let m = open(tmp.path(), clock());
+    let ceiling = APPLY_RESTORE_LIMITS;
+    let err = m.check_user(&over_the_unit_ceiling()).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            MachineError::Snapshot(SnapshotError::SavesTooLarge { units, max_elements, .. })
+                if units > max_elements && max_elements == ceiling.max_elements
+        ),
+        "{err}"
+    );
+    // A 2 MiB `NodeMeta` value in 2^14 checks: 32 GiB saved, over the 16 GiB of `state.bin`,
+    // computed and never built.
+    let err = m
+        .check_user(&amplifying_archive(1, 2 << 20, 1 << 14))
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            MachineError::Snapshot(SnapshotError::SavesTooLarge { bytes, max_bytes, .. })
+                if bytes > max_bytes && max_bytes == ceiling.archive.state_bin
+        ),
+        "{err}"
+    );
+    assert!(
+        err.to_string().ends_with(&format!(
+            "over the restore ceiling of {} elements and {} bytes",
+            ceiling.max_elements, ceiling.archive.state_bin
+        )),
+        "{err}"
+    );
+}
+
+// req: RFT-003, ARC-6
+#[tokio::test]
+async fn restore_that_saves_over_the_ceiling_is_refused_at_apply() {
+    // ruling: M4d-Q75: forced past the proposer's check, every server refuses it the same.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let archive = over_the_unit_ceiling();
+    let p = thirds(&archive);
+    m.apply(vec![membership(1), kv_set(2, "old")])
+        .await
+        .unwrap();
+    let before = m.reader().snapshot();
+    m.apply(vec![
+        part(3, ID, &p, 0),
+        part(4, ID, &p, 1),
+        part(5, ID, &p, 2),
+    ])
+    .await
+    .unwrap();
+    let out = m.apply(vec![restore(6, ID, archive.len())]).await.unwrap();
+    let Applied::Error(text) = &out[0].applied else {
+        panic!("{:?}", out[0].applied);
+    };
+    assert!(text.starts_with("restored state would save as "), "{text}");
+    assert_eq!(**m.reader().snapshot(), **before);
+    assert_eq!(m.staged(), None);
 }

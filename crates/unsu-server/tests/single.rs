@@ -1,10 +1,16 @@
 //! One server with `bootstrap = true` on turmoil (RFT-001, ARC-7), and the options it reads from
 //! the config (M4c-Q10, Q16).
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test-only crate
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::case_sensitive_file_extension_comparisons
+)] // test-only crate
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::future::poll_fn;
 use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
@@ -22,10 +28,11 @@ use kiyome_testkit::{FakeClock, SeqIdGen};
 use support::{Cluster, ELECTION_MAX, Opts, PORT, Pki, Raw, TICK, addr, call, config, kv_set, sim};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
+use tracing::instrument::WithSubscriber as _;
 use unsu_fsm::DEFAULT_RESTORE_LIMITS;
 use unsu_rpc::RaftConnector;
 use unsu_server::raft::{MAX_ENTRY, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
-use unsu_server::{ProposeError, ServerOptions, StartError};
+use unsu_server::{ProposeError, Server, ServerOptions, StartError};
 use unsu_state::KvRead as _;
 
 // req: RFT-001, ARC-7
@@ -296,6 +303,15 @@ fn node_id_is_kept_in_the_data_dir() {
     let ids = SeqIdGen::default();
     let first = ServerOptions::from_config(config(tmp, "", ""), &ids).unwrap();
     assert_eq!(first.node_id, 1);
+    // Written once the start holds the directory's lock.
+    assert!(!tmp.exists());
+    let mut sim = sim(10);
+    sim.client("test", async move {
+        let logs = support::capture::Logs::default();
+        start_with(first, &logs).await?.unwrap().shutdown().await;
+        Ok(())
+    });
+    sim.run().unwrap();
     // Final review M6: a data directory unsu creates is the owner's only.
     let mode = std::fs::metadata(tmp).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
@@ -650,6 +666,28 @@ async fn vote(connector: RaftConnector<TurmoilNet>, target: u128) -> bool {
     .is_ok()
 }
 
+// req: RFT-002
+#[test]
+fn a_vote_for_another_node_id_is_refused() {
+    // ruling: M4d-Q70: a server rebuilt at an old address casts no vote for the old node ID.
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let own = c.server(1).unwrap().metrics().borrow().id;
+        let plain = || RaftConnector {
+            net: TurmoilNet,
+            tls: None,
+            timeout: Duration::from_secs(5),
+        };
+        assert!(!vote(plain(), own + 1).await);
+        assert!(vote(plain(), own).await);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: RFT-002, WIRE-006
 #[test]
 fn verify_incoming_server_refuses_plain_raft_and_rpc() {
@@ -761,6 +799,205 @@ fn hand_built_options_without_tls_fail_closed() {
             assert!(matches!(e, StartError::TlsMaterial(_)), "{e:?}");
             assert!(e.to_string().contains(flag), "{e}");
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The files in `dir` and the directories below it, by their path from `dir`.
+fn files(dir: &std::path::Path) -> BTreeMap<String, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap()) {
+        let name = e.file_name().into_string().unwrap();
+        if e.file_type().unwrap().is_dir() {
+            let below = files(&e.path()).into_iter();
+            found.extend(below.map(|(n, bytes)| (format!("{name}/{n}"), bytes)));
+        } else {
+            found.insert(name, std::fs::read(e.path()).unwrap());
+        }
+    }
+    found
+}
+
+/// Starts a server with `bootstrap = true` on `dir`; its log lines go to `logs`.
+async fn start_on(
+    dir: &std::path::Path,
+    logs: &support::capture::Logs,
+) -> support::Result<Result<Server, StartError>> {
+    let opts =
+        ServerOptions::from_config(config(dir, "", "bootstrap = true"), &SeqIdGen::default())?;
+    start_with(opts, logs).await
+}
+
+/// Starts a server with `opts`; its log lines go to `logs`.
+async fn start_with(
+    opts: ServerOptions,
+    logs: &support::capture::Logs,
+) -> support::Result<Result<Server, StartError>> {
+    let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+    let started = Server::start(TurmoilNet, listener, opts, support::env(1));
+    Ok(started.with_subscriber(logs.clone()).await)
+}
+
+// req: RFT-003, FSM-3
+#[test]
+fn a_log_purged_beyond_the_snapshots_refuses_start() {
+    // ruling: M4d-Q84: an older pair loads, but the entries after it are gone.
+    let mut sim = sim(120);
+    let opts = Opts {
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        for i in 0..12 {
+            c.propose(&[1], kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        let metrics = c.server(1).unwrap().metrics();
+        support::wait_until("a pair", || metrics.borrow().snapshot.is_some()).await?;
+        let (dir, mut old) = (c.snapshots(1), BTreeMap::new());
+        support::wait_until("a complete pair", || {
+            old = files(&dir);
+            old.len() == 2
+        })
+        .await?;
+        let last = metrics.borrow().last_log_index;
+        for i in 12..60 {
+            c.propose(&[1], kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        support::wait_until("a purge past the old pair", || {
+            metrics.borrow().purged.map(|p| p.index) > last
+        })
+        .await?;
+        c.crash(1);
+        support::wait_until("crash", || c.running().is_empty()).await?;
+        // The newer pairs do not read, and the old one is back.
+        let good = files(&dir);
+        for name in good.keys().filter(|n| n.ends_with(".snap")) {
+            std::fs::write(dir.join(name), b"corrupt")?;
+        }
+        for (name, bytes) in &old {
+            std::fs::write(dir.join(name), bytes)?;
+        }
+        let before = files(&dir);
+        let logs = support::capture::Logs::default();
+        let e = start_on(&c.dir(1), &logs).await?.err().unwrap();
+        assert!(matches!(e, StartError::LogPurged(_)), "{e:?}");
+        let text = e.to_string();
+        // Without a leader the other servers start first: they may hold newer state than any
+        // snapshot. A restore is for a cluster given up as a whole.
+        for part in [
+            "purged beyond the state machine",
+            "Keep its data directory. If it is one of several servers, first start the others: \
+             once they have a leader, remove this server (operator raft remove-peer), take \
+             bootstrap or bootstrap_expect = 1 out of its config, move its data directory away",
+            "If it is the only server, or the others can never elect a leader again: stop them \
+             all, keep every data directory, start a new cluster on empty ones and restore the \
+             newest snapshot",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        // Why the newer pairs did not count, and all of them are kept.
+        let skipped = |l: &String| l.contains("snapshot pair") && l.contains("not loaded: ");
+        let newer = (good.keys())
+            .filter(|n| n.ends_with(".snap") && !old.contains_key(*n))
+            .count();
+        let lines = logs.lines();
+        assert_eq!(
+            lines.iter().filter(|l| skipped(l)).count(),
+            newer,
+            "{lines:?}"
+        );
+        assert_eq!(files(&dir), before);
+
+        // Repaired, the server starts again. A pair that still does not read goes only now.
+        for (name, bytes) in &good {
+            std::fs::write(dir.join(name), bytes)?;
+        }
+        let bad = |ext: &str| dir.join(format!("{:020}.{ext}", 999));
+        let meta = good.iter().rfind(|(n, _)| n.ends_with(".json")).unwrap().1;
+        std::fs::write(bad("json"), meta)?;
+        std::fs::write(bad("snap"), b"corrupt")?;
+        let s = start_on(&c.dir(1), &logs).await?.unwrap();
+        assert!(s.reader().snapshot().kv_get("k30").0.is_some());
+        assert!(!bad("json").exists() && !bad("snap").exists());
+        s.shutdown().await;
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-003, FSM-3
+#[test]
+fn a_second_server_on_a_data_directory_changes_nothing_in_it() {
+    // Without a `node-id` file there, and with one (`node_id` keeps the first from writing it).
+    for (hcl, node_id_file) in [
+        ("node_id = \"00000000-0000-4000-8000-000000000007\"", false),
+        ("", true),
+    ] {
+        let mut sim = sim(60);
+        let opts = Opts {
+            hcl: hcl.into(),
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 1, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            // As the running server has them during a restore and a build.
+            let snapshots = c.snapshots(1);
+            std::fs::write(snapshots.join("staging"), b"staged")?;
+            std::fs::write(snapshots.join(format!("{:020}.snap.tmp", 9)), b"written")?;
+            let before = files(&c.dir(1));
+            assert_eq!(before.contains_key("node-id"), node_id_file);
+            let logs = support::capture::Logs::default();
+            let e = start_on(&c.dir(1), &logs).await?.err().unwrap();
+            assert!(matches!(e, StartError::Log(_)), "{e:?}");
+            assert!(files(&c.dir(1)) == before, "a file changed");
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+}
+
+// req: RFT-003, ARC-7
+#[test]
+fn of_two_first_starts_only_the_one_with_the_lock_keeps_its_node_id() {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = parent.path().join("data");
+    let mut sim = sim(60);
+    sim.client("test", async move {
+        let ids = SeqIdGen::default();
+        let first = || ServerOptions::from_config(config(&dir, "", "bootstrap = true"), &ids);
+        // All find no file.
+        let (a, b, late) = (first()?, first()?, first()?);
+        assert!(!dir.exists());
+        let own = a.node_id;
+        assert_ne!(own, b.node_id);
+        let logs = support::capture::Logs::default();
+        let running = start_with(a, &logs).await?.unwrap();
+        let before = files(&dir);
+        let e = Server::start(
+            TurmoilNet,
+            turmoil::net::TcpListener::bind(("0.0.0.0", PORT + 1)).await?,
+            b,
+            support::env(1),
+        );
+        let e = e.await.err().unwrap();
+        assert!(matches!(e, StartError::Log(_)), "{e:?}");
+        assert!(files(&dir) == before, "a file changed");
+        running.shutdown().await;
+        // The lock is free again, but the directory has an ID by now.
+        let e = start_with(late, &logs).await?.err().unwrap();
+        assert!(matches!(e, StartError::NodeId(_)), "{e:?}");
+        let kept = first()?;
+        assert_eq!(kept.node_id, own);
+        start_with(kept, &logs).await?.unwrap().shutdown().await;
         Ok(())
     });
     sim.run().unwrap();

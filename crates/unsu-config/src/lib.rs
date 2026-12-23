@@ -24,8 +24,9 @@ use crate::merge::{Lists, merge};
 use crate::tree::Map;
 
 pub use config::{
-    Autopilot, Config, Limits, Performance, Ports, RESTORE_MAX_BYTES_CEILING,
-    RESTORE_MAX_ELEMENTS_CEILING, Tls, TlsKeys,
+    Autopilot, Config, Limits, Performance, Ports, REENCODE_EXTRA_BYTES_PER_UNIT,
+    REENCODE_UNIT_GROWTH, RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING,
+    RESTORE_USER_MAX_BYTES, RESTORE_USER_MAX_ELEMENTS, Tls, TlsKeys,
 };
 pub use error::ConfigError;
 pub use flags::Flags;

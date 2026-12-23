@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -21,6 +21,8 @@ Status: Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: 
 | `hashicorp/consul-template` tag v0.43.1, `hashicorp/envconsul` tag v0.14.1, `hashicorp/terraform-provider-consul` tag v2.24.0, `hashicorp/consul-k8s` tag v2.1.1 (source tarballs via `gh api repos/<repo>/tarball/<tag>`), whole trees searched with grep for `v1/internal`, `.Internal()` and `internal/` route names | MPL-2.0 (each tag's `LICENSE` file opened first: consul-template "Copyright (c) 2014 HashiCorp", envconsul "Copyright IBM Corp. 2014, 2026", terraform-provider-consul "Copyright (c) 2023 HashiCorp", consul-k8s "Copyright (c) 2018 HashiCorp"; all "Mozilla Public License" 2.0) | Section 8.1: which of these tools call `/v1/internal/*`. Facts only, no code copied. GitHub code search (`gh api search/code`, default branch) found no hit in these four repositories and was confirmed by the tag greps. |
 | `hashicorp/consul` `api/internal.go` and `api/content_type.go`, and a grep over all 100 files of `api/` at tag v2.1.1 (`gh api repos/hashicorp/consul/contents/api?ref=v2.1.1`) | MPL-2.0 (`api/LICENSE` blob `7c5baa4`, `licenses.md`) | Section 8.1: the only internal route the Go `api` package calls, its method and body keys |
 | curl observations of 2026-12-21 against the reference cluster: `PUT` and `GET` on `/v1/internal/service-virtual-ip` and an unknown `/v1/internal/<name>` (task 8; dated curl runs like the others in this table, no recording) | observed | Section 8.2. Not fixtures. |
+| Public documentation, v2.1.x, read 2026-12-23 through a page-to-text converter: <https://developer.hashicorp.com/consul/commands/agent> (`-node-meta`, `-node`), <https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/node>, <https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/general> (`limits`), <https://developer.hashicorp.com/consul/docs/reference/service> (`meta`), <https://developer.hashicorp.com/consul/api-docs/catalog>, <https://developer.hashicorp.com/consul/api-docs/txn>, <https://developer.hashicorp.com/consul/api-docs/agent/service> | public docs | Section 4.3.1: the documented limits, and which pages state none; section 4.7: the documented 64 operations |
+| Black-box runs of one 2.1.1 server, 2026-12-23, two of each item: `fixtures/server/m4d2-meta/` (`run.sh`, `m4d2_meta_probe.py`, `logs/`, `PROVENANCE`) | observed | Section 4.3.1 and the operation limit of 4.7 |
 
 No Consul source was read for this document, in Phase 0 or in Phase 1 M2, apart from the MPL `api/` package at v2.1.1 (`internal.go`, `content_type.go`, and a grep over the directory) for section 8: not v1.16.1 `agent/structs`, and nothing else. `docs/protocol/licenses.md` lists what is allowed. Field sets, names and values are in the recordings; they are the reference for `compat-api` (spec 04 section 1, API-001 to API-004, API-006, BQ-1, BQ-2). This document records the conventions they share and the behaviour that is easy to get wrong.
 
@@ -274,6 +276,62 @@ Field sets are in the recordings; only behaviour is listed.
 - `PUT /v1/catalog/deregister`: `{Node, CheckID}` removes one check, `{Node, ServiceID}` one service (and its checks), `{Node}` the node; each answers `true`. `GET /v1/catalog/datacenters` is `["unsu-ref"]`, no index headers.
 - The X-Consul-Index of a list answers the table's highest index; `catalog/node/:node` answers an index of the node's entries, and 1 for an unknown node.
 
+#### 4.3.1 Limits on what a client writes (M4d-2 task 18b)
+
+Observed on one 2.1.1 server with default `limits` and no ACLs (`fixtures/server/m4d2-meta/logs/`, two equal runs), unless marked "docs". In the `limits` runs every accepted write was read back and was stored as sent. The `pernode` runs read back the 524 288-byte bodies the same way, but check the services, checks and transactions of many operations by count only.
+
+**No limit on the length, count or characters of a node's fields was found on any catalog write path, apart from the HTTP body cap; service `Meta` has the same limits on all paths.** Only an empty name and, on two of the three paths, an empty address are refused. *Reading of the docs (the agent's refusal was not run):* the documented node metadata rules bind the agent's own `node_meta`; a catalog write is not held to them, so a client can write node metadata that an agent may not be configured with.
+
+| Field | `PUT /v1/catalog/register` | `PUT /v1/txn` | `Catalog.Register` (`0x04`) |
+|---|---|---|---|
+| `NodeMeta` (txn: `Node.Meta`): pairs | 32 768 accepted (largest tried) | the same | the same |
+| `NodeMeta` key length, value length | only the body cap | only the body cap | 1 MiB accepted (largest tried) |
+| `NodeMeta` key characters, empty key, prefix `consul-` | all accepted | all accepted | all accepted |
+| Node `TaggedAddresses`: pairs; key and value length; key characters, empty key, prefix `consul-` | as `NodeMeta` | as `NodeMeta` | as `NodeMeta` |
+| `TaggedAddresses` values: characters, empty value | all accepted | all accepted | all accepted |
+| `Node` (the name), `Address`: length | only the body cap | only the body cap | 1 MiB accepted (largest tried) |
+| `Node`, `Address`: characters | all accepted | all accepted | all accepted |
+| `Node` empty | 500 `Must provide node` | 409, `What` `Must provide node` | `Error` `Must provide node` |
+| **`Address` empty** | 500 `Must provide address if SkipNodeUpdate is not set` | **accepted** for a new node, stored as `""` | `Error` `Must provide address if SkipNodeUpdate is not set` |
+| Service `Meta` | limited, below | limited, below | limited, below |
+| Whole HTTP body | 524 288 bytes accepted, 524 289 refused | the same | does not apply |
+
+- **Body cap.** Over it both HTTP routes answer **413**, with different texts: catalog register `Request body too large, max size: 524288 bytes`, txn `Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.` (the first number is the size of the body). The docs name `limits.txn_max_req_len` for the txn cap (default 512 KB) and no key for the catalog one.
+- Characters tried, one at a time between `a` and `b`, in the keys of both maps, the `TaggedAddresses` values, `Node` and `Address`: every printable ASCII character (so space, `/` and quotation marks too), tab, newline, NUL, DEL, `é` and `日`. `Node` and `Address` also took a single space and `"a"` as the whole value. An address is therefore not checked for being one. A 1 MiB string over `0x04` is accepted, and the server logs `[WARN] agent.server.rpc: Attempting to apply large raft entry: size_in_bytes=1048755`.
+
+**Service `Meta`.** The limits are equal on the three paths and on `PUT /v1/agent/service/register` (a control). REASON is the common part of the refusal:
+
+| Rule | Largest accepted | Smallest refused | REASON (exact) |
+|---|---|---|---|
+| Pairs | 64 | 65 | `Node metadata cannot contain more than 64 key/value pairs` (it says "Node" for a service too) |
+| Key empty | | `""` | `Couldn't load metadata pair ('', 'v'): Key cannot be blank` |
+| Key characters | `A-Z a-z 0-9 - _` | every other one tried (the list above) | `Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters` |
+| Key length | 128 | 129 | `Couldn't load metadata pair ('<key>', 'v'): Key is too long (limit: 128 characters)` |
+| Key prefix `consul-` (case-sensitive; `consul`, `consul_x`, `Consul-x` and `rfc1035-x` are accepted) | | `consul-` | `Couldn't load metadata pair ('consul-x', 'v'): Key prefix 'consul-' is reserved for internal use` |
+| Value length, in UTF-8 **bytes** (256 `é` accepted, 257 refused) | 512 | 513 | `Couldn't load metadata pair ('k', '<value>'): Value is too long (limit: 512 characters)` |
+
+- The key and the value are echoed in full. An empty value and a value with a newline and a NUL are accepted.
+- Order, from values with two faults: the pair count first, then for a pair the characters, the key length, the prefix, the value length. Which pair is named when several are bad was not tried.
+- What the client gets, for node `n1` and service ID `s1`:
+
+| Path | Status | Answer |
+|---|---|---|
+| `PUT /v1/catalog/register` | 500 | `failed inserting service: Invalid Service Meta for node n1 and serviceID s1: REASON` |
+| `Catalog.Register` | RPC `Error` | the same text |
+| `PUT /v1/txn` | 409 | `{"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: REASON"}]}` (no `failed inserting service: `) |
+| `PUT /v1/agent/service/register` | 400 | `Invalid Service Meta: REASON` |
+
+- The requests went to the leader. *Reading:* through a client agent or a follower the 500 text gains the prefix `rpc error making call: `, as in 3.7.
+- **A refused write stores nothing:** the new node of a refused catalog register is absent afterwards, and so is the node that the first operation of a refused txn set. For a register the leader logs `[WARN]  agent.fsm: EnsureRegistration failed: error="<the same text>"`. *Reading:* the check runs when the Raft entry is applied, not before it is proposed.
+
+**Services and checks per node:** accepted up to 1000 services (one register each) and 1000 checks (one register with 1000 `Checks`). More was not tried.
+
+**What the docs say** (read 2026-12-23, section 1):
+
+- `-node-meta` (agent command page): at most 64 pairs per node; keys of 1 to 128 characters, alphanumeric, `-` and `_` only, not starting with `consul-`; values of 0 to 512 characters. These are the numbers observed for service `Meta`. The `node_meta` configuration page states no limit and points to the flag. The agent's refusal of its own configuration was not run.
+- `meta` of a service definition: 64 pairs, keys of 128 characters from the same set, values of 512 characters. The page does not mention the reserved prefix.
+- The node name: no whitespace and no quotation marks (`-node`); no length. The catalog does accept both (above). The catalog, txn and agent service API pages state no limit for `NodeMeta`, `TaggedAddresses`, `Node` or `Meta`.
+
 ### 4.4 Health (`health`)
 
 - `/v1/health/node/:node` and `/v1/health/checks/:service` are lists of check objects (`Node, CheckID, Name, Status, Notes, Output, ServiceID, ServiceName, ServiceTags, Type, Interval, Timeout, ExposedPort, Definition, CreateIndex, ModifyIndex`). Unknown node or service: 200 `[]`.
@@ -297,7 +355,7 @@ Field sets are in the recordings; only behaviour is listed.
 
 ### 4.7 Transaction (`txn`)
 
-- `PUT /v1/txn` takes a list of `{"KV": {...}}`, `{"Node": {...}}`, `{"Service": {...}}` and `{"Check": {...}}` operations (the public txn page documents a limit of 64 operations per request; not probed against the reference, *open*). KV verbs recorded: `set`, `get`, `get-tree`, `cas`, `check-index`, `check-not-exists`, `delete`, `delete-tree`, `delete-cas`, `lock`, `unlock`. Node, service and check: `set`, `get`, `delete`.
+- `PUT /v1/txn` takes a list of `{"KV": {...}}`, `{"Node": {...}}`, `{"Service": {...}}` and `{"Check": {...}}` operations (the public txn page documents a limit of 64 operations per request, but 2.1.1 accepted 64, 65 and 128 operations and refused 129 with **413** `Transaction contains too many operations (129 > 128)`, storing none of them; the same for `Node` operations, for KV `set` operations and for both kinds mixed, which count together; `Service` and `Check` operations were not tried; `fixtures/server/m4d2-meta/logs/pernode-*.txt`). KV verbs recorded: `set`, `get`, `get-tree`, `cas`, `check-index`, `check-not-exists`, `delete`, `delete-tree`, `delete-cas`, `lock`, `unlock`. Node, service and check: `set`, `get`, `delete`.
 - Success: 200 `{"Results": [...], "Errors": null}`. A `set` result returns the entry with `Value: null`; `get` returns it with the value. `Results` of a delete-only transaction is `[]`.
 - Failure: 409 `{"Results": null, "Errors": [{"OpIndex": n, "What": "..."}]}`; **nothing is applied** (a `set` earlier in the failing list left no key). Messages include `failed to set key "t/a", index is stale`, `failed to delete key "t/a", index is stale`, `failed index check for key "t/b", current modify index N != M`.
 - Service delete needs the service name as well (`Must provide service name (Service.Service) when service ID is provided`, 409 `OpIndex 1`).
@@ -314,6 +372,7 @@ Field sets are in the recordings; only behaviour is listed.
 - *Open:* the status and body of `PUT /v1/coordinate/update` without `Coord` are unknown, because the reference process crashes instead of answering. Implementers answer an error and stay up; the exact status and text are not specified here. (section 7.1)
 - *open:* Events, config entries, ACLs, peering, the remaining operator routes (`keyring`, `usage`, `utilization`, `autopilot/state` on a cluster with non-voters), `/v1/snapshot` under ACLs, and the UI routes beyond the internal inventory are separate documents; the `/v1/internal/*` inventory is section 8. Prepared queries, coordinates, operator Raft and Autopilot and the snapshot are section 7.
 - *open:* 409 metadata fields in txn errors (3.7).
+- *open:* the configuration key of the 524 288-byte body cap on `/v1/catalog/register`, a size cap on `Catalog.Register` above 1 MiB (`rpc.md` 9.9 has the body cap in general), whether `Txn.Apply` over RPC has the 128-operation limit, more than 1000 services or checks on a node, and the text with which an agent refuses its own `node_meta` (4.3.1, 4.7).
 
 ## 6. Phase 1 route list
 
@@ -397,7 +456,13 @@ This table defines the **covered routes** for P1-Q3: a route is covered when a s
 - `?cas=<n>` writes only if `ModifyIndex == n`; otherwise the answer is 200 `false` and nothing changes (recorded: an old index, and `cas=0`). Without `cas` the write is unconditional. A non-number `cas` is 400 `Error parsing cas value: strconv.ParseUint: parsing "abc": invalid syntax`; a bad duration 400 `Error parsing autopilot config: time: invalid duration "xx"`; malformed JSON 400 `Error parsing autopilot config: invalid character 'x' looking for beginning of value`; unknown `dc` 500; `POST` 405 `Allow: OPTIONS,GET,PUT`.
 - `GET /v1/operator/autopilot/health`: `{Healthy, FailureTolerance, Servers: [{ID, Name, Address, SerfStatus, Version, Leader, LastContact, LastTerm, LastIndex, Healthy, Voter, StableSince}]}` (curl); `LastContact` a duration string (`"73.649875ms"`, `"0s"`), `StableSince` an RFC 3339 time with whole seconds, `SerfStatus` `alive`, `Version` `2.1.1`. Healthy cluster: 200, `FailureTolerance` 1. **Unhealthy: 429** with the same body: right after start-up, before the servers have a log index, every entry has `Healthy: false`, `LastIndex: 1`, `Leader: false` for all, `FailureTolerance` 0 (seen by the recorder, which waits for 200; also seen once on a `?stale` read, which a follower had answered before it had caught up). Recorded: `Healthy`, `FailureTolerance`, errors; the list is masked.
 - `GET /v1/operator/autopilot/state`: `{Healthy, FailureTolerance, OptimisticFailureTolerance, Servers: {"<node ID>": {ID, Name, Address, NodeStatus, Version, LastContact, LastTerm, LastIndex, Healthy, StableSince, ReadReplica, Status, Meta, NodeType}}, Leader, Voters: [IDs]}` (recorded with measured values masked). The enterprise-only keys (`RedundancyZones`, `Upgrade`, entry keys `RedundancyZone`, `UpgradeVersion`) are absent. `Status` is `leader` or `voter`, `NodeType` `voter`, `Meta` holds `consul-version` and, for some servers only, `consul-network-segment` (masked in the recording because it differed between servers). `StableSince` has nanoseconds here (RFC 3339 with fraction), unlike the health answer.
-- *Open:* what changes the answers on a cluster with non-voters or failed servers (dead-server cleanup, `MinQuorum`, upgrade migration), and the 429 case of `health` beyond start-up.
+- *A dead server's status* (obs, M4d-2 task 16 item c; runs `bc-1` and `bc-2` in `fixtures/server/m4d2/logs/`, method in `server.md` 9.3: `CleanupDeadServers` false, three voters and two non-voters, `s5` (a non-voter) and then `s3` (a voter) killed with SIGKILL, so neither leaves; every read on `s1`). Once Serf marked the killed server failed, the three answers agreed at every change printed in both runs:
+  - `/v1/operator/autopilot/state`: its entry has `NodeStatus` `failed`, `Healthy` false, and `Status` unchanged: `voter` for `s3`, `non-voter` for `s5`. In the last full answer before the force-leave, `Voters` still lists the dead voter (the per-change lines do not print `Voters`); the top-level `Healthy` is false.
+  - `/v1/operator/autopilot/health`: `SerfStatus` `failed`, `Healthy` false; the answer is `429`.
+  - `Operator.ServerHealth` over `0x04` (`m4d2_probe.py watch`; the reply with its msgpack formats is in the run files): `SerfStatus` is the integer 4 (positive fixint), `Healthy` false. The live servers have 1 (`rpc.md` 9.17 w).
+  - In all three answers the dead server's `LastContact`, `LastIndex` and `LastTerm` are **kept, not cleared**, and its `StableSince` **does not move** when `Healthy` turns false. `s5` in bc-1: `37.333672ms`, 91 and 2 in each of the three last full answers after its kill, while the leader's `LastIndex` went from 97 to 108; `StableSince` `2026-12-23T07:39:27.235885903Z` before and after. `s5` in bc-2 behaves the same; for `s3` each run has one such answer, with figures and the old `StableSince` (values in `server.md` 9.2).
+  - Then `consul force-leave -prune s3` on `s1`, still with `CleanupDeadServers` false. The leader logged `EventMemberLeave (forced)`, `EventMemberReap (forced)`, a Raft `RemoveServer`, `autopilot: removed server` and `deregistering member ... reason=left` within 24 ms (bc-1) and 10 ms (bc-2). The first read after it (0.27 s and 0.24 s after the leader's leave event) no longer had `s3` in the Raft configuration, while all three autopilot answers still showed its entry as before: `NodeStatus` `failed`, `Status` `voter`, `SerfStatus` `failed` and 4 (`Voters` was not printed after the force-leave). At the next change, about 2.1 s after the leave event, `s3` was gone from all three, and `-prune` had dropped it from the members list. No read showed `left`, because the server was out of the Raft configuration before the answers changed. Reading, not observed: the answers are rebuilt about every 2 s.
+- *Open:* what changes the answers with dead-server cleanup on, `MinQuorum` and upgrade migration; the 429 case of `health` beyond start-up is settled for failed servers (above; `server.md` 9.2). A dead server's `NodeStatus` `left` was not seen (above).
 
 ### 7.5 Snapshot (`snapshot`)
 

@@ -198,11 +198,14 @@ fn multiplier_out_of_range_is_refused() {
 // req: RFT-003, ARC-7
 #[test]
 fn config_restore_limits_above_the_ceiling_are_refused() {
-    // ruling: M4c-Q115: every server's apply accepts at most the ceiling.
+    // ruling: M4d-Q58: the user bounds, which re-encode within the apply ceiling (M4c-Q115).
     let limits = |key: &str, n: u64| server_hcl(&format!("limits {{\n  {key} = {n}\n}}"));
     for (key, max) in [
-        ("restore_max_bytes", 16_u64 << 30),
-        ("restore_max_elements", 1 << 28),
+        ("restore_max_bytes", unsu_config::RESTORE_USER_MAX_BYTES),
+        (
+            "restore_max_elements",
+            unsu_config::RESTORE_USER_MAX_ELEMENTS,
+        ),
     ] {
         assert_eq!(
             err(&limits(key, max + 1)),
@@ -266,7 +269,11 @@ fn server_defaults() {
     assert_eq!(c.limits.rpc_max_conns_per_client, 100);
     assert_eq!(c.limits.kv_max_value_size, 524_288);
     assert_eq!(c.limits.restore_max_bytes, 1 << 30);
-    assert_eq!(c.limits.restore_max_elements, 1 << 22);
+    // ruling: M4d-Q58.
+    assert_eq!(
+        c.limits.restore_max_elements,
+        (1 << 22).min(unsu_config::RESTORE_USER_MAX_ELEMENTS)
+    );
     assert!(!c.leave_on_terminate && c.skip_leave_on_interrupt);
     assert!(c.encrypt_verify_incoming && c.encrypt_verify_outgoing);
     assert_eq!(c.tls.internal_rpc.tls_min_version, "TLSv1_2");

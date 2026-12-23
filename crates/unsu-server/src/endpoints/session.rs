@@ -86,10 +86,16 @@ impl Server {
 
     /// The session from the leader's state (followers forward the call like a write), with
     /// `KnownLeader` false and `LastContact` 0 in every mode (ruling M4c-Q67, `rpc.md` §9.16 g).
-    /// A renew writes nothing; its timer is M4d's.
+    /// A renew writes nothing; on the leader it restarts the session's timer, and only for a
+    /// session the state holds (ruling M4d-Q49).
     pub(super) fn session_renew(&self, r: &SessionSpecificRequest) -> Reply {
         let s = self.reader().snapshot();
-        let (sessions, index) = listed(&s, s.session(session_id(r)).into_iter());
+        let found = s.session(session_id(r));
+        if let Some(x) = found {
+            let now = self.0.clock.monotonic();
+            self.0.session_timers.arm(&x.id, &x.ttl, now);
+        }
+        let (sessions, index) = listed(&s, found.into_iter());
         reply(
             Method::SessionRenew,
             sessions,
@@ -113,7 +119,10 @@ impl Server {
                 snap.session(id).map(drop).ok_or(())
             });
             let reply = match checked.await.map_err(|e| refused(APPLY_FAILED, e))? {
-                Ok(committed) => answer(committed.applied),
+                Ok(committed) => {
+                    self.0.session_timers.disarm(id);
+                    answer(committed.applied)
+                }
                 Err(()) => encode_reply(Method::SessionApply, &""),
             };
             return Ok(reply?);
@@ -150,9 +159,13 @@ impl Server {
             .find(|id| snap.session(id).is_none())
             .unwrap_or_default();
         let committed = self.propose(entry(MessageType::Session, &r)?).await;
-        Ok(answer(
-            committed.map_err(|e| refused(APPLY_FAILED, e))?.applied,
-        )?)
+        let applied = committed.map_err(|e| refused(APPLY_FAILED, e))?.applied;
+        if let Applied::Id(id) = &applied {
+            // ruling: M4d-Q49, Q59: armed after the commit; idempotent with `activate`'s arming.
+            let now = self.0.clock.monotonic();
+            self.0.session_timers.arm(id, &r.session.ttl, now);
+        }
+        Ok(answer(applied)?)
     }
 }
 

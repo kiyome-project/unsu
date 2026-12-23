@@ -18,7 +18,10 @@ use kiyome_codec::{Budget, Options};
 use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
-use unsu_state::{KvRead, Restore, Snapshot, index_records};
+use unsu_state::{
+    KvRead, Restore, Snapshot, Store, check_copy_bytes, index_records, node_copy_bytes,
+    node_record, register_copy_bytes, service_copy_bytes,
+};
 use unsu_structs::{Coordinates, IndexEntry};
 
 use crate::apply::{Fsm, MessageType};
@@ -144,6 +147,56 @@ pub enum SnapshotError {
         /// The limit it exceeded.
         limit: u64,
     },
+    /// A restore whose records copy more bytes of strings (a node's name into each of its
+    /// checks and services, and their indexes) than its byte budget (ruling M4d-Q76).
+    // unsu text: names the config key, as `TooLarge` does.
+    #[error(
+        "snapshot restore copies more than {limit} bytes of names into its records \
+         (limits.restore_max_bytes)"
+    )]
+    CopiesTooLarge {
+        /// The budget, [`Limits::state_bin`].
+        limit: u64,
+    },
+    /// A state whose `state.bin` would be over a save's limits (ruling M4d-Q75).
+    // unsu text
+    #[error(
+        "snapshot state.bin would be {bytes} bytes and {units} elements, copying {copies} bytes \
+         of names when restored, over the save limit of {max_bytes} bytes and {max_elements} \
+         elements"
+    )]
+    SaveTooLarge {
+        /// The saved records' restore units.
+        units: u64,
+        /// The `state.bin` length.
+        bytes: u64,
+        /// The bytes of names a restore of it copies ([`SavedSize::copies`]).
+        copies: u64,
+        /// The units limit.
+        max_elements: u64,
+        /// The limit of the bytes, and of the copies.
+        max_bytes: u64,
+    },
+    /// A restore whose state would save as more units or bytes than the limits
+    /// [`PreparedRestore::check_saved`] was given (ruling M4d-Q75).
+    // unsu text
+    #[error(
+        "restored state would save as {units} elements and {bytes} bytes of state.bin, copying \
+         {copies} bytes of names when restored, over the restore ceiling of {max_elements} \
+         elements and {max_bytes} bytes"
+    )]
+    SavesTooLarge {
+        /// The saved records' restore units.
+        units: u64,
+        /// The saved `state.bin` length.
+        bytes: u64,
+        /// The bytes of names a restore of it copies ([`SavedSize::copies`]).
+        copies: u64,
+        /// The units limit.
+        max_elements: u64,
+        /// The limit of the bytes, and of the copies.
+        max_bytes: u64,
+    },
     /// The restored state cannot be installed (index 0).
     #[error(transparent)]
     Install(#[from] kiyome_state::Error),
@@ -153,13 +206,35 @@ fn decode<T: DeserializeOwned>(kind: u8, raw: &[u8]) -> Result<T, SnapshotError>
     kiyome_codec::from_slice(raw).map_err(|source| SnapshotError::Decode { kind, source })
 }
 
-/// Files one record into `r`.
-fn restore_record(r: &mut Restore, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
+/// The bytes of strings a restore may copy beyond its records' own, and how many are left
+/// (ruling M4d-Q76).
+struct Copies {
+    limit: u64,
+    used: u64,
+}
+
+/// Files one record into `r`; a Register record's copies are charged to `copies` first.
+fn restore_record(
+    r: &mut Restore,
+    kind: u8,
+    raw: &[u8],
+    copies: &mut Copies,
+) -> Result<(), SnapshotError> {
     if kind >= ENTERPRISE {
         return Err(SnapshotError::Enterprise(kind));
     }
     match MessageType::from_id(kind) {
-        Some(M::Register) => r.register(decode(kind, raw)?),
+        Some(M::Register) => {
+            let req = decode(kind, raw)?;
+            // ruling: M4d-Q76: refused before the copies are made.
+            copies.used = copies.used.saturating_add(register_copy_bytes(&req));
+            if copies.used > copies.limit {
+                return Err(SnapshotError::CopiesTooLarge {
+                    limit: copies.limit,
+                });
+            }
+            r.register(req);
+        }
         Some(M::Kvs) => r.kv(decode(kind, raw)?),
         Some(M::Session) => r.session(decode(kind, raw)?),
         Some(M::Tombstone) => r.tombstone(decode(kind, raw)?),
@@ -189,75 +264,263 @@ fn restore_record(r: &mut Restore, kind: u8, raw: &[u8]) -> Result<(), SnapshotE
     Ok(())
 }
 
-/// Appends one record of `kind` holding `value`.
-fn put<T: Serialize>(bin: &mut Vec<u8>, kind: MessageType, value: &T) -> Result<(), SnapshotError> {
-    let raw = kiyome_codec::to_vec_with(value, Options::consul()).map_err(SnapshotError::Encode)?;
-    StateBin::write_record(bin, kind.id(), &raw);
+/// Charges the record `raw` of type `kind` to `budget`, a part of `limit`: 1, plus its
+/// elements under the rules of `kiyome_codec::Options::max_elements`. Allocates nothing.
+fn charge(kind: u8, raw: &[u8], budget: &mut Budget, limit: u64) -> Result<(), SnapshotError> {
+    // ruling: M4c-Q9 (amended): each record costs one unit besides its elements, so records of
+    // scalars (an opaque `nil`) are counted too.
+    let Some(left) = budget.remaining().checked_sub(1) else {
+        return Err(SnapshotError::Budget { limit });
+    };
+    *budget = Budget::new(left);
+    kiyome_codec::from_slice_partial_budget::<IgnoredAny>(raw, budget).map_err(|source| {
+        match source {
+            kiyome_codec::Error::Budget { .. } => SnapshotError::Budget { limit },
+            source => SnapshotError::Decode { kind, source },
+        }
+    })?;
     Ok(())
 }
 
-/// Writes `snap` as a snapshot archive to `out`; [`Fsm::save`] with the point-in-time state
-/// given, so a caller can take the [`Snapshot`] on the apply path and write it elsewhere.
+/// One record's cost under the restore element budget ([`RestoreLimits::max_elements`]): 1,
+/// plus its elements (ruling M4c-Q9). `kind` is the record type, `raw` its msgpack value.
 ///
 /// # Errors
-/// As [`Fsm::save`].
-pub fn save_snapshot<W: Write>(
-    snap: &Snapshot,
-    out: W,
-    meta: &SnapshotMeta,
-    mtime: u64,
-) -> Result<W, SnapshotError> {
-    let mut bin = Vec::new();
-    StateBin::write_header(&mut bin, meta.index).map_err(SnapshotError::Encode)?;
-    let opaque = |bin: &mut Vec<u8>, kinds: &[u8]| {
-        for &kind in kinds {
-            for (_, raw) in snap.opaque_records().filter(|(k, _)| *k == kind) {
-                StateBin::write_record(bin, kind, raw);
+/// [`SnapshotError::Decode`] if `raw` is not a msgpack value.
+pub fn restore_units(kind: u8, raw: &[u8]) -> Result<u64, SnapshotError> {
+    let mut budget = Budget::new(u64::MAX);
+    charge(kind, raw, &mut budget, u64::MAX)?;
+    Ok(u64::MAX - budget.remaining())
+}
+
+fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, SnapshotError> {
+    kiyome_codec::to_vec_with(value, Options::consul()).map_err(SnapshotError::Encode)
+}
+
+/// Where a save's records go: a `state.bin` (`Vec<u8>`), or the count of its size
+/// ([`SavedSize`]).
+trait Sink {
+    /// One record of type `kind` holding the msgpack value `raw`.
+    fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError>;
+
+    /// The Register records of `snap`: per node, the node's, then one per service and one per
+    /// check, each repeating the node's fields (§6, §8.3).
+    fn registers(&mut self, snap: &Snapshot) -> Result<(), SnapshotError>;
+
+    /// One record of `kind` holding `value`.
+    fn put<T: Serialize>(&mut self, kind: MessageType, value: &T) -> Result<(), SnapshotError> {
+        self.raw(kind.id(), &encode(value)?)
+    }
+}
+
+impl Sink for Vec<u8> {
+    fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
+        StateBin::write_record(self, kind, raw);
+        Ok(())
+    }
+
+    fn registers(&mut self, snap: &Snapshot) -> Result<(), SnapshotError> {
+        for r in snap.register_records() {
+            self.put(M::Register, &r)?;
+        }
+        Ok(())
+    }
+}
+
+/// The size of the `state.bin` a save writes: its records' restore units ([`restore_units`])
+/// and its bytes, header included (ruling M4d-Q75).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SavedSize {
+    /// The sum of the records' [`restore_units`].
+    pub units: u64,
+    /// The length of `state.bin`.
+    pub bytes: u64,
+    /// The bytes of strings a restore of it copies beyond the records' own, which
+    /// [`prepare_restore`] holds to the byte limit too (`unsu_state::register_copy_bytes`;
+    /// rulings M4d-Q76, Q80).
+    pub copies: u64,
+}
+
+fn len(raw: &[u8]) -> u64 {
+    u64::try_from(raw.len()).unwrap_or(u64::MAX)
+}
+
+impl SavedSize {
+    // ruling: M4d-Q75: saturating, so a sum past u64 stays over every limit.
+    fn add(&mut self, units: u64, bytes: u64) {
+        self.units = self.units.saturating_add(units);
+        self.bytes = self.bytes.saturating_add(bytes);
+    }
+
+    /// Whether [`prepare_restore`] under `limits` would refuse the saved state.
+    fn over(&self, limits: RestoreLimits) -> bool {
+        self.units > limits.max_elements || self.bytes.max(self.copies) > limits.archive.state_bin
+    }
+}
+
+impl Sink for SavedSize {
+    fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
+        // The type byte, then the value.
+        self.add(restore_units(kind, raw)?, len(raw).saturating_add(1));
+        Ok(())
+    }
+
+    /// Counted without writing the records, which repeat each node's fields once per service
+    /// and check: a service or check record is the node's record with its `nil` `Service` or
+    /// `Check` replaced by the object (§6), so each node is encoded once.
+    fn registers(&mut self, snap: &Snapshot) -> Result<(), SnapshotError> {
+        let kind = M::Register.id();
+        let nil = encode(&None::<()>)?;
+        let nil_elements = restore_units(kind, &nil)?.saturating_sub(1);
+        for n in snap.nodes() {
+            let node = encode(&node_record(n))?;
+            let node_units = restore_units(kind, &node)?;
+            self.raw(kind, &node)?;
+            // Every record carries the node name, so each copies it for the node again.
+            let node_copies = node_copy_bytes(&n.node);
+            self.copies = self.copies.saturating_add(node_copies);
+            let services = snap
+                .node_services(&n.node)
+                .map(|s| (service_copy_bytes(&n.node, s), encode(&**s)));
+            let checks = snap
+                .node_checks(&n.node)
+                .map(|c| (check_copy_bytes(&n.node, c), encode(&**c)));
+            for (copies, object) in services.chain(checks) {
+                let object = object?;
+                self.copies = self
+                    .copies
+                    .saturating_add(node_copies)
+                    .saturating_add(copies);
+                let elements = restore_units(kind, &object)?.saturating_sub(1);
+                let units = node_units
+                    .saturating_sub(nil_elements)
+                    .saturating_add(elements);
+                let bytes = len(&node)
+                    .saturating_sub(len(&nil))
+                    .saturating_add(len(&object));
+                self.add(units, bytes.saturating_add(1));
             }
         }
-    };
-    opaque(&mut bin, &BEFORE_CATALOG);
-    for r in snap.register_records() {
-        put(&mut bin, M::Register, &r)?;
+        Ok(())
     }
+}
+
+/// Sends the records of `snap` to `sink`, in the order of [`Fsm::save`].
+fn records<S: Sink>(snap: &Snapshot, sink: &mut S) -> Result<(), SnapshotError> {
+    let opaque = |sink: &mut S, kinds: &[u8]| -> Result<(), SnapshotError> {
+        for &kind in kinds {
+            for (_, raw) in snap.opaque_records().filter(|(k, _)| *k == kind) {
+                sink.raw(kind, raw)?;
+            }
+        }
+        Ok(())
+    };
+    opaque(sink, &BEFORE_CATALOG)?;
+    sink.registers(snap)?;
     for c in snap.coordinates() {
-        put(&mut bin, M::CoordinateBatchUpdate, &[&**c])?;
+        sink.put(M::CoordinateBatchUpdate, &[&**c])?;
     }
     for s in snap.sessions() {
-        put(&mut bin, M::Session, &**s)?;
+        sink.put(M::Session, &**s)?;
     }
-    opaque(&mut bin, &AFTER_SESSIONS);
+    opaque(sink, &AFTER_SESSIONS)?;
     for e in snap.kv_list("").0 {
-        put(&mut bin, M::Kvs, &*e)?;
+        sink.put(M::Kvs, &*e)?;
     }
     for t in snap.tombstones() {
-        put(&mut bin, M::Tombstone, &**t)?;
+        sink.put(M::Tombstone, &**t)?;
     }
     for q in snap.prepared_queries() {
-        put(&mut bin, M::PreparedQuery, &**q)?;
+        sink.put(M::PreparedQuery, &**q)?;
     }
     if let Some(a) = snap.autopilot_config() {
-        put(&mut bin, M::Autopilot, &**a)?;
+        sink.put(M::Autopilot, &**a)?;
     }
     let (early, metadata): (Vec<_>, Vec<_>) = snap
         .system_metadata_entries()
         .partition(|e| e.key == FEATURE_GATES_STATE);
     for e in early {
-        put(&mut bin, M::SystemMetadata, &**e)?;
+        sink.put(M::SystemMetadata, &**e)?;
     }
-    opaque(&mut bin, &AFTER_AUTOPILOT);
+    opaque(sink, &AFTER_AUTOPILOT)?;
     for e in metadata {
-        put(&mut bin, M::SystemMetadata, &**e)?;
+        sink.put(M::SystemMetadata, &**e)?;
     }
     for e in index_records(snap) {
-        put::<IndexEntry>(&mut bin, M::Index, &e)?;
+        sink.put::<IndexEntry>(M::Index, &e)?;
     }
-    opaque(&mut bin, &AFTER_INDEX);
+    opaque(sink, &AFTER_INDEX)?;
     if snap.opaque_records().any(|(k, _)| k == CHUNKING) {
-        opaque(&mut bin, &[CHUNKING]);
+        opaque(sink, &[CHUNKING])
     } else {
-        StateBin::write_record(&mut bin, CHUNKING, EMPTY_CHUNKING_STATE);
+        sink.raw(CHUNKING, EMPTY_CHUNKING_STATE)
     }
+}
+
+/// The size of the `state.bin` [`save_snapshot`] writes for `snap` with `LastIndex`
+/// `last_index`, computed in one pass over the stored objects without writing it (ruling
+/// M4d-Q75).
+///
+/// Replicated semantics: every server decides by this size whether a `Restore` entry applies, so
+/// anything that changes it (a newly modelled field or index record, another encoding) needs a
+/// migration plan for mixed-version clusters, as a log-format change does (M4c-Q11).
+///
+/// # Errors
+/// [`SnapshotError::Encode`] if an object does not encode.
+pub fn saved_size(snap: &Snapshot, last_index: u64) -> Result<SavedSize, SnapshotError> {
+    let mut header = Vec::new();
+    StateBin::write_header(&mut header, last_index).map_err(SnapshotError::Encode)?;
+    let mut size = SavedSize {
+        bytes: len(&header),
+        ..SavedSize::default()
+    };
+    records(snap, &mut size)?;
+    Ok(size)
+}
+
+/// [`saved_size`] of `snap` with `LastIndex` `last_index`, refused when it is over `limits`:
+/// more units than `max_elements`, or more bytes or name copies than `archive.state_bin`. An
+/// accepted state also passes [`prepare_restore`] under `limits` (rulings M4d-Q75, Q77, Q80).
+///
+/// # Errors
+/// [`SnapshotError::SaveTooLarge`] over `limits`; [`SnapshotError::Encode`] if an object does
+/// not encode.
+pub fn check_save(
+    snap: &Snapshot,
+    last_index: u64,
+    limits: RestoreLimits,
+) -> Result<SavedSize, SnapshotError> {
+    let size = saved_size(snap, last_index)?;
+    if size.over(limits) {
+        return Err(SnapshotError::SaveTooLarge {
+            units: size.units,
+            bytes: size.bytes,
+            copies: size.copies,
+            max_elements: limits.max_elements,
+            max_bytes: limits.archive.state_bin,
+        });
+    }
+    Ok(size)
+}
+
+/// Writes `snap` as a snapshot archive to `out`; [`Fsm::save`] with the point-in-time state
+/// given, so a caller can take the [`Snapshot`] on the apply path and write it elsewhere.
+/// A state over `limits` ([`check_save`]) is refused before `state.bin` is built (ruling
+/// M4d-Q75).
+///
+/// # Errors
+/// As [`Fsm::save`], and [`SnapshotError::SaveTooLarge`] over `limits`.
+pub fn save_snapshot<W: Write>(
+    snap: &Snapshot,
+    out: W,
+    meta: &SnapshotMeta,
+    mtime: u64,
+    limits: RestoreLimits,
+) -> Result<W, SnapshotError> {
+    let size = check_save(snap, meta.index, limits)?;
+    let mut bin = Vec::with_capacity(usize::try_from(size.bytes).unwrap_or(0));
+    StateBin::write_header(&mut bin, meta.index).map_err(SnapshotError::Encode)?;
+    records(snap, &mut bin)?;
     Ok(kiyome_snapshot::write_archive(out, meta, &bin, mtime)?)
 }
 
@@ -275,6 +538,9 @@ impl Fsm {
     /// they keep the order they were restored in, but records of different
     /// types that were interleaved in the restored file are regrouped.
     ///
+    /// No size limit ([`NO_RESTORE_LIMITS`]): the server saves through [`save_snapshot`] with
+    /// the apply ceiling.
+    ///
     /// # Errors
     /// [`SnapshotError::Archive`] if writing fails, [`SnapshotError::Encode`]
     /// if an object does not encode.
@@ -287,7 +553,7 @@ impl Fsm {
         meta: &SnapshotMeta,
         mtime: u64,
     ) -> Result<W, SnapshotError> {
-        save_snapshot(&self.snapshot(), out, meta, mtime)
+        save_snapshot(&self.snapshot(), out, meta, mtime, NO_RESTORE_LIMITS)
     }
 
     /// Replaces the state with a snapshot archive's, at the archive's
@@ -358,6 +624,34 @@ impl PreparedRestore {
     pub fn meta(&self) -> &SnapshotMeta {
         &self.meta
     }
+
+    /// The size the restored state saves as ([`saved_size`], with the longest header), which
+    /// must stay within `limits` as in [`check_save`]. A node's
+    /// fields are repeated in each of its service and check records, so the saved state can
+    /// be many times the archive (ruling M4d-Q75). The same state gives the same answer on
+    /// every server.
+    ///
+    /// # Errors
+    /// [`SnapshotError::SavesTooLarge`] over `limits`; [`SnapshotError::Encode`] if an object
+    /// does not encode.
+    pub fn check_saved(&self, limits: RestoreLimits) -> Result<SavedSize, SnapshotError> {
+        // `Data` is persistent maps, so the clone is cheap; the scratch store is dropped.
+        let snap = self
+            .restore
+            .clone()
+            .install(&mut Store::new(), self.meta.index.max(1))?;
+        let size = saved_size(&snap, u64::MAX)?;
+        if size.over(limits) {
+            return Err(SnapshotError::SavesTooLarge {
+                units: size.units,
+                bytes: size.bytes,
+                copies: size.copies,
+                max_elements: limits.max_elements,
+                max_bytes: limits.archive.state_bin,
+            });
+        }
+        Ok(size)
+    }
 }
 
 /// Reads, checks and decodes an archive as [`Fsm::restore_within`] does,
@@ -387,30 +681,20 @@ pub fn prepare_restore<R: Read>(
     }
     // ruling: M4c-Q9; this pass allocates nothing, so a state too large to decode is refused
     // before any record is.
-    let limit = limits.max_elements;
-    let mut budget = Budget::new(limit);
+    let mut budget = Budget::new(limits.max_elements);
     for rec in records.clone() {
         let rec = rec?;
-        // ruling: M4c-Q9 (amended): each record costs one unit besides its elements, so
-        // records of scalars (an opaque `nil`) are counted too.
-        let Some(left) = budget.remaining().checked_sub(1) else {
-            return Err(SnapshotError::Budget { limit });
-        };
-        budget = Budget::new(left);
-        kiyome_codec::from_slice_partial_budget::<IgnoredAny>(rec.raw, &mut budget).map_err(
-            |source| match source {
-                kiyome_codec::Error::Budget { .. } => SnapshotError::Budget { limit },
-                source => SnapshotError::Decode {
-                    kind: rec.kind,
-                    source,
-                },
-            },
-        )?;
+        charge(rec.kind, rec.raw, &mut budget, limits.max_elements)?;
     }
     let mut restore = Restore::new();
+    // ruling: M4d-Q76: the copies share the byte budget of `state.bin`.
+    let mut copies = Copies {
+        limit: limits.archive.state_bin,
+        used: 0,
+    };
     for rec in records {
         let rec = rec?;
-        restore_record(&mut restore, rec.kind, rec.raw)?;
+        restore_record(&mut restore, rec.kind, rec.raw, &mut copies)?;
     }
     Ok(PreparedRestore {
         restore,

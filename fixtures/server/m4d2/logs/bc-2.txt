@@ -1,0 +1,1202 @@
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.254.11:8300  follower  true   3             27            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.254.13:8300  follower  true   3             27            0 commits
+s2    00000000-0000-4000-8000-000000000012  10.89.254.12:8300  leader    true   3             27            -
+# 07:41:58.874 b0. autopilot configuration on s1: ServerStabilizationTime 300s, CleanupDeadServers false
+== 07:41:59.298 PUT /v1/operator/autopilot/configuration {"ServerStabilizationTime": "300s", "CleanupDeadServers": false}
+HTTP 200
+true
+== 07:41:59.300 GET /v1/operator/autopilot/configuration 
+HTTP 200
+{"CleanupDeadServers":false,"LastContactThreshold":"200ms","MaxTrailingLogs":250,"MinQuorum":0,"ServerStabilizationTime":"5m0s","RedundancyZoneTag":"","DisableUpgradeMigration":false,"UpgradeVersionTag":"","CreateIndex":4,"ModifyIndex":28}
+# 07:41:59.467 b0. waiting until 310 s after the leader was seen
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.254.11:8300  follower  true   3             70            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.254.13:8300  follower  true   3             70            0 commits
+s2    00000000-0000-4000-8000-000000000012  10.89.254.12:8300  leader    true   3             70            -
+# 07:47:09.042 b1. s4 (10.89.254.14) and s5 (10.89.254.15) join
+# 07:47:09.865 b1 all five up: autopilot state, health, raft configuration and Operator.ServerHealth on s1 for 40 s
+# 07:47:10.995
+state HTTP 200 Healthy=False FailureTolerance=1 OptimisticFailureTolerance=1 | health HTTP 429 Healthy=False FailureTolerance=1 | 0x04 Healthy=False FailureTolerance=1
+  s1: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s2: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=leader Healthy=True; raft Voter=True Leader=True
+  s3: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s4: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+  s5: 0x04 SerfStatus=1 Healthy=False; health SerfStatus=alive Healthy=False; state NodeStatus=alive Status=non-voter Healthy=False; raft Voter=False Leader=False
+# 07:47:12.295
+state HTTP 200 Healthy=True FailureTolerance=1 OptimisticFailureTolerance=1 | health HTTP 200 Healthy=True FailureTolerance=1 | 0x04 Healthy=True FailureTolerance=1
+  s1: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s2: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=leader Healthy=True; raft Voter=True Leader=True
+  s3: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s4: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+  s5: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+# 07:47:51.094 last full answers
+state {"Healthy":true,"FailureTolerance":1,"OptimisticFailureTolerance":1,"Servers":{"00000000-0000-4000-8000-000000000011":{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.254.11:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"78.891576ms","LastTerm":2,"LastIndex":85,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000012":{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.254.12:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"0s","LastTerm":2,"LastIndex":85,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"leader","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000013":{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.254.13:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"46.549865ms","LastTerm":2,"LastIndex":85,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000014":{"ID":"00000000-0000-4000-8000-000000000014","Name":"s4","Address":"10.89.254.14:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"36.349323ms","LastTerm":2,"LastIndex":85,"Healthy":true,"StableSince":"2026-12-23T07:47:10.101473778Z","ReadReplica":false,"Status":"non-voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000015":{"ID":"00000000-0000-4000-8000-000000000015","Name":"s5","Address":"10.89.254.15:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"18.420438ms","LastTerm":2,"LastIndex":85,"Healthy":true,"StableSince":"2026-12-23T07:47:10.101473778Z","ReadReplica":false,"Status":"non-voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"}},"Leader":"00000000-0000-4000-8000-000000000012","Voters":["00000000-0000-4000-8000-000000000012","00000000-0000-4000-8000-000000000011","00000000-0000-4000-8000-000000000013"]}
+health {"Healthy":true,"FailureTolerance":1,"Servers":[{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.254.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":85,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"},{"ID":"00000000-0000-4000-8000-000000000014","Name":"s4","Address":"10.89.254.14:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"36.349323ms","LastTerm":2,"LastIndex":85,"Healthy":true,"Voter":false,"StableSince":"2026-12-23T07:47:10Z"},{"ID":"00000000-0000-4000-8000-000000000015","Name":"s5","Address":"10.89.254.15:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"18.420438ms","LastTerm":2,"LastIndex":85,"Healthy":true,"Voter":false,"StableSince":"2026-12-23T07:47:10Z"},{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.254.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"78.891576ms","LastTerm":2,"LastIndex":85,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"},{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.254.13:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"46.549865ms","LastTerm":2,"LastIndex":85,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"}]}
+Operator.ServerHealth header {"Error": "", "Seq": 130, "ServiceMethod": "Operator.ServerHealth"}
+body {
+ "(fmt)": "fixmap",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "true true",
+ "Servers": [
+  "(fmt) fixarray",
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.14:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000014\"",
+   "LastContact": "uint32 36349323",
+   "LastIndex": "positive fixint 85",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s4\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd737e060c5df20000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "false false"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.15:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000015\"",
+   "LastContact": "uint32 18420438",
+   "LastIndex": "positive fixint 85",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s5\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd737e060c5df20000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "false false"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.11:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000011\"",
+   "LastContact": "uint32 78891576",
+   "LastIndex": "positive fixint 85",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s1\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.13:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000013\"",
+   "LastContact": "uint32 46549865",
+   "LastIndex": "positive fixint 85",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s3\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.12:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000012\"",
+   "LastContact": "positive fixint 0",
+   "LastIndex": "positive fixint 85",
+   "LastTerm": "positive fixint 2",
+   "Leader": "true true",
+   "Name": "fixstr \"s2\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  }
+ ]
+}
+# 07:47:51.409 b1 all five up: members on s1
+Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+s1    10.89.254.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s2    10.89.254.12:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s3    10.89.254.13:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s4    10.89.254.14:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s5    10.89.254.15:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.254.11:8300  follower  true   3             88            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.254.13:8300  follower  true   3             88            0 commits
+s2    00000000-0000-4000-8000-000000000012  10.89.254.12:8300  leader    true   3             88            -
+s4    00000000-0000-4000-8000-000000000014  10.89.254.14:8300  follower  false  3             88            0 commits
+s5    00000000-0000-4000-8000-000000000015  10.89.254.15:8300  follower  false  3             88            0 commits
+# 07:47:52.373 b2. podman kill m4d2-s5 (a non-voter, SIGKILL: no leave)
+# 07:47:52.617 b2 s5 killed: autopilot state, health, raft configuration and Operator.ServerHealth on s1 for 30 s
+# 07:47:53.812
+state HTTP 200 Healthy=True FailureTolerance=1 OptimisticFailureTolerance=1 | health HTTP 200 Healthy=True FailureTolerance=1 | 0x04 Healthy=True FailureTolerance=1
+  s1: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s2: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=leader Healthy=True; raft Voter=True Leader=True
+  s3: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s4: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+  s5: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+# 07:47:59.143
+state HTTP 200 Healthy=False FailureTolerance=1 OptimisticFailureTolerance=1 | health HTTP 429 Healthy=False FailureTolerance=1 | 0x04 Healthy=False FailureTolerance=1
+  s1: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s2: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=leader Healthy=True; raft Voter=True Leader=True
+  s3: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s4: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+  s5: 0x04 SerfStatus=4 Healthy=False; health SerfStatus=failed Healthy=False; state NodeStatus=failed Status=non-voter Healthy=False; raft Voter=False Leader=False
+# 07:48:24.007 last full answers
+state {"Healthy":false,"FailureTolerance":1,"OptimisticFailureTolerance":1,"Servers":{"00000000-0000-4000-8000-000000000011":{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.254.11:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"56.558812ms","LastTerm":2,"LastIndex":93,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000012":{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.254.12:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"0s","LastTerm":2,"LastIndex":93,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"leader","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000013":{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.254.13:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"73.205148ms","LastTerm":2,"LastIndex":93,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000014":{"ID":"00000000-0000-4000-8000-000000000014","Name":"s4","Address":"10.89.254.14:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"7.803536ms","LastTerm":2,"LastIndex":93,"Healthy":true,"StableSince":"2026-12-23T07:47:10.101473778Z","ReadReplica":false,"Status":"non-voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000015":{"ID":"00000000-0000-4000-8000-000000000015","Name":"s5","Address":"10.89.254.15:8300","NodeStatus":"failed","Version":"2.1.1","LastContact":"55.371152ms","LastTerm":2,"LastIndex":88,"Healthy":false,"StableSince":"2026-12-23T07:47:10.101473778Z","ReadReplica":false,"Status":"non-voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"}},"Leader":"00000000-0000-4000-8000-000000000012","Voters":["00000000-0000-4000-8000-000000000012","00000000-0000-4000-8000-000000000011","00000000-0000-4000-8000-000000000013"]}
+health {"Healthy":false,"FailureTolerance":1,"Servers":[{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.254.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":93,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"},{"ID":"00000000-0000-4000-8000-000000000014","Name":"s4","Address":"10.89.254.14:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"7.803536ms","LastTerm":2,"LastIndex":93,"Healthy":true,"Voter":false,"StableSince":"2026-12-23T07:47:10Z"},{"ID":"00000000-0000-4000-8000-000000000015","Name":"s5","Address":"10.89.254.15:8300","SerfStatus":"failed","Version":"2.1.1","Leader":false,"LastContact":"55.371152ms","LastTerm":2,"LastIndex":88,"Healthy":false,"Voter":false,"StableSince":"2026-12-23T07:47:10Z"},{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.254.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"56.558812ms","LastTerm":2,"LastIndex":93,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"},{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.254.13:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"73.205148ms","LastTerm":2,"LastIndex":93,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"}]}
+Operator.ServerHealth header {"Error": "", "Seq": 98, "ServiceMethod": "Operator.ServerHealth"}
+body {
+ "(fmt)": "fixmap",
+ "FailureTolerance": "positive fixint 1",
+ "Healthy": "false false",
+ "Servers": [
+  "(fmt) fixarray",
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.11:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000011\"",
+   "LastContact": "uint32 56558812",
+   "LastIndex": "positive fixint 93",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s1\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.13:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000013\"",
+   "LastContact": "uint32 73205148",
+   "LastIndex": "positive fixint 93",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s3\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.12:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000012\"",
+   "LastContact": "positive fixint 0",
+   "LastIndex": "positive fixint 93",
+   "LastTerm": "positive fixint 2",
+   "Leader": "true true",
+   "Name": "fixstr \"s2\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.14:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000014\"",
+   "LastContact": "uint32 7803536",
+   "LastIndex": "positive fixint 93",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s4\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd737e060c5df20000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "false false"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.15:8300\"",
+   "Healthy": "false false",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000015\"",
+   "LastContact": "uint32 55371152",
+   "LastIndex": "positive fixint 88",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s5\"",
+   "SerfStatus": "positive fixint 4",
+   "StableSince": "fixstr hex 010000000ee2bd737e060c5df20000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "false false"
+  }
+ ]
+}
+# 07:48:24.148 b2 s5 killed: members on s1
+Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+s1    10.89.254.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s2    10.89.254.12:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s3    10.89.254.13:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s4    10.89.254.14:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s5    10.89.254.15:8301  failed  server  2.1.1  2         unsu-ref  default    <all>
+# 07:48:24.498 b3/c1. podman kill m4d2-s3 (a voter, not the leader s2)
+# 07:48:24.611 b3/c1 s3 killed: autopilot state, health, raft configuration and Operator.ServerHealth on s1 for 30 s
+# 07:48:25.048
+state HTTP 200 Healthy=False FailureTolerance=1 OptimisticFailureTolerance=1 | health HTTP 429 Healthy=False FailureTolerance=1 | 0x04 Healthy=False FailureTolerance=1
+  s1: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s2: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=leader Healthy=True; raft Voter=True Leader=True
+  s3: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s4: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+  s5: 0x04 SerfStatus=4 Healthy=False; health SerfStatus=failed Healthy=False; state NodeStatus=failed Status=non-voter Healthy=False; raft Voter=False Leader=False
+# 07:48:33.365
+state HTTP 200 Healthy=False FailureTolerance=0 OptimisticFailureTolerance=0 | health HTTP 429 Healthy=False FailureTolerance=0 | 0x04 Healthy=False FailureTolerance=0
+  s1: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s2: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=leader Healthy=True; raft Voter=True Leader=True
+  s3: 0x04 SerfStatus=4 Healthy=False; health SerfStatus=failed Healthy=False; state NodeStatus=failed Status=voter Healthy=False; raft Voter=True Leader=False
+  s4: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+  s5: 0x04 SerfStatus=4 Healthy=False; health SerfStatus=failed Healthy=False; state NodeStatus=failed Status=non-voter Healthy=False; raft Voter=False Leader=False
+# 07:48:55.288 last full answers
+state {"Healthy":false,"FailureTolerance":0,"OptimisticFailureTolerance":0,"Servers":{"00000000-0000-4000-8000-000000000011":{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.254.11:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"22.920501ms","LastTerm":2,"LastIndex":100,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000012":{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.254.12:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"0s","LastTerm":2,"LastIndex":100,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"leader","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000013":{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.254.13:8300","NodeStatus":"failed","Version":"2.1.1","LastContact":"28.72975ms","LastTerm":2,"LastIndex":93,"Healthy":false,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000014":{"ID":"00000000-0000-4000-8000-000000000014","Name":"s4","Address":"10.89.254.14:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"41.596473ms","LastTerm":2,"LastIndex":100,"Healthy":true,"StableSince":"2026-12-23T07:47:10.101473778Z","ReadReplica":false,"Status":"non-voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000015":{"ID":"00000000-0000-4000-8000-000000000015","Name":"s5","Address":"10.89.254.15:8300","NodeStatus":"failed","Version":"2.1.1","LastContact":"55.371152ms","LastTerm":2,"LastIndex":88,"Healthy":false,"StableSince":"2026-12-23T07:47:10.101473778Z","ReadReplica":false,"Status":"non-voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"}},"Leader":"00000000-0000-4000-8000-000000000012","Voters":["00000000-0000-4000-8000-000000000012","00000000-0000-4000-8000-000000000011","00000000-0000-4000-8000-000000000013"]}
+health {"Healthy":false,"FailureTolerance":0,"Servers":[{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.254.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":100,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"},{"ID":"00000000-0000-4000-8000-000000000014","Name":"s4","Address":"10.89.254.14:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"41.596473ms","LastTerm":2,"LastIndex":100,"Healthy":true,"Voter":false,"StableSince":"2026-12-23T07:47:10Z"},{"ID":"00000000-0000-4000-8000-000000000015","Name":"s5","Address":"10.89.254.15:8300","SerfStatus":"failed","Version":"2.1.1","Leader":false,"LastContact":"55.371152ms","LastTerm":2,"LastIndex":88,"Healthy":false,"Voter":false,"StableSince":"2026-12-23T07:47:10Z"},{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.254.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"22.920501ms","LastTerm":2,"LastIndex":100,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"},{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.254.13:8300","SerfStatus":"failed","Version":"2.1.1","Leader":false,"LastContact":"28.72975ms","LastTerm":2,"LastIndex":93,"Healthy":false,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"}]}
+Operator.ServerHealth header {"Error": "", "Seq": 99, "ServiceMethod": "Operator.ServerHealth"}
+body {
+ "(fmt)": "fixmap",
+ "FailureTolerance": "positive fixint 0",
+ "Healthy": "false false",
+ "Servers": [
+  "(fmt) fixarray",
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.12:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000012\"",
+   "LastContact": "positive fixint 0",
+   "LastIndex": "positive fixint 100",
+   "LastTerm": "positive fixint 2",
+   "Leader": "true true",
+   "Name": "fixstr \"s2\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.14:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000014\"",
+   "LastContact": "uint32 4241409",
+   "LastIndex": "positive fixint 100",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s4\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd737e060c5df20000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "false false"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.15:8300\"",
+   "Healthy": "false false",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000015\"",
+   "LastContact": "uint32 55371152",
+   "LastIndex": "positive fixint 88",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s5\"",
+   "SerfStatus": "positive fixint 4",
+   "StableSince": "fixstr hex 010000000ee2bd737e060c5df20000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "false false"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.11:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000011\"",
+   "LastContact": "uint32 46686210",
+   "LastIndex": "positive fixint 100",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s1\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.13:8300\"",
+   "Healthy": "false false",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000013\"",
+   "LastContact": "uint32 28729750",
+   "LastIndex": "positive fixint 93",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s3\"",
+   "SerfStatus": "positive fixint 4",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  }
+ ]
+}
+# 07:48:55.468 b3/c1 s3 killed: members on s1
+Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+s1    10.89.254.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s2    10.89.254.12:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s3    10.89.254.13:8301  failed  server  2.1.1  2         unsu-ref  default    <all>
+s4    10.89.254.14:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s5    10.89.254.15:8301  failed  server  2.1.1  2         unsu-ref  default    <all>
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.254.11:8300  follower  true   3             100           0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.254.13:8300  follower  true   3             93            7 commits
+s2    00000000-0000-4000-8000-000000000012  10.89.254.12:8300  leader    true   3             100           -
+s4    00000000-0000-4000-8000-000000000014  10.89.254.14:8300  follower  false  3             100           0 commits
+s5    00000000-0000-4000-8000-000000000015  10.89.254.15:8300  follower  false  3             88            12 commits
+# 07:48:55.800 c2: autopilot state, health, raft configuration and Operator.ServerHealth on s1 for 30 s, force-leave 3 s in
+# 07:48:56.178
+state HTTP 200 Healthy=False FailureTolerance=0 OptimisticFailureTolerance=0 | health HTTP 429 Healthy=False FailureTolerance=0 | 0x04 Healthy=False FailureTolerance=0
+  s1: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s2: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=leader Healthy=True; raft Voter=True Leader=True
+  s3: 0x04 SerfStatus=4 Healthy=False; health SerfStatus=failed Healthy=False; state NodeStatus=failed Status=voter Healthy=False; raft Voter=True Leader=False
+  s4: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+  s5: 0x04 SerfStatus=4 Healthy=False; health SerfStatus=failed Healthy=False; state NodeStatus=failed Status=non-voter Healthy=False; raft Voter=False Leader=False
+# 07:48:58.806 c2. consul force-leave -prune s3 on s1
+# 07:48:59.276
+state HTTP 200 Healthy=False FailureTolerance=0 OptimisticFailureTolerance=0 | health HTTP 429 Healthy=False FailureTolerance=0 | 0x04 Healthy=False FailureTolerance=0
+  s1: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s2: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=leader Healthy=True; raft Voter=True Leader=True
+  s3: 0x04 SerfStatus=4 Healthy=False; health SerfStatus=failed Healthy=False; state NodeStatus=failed Status=voter Healthy=False; not in raft configuration
+  s4: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+  s5: 0x04 SerfStatus=4 Healthy=False; health SerfStatus=failed Healthy=False; state NodeStatus=failed Status=non-voter Healthy=False; raft Voter=False Leader=False
+# 07:48:59.958 c2. force-leave returned
+# 07:49:01.125
+state HTTP 200 Healthy=False FailureTolerance=0 OptimisticFailureTolerance=0 | health HTTP 429 Healthy=False FailureTolerance=0 | 0x04 Healthy=False FailureTolerance=0
+  s1: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=voter Healthy=True; raft Voter=True Leader=False
+  s2: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=leader Healthy=True; raft Voter=True Leader=True
+  s4: 0x04 SerfStatus=1 Healthy=True; health SerfStatus=alive Healthy=True; state NodeStatus=alive Status=non-voter Healthy=True; raft Voter=False Leader=False
+  s5: 0x04 SerfStatus=4 Healthy=False; health SerfStatus=failed Healthy=False; state NodeStatus=failed Status=non-voter Healthy=False; raft Voter=False Leader=False
+# 07:49:26.221 last full answers
+state {"Healthy":false,"FailureTolerance":0,"OptimisticFailureTolerance":0,"Servers":{"00000000-0000-4000-8000-000000000011":{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.254.11:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"30.011093ms","LastTerm":2,"LastIndex":106,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000012":{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.254.12:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"0s","LastTerm":2,"LastIndex":106,"Healthy":true,"StableSince":"2026-12-23T07:41:48.101978273Z","ReadReplica":false,"Status":"leader","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000014":{"ID":"00000000-0000-4000-8000-000000000014","Name":"s4","Address":"10.89.254.14:8300","NodeStatus":"alive","Version":"2.1.1","LastContact":"33.822312ms","LastTerm":2,"LastIndex":106,"Healthy":true,"StableSince":"2026-12-23T07:47:10.101473778Z","ReadReplica":false,"Status":"non-voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"},"00000000-0000-4000-8000-000000000015":{"ID":"00000000-0000-4000-8000-000000000015","Name":"s5","Address":"10.89.254.15:8300","NodeStatus":"failed","Version":"2.1.1","LastContact":"55.371152ms","LastTerm":2,"LastIndex":88,"Healthy":false,"StableSince":"2026-12-23T07:47:10.101473778Z","ReadReplica":false,"Status":"non-voter","Meta":{"consul-network-segment":"","consul-version":"2.1.1"},"NodeType":"voter"}},"Leader":"00000000-0000-4000-8000-000000000012","Voters":["00000000-0000-4000-8000-000000000012","00000000-0000-4000-8000-000000000011"]}
+health {"Healthy":false,"FailureTolerance":0,"Servers":[{"ID":"00000000-0000-4000-8000-000000000014","Name":"s4","Address":"10.89.254.14:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"33.822312ms","LastTerm":2,"LastIndex":106,"Healthy":true,"Voter":false,"StableSince":"2026-12-23T07:47:10Z"},{"ID":"00000000-0000-4000-8000-000000000015","Name":"s5","Address":"10.89.254.15:8300","SerfStatus":"failed","Version":"2.1.1","Leader":false,"LastContact":"55.371152ms","LastTerm":2,"LastIndex":88,"Healthy":false,"Voter":false,"StableSince":"2026-12-23T07:47:10Z"},{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.254.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"30.011093ms","LastTerm":2,"LastIndex":106,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"},{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.254.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":106,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T07:41:48Z"}]}
+Operator.ServerHealth header {"Error": "", "Seq": 98, "ServiceMethod": "Operator.ServerHealth"}
+body {
+ "(fmt)": "fixmap",
+ "FailureTolerance": "positive fixint 0",
+ "Healthy": "false false",
+ "Servers": [
+  "(fmt) fixarray",
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.14:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000014\"",
+   "LastContact": "uint32 33822312",
+   "LastIndex": "positive fixint 106",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s4\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd737e060c5df20000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "false false"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.15:8300\"",
+   "Healthy": "false false",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000015\"",
+   "LastContact": "uint32 55371152",
+   "LastIndex": "positive fixint 88",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s5\"",
+   "SerfStatus": "positive fixint 4",
+   "StableSince": "fixstr hex 010000000ee2bd737e060c5df20000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "false false"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.11:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000011\"",
+   "LastContact": "uint32 30011093",
+   "LastIndex": "positive fixint 106",
+   "LastTerm": "positive fixint 2",
+   "Leader": "false false",
+   "Name": "fixstr \"s1\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  },
+  {
+   "(fmt)": "fixmap",
+   "Address": "fixstr \"10.89.254.12:8300\"",
+   "Healthy": "true true",
+   "ID": "str16 (raw16) \"00000000-0000-4000-8000-000000000012\"",
+   "LastContact": "positive fixint 0",
+   "LastIndex": "positive fixint 106",
+   "LastTerm": "positive fixint 2",
+   "Leader": "true true",
+   "Name": "fixstr \"s2\"",
+   "SerfStatus": "positive fixint 1",
+   "StableSince": "fixstr hex 010000000ee2bd723c061410a10000 (15 bytes)",
+   "Version": "fixstr \"2.1.1\"",
+   "Voter": "true true"
+  }
+ ]
+}
+# 07:49:26.393 c2: members on s1
+Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+s1    10.89.254.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s2    10.89.254.12:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s4    10.89.254.14:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s5    10.89.254.15:8301  failed  server  2.1.1  2         unsu-ref  default    <all>
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.254.11:8300  follower  true   3             106           0 commits
+s2    00000000-0000-4000-8000-000000000012  10.89.254.12:8300  leader    true   3             106           -
+s4    00000000-0000-4000-8000-000000000014  10.89.254.14:8300  follower  false  3             106           0 commits
+s5    00000000-0000-4000-8000-000000000015  10.89.254.15:8300  follower  false  3             88            18 commits
+# 07:49:26.664 log lines of s1 and s2 (the leader) since the start (no DEBUG)
+s1 | ==> Starting Consul agent...
+s1 |                Version: '2.1.1'
+s1 |             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+s1 |                Node ID: '00000000-0000-4000-8000-000000000011'
+s1 |              Node name: 's1'
+s1 |             Datacenter: 'unsu-ref' (Segment: '<all>')
+s1 |                 Server: true (Bootstrap: false)
+s1 |            Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+s1 |           Cluster Addr: 10.89.254.11 (LAN: 8301, WAN: 8302)
+s1 |      Gossip Encryption: false
+s1 |       Auto-Encrypt-TLS: false
+s1 |            ACL Enabled: false
+s1 |      Reporting Enabled: false
+s1 |     ACL Default Policy: allow
+s1 |              HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+s1 |               gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+s1 |       Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+s1 | 
+s1 | ==> Log data will now stream in as it occurs:
+s1 | 
+s1 | 2026-12-23T07:41:45.789Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+s1 | 2026-12-23T07:41:45.794Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+s1 | 2026-12-23T07:41:45.834Z [INFO]  agent.server.raft: initial configuration: index=0 servers=[]
+s1 | 2026-12-23T07:41:45.834Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.254.11:8300 [Follower]" leader-address= leader-id=
+s1 | 2026-12-23T07:41:45.834Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.unsu-ref 10.89.254.11
+s1 | 2026-12-23T07:41:45.835Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.254.11
+s1 | 2026-12-23T07:41:45.835Z [INFO]  agent.router: Initializing LAN area manager
+s1 | 2026-12-23T07:41:45.835Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s1.unsu-ref area=wan
+s1 | 2026-12-23T07:41:45.835Z [INFO]  agent.server: Adding LAN server: server="s1 (Addr: tcp/10.89.254.11:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T07:41:45.835Z [INFO]  agent.server.autopilot: reconciliation now disabled
+s1 | 2026-12-23T07:41:45.837Z [INFO]  agent.server.cert-manager: initialized server certificate management
+s1 | 2026-12-23T07:41:45.838Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+s1 | 2026-12-23T07:41:45.838Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/computedexportedservices
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/executive
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/recordlabel
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/artist
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/album
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/concept
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/artist
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/festival
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/partitionexportedservices
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/internal/v1/tombstone
+s1 | 2026-12-23T07:41:45.841Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/album
+s1 | 2026-12-23T07:41:45.842Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/exportedservices
+s1 | 2026-12-23T07:41:45.842Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/namespaceexportedservices
+s1 | 2026-12-23T07:41:45.842Z [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+s1 | 2026-12-23T07:41:45.842Z [INFO]  agent: Started gRPC listeners: port_name=grpc_tls address=[::]:8503 network=tcp
+s1 | 2026-12-23T07:41:45.842Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+s1 | 2026-12-23T07:41:45.842Z [INFO]  agent: Joining cluster...: cluster=LAN
+s1 | 2026-12-23T07:41:45.842Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.254.11", "10.89.254.12", "10.89.254.13"]
+s1 | 2026-12-23T07:41:45.842Z [INFO]  agent: started state syncer
+s1 | 2026-12-23T07:41:45.842Z [INFO]  agent: Consul agent running!
+s1 | 2026-12-23T07:41:46.104Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.254.12
+s1 | 2026-12-23T07:41:46.104Z [INFO]  agent.server: Adding LAN server: server="s2 (Addr: tcp/10.89.254.12:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T07:41:46.105Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.unsu-ref 10.89.254.12
+s1 | 2026-12-23T07:41:46.105Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.unsu-ref area=wan
+s1 | 2026-12-23T07:41:46.387Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.254.13
+s1 | 2026-12-23T07:41:46.387Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.254.13:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T07:41:46.390Z [INFO]  agent.server: Found expected number of peers, attempting bootstrap: peers="10.89.254.11:8300,10.89.254.12:8300,10.89.254.13:8300"
+s1 | 2026-12-23T07:41:46.410Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.unsu-ref 10.89.254.13
+s1 | 2026-12-23T07:41:46.410Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s3.unsu-ref area=wan
+s1 | 2026-12-23T07:41:46.874Z [INFO]  agent: (LAN) joined: number_of_nodes=3
+s1 | 2026-12-23T07:41:46.874Z [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=3
+s1 | 2026-12-23T07:41:51.595Z [INFO]  agent: Synced node info
+s1 | 2026-12-23T07:41:51.700Z [INFO]  agent.server: New leader elected: payload=s2
+s1 | 2026-12-23T07:42:08.062Z [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=f575e586-9804-c9c1-af6b-ec333eb6ef30&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.89.254.1:53: no such host"
+s1 | 2026-12-23T07:42:51.662Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="854.229µs" leaderChecksum=a1974d8833f48b6c rangeEnd=34 rangeStart=1 readChecksum=a1974d8833f48b6c
+s1 | 2026-12-23T07:43:45.836Z [WARN]  agent: [core][Channel #1 SubChannel #11] grpc: addrConn.createTransport failed to connect to {Addr: "unsu-ref-10.89.254.12:8300", ServerName: "s2", }. Err: connection error: desc = "transport: failed to write client preface: write tcp 10.89.254.11:38283->10.89.254.12:8300: use of closed network connection"
+s1 | 2026-12-23T07:43:51.659Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="424.116µs" leaderChecksum=8393cb205d4131ba rangeEnd=43 rangeStart=34 readChecksum=8393cb205d4131ba
+s1 | 2026-12-23T07:44:51.660Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="272.91µs" leaderChecksum=b00b69fe99daf27 rangeEnd=50 rangeStart=43 readChecksum=b00b69fe99daf27
+s1 | 2026-12-23T07:45:51.659Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="297.079µs" leaderChecksum=317938b218ae76f3 rangeEnd=60 rangeStart=50 readChecksum=317938b218ae76f3
+s1 | 2026-12-23T07:46:51.666Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="173.07µs" leaderChecksum=4a0320d75e85cc75 rangeEnd=68 rangeStart=60 readChecksum=4a0320d75e85cc75
+s1 | 2026-12-23T07:47:09.686Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s4 10.89.254.14
+s1 | 2026-12-23T07:47:09.686Z [INFO]  agent.server: Adding LAN server: server="s4 (Addr: tcp/10.89.254.14:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T07:47:09.690Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s4.unsu-ref 10.89.254.14
+s1 | 2026-12-23T07:47:09.690Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s4.unsu-ref area=wan
+s1 | 2026-12-23T07:47:10.060Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s5 10.89.254.15
+s1 | 2026-12-23T07:47:10.060Z [INFO]  agent.server: Adding LAN server: server="s5 (Addr: tcp/10.89.254.15:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T07:47:10.063Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s5.unsu-ref 10.89.254.15
+s1 | 2026-12-23T07:47:10.064Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s5.unsu-ref area=wan
+s1 | 2026-12-23T07:47:51.658Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="400.856µs" leaderChecksum=5b457c38844b5527 rangeEnd=88 rangeStart=68 readChecksum=5b457c38844b5527
+s1 | 2026-12-23T07:47:53.839Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error making call: stream closed"
+s1 | 2026-12-23T07:47:53.842Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s5 has failed, no acks received
+s1 | 2026-12-23T07:47:54.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:47:56.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:47:57.843Z [INFO]  agent.server.memberlist.lan: memberlist: Marking s5 as failed, suspect timeout reached (2 peer confirmations)
+s1 | 2026-12-23T07:47:57.843Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s5 10.89.254.15
+s1 | 2026-12-23T07:47:57.843Z [INFO]  agent.server: Removing LAN server: server="s5 (Addr: tcp/10.89.254.15:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T07:47:58.835Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s5 has failed, no acks received
+s1 | 2026-12-23T07:47:58.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:00.842Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:02.840Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:04.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:05.836Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s5.unsu-ref has failed, no acks received
+s1 | 2026-12-23T07:48:05.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: i/o timeout"
+s1 | 2026-12-23T07:48:05.839Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:05.839Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:05.839Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:05.839Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:05.839Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:06.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:08.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:10.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:12.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:14.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:16.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:17.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: i/o timeout"
+s1 | 2026-12-23T07:48:17.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:17.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:17.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:17.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:17.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:18.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:20.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:22.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:24.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:25.303Z [ERROR] agent.server.memberlist.wan: memberlist: Push/Pull with s5.unsu-ref failed: dial tcp 10.89.254.15:8302: i/o timeout
+s1 | 2026-12-23T07:48:25.839Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error making call: stream closed"
+s1 | 2026-12-23T07:48:26.835Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s3 has failed, no acks received
+s1 | 2026-12-23T07:48:26.839Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:26.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:28.838Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:28.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:29.674Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s5.unsu-ref as failed, suspect timeout reached (0 peer confirmations)
+s1 | 2026-12-23T07:48:29.674Z [INFO]  agent.server.serf.wan: serf: EventMemberFailed: s5.unsu-ref 10.89.254.15
+s1 | 2026-12-23T07:48:29.674Z [INFO]  agent.server: Handled event for server in area: event=member-failed server=s5.unsu-ref area=wan
+s1 | 2026-12-23T07:48:29.836Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s3 has failed, no acks received
+s1 | 2026-12-23T07:48:29.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: i/o timeout"
+s1 | 2026-12-23T07:48:29.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:29.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:29.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:29.838Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:30.699Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s3 10.89.254.13
+s1 | 2026-12-23T07:48:30.699Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.254.13:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T07:48:30.836Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s5.unsu-ref has failed, no acks received
+s1 | 2026-12-23T07:48:30.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:30.838Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:31.895Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:48:31.895Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:32.838Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:32.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:34.839Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:34.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:35.735Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:48:36.839Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:36.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:37.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.13:8300: i/o timeout"
+s1 | 2026-12-23T07:48:37.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:37.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:37.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:37.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:38.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:38.839Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:38.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:48:38.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:40.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:40.839Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:42.838Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:42.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:42.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:48:42.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:44.839Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:44.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:45.841Z [INFO]  agent.server.serf.lan: serf: attempting reconnect to s3 10.89.254.13:8301
+s1 | 2026-12-23T07:48:45.841Z [INFO]  agent.server.serf.wan: serf: attempting reconnect to s5.unsu-ref 10.89.254.15:8302
+s1 | 2026-12-23T07:48:46.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:46.838Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:46.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:48:46.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:47.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.13:8300: i/o timeout"
+s1 | 2026-12-23T07:48:47.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:47.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:47.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:47.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:47.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:48.839Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:48.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:50.837Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s3.unsu-ref has failed, no acks received
+s1 | 2026-12-23T07:48:50.838Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:50.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:50.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:48:50.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:51.652Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="156.981µs" leaderChecksum=9c4b048dff31656 rangeEnd=100 rangeStart=88 readChecksum=9c4b048dff31656
+s1 | 2026-12-23T07:48:52.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:52.838Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:54.839Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:54.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:54.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:48:54.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:56.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:56.838Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:58.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:58.838Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s1 | 2026-12-23T07:48:58.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:48:58.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:58.948Z [INFO]  agent: Force leaving node: node=s3
+s1 | 2026-12-23T07:48:58.948Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s3 10.89.254.13
+s1 | 2026-12-23T07:48:58.948Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.254.13:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T07:48:58.948Z [INFO]  agent.server.serf.lan: serf: EventMemberReap (forced): s3 10.89.254.13
+s1 | 2026-12-23T07:48:58.948Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.254.13:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T07:48:59.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.13:8300: i/o timeout"
+s1 | 2026-12-23T07:48:59.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:59.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:59.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:48:59.838Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:49:00.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:02.395Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:49:02.395Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:49:02.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:04.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:06.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:06.907Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:49:06.907Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:49:07.237Z [INFO]  agent.server.serf.wan: serf: EventMemberReap (forced): s3.unsu-ref 10.89.254.13
+s1 | 2026-12-23T07:49:07.237Z [INFO]  agent.server: Handled event for server in area: event=member-reap server=s3.unsu-ref area=wan
+s1 | 2026-12-23T07:49:08.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:10.837Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s3.unsu-ref has failed, no acks received
+s1 | 2026-12-23T07:49:10.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:10.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:49:10.903Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:49:11.101Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s3.unsu-ref as failed, suspect timeout reached (0 peer confirmations)
+s1 | 2026-12-23T07:49:12.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:14.391Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:49:14.391Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:49:14.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:16.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:18.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:18.907Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:49:18.907Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:49:20.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:22.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:22.907Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.11:0->10.89.254.15:8300: connect: no route to host"
+s1 | 2026-12-23T07:49:22.907Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T07:49:24.839Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s1 | 2026-12-23T07:49:26.838Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | ==> Starting Consul agent...
+s2 |                Version: '2.1.1'
+s2 |             Build Date: '2026-11-30 11:31:51 +0000 UTC'
+s2 |                Node ID: '00000000-0000-4000-8000-000000000012'
+s2 |              Node name: 's2'
+s2 |             Datacenter: 'unsu-ref' (Segment: '<all>')
+s2 |                 Server: true (Bootstrap: false)
+s2 |            Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+s2 |           Cluster Addr: 10.89.254.12 (LAN: 8301, WAN: 8302)
+s2 |      Gossip Encryption: false
+s2 |       Auto-Encrypt-TLS: false
+s2 |            ACL Enabled: false
+s2 |      Reporting Enabled: false
+s2 |     ACL Default Policy: allow
+s2 |              HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+s2 |               gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+s2 |       Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+s2 | 
+s2 | ==> Log data will now stream in as it occurs:
+s2 | 
+s2 | 2026-12-23T07:41:46.043Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+s2 | 2026-12-23T07:41:46.046Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+s2 | 2026-12-23T07:41:46.097Z [INFO]  agent.server.raft: initial configuration: index=0 servers=[]
+s2 | 2026-12-23T07:41:46.097Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.254.12:8300 [Follower]" leader-address= leader-id=
+s2 | 2026-12-23T07:41:46.098Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.unsu-ref 10.89.254.12
+s2 | 2026-12-23T07:41:46.099Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.254.12
+s2 | 2026-12-23T07:41:46.099Z [INFO]  agent.router: Initializing LAN area manager
+s2 | 2026-12-23T07:41:46.099Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s2.unsu-ref area=wan
+s2 | 2026-12-23T07:41:46.099Z [INFO]  agent.server: Adding LAN server: server="s2 (Addr: tcp/10.89.254.12:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T07:41:46.099Z [INFO]  agent.server.autopilot: reconciliation now disabled
+s2 | 2026-12-23T07:41:46.101Z [INFO]  agent.server.cert-manager: initialized server certificate management
+s2 | 2026-12-23T07:41:46.101Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+s2 | 2026-12-23T07:41:46.101Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/recordlabel
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/album
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/concept
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/artist
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/album
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/exportedservices
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/namespaceexportedservices
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/partitionexportedservices
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/internal/v1/tombstone
+s2 | 2026-12-23T07:41:46.102Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/executive
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/artist
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v2/festival
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/multicluster/v2/computedexportedservices
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent: Started gRPC listeners: port_name=grpc_tls address=[::]:8503 network=tcp
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent: Joining cluster...: cluster=LAN
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.254.11", "10.89.254.12", "10.89.254.13"]
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent: started state syncer
+s2 | 2026-12-23T07:41:46.103Z [INFO]  agent: Consul agent running!
+s2 | 2026-12-23T07:41:46.104Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.254.11
+s2 | 2026-12-23T07:41:46.104Z [INFO]  agent.server: Adding LAN server: server="s1 (Addr: tcp/10.89.254.11:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T07:41:46.105Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.unsu-ref 10.89.254.11
+s2 | 2026-12-23T07:41:46.105Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s1.unsu-ref area=wan
+s2 | 2026-12-23T07:41:46.390Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.254.13
+s2 | 2026-12-23T07:41:46.390Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.254.13:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T07:41:46.392Z [INFO]  agent.server: Found expected number of peers, attempting bootstrap: peers="10.89.254.11:8300,10.89.254.13:8300,10.89.254.12:8300"
+s2 | 2026-12-23T07:41:46.410Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.unsu-ref 10.89.254.13
+s2 | 2026-12-23T07:41:46.410Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s3.unsu-ref area=wan
+s2 | 2026-12-23T07:41:47.128Z [INFO]  agent: (LAN) joined: number_of_nodes=3
+s2 | 2026-12-23T07:41:47.128Z [INFO]  agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=3
+s2 | 2026-12-23T07:41:51.486Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+s2 | 2026-12-23T07:41:51.486Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.254.12:8300 [Candidate]" term=2
+s2 | 2026-12-23T07:41:51.487Z [INFO]  agent.server.raft: pre-vote successful, starting election: term=2 tally=2 refused=0 votesNeeded=2
+s2 | 2026-12-23T07:41:51.507Z [INFO]  agent.server.raft: election won: term=2 tally=2
+s2 | 2026-12-23T07:41:51.507Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.254.12:8300 [Leader]"
+s2 | 2026-12-23T07:41:51.507Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000011
+s2 | 2026-12-23T07:41:51.507Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000013
+s2 | 2026-12-23T07:41:51.507Z [INFO]  agent.server: cluster leadership acquired
+s2 | 2026-12-23T07:41:51.507Z [INFO]  agent.server: New leader elected: payload=s2
+s2 | 2026-12-23T07:41:51.508Z [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-000000000011 10.89.254.11:8300}"
+s2 | 2026-12-23T07:41:51.508Z [INFO]  agent.server.raft: pipelining replication: peer="{Voter 00000000-0000-4000-8000-000000000013 10.89.254.13:8300}"
+s2 | 2026-12-23T07:41:51.543Z [INFO]  agent.server.autopilot: reconciliation now enabled
+s2 | 2026-12-23T07:41:51.543Z [INFO]  agent.leader: started routine: routine="feature-gate reconciliation"
+s2 | 2026-12-23T07:41:51.543Z [INFO]  agent.leader: started routine: routine="federation state anti-entropy"
+s2 | 2026-12-23T07:41:51.543Z [INFO]  agent.leader: started routine: routine="federation state pruning"
+s2 | 2026-12-23T07:41:51.543Z [INFO]  agent.leader: started routine: routine="streaming peering resources"
+s2 | 2026-12-23T07:41:51.543Z [INFO]  agent.leader: started routine: routine="metrics for streaming peering resources"
+s2 | 2026-12-23T07:41:51.543Z [INFO]  agent.leader: started routine: routine="peering deferred deletion"
+s2 | 2026-12-23T07:41:51.544Z [INFO]  agent.leader: started routine: routine="mesh PQC metrics"
+s2 | 2026-12-23T07:41:51.629Z [INFO]  connect.ca: updated root certificates from primary datacenter
+s2 | 2026-12-23T07:41:51.629Z [INFO]  connect.ca: initialized primary datacenter CA with provider: provider=consul
+s2 | 2026-12-23T07:41:51.629Z [INFO]  agent.leader: started routine: routine="intermediate cert renew watch"
+s2 | 2026-12-23T07:41:51.629Z [INFO]  agent.leader: started routine: routine="CA root pruning"
+s2 | 2026-12-23T07:41:51.629Z [INFO]  agent.leader: started routine: routine="CA root expiration metric"
+s2 | 2026-12-23T07:41:51.629Z [INFO]  agent.leader: started routine: routine="CA signing expiration metric"
+s2 | 2026-12-23T07:41:51.629Z [INFO]  agent.leader: started routine: routine="virtual IP version check"
+s2 | 2026-12-23T07:41:51.629Z [INFO]  agent.leader: started routine: routine="config entry controllers"
+s2 | 2026-12-23T07:41:51.644Z [INFO]  agent.leader: started routine: routine="raft log verifier"
+s2 | 2026-12-23T07:41:51.644Z [INFO]  agent.server: member joined, marking health alive: member=s2 partition=default
+s2 | 2026-12-23T07:41:51.665Z [INFO]  agent.server: member joined, marking health alive: member=s1 partition=default
+s2 | 2026-12-23T07:41:51.676Z [INFO]  agent.leader: stopping routine: routine="virtual IP version check"
+s2 | 2026-12-23T07:41:51.676Z [INFO]  agent.leader: stopped routine: routine="virtual IP version check"
+s2 | 2026-12-23T07:41:51.679Z [INFO]  agent.server: member joined, marking health alive: member=s3 partition=default
+s2 | 2026-12-23T07:41:51.835Z [INFO]  agent: Synced node info
+s2 | 2026-12-23T07:41:52.007Z [INFO]  agent.server: federation state anti-entropy synced
+s2 | 2026-12-23T07:42:05.082Z [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=fcf53893-6f58-967c-bee0-9f2560dc6662&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.89.254.1:53: no such host"
+s2 | 2026-12-23T07:42:51.651Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="805.074µs" leaderChecksum=a1974d8833f48b6c rangeEnd=34 rangeStart=1 readChecksum=a1974d8833f48b6c
+s2 | 2026-12-23T07:43:51.656Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="252.63µs" leaderChecksum=8393cb205d4131ba rangeEnd=43 rangeStart=34 readChecksum=8393cb205d4131ba
+s2 | 2026-12-23T07:44:51.653Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="329.725µs" leaderChecksum=b00b69fe99daf27 rangeEnd=50 rangeStart=43 readChecksum=b00b69fe99daf27
+s2 | 2026-12-23T07:45:51.655Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="280.255µs" leaderChecksum=317938b218ae76f3 rangeEnd=60 rangeStart=50 readChecksum=317938b218ae76f3
+s2 | 2026-12-23T07:46:51.654Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="163.569µs" leaderChecksum=4a0320d75e85cc75 rangeEnd=68 rangeStart=60 readChecksum=4a0320d75e85cc75
+s2 | 2026-12-23T07:47:09.694Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s4 10.89.254.14
+s2 | 2026-12-23T07:47:09.694Z [INFO]  agent.server: Adding LAN server: server="s4 (Addr: tcp/10.89.254.14:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T07:47:09.695Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-000000000014 server-addr=10.89.254.14:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.254.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.254.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000012 Address:10.89.254.12:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000014 Address:10.89.254.14:8300}]"
+s2 | 2026-12-23T07:47:09.701Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s4.unsu-ref 10.89.254.14
+s2 | 2026-12-23T07:47:09.702Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000014
+s2 | 2026-12-23T07:47:09.703Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s4.unsu-ref area=wan
+s2 | 2026-12-23T07:47:09.711Z [INFO]  agent.server: member joined, marking health alive: member=s4 partition=default
+s2 | 2026-12-23T07:47:09.711Z [WARN]  agent.server.raft: appendEntries rejected, sending older logs: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.254.14:8300}" next=1
+s2 | 2026-12-23T07:47:09.735Z [INFO]  agent.server.raft: pipelining replication: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.254.14:8300}"
+s2 | 2026-12-23T07:47:10.064Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s5 10.89.254.15
+s2 | 2026-12-23T07:47:10.064Z [INFO]  agent.server: Adding LAN server: server="s5 (Addr: tcp/10.89.254.15:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T07:47:10.069Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-000000000015 server-addr=10.89.254.15:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.254.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.254.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000012 Address:10.89.254.12:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000014 Address:10.89.254.14:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000015 Address:10.89.254.15:8300}]"
+s2 | 2026-12-23T07:47:10.074Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s5.unsu-ref 10.89.254.15
+s2 | 2026-12-23T07:47:10.077Z [INFO]  agent.server: Handled event for server in area: event=member-join server=s5.unsu-ref area=wan
+s2 | 2026-12-23T07:47:10.082Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000015
+s2 | 2026-12-23T07:47:10.093Z [WARN]  agent.server.raft: appendEntries rejected, sending older logs: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" next=1
+s2 | 2026-12-23T07:47:10.094Z [INFO]  agent.server: member joined, marking health alive: member=s5 partition=default
+s2 | 2026-12-23T07:47:10.131Z [INFO]  agent.server.raft: pipelining replication: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}"
+s2 | 2026-12-23T07:47:51.651Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="435.773µs" leaderChecksum=5b457c38844b5527 rangeEnd=88 rangeStart=68 readChecksum=5b457c38844b5527
+s2 | 2026-12-23T07:47:52.539Z [INFO]  agent.server.raft: aborting pipeline replication: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}"
+s2 | 2026-12-23T07:47:52.558Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=10ms error=EOF
+s2 | 2026-12-23T07:47:52.626Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: connection refused"
+s2 | 2026-12-23T07:47:54.102Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error making call: stream closed"
+s2 | 2026-12-23T07:47:55.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:47:57.100Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s5 has failed, no acks received
+s2 | 2026-12-23T07:47:57.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:47:57.983Z [INFO]  agent.server.memberlist.lan: memberlist: Marking s5 as failed, suspect timeout reached (2 peer confirmations)
+s2 | 2026-12-23T07:47:57.983Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s5 10.89.254.15
+s2 | 2026-12-23T07:47:57.983Z [INFO]  agent.server: Removing LAN server: server="s5 (Addr: tcp/10.89.254.15:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T07:47:57.983Z [INFO]  agent.server: member failed, marking health critical: member=s5 partition=default
+s2 | 2026-12-23T07:47:59.103Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:01.099Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s5.unsu-ref has failed, no acks received
+s2 | 2026-12-23T07:48:01.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:02.718Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: i/o timeout"
+s2 | 2026-12-23T07:48:02.728Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:03.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:03.211Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=10ms error="dial tcp 10.89.254.12:0->10.89.254.15:8300: i/o timeout"
+s2 | 2026-12-23T07:48:03.221Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:05.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:06.102Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: i/o timeout"
+s2 | 2026-12-23T07:48:06.104Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:06.104Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:06.104Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:06.104Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:06.104Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:07.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:09.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:11.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:12.730Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: i/o timeout"
+s2 | 2026-12-23T07:48:12.750Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:13.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:13.222Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=10ms error="dial tcp 10.89.254.12:0->10.89.254.15:8300: i/o timeout"
+s2 | 2026-12-23T07:48:13.779Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:15.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:17.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:18.102Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: i/o timeout"
+s2 | 2026-12-23T07:48:18.103Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:18.103Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:18.103Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:18.103Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:18.103Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:19.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:21.099Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s5.unsu-ref has failed, no acks received
+s2 | 2026-12-23T07:48:21.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:22.751Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: i/o timeout"
+s2 | 2026-12-23T07:48:22.791Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:23.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:23.779Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=20ms error="dial tcp 10.89.254.12:0->10.89.254.15:8300: i/o timeout"
+s2 | 2026-12-23T07:48:24.603Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:24.643Z [INFO]  agent.server.raft: aborting pipeline replication: peer="{Voter 00000000-0000-4000-8000-000000000013 10.89.254.13:8300}"
+s2 | 2026-12-23T07:48:24.708Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.13:8300 backoff time=10ms error=EOF
+s2 | 2026-12-23T07:48:25.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:26.102Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error making call: stream closed"
+s2 | 2026-12-23T07:48:27.100Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s3 has failed, no acks received
+s2 | 2026-12-23T07:48:27.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:27.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:27.144Z [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-000000000013 time=2.501044425s
+s2 | 2026-12-23T07:48:29.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:29.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:29.569Z [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-000000000013 time=4.926214686s
+s2 | 2026-12-23T07:48:29.678Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s5.unsu-ref as failed, suspect timeout reached (0 peer confirmations)
+s2 | 2026-12-23T07:48:29.679Z [INFO]  agent.server.serf.wan: serf: EventMemberFailed: s5.unsu-ref 10.89.254.15
+s2 | 2026-12-23T07:48:29.679Z [INFO]  agent.server: Handled event for server in area: event=member-failed server=s5.unsu-ref area=wan
+s2 | 2026-12-23T07:48:29.719Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:29.719Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:29.719Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=40ms error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:29.719Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:29.719Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:29.719Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:29.719Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:29.800Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:30.101Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s3 has failed, no acks received
+s2 | 2026-12-23T07:48:30.290Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:30.675Z [INFO]  agent.server.memberlist.lan: memberlist: Marking s3 as failed, suspect timeout reached (2 peer confirmations)
+s2 | 2026-12-23T07:48:30.675Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s3 10.89.254.13
+s2 | 2026-12-23T07:48:30.675Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.254.13:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T07:48:30.675Z [INFO]  agent.server: member failed, marking health critical: member=s3 partition=default
+s2 | 2026-12-23T07:48:31.101Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:31.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:32.004Z [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-000000000013 time=7.360838905s
+s2 | 2026-12-23T07:48:32.795Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:32.795Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=80ms error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:32.795Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:32.795Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:32.876Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:32.955Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:33.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:33.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:34.720Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-000000000013 10.89.254.13:8300}" error="dial tcp 10.89.254.12:0->10.89.254.13:8300: i/o timeout"
+s2 | 2026-12-23T07:48:34.731Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:48:35.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:35.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:35.682Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.13:8300 backoff time=10ms error="dial tcp 10.89.254.12:0->10.89.254.13:8300: i/o timeout"
+s2 | 2026-12-23T07:48:35.692Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:48:35.927Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=160ms error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:35.927Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:35.927Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:36.325Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:36.931Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:37.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:37.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:38.102Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.13:8300: i/o timeout"
+s2 | 2026-12-23T07:48:38.102Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:38.102Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:38.102Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:38.102Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:38.102Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:39.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:39.101Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:39.161Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=320ms error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:39.161Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:39.161Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:39.161Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:39.802Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:40.394Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:41.100Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s3.unsu-ref has failed, no acks received
+s2 | 2026-12-23T07:48:41.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:41.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:42.871Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=640ms error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:42.871Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:42.871Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:42.871Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:43.103Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:43.103Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:44.152Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:44.202Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:44.731Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-000000000013 10.89.254.13:8300}" error="dial tcp 10.89.254.12:0->10.89.254.13:8300: i/o timeout"
+s2 | 2026-12-23T07:48:44.742Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:48:45.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:45.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:45.693Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.13:8300 backoff time=10ms error="dial tcp 10.89.254.12:0->10.89.254.13:8300: i/o timeout"
+s2 | 2026-12-23T07:48:46.599Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:48:47.101Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:47.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:47.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:47.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:47.159Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:47.159Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=1.28s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:49.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:49.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:49.292Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:49.720Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:50.103Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:50.103Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.13:8300: i/o timeout"
+s2 | 2026-12-23T07:48:50.103Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:50.103Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:50.103Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:50.103Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:50.775Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=2.5s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:50.775Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:50.775Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:50.775Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:51.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:51.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:51.649Z [INFO]  agent.server.raft.logstore.verifier: verification checksum OK: elapsed="206.83µs" leaderChecksum=9c4b048dff31656 rangeEnd=100 rangeStart=88 readChecksum=9c4b048dff31656
+s2 | 2026-12-23T07:48:53.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:53.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:53.825Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:54.742Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-000000000013 10.89.254.13:8300}" error="dial tcp 10.89.254.12:0->10.89.254.13:8300: i/o timeout"
+s2 | 2026-12-23T07:48:54.763Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:48:55.102Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:55.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:55.159Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=2.5s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:55.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:55.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:55.994Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:56.099Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s3.unsu-ref has failed, no acks received
+s2 | 2026-12-23T07:48:56.600Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.13:8300 backoff time=20ms error="dial tcp 10.89.254.12:0->10.89.254.13:8300: i/o timeout"
+s2 | 2026-12-23T07:48:57.101Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:57.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:57.158Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:48:58.445Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:48:59.036Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s3 10.89.254.13
+s2 | 2026-12-23T07:48:59.036Z [INFO]  agent.server.serf.lan: serf: EventMemberReap (forced): s3 10.89.254.13
+s2 | 2026-12-23T07:48:59.036Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.254.13:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T07:48:59.037Z [INFO]  agent.server: Removing LAN server: server="s3 (Addr: tcp/10.89.254.13:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T07:48:59.037Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000013 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.254.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000012 Address:10.89.254.12:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000014 Address:10.89.254.14:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000015 Address:10.89.254.15:8300}]"
+s2 | 2026-12-23T07:48:59.042Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000013 last-index=102
+s2 | 2026-12-23T07:48:59.046Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000013
+s2 | 2026-12-23T07:48:59.046Z [INFO]  agent.server: deregistering member: member=s3 partition=default reason=left
+s2 | 2026-12-23T07:48:59.067Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:59.067Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=2.5s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:59.067Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:48:59.067Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:48:59.103Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s2 | 2026-12-23T07:48:59.103Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:01.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:01.567Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:49:01.911Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-000000000013 10.89.254.13:8300}" error="dial tcp 10.89.254.12:0->10.89.254.13:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:01.911Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.13:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:01.911Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:49:01.911Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.13:8300 backoff time=40ms error="dial tcp 10.89.254.12:0->10.89.254.13:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:01.911Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:49:01.911Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:49:01.952Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:49:02.618Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:49:02.683Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=2.5s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:02.683Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:02.683Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:49:03.103Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:04.987Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.13:8300 backoff time=80ms error="dial tcp 10.89.254.12:0->10.89.254.13:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:04.987Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-000000000013 10.89.254.13:8300}" error="dial tcp 10.89.254.12:0->10.89.254.13:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:05.068Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:49:05.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:05.801Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:49:05.807Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000013 fallback=10.89.254.13:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000013"
+s2 | 2026-12-23T07:49:07.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:07.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:07.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:49:07.159Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=2.5s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:07.337Z [INFO]  agent.server.serf.wan: serf: EventMemberReap (forced): s3.unsu-ref 10.89.254.13
+s2 | 2026-12-23T07:49:07.337Z [INFO]  agent.server: Handled event for server in area: event=member-reap server=s3.unsu-ref area=wan
+s2 | 2026-12-23T07:49:08.123Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-000000000013 10.89.254.13:8300}" error="dial tcp 10.89.254.12:0->10.89.254.13:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:08.123Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.13:8300 backoff time=160ms error="dial tcp 10.89.254.12:0->10.89.254.13:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:09.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:09.307Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:49:10.195Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:49:11.099Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s3.unsu-ref has failed, no acks received
+s2 | 2026-12-23T07:49:11.101Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s3.unsu-ref as failed, suspect timeout reached (0 peer confirmations)
+s2 | 2026-12-23T07:49:11.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:11.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:11.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:49:11.159Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=2.5s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:11.159Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:13.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:14.450Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:49:14.647Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=2.5s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:14.647Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:49:14.647Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:15.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:16.103Z [INFO]  agent.server.serf.wan: serf: attempting reconnect to s5.unsu-ref 10.89.254.15:8302
+s2 | 2026-12-23T07:49:16.103Z [INFO]  agent.server.serf.lan: serf: attempting reconnect to s5 10.89.254.15:8301
+s2 | 2026-12-23T07:49:17.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:17.828Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:49:19.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:19.163Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=2.5s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:19.163Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:19.163Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:49:21.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:21.400Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:49:22.487Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+s2 | 2026-12-23T07:49:23.101Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:23.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:23.159Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s2 | 2026-12-23T07:49:23.159Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000015 10.89.254.15:8300}" error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:23.159Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.254.15:8300 backoff time=2.5s error="dial tcp 10.89.254.12:0->10.89.254.15:8300: connect: no route to host"
+s2 | 2026-12-23T07:49:25.102Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s2 | 2026-12-23T07:49:26.616Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000015 fallback=10.89.254.15:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000015"
+# 07:49:27.023 lines of s4 (a follower) about server health polls
+s4 | 2026-12-23T07:47:53.682Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error making call: stream closed"
+s4 | 2026-12-23T07:47:54.681Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:47:56.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:47:58.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:00.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:02.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:04.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:05.683Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: i/o timeout"
+s4 | 2026-12-23T07:48:05.683Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:05.683Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:05.683Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:05.683Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:05.683Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:06.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:08.681Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:10.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:12.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:14.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:16.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:17.682Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: i/o timeout"
+s4 | 2026-12-23T07:48:17.682Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:17.683Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:17.684Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:17.684Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:18.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:20.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:22.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:24.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:25.681Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error making call: stream closed"
+s4 | 2026-12-23T07:48:26.681Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:26.681Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:27.684Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: i/o timeout"
+s4 | 2026-12-23T07:48:27.684Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:27.684Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:27.684Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:27.684Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:27.684Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:28.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:28.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:30.135Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:48:30.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:30.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:32.681Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:32.681Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:33.239Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:48:34.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:34.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:36.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:36.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:36.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:48:36.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:37.682Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.13:8300: i/o timeout"
+s4 | 2026-12-23T07:48:37.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:37.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:37.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:37.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:37.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:38.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:38.683Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:40.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:40.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:40.761Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:40.761Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:48:42.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:42.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:44.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:44.683Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:44.727Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:44.727Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:48:46.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:46.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:48.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:48.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:48.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:48:48.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:49.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.13:8300: i/o timeout"
+s4 | 2026-12-23T07:48:49.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:49.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:49.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:49.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:49.683Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:50.681Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:50.681Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:52.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:52.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:52.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:48:52.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:54.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:54.682Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:56.683Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:56.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:56.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:48:56.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:58.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:58.683Z [WARN]  agent: error getting server health from server: server=s3 error="context deadline exceeded"
+s4 | 2026-12-23T07:48:58.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.13:8300: connect: no route to host"
+s4 | 2026-12-23T07:48:58.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:58.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:48:58.840Z [WARN]  agent: error getting server health from server: server=s3 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:49:00.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:00.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:49:00.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:49:02.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:04.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:04.760Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:49:04.760Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:49:06.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:08.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:08.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:49:08.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:49:10.681Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:12.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:12.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:49:12.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:49:14.681Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:16.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:16.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:49:16.759Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:49:18.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:20.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:20.763Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:49:20.763Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:49:22.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:24.683Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"
+s4 | 2026-12-23T07:49:24.763Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: dial tcp 10.89.254.14:0->10.89.254.15:8300: connect: no route to host"
+s4 | 2026-12-23T07:49:24.763Z [WARN]  agent: error getting server health from server: server=s5 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s4 | 2026-12-23T07:49:26.682Z [WARN]  agent: error getting server health from server: server=s5 error="context deadline exceeded"

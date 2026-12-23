@@ -13,6 +13,7 @@ bytes.workspace = true
 h2.workspace = true
 http.workspace = true
 indexmap.workspace = true
+jiff.workspace = true
 kiyome-bexpr.workspace = true
 kiyome-codec.workspace = true
 kiyome-core.workspace = true
@@ -38,7 +39,6 @@ zeroize.workspace = true
 [dev-dependencies]
 # Tests repack archives.
 flate2.workspace = true
-jiff.workspace = true
 # The tests run the server on turmoil (M4c-Q32).
 # The gossip tests run the pools on turmoil (M4d-Q9).
 kiyome-gossip = { workspace = true, features = ["turmoil"] }

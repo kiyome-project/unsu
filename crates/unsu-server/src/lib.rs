@@ -31,12 +31,28 @@
 //!   host that reaches port 8300 can remove servers from the Raft membership
 //!   (`Operator.RaftRemovePeerByID`, `ByAddress`), replace the autopilot configuration
 //!   (`Operator.AutopilotSetConfiguration`) and move the leadership (gRPC `TransferLeader` on
-//!   `0x08`), as in Consul with ACLs off. TLS with `verify_incoming` is the defence.
-//! - **Leadership transfer under load** (ruling M4c-Q139). openraft 0.9.26 has no transfer:
-//!   the leader pauses its heartbeats until another leader shows, for at most 3 ×
-//!   `election_timeout_max`. Writes still send entries, which renew the followers' leases, so
-//!   under steady writes a transfer can run into its bound and answer that it did not complete.
-//!   With an `ID`, any other server may win.
+//!   `0x08`), as in Consul with ACLs off. The autopilot configuration acts: such a host can
+//!   clear `MinQuorum`, turn dead-server cleanup on and set `ServerStabilizationTime` to 0, so
+//!   the `min_quorum` advice below holds only while port 8300 is authenticated. Looped
+//!   `TransferLeader` calls delay the leader's own work (the next row). TLS with
+//!   `verify_incoming` is the defence.
+//! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82, Q87). openraft 0.9.26 has no
+//!   transfer: the leader pauses its heartbeats until another leader shows, for at most 3 ×
+//!   `election_timeout_max` (30 s by default). Client writes still send entries, and
+//!   consistent reads and refused checks confirm the leadership with a quorum; each renews the
+//!   followers' leases, so under a steady load of them a transfer can run into its bound and
+//!   answer that it did not complete. The leader's own subsystems do neither meanwhile: session
+//!   expiry, tombstone reaps, coordinate flushes, the reconciler, autopilot and its default
+//!   configuration wait until the transfer ends, so they run up to that bound late, on the new
+//!   leader or, after a failed transfer, on the old one. Member events past 256 in that time
+//!   wait for the next full reconcile (60 s). One transfer runs at a time, and after one that
+//!   ended without another leader (its bound, or a client that reset the call) the leader
+//!   refuses the next for as long as the bound, so failing calls in a loop leave its subsystems
+//!   at least about half of the time; they also keep an operator's own transfer refused. A
+//!   transfer that succeeds sets no such wait: on a cluster without that load, calls that follow
+//!   the leadership around move it again and again, and as each new leader starts its work anew
+//!   (a session gets its whole 2 × TTL again), that work can wait for as long as the calls go
+//!   on. With an `ID`, any other server may win.
 //! - **`TransferLeader` relays** (ruling M4c-Q147). A follower relays at most 4 calls at once,
 //!   each on its own `0x08` connection to the leader. They count against the follower's per-IP
 //!   cap at the leader (`limits.rpc_max_conns_per_client`), which its Raft and forwarding dials
@@ -47,12 +63,91 @@
 //!   `?cached`) with HTTP 500, and from about 65 s on with HTTP 200 `[]` after the full wait:
 //!   a wrong "no instances". It never falls back to `Health.ServiceNodes`. Go client agents
 //!   must not use unsu servers until Phase 2 serves `Subscribe`.
-//! - **Approximate health figures** (ruling M4c-Q137). openraft 0.9 has no per-follower
-//!   contact time: on the leader, every follower's `LastContact` in `Operator.ServerHealth`
-//!   and `AutopilotState` is the age of the leader's last quorum ack. So in a quiet 3-server
-//!   cluster a dead follower stays healthy, and `FailureTolerance` stays 1, until it trails by
-//!   `MaxTrailingLogs`. The Serf status is alive for every server until M4d-2 (Task 16): M4d-1
-//!   runs Serf, but the health figures do not read it yet.
+//! - **Health polls** (ruling M4d-Q53). Every server polls every other Raft member with
+//!   `Status.RaftStats` every 2 s, N × (N − 1) calls per interval. A member that never answers
+//!   costs each server one of 16 call slots for up to 2 s per tick until autopilot removes it,
+//!   and while it hangs every server's figures refresh about every 4 s instead of 2 s (a tick
+//!   lasts until its slowest poll ends; one poll timeout more per further 16 hung members).
+//!   Any Raft member can answer with figures of its choice; a reply is read only up to 64 KiB
+//!   and 256 elements, and one that does not parse leaves that member unhealthy.
+//! - **Crafted servers can become voters** (rulings M4d-Q47, Q56, Q71). Without `encrypt`, a
+//!   crafted member with server tags is added as a learner (the gossip row below). It becomes a
+//!   voter once it is alive in Serf and has answered `Status.RaftStats` with healthy figures, at
+//!   its current Raft address, for `ServerStabilizationTime`, if at that tick the leader's
+//!   own replication has caught it up (matched within `MaxTrailingLogs`); Consul promotes on
+//!   the reported figures alone. Being caught up takes a host that runs unsu's Raft, with two
+//!   exceptions: openraft keeps a learner's match when its address changes, so after a move
+//!   only the reported figures speak for the new address; and a host that proxies port 8300 to
+//!   a real server passes both checks if it also rewrites the target node each frame names
+//!   (M4d-Q70), so one server can hold two votes.
+//!   Autopilot's first tick comes 10 s after an establishment, and the stabilisation time
+//!   counts as 0 while autopilot is younger than it (`server.md` §9.5): with the default of
+//!   10 s that never applies, with a longer one such a learner is promoted at the first tick.
+//!   Several such members, at distinct addresses, can take a voter majority, the more easily
+//!   after forged leaves have removed real voters. The defence is `encrypt` with
+//!   `encrypt_verify_incoming`, and TLS with `verify_server_hostname`: the health poll and the
+//!   Raft stream then need a server certificate.
+//! - **Forged failures and dead-server cleanup** (rulings M4d-Q47, Q57, Q72, Q83). Cleanup
+//!   removes a voter that is `failed`, `left` or missing in gossip only while the leader's
+//!   health loop shows it failing too: no answer to the last `Status.RaftStats` poll, or a
+//!   last contact past `LastContactThreshold`. So a failure forged without `encrypt`, or gossip
+//!   cut off while Raft still works, removes no voter that answers in time; one that is late
+//!   or misses a poll at that moment, as a hung or overloaded one does, is forced out of the
+//!   pool and removed at the 10 s tick. Serf, the health and the membership are read again
+//!   right before each removal, and none is made unless the voters left that answer in time
+//!   are a quorum of the voters left, so cleanup does not take the quorum away. With a
+//!   `LastContactThreshold` below the time between two contacts (100 ms by default), healthy
+//!   followers are often late too, and a dead voter's removal can be put off for many ticks. At
+//!   most `(voters − 1) / 2` voters go per tick, never below `MinQuorum`; the prune after a
+//!   learner is added removes learners only. Learners have no such guard: a forged failure
+//!   removes one. A live server removed this way refutes the forced leave, which sends no member
+//!   event, so only the next full reconcile (60 s) adds it back as a learner; by then it has
+//!   raised its term in failed elections, so it deposes the leader once, and it is promoted
+//!   after the stabilisation time. A voter whose gossip is broken for good but that answers in
+//!   time stays until `operator raft remove-peer`. Set `min_quorum` to the cluster size to stop
+//!   voter removals. Only a leader that a quorum confirms at that moment removes anything, so an
+//!   isolated leader does not.
+//! - **A server rebuilt at its old address** (rulings M4d-Q57, Q70, Q72). With a new node ID it
+//!   refuses the Raft frames meant for the old one, but it is added only once the old entry at
+//!   its address is gone, which dead-server cleanup sees to. Nothing removes that entry with
+//!   `cleanup_dead_servers` off, with `min_quorum` at the cluster size, or when the rebuilt
+//!   server leads a cluster of its own and so answers the health polls as a healthy leader: it
+//!   then stays out of Raft until `operator raft remove-peer`. With the *same* node ID on an
+//!   empty data directory the frames are meant for it, so it can vote a second time in a term
+//!   and has lost log entries it acknowledged. Remove the server from Raft before it starts
+//!   again.
+//! - **Development clusters from before M4d-2.** Reset the cluster before the upgrade: a log
+//!   entry with a service `Meta` over the limits (M4d-Q78) was accepted then and is refused when
+//!   it is replayed, so the servers' states could differ. All
+//!   servers upgrade together, as the Raft frames changed (M4d-Q70).
+//! - **A node rebuilt under its old name stays out of the catalog** (ruling M4c-Q132). The
+//!   catalog refuses another node ID under a name while the old node is there (`rpc.md` §9.12),
+//!   and only a handled leave of the old ID takes the old node out. None is handled when a
+//!   server or client agent crashed and is rebuilt with a new node ID: gossip then reports a
+//!   join alone, so this happens every time. The same follows when the leave is dropped at a
+//!   leader change or among more than 256 queued events, and when the old server's removal from
+//!   Raft fails. The rebuilt node stays unregistered until the old one is deregistered by hand
+//!   (`/v1/catalog/deregister`).
+//! - **Coordinate updates acknowledged before they are stored** (rulings M4d-Q51, Q82). A
+//!   leader change drops up to 5 s of updates, and one by a transfer those that came during it
+//!   too, up to 30 s by default. A user restore drops the pending ones as well, a slice whose
+//!   proposal fails is dropped, and so are updates of further nodes once 640 nodes wait for the
+//!   same flush; a transfer, also one that fails, holds the flush back for up to 30 s, in which
+//!   every node sends at least once. Agents send theirs again every 15 to 30 s (`server.md` §8.2).
+//! - **Session expiry under load** (ruling M4d-Q49). Past 64 expiries at once, the rest wait for
+//!   proposals to commit; a leader without quorum expires nothing (its proposals end at
+//!   `propose_timeout`, M4c-Q30), and a new leader gives every session a full 2 × TTL, as
+//!   Consul does. Expiries are served one at a time: each holds the write lane until its entry
+//!   is applied, so many at once slow every other write on the leader. When a commit takes
+//!   longer than about 110 ms, the last of 64 pass the `propose_timeout` (7 s) and count as
+//!   failed attempts, tried again after 10 s and more.
+//! - **Tombstone reaps** (rulings M4d-Q50, Q60). A failed reap is not retried: its tombstones
+//!   stay until the next bin's reap, or one TTL after the next leader change, as in Consul.
+//!   After the leader's wall clock is set back, reaps wait for the latest bin, so tombstones stay
+//!   longer by up to that step. A reap that falls due while a user `Restore` entry is being
+//!   decoded (seconds to minutes for a large archive) is logged behind it and removes the
+//!   restored tombstones up to its index, up to 15 min early, so a prefix's index falls early
+//!   (`server.md` §7).
 //! - **Filter cost** (rulings M4c-Q126, Q141). A read's `Filter` is at most 64 KiB, 256 terms,
 //!   64 levels deep and 16 distinct regular expressions. It is evaluated on every instance or
 //!   entry the read lists, again on every wake of a blocking read, so many blocked reads with
@@ -64,10 +159,48 @@
 //!   ceiling (16 GiB of `state.bin`, 2^28 elements, and a staging of at most 4 GiB), not to the
 //!   node's own `limits.restore_*`, and its receive buffer to the archive's bound plus one
 //!   staging, about 20 GiB. A cluster without verified TLS whose state grows
-//!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26). A
-//!   restore accepted at or near the ceiling can re-encode above `APPLY_RESTORE_LIMITS` in the
-//!   leader's own snapshot, so such a follower halts at its next install; keep
-//!   `limits.restore_*` below the ceiling.
+//!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26).
+//!   `limits.restore_*` are bounded by `RESTORE_USER_MAX_BYTES` (8 GiB) and
+//!   `RESTORE_USER_MAX_ELEMENTS` (2^23) (ruling M4d-Q58). Measured per restore unit, a
+//!   restored record saved again grows to at most 20.6 units and by at most 204 bytes
+//!   (`REENCODE_UNIT_GROWTH` 32, `REENCODE_EXTRA_BYTES_PER_UNIT` 256), so a restore within the
+//!   user bounds whose records each grow so re-encodes within `APPLY_RESTORE_LIMITS`. Two
+//!   growths are not per unit: each service and check record of a node repeats the node's
+//!   fields (its name, `NodeMeta`, `TaggedAddresses`), so a node with large fields and many
+//!   checks grows with their product, and a service restored without an `ID` takes its name.
+//!   So the proposer and every server's `Restore` apply also compute the exact size the
+//!   restored state saves as, and refuse a restore above `APPLY_RESTORE_LIMITS` (ruling
+//!   M4d-Q75); the same state gives the same answer on every server. The decode charges the
+//!   names it copies into each check and service (and their indexes) to the same byte budget
+//!   as `state.bin`, so a long node name with many checks is refused before it is copied
+//!   (M4d-Q76). What the decode as a whole can take is under "Restore memory" below.
+//! - **Snapshots past the ceiling** (rulings M4d-Q75, Q77, Q80). Normal writes amplify the
+//!   same way: `Catalog.Register` takes a node with large `NodeMeta` and many checks. Node
+//!   fields have no limit, as none was found in Consul (`http-api.md` §4.3.1); only a service's
+//!   `Meta` is bounded, at 64 pairs of 128-byte keys and 512-byte values (M4d-Q78). unsu
+//!   triggers snapshots itself (openraft's policy is off): every `raft_snapshot_threshold`
+//!   entries each server captures its state, computes the size it saves as, and builds that
+//!   capture only if it fits the apply ceiling (16 GiB of
+//!   `state.bin`, 16 GiB of name copies when restored, 2^28 elements), so a write after the
+//!   check cannot fail the build, and an install takes what was built. A state over the
+//!   ceiling is not built: each server logs one ERROR (`snapshot not built`) per threshold of
+//!   entries and keeps running, and the **log keeps growing** (nothing is purged) until writes
+//!   shrink the state. Meanwhile the log takes disk without a bound, and every restart replays
+//!   all of it. The fix is M4d-Q79 (M4d-3): refuse the write that would cross the ceiling;
+//!   until then, monitor that ERROR. A user save (`0x05`) of such a state fails. A build that
+//!   fails for another reason, such as a full disk, logs the same ERROR, keeps the pair before it
+//!   and is tried again after another threshold of entries. Without a pair before it that reads,
+//!   or when the failed pair's files cannot be removed (a file system remounted read-only), Raft
+//!   stops on that server, and only that ERROR shows it: no halt reason is set.
+//! - **Snapshot builds hold the whole state** (rulings M4d-Q75, Q80). A build, and a user save
+//!   (`0x05`), write the uncompressed `state.bin` in memory before they compress it: up to the
+//!   ceiling of 16 GiB, for a state that fits it. Records repeat their node's fields, so one
+//!   `Catalog.Register` of about 3 MiB (2 MiB of `NodeMeta` and several thousand checks) is
+//!   enough for a `state.bin` near the ceiling, and until ACLs exist any host that reaches port
+//!   8300 can send it, or ask for saves. Every server builds at about the same entry, so all of
+//!   them can be killed by the OOM killer together, and again when they replay the log. M4d-3
+//!   streams `state.bin` into the archive and refuses such writes (M4d-Q79); until then, TLS
+//!   with `verify_incoming` is the defence.
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
@@ -121,15 +254,58 @@
 //!   (the file `staging` in the snapshot directory), a snapshot taken meanwhile keeps a copy
 //!   beside its pair, and the log holds the parts: about 2 S to 3 S of disk per server. A
 //!   server that runs out of disk while it stages or decodes halts (FSM-2), on that server
-//!   only. openraft 0.9.26 purges only entries at least `max_in_snapshot_log_to_keep` behind
-//!   the last snapshot, which unsu sets to `raft_trailing_logs` plus `raft_snapshot_threshold`
-//!   (26 624 by default, M4c-Q49), and a snapshot follows every `raft_snapshot_threshold`
-//!   entries (16 384). So the parts stay until that many later entries are in a snapshot, on a
-//!   quiet cluster indefinitely, and until a snapshot covers the `Restore` entry every restart
-//!   stages and decodes the restore again.
+//!   only. So does one that cannot write a snapshot the leader sends; the log is not purged for
+//!   it, so the server starts again once there is space (M4d-Q84). openraft 0.9.26 purges only
+//!   entries at least `max_in_snapshot_log_to_keep` behind the last snapshot, which unsu
+//!   sets to `raft_trailing_logs` plus `raft_snapshot_threshold` (26 624 by default,
+//!   M4c-Q49), and a snapshot follows every `raft_snapshot_threshold` entries (16 384) when the
+//!   state fits the apply ceiling (M4d-Q77). So the parts stay until
+//!   that many later entries are in a snapshot, on a quiet cluster indefinitely, and until a
+//!   snapshot covers the `Restore` entry every restart stages and decodes the restore again.
+//! - **An install blocks Raft on its server** (rulings M4d-Q84, Q86). While a snapshot from the
+//!   leader is decoded and written (seconds to minutes for a large state), and what was queued
+//!   to the state machine before it is applied, openraft waits with the purge of the log: the
+//!   server answers no votes, heartbeats or appends, its metrics stand still, and a shutdown
+//!   waits too. It was behind the leader's log already, but it counts for no quorum meanwhile,
+//!   and there is no deadline. A server killed in between keeps its old pair and log and gets
+//!   the snapshot again.
+//! - **A lost snapshot pair can end a server** (ruling M4d-Q84). A server whose log is purged
+//!   beyond the newest pair that loads refuses to start: the entries between are gone. The older
+//!   pair helps only while the log reaches back to it, which it may not after a refused, failed
+//!   or slow build or an install. Each pair that did not load is logged with its error and
+//!   kept, so a passing read error or a repaired file lets the server start again. Otherwise:
+//!   - If it is one of several servers, start the others first: "no leader" often means only
+//!     "not yet", and they may hold newer writes than any snapshot. Once they have a leader,
+//!     remove the server (`operator raft remove-peer`), take `bootstrap` or
+//!     `bootstrap_expect = 1` out of its config, move its data directory away and start it
+//!     again, so that it joins. The removal comes first: emptied but still a member under its
+//!     node ID, it could vote a second time in a term. With either key left in, it takes over
+//!     the live cluster (the next row).
+//!   - Only if it is the only server, or the others can never elect a leader again, give the
+//!     cluster up as a whole: stop every server, keep every data directory, start a new cluster
+//!     on empty ones, with `bootstrap` or `bootstrap_expect` set (without either it gets no
+//!     leader to restore through), and restore the newest snapshot. That may be a saved one or
+//!     a `raft/snapshots/*.snap` file of any of the servers: those are Consul archives, and may
+//!     be newer than the saved one. The writes after it are lost.
+//! - **A rebuilt server that bootstraps takes over the live cluster** (ruling M4d-Q88). A server
+//!   started on an empty data directory with `bootstrap = true` or `bootstrap_expect = 1` elects
+//!   itself (`server.md` §3). While its old cluster lives it does not stay beside it: it adds the
+//!   real servers to its own Raft and can take them over. Acknowledged writes can then be lost,
+//!   or the servers' states can differ for good. A new server set up from a copy of the first
+//!   server's config does the same. Never start a server that joins a live cluster with either
+//!   key: take it out of the config first, also on the server that once bootstrapped the
+//!   cluster. The fix is in M4d-3: a Raft group ID that every frame carries.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
-//!   GiB) and decodes up to 16 GiB of `state.bin` on every server, and snapshot builds and sends
-//!   hold a pair's archive and staging in memory. The leader also holds the user's archive until
+//!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
+//!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
+//!   struct's size, whatever their encoded length: a one-byte `{}` can become a few hundred
+//!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. Snapshot builds and sends
+//!   hold a pair's archive and staging in memory, and a build the whole `state.bin` too (the row
+//!   above). Up to four versions of the state exist at once (M4d-Q80): the current one, one a
+//!   build writes, one captured for the next build, and one being checked. They share what has
+//!   not changed between them, which after a user restore is nothing. A captured one can stay
+//!   while the state is over the ceiling, and its open staging then keeps up to 4 GiB of disk.
+//!   The leader also holds the user's archive until
 //!   its last part is proposed, and a relaying follower until it has sent it on. A server with less
 //!   memory than the archive needs is killed by the OOM killer and crash-loops replaying the entry;
 //!   the operator lowers `limits.restore_max_bytes` on every server that can lead. Without verified
@@ -160,18 +336,23 @@
 //!   the entry's address (M4d-Q43). Gossip moves only a learner, in place, and only for the
 //!   member this leader added it for or first saw at its address this term (M4d-Q44); it never
 //!   moves a voter, nor removes one because its address changed: a voter at a new address is
-//!   left to `operator raft remove-peer` or to autopilot, then comes back as a learner.
+//!   left to `operator raft remove-peer` or to autopilot's dead-server cleanup, then comes back
+//!   as a learner and is promoted after the stabilisation time.
 //! - **A forged leave removes a live voter** (ruling M4d-Q47; `gossip.md` §10.6). A leave does
 //!   remove a voter, and without `encrypt` any host can forge one for a live server, as in
 //!   Consul: the leader removes it from Raft at once. The server refutes the leave and comes
-//!   back only as a learner, which in M4d-1 it stays, so each forged leave costs one voter seat
-//!   until M4d-2's promoter; repeated, it leaves the leader the only voter. The leave also
-//!   frees the server's node ID (M4d-Q41): until the server's refutation arrives, a crafted
+//!   back as a learner, which autopilot promotes once it is healthy and stable for
+//!   `ServerStabilizationTime` (ruling M4d-Q56), so each forged leave costs one voter
+//!   seat for that long; repeated faster than that, it leaves the leader the only voter. This
+//!   path has none of cleanup's guards (M4d-Q83): a forged leave of a live voter while another
+//!   voter is dead can leave voters that are no quorum, and writes then stop until the dead one
+//!   is back. The leave also frees the server's node ID (M4d-Q41): until the server's refutation arrives, a crafted
 //!   member under another name can take that ID, after which the refutation is refused, the
 //!   real server drops out of the pool, and the crafted member is added as the learner for that
 //!   ID. Gossip frees a dead server's name after 30 s (`gossip.md` §10.6), so a host that then
 //!   takes that name and node ID can claim the dead server's learner entry, or be added as a
-//!   learner; after bootstrap, never a voter seat.
+//!   learner; it gets no voter seat at once, only through the promotion of the row on crafted
+//!   servers above.
 //! - **Crafted servers at bootstrap** (`server.md` §3; rulings M4d-Q24, Q45, Q46, Q47). Before
 //!   bootstrap, `bootstrap_expect` counts every LAN member that makes the claim above toward
 //!   `expect`, and makes it a **voter** when the cluster is initialised, if it answers
@@ -210,10 +391,6 @@
 //!   non-voter at once; its Raft replication to it fails, and the Go cluster's autopilot health
 //!   answers 429 until the unsu server leaves. unsu cannot keep itself out of a Go Raft group:
 //!   keep unsu and Go servers in separate LAN pools.
-//! - **Joined servers stay non-voters until M4d-2** (ruling M4d-Q20). M4d-1 has no autopilot
-//!   promoter. A cluster formed by `bootstrap_expect` has all its first servers as voters; a
-//!   later server stays a non-voter until M4d-2 merges, so it adds no failure tolerance. No
-//!   release ships M4d-1 alone.
 //! - **Dropped member events** (ruling M4d-Q15). Past 256 queued events ([`EVENT_BUFFER`]),
 //!   events are dropped, as Consul's full channel drops them. The catalog can then be stale for
 //!   up to 60 s, until the next full reconcile.
@@ -221,18 +398,23 @@
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
 //! - **An isolated leader keeps its subsystems** (ruling M4d-Q16). openraft 0.9 has no
-//!   check-quorum step-down, so an isolated leader runs its reconciler until it hears a higher
-//!   term. Its proposals end at `propose_timeout` (M4c-Q30) and change nothing.
+//!   check-quorum step-down, so an isolated leader runs its subsystems until it hears a higher
+//!   term. Its proposals and membership changes end at `propose_timeout` (M4c-Q30) and change
+//!   nothing, and its dead-server cleanup, which sees every other server failed, removes
+//!   nothing: it first asks a quorum to confirm the leadership.
 
 // The unit tests share the integration tests' turmoil harness, which names this crate.
 #[cfg(test)]
 extern crate self as unsu_server;
 
+mod autopilot;
 mod bootstrap;
+mod coordinates;
 mod endpoints;
 mod forward;
 mod gossip;
 mod grpc_conn;
+mod health;
 mod join;
 mod leader;
 mod listen;
@@ -242,10 +424,13 @@ pub mod raft;
 mod reconcile;
 mod restore;
 mod server;
+mod session_ttl;
 mod snapshot_conn;
+mod snapshots;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]
 mod support;
+mod tombstone_gc;
 
 pub use gossip::{
     EVENT_BUFFER, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG, gossip_options,

@@ -37,7 +37,7 @@ SWAPPED=
 containers() { podman ps -a --format '{{.Names}}' | grep '^unsu-rpcport-' || true; }
 cleanup() {
     # shellcheck disable=SC2046 # one name per line
-    podman rm -f -t 0 --depend $(containers) >/dev/null 2>&1 || true
+    podman rm -f -v -t 0 --depend $(containers) >/dev/null 2>&1 || true
     podman network rm -f "$NET" >/dev/null 2>&1 || true
     if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
     if [ -n "$TLS" ]; then rm -rf "$TLS"; fi
@@ -219,7 +219,7 @@ sleep 2
 stop client-1 server-3 server-2 server-1
 podman logs unsu-rpcport-server-1 2>&1 | grep -E '\[(ERROR|WARN)\] +agent\.server\.rpc' | sed 's/^[^ ]* /<time> /' | log || true
 # shellcheck disable=SC2046 # one name per line
-podman rm -f -t 0 --depend $(containers) >/dev/null
+podman rm -f -v -t 0 --depend $(containers) >/dev/null
 
 # --- TLS cluster ---------------------------------------------------------------------------
 make_tls

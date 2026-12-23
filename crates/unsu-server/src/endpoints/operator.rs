@@ -4,7 +4,6 @@
 //! gRPC `TransferLeader` (`rpc.md` §5.1, §9.14; ruling M4c-Q139).
 
 use std::collections::BTreeSet;
-use std::sync::PoisonError;
 use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
@@ -31,8 +30,9 @@ const GATES_STATE: &str = "feature-gates-state";
 const SECOND: i64 = 1_000_000_000;
 
 /// The configuration before any write: `http-api.md` §7.4, `rpc.md` §9.17 q.
-// ruling: M4c-Q99: `CreateIndex` and `ModifyIndex` 0 until M4d writes it.
-pub(super) fn autopilot_defaults() -> AutopilotConfig {
+// ruling: M4c-Q99: `CreateIndex` and `ModifyIndex` 0 until `autopilot-config` writes it
+// (ruling M4d-Q54).
+pub(crate) fn autopilot_defaults() -> AutopilotConfig {
     AutopilotConfig {
         cleanup_dead_servers: true,
         last_contact_threshold: SECOND / 5,
@@ -74,34 +74,64 @@ fn gates(index: u64) -> Vec<FeatureGate> {
     ]
 }
 
-/// Heartbeats paused while held (ruling M4c-Q139): dropped on every path, also with a call the
-/// client reset, it resumes them once no other transfer holds one.
-struct HeartbeatPause(Server);
+/// A server's leadership transfers (ruling M4d-Q87).
+#[derive(Debug, Default)]
+pub(crate) struct Transfers {
+    /// One runs, and holds the heartbeats paused (ruling M4c-Q139).
+    pub(crate) running: bool,
+    /// The next is refused until then.
+    refused_until: Option<Instant>,
+}
 
-impl HeartbeatPause {
-    fn new(server: &Server) -> Self {
-        let mut held = server
-            .0
-            .heartbeat_pauses
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *held += 1;
-        server.0.raft.runtime_config().heartbeat(false);
-        Self(server.clone())
+/// The one running transfer, heartbeats paused (rulings M4c-Q139, M4d-Q87). Dropped on every
+/// path, also with a call the client reset, it resumes them; if no other server leads by then,
+/// it refuses the next transfer for one [`Server::transfer_bound`], so the leader's own work
+/// has at least as long as the pause held it back.
+struct Transfer(Server);
+
+impl Transfer {
+    /// Refused while one runs or the last failed one is too recent (unsu texts).
+    fn begin(server: &Server) -> Result<Self, String> {
+        let now = Instant::now();
+        let mut refused = None;
+        // Inside the closure, so a transfer that ends at the same time does not undo it.
+        server.0.transfers.send_if_modified(|t| {
+            let left = t
+                .refused_until
+                .map(|until| until.saturating_duration_since(now));
+            if t.running {
+                refused = Some("another leadership transfer is in progress".to_owned());
+            } else if let Some(left) = left.filter(|left| !left.is_zero()) {
+                // Rounded up to a second.
+                let left = left.saturating_sub(Duration::from_nanos(1)).as_secs() + 1;
+                refused = Some(format!(
+                    "the last leadership transfer did not complete; try again in {}",
+                    format_go(Duration::from_secs(left))
+                ));
+            } else {
+                t.running = true;
+                server.0.raft.runtime_config().heartbeat(false);
+            }
+            refused.is_none()
+        });
+        refused.map_or_else(|| Ok(Self(server.clone())), Err)
     }
 }
 
-impl Drop for HeartbeatPause {
+impl Drop for Transfer {
     fn drop(&mut self) {
+        let moved = {
+            let m = self.0.0.raft.metrics();
+            let m = m.borrow();
+            m.current_leader.is_some_and(|l| l != m.id)
+        };
+        let until = (!moved).then(|| Instant::now() + self.0.transfer_bound());
         let inner = &self.0.0;
-        let mut held = inner
-            .heartbeat_pauses
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *held = held.saturating_sub(1);
-        if *held == 0 {
+        inner.transfers.send_modify(|t| {
+            t.running = false;
+            t.refused_until = until;
             inner.raft.runtime_config().heartbeat(true);
-        }
+        });
     }
 }
 
@@ -113,8 +143,9 @@ impl Server {
     }
 
     /// Steps down from the leadership as `TransferLeader` asks (ruling M4c-Q139): refuses with
-    /// the texts of `rpc.md` §5.1 first, then pauses heartbeats until the metrics show another
-    /// leader, for at most 3 × `election_timeout_max`. With an `id`, any other server may win.
+    /// the texts of `rpc.md` §5.1 first, then while another transfer runs or right after a failed
+    /// one (ruling M4d-Q87); then pauses heartbeats until the metrics show another leader, for at
+    /// most 3 × `election_timeout_max`. With an `id`, any other server may win.
     /// The `Err` is the `grpc-message`.
     pub(crate) async fn transfer_leader(&self, id: Option<&str>) -> Result<(), String> {
         // An empty `ID` is an absent one in protobuf.
@@ -138,7 +169,7 @@ impl Server {
             }
         }
         let bound = self.transfer_bound();
-        let _paused = HeartbeatPause::new(self);
+        let _transfer = Transfer::begin(self)?;
         let moved = self.wait_for(Instant::now() + bound, |m| {
             m.current_leader.filter(|l| *l != m.id)
         });
@@ -190,7 +221,7 @@ impl Server {
     }
 
     /// Removes the server with `ID` (`by_id`) or `Address` from the membership with
-    /// [`Server::remove_server`], and answers `{}` (ruling M4c-Q98).
+    /// [`Server::remove_server_now`], and answers `{}` (ruling M4c-Q98).
     ///
     /// The not-found refusal comes only after `ensure_linearizable` confirmed the leadership
     /// (ruling M4d-Q23): a deposed leader's membership may lack a server the reconciler added
@@ -236,7 +267,8 @@ impl Server {
             ))
             .into());
         };
-        match self.remove_server(id).await {
+        // ruling: M4d-Q61: refused, not queued, while another change holds the lock.
+        match self.remove_server_now(id).await {
             Ok(()) => Ok(EMPTY_MAP.to_vec()),
             Err(MembershipError::Refused(text)) => Err(ErrorReply::from(text).into()),
             Err(MembershipError::Propose(e)) => Err(refused("", e)),

@@ -5,7 +5,7 @@ set -euo pipefail
 OUT=$(realpath "$1"); mkdir -p "$OUT"
 CONSUL=docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
 NET=unsu-gossip-cap4b-key
-cleanup() { podman rm -f keyring1 >/dev/null 2>&1 || true; podman network rm "$NET" >/dev/null 2>&1 || true; }
+cleanup() { podman rm -f -v keyring1 >/dev/null 2>&1 || true; podman network rm "$NET" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM

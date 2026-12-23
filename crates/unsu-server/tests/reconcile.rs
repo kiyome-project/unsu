@@ -20,7 +20,7 @@ use kiyome_rpc::CallError;
 use serde_json::Value;
 use support::{
     Cluster, NodeOpts, Result, SERF_LAN, addr, capture, enc, env, heal, host, isolate, node_uuid,
-    rpc, sim, wait_until, within,
+    rpc, sim, transfer_leader, wait_until, within,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
@@ -473,31 +473,6 @@ fn new_leader_reconciles_at_once() -> Result {
     sim.run()
 }
 
-/// gRPC `TransferLeader` without an ID on host `i`'s `0x08` (`rpc.md` §5.1, §8.2), answered
-/// with `grpc-status` 0.
-async fn transfer_leader(i: usize) -> Result {
-    use tokio::io::AsyncWriteExt as _;
-    let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
-    io.write_all(&[0x08]).await?; // rpc.md §8.2
-    let (send, conn) = h2::client::handshake(io).await?;
-    tokio::spawn(conn);
-    let path = "/hashicorp.consul.internal.operator.OperatorService/TransferLeader"; // rpc.md §5.1
-    let request = http::Request::post(format!("http://{}{path}", host(i)))
-        .header("content-type", "application/grpc")
-        .header("te", "trailers")
-        .body(())?;
-    let (response, mut stream) = send.ready().await?.send_request(request, false)?;
-    // An empty message: no flag, length 0.
-    stream.send_data(bytes::Bytes::from_static(&[0; 5]), true)?;
-    let mut body = response.await?.into_body();
-    while let Some(chunk) = body.data().await {
-        body.flow_control().release_capacity(chunk?.len())?;
-    }
-    let trailers = body.trailers().await?.ok_or("no trailers")?;
-    assert_eq!(trailers["grpc-status"], "0", "{trailers:?}");
-    Ok(())
-}
-
 // req: WIRE-001, ARC-7
 #[test]
 fn lagged_events_are_repaired_by_the_periodic_reconcile() -> Result {
@@ -597,10 +572,12 @@ fn joined_server_is_added_as_a_non_voter() -> Result {
             tokio::time::sleep(Duration::from_millis(100)).await;
         };
         assert!(!entry.voter);
-        // ruling: M4d-Q20: a learner until M4d-2's promoter.
-        tokio::time::sleep_until(end + Duration::from_secs(50)).await;
-        let entry = raft_servers(l).await.into_iter().find(|s| s.id == s4);
-        assert!(!entry.unwrap().voter);
+        // ruling: M4d-Q56: then promoted, once healthy, stable and caught up.
+        let end = end + Duration::from_secs(30);
+        while !raft_servers(l).await.iter().any(|s| s.id == s4 && s.voter) {
+            assert!(Instant::now() < end, "s4 is not promoted");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         Ok(())
     });
     sim.run()
@@ -693,11 +670,18 @@ fn removed_live_server_is_re_added_on_reconcile() -> Result {
         loop {
             if let Some(s) = raft_servers(l).await.into_iter().find(|s| s.id == id) {
                 assert!(!s.voter);
-                return Ok(());
+                break;
             }
             assert!(Instant::now() < end, "s{f} is not back");
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+        // server.md §9.5: promoted after the stabilisation time (10 s) and a tick (10 s).
+        let end = Instant::now() + Duration::from_secs(25);
+        while !raft_servers(l).await.iter().any(|s| s.id == id && s.voter) {
+            assert!(Instant::now() < end, "s{f} is not promoted");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Ok(())
     });
     sim.run()
 }

@@ -34,7 +34,7 @@ up() { # [servers] default 3; extra args for every server (e.g. -config-file) vi
 }
 down() {
     # shellcheck disable=SC2046 # one name per line
-    podman rm -f -t 0 $(podman ps -a --format '{{.Names}}' | grep "^$PFX-") >/dev/null 2>&1 || true
+    podman rm -f -v -t 0 $(podman ps -a --format '{{.Names}}' | grep "^$PFX-") >/dev/null 2>&1 || true
     podman network rm -f "$NET" >/dev/null 2>&1 || true
 }
 probe() { # server-index, rpc_probe.py arguments...

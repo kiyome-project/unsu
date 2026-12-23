@@ -41,8 +41,8 @@ use unsu_config::{Config, Source, Sources, load};
 use unsu_server::raft::Committed;
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, Server, ServerNode, ServerOptions};
 use unsu_structs::{
-    DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest, SnapshotRequest,
-    SnapshotResponse,
+    Coordinate, CoordinateCoordinate, DirEntry, KVSRequest, RegisterRequest, Session,
+    SessionRequest, SnapshotRequest, SnapshotResponse,
 };
 
 /// The RPC port (`rpc.md` §1: 8300 in the reference cluster).
@@ -260,6 +260,8 @@ pub struct Opts {
     pub ids: Option<fn() -> Arc<dyn IdGen>>,
     /// Overrides `ServerOptions::blocking_reply_budget`.
     pub blocking_reply_budget: Option<usize>,
+    /// Overrides `ServerOptions::snapshot_limits`.
+    pub snapshot_limits: Option<unsu_fsm::RestoreLimits>,
     /// Servers advertise [`ip_addr`] rather than [`addr`], so a peer's address names its IP.
     pub ip_addrs: bool,
     /// Further `performance` lines of host `i` at `i - 1`.
@@ -273,6 +275,8 @@ enum Request {
     Restart(usize),
     /// Crash host `i` and start it again on its data (a `ServerNode` host).
     RestartNode(usize),
+    /// Crash host `i` and start it again on a new empty data directory.
+    ReplaceNode(usize),
 }
 
 /// The running servers by host number; hosts register on start, the run loop removes them on
@@ -289,6 +293,8 @@ pub struct Cluster {
     starts: Arc<Mutex<BTreeMap<usize, u64>>>,
     /// Each node host's shutdown requests (turmoil drops a socket only on its own host).
     stops: Arc<Mutex<BTreeMap<usize, Stops>>>,
+    /// The node ID of each host [`Cluster::replace_node`] replaced.
+    replaced: Arc<Mutex<BTreeMap<usize, uuid::Uuid>>>,
     requests: Arc<Mutex<Vec<Request>>>,
     /// The Raft frames each host received.
     frames: Vec<Frames>,
@@ -316,6 +322,7 @@ impl Cluster {
             nodes: Arc::default(),
             starts: Arc::default(),
             stops: Arc::default(),
+            replaced: Arc::default(),
             requests: Arc::default(),
             frames: (0..n).map(|_| Frames::default()).collect(),
             accepted: (0..n).map(|_| Accepted::default()).collect(),
@@ -343,6 +350,7 @@ impl Cluster {
             let cfg = config(&cluster.dir(i), &performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
             let reply_budget = opts.blocking_reply_budget;
+            let snapshot_limits = opts.snapshot_limits;
             let ip_addrs = opts.ip_addrs;
             let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
             let tap = Some((
@@ -367,6 +375,9 @@ impl Cluster {
                     }
                     if let Some(b) = reply_budget {
                         opts.blocking_reply_budget = b;
+                    }
+                    if let Some(l) = snapshot_limits {
+                        opts.snapshot_limits = l;
                     }
                     let env = Env::new(
                         Arc::new(c.clocks[i - 1].clone()),
@@ -497,6 +508,18 @@ impl Cluster {
         Ok(data.unwrap())
     }
 
+    /// Waits until each of `ids` has purged its log past the last entry of host `behind`, so
+    /// whichever leads can only send it a snapshot.
+    pub async fn purged_past(&self, ids: &[usize], behind: usize) -> Result {
+        let last = |i| self.server(i).unwrap().metrics().borrow().last_log_index;
+        let purged = |i| self.server(i).unwrap().metrics().borrow().purged;
+        wait_until("a purge past the log of the server behind", || {
+            let last = last(behind);
+            ids.iter().all(|i| purged(*i).map(|p| p.index) > last)
+        })
+        .await
+    }
+
     pub fn crash(&self, i: usize) {
         self.requests.lock().unwrap().push(Request::Crash(i));
     }
@@ -520,6 +543,14 @@ impl Cluster {
                     Request::RestartNode(i) => {
                         self.servers.lock().unwrap().remove(&i);
                         self.nodes.lock().unwrap().remove(&i);
+                        sim.bounce(host(i));
+                    }
+                    Request::ReplaceNode(i) => {
+                        self.servers.lock().unwrap().remove(&i);
+                        self.nodes.lock().unwrap().remove(&i);
+                        // The old node's tasks are gone before its directory is.
+                        sim.crash(host(i));
+                        self.dirs.lock().unwrap()[i - 1] = tempfile::tempdir().unwrap();
                         sim.bounce(host(i));
                     }
                 }
@@ -553,6 +584,8 @@ pub struct NodeOpts {
     pub retry_join_to_first: bool,
     /// Further top-level HCL.
     pub hcl: String,
+    /// Lines inside the `performance` block; `raft_multiplier` 1 unless they set it.
+    pub performance: String,
     /// Further top-level HCL of host `i` at `i - 1`; a `bootstrap_expect` here replaces `expect`.
     pub host_hcl: Vec<String>,
     /// Each host's clock offset from [`EPOCH`], in seconds; 0 when missing.
@@ -580,6 +613,7 @@ impl Cluster {
             nodes: Arc::default(),
             starts: Arc::default(),
             stops: Arc::default(),
+            replaced: Arc::default(),
             requests: Arc::default(),
             frames: Vec::new(),
             accepted: Vec::new(),
@@ -638,10 +672,11 @@ impl Cluster {
 
     async fn run_node(&self, i: usize, o: &NodeOpts) -> Result<Node> {
         let ip = turmoil::lookup(host(i));
+        let replaced = self.replaced.lock().unwrap().get(&i).copied();
         let mut extra = format!(
             "node_name = \"{}\"\nnode_id = \"{}\"\nbind_addr = \"{ip}\"\nadvertise_addr = \"{ip}\"\n",
             host(i),
-            node_uuid(i)
+            replaced.unwrap_or_else(|| node_uuid(i))
         );
         let added = i > o.n;
         let hcl = o.host_hcl.get(i - 1).map_or("", String::as_str);
@@ -655,9 +690,13 @@ impl Cluster {
         if o.retry_join_to_first && i > 1 {
             writeln!(extra, "retry_join = [\"{}\"]", turmoil::lookup(host(1)))?;
         }
-        let cfg = config(&self.dir(i), "", &format!("{extra}{}\n{hcl}", o.hcl));
+        let cfg = config(
+            &self.dir(i),
+            &o.performance,
+            &format!("{extra}{}\n{hcl}", o.hcl),
+        );
         let mut opts = NodeOptions::from_config(cfg, &SeqIdGen::default())?;
-        if o.expect == 0 && o.n > 1 && i <= o.n {
+        if o.expect == 0 && o.n > 1 && i <= o.n && replaced.is_none() {
             let voters = (1..=o.n).map(|j| {
                 let addr = format!("{}:{PORT}", turmoil::lookup(host(j)));
                 (node_uuid(j).as_u128(), addr)
@@ -694,6 +733,14 @@ impl Cluster {
         self.requests.lock().unwrap().push(Request::RestartNode(i));
     }
 
+    /// Crashes host `i` and starts it again, when [`Cluster::run`] drives the simulation, at the
+    /// same address and under the same name but on a new empty data directory with node ID
+    /// `new_id`: a new server that never bootstraps.
+    pub fn replace_node(&self, i: usize, new_id: uuid::Uuid) {
+        self.replaced.lock().unwrap().insert(i, new_id);
+        self.requests.lock().unwrap().push(Request::ReplaceNode(i));
+    }
+
     /// How often host `i` started its `ServerNode`; a restart counts once it is in the cluster.
     pub fn starts(&self, i: usize) -> u64 {
         self.starts.lock().unwrap().get(&i).copied().unwrap_or(0)
@@ -725,6 +772,30 @@ impl Cluster {
         stops.send((node, leave, done)).map_err(|_| "host gone")?;
         Ok(wait.await?)
     }
+}
+
+/// gRPC `TransferLeader` without an ID on host `i`'s `0x08` (`rpc.md` §5.1, §8.2), answered
+/// with `grpc-status` 0.
+pub async fn transfer_leader(i: usize) -> Result {
+    let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
+    io.write_all(&[0x08]).await?; // rpc.md §8.2
+    let (send, conn) = h2::client::handshake(io).await?;
+    tokio::spawn(conn);
+    let path = "/hashicorp.consul.internal.operator.OperatorService/TransferLeader"; // rpc.md §5.1
+    let request = http::Request::post(format!("http://{}{path}", host(i)))
+        .header("content-type", "application/grpc")
+        .header("te", "trailers")
+        .body(())?;
+    let (response, mut stream) = send.ready().await?.send_request(request, false)?;
+    // An empty message: no flag, length 0.
+    stream.send_data(bytes::Bytes::from_static(&[0; 5]), true)?;
+    let mut body = response.await?.into_body();
+    while let Some(chunk) = body.data().await {
+        body.flow_control().release_capacity(chunk?.len())?;
+    }
+    let trailers = body.trailers().await?.ok_or("no trailers")?;
+    assert_eq!(trailers["grpc-status"], "0", "{trailers:?}");
+    Ok(())
 }
 
 /// Cuts `i` off from each of `others`.
@@ -878,6 +949,21 @@ pub fn register(node: &str) -> Vec<u8> {
         ..RegisterRequest::default()
     });
     raw(0, &body)
+}
+
+/// The `CoordinateBatchUpdate` entry of `coords` with the ignore flag (`0x86`,
+/// `snapshot.md` §5.1; `server.md` §8.1), as the leader's flush writes it: for tests of the reads
+/// on plain `Server`s, which run no batch loop.
+pub fn coordinate_batch(coords: &[(&str, CoordinateCoordinate)]) -> Vec<u8> {
+    let batch: Vec<Coordinate> = coords
+        .iter()
+        .map(|(node, c)| Coordinate {
+            coord: Some(Box::new(c.clone())),
+            node: (*node).into(),
+            ..Coordinate::default()
+        })
+        .collect();
+    raw(0x86, &enc(&batch))
 }
 
 /// A session create of `id` on `node` (message type 3).

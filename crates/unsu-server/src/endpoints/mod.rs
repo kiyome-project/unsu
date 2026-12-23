@@ -36,6 +36,8 @@ use unsu_structs::QueryMeta;
 use crate::forward::Leader;
 use crate::listen::{IpSlot, NoSlot, WriteSlot};
 use crate::{ProposeError, Server};
+pub(crate) use coordinate::{batch_entry, batch_slices};
+pub(crate) use operator::{Transfers, autopilot_defaults};
 use read::{WithMeta, block, longest_wait, query_meta, wait_time};
 
 /// Why an endpoint did not answer:
@@ -492,6 +494,9 @@ impl Server {
         match request {
             Request::StatusLeader(_) => Ok(status_leader_reply(self.leader_addr().as_deref())),
             Request::StatusPeers(_) => Ok(status_peers_reply(&self.peers())),
+            Request::StatusRaftStats => {
+                Ok(encode_reply(Method::StatusRaftStats, &self.raft_stats())?)
+            }
             Request::CatalogRegister(r) => self.catalog_register(r).await,
             Request::CatalogDeregister(r) => self.catalog_deregister(r).await,
             Request::CatalogListDatacenters(_) => Ok(self.catalog_datacenters()?),

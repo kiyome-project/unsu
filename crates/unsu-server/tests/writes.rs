@@ -28,6 +28,7 @@ use unsu_structs::{
     DeregisterRequest, DirEntry, HealthCheck, IndexedSessions, KVSRequest, Node, NodeService,
     PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceQuery, Session, SessionRequest,
     SessionSpecificRequest, TxnError, TxnKVOp, TxnNodeOp, TxnOp, TxnRequest, TxnResponse,
+    TxnServiceOp,
 };
 
 const SECOND: i64 = 1_000_000_000;
@@ -777,6 +778,98 @@ fn catalog_refusals_carry_one_prefix_through_a_follower() {
     sim.run().unwrap();
 }
 
+/// The rest of the line of `log` in `fixtures/server/m4d2-meta/logs` that begins with `start`.
+fn recorded(log: &str, start: &str) -> String {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/server/m4d2-meta/logs"
+    );
+    let log = std::fs::read_to_string(format!("{dir}/{log}")).unwrap();
+    let line = log.lines().find_map(|l| l.strip_prefix(start));
+    line.unwrap().to_owned()
+}
+
+/// Sets node `name` at `address` in a transaction.
+fn node_op(name: &str, address: &str) -> TxnOp {
+    TxnOp {
+        node: Some(Box::new(TxnNodeOp {
+            verb: "set".into(),
+            node: Node {
+                node: name.into(),
+                address: address.into(),
+                ..Node::default()
+            },
+        })),
+        ..TxnOp::default()
+    }
+}
+
+// req: CAT-001, TXN-001, WIRE-004
+#[test]
+fn a_bad_service_meta_is_refused_and_stored_on_no_server() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let follower = c.all().into_iter().find(|i| *i != leader).unwrap();
+        let mut bad = with_service("s1", "s1");
+        let service = bad.service.as_mut().unwrap();
+        service.meta = Some([("a.b".into(), "v".into())].into());
+        let set = TxnOp {
+            service: Some(Box::new(TxnServiceOp {
+                node: "n1".into(),
+                service: (**service).clone(),
+                verb: "set".into(),
+            })),
+            ..TxnOp::default()
+        };
+        // http-api.md §4.3.1; rpc.md §9.4: the follower's prefix.
+        let text = recorded("limits-1.txt", "   '.': HTTP 500: ");
+        for (i, prefix) in [(leader, ""), (follower, "rpc error making call: ")] {
+            match rpc(&addr(i), "Catalog.Register", &enc(&bad)).await {
+                Err(CallError::Remote(e)) => assert_eq!(e, format!("{prefix}{text}")),
+                other => panic!("{other:?}"),
+            }
+        }
+        let body = txn(vec![node_op("n1", "192.0.2.1"), set]);
+        let reply: TxnResponse = de(&rpc(&addr(leader), "Txn.Apply", &body).await?);
+        let what = text.strip_prefix("failed inserting service: ").unwrap();
+        let error = TxnError {
+            op_index: 1,
+            what: what.to_owned(),
+        };
+        assert_eq!((reply.results, reply.errors), (None, Some(vec![error])));
+        // The next write follows on every server, so all of them applied the refusals.
+        c.propose(&c.all(), register("n2")).await?;
+        let snap = c.converged(&c.all()).await?;
+        assert!(snap.node("n2").is_some() && snap.node("n1").is_none());
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: TXN-001, CAT-001
+#[test]
+fn a_txn_node_needs_a_name_and_no_address() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        // http-api.md §4.3.1; `catalog_refusals` has the two of `Catalog.Register`.
+        let reply = txn_apply(&txn(vec![node_op("", "192.0.2.1")])).await;
+        let what = "Must provide node".to_owned();
+        let error = TxnError { op_index: 0, what };
+        assert_eq!(reply.errors, Some(vec![error]));
+        let reply = txn_apply(&txn(vec![node_op("bare", "")])).await;
+        assert_eq!(reply.errors, None);
+        let snap = c.server(1).unwrap().reader().snapshot();
+        assert_eq!(snap.node("bare").unwrap().address, "");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: CAT-001, WIRE-004
 #[test]
 fn catalog_writes_apply_and_answer_empty_maps() {
@@ -959,24 +1052,28 @@ fn txn_apply_round_trips_through_the_fsm() {
 
 // req: TXN-001
 #[test]
-fn txn_over_64_ops_is_refused_before_propose() {
+fn txn_over_128_ops_is_refused_before_propose() {
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
         up(&c).await?;
-        let ops = |n: usize| -> Vec<TxnOp> {
-            (0..n)
-                .map(|i| kv_op("set", &format!("x/{i}"), "", 0))
-                .collect()
-        };
-        let (before, log) = (index(&c), last_log(&c));
-        // ruling: M4c-Q76.
-        let error = refused("Txn.Apply", &txn(ops(65))).await;
-        assert!(error.contains("65"), "{error}");
-        assert_eq!((index(&c), last_log(&c)), (before, log));
-        let reply = txn_apply(&txn(ops(64))).await;
-        assert_eq!(reply.errors, None);
-        assert_eq!(reply.results.unwrap().len(), 64);
+        let node = |i: usize| node_op(&format!("t{i}"), "192.0.2.1");
+        let kv = |i: usize| kv_op("set", &format!("x/{i}"), "", 0);
+        let both = |i: usize| if i.is_multiple_of(2) { node(i) } else { kv(i) };
+        let kinds: [(&str, &dyn Fn(usize) -> TxnOp); 3] =
+            [("Node", &node), ("KV", &kv), ("Node and KV", &both)];
+        for (kind, op) in kinds {
+            let ops = |n: usize| (0..n).map(op).collect::<Vec<_>>();
+            let (before, log) = (index(&c), last_log(&c));
+            // http-api.md §4.7; ruling: M4d-Q78.
+            let start = format!("txn of 129 {kind} operations: HTTP 413, stored 0: ");
+            let text = recorded("pernode-1.txt", &start);
+            assert_eq!(refused("Txn.Apply", &txn(ops(129))).await, text);
+            assert_eq!((index(&c), last_log(&c)), (before, log));
+            let reply = txn_apply(&txn(ops(128))).await;
+            assert_eq!(reply.errors, None);
+            assert_eq!(reply.results.unwrap().len(), 128);
+        }
         Ok(())
     });
     sim.run().unwrap();

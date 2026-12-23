@@ -25,11 +25,11 @@ use support::{Cluster, Opts, Result, addr, enc, heal, isolate, rpc, sim};
 use tokio::time::Instant;
 use unsu_state::{Table, TableIndexFor as _};
 use unsu_structs::{
-    CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest, HealthCheck,
-    IndexedPreparedQueries, NodeService, PreparedQuery, PreparedQueryExecuteRequest,
-    PreparedQueryExecuteResponse, PreparedQueryExplainResponse, PreparedQueryRequest,
-    PreparedQuerySpecificRequest, QueryDNSOptions, QuerySource, QueryTemplateOptions,
-    RegisterRequest, ServiceQuery, Session, SessionRequest,
+    CoordinateCoordinate, DCSpecificRequest, HealthCheck, IndexedPreparedQueries, NodeService,
+    PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse,
+    PreparedQueryExplainResponse, PreparedQueryRequest, PreparedQuerySpecificRequest,
+    QueryDNSOptions, QuerySource, QueryTemplateOptions, RegisterRequest, ServiceQuery, Session,
+    SessionRequest,
 };
 
 /// "At once", on a pool already used.
@@ -192,7 +192,7 @@ fn ext(n: u8, meta: &[(&str, &str)], tags: &[&str], service_meta: &[(&str, &str)
 }
 
 /// Registers the three nodes on host `i` and their coordinates (`http-api.md` §7.7).
-async fn execute_state(i: usize) -> Result {
+async fn execute_state(c: &Cluster, i: usize) -> Result {
     for r in [
         ext(1, &[("rack", "r1"), ("zone", "z1")], &["a"], &[("v", "1")]),
         ext(2, &[("rack", "r1")], &["a", "b"], &[("v", "2"), ("x", "y")]),
@@ -200,21 +200,19 @@ async fn execute_state(i: usize) -> Result {
     ] {
         assert_eq!(rpc(&addr(i), "Catalog.Register", &r).await?, EMPTY_MAP);
     }
-    for (node, x) in [("ext-1", 1.0), ("ext-2", 0.0), ("ext-3", 10.0)] {
+    let coords = [("ext-1", 1.0), ("ext-2", 0.0), ("ext-3", 10.0)].map(|(node, x)| {
         let mut vec = vec![0.0; 8];
         vec[0] = x;
-        let u = enc(&CoordinateUpdateRequest {
-            node: node.into(),
-            coord: Some(Box::new(CoordinateCoordinate {
-                vec: Some(vec),
-                error: 1.5,
-                height: 0.0001,
-                ..CoordinateCoordinate::default()
-            })),
-            ..CoordinateUpdateRequest::default()
-        });
-        assert_eq!(rpc(&addr(i), "Coordinate.Update", &u).await?, EMPTY_MAP);
-    }
+        let coord = CoordinateCoordinate {
+            vec: Some(vec),
+            error: 1.5,
+            height: 0.0001,
+            ..CoordinateCoordinate::default()
+        };
+        (node, coord)
+    });
+    // A plain `Server` runs no batch loop: the batch entry itself (server.md §8.1).
+    c.propose(&[i], support::coordinate_batch(&coords)).await?;
     Ok(())
 }
 
@@ -355,7 +353,7 @@ fn execute_follows_http_api_7_2() {
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
         up(&c).await?;
-        execute_state(1).await?;
+        execute_state(&c, 1).await?;
         let all = strings(&["ext-1", "ext-2", "ext-3"]);
 
         // http-api.md §7.2 filtering: every tag, `!` absent; every meta pair.
@@ -518,7 +516,7 @@ fn stale_execute_answers_from_the_followers_state() {
         let leader = c.wait_leader(&c.all()).await?;
         let others: Vec<usize> = c.all().into_iter().filter(|i| *i != leader).collect();
         let (cut, peer) = (others[0], others[1]);
-        execute_state(leader).await?;
+        execute_state(&c, leader).await?;
         c.converged(&c.all()).await?;
         isolate(cut, &[leader, peer]);
         apply(leader, "create", query("late", "web")).await;

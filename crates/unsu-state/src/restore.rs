@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use unsu_structs::{
-    AutopilotConfig, Coordinate, DirEntry, HealthCheck, IndexEntry, Node, PreparedQuery,
-    RegisterRequest, Session, SystemMetadataEntry,
+    AutopilotConfig, Coordinate, DirEntry, HealthCheck, IndexEntry, Node, NodeService,
+    PreparedQuery, RegisterRequest, Session, SystemMetadataEntry,
 };
 
 use crate::data::{Data, Snapshot, Store};
@@ -49,7 +49,7 @@ const MIRRORS: [Mirror; 4] = [
 // record no Go behaviour for duplicate records. References are not validated, as a restore
 // installs a state the leader already accepted; a dangling lock stays held until its key is
 // written or deleted.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Restore {
     data: Data,
     tables: Vec<(Table, u64)>,
@@ -65,6 +65,8 @@ impl Restore {
     /// A Register record (§6): the node, and its `Service`, `Check` and
     /// `Checks` if set. A service without an ID takes its name, as on a
     /// write; a check belongs to the record's node.
+    // ruling: M4d-Q78: stored as the archive has it, so a service `Meta` is not held to the
+    // limits of a write (`http-api.md` §4.3.1).
     pub fn register(&mut self, req: RegisterRequest) {
         let node = Node {
             id: req.id,
@@ -174,19 +176,7 @@ impl Data {
     /// carries the node's fields and indexes.
     pub fn register_records(&self) -> impl Iterator<Item = RegisterRequest> + '_ {
         self.nodes.values().flat_map(move |n| {
-            let node = RegisterRequest {
-                id: n.id.clone(),
-                node: n.node.clone(),
-                address: n.address.clone(),
-                datacenter: n.datacenter.clone(),
-                tagged_addresses: n.tagged_addresses.clone(),
-                node_meta: n.meta.clone(),
-                locality: n.locality.clone(),
-                peer_name: n.peer_name.clone(),
-                create_index: n.create_index,
-                modify_index: n.modify_index,
-                ..RegisterRequest::default()
-            };
+            let node = node_record(n);
             let services = self.node_services(&n.node).map({
                 let node = node.clone();
                 move |s| RegisterRequest {
@@ -203,6 +193,86 @@ impl Data {
             });
             std::iter::once(node).chain(services).chain(checks)
         })
+    }
+}
+
+fn len(s: &str) -> u64 {
+    u64::try_from(s.len()).unwrap_or(u64::MAX)
+}
+
+/// The bytes of strings [`Restore::register`] copies for `req` beyond the record's own
+/// ([`node_copy_bytes`], [`service_copy_bytes`], [`check_copy_bytes`]). A record's checks all
+/// copy its node name, so a long name with many checks costs their product (ruling M4d-Q76).
+/// Saturating: past `u64` it is over every budget.
+///
+/// Replicated semantics: every server decides by this count, and those it calls, whether a
+/// `Restore` entry applies (rulings M4d-Q75, Q80). Servers that count differently answer the same
+/// entry differently, so a change needs a migration plan for mixed-version clusters, as a
+/// log-format change does (M4c-Q11), also when the in-memory indexes change.
+#[must_use]
+pub fn register_copy_bytes(req: &RegisterRequest) -> u64 {
+    let services = req.service.iter().map(|s| service_copy_bytes(&req.node, s));
+    let checks = req.check.iter().map(|c| &**c);
+    let checks = checks
+        .chain(req.checks.iter().flatten())
+        .map(|c| check_copy_bytes(&req.node, c));
+    services
+        .chain(checks)
+        .fold(node_copy_bytes(&req.node), u64::saturating_add)
+}
+
+/// The copies of a Register record's node name for the node itself: `Node.node` and its key.
+/// Replicated semantics, as [`register_copy_bytes`].
+#[must_use]
+pub fn node_copy_bytes(node: &str) -> u64 {
+    len(node).saturating_mul(2)
+}
+
+/// The copies `put_service` makes: the key twice (one in the name index) and the name; an
+/// empty service ID takes the name first. Replicated semantics, as [`register_copy_bytes`].
+#[must_use]
+pub fn service_copy_bytes(node: &str, s: &NodeService) -> u64 {
+    let name = len(&s.service);
+    let (id, filled) = if s.id.is_empty() {
+        (name, name)
+    } else {
+        (len(&s.id), 0)
+    };
+    len(node)
+        .saturating_add(id)
+        .saturating_mul(2)
+        .saturating_add(name)
+        .saturating_add(filled)
+}
+
+/// The copies of a check: `HealthCheck.node`, then in `put_check` the key twice (one in the
+/// status index), the status, and the service index's node, service ID and check ID. Replicated
+/// semantics, as [`register_copy_bytes`].
+#[must_use]
+pub fn check_copy_bytes(node: &str, c: &HealthCheck) -> u64 {
+    len(node)
+        .saturating_mul(4)
+        .saturating_add(len(&c.check_id).saturating_mul(3))
+        .saturating_add(len(&c.service_id))
+        .saturating_add(len(&c.status))
+}
+
+/// The node-only Register record of `n` (§6): its node fields, with no `Service` or `Check`.
+/// [`Data::register_records`] repeats it in each of the node's service and check records.
+#[must_use]
+pub fn node_record(n: &Node) -> RegisterRequest {
+    RegisterRequest {
+        id: n.id.clone(),
+        node: n.node.clone(),
+        address: n.address.clone(),
+        datacenter: n.datacenter.clone(),
+        tagged_addresses: n.tagged_addresses.clone(),
+        node_meta: n.meta.clone(),
+        locality: n.locality.clone(),
+        peer_name: n.peer_name.clone(),
+        create_index: n.create_index,
+        modify_index: n.modify_index,
+        ..RegisterRequest::default()
     }
 }
 

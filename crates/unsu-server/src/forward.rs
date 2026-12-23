@@ -89,8 +89,10 @@ pub(crate) struct Forwarder<N: Net> {
 // ruling: M4d-Q34
 const OTHERS_IDLE: Duration = Duration::from_secs(10);
 
-/// The largest reply a [`Forward::call_to`] session takes (unsu value): its one caller reads
-/// `Status.Peers`, a few hundred bytes, from any member that claims to be a server.
+/// The largest reply a [`Forward::call_to`] session takes (unsu value): its two callers read
+/// `Status.Peers` (bootstrap) from any member that claims to be a server, and
+/// `Status.RaftStats` (the health loop, ruling M4d-Q53) from any Raft member; both a few hundred
+/// bytes.
 // ruling: M4d-Q47
 const OTHERS_MAX_VALUE: usize = 64 << 10;
 
