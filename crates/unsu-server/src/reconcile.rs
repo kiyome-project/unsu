@@ -624,6 +624,7 @@ mod tests {
     use kiyome_gossip::{PoolError, Vsn};
 
     use super::*;
+    use crate::server::MembershipError;
     use crate::support::{Cluster, Opts, capture, sim};
 
     /// `GET /v1/agent/members` of a 2.1.1 client, LAN pool (`gossip.md` §4).
@@ -958,6 +959,21 @@ mod tests {
             assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.9:8300"));
         });
         assert_eq!(count(&logs, "why=no binding"), 0);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_removed_learner_is_not_re_addressed() {
+        with_reconciler(vec![], async move |_, s| {
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            s.remove_server(7).await.unwrap();
+            let moved = s.readdress_learner(7, "192.0.2.8:8300".into()).await;
+            assert!(
+                matches!(moved, Err(MembershipError::Refused(_))),
+                "{moved:?}"
+            );
+            assert_eq!(addr_of(&s, 7), None);
+        });
     }
 
     // req: RFT-004

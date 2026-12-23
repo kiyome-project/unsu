@@ -807,27 +807,37 @@ impl Server {
 
     /// Sets learner `id`'s address to `addr` in place with `SetNodes`: no removal, the voters
     /// unchanged (ruling M4d-Q44 (c)). openraft warns that `SetNodes` on a voter can split the
-    /// cluster, so a voter is refused.
+    /// cluster, so a voter is refused. `SetNodes` adds or replaces: a node that is no member
+    /// would be added back, so one is refused too.
+    ///
+    /// Both checks read the membership just before the change, but are not part of it (check
+    /// then act): a change committed in between, an operator's `RaftRemovePeer` or (from M4d-2)
+    /// a promotion, is not seen, and the learner is then added back at `addr` or the voter
+    /// moved. The reconciler makes its own changes one at a time (ruling M4d-Q34).
     ///
     /// # Errors
-    /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] for a voter.
+    /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] for a voter or a node that is
+    /// no member.
     pub(crate) async fn readdress_learner(
         &self,
         id: u128,
         addr: String,
     ) -> Result<(), MembershipError> {
-        let voter = self
-            .0
-            .raft
-            .metrics()
-            .borrow()
-            .membership_config
-            .membership()
-            .voter_ids()
-            .any(|v| v == id);
+        let (member, voter) = {
+            let metrics = self.0.raft.metrics();
+            let m = metrics.borrow();
+            let membership = m.membership_config.membership();
+            let voter = membership.voter_ids().any(|v| v == id);
+            (membership.get_node(&id).is_some(), voter)
+        };
+        // unsu text
         if voter {
-            // unsu text
             return Err(MembershipError::Refused("a voter's address is not changed"));
+        }
+        if !member {
+            return Err(MembershipError::Refused(
+                "not a member of the Raft configuration",
+            ));
         }
         let nodes = BTreeMap::from([(id, BasicNode::new(addr))]);
         let raft = self.0.raft.clone();
