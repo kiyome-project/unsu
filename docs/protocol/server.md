@@ -53,6 +53,7 @@ Run letters (all 2026-12-21; `n` is the number of samples; one sample is one eve
 | **R1**, **R2** | Periodic and leader-change reconcile | Delete a client's `serfHealth` (or the node) and time its return; delete it and transfer leadership 2 s later | `r1.py`, `r2.py`, `logs/r1-first-run.txt`, `logs/r2-first-run.txt` |
 | **BS-A** to **BS-E** | Bootstrap | Clusters D and E, section 3 | `agent-logs/{d1..d4,e1,e2}.txt` |
 | **NI-R** | The same node name with another node ID, and the same ID with another name (two runs) | One server, catalog-only nodes, `PUT /v1/catalog/register` and `Catalog.Register` | `fixtures/server/m4d3-nodeid/`: `logs/register-{1,2}.txt` |
+| **NI-X** | Further catalog cases: a rename onto a taken name, `SkipNodeUpdate`, requests with services and checks, name case, `PUT /v1/txn`, sessions and coordinates (two runs) | One server, catalog-only nodes, `PUT /v1/catalog/register` | the same: `logs/extra-{1,2}.txt` |
 | **NI-C** | A client that lost its data directory: killed, or after `consul leave`, and started empty under the same name (two runs) | Three servers, clients `c1` to `c5`, 5.6 | the same: `logs/client-{1,2}.txt` |
 | **NI-S** | The same for a follower server, at the same address, at once and 20 s after the kill (two runs each) | Three servers, 5.6 | the same: `logs/server-{quick,failed}-{1,2}.txt` |
 
@@ -156,7 +157,7 @@ Timings: client `podman stop` to deregistered 0.66 s (E2c); `consul force-leave`
 
 This is an agent or server that lost its data directory. Runs NI-R, NI-C and NI-S (section 2); both runs of each agree unless both figures are given. Files are under `fixtures/server/m4d3-nodeid/logs/`.
 
-**What the catalog accepts (NI-R; `register-{1,2}.txt`).** Both write paths behaved alike. A registration of an existing node name with another, non-empty ID is **refused only when the old node has a non-empty ID and a `serfHealth` check that is not `critical`** (`passing` and `warning` were tried). Other checks do not matter, whatever their status, and a passing `serfHealth` sent with the new request does not help. The refusal leaves the old node as it was; the text is that of `rpc.md` 9.12 (HTTP: status 500, the same text as body).
+**The same name with another ID (NI-R, `register-{1,2}.txt`; NI-X, `extra-{1,2}.txt`).** `PUT /v1/catalog/register` and `Catalog.Register` behaved alike in NI-R. A registration of an existing node name with another, non-empty ID (without `SkipNodeUpdate`) is **refused exactly when the old node has a non-empty ID and a `serfHealth` check that is not `critical`** (`passing` and `warning` were tried), in every case tried. Other checks did not matter (`passing` and `critical` ones were tried). The `serfHealth` sent with the new request does not count: neither a passing one (`a3`) nor a critical one against a stored passing one (`d1`). The refusal leaves the old node as it was; the text is that of `rpc.md` 9.12 (HTTP: status 500, the same text as body).
 
 | Old node | Registration with another ID |
 |---|---|
@@ -165,32 +166,47 @@ This is an agent or server that lost its data directory. Runs NI-R, NI-C and NI-
 | no check, or only another check (passing or critical) | accepted |
 | no ID (with no check, or `serfHealth` passing or critical) | accepted |
 
-Accepted means the node takes the new ID and address, and **keeps all its services and checks** with their statuses, a critical `serfHealth` included. A registration with **no** ID on a node with an ID and a passing `serfHealth` is also accepted: the address changes and the node is left **without an ID**.
+Accepted means the node takes the new ID and address and **keeps its services and checks** with their statuses, a critical `serfHealth` included; a service and checks sent in the same request are added to them (`c1`). A registration with **no** ID on a node with an ID and a passing `serfHealth` is also accepted: the address changes and the node is left **without an ID**.
 
-**The same ID with a new name** was accepted in every case tried (`serfHealth` passing, critical, absent; only another check; same or new address). The old name is gone at once with **all its services and checks**; the new node holds only what the request carried.
+**`SkipNodeUpdate: true` with another ID** (`b`, `d2`) is accepted with `serfHealth` passing and critical alike. The node's ID and address stay as they were, but **the checks in the request are written**: in `d2` a passing `serfHealth` turned `critical`. (Inference from this and the table, not run as one sequence: a following registration with that other ID would then be accepted.) This is the form of the leader's `failed` write (5.2).
 
-**Client agent (NI-C; `client-{1,2}.txt`).** The leader never compares IDs when it decides whether to write (5.1); what happens follows from the rule above, applied to both the leader's writes and the agent's anti-entropy.
+**The same ID with a new name** (`r1` to `r5`, `h1`, `h2`, `c2`) was accepted with `serfHealth` passing (same and new address), warning (same), critical (same and new), absent (same), and with only another check (same). The old name is gone at once with **all its services and checks**; the new node has only what the rename request carried (nothing, or with `c2` its own service and checks).
+
+**A rename onto a name another node holds** (`a`: node `N` with ID `A`, node `M` with ID `B`, register `M` with ID `A`) follows **`M`'s** `serfHealth`; `N`'s was passing in all three runs of the case.
+
+| `M`'s `serfHealth` | Result |
+|---|---|
+| passing | refused, with the new address in the text: `...Error while renaming Node ID: "<A>" (<new address>): Node name M is reserved by node <B> with name M (<M's address>)` |
+| critical, or no check of that name | accepted: `N` is gone with its services and checks; `M` has ID `A`, the new address and `M`'s own services and checks |
+
+**Names differing only in case** (`e`) are one node: a catalog lookup finds it under either spelling, and there is one entry in `/v1/catalog/nodes`. A registration under the other spelling follows the rules above: with the same ID it is accepted, with another ID it is refused while `serfHealth` passes (the text shows both spellings) and accepted when it is critical. When accepted, the node takes **the new spelling** and the new address and keeps its services and checks.
+
+**`PUT /v1/txn`, node `set`** (`f`) behaved the same for an ID change (`serfHealth` passing: status 409, `Errors[0].What` is the text without `failed inserting node: `; critical: accepted, services and checks kept) and for a rename (accepted with passing and critical; the old name is gone with its services and checks).
+
+**Sessions and coordinates** (`g`; each node had a session holding a KV key and a coordinate). After an accepted **ID change** (`serfHealth` absent or critical, session created with `NodeChecks: []`) the session, its hold on the key and the coordinate are still there 8 s later. After a **rename** (`serfHealth` passing with a default session, or absent with `NodeChecks: []`) the session is gone, the key stays with no `Session`, and neither the old nor the new name has a coordinate.
+
+**Client agent (NI-C; `client-{1,2}.txt`).** In `c1` (and in the server's `quick` case below) the new member is alive, `serfHealth` passes, the ID differs from the catalog's, and the leader writes nothing (compare the skip test of 5.1). The other outcomes agree with the rules above applied to the leader's writes and the agent's anti-entropy (inference).
 
 | Case (new agent) | Members | Catalog (`/v1/catalog/node`, `/v1/health/node`) |
 |---|---|---|
 | same address, at once after the kill (`c1`) | the new ID is `alive` 0.7 to 0.8 s after the start; never `failed` | **keeps the old ID, the old services and a passing `serfHealth` for the whole watch** (over 3 min). The new agent's services never appear. Its syncs are refused about every 16 to 29 s; the leader writes nothing |
 | same address, 20 s after the kill, member seen `failed` (`c2`) | `alive` with the new ID within 0.6 s | new ID and passing `serfHealth` at once; the old service is replaced by the new one within 0.8 s. No refusal |
 | new address, at once (`c3`) | the old member goes `failed` 5 to 6 s after the kill and stays listed, with the old address and ID. The new agent logs `serf: minority in name conflict resolution, quiting [0 / 3]` 3 s after its start and **never joins** (its process keeps running) | refused while `serfHealth` passes; then the agent's own sync takes the node over (new ID, address and services) 0.8 s and 18 s after `serfHealth` turned critical. `serfHealth` **stays critical** for the rest of the watch; the leader logs `member failed, marking health critical` again every 60 s, which does not change the ID back |
-| new address, 20 s after the kill (`c4`) | the servers refuse the new address at first (`Conflicting address for c4 ... Old state: 2`); the new member is `alive` 60 s and 39 s after its start | new ID, address and services 1.6 to 2.7 s after the start, with `serfHealth` still critical; passing when the join succeeds |
+| new address, 20 s after the kill (`c4`) | the servers refuse the new address at first (`Conflicting address for c4 ... Old state: 2`); the new member is `alive` 60 s and 39 s after its start (`gossip.md` 10.6 and 10.11: another address is taken only for a member that is `left` or has been dead longer than the reclaim time, 30 s; both runs agree with that) | new ID, address and services 1.6 to 2.7 s after the start, with `serfHealth` still critical; passing when the join succeeds |
 | same address, after `consul leave` (`c5`) | `leaving`, `left`, then `alive` with the new ID | deregistered 0.6 to 0.7 s after the leave; registered with the new ID within 1 s of the new start. No refusal |
 
-The leader's lines: in `c1` and before `serfHealth` turns critical in `c3`, `[WARN] agent.fsm: EnsureRegistration failed: error="...is reserved by node..."`. **Every server logs that line**, not only the leader (it comes from applying the Raft entry). In `c3` and `c4` the servers also log `[ERROR] ... memberlist: Conflicting address for <name>` and `[WARN] ... serf: Name conflict for '<name>' both ... are claiming`. `c2` and `c5` have no `WARN` or `ERROR` line on a server. The client's own lines end in the same text behind one `rpc error making call: ` when its server is the leader and two through a follower.
+The leader's lines: in `c1` and before `serfHealth` turns critical in `c3`, `[WARN] agent.fsm: EnsureRegistration failed: error="...is reserved by node..."`. **Every server logs that line**, not only the leader (it comes from applying the Raft entry). In `c3` and `c4` the servers also log `[ERROR] ... memberlist: Conflicting address for <name>` and `[WARN] ... serf: Name conflict for '<name>' both ... are claiming`. No `WARN` or `ERROR` line on a server is about `c2` or `c5` (run 2 has one about `c4` inside the time of `c5`). The client's own lines end in the same text behind one `rpc error making call: ` when its server is the leader and two through a follower.
 
 **Server (NI-S; `server-{quick,failed}-{1,2}.txt`).** A follower was killed and replaced under the same name and address.
 
 | Case | Raft configuration | Catalog and members |
 |---|---|---|
 | replaced at once (`quick`; the member never `failed`) | on the new member's join the leader runs `RemoveServer` for the old ID (`removed server with duplicate address`) and adds the new one as non-voter, within 0.7 s of the start; voter 11 s and 18 s after the start | members shows the new ID, but the **catalog keeps the old ID with a passing `serfHealth` for the whole 5 min watch**, while Raft lists only the new one. Every sync of the new server is refused |
-| replaced 20 s after the kill (`failed`) | Autopilot's dead-server removal (9.6) removes the old ID first: gone 12.4 s and 9.9 s after the kill. The new one joins as non-voter; voter 16 s and 20 s after its start | `failed` and `serfHealth` critical about 6 s after the kill; node deregistered with the Raft removal, member `left`. The new server is registered with the new ID within 1 s. No refusal |
+| replaced 20 s after the kill (`failed`) | Autopilot's dead-server removal (9.6) removes the old ID first: gone 12.4 s and 9.9 s after the kill. The new one joins as non-voter; voter 16 s and 20 s after its start | member `failed` about 6 s after the kill; `serfHealth` seen `critical` then in run 2 only (run 1 shows it passing until the node is gone, although the leader logged `marking health critical`); node deregistered with the Raft removal, member `left`. The new server is registered with the new ID within 1 s. No refusal |
 
 The leader's `WARN` and `ERROR` lines in `quick` are the refusals, `failed to appendEntries`, `appendEntries rejected, sending older logs` and `error getting server health from server`; `failed` has no refusal, and has the Raft heartbeat and contact errors and `unable to get address for server, using fallback address`.
 
-**Not observed:** a leader (not a follower) replaced; a server at a new address, after a graceful leave, or replaced while still `failed` and not yet removed (that lasted some seconds); `cleanup_dead_servers = false`; whether the stuck cases (`c1`, `quick`) ever resolve after the watch, or after a restart of the new agent or a leader change; `PUT /v1/txn`; what happens to sessions, coordinates and prepared queries of a node that changes ID or name; ACLs. IDs were given with `-node-id`, not generated.
+**Not observed:** a rename by a real agent (the same ID under a new `-node`, where the old member can still be in Serf: every rename here is catalog-only); a leader (not a follower) replaced; a server at a new address, after a graceful leave, or replaced while still `failed` and not yet removed (that lasted some seconds); `cleanup_dead_servers = false`; whether the stuck cases (`c1`, `quick`) ever resolve after the watch, or after a restart of the new agent or a leader change; the cases of NI-X over RPC; `SkipNodeUpdate` with a service, or with a rename; a rename onto a name whose node has no ID or a warning `serfHealth`; sessions with `Behavior` `delete` or a lock delay, and prepared queries, across an ID change or rename; ACLs. IDs were given with `-node-id` or in the request, not generated.
 
 ## 6. Sessions
 

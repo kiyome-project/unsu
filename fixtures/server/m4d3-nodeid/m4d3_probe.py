@@ -3,8 +3,9 @@
 standard library, no unsu code; builds on fixtures/wire/rpc-port/rpc_probe.py.
 
 usage: m4d3_probe.py HOST register               the catalog cases, over HTTP and over RPC
+       m4d3_probe.py HOST extra                  further catalog cases over HTTP (and txn), sessions, coordinates
        m4d3_probe.py HOST watch NODE SECONDS     print what members, catalog, health and Raft show for NODE, on change
-In `watch`, the file /probe-stop/stop ends the run early. An ID is printed as ~ and its last three characters.
+An ID is printed as ~ and its last three characters.
 """
 from http.client import HTTPConnection
 import json
@@ -137,6 +138,163 @@ def register():
             print(f"  {state(new_name)}")
 
 
+# ---- extra ----------------------------------------------------------------------------------
+def extra():
+    def uid(n):
+        return f"00000000-0000-4000-8000-000000000{n:03d}"
+
+    def put(path, body):
+        st, tx = http("PUT", path, body)
+        return f"HTTP {st} {tx.strip()}"
+
+    def reg(node, ident, addr="192.0.2.1", **kw):
+        body = {"Node": node, "Address": addr, **kw}
+        if ident:
+            body["ID"] = uid(ident)
+        return put("/v1/catalog/register", body)
+
+    def check(cid, status, svc=""):
+        return {"CheckID": cid, "Name": cid, "Status": status, "ServiceID": svc}
+
+    def serf(status):
+        return [check("serfHealth", status)] if status else []
+
+    def old(node, ident, status, addr="192.0.2.1", tag="o"):
+        svc = f"{tag}svc"
+        checks = serf(status) + [check(f"{tag}check", "passing"), check(f"service:{svc}", "passing", svc)]
+        print(f"old registered: {reg(node, ident, addr, Service={'ID': svc, 'Service': svc}, Checks=checks)}")
+        print(f"  {state(node)}")
+
+    def case(label):
+        print(f"\n## {now()} {label}")
+
+    def names():
+        print("  nodes: " + ", ".join(f"{n['Node']}{short(n['ID'])}" for n in get("/v1/catalog/nodes")
+                                      if n["Node"].lower().startswith("e")))
+
+    new_svc = {"Service": {"ID": "nsvc", "Service": "nsvc"},
+               "Checks": [check("ncheck", "passing"), check("service:nsvc", "passing", "nsvc")]}
+
+    # start just after one of the leader's 60 s reconciles, which remove a catalog-only node that has a serfHealth
+    reg("canary", 999, Checks=serf("passing"))
+    while get("/v1/catalog/node/canary") is not None:
+        time.sleep(0.2)
+    print(f"{now()} the canary node was removed by the reconcile: the cases start")
+
+    k = 100
+    for status in ("passing", "critical", None):
+        k += 2
+        case(f"a  register name M with the ID {short(uid(k))} of node N; M's serfHealth {status or 'absent'}")
+        n, m = f"a-n-{status}", f"a-m-{status}"
+        old(n, k, "passing", tag="n")
+        old(m, k + 1, status, "192.0.2.2", tag="m")
+        print(f"{now()} {m} with ID {short(uid(k))}, address 192.0.2.3: {reg(m, k, '192.0.2.3')}")
+        print(f"  {state(n)}\n  {state(m)}")
+    for status in ("passing", "critical"):
+        for label, extra_body in (("bare", {}), ("with a check", {"Checks": [check("ncheck", "passing")]})):
+            k += 2
+            node = f"b-{status}-{label.split()[0]}"
+            case(f"b  SkipNodeUpdate, another ID, {label}; old serfHealth {status}")
+            old(node, k, status)
+            print(f"{now()} ID {short(uid(k + 1))}, address 192.0.2.2: "
+                  f"{reg(node, k + 1, '192.0.2.2', SkipNodeUpdate=True, **extra_body)}")
+            print(f"  {state(node)}")
+    k += 2
+    case("c1 accepted ID change that carries a service and checks; old serfHealth critical")
+    old("c-id", k, "critical")
+    print(f"{now()} ID {short(uid(k + 1))}: {reg('c-id', k + 1, '192.0.2.2', **new_svc)}")
+    print(f"  {state('c-id')}")
+    for status in ("passing", "critical"):
+        k += 2
+        case(f"c2 rename that carries a service and checks; old serfHealth {status}")
+        old(f"c-{status}-old", k, status)
+        print(f"{now()} same ID, name c-{status}-new: {reg(f'c-{status}-new', k, **new_svc)}")
+        print(f"  {state(f'c-{status}-old')}\n  {state(f'c-{status}-new')}")
+    for label, extra_body in (("d1", {}), ("d2", {"SkipNodeUpdate": True})):
+        k += 2
+        case(f"{label} another ID, the request's serfHealth critical, stored passing{', SkipNodeUpdate' if extra_body else ''}")
+        old(label, k, "passing")
+        print(f"{now()} ID {short(uid(k + 1))}: {reg(label, k + 1, '192.0.2.2', Checks=serf('critical'), **extra_body)}")
+        print(f"  {state(label)}")
+    for status in ("passing", "critical"):
+        for label, step in (("same ID", 0), ("another ID", 1)):
+            k += 2
+            low, up = f"e-{status}-{step}", f"E-{status.upper()}-{step}"
+            case(f"e  name differing only in case, {label}; old serfHealth {status}")
+            old(low, k, status)
+            print(f"{now()} name {up}, ID {short(uid(k + step))}, address 192.0.2.2: {reg(up, k + step, '192.0.2.2')}")
+            print(f"  {state(low)}\n  {state(up)}")
+            names()
+    for status in ("passing", "critical"):
+        for label, step, newname in (("ID change", 1, ""), ("rename", 0, "-new")):
+            k += 2
+            node = f"f-{status}-{step}"
+            case(f"f  PUT /v1/txn node set, {label}; old serfHealth {status}")
+            old(node, k, status)
+            body = [{"Node": {"Verb": "set", "Node": {"Node": node + newname, "ID": uid(k + step), "Address": "192.0.2.2"}}}]
+            st, tx = http("PUT", "/v1/txn", body)
+            print(f"{now()} set {node + newname}, ID {short(uid(k + step))}: HTTP {st} {tx.strip()}")
+            print(f"  {state(node)}")
+            if newname:
+                print(f"  {state(node + newname)}")
+    for label, status, addr in (("h1 rename, serfHealth warning", "warning", "192.0.2.1"),
+                                ("h2 rename to a new address, serfHealth passing", "passing", "192.0.2.2")):
+        k += 2
+        case(label)
+        node = label.split()[0]
+        old(f"{node}-old", k, status)
+        print(f"{now()} same ID, name {node}-new, address {addr}: {reg(f'{node}-new', k, addr)}")
+        print(f"  {state(f'{node}-old')}\n  {state(f'{node}-new')}")
+
+    # g: a session holding a key, and a coordinate, on the old node
+    def coord(node):
+        st, tx = http("GET", f"/v1/coordinate/node/{node}")
+        return f"coordinate {node}: " + (f"Vec[0] {json.loads(tx)[0]['Coord']['Vec'][0]}" if st == 200 else f"HTTP {st}")
+
+    def session(node, sid, key):
+        info = get(f"/v1/session/info/{sid}")
+        of_node = [x["ID"] == sid for x in get(f"/v1/session/node/{node}")]
+        kv = get(f"/v1/kv/{key}")
+        holder = kv if isinstance(kv, str) else ("held by it" if kv[0].get("Session") == sid else
+                                                  f"Session {kv[0].get('Session')!r}")
+        return (f"session: {'Node ' + info[0]['Node'] if info else 'gone'}; listed under {node}: {any(of_node)}; "
+                f"key {key}: {holder}")
+
+    cases = []
+    for label, status, checks, step, newname in (
+        ("g1 ID change, no serfHealth, session without node checks", None, [], 1, ""),
+        ("g2 ID change, serfHealth critical, session without node checks", "critical", [], 1, ""),
+        ("g3 rename, serfHealth passing, session with the default checks", "passing", None, 0, "-new"),
+        ("g4 rename, no serfHealth, session without node checks", None, [], 0, "-new"),
+    ):
+        k += 2
+        node = label.split()[0]
+        case(f"setup {label}: node {node}")
+        old(node, k, status)
+        body = {"Node": node, "LockDelay": "0s"}
+        if checks is not None:
+            body["NodeChecks"] = checks
+        st, tx = http("PUT", "/v1/session/create", body)
+        print(f"session create: HTTP {st} {tx.strip()}")
+        sid = json.loads(tx)["ID"]
+        print(f"acquire: {put(f'/v1/kv/{node}?acquire={sid}', 'v')}")
+        c = {"Node": node, "Coord": {"Vec": [0.001 * k] + [0] * 7, "Error": 1.5, "Adjustment": 0, "Height": 0.00001}}
+        print(f"coordinate update: {put('/v1/coordinate/update', c)}")
+        cases.append((label, node, node + newname, k + step, sid))
+    time.sleep(8)  # the coordinate batch
+    for label, node, to, ident, sid in cases:
+        case(label)
+        print(f"before: {coord(node)}; {session(node, sid, node)}")
+        print(f"{now()} register {to} with ID {short(uid(ident))}: {reg(to, ident, '192.0.2.2')}")
+        for n in dict.fromkeys((node, to)):
+            print(f"  {state(n)}\n  {coord(n)}; {session(n, sid, node)}")
+    time.sleep(8)
+    print(f"\n## {now()} 8 s later")
+    for label, node, to, ident, sid in cases:
+        for n in dict.fromkeys((node, to)):
+            print(f"  {coord(n)}; {session(n, sid, node)}")
+
+
 # ---- watch ----------------------------------------------------------------------------------
 STATUS = {0: "none", 1: "alive", 2: "leaving", 3: "left", 4: "failed"}
 
@@ -168,5 +326,7 @@ def watch(node, seconds):
 
 if sys.argv[2] == "register":
     register()
+elif sys.argv[2] == "extra":
+    extra()
 else:
     watch(*sys.argv[3:])

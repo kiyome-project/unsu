@@ -2,7 +2,7 @@
 # M4d-3 runs of Consul 2.1.1 (docs/protocol/server.md 5.6, rpc.md 9.12): a node name that comes back with a new node ID.
 # Black box, as fixtures/server/m4d2/run.sh: one podman `--internal` network, static addresses, joins by address, nothing
 # published, no container on a network with egress, every container named m4d3n-* (teardown.sh). Nothing is built.
-#   run.sh ITEM RUN     ITEM register | client | server; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
+#   run.sh ITEM RUN     ITEM register | extra | client | server-quick | server-failed; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
@@ -57,7 +57,10 @@ logs() { # CONTAINER SINCE PATTERN: log lines since SINCE (epoch), cut at 300 ch
 }
 SERVER_LINES='\[(WARN|ERROR)\]|EventMember|member joined|marking health|deregistering|[Rr]emov|[Aa]dding|[Pp]romot|name conflict|Refuting'
 
-item_register() {
+item_register() { solo register; }
+item_extra() { solo extra; }
+
+solo() { # PROBE-MODE
     agent solo solo 11 011 -config-file=/m4d3/common.hcl -server -bootstrap-expect=1
     local _
     for _ in $(seq 1 60); do
@@ -65,7 +68,7 @@ item_register() {
         sleep 1
     done
     sleep 3
-    probe probe "$P.11" register
+    probe probe "$P.11" "$1"
     note "WARN and ERROR lines of solo (the leader), and its deregistrations"
     logs solo 0 '\[(WARN|ERROR)\]|deregistering'
 }

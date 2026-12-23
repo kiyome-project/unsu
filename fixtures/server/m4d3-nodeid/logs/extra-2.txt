@@ -1,0 +1,234 @@
+# 2026-12-23T17:19:57 item extra run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+17:21:16.162 the canary node was removed by the reconcile: the cases start
+
+## 17:21:16.162 a  register name M with the ID ~102 of node N; M's serfHealth passing
+old registered: HTTP 200 true
+  catalog a-n-passing: ID ~102 addr 192.0.2.1 services [nsvc]; checks [ncheck=passing, serfHealth=passing, service:nsvc=passing]
+old registered: HTTP 200 true
+  catalog a-m-passing: ID ~103 addr 192.0.2.2 services [msvc]; checks [mcheck=passing, serfHealth=passing, service:msvc=passing]
+17:21:16.190 a-m-passing with ID ~102, address 192.0.2.3: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000102" (192.0.2.3): Node name a-m-passing is reserved by node 00000000-0000-4000-8000-000000000103 with name a-m-passing (192.0.2.2)
+  catalog a-n-passing: ID ~102 addr 192.0.2.1 services [nsvc]; checks [ncheck=passing, serfHealth=passing, service:nsvc=passing]
+  catalog a-m-passing: ID ~103 addr 192.0.2.2 services [msvc]; checks [mcheck=passing, serfHealth=passing, service:msvc=passing]
+
+## 17:21:16.203 a  register name M with the ID ~104 of node N; M's serfHealth critical
+old registered: HTTP 200 true
+  catalog a-n-critical: ID ~104 addr 192.0.2.1 services [nsvc]; checks [ncheck=passing, serfHealth=passing, service:nsvc=passing]
+old registered: HTTP 200 true
+  catalog a-m-critical: ID ~105 addr 192.0.2.2 services [msvc]; checks [mcheck=passing, serfHealth=critical, service:msvc=passing]
+17:21:16.227 a-m-critical with ID ~104, address 192.0.2.3: HTTP 200 true
+  catalog a-n-critical: absent; checks []
+  catalog a-m-critical: ID ~104 addr 192.0.2.3 services [msvc]; checks [mcheck=passing, serfHealth=critical, service:msvc=passing]
+
+## 17:21:16.237 a  register name M with the ID ~106 of node N; M's serfHealth absent
+old registered: HTTP 200 true
+  catalog a-n-None: ID ~106 addr 192.0.2.1 services [nsvc]; checks [ncheck=passing, serfHealth=passing, service:nsvc=passing]
+old registered: HTTP 200 true
+  catalog a-m-None: ID ~107 addr 192.0.2.2 services [msvc]; checks [mcheck=passing, service:msvc=passing]
+17:21:16.270 a-m-None with ID ~106, address 192.0.2.3: HTTP 200 true
+  catalog a-n-None: absent; checks []
+  catalog a-m-None: ID ~106 addr 192.0.2.3 services [msvc]; checks [mcheck=passing, service:msvc=passing]
+
+## 17:21:16.286 b  SkipNodeUpdate, another ID, bare; old serfHealth passing
+old registered: HTTP 200 true
+  catalog b-passing-bare: ID ~108 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.312 ID ~109, address 192.0.2.2: HTTP 200 true
+  catalog b-passing-bare: ID ~108 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+
+## 17:21:16.321 b  SkipNodeUpdate, another ID, with a check; old serfHealth passing
+old registered: HTTP 200 true
+  catalog b-passing-with: ID ~110 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.335 ID ~111, address 192.0.2.2: HTTP 200 true
+  catalog b-passing-with: ID ~110 addr 192.0.2.1 services [osvc]; checks [ncheck=passing, ocheck=passing, serfHealth=passing, service:osvc=passing]
+
+## 17:21:16.349 b  SkipNodeUpdate, another ID, bare; old serfHealth critical
+old registered: HTTP 200 true
+  catalog b-critical-bare: ID ~112 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+17:21:16.367 ID ~113, address 192.0.2.2: HTTP 200 true
+  catalog b-critical-bare: ID ~112 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+
+## 17:21:16.377 b  SkipNodeUpdate, another ID, with a check; old serfHealth critical
+old registered: HTTP 200 true
+  catalog b-critical-with: ID ~114 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+17:21:16.394 ID ~115, address 192.0.2.2: HTTP 200 true
+  catalog b-critical-with: ID ~114 addr 192.0.2.1 services [osvc]; checks [ncheck=passing, ocheck=passing, serfHealth=critical, service:osvc=passing]
+
+## 17:21:16.409 c1 accepted ID change that carries a service and checks; old serfHealth critical
+old registered: HTTP 200 true
+  catalog c-id: ID ~116 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+17:21:16.419 ID ~117: HTTP 200 true
+  catalog c-id: ID ~117 addr 192.0.2.2 services [nsvc, osvc]; checks [ncheck=passing, ocheck=passing, serfHealth=critical, service:nsvc=passing, service:osvc=passing]
+
+## 17:21:16.433 c2 rename that carries a service and checks; old serfHealth passing
+old registered: HTTP 200 true
+  catalog c-passing-old: ID ~118 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.451 same ID, name c-passing-new: HTTP 200 true
+  catalog c-passing-old: absent; checks []
+  catalog c-passing-new: ID ~118 addr 192.0.2.1 services [nsvc]; checks [ncheck=passing, service:nsvc=passing]
+
+## 17:21:16.474 c2 rename that carries a service and checks; old serfHealth critical
+old registered: HTTP 200 true
+  catalog c-critical-old: ID ~120 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+17:21:16.489 same ID, name c-critical-new: HTTP 200 true
+  catalog c-critical-old: absent; checks []
+  catalog c-critical-new: ID ~120 addr 192.0.2.1 services [nsvc]; checks [ncheck=passing, service:nsvc=passing]
+
+## 17:21:16.502 d1 another ID, the request's serfHealth critical, stored passing
+old registered: HTTP 200 true
+  catalog d1: ID ~122 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.516 ID ~123: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000123": Node name d1 is reserved by node 00000000-0000-4000-8000-000000000122 with name d1 (192.0.2.1)
+  catalog d1: ID ~122 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+
+## 17:21:16.530 d2 another ID, the request's serfHealth critical, stored passing, SkipNodeUpdate
+old registered: HTTP 200 true
+  catalog d2: ID ~124 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.541 ID ~125: HTTP 200 true
+  catalog d2: ID ~124 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+
+## 17:21:16.551 e  name differing only in case, same ID; old serfHealth passing
+old registered: HTTP 200 true
+  catalog e-passing-0: ID ~126 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.563 name E-PASSING-0, ID ~126, address 192.0.2.2: HTTP 200 true
+  catalog e-passing-0: ID ~126 addr 192.0.2.2 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+  catalog E-PASSING-0: ID ~126 addr 192.0.2.2 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+  nodes: E-PASSING-0~126
+
+## 17:21:16.580 e  name differing only in case, another ID; old serfHealth passing
+old registered: HTTP 200 true
+  catalog e-passing-1: ID ~128 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.599 name E-PASSING-1, ID ~129, address 192.0.2.2: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000129": Node name E-PASSING-1 is reserved by node 00000000-0000-4000-8000-000000000128 with name e-passing-1 (192.0.2.1)
+  catalog e-passing-1: ID ~128 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+  catalog E-PASSING-1: ID ~128 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+  nodes: E-PASSING-0~126, e-passing-1~128
+
+## 17:21:16.621 e  name differing only in case, same ID; old serfHealth critical
+old registered: HTTP 200 true
+  catalog e-critical-0: ID ~130 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+17:21:16.636 name E-CRITICAL-0, ID ~130, address 192.0.2.2: HTTP 200 true
+  catalog e-critical-0: ID ~130 addr 192.0.2.2 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+  catalog E-CRITICAL-0: ID ~130 addr 192.0.2.2 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+  nodes: E-CRITICAL-0~130, E-PASSING-0~126, e-passing-1~128
+
+## 17:21:16.652 e  name differing only in case, another ID; old serfHealth critical
+old registered: HTTP 200 true
+  catalog e-critical-1: ID ~132 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+17:21:16.673 name E-CRITICAL-1, ID ~133, address 192.0.2.2: HTTP 200 true
+  catalog e-critical-1: ID ~133 addr 192.0.2.2 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+  catalog E-CRITICAL-1: ID ~133 addr 192.0.2.2 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+  nodes: E-CRITICAL-0~130, E-CRITICAL-1~133, E-PASSING-0~126, e-passing-1~128
+
+## 17:21:16.691 f  PUT /v1/txn node set, ID change; old serfHealth passing
+old registered: HTTP 200 true
+  catalog f-passing-1: ID ~134 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.706 set f-passing-1, ID ~135: HTTP 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"Error while renaming Node ID: \"00000000-0000-4000-8000-000000000135\": Node name f-passing-1 is reserved by node 00000000-0000-4000-8000-000000000134 with name f-passing-1 (192.0.2.1)"}]}
+  catalog f-passing-1: ID ~134 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+
+## 17:21:16.709 f  PUT /v1/txn node set, rename; old serfHealth passing
+old registered: HTTP 200 true
+  catalog f-passing-0: ID ~136 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.723 set f-passing-0-new, ID ~136: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000136","Node":"f-passing-0-new","Address":"192.0.2.2","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":64,"ModifyIndex":65}}],"Errors":null}
+  catalog f-passing-0: absent; checks []
+  catalog f-passing-0-new: ID ~136 addr 192.0.2.2 services []; checks []
+
+## 17:21:16.728 f  PUT /v1/txn node set, ID change; old serfHealth critical
+old registered: HTTP 200 true
+  catalog f-critical-1: ID ~138 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+17:21:16.742 set f-critical-1, ID ~139: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000139","Node":"f-critical-1","Address":"192.0.2.2","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":66,"ModifyIndex":67}}],"Errors":null}
+  catalog f-critical-1: ID ~139 addr 192.0.2.2 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+
+## 17:21:16.745 f  PUT /v1/txn node set, rename; old serfHealth critical
+old registered: HTTP 200 true
+  catalog f-critical-0: ID ~140 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+17:21:16.762 set f-critical-0-new, ID ~140: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000140","Node":"f-critical-0-new","Address":"192.0.2.2","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":68,"ModifyIndex":69}}],"Errors":null}
+  catalog f-critical-0: absent; checks []
+  catalog f-critical-0-new: ID ~140 addr 192.0.2.2 services []; checks []
+
+## 17:21:16.769 h1 rename, serfHealth warning
+old registered: HTTP 200 true
+  catalog h1-old: ID ~142 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=warning, service:osvc=passing]
+17:21:16.782 same ID, name h1-new, address 192.0.2.1: HTTP 200 true
+  catalog h1-old: absent; checks []
+  catalog h1-new: ID ~142 addr 192.0.2.1 services []; checks []
+
+## 17:21:16.799 h2 rename to a new address, serfHealth passing
+old registered: HTTP 200 true
+  catalog h2-old: ID ~144 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+17:21:16.822 same ID, name h2-new, address 192.0.2.2: HTTP 200 true
+  catalog h2-old: absent; checks []
+  catalog h2-new: ID ~144 addr 192.0.2.2 services []; checks []
+
+## 17:21:16.840 setup g1 ID change, no serfHealth, session without node checks: node g1
+old registered: HTTP 200 true
+  catalog g1: ID ~146 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, service:osvc=passing]
+session create: HTTP 200 {"ID":"7ba88fd6-c996-beed-4cea-4990bb3c16d1"}
+acquire: HTTP 200 true
+coordinate update: HTTP 200 
+
+## 17:21:16.870 setup g2 ID change, serfHealth critical, session without node checks: node g2
+old registered: HTTP 200 true
+  catalog g2: ID ~148 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+session create: HTTP 200 {"ID":"e1affdd3-52a8-0549-5299-e338a2302e32"}
+acquire: HTTP 200 true
+coordinate update: HTTP 200 
+
+## 17:21:16.908 setup g3 rename, serfHealth passing, session with the default checks: node g3
+old registered: HTTP 200 true
+  catalog g3: ID ~150 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, serfHealth=passing, service:osvc=passing]
+session create: HTTP 200 {"ID":"b7ee1656-c2d1-1d03-2fc6-99d11281a046"}
+acquire: HTTP 200 true
+coordinate update: HTTP 200 
+
+## 17:21:16.946 setup g4 rename, no serfHealth, session without node checks: node g4
+old registered: HTTP 200 true
+  catalog g4: ID ~152 addr 192.0.2.1 services [osvc]; checks [ocheck=passing, service:osvc=passing]
+session create: HTTP 200 {"ID":"efd770e4-5dd6-031c-03a8-8a0351a54ce5"}
+acquire: HTTP 200 true
+coordinate update: HTTP 200 
+
+## 17:21:24.995 g1 ID change, no serfHealth, session without node checks
+before: coordinate g1: Vec[0] 0.146; session: Node g1; listed under g1: True; key g1: held by it
+17:21:25.004 register g1 with ID ~147: HTTP 200 true
+  catalog g1: ID ~147 addr 192.0.2.2 services [osvc]; checks [ocheck=passing, service:osvc=passing]
+  coordinate g1: Vec[0] 0.146; session: Node g1; listed under g1: True; key g1: held by it
+
+## 17:21:25.027 g2 ID change, serfHealth critical, session without node checks
+before: coordinate g2: Vec[0] 0.148; session: Node g2; listed under g2: True; key g2: held by it
+17:21:25.033 register g2 with ID ~149: HTTP 200 true
+  catalog g2: ID ~149 addr 192.0.2.2 services [osvc]; checks [ocheck=passing, serfHealth=critical, service:osvc=passing]
+  coordinate g2: Vec[0] 0.148; session: Node g2; listed under g2: True; key g2: held by it
+
+## 17:21:25.054 g3 rename, serfHealth passing, session with the default checks
+before: coordinate g3: Vec[0] 0.15; session: Node g3; listed under g3: True; key g3: held by it
+17:21:25.059 register g3-new with ID ~150: HTTP 200 true
+  catalog g3: absent; checks []
+  coordinate g3: HTTP 404; session: gone; listed under g3: False; key g3: Session None
+  catalog g3-new: ID ~150 addr 192.0.2.2 services []; checks []
+  coordinate g3-new: HTTP 404; session: gone; listed under g3-new: False; key g3: Session None
+
+## 17:21:25.100 g4 rename, no serfHealth, session without node checks
+before: coordinate g4: Vec[0] 0.152; session: Node g4; listed under g4: True; key g4: held by it
+17:21:25.108 register g4-new with ID ~152: HTTP 200 true
+  catalog g4: absent; checks []
+  coordinate g4: HTTP 404; session: gone; listed under g4: False; key g4: Session None
+  catalog g4-new: ID ~152 addr 192.0.2.2 services []; checks []
+  coordinate g4-new: HTTP 404; session: gone; listed under g4-new: False; key g4: Session None
+
+## 17:21:33.132 8 s later
+  coordinate g1: Vec[0] 0.146; session: Node g1; listed under g1: True; key g1: held by it
+  coordinate g2: Vec[0] 0.148; session: Node g2; listed under g2: True; key g2: held by it
+  coordinate g3: HTTP 404; session: gone; listed under g3: False; key g3: Session None
+  coordinate g3-new: HTTP 404; session: gone; listed under g3-new: False; key g3: Session None
+  coordinate g4: HTTP 404; session: gone; listed under g4: False; key g4: Session None
+  coordinate g4-new: HTTP 404; session: gone; listed under g4-new: False; key g4: Session None
+# 17:21:33.586 WARN and ERROR lines of solo (the leader), and its deregistrations
+solo | 2026-12-23T17:19:57.359Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T17:19:57.359Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T17:19:57.365Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T17:19:57.365Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T17:20:02.562Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+solo | 2026-12-23T17:21:15.987Z [INFO]  agent.server: deregistering member: member=canary partition=default reason=reaped
+solo | 2026-12-23T17:21:16.194Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000102\" (192.0.2.3): Node name a-m-passing is reserved by node 00000000-0000-4000-8000-000000000103 with name a-m-passing (192.0.2.2)"
+solo | 2026-12-23T17:21:16.194Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:43360 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000102\" (192.0.2.3): Node name a-m-passing is reserved by node 00000000-0000-4000-8000-
+solo | 2026-12-23T17:21:16.524Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000123\": Node name d1 is reserved by node 00000000-0000-4000-8000-000000000122 with name d1 (192.0.2.1)"
+solo | 2026-12-23T17:21:16.524Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:43988 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000123\": Node name d1 is reserved by node 00000000-0000-4000-8000-000000000122 with nam
+solo | 2026-12-23T17:21:16.608Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000129\": Node name E-PASSING-1 is reserved by node 00000000-0000-4000-8000-000000000128 with name e-passing-1 (192.0.2.1)"
+solo | 2026-12-23T17:21:16.608Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:44144 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000129\": Node name E-PASSING-1 is reserved by node 00000000-0000-4000-8000-000000000128
