@@ -37,6 +37,21 @@ pub enum StateError {
     /// A service or check for a node that is not registered.
     #[error("Missing node registration")]
     MissingNodeRegistration,
+    // ruling: M4d-Q78. The recordings use one name for the service's ID and name; a service
+    // without an ID is named by the ID it is stored under.
+    /// A service whose `Meta` breaks a limit (`http-api.md` §4.3.1).
+    #[error("Invalid Service Meta for node {node} and serviceID {service}: {reason}")]
+    InvalidServiceMeta {
+        /// The node name.
+        node: String,
+        /// The service's ID.
+        service: String,
+        /// The limit it breaks.
+        reason: String,
+    },
+    /// The service of a registration that the state refuses (`http-api.md` §4.3.1).
+    #[error("failed inserting service: {0}")]
+    InsertingService(Box<StateError>),
     /// A check bound to a service ID the node does not have.
     #[error("unknown service ID \"{service}\" for check ID \"{check}\"")]
     UnknownServiceForCheck {

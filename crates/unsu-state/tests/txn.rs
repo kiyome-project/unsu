@@ -682,3 +682,43 @@ fn txn_matches_sequential_writes_with_checks_sessions_and_locks() {
     eprintln!("coverage: locks={locks} delays={delays} commits={commits}");
     assert!(locks >= 10 && delays >= 5 && commits >= 300); // deterministic run; floors keep it from going vacuous
 }
+
+/// The answer in `pernode-1.txt` on the line that begins with `start`.
+fn recorded(start: &str) -> String {
+    let log = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/server/m4d2-meta/logs/pernode-1.txt"
+    );
+    let log = std::fs::read_to_string(log).unwrap();
+    let line = log.lines().find_map(|l| l.strip_prefix(start));
+    line.unwrap().to_owned()
+}
+
+// req: TXN-001, CAT-001
+#[test]
+fn a_bad_service_meta_takes_the_new_node_back() {
+    // http-api.md §4.3.1; ruling: M4d-Q78.
+    let mut set = service("set", "both", "s1", "s1");
+    set.service.as_mut().unwrap().service.meta = Some([("a.b".into(), "v".into())].into());
+    let mut store = Store::new();
+    let err = run(&mut store, 2, vec![node("set", "both"), set]).unwrap_err();
+    let answer = recorded("txn of a new node and its service with a bad Meta key: ");
+    let [(1, what)] = what(&err)[..] else {
+        panic!("{err:?}");
+    };
+    assert!(answer.contains(&format!("\"OpIndex\":1,\"What\":\"{what}\"")));
+    assert!(store.snapshot().node("both").is_none());
+}
+
+// req: TXN-001, CAT-001
+#[test]
+fn a_node_set_needs_a_name_and_no_address() {
+    // http-api.md §4.3.1.
+    let mut store = Store::new();
+    let err = run(&mut store, 2, vec![node("set", "")]).unwrap_err();
+    assert_eq!(what(&err), [(0, "Must provide node")]);
+    let mut set = node("set", "bare");
+    set.node.as_mut().unwrap().node.address = String::new();
+    let (_, snap) = run(&mut store, 2, vec![set]).unwrap();
+    assert_eq!(snap.node("bare").unwrap().address, "");
+}

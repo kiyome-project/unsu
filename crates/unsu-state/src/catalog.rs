@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use indexmap::IndexSet;
+use indexmap::{IndexMap, IndexSet};
 use unsu_structs::{
     AutopilotConfig, DeregisterRequest, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
     RegisterRequest, SystemMetadataEntry, Weights,
@@ -48,6 +48,32 @@ fn service_id(service: &NodeService) -> &str {
     } else {
         &service.id
     }
+}
+
+/// Holds a service's `Meta` to the limits of `http-api.md` §4.3.1; `Err` is the recorded
+/// reason. Node fields have none there.
+// ruling: M4d-Q78. Which of several bad pairs is named is not recorded: here the first in key
+// order, so every server names the same one.
+fn check_service_meta(meta: &IndexMap<String, String>) -> Result<(), String> {
+    if meta.len() > 64 {
+        return Err("Node metadata cannot contain more than 64 key/value pairs".to_owned());
+    }
+    let mut pairs: Vec<_> = meta.iter().collect();
+    pairs.sort_unstable();
+    for (k, v) in pairs {
+        let known = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+        let why = match k.len() {
+            0 => "Key cannot be blank",
+            _ if !k.bytes().all(known) => "Key contains invalid characters",
+            129.. => "Key is too long (limit: 128 characters)",
+            _ if k.starts_with("consul-") => "Key prefix 'consul-' is reserved for internal use",
+            // In bytes.
+            _ if v.len() > 512 => "Value is too long (limit: 512 characters)",
+            _ => continue,
+        };
+        return Err(format!("Couldn't load metadata pair ('{k}', '{v}'): {why}"));
+    }
+    Ok(())
 }
 
 /// The objects that carry `CreateIndex` and `ModifyIndex`.
@@ -236,8 +262,8 @@ impl Data {
 
 impl Write<'_> {
     /// Applies a `Catalog.Register` (`http-api.md` §4.3, `rpc.md` §5.1): the
-    /// node, then `Service`, then `Check` and `Checks`. All or nothing: a
-    /// rejected registration writes nothing.
+    /// node, then `Service`, then `Check` and `Checks`. All or nothing: on an
+    /// error the caller must drop the `Write`, which may hold the node.
     ///
     /// The node is replaced by the request's node fields (a field the
     /// request leaves out is cleared), unless `SkipNodeUpdate` is set and
@@ -245,7 +271,8 @@ impl Write<'_> {
     ///
     /// # Errors
     /// [`StateError::MissingNode`], [`StateError::MissingAddress`],
-    /// [`StateError::MissingServiceName`], or
+    /// [`StateError::MissingServiceName`], [`StateError::NodeIdTaken`],
+    /// [`StateError::InsertingService`] for a service `Meta` over its limits, or
     /// [`StateError::UnknownServiceForCheck`] for a check whose `ServiceID`
     /// is neither the request's service nor one on the node.
     pub fn ensure_registration(&mut self, req: &RegisterRequest) -> Result<(), StateError> {
@@ -294,7 +321,8 @@ impl Write<'_> {
             })?;
         }
         if let Some(s) = service {
-            self.ensure_service(&req.node, s.clone())?;
+            self.ensure_service(&req.node, s.clone())
+                .map_err(|e| StateError::InsertingService(Box::new(e)))?;
         }
         for c in checks {
             // ruling: a check belongs to the request's node, whatever its own `Node` says.
@@ -382,8 +410,9 @@ impl Write<'_> {
     /// service with that ID. An identical service is not written.
     ///
     /// # Errors
-    /// [`StateError::MissingServiceName`], or
-    /// [`StateError::MissingNodeRegistration`] if `node` does not exist.
+    /// [`StateError::MissingServiceName`],
+    /// [`StateError::MissingNodeRegistration`] if `node` does not exist, or
+    /// [`StateError::InvalidServiceMeta`] for a `Meta` over its limits.
     pub fn ensure_service(
         &mut self,
         node: &str,
@@ -397,6 +426,13 @@ impl Write<'_> {
         }
         if service.id.is_empty() {
             service.id.clone_from(&service.service);
+        }
+        if let Some(Err(reason)) = service.meta.as_ref().map(check_service_meta) {
+            return Err(StateError::InvalidServiceMeta {
+                node: node.to_owned(),
+                service: service.id,
+                reason,
+            });
         }
         // ruling: M4c-Q142: stored with {Passing 1, Warning 1} when the write has none
         // (`fixtures/api/recorded/catalog.json` step `service-web`).

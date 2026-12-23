@@ -65,6 +65,8 @@ impl Restore {
     /// A Register record (§6): the node, and its `Service`, `Check` and
     /// `Checks` if set. A service without an ID takes its name, as on a
     /// write; a check belongs to the record's node.
+    // ruling: M4d-Q78: stored as the archive has it, so a service `Meta` is not held to the
+    // limits of a write (`http-api.md` §4.3.1).
     pub fn register(&mut self, req: RegisterRequest) {
         let node = Node {
             id: req.id,

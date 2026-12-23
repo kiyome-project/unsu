@@ -7,6 +7,7 @@
     clippy::indexing_slicing
 )] // test-only
 
+use indexmap::IndexMap;
 use unsu_state::{IndexKey, KvRead, Restore, Store, Table, index_records, write};
 use unsu_structs::{
     DirEntry, HealthCheck, IndexEntry, NodeService, PreparedQuery, RegisterRequest, ServiceQuery,
@@ -164,4 +165,29 @@ fn restored_objects_join_every_secondary_index() {
     let snap = w.commit();
     assert_eq!(snap.service_nodes("web").count(), 0);
     assert_eq!(snap.checks_in_state("any").count(), 0);
+}
+
+// req: FSM-3, CAT-001
+#[test]
+fn a_restored_service_keeps_a_meta_over_the_limits() {
+    // ruling: M4d-Q78: the limits of http-api.md §4.3.1 bind writes, not archives.
+    let meta: IndexMap<String, String> = (0..65)
+        .map(|i| (format!("a.{i}"), "v".repeat(513)))
+        .collect();
+    let mut r = Restore::new();
+    r.register(RegisterRequest {
+        node: "n1".into(),
+        address: "192.0.2.1".into(),
+        service: Some(Box::new(NodeService {
+            id: "s1".into(),
+            service: "s1".into(),
+            meta: Some(meta.clone()),
+            ..NodeService::default()
+        })),
+        ..RegisterRequest::default()
+    });
+    let mut store = Store::new();
+    let snap = r.install(&mut store, 10).unwrap();
+    let kept = snap.node_service("n1", "s1").unwrap();
+    assert_eq!(kept.meta, Some(meta));
 }

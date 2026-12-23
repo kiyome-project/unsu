@@ -168,11 +168,12 @@
 //!   as `state.bin`, so a long node name with many checks is refused before it is copied
 //!   (M4d-Q76). What the decode as a whole can take is under "Restore memory" below.
 //! - **Snapshots past the ceiling** (rulings M4d-Q75, Q77, Q80). Normal writes amplify the
-//!   same way: `Catalog.Register` takes a node with large `NodeMeta` and many checks, and
-//!   unsu's docs record no Consul limit on node meta for it, so none is enforced (M4d-Q78
-//!   records it later). unsu triggers snapshots itself (openraft's policy is off): every
-//!   `raft_snapshot_threshold` entries each server captures its state, computes the size it
-//!   saves as, and builds that capture only if it fits the apply ceiling (16 GiB of
+//!   same way: `Catalog.Register` takes a node with large `NodeMeta` and many checks. Node
+//!   fields have no limit, as none was found in Consul (`http-api.md` §4.3.1); only a service's
+//!   `Meta` is bounded, at 64 pairs of 128-byte keys and 512-byte values (M4d-Q78). unsu
+//!   triggers snapshots itself (openraft's policy is off): every `raft_snapshot_threshold`
+//!   entries each server captures its state, computes the size it saves as, and builds that
+//!   capture only if it fits the apply ceiling (16 GiB of
 //!   `state.bin`, 16 GiB of name copies when restored, 2^28 elements), so a write after the
 //!   check cannot fail the build, and an install takes what was built. A state over the
 //!   ceiling is not built: each server logs one ERROR (`snapshot not built`) per threshold of
