@@ -493,7 +493,8 @@ fn track(ids: &Ids, e: &SerfEvent) {
     }
 }
 
-/// Rebuilds `ids` from the pool's alive and leaving `members` (ruling M4d-Q112), after the pool dropped events (M4b-Q80) that the pump never saw.
+/// Rebuilds `ids` from the pool's alive and leaving `members` (ruling M4d-Q112), after the pool
+/// dropped events (M4b-Q80) that the pump never saw.
 fn rebuild(ids: &Ids, members: &[SerfMember]) {
     let mut held = ids.lock().unwrap_or_else(PoisonError::into_inner);
     held.clear();

@@ -132,8 +132,10 @@
 //!   services, checks and sessions (`server.md` §5.6). A client that may register nodes can take a
 //!   node out this way. Of two live members with one ID, which can pass the LAN check at the same
 //!   moment, the leader registers the one the catalog has, and leaves the other out with a warning
-//!   until the first is gone. A failed member holds no ID: without `encrypt`, a forged member can
-//!   take its ID.
+//!   until the first is gone. A failed member holds no ID. So without `encrypt` a failure, forged
+//!   or short, frees the ID at once, and a crafted member under another name can take it: the LAN
+//!   check then refuses the real node when it comes back, and the crafted member's registration,
+//!   a rename, removes the real node's entry with its services, checks and sessions.
 //! - **Coordinate updates acknowledged before they are stored** (rulings M4d-Q51, Q82). A
 //!   leader change drops up to 5 s of updates, and one by a transfer those that came during it
 //!   too, up to 30 s by default. A user restore drops the pending ones as well, a slice whose
@@ -147,6 +149,10 @@
 //!   is applied, so many at once slow every other write on the leader. When a commit takes
 //!   longer than about 110 ms, the last of 64 pass the `propose_timeout` (7 s) and count as
 //!   failed attempts, tried again after 10 s and more.
+//! - **Member changes under load** (ruling M4d-Q34). The leader writes the catalog for one member
+//!   at a time, and each write holds the write lane until its entry is applied, as an expiry does.
+//!   The first reconcile of a cluster with many new members, or the failure of many at once, slows
+//!   every other write on the leader for one commit per member, two for a rebuilt node.
 //! - **Tombstone reaps** (rulings M4d-Q50, Q60). A failed reap is not retried: its tombstones
 //!   stay until the next bin's reap, or one TTL after the next leader change, as in Consul.
 //!   After the leader's wall clock is set back, reaps wait for the latest bin, so tombstones stay
@@ -370,10 +376,11 @@
 //!   seat for that long; repeated faster than that, it leaves the leader the only voter. This
 //!   path has none of cleanup's guards (M4d-Q83): a forged leave of a live voter while another
 //!   voter is dead can leave voters that are no quorum, and writes then stop until the dead one
-//!   is back. The leave also frees the server's node ID (M4d-Q41): until the server's refutation arrives, a crafted
-//!   member under another name can take that ID, after which the refutation is refused, the
-//!   real server drops out of the pool, and the crafted member is added as the learner for that
-//!   ID. Gossip frees a dead server's name after 30 s (`gossip.md` §10.6), so a host that then
+//!   is back. The leave also frees the server's node ID (M4d-Q41), and so does a failure
+//!   (M4d-Q112, "A node ID on two members" above): until the server's refutation arrives, a
+//!   crafted member under another name can take that ID, after which the refutation is refused,
+//!   the real server drops out of the pool, and after a leave the crafted member is added as the
+//!   learner for that ID. Gossip frees a dead server's name after 30 s (`gossip.md` §10.6), so a host that then
 //!   takes that name and node ID can claim the dead server's learner entry, or be added as a
 //!   learner; it gets no voter seat at once, only through the promotion of the row on crafted
 //!   servers above.

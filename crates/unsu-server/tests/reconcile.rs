@@ -378,31 +378,32 @@ fn rebuilt_node_is_in_the_catalog_under_its_new_id() {
     sim.client("test", async move {
         c.started().await?;
         let l = established(&c, &c.all()).await?;
-        let h = c.all().into_iter().find(|i| *i != l).unwrap();
+        // Host 1 joins nobody: the pool would learn of it by the next push/pull only.
+        let h = c.all().into_iter().find(|i| *i != l && *i > 1).unwrap();
         let name = host(h);
         within(Duration::from_secs(5), "the follower is registered", || {
             serf_health(&c, l, &name).is_some_and(|s| s.status == "passing")
         })
         .await?;
+        // The join repairs it, not the full reconcile, which is a minute away now.
+        next_tick(&c, l).await?;
+        let ticks = c.node(l).unwrap().reconciles();
         let new = node_uuid(100 + h);
         // server.md §5.6 (`quick`): replaced at once, so the member never fails.
         c.replace_node(h, new);
         wait_until("the new server starts", || c.starts(h) == 2).await?;
         // ruling: M4d-Q92
-        within(
-            MINUTE + Duration::from_secs(1),
-            "the new ID in the catalog",
-            || {
-                let members = c.node(l).unwrap().membership().lan().members();
-                let m = members.iter().find(|m| m.name == name).unwrap();
-                assert_eq!(m.status, MemberStatus::Alive);
-                state(&c, l)
-                    .node(&name)
-                    .is_some_and(|n| n.id == new.to_string())
-                    && serf_health(&c, l, &name).is_some_and(|s| s.status == "passing")
-            },
-        )
+        within(Duration::from_secs(10), "the new ID in the catalog", || {
+            let members = c.node(l).unwrap().membership().lan().members();
+            let m = members.iter().find(|m| m.name == name).unwrap();
+            assert_eq!(m.status, MemberStatus::Alive);
+            state(&c, l)
+                .node(&name)
+                .is_some_and(|n| n.id == new.to_string())
+                && serf_health(&c, l, &name).is_some_and(|s| s.status == "passing")
+        })
         .await?;
+        assert_eq!(c.node(l).unwrap().reconciles(), ticks);
         // The new node's own registration.
         let sync = enc(&RegisterRequest {
             node: name.clone(),

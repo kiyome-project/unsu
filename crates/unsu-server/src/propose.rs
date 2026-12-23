@@ -95,16 +95,34 @@ impl Server {
         check: impl FnOnce(&unsu_state::Snapshot, u64) -> Result<(), E> + Send,
     ) -> Result<Result<Committed, E>, ProposeError> {
         self.admit(&entry)?;
+        self.propose_built(|snap, now| check(snap, now).map(|()| entry))
+            .await
+    }
+
+    /// Proposes the entry that `build` makes of the latest state, as
+    /// [`propose_checked`](Self::propose_checked) does with its check: no lane entry comes
+    /// between that state and the entry.
+    ///
+    /// # Errors
+    /// As for [`propose_checked`](Self::propose_checked).
+    pub(crate) async fn propose_built<E: Send>(
+        &self,
+        build: impl FnOnce(&unsu_state::Snapshot, u64) -> Result<Vec<u8>, E> + Send,
+    ) -> Result<Result<Committed, E>, ProposeError> {
         deadline(self.0.propose_timeout, async {
             let _lane = self.0.lane.write().await;
             self.applied_all().await?;
             let now = self.now();
             let checked = self.0.machine.applied().map(|id| id.index);
-            if let Err(e) = check(&self.reader().snapshot(), now) {
-                // ruling: M4c-Q79: a deposed leader must not refuse from stale state.
-                self.confirm_leadership(checked).await?;
-                return Ok(Err(e));
-            }
+            let entry = match build(&self.reader().snapshot(), now) {
+                Ok(entry) => entry,
+                Err(e) => {
+                    // ruling: M4c-Q79: a deposed leader must not refuse from stale state.
+                    self.confirm_leadership(checked).await?;
+                    return Ok(Err(e));
+                }
+            };
+            self.admit(&entry)?;
             self.write_entry(LogEntry::Fsm {
                 now_unix_nanos: now,
                 entry,
