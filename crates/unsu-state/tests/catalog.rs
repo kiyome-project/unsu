@@ -761,7 +761,9 @@ fn a_node_key_is_its_own_key() {
         assert!(c == 'İ' || c.to_lowercase().count() == 1, "{c:?}");
     }
     // The table comes with the toolchain and is replicated semantics (M4d-Q90): a new version
-    // needs a migration plan for clusters whose servers differ.
+    // needs a migration plan for clusters whose servers differ. `./dev cov` runs on a nightly with
+    // a newer table; no server is built with it.
+    #[cfg(not(coverage_nightly))]
     assert_eq!(char::UNICODE_VERSION, (17, 0, 0));
 }
 
