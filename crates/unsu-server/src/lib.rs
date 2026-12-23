@@ -1,5 +1,7 @@
 //! Server leader loops and endpoints; see `docs/spec/03-architecture.md` section 2.
 //!
+//! - [`ServerNode`]: the server, the gossip pools and the leader subsystems under one
+//!   supervisor.
 //! - [`Server`]: the Raft node over the state machine, the RPC port and the propose lane.
 //! - [`raft`]: the state machine, the log entry and the frame limits.
 //!
@@ -49,7 +51,8 @@
 //!   contact time: on the leader, every follower's `LastContact` in `Operator.ServerHealth`
 //!   and `AutopilotState` is the age of the leader's last quorum ack. So in a quiet 3-server
 //!   cluster a dead follower stays healthy, and `FailureTolerance` stays 1, until it trails by
-//!   `MaxTrailingLogs`. The Serf status is alive for every server until M4d.
+//!   `MaxTrailingLogs`. The Serf status is alive for every server until M4d-2 (Task 16): M4d-1
+//!   runs Serf, but the health figures do not read it yet.
 //! - **Filter cost** (rulings M4c-Q126, Q141). A read's `Filter` is at most 64 KiB, 256 terms,
 //!   64 levels deep and 16 distinct regular expressions. It is evaluated on every instance or
 //!   entry the read lists, again on every wake of a blocking read, so many blocked reads with
@@ -73,16 +76,32 @@
 //!   included, until one ends; Raft on `0x55` has its own budget. Released bodies and decoded
 //!   requests are outside the budget: up to 4 MiB of released bodies per session of 1024
 //!   streams.
-//! - **Replies after their charge** (ruling M4c-Q112). Every `0x04` reply, served here or
-//!   forwarded, leaves what bounded its call (its write slot and permit, its detached-read
-//!   permits, the reply budget) when its handler returns. kiyome-rpc v0.8.1 then writes it with
-//!   no deadline, holding it twice meanwhile (the body and its framed copy). A client that does
-//!   not read keeps one reply per stream in memory until its session ends: 1024 streams per
-//!   session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100 by default,
-//!   0 for no cap), 102 400 replies per IP, with no cap on sessions per server. A forwarded
-//!   reply is at most 64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a reply served here
-//!   is as large as what it answers. The fix, a reply that keeps its charge until written, a
-//!   session write deadline and the body dropped once framed, needs the next kiyome-rpc release.
+//! - **Replies until written** (rulings M4c-Q112, M4d-Q7, Q40). Until kiyome-rpc has written
+//!   it, a `0x04` reply keeps:
+//!   - a forwarded blocking read: its reply-budget charge and its client IP's slot (of 512),
+//!     with the reply's bytes charged to that IP;
+//!   - a write, served here or forwarded: its client IP's write slot (of 64, 256 for a member);
+//!   - any other reply (a read served here, a forwarded non-blocking read, `Status.*`): nothing
+//!     beyond its bytes.
+//!
+//!   The server-wide bounds (1024 writes, 4096 detached reads and their body bytes) count
+//!   running work only and are freed once the call is served. Each reply must be written within
+//!   `limits.rpc_client_timeout` (60 s by default); one that is not is cut with a reset, and the
+//!   session's other streams go on. The risk left: a client that does not read holds its own
+//!   IP's slots, and up to 32 MiB of the follower's 256 MiB reply budget, for up to
+//!   `limits.rpc_client_timeout` at a time, renewable; a forwarded blocking reply that would
+//!   take its IP past 32 MiB is refused with `RPC reply: buffer budget exhausted`, and eight
+//!   such IPs fill the budget, so every client's forwarded blocking reads on that follower fail
+//!   meanwhile. The 32 MiB counts every reply from the leader's answer until it is written, so
+//!   it also refuses clients that do read when more than 32 MiB of blocking replies are in
+//!   flight to one IP at once: a busy agent whose watches wake together, or clients behind one
+//!   NAT address (M4d-Q40); before M4d-Q40 such a burst was refused only past the 256 MiB. A
+//!   non-reading client's replies also stay in memory, one per stream, held once plus a copy
+//!   of up to 64 KiB: 1024
+//!   streams per session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100
+//!   by default, 0 for no cap), with no cap on sessions per server. A forwarded reply is at most
+//!   64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a read served here is as large as
+//!   what it answers and holds no budget.
 //! - **Write slots** (rulings M4c-Q110 (amended), Q113). A server serves at most 64 writes at
 //!   once per client IP, 256 for the IP of a Raft member, and 1024 in all; up to 256 more per
 //!   IP wait, and a write past those is refused. Clients behind one NAT address share its 64
@@ -129,20 +148,98 @@
 //!   loses quorum while a `Restore` entry is pending, and which openraft 0.9 keeps leader
 //!   (M4c-Q30), refuses every save and restore until the entry is applied or truncated or the
 //!   server restarts.
+//! - **Gossip drives Raft membership** (rulings M4d-Q20, Q36, Q43, Q44, Q47; WIRE-006). The
+//!   leader adds every LAN member that claims to be an unsu server (`role=consul`, the local
+//!   `dc`, an `unsu` tag, a free node ID and a `port`) as a learner, dials the address the
+//!   member advertises and replicates the whole state to it: KV, sessions and the Connect CA
+//!   private key. Without `encrypt`, any host that reaches port 8301 can make that claim.
+//!   Learners are not capped, and a member that leaves and joins again costs two membership
+//!   changes each time, during which an operator's `RaftRemovePeer` may answer that a change is
+//!   in progress. The WIRE-005 refusal below trusts the `unsu` tag, which a crafted member sets
+//!   as it likes. A Raft removal on leave is bound to the live member that holds the node ID at
+//!   the entry's address (M4d-Q43). Gossip moves only a learner, in place, and only for the
+//!   member this leader added it for or first saw at its address this term (M4d-Q44); it never
+//!   moves a voter, nor removes one because its address changed: a voter at a new address is
+//!   left to `operator raft remove-peer` or to autopilot, then comes back as a learner.
+//! - **A forged leave removes a live voter** (ruling M4d-Q47; `gossip.md` §10.6). A leave does
+//!   remove a voter, and without `encrypt` any host can forge one for a live server, as in
+//!   Consul: the leader removes it from Raft at once. The server refutes the leave and comes
+//!   back only as a learner, which in M4d-1 it stays, so each forged leave costs one voter seat
+//!   until M4d-2's promoter; repeated, it leaves the leader the only voter. The leave also
+//!   frees the server's node ID (M4d-Q41): until the server's refutation arrives, a crafted
+//!   member under another name can take that ID, after which the refutation is refused, the
+//!   real server drops out of the pool, and the crafted member is added as the learner for that
+//!   ID. Gossip frees a dead server's name after 30 s (`gossip.md` §10.6), so a host that then
+//!   takes that name and node ID can claim the dead server's learner entry, or be added as a
+//!   learner; after bootstrap, never a voter seat.
+//! - **Crafted servers at bootstrap** (`server.md` §3; rulings M4d-Q24, Q45, Q46, Q47). Before
+//!   bootstrap, `bootstrap_expect` counts every LAN member that makes the claim above toward
+//!   `expect`, and makes it a **voter** when the cluster is initialised, if it answers
+//!   `Status.Peers` with `[]`. Without `encrypt`, such members can make quorum unreachable or
+//!   take a voter majority. They can also stall bootstrap: a `bootstrap` tag, a conflicting
+//!   `expect`, or a node ID or address that aliases another server's or this server's own RPC
+//!   address each end the whole attempt, not only the member's part in it, and the attempt is
+//!   tried again only on the next join of a valid unsu server, not when the member leaves; a
+//!   non-empty `Status.Peers` answer ends bootstrap mode for good; and a member that never
+//!   answers `Status.Peers` ends every sweep. Each crafted join makes every server dial the
+//!   address the member chooses (at most 4 calls per server and sweep), and after a sweep a
+//!   member did not answer the dials repeat every `retry_interval` with no new join. A reply
+//!   is read only up to 64 KiB and 256 elements.
+//! - **Plaintext gossip writes the catalog** (ruling M4d-Q47; `server.md` §5, §6.4). Without
+//!   `encrypt`, gossip is unauthenticated and, as in Consul, the catalog follows it: any host that
+//!   reaches port 8301 can join under the name of any catalog node, one registered through
+//!   `Catalog.Register` included, and the leader overwrites that node's `Address`, so services on
+//!   it without an address of their own resolve to that host; its leave deregisters the node with
+//!   all its services. A forged leave of any live member, client or server, likewise deregisters
+//!   that member's node, its services and its sessions. A forged failure of any member turns that
+//!   member's `serfHealth` critical, which invalidates the sessions that use the check, by default
+//!   every session on the node, and releases their locks, even when the member refutes it at once.
+//!   These writes bypass the `verify_incoming` defence of the rows above (M4c-Q75, Q121).
+//!
+//!   The defence against the four rows above is `encrypt` with `encrypt_verify_incoming`,
+//!   plus TLS with `verify_incoming`, `verify_outgoing` and `verify_server_hostname`, so a
+//!   learner that is not a server cannot take the Raft stream.
+//! - **Start exactly `bootstrap_expect` servers** (`server.md` §3; ruling M4d-Q24). Each server
+//!   initialises Raft with every server it knows. When more than `bootstrap_expect` start
+//!   together, two of them can count different sets and initialise different voter maps, which
+//!   openraft does not merge: the cluster splits. Add further servers once a leader exists.
+//! - **Mixed LAN pools** (rulings M4d-Q10, Q36; WIRE-005). An unsu server never adds a genuine
+//!   Go (Consul) server, a member without the `unsu` tag, to its Raft configuration: it logs the
+//!   WIRE-005 reason once per member and leadership term. A crafted member that sets the tag is
+//!   the risk above, not this one. A Go leader, though, adds a joining unsu server as a
+//!   non-voter at once; its Raft replication to it fails, and the Go cluster's autopilot health
+//!   answers 429 until the unsu server leaves. unsu cannot keep itself out of a Go Raft group:
+//!   keep unsu and Go servers in separate LAN pools.
+//! - **Joined servers stay non-voters until M4d-2** (ruling M4d-Q20). M4d-1 has no autopilot
+//!   promoter. A cluster formed by `bootstrap_expect` has all its first servers as voters; a
+//!   later server stays a non-voter until M4d-2 merges, so it adds no failure tolerance. No
+//!   release ships M4d-1 alone.
+//! - **Dropped member events** (ruling M4d-Q15). Past 256 queued events ([`EVENT_BUFFER`]),
+//!   events are dropped, as Consul's full channel drops them. The catalog can then be stale for
+//!   up to 60 s, until the next full reconcile.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
+//! - **An isolated leader keeps its subsystems** (ruling M4d-Q16). openraft 0.9 has no
+//!   check-quorum step-down, so an isolated leader runs its reconciler until it hears a higher
+//!   term. Its proposals end at `propose_timeout` (M4c-Q30) and change nothing.
 
 // The unit tests share the integration tests' turmoil harness, which names this crate.
 #[cfg(test)]
 extern crate self as unsu_server;
 
+mod bootstrap;
 mod endpoints;
 mod forward;
+mod gossip;
 mod grpc_conn;
+mod join;
+mod leader;
 mod listen;
+mod node;
 mod propose;
 pub mod raft;
+mod reconcile;
 mod restore;
 mod server;
 mod snapshot_conn;
@@ -150,6 +247,11 @@ mod snapshot_conn;
 #[path = "../tests/support/mod.rs"]
 mod support;
 
+pub use gossip::{
+    EVENT_BUFFER, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG, gossip_options,
+    lan_timings, serf_timings, server_tags, wan_timings,
+};
+pub use node::{GossipSockets, NodeOptions, ServerNode};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
-pub use server::{Bootstrap, Server, ServerOptions, StartError};
+pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError};

@@ -1,0 +1,1071 @@
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  leader    true   3             23            -
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  follower  true   3             23            0 commits
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  follower  true   3             23            0 commits
+# 01:05:38.982 leader 10.89.250.13 (s3)
+# 01:05:38.985 b1. mimic server m4d-mimic at 10.89.250.40: LAN server tags without bootstrap, own id, dc unsu-ref, unsu 0.0.0
+# 01:05:39.206 mimic started
+# 01:05:49.216 b1 at 10 s
+# 01:05:49.219 members (s1)
+{"Name":"s1","Addr":"10.89.250.11","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s2","Addr":"10.89.250.12","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s3","Addr":"10.89.250.13","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"m4d-mimic","Addr":"10.89.250.40","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000040","port":"8300","raft_vsn":"3","role":"consul","segment":"","unsu":"0.0.0","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+# 01:05:49.379 raft configuration (leader)
+{"ID":"00000000-0000-4000-8000-000000000013","Node":"s3","Address":"10.89.250.13:8300","Leader":true,"ProtocolVersion":"3","Voter":true,"LastIndex":30}
+{"ID":"00000000-0000-4000-8000-000000000012","Node":"s2","Address":"10.89.250.12:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":30}
+{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"10.89.250.11:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":30}
+{"ID":"00000000-0000-4000-8000-000000000040","Node":"m4d-mimic","Address":"10.89.250.40:8300","Leader":false,"ProtocolVersion":"3","Voter":false,"LastIndex":0}
+# 01:05:49.512 autopilot health (leader)
+[HTTP 429]
+{"Healthy":false,"FailureTolerance":1,"Servers":[{"ID":"00000000-0000-4000-8000-000000000040","Name":"m4d-mimic","Address":"10.89.250.40:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"0s","LastTerm":0,"LastIndex":0,"Healthy":false,"Voter":false,"StableSince":"2026-12-23T01:05:42Z"},{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.250.13:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":30,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.250.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"34.956793ms","LastTerm":2,"LastIndex":30,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.250.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"46.423622ms","LastTerm":2,"LastIndex":30,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"}]}
+# 01:06:09.643 b1 at 30 s
+# 01:06:09.646 members (s1)
+{"Name":"s3","Addr":"10.89.250.13","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"m4d-mimic","Addr":"10.89.250.40","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000040","port":"8300","raft_vsn":"3","role":"consul","segment":"","unsu":"0.0.0","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s1","Addr":"10.89.250.11","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s2","Addr":"10.89.250.12","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+# 01:06:09.801 raft configuration (leader)
+{"ID":"00000000-0000-4000-8000-000000000013","Node":"s3","Address":"10.89.250.13:8300","Leader":true,"ProtocolVersion":"3","Voter":true,"LastIndex":31}
+{"ID":"00000000-0000-4000-8000-000000000012","Node":"s2","Address":"10.89.250.12:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":31}
+{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"10.89.250.11:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":31}
+{"ID":"00000000-0000-4000-8000-000000000040","Node":"m4d-mimic","Address":"10.89.250.40:8300","Leader":false,"ProtocolVersion":"3","Voter":false,"LastIndex":0}
+# 01:06:09.928 autopilot health (leader)
+[HTTP 429]
+{"Healthy":false,"FailureTolerance":1,"Servers":[{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.250.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"20.137177ms","LastTerm":2,"LastIndex":31,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000040","Name":"m4d-mimic","Address":"10.89.250.40:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"0s","LastTerm":0,"LastIndex":0,"Healthy":false,"Voter":false,"StableSince":"2026-12-23T01:05:42Z"},{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.250.13:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":31,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.250.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"49.04686ms","LastTerm":2,"LastIndex":31,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"}]}
+# 01:06:39.141 b1 at 60 s
+# 01:06:39.144 members (s1)
+{"Name":"s1","Addr":"10.89.250.11","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s2","Addr":"10.89.250.12","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s3","Addr":"10.89.250.13","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"m4d-mimic","Addr":"10.89.250.40","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000040","port":"8300","raft_vsn":"3","role":"consul","segment":"","unsu":"0.0.0","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+# 01:06:39.306 raft configuration (leader)
+{"ID":"00000000-0000-4000-8000-000000000013","Node":"s3","Address":"10.89.250.13:8300","Leader":true,"ProtocolVersion":"3","Voter":true,"LastIndex":36}
+{"ID":"00000000-0000-4000-8000-000000000012","Node":"s2","Address":"10.89.250.12:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":36}
+{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"10.89.250.11:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":36}
+{"ID":"00000000-0000-4000-8000-000000000040","Node":"m4d-mimic","Address":"10.89.250.40:8300","Leader":false,"ProtocolVersion":"3","Voter":false,"LastIndex":0}
+# 01:06:39.449 autopilot health (leader)
+[HTTP 429]
+{"Healthy":false,"FailureTolerance":1,"Servers":[{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.250.13:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":36,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.250.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"45.449255ms","LastTerm":2,"LastIndex":36,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.250.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"11.758503ms","LastTerm":2,"LastIndex":36,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000040","Name":"m4d-mimic","Address":"10.89.250.40:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"0s","LastTerm":0,"LastIndex":0,"Healthy":false,"Voter":false,"StableSince":"2026-12-23T01:05:42Z"}]}
+# 01:07:39.601 b1 at 120 s
+# 01:07:39.604 members (s1)
+{"Name":"s1","Addr":"10.89.250.11","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s2","Addr":"10.89.250.12","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s3","Addr":"10.89.250.13","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"m4d-mimic","Addr":"10.89.250.40","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000040","port":"8300","raft_vsn":"3","role":"consul","segment":"","unsu":"0.0.0","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+# 01:07:39.749 raft configuration (leader)
+{"ID":"00000000-0000-4000-8000-000000000013","Node":"s3","Address":"10.89.250.13:8300","Leader":true,"ProtocolVersion":"3","Voter":true,"LastIndex":43}
+{"ID":"00000000-0000-4000-8000-000000000012","Node":"s2","Address":"10.89.250.12:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":43}
+{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"10.89.250.11:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":43}
+{"ID":"00000000-0000-4000-8000-000000000040","Node":"m4d-mimic","Address":"10.89.250.40:8300","Leader":false,"ProtocolVersion":"3","Voter":false,"LastIndex":0}
+# 01:07:39.878 autopilot health (leader)
+[HTTP 429]
+{"Healthy":false,"FailureTolerance":1,"Servers":[{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.250.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"13.276329ms","LastTerm":2,"LastIndex":43,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000040","Name":"m4d-mimic","Address":"10.89.250.40:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"0s","LastTerm":0,"LastIndex":0,"Healthy":false,"Voter":false,"StableSince":"2026-12-23T01:05:42Z"},{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.250.13:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":43,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.250.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"8.750735ms","LastTerm":2,"LastIndex":43,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"}]}
+# 01:08:39.007 b1 at 180 s
+# 01:08:39.010 members (s1)
+{"Name":"m4d-mimic","Addr":"10.89.250.40","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000040","port":"8300","raft_vsn":"3","role":"consul","segment":"","unsu":"0.0.0","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s1","Addr":"10.89.250.11","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s2","Addr":"10.89.250.12","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s3","Addr":"10.89.250.13","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+# 01:08:39.154 raft configuration (leader)
+{"ID":"00000000-0000-4000-8000-000000000013","Node":"s3","Address":"10.89.250.13:8300","Leader":true,"ProtocolVersion":"3","Voter":true,"LastIndex":51}
+{"ID":"00000000-0000-4000-8000-000000000012","Node":"s2","Address":"10.89.250.12:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":51}
+{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"10.89.250.11:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":51}
+{"ID":"00000000-0000-4000-8000-000000000040","Node":"m4d-mimic","Address":"10.89.250.40:8300","Leader":false,"ProtocolVersion":"3","Voter":false,"LastIndex":0}
+# 01:08:39.286 autopilot health (leader)
+[HTTP 429]
+{"Healthy":false,"FailureTolerance":1,"Servers":[{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.250.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"13.84555ms","LastTerm":2,"LastIndex":51,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.250.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"13.808079ms","LastTerm":2,"LastIndex":51,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000040","Name":"m4d-mimic","Address":"10.89.250.40:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"0s","LastTerm":0,"LastIndex":0,"Healthy":false,"Voter":false,"StableSince":"2026-12-23T01:05:42Z"},{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.250.13:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":51,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"}]}
+# 01:08:39.423 b2. waiting for the mimic's graceful leave (at 240 s) and 30 s more
+# 01:10:09.432 members (s1)
+{"Name":"s1","Addr":"10.89.250.11","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s2","Addr":"10.89.250.12","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s3","Addr":"10.89.250.13","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"m4d-mimic","Addr":"10.89.250.40","Status":3,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000040","port":"8300","raft_vsn":"3","role":"consul","segment":"","unsu":"0.0.0","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+# 01:10:09.591 raft configuration (leader)
+{"ID":"00000000-0000-4000-8000-000000000013","Node":"s3","Address":"10.89.250.13:8300","Leader":true,"ProtocolVersion":"3","Voter":true,"LastIndex":64}
+{"ID":"00000000-0000-4000-8000-000000000012","Node":"s2","Address":"10.89.250.12:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":64}
+{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"10.89.250.11:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":64}
+# 01:10:09.725 autopilot health (leader)
+[HTTP 200]
+{"Healthy":true,"FailureTolerance":1,"Servers":[{"ID":"00000000-0000-4000-8000-000000000012","Name":"s2","Address":"10.89.250.12:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"33.936008ms","LastTerm":2,"LastIndex":64,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000011","Name":"s1","Address":"10.89.250.11:8300","SerfStatus":"alive","Version":"2.1.1","Leader":false,"LastContact":"12.14418ms","LastTerm":2,"LastIndex":64,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"},{"ID":"00000000-0000-4000-8000-000000000013","Name":"s3","Address":"10.89.250.13:8300","SerfStatus":"alive","Version":"2.1.1","Leader":true,"LastContact":"0s","LastTerm":2,"LastIndex":64,"Healthy":true,"Voter":true,"StableSince":"2026-12-23T01:05:30Z"}]}
+# 01:10:09.868 mimic and listener output: logs/b-1-mimic.txt; connections the listener received:
+60 connections from 10.89.250.11 first byte 04
+60 connections from 10.89.250.12 first byte 04
+1 connections from 10.89.250.12 first byte 08
+83 connections from 10.89.250.13 first byte 01
+60 connections from 10.89.250.13 first byte 04
+1 connections from 10.89.250.13 first byte 08
+265 connections in all
+# 01:10:10.082 b3. client mimic m4d-mimic-c at 10.89.250.41: LAN client tags, own id, dc unsu-ref, unsu 0.0.0
+# 01:10:30.326 members (s1), 20 s after the client mimic started
+{"Name":"m4d-mimic","Addr":"10.89.250.40","Status":3,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000040","port":"8300","raft_vsn":"3","role":"consul","segment":"","unsu":"0.0.0","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"m4d-mimic-c","Addr":"10.89.250.41","Status":1,"Tags":{"build":"2.1.1:294ca169","dc":"unsu-ref","id":"00000000-0000-4000-8000-000000000041","role":"node","segment":"","unsu":"0.0.0","vsn":"2","vsn_max":"3","vsn_min":"2"}}
+{"Name":"s1","Addr":"10.89.250.11","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000011","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s2","Addr":"10.89.250.12","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000012","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+{"Name":"s3","Addr":"10.89.250.13","Status":1,"Tags":{"acls":"0","build":"2.1.1:294ca169","dc":"unsu-ref","expect":"3","ft_fs":"1","ft_si":"1","grpc_tls_port":"8503","id":"00000000-0000-4000-8000-000000000013","port":"8300","raft_vsn":"3","role":"consul","segment":"","vsn":"2","vsn_max":"3","vsn_min":"2","wan_join_port":"8302"}}
+# 01:10:30.490 raft configuration (leader)
+{"ID":"00000000-0000-4000-8000-000000000013","Node":"s3","Address":"10.89.250.13:8300","Leader":true,"ProtocolVersion":"3","Voter":true,"LastIndex":66}
+{"ID":"00000000-0000-4000-8000-000000000012","Node":"s2","Address":"10.89.250.12:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":66}
+{"ID":"00000000-0000-4000-8000-000000000011","Node":"s1","Address":"10.89.250.11:8300","Leader":false,"ProtocolVersion":"3","Voter":true,"LastIndex":66}
+# 01:10:30.638 client mimic output (and its listener's connections)
+listening on 10.89.250.41:8300
+tags {"build":"2.1.1:294ca169","dc":"unsu-ref","id":"00000000-0000-4000-8000-000000000041","role":"node","segment":"","unsu":"0.0.0","vsn":"2","vsn_max":"3","vsn_min":"2"}
+joined Ok(1)
+0 connections in all
+# 01:10:30.834 log lines of s1 naming m4d-mimic or 10.89.250.40/.41 (s3 is the leader)
+2026-12-23T01:05:40.206Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.40:48030
+2026-12-23T01:05:40.207Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m4d-mimic 10.89.250.40
+2026-12-23T01:05:40.207Z [INFO]  agent.server: Adding LAN server: server="m4d-mimic (Addr: tcp/10.89.250.40:8300) (DC: unsu-ref)"
+2026-12-23T01:05:40.207Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:05:40.207Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:05:40.245Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.386Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.397Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:42.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:43.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:43.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:44.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:46.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:47.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:47.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:48.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:50.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:51.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:51.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:52.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:54.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:55.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:55.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:56.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:58.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:59.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:59.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:00.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:02.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:03.066Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.40:45708
+2026-12-23T01:06:03.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:03.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:04.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:06.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:07.193Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:07.193Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: stream closed"
+2026-12-23T01:06:08.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:10.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:11.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:11.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:12.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:14.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:15.193Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:15.193Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:16.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:18.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:19.193Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:19.193Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:20.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:22.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:23.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:23.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:24.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:26.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:26.967Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:06:27.193Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:06:27.193Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:06:27.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:27.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:28.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:30.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:31.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:31.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:32.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:34.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:35.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:35.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:36.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:38.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:39.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:39.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:40.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:42.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:43.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:43.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:44.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:46.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:47.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:47.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:48.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:50.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:51.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:51.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:52.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:54.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:55.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:55.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:56.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:56.969Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:06:58.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:59.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:59.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:00.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:02.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:03.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:03.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:04.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:06.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:07.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:07.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:08.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:10.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:11.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:11.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:12.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:14.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:15.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:15.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:16.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:18.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:19.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:19.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:20.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:22.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:23.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:23.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:24.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:26.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:26.972Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:07:27.190Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:07:27.190Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:07:27.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: session shutdown"
+2026-12-23T01:07:27.192Z [ERROR] agent: yamux: Failed to write body: write tcp 10.89.250.11:51325->10.89.250.40:8300: write: broken pipe
+2026-12-23T01:07:27.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:28.193Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:30.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:31.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:31.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:32.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:34.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:35.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:35.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:36.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:38.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:39.193Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: session shutdown"
+2026-12-23T01:07:39.193Z [ERROR] agent: yamux: Failed to write body: write tcp 10.89.250.11:40215->10.89.250.40:8300: use of closed network connection
+2026-12-23T01:07:39.194Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:40.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:42.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:43.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:43.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:44.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:46.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:47.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:47.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:48.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:50.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:51.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:51.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:52.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:54.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:55.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:55.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:56.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:56.974Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:07:58.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:59.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:59.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:00.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:02.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:03.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:03.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:04.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:06.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:07.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:07.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:08.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:10.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:11.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:11.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:12.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:14.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:15.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:15.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:16.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:18.193Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:19.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:19.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:20.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:22.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:23.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:23.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:24.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:26.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:27.190Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:08:27.190Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:08:27.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:27.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:28.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:30.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:31.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:31.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:32.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:34.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:35.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:35.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:36.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:38.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:39.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:39.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:40.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:42.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:43.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:43.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:44.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:46.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:47.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:47.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:48.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:50.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:51.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:51.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:52.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:54.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:55.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:55.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:56.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:58.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:59.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:59.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:00.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:02.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:03.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:03.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:04.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:06.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:07.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:07.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:08.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:10.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:11.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:11.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:12.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:14.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:15.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:15.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:16.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:18.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:19.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:19.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:20.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:22.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:23.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:23.393Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:24.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:26.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:26.982Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:09:27.190Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:09:27.190Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:09:27.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:27.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:28.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:30.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:31.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:31.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:32.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:33.073Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.40:42500
+2026-12-23T01:09:34.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:35.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:35.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:36.191Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:38.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:39.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:39.392Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:40.192Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:40.244Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.386Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.396Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.444Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.644Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: m4d-mimic 10.89.250.40
+2026-12-23T01:09:40.644Z [INFO]  agent.server: Removing LAN server: server="m4d-mimic (Addr: tcp/10.89.250.40:8300) (DC: unsu-ref)"
+2026-12-23T01:10:11.318Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.41:35042
+2026-12-23T01:10:11.318Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m4d-mimic-c 10.89.250.41
+2026-12-23T01:10:11.326Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+2026-12-23T01:10:11.386Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+2026-12-23T01:10:11.397Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+# 01:10:30.995 log lines of s2 naming m4d-mimic or 10.89.250.40/.41 (s3 is the leader)
+2026-12-23T01:05:40.245Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m4d-mimic 10.89.250.40
+2026-12-23T01:05:40.245Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.245Z [INFO]  agent.server: Adding LAN server: server="m4d-mimic (Addr: tcp/10.89.250.40:8300) (DC: unsu-ref)"
+2026-12-23T01:05:40.245Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:05:40.246Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:05:40.386Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.390Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.397Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.591Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:42.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:43.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:43.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:44.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:46.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:47.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:47.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:48.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:50.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:51.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:51.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:52.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:54.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:55.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:55.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:56.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:58.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:59.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:59.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:00.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:02.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:03.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:03.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:04.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:06.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:07.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:07.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:08.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:10.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:11.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:11.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:12.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:14.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:15.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:15.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:16.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:18.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:19.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:19.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:20.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:22.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:23.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:23.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:24.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:26.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:27.386Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:06:27.386Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:06:27.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:27.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:28.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:30.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:31.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:31.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:32.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:33.066Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.40:53944
+2026-12-23T01:06:34.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:35.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:35.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:36.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:38.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:39.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:39.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:40.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:42.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:43.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:43.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:44.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:46.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:47.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:47.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:48.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:50.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:51.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:51.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:52.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:54.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:55.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:55.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:56.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:57.349Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:06:58.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:59.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:59.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:00.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:02.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:03.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:03.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:04.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:06.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:07.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:07.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:08.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:10.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:11.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:11.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:12.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:14.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:15.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:15.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:16.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:18.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:19.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:19.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:20.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:22.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:23.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:23.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:24.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:26.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:27.385Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:07:27.385Z [DEBUG] agent.grpc.balancer: switching server: target=consul://unsu-ref.00000000-0000-4000-8000-000000000012/server.unsu-ref from=unsu-ref-10.89.250.11:8300 to=unsu-ref-10.89.250.40:8300
+2026-12-23T01:07:27.385Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:07:27.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:27.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:28.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:29.390Z [WARN]  agent: [core][Channel #1 SubChannel #12] grpc: addrConn.createTransport failed to connect to {Addr: "unsu-ref-10.89.250.40:8300", ServerName: "m4d-mimic", }. Err: connection error: desc = "error reading server preface: EOF"
+2026-12-23T01:07:30.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:31.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:31.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:32.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:34.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:35.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:35.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:36.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:38.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:39.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:39.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:40.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:42.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:43.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:43.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:44.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:46.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:47.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:47.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:48.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:50.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:51.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:51.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:52.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:54.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:55.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:55.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:56.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:58.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:59.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:59.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:00.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:02.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:03.070Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.40:40318
+2026-12-23T01:08:03.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:03.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:04.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:06.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:07.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:07.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:08.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:10.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:11.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:11.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:12.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:14.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:15.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:15.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:16.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:18.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:19.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:19.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:20.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:22.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:23.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:23.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:24.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:26.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:27.386Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:08:27.386Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:08:27.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:27.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:28.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:30.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:31.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:31.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:32.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:33.071Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.40:53376
+2026-12-23T01:08:34.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:35.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:35.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:36.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:38.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:39.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:39.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:40.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:42.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:43.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:43.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:44.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:46.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:47.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:47.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:48.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:50.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:51.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:51.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:52.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:54.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:55.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:55.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:56.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:57.359Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:08:58.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:59.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:59.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:00.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:02.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:03.072Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.40:47870
+2026-12-23T01:09:03.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:03.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:04.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:06.386Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:07.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:07.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:08.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:10.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:11.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:11.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:12.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:14.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:15.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:15.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:16.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:18.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:19.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:19.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:20.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:22.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:23.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:23.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:24.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:26.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:27.362Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:09:27.385Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:09:27.385Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:09:27.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:27.587Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:28.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:30.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:31.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:31.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:32.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:34.388Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:35.417Z [DEBUG] agent.grpc.balancer: switching server: target=consul://unsu-ref.00000000-0000-4000-8000-000000000012/server.unsu-ref from=unsu-ref-10.89.250.40:8300 to=unsu-ref-10.89.250.13:8300
+2026-12-23T01:09:35.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:35.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:36.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:38.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:39.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:39.588Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:40.244Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.386Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.387Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:40.390Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.396Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.644Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: m4d-mimic 10.89.250.40
+2026-12-23T01:09:40.644Z [INFO]  agent.server: Removing LAN server: server="m4d-mimic (Addr: tcp/10.89.250.40:8300) (DC: unsu-ref)"
+2026-12-23T01:10:11.326Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m4d-mimic-c 10.89.250.41
+2026-12-23T01:10:11.326Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+2026-12-23T01:10:11.386Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+2026-12-23T01:10:11.390Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+2026-12-23T01:10:11.397Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+2026-12-23T01:10:11.590Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+# 01:10:31.145 log lines of s3 naming m4d-mimic or 10.89.250.40/.41 (s3 is the leader)
+2026-12-23T01:05:40.245Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m4d-mimic 10.89.250.40
+2026-12-23T01:05:40.245Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.245Z [INFO]  agent.server: Adding LAN server: server="m4d-mimic (Addr: tcp/10.89.250.40:8300) (DC: unsu-ref)"
+2026-12-23T01:05:40.245Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-000000000040 server-addr=10.89.250.40:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.250.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000012 Address:10.89.250.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.250.11:8300} {Suffrage:Nonvoter ID:00000000-0000-4000-8000-000000000040 Address:10.89.250.40:8300}]"
+2026-12-23T01:05:40.246Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:05:40.246Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:05:40.251Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000040
+2026-12-23T01:05:40.254Z [INFO]  agent.server: member joined, marking health alive: member=m4d-mimic partition=default
+2026-12-23T01:05:40.386Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.386Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.390Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:40.445Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic
+2026-12-23T01:05:42.255Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:05:42.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:43.212Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=10ms error=EOF
+2026-12-23T01:05:43.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:43.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:44.269Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:05:44.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:45.406Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=10ms error=EOF
+2026-12-23T01:05:46.283Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:05:46.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:47.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:47.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:48.196Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=10ms error=EOF
+2026-12-23T01:05:48.308Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:05:48.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:50.413Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:05:50.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:50.885Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=20ms error=EOF
+2026-12-23T01:05:51.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:51.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:52.563Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:05:52.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:53.863Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=40ms error=EOF
+2026-12-23T01:05:54.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:54.796Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:05:55.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:55.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:56.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:56.842Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=80ms error=EOF
+2026-12-23T01:05:57.173Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:05:58.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:05:59.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:59.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:05:59.900Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=160ms error=EOF
+2026-12-23T01:05:59.908Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:06:00.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:02.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:02.784Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=320ms error=EOF
+2026-12-23T01:06:03.192Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:06:03.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:03.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:04.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:06.109Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=640ms error=EOF
+2026-12-23T01:06:06.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:07.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:07.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:07.832Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:06:08.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:09.341Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=1.28s error=EOF
+2026-12-23T01:06:10.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:11.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:11.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:12.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:13.414Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:06:14.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:15.017Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:06:15.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:15.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:16.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:18.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:18.799Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:06:19.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:19.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:20.061Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:06:20.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:22.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:23.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:23.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:23.922Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:06:24.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:26.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:27.262Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:06:27.596Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:06:27.596Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:06:27.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:27.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:28.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:29.024Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:06:30.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:31.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:31.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:32.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:34.292Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:06:34.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:35.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:35.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:36.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:38.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:39.507Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:06:39.740Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:06:39.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:39.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:40.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:42.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:43.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:43.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:44.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:44.761Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:06:46.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:47.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:47.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:48.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:50.167Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:06:50.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:51.752Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:06:51.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:51.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:52.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:54.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:55.528Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:06:55.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:55.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:56.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:58.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:06:59.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:06:59.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:00.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:00.833Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:02.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:03.067Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.40:41996
+2026-12-23T01:07:03.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:03.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:03.996Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:07:04.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:06.121Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:06.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:07.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:07.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:08.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:10.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:11.411Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:11.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:11.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:12.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:14.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:15.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:15.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:16.315Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:07:16.573Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:16.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:18.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:19.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:19.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:20.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:21.602Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:22.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:23.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:23.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:24.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:26.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:26.873Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:27.596Z [DEBUG] agent.grpc.balancer: switching server: target=consul://unsu-ref.00000000-0000-4000-8000-000000000013/server.unsu-ref from=unsu-ref-10.89.250.13:8300 to=unsu-ref-10.89.250.40:8300
+2026-12-23T01:07:27.596Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:07:27.596Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:07:27.596Z [DEBUG] agent.grpc.balancer: switching server: target=consul://unsu-ref.00000000-0000-4000-8000-000000000013/server.unsu-ref from=unsu-ref-10.89.250.40:8300 to=unsu-ref-10.89.250.13:8300
+2026-12-23T01:07:27.597Z [WARN]  agent: [core][Channel #1 SubChannel #11] grpc: addrConn.createTransport failed to connect to {Addr: "unsu-ref-10.89.250.40:8300", ServerName: "m4d-mimic", }. Err: write tcp 10.89.250.13:46759->10.89.250.40:8300: use of closed network connection
+2026-12-23T01:07:27.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:27.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:28.560Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:07:28.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:30.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:31.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:31.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:32.005Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:32.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:33.069Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.40:52258
+2026-12-23T01:07:34.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:35.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:35.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:36.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:37.045Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:38.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:39.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:39.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:40.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:40.805Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:07:42.104Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:42.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:43.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:43.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:44.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:46.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:47.115Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:47.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:47.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:48.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:50.069Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:07:50.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:51.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:51.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:52.435Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:52.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:53.050Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:07:54.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:55.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:55.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:56.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:57.885Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:07:58.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:07:59.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:07:59.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:00.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:02.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:03.375Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:03.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:03.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:04.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:05.295Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:08:06.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:07.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:07.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:08.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:08.793Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:10.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:11.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:11.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:12.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:14.059Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:14.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:15.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:15.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:16.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:17.539Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:08:18.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:19.509Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:19.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:19.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:20.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:22.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:23.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:23.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:24.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:24.901Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:26.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:27.597Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:08:27.597Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:08:27.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:27.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:28.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:29.834Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:08:30.009Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:30.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:31.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:31.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:32.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:34.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:35.164Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:35.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:35.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:36.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:38.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:39.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:39.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:40.475Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:40.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:42.079Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:08:42.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:43.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:43.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:44.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:45.880Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:46.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:47.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:47.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:48.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:50.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:51.075Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:51.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:51.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:52.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:54.324Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:08:54.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:55.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:55.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:56.216Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:08:56.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:58.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:08:59.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:08:59.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:00.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:01.305Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:02.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:03.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:03.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:04.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:06.569Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:09:06.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:06.671Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:07.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:07.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:08.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:10.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:11.598Z [ERROR] agent: yamux: Failed to write body: write tcp 10.89.250.13:54493->10.89.250.40:8300: write: broken pipe
+2026-12-23T01:09:11.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:11.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: session shutdown"
+2026-12-23T01:09:11.913Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:12.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:14.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:15.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:15.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:16.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:17.370Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:18.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:18.898Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:09:19.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:19.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:20.077Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic 10.89.250.40:8301
+2026-12-23T01:09:20.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:22.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:22.710Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:23.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:23.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:24.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:26.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:27.596Z [DEBUG] agent.server.memberlist.wan: memberlist: failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:09:27.596Z [DEBUG] agent.server: Failed to flood-join server at address: server=m4d-mimic.unsu-ref address=10.89.250.40:8302
+  | \t* failed to join 10.89.250.40:8302: dial tcp 10.89.250.40:8302: connect: connection refused
+2026-12-23T01:09:27.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:27.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:27.891Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:28.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:30.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:31.143Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:09:31.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:31.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:32.599Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:33.307Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:34.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:35.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:35.798Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:36.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:38.328Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:38.597Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:39.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:39.799Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="rpc error making call: EOF"
+2026-12-23T01:09:40.244Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.386Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.386Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.390Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.590Z [DEBUG] agent.server.serf.lan: serf: messageLeaveType: m4d-mimic
+2026-12-23T01:09:40.598Z [WARN]  agent: error getting server health from server: server=m4d-mimic error="context deadline exceeded"
+2026-12-23T01:09:40.644Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: m4d-mimic 10.89.250.40
+2026-12-23T01:09:40.644Z [INFO]  agent.server: Removing LAN server: server="m4d-mimic (Addr: tcp/10.89.250.40:8300) (DC: unsu-ref)"
+2026-12-23T01:09:40.644Z [DEBUG] agent.server.autopilot: removing server by ID: id=00000000-0000-4000-8000-000000000040
+2026-12-23T01:09:40.644Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000040 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.250.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000012 Address:10.89.250.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.250.11:8300}]"
+2026-12-23T01:09:40.649Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000040 last-index=60
+2026-12-23T01:09:40.653Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000040
+2026-12-23T01:09:40.653Z [INFO]  agent.server: deregistering member: member=m4d-mimic partition=default reason=left
+2026-12-23T01:09:41.463Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000040 fallback=10.89.250.40:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000040"
+2026-12-23T01:09:41.571Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000040 fallback=10.89.250.40:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000040"
+2026-12-23T01:09:43.467Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:09:43.576Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:46.687Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000040 fallback=10.89.250.40:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000040"
+2026-12-23T01:09:48.691Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:51.766Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000040 fallback=10.89.250.40:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000040"
+2026-12-23T01:09:53.708Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000040 fallback=10.89.250.40:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000040"
+2026-12-23T01:09:53.770Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:09:55.713Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error=EOF
+2026-12-23T01:09:57.152Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000040 fallback=10.89.250.40:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000040"
+2026-12-23T01:09:58.822Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error=EOF
+2026-12-23T01:10:02.214Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000040 fallback=10.89.250.40:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000040"
+2026-12-23T01:10:05.954Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000040 fallback=10.89.250.40:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000040"
+2026-12-23T01:10:11.326Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m4d-mimic-c 10.89.250.41
+2026-12-23T01:10:11.326Z [INFO]  agent.server: member joined, marking health alive: member=m4d-mimic-c partition=default
+2026-12-23T01:10:11.326Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+2026-12-23T01:10:11.385Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+2026-12-23T01:10:11.390Z [DEBUG] agent.server.serf.lan: serf: messageJoinType: m4d-mimic-c
+2026-12-23T01:10:12.214Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error="dial tcp 10.89.250.13:0->10.89.250.40:8300: i/o timeout"
+2026-12-23T01:10:15.284Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000040 fallback=10.89.250.40:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000040"
+2026-12-23T01:10:15.955Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000040 10.89.250.40:8300}" error="dial tcp 10.89.250.13:0->10.89.250.40:8300: i/o timeout"
+2026-12-23T01:10:20.082Z [DEBUG] agent.server.memberlist.lan: memberlist: Initiating push/pull sync with: m4d-mimic-c 10.89.250.41:8301
+2026-12-23T01:10:25.285Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.40:8300 backoff time=2.5s error="dial tcp 10.89.250.13:0->10.89.250.40:8300: i/o timeout"
+2026-12-23T01:10:30.028Z [DEBUG] agent.server.memberlist.lan: memberlist: Stream connection from=10.89.250.41:38928

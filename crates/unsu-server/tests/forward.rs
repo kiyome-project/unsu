@@ -1329,6 +1329,111 @@ fn blocking_replies_share_the_reply_budget() {
     sim.run().unwrap();
 }
 
+// req: WIRE-004, ARC-6
+#[test]
+fn forwarded_reply_keeps_its_budget_until_written() {
+    // ruling: M4c-Q90: the reply needs about twice its size while it is read, so 2 MiB.
+    const BUDGET: usize = 2 << 20;
+    const VALUE: usize = 600 << 10;
+    let mut sim = sim(120);
+    let c = Cluster::start(
+        &mut sim,
+        3,
+        &Opts {
+            blocking_reply_budget: Some(BUDGET),
+            ..Opts::default()
+        },
+    );
+    sim.client("test", async move {
+        let (_, f) = up(&c).await?;
+        c.propose(&c.all(), kv_set("big", vec![b'x'; VALUE]))
+            .await?;
+        c.converged(&c.all()).await?;
+        let follower = c.server(f).unwrap();
+        // Behind the index, so the leader answers at once, on a blocking session; the client
+        // does not read, so the reply stalls behind its yamux window.
+        let mut raw = Raw::open(&addr(f)).await?;
+        raw.send("KVS.Get", &get("big", |r| r.min_query_index = 1))
+            .await?;
+        // ruling: M4d-Q7: the forwarded reply keeps its reply-budget charge until written.
+        wait_until("the reply to be charged", || {
+            follower.blocking_reply_budget_free() <= BUDGET - VALUE
+        })
+        .await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(follower.blocking_reply_budget_free() <= BUDGET - VALUE);
+        // ruling: M4d-Q40 (c): the server-wide detached-read permits go once it is served.
+        assert_eq!(follower.detached_reads(), 0);
+        let (_, error, body) = raw.reply().await?;
+        assert_eq!(error, "");
+        let got: IndexedDirEntries = de(&body);
+        assert_eq!(
+            got.entries.unwrap()[0].value.as_ref().unwrap().0.len(),
+            VALUE
+        );
+        tokio::time::sleep(TICK).await;
+        assert_eq!(follower.blocking_reply_budget_free(), BUDGET);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn stalled_replies_of_one_ip_are_capped_in_bytes() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let shared = Handoff::default();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (to_other, other_done) = (std::sync::Arc::clone(&shared), std::sync::Arc::clone(&done));
+    sim.client("other", async move {
+        // Another client IP, while the test client's replies stall.
+        wait_until("the stalled replies", || to_other.lock().unwrap().is_some()).await?;
+        let (f, read) = to_other.lock().unwrap().clone().unwrap();
+        let got: IndexedDirEntries = de(&own_pool().call(&addr(f), "KVS.Get", &read).await?);
+        assert_eq!(got.entries.unwrap()[0].key, "big/0");
+        other_done.store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    });
+    sim.client("test", async move {
+        let (_, f) = up(&c).await?;
+        // Four entries of 3 MiB: their list is a reply of about 12 MiB.
+        for i in 0..4 {
+            c.propose(&c.all(), kv_set(&format!("big/{i}"), vec![b'x'; 3 << 20]))
+                .await?;
+        }
+        c.converged(&c.all()).await?;
+        let follower = c.server(f).unwrap();
+        // Behind the index, so the leader answers at once, on a blocking session.
+        let list = get("big/", |r| r.min_query_index = 1);
+        let mut first = Raw::open(&addr(f)).await?;
+        let mut second = first.stream().await?;
+        let mut third = first.stream().await?;
+        // Two replies the client does not read: about 24 MiB of the IP's 32 MiB.
+        first.send("KVS.List", &list).await?;
+        second.send("KVS.List", &list).await?;
+        // No read in flight (each detached read charges its IP before it ends, M4d-Q40) and
+        // about 24 MiB still held: both replies are charged and stalled.
+        wait_until("two stalled replies", || {
+            follower.detached_reads() == 0
+                && follower.blocking_reply_budget_free() <= (256 << 20) - (24 << 20)
+        })
+        .await?;
+        // ruling: M4d-Q40 (b): a third would pass 32 MiB, so it is refused with the budget's
+        // text.
+        let (error, _) = third.call("KVS.List", &list).await?;
+        assert_eq!(error, format!("{PREFIX}RPC reply: buffer budget exhausted"));
+        // Another IP's forwarded blocking read is served meanwhile.
+        *shared.lock().unwrap() = Some((f, get("big/0", |r| r.min_query_index = 1)));
+        wait_until("the other IP's read", || {
+            done.load(std::sync::atomic::Ordering::Relaxed)
+        })
+        .await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: WIRE-004, WIRE-006
 #[test]
 fn follower_forwards_over_tls() {

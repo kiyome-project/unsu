@@ -13,6 +13,7 @@
 )] // each test crate uses a different part
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::future::poll_fn;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -24,6 +25,7 @@ use std::time::Duration;
 
 use kiyome_codec::Options;
 use kiyome_core::{Env, IdGen, Rng as _};
+use kiyome_gossip::TurmoilTransport;
 use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
 use kiyome_rpc::{
@@ -37,7 +39,7 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, Re
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_config::{Config, Source, Sources, load};
 use unsu_server::raft::Committed;
-use unsu_server::{Bootstrap, Server, ServerOptions};
+use unsu_server::{Bootstrap, GossipSockets, NodeOptions, Server, ServerNode, ServerOptions};
 use unsu_structs::{
     DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest, SnapshotRequest,
     SnapshotResponse,
@@ -64,6 +66,51 @@ pub fn sim(secs: u64) -> turmoil::Sim<'static> {
         .max_message_latency(TICK)
         .rng_seed(7)
         .build()
+}
+
+/// 2026-01-01T00:00:00Z, the harness's wall time at the start of a simulation.
+pub const EPOCH: i64 = 1_767_225_600;
+
+/// A clock that follows simulated time (ruling M4d-Q29): monotonic time and `sleep` are tokio's,
+/// which turmoil drives, and wall time is [`EPOCH`] plus the host's offset plus the time since
+/// the simulation started, so hosts started late or restarted agree with the others. Create it
+/// inside the host, so its monotonic start is the host's.
+#[derive(Debug, Clone)]
+pub struct SimClock {
+    start: tokio::time::Instant,
+    wall: jiff::Timestamp,
+}
+
+impl SimClock {
+    pub fn new(offset_secs: i64) -> Self {
+        Self {
+            start: tokio::time::Instant::now(),
+            wall: jiff::Timestamp::constant(EPOCH + offset_secs, 0),
+        }
+    }
+}
+
+impl kiyome_core::Clock for SimClock {
+    fn now(&self) -> jiff::Timestamp {
+        self.wall + turmoil::sim_elapsed().unwrap_or_else(|| self.monotonic())
+    }
+
+    fn monotonic(&self) -> Duration {
+        self.start.elapsed()
+    }
+
+    fn sleep(&self, d: Duration) -> kiyome_core::Sleep {
+        Box::pin(tokio::time::sleep(d))
+    }
+}
+
+/// Host `i`'s `Env` on a [`SimClock`] without offset, a `SeededRng` of `i` and a `SeqIdGen`.
+pub fn env(i: usize) -> Env {
+    Env::new(
+        Arc::new(SimClock::new(0)),
+        Arc::new(SeededRng::new(i as u64)),
+        Arc::new(SeqIdGen::default()),
+    )
 }
 
 pub fn host(i: usize) -> String {
@@ -224,6 +271,8 @@ pub struct Opts {
 enum Request {
     Crash(usize),
     Restart(usize),
+    /// Crash host `i` and start it again on its data (a `ServerNode` host).
+    RestartNode(usize),
 }
 
 /// The running servers by host number; hosts register on start, the run loop removes them on
@@ -233,7 +282,13 @@ pub struct Cluster {
     pub n: usize,
     servers: Arc<Mutex<BTreeMap<usize, Server>>>,
     clocks: Vec<FakeClock>,
-    dirs: Arc<Vec<tempfile::TempDir>>,
+    dirs: Arc<Mutex<Vec<tempfile::TempDir>>>,
+    /// The `ServerNode`s of [`Cluster::start_nodes`] by host number.
+    nodes: Arc<Mutex<BTreeMap<usize, Node>>>,
+    /// How often each node host started a `ServerNode`.
+    starts: Arc<Mutex<BTreeMap<usize, u64>>>,
+    /// Each node host's shutdown requests (turmoil drops a socket only on its own host).
+    stops: Arc<Mutex<BTreeMap<usize, Stops>>>,
     requests: Arc<Mutex<Vec<Request>>>,
     /// The Raft frames each host received.
     frames: Vec<Frames>,
@@ -250,14 +305,17 @@ impl Cluster {
         let clocks = (0..n)
             .map(|i| {
                 let off = opts.offsets.get(i).copied().unwrap_or(0);
-                FakeClock::new(jiff::Timestamp::constant(1_767_225_600 + off, 0))
+                FakeClock::new(jiff::Timestamp::constant(EPOCH + off, 0))
             })
             .collect();
         let cluster = Self {
             n,
             servers: Arc::default(),
             clocks,
-            dirs: Arc::new(dirs),
+            dirs: Arc::new(Mutex::new(dirs)),
+            nodes: Arc::default(),
+            starts: Arc::default(),
+            stops: Arc::default(),
             requests: Arc::default(),
             frames: (0..n).map(|_| Frames::default()).collect(),
             accepted: (0..n).map(|_| Accepted::default()).collect(),
@@ -282,7 +340,7 @@ impl Cluster {
                 opts.performance,
                 opts.host_performance.get(i - 1).map_or("", String::as_str)
             );
-            let cfg = config(cluster.dir(i), &performance, &extra);
+            let cfg = config(&cluster.dir(i), &performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
             let reply_budget = opts.blocking_reply_budget;
             let ip_addrs = opts.ip_addrs;
@@ -326,8 +384,8 @@ impl Cluster {
         cluster
     }
 
-    pub fn dir(&self, i: usize) -> &Path {
-        self.dirs[i - 1].path()
+    pub fn dir(&self, i: usize) -> PathBuf {
+        self.dirs.lock().unwrap()[i - 1].path().to_path_buf()
     }
 
     pub fn snapshots(&self, i: usize) -> PathBuf {
@@ -385,7 +443,7 @@ impl Cluster {
     }
 
     pub async fn started(&self) -> Result {
-        wait_until("all servers to start", || self.running().len() == self.n).await
+        wait_until("all servers to start", || self.running().len() >= self.n).await
     }
 
     /// Waits for a leader of `among` that has applied its term's first entry.
@@ -456,14 +514,216 @@ impl Cluster {
                     Request::Crash(i) => {
                         sim.crash(host(i));
                         self.servers.lock().unwrap().remove(&i);
+                        self.nodes.lock().unwrap().remove(&i);
                     }
                     Request::Restart(i) => sim.bounce(host(i)),
+                    Request::RestartNode(i) => {
+                        self.servers.lock().unwrap().remove(&i);
+                        self.nodes.lock().unwrap().remove(&i);
+                        sim.bounce(host(i));
+                    }
                 }
             }
             if sim.step().unwrap() {
                 break;
             }
         }
+    }
+}
+
+/// A `ServerNode` on turmoil.
+pub type Node = ServerNode<TurmoilTransport>;
+
+/// Shutdown requests to a node's host: the node, whether it leaves, and the reply.
+type Stops = tokio::sync::mpsc::UnboundedSender<(Node, bool, tokio::sync::oneshot::Sender<()>)>;
+
+/// The gossip ports (`gossip.md` §2).
+pub const SERF_LAN: u16 = 8301;
+pub const SERF_WAN: u16 = 8302;
+
+/// How a cluster of [`ServerNode`]s is set up (rulings M4d-Q29, Q34).
+#[derive(Clone, Default)]
+pub struct NodeOpts {
+    /// The number of hosts.
+    pub n: usize,
+    /// `bootstrap_expect`; 0 for a static cluster (`Bootstrap::Members` of all hosts when
+    /// `n` > 1, `bootstrap = true` when `n` is 1).
+    pub expect: u32,
+    /// Hosts 2.. get host 1's IP as `retry_join`, and the harness does not join them itself.
+    pub retry_join_to_first: bool,
+    /// Further top-level HCL.
+    pub hcl: String,
+    /// Further top-level HCL of host `i` at `i - 1`; a `bootstrap_expect` here replaces `expect`.
+    pub host_hcl: Vec<String>,
+    /// Each host's clock offset from [`EPOCH`], in seconds; 0 when missing.
+    pub offsets: Vec<i64>,
+    /// Host `i` starts `start_after[i - 1]` into the simulation; at once when missing.
+    pub start_after: Vec<Duration>,
+}
+
+/// The node ID of `ServerNode` host `i`.
+pub fn node_uuid(i: usize) -> uuid::Uuid {
+    uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0000 | i as u128)
+}
+
+impl Cluster {
+    /// Hosts `s1`..`sN`, each running a `ServerNode` on a [`SimClock`] `Env`: RPC on
+    /// `0.0.0.0:8300`, gossip on `:8301` and `:8302`, `bind_addr` and `advertise_addr` the host's
+    /// turmoil IP (F2). A static cluster bootstraps every host with the same `<IP>:8300` voter
+    /// map, and the harness joins every host's LAN pool to host 1 (ruling M4d-Q34).
+    pub fn start_nodes(sim: &mut turmoil::Sim<'_>, opts: &NodeOpts) -> Self {
+        let cluster = Self {
+            n: opts.n,
+            servers: Arc::default(),
+            clocks: Vec::new(),
+            dirs: Arc::default(),
+            nodes: Arc::default(),
+            starts: Arc::default(),
+            stops: Arc::default(),
+            requests: Arc::default(),
+            frames: Vec::new(),
+            accepted: Vec::new(),
+        };
+        for _ in 0..opts.n {
+            cluster.add_node(sim, opts);
+        }
+        cluster
+    }
+
+    /// Adds host `s<k>`, `k` one past the last host, with an empty data directory and `opts`'
+    /// settings. A host past `opts.n` never bootstraps: it is in no bootstrap map, never
+    /// `bootstrap = true` unless its `host_hcl` says so, and gets `bootstrap_expect` only from 2
+    /// up; it joins through every host before it.
+    pub fn add_node(&self, sim: &mut turmoil::Sim<'_>, opts: &NodeOpts) {
+        let i = {
+            let mut dirs = self.dirs.lock().unwrap();
+            dirs.push(tempfile::tempdir().unwrap());
+            dirs.len()
+        };
+        let (c, o) = (self.clone(), opts.clone());
+        sim.host(host(i), move || {
+            let (c, o) = (c.clone(), o.clone());
+            async move {
+                let delay = o.start_after.get(i - 1).copied().unwrap_or_default();
+                // A restarted host does not wait again.
+                let elapsed = turmoil::sim_elapsed().unwrap_or_default();
+                tokio::time::sleep(delay.saturating_sub(elapsed)).await;
+                let node = Box::pin(c.run_node(i, &o)).await?;
+                let (tx, mut stops) = tokio::sync::mpsc::unbounded_channel();
+                c.stops.lock().unwrap().insert(i, tx);
+                c.servers.lock().unwrap().insert(i, node.server().clone());
+                c.nodes.lock().unwrap().insert(i, node.clone());
+                *c.starts.lock().unwrap().entry(i).or_default() += 1;
+                // Host 1; an added host every host before it, so any one reachable will do.
+                let last = if i > o.n { i - 1 } else { 1 };
+                let to: Vec<String> = (1..=last)
+                    .map(|j| format!("{}:{SERF_LAN}", turmoil::lookup(host(j))))
+                    .collect();
+                if i > 1 && !o.retry_join_to_first {
+                    // Until one is up; `join.rs` is Task 11's.
+                    while node.membership().lan().join(&to).await.is_err() {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                }
+                drop(node);
+                while let Some((node, leave, done)) = stops.recv().await {
+                    Node::shutdown(node, leave).await;
+                    let _ = tokio::sync::oneshot::Sender::send(done, ());
+                }
+                std::future::pending::<()>().await;
+                Ok(())
+            }
+        });
+    }
+
+    async fn run_node(&self, i: usize, o: &NodeOpts) -> Result<Node> {
+        let ip = turmoil::lookup(host(i));
+        let mut extra = format!(
+            "node_name = \"{}\"\nnode_id = \"{}\"\nbind_addr = \"{ip}\"\nadvertise_addr = \"{ip}\"\n",
+            host(i),
+            node_uuid(i)
+        );
+        let added = i > o.n;
+        let hcl = o.host_hcl.get(i - 1).map_or("", String::as_str);
+        if hcl.contains("bootstrap_expect") {
+            // The host's own value; HCL refuses a duplicate attribute.
+        } else if o.expect > 1 || (o.expect == 1 && !added) {
+            writeln!(extra, "bootstrap_expect = {}", o.expect)?;
+        } else if o.n == 1 && !added {
+            extra.push_str("bootstrap = true\n");
+        }
+        if o.retry_join_to_first && i > 1 {
+            writeln!(extra, "retry_join = [\"{}\"]", turmoil::lookup(host(1)))?;
+        }
+        let cfg = config(&self.dir(i), "", &format!("{extra}{}\n{hcl}", o.hcl));
+        let mut opts = NodeOptions::from_config(cfg, &SeqIdGen::default())?;
+        if o.expect == 0 && o.n > 1 && i <= o.n {
+            let voters = (1..=o.n).map(|j| {
+                let addr = format!("{}:{PORT}", turmoil::lookup(host(j)));
+                (node_uuid(j).as_u128(), addr)
+            });
+            opts.server.bootstrap = Bootstrap::Members(voters.collect());
+        }
+        let off = o.offsets.get(i - 1).copied().unwrap_or(0);
+        let env = Env::new(
+            Arc::new(SimClock::new(off)),
+            Arc::new(SeededRng::new(i as u64)),
+            Arc::new(SeqIdGen::default()),
+        );
+        let bind = |port: u16| async move {
+            Ok::<_, io::Error>((
+                turmoil::net::UdpSocket::bind(("0.0.0.0", port)).await?,
+                turmoil::net::TcpListener::bind(("0.0.0.0", port)).await?,
+            ))
+        };
+        let gossip = GossipSockets {
+            transport: TurmoilTransport,
+            lan: bind(SERF_LAN).await?,
+            wan: match opts.gossip.wan {
+                Some(_) => Some(bind(SERF_WAN).await?),
+                None => None,
+            },
+        };
+        let rpc = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+        Ok(ServerNode::start(TurmoilNet, rpc, gossip, opts, env).await?)
+    }
+
+    /// Crashes host `i` and starts it again on its data directory, when [`Cluster::run`] drives
+    /// the simulation.
+    pub fn restart_node(&self, i: usize) {
+        self.requests.lock().unwrap().push(Request::RestartNode(i));
+    }
+
+    /// How often host `i` started its `ServerNode`; a restart counts once it is in the cluster.
+    pub fn starts(&self, i: usize) -> u64 {
+        self.starts.lock().unwrap().get(&i).copied().unwrap_or(0)
+    }
+
+    /// A handle on host `i`'s `ServerNode`.
+    pub fn node(&self, i: usize) -> Option<Node> {
+        self.nodes.lock().unwrap().get(&i).cloned()
+    }
+
+    /// Removes host `i`'s `ServerNode` from the cluster and shuts it down on its own host,
+    /// as the last handle unless the caller holds another.
+    pub async fn shutdown_node(&self, i: usize, leave: bool) -> Result {
+        self.servers.lock().unwrap().remove(&i);
+        let node = self
+            .nodes
+            .lock()
+            .unwrap()
+            .remove(&i)
+            .ok_or("no such node")?;
+        let (done, wait) = tokio::sync::oneshot::channel();
+        let stops = self
+            .stops
+            .lock()
+            .unwrap()
+            .get(&i)
+            .cloned()
+            .ok_or("no such host")?;
+        stops.send((node, leave, done)).map_err(|_| "host gone")?;
+        Ok(wait.await?)
     }
 }
 
@@ -490,6 +750,34 @@ pub async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) -> Result {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     Err(format!("timed out waiting for {what}").into())
+}
+
+/// Polls `cond` every 10 ms for at most `limit` of simulated time.
+pub async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool) -> Result {
+    let end = tokio::time::Instant::now() + limit;
+    while tokio::time::Instant::now() < end {
+        if cond() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Err(format!("not within {limit:?}: {what}").into())
+}
+
+/// Sleeps until `t` into the simulation.
+pub async fn until(t: Duration) {
+    let now = turmoil::sim_elapsed().unwrap_or_default();
+    tokio::time::sleep(t.saturating_sub(now)).await;
+}
+
+/// The alive members host `i`'s LAN pool lists; 0 while it runs no node.
+pub fn alive(c: &Cluster, i: usize) -> usize {
+    c.node(i).map_or(0, |n| {
+        let m = n.membership().lan().members();
+        m.iter()
+            .filter(|m| m.status == kiyome_gossip::MemberStatus::Alive)
+            .count()
+    })
 }
 
 pub fn enc<T: Serialize>(v: &T) -> Vec<u8> {
@@ -673,10 +961,15 @@ fn leaf(issuer: &Issuer<'static, KeyPair>, name: &str) -> (rcgen::Certificate, K
     (params.signed_by(&key, issuer).unwrap(), key)
 }
 
+/// Opens a stream of the session on its driver.
+type Opens = tokio::sync::mpsc::UnboundedSender<tokio::sync::oneshot::Sender<yamux::Stream>>;
+
 /// One raw `0x04` stream, to see an error reply's body and reuse the stream.
 pub struct Raw {
     stream: ValueReader<tokio_util::compat::Compat<yamux::Stream>>,
-    pub driver: tokio::task::JoinHandle<()>,
+    /// The session's driver; aborting it ends every stream of the session.
+    pub driver: tokio::task::AbortHandle,
+    opens: Opens,
     seq: u64,
 }
 
@@ -689,21 +982,57 @@ impl Raw {
         let io = kiyome_rpc::dial(&TurmoilNet, addr, &preamble, Duration::from_secs(5)).await?;
         let mut conn =
             yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
-        let stream = poll_fn(|cx| conn.poll_new_outbound(cx)).await?;
+        let (opens, mut asks) =
+            tokio::sync::mpsc::unbounded_channel::<tokio::sync::oneshot::Sender<yamux::Stream>>();
+        let mut asked = None;
         let driver = tokio::spawn(poll_fn(move |cx| {
             loop {
+                if asked.is_none()
+                    && let Poll::Ready(Some(ask)) = asks.poll_recv(cx)
+                {
+                    asked = Some(ask);
+                }
+                if let Some(ask) = asked.take() {
+                    match conn.poll_new_outbound(cx) {
+                        Poll::Ready(Ok(s)) => {
+                            let _ = ask.send(s);
+                            continue;
+                        }
+                        Poll::Ready(Err(_)) => return Poll::Ready(()),
+                        Poll::Pending => asked = Some(ask),
+                    }
+                }
                 match conn.poll_next_inbound(cx) {
                     Poll::Ready(Some(Ok(_))) => {}
                     Poll::Ready(_) => return Poll::Ready(()),
                     Poll::Pending => return Poll::Pending,
                 }
             }
-        }));
+        }))
+        .abort_handle();
+        Self::on(opens, driver).await
+    }
+
+    /// A new stream of the session.
+    async fn on(opens: Opens, driver: tokio::task::AbortHandle) -> Result<Self> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        opens.send(tx)?;
         Ok(Self {
-            stream: ValueReader::new(stream.compat(), 64 << 20),
+            stream: ValueReader::new(rx.await?.compat(), 64 << 20),
             driver,
+            opens,
             seq: 0,
         })
+    }
+
+    /// Another stream of the same session.
+    pub async fn stream(&self) -> Result<Self> {
+        Self::on(self.opens.clone(), self.driver.clone()).await
+    }
+
+    /// The yamux stream, for raw bytes and `is_closed`.
+    pub fn io(&mut self) -> &mut tokio_util::compat::Compat<yamux::Stream> {
+        self.stream.get_mut()
     }
 
     /// Sends a call without waiting for its reply.
@@ -729,9 +1058,15 @@ impl Raw {
     /// The reply's `Error` and its body.
     pub async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
         self.send(method, body).await?;
+        let (seq, error, body) = self.reply().await?;
+        assert_eq!(seq, self.seq);
+        Ok((error, body))
+    }
+
+    /// The next reply's `Seq`, `Error` and body.
+    pub async fn reply(&mut self) -> Result<(u64, String, Vec<u8>)> {
         let reply: ResponseHeader = kiyome_codec::from_slice(&self.stream.next().await?.unwrap())?;
-        assert_eq!(reply.seq, self.seq);
-        Ok((reply.error, self.stream.next().await?.unwrap()))
+        Ok((reply.seq, reply.error, self.stream.next().await?.unwrap()))
     }
 }
 
@@ -812,4 +1147,53 @@ pub async fn snapshot_call(
     let (reply, rest, end) = snapshot_raw(addr, header, archive, half_close).await?;
     end?;
     Ok((reply, rest))
+}
+
+/// A `tracing` subscriber that keeps each event as `message key=value ...`.
+pub mod capture {
+    use std::fmt::Write as _;
+    use std::sync::{Arc, Mutex};
+
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    #[derive(Clone, Default)]
+    pub struct Logs(Arc<Mutex<Vec<String>>>);
+
+    impl Logs {
+        pub fn lines(&self) -> Vec<String> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    struct Line(String);
+
+    impl Visit for Line {
+        fn record_debug(&mut self, f: &Field, v: &dyn std::fmt::Debug) {
+            let _ = write!(self.0, " {}={v:?}", f.name());
+        }
+
+        fn record_str(&mut self, f: &Field, v: &str) {
+            let _ = write!(self.0, " {}={v}", f.name());
+        }
+    }
+
+    impl Subscriber for Logs {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, e: &Event<'_>) {
+            let mut line = Line(String::new());
+            e.record(&mut line);
+            self.0.lock().unwrap().push(line.0);
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
 }

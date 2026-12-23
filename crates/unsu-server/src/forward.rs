@@ -53,6 +53,16 @@ pub(crate) trait Forward: Send + Sync {
     /// Drops the sessions to `addr`, if it is the leader last called (ruling M4c-Q82).
     fn forget(&self, addr: &str);
 
+    /// Calls `method` with `body` on the server at `addr`, any server, within `timeout`, on a
+    /// pool of its own, so the leader's sessions stay (ruling M4d-Q34).
+    fn call_to<'a>(
+        &'a self,
+        addr: &'a str,
+        method: &'a str,
+        body: &'a [u8],
+        timeout: Duration,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, CallError>> + Send + 'a>>;
+
     /// Opens a connection of type `byte` to `addr` with the pools' preamble (TLS when it is
     /// on), within `limits.rpc_handshake_timeout` (ruling M4c-Q38).
     fn dial<'a>(
@@ -71,7 +81,18 @@ pub(crate) struct Forwarder<N: Net> {
     /// `cfg` with [`BLOCKING_MAX_VALUE`] and the reply budget, for the blocking-read sessions.
     blocking_cfg: PoolConfig,
     pools: Mutex<Option<Pools<N>>>,
+    /// The sessions of [`Forward::call_to`]: one stream each, closed after [`OTHERS_IDLE`].
+    others: Pool<N>,
 }
+
+/// How long an idle [`Forward::call_to`] session stays open (unsu value).
+// ruling: M4d-Q34
+const OTHERS_IDLE: Duration = Duration::from_secs(10);
+
+/// The largest reply a [`Forward::call_to`] session takes (unsu value): its one caller reads
+/// `Status.Peers`, a few hundred bytes, from any member that claims to be a server.
+// ruling: M4d-Q47
+const OTHERS_MAX_VALUE: usize = 64 << 10;
 
 /// The pools of one leader; each pool holds one session to it.
 struct Pools<N: Net> {
@@ -157,6 +178,20 @@ impl<N: Net> Forward for Forwarder<N> {
         }
     }
 
+    fn call_to<'a>(
+        &'a self,
+        addr: &'a str,
+        method: &'a str,
+        body: &'a [u8],
+        timeout: Duration,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, CallError>> + Send + 'a>> {
+        Box::pin(async move {
+            tokio::time::timeout(timeout, self.others.call(addr, method, body))
+                .await
+                .unwrap_or(Err(CallError::Timeout))
+        })
+    }
+
     fn dial<'a>(
         &'a self,
         addr: &'a str,
@@ -173,12 +208,12 @@ impl<N: Net> Forward for Forwarder<N> {
 }
 
 /// The forwarding pools of ruling M4c-Q60; the blocking-read sessions share `reply_budget`
-/// bytes of replies (ruling M4c-Q90).
+/// (ruling M4c-Q90).
 pub(crate) fn forwarder<N: Net>(
     net: N,
     cfg: &Config,
     tls: Option<&RpcTls>,
-    reply_budget: usize,
+    reply_budget: Arc<Semaphore>,
 ) -> Forwarder<N> {
     let mut p = PoolConfig::new(Preamble {
         tls: tls.map(|t| ClientTls {
@@ -197,10 +232,17 @@ pub(crate) fn forwarder<N: Net>(
     p.call_timeout = Duration::MAX;
     let blocking_cfg = PoolConfig {
         max_value: BLOCKING_MAX_VALUE,
-        reply_budget: Some(Arc::new(Semaphore::new(reply_budget))),
+        reply_budget: Some(reply_budget),
+        ..p.clone()
+    };
+    let others = PoolConfig {
+        max_value: OTHERS_MAX_VALUE,
+        max_streams: 1,
+        idle_timeout: OTHERS_IDLE,
         ..p.clone()
     };
     Forwarder {
+        others: Pool::new(net.clone(), others),
         net,
         cfg: p,
         blocking_cfg,

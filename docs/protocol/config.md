@@ -1,6 +1,6 @@
 # Agent configuration
 
-Status: Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
+Status: M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the advertise address with several interfaces) are new, observed on 2.1.1; section 11 updated. Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
 
 ## 1. Sources (CR-1)
 
@@ -250,6 +250,7 @@ Everything here is docs plus the black-box image of section 1; each row says whi
 | `consul agent -h` of the pinned image (`fixtures/cli/golden/help-agent.stdout`, identical to a fresh run) | black box (CR-2) | flag names and help text |
 | `consul validate` and `consul agent` runs of the pinned image in `--network none` containers, and one server on a private `--internal` network, as `fixtures/config/record.sh` | black box (CR-2) | validation texts, `DebugConfig`, files in the data directory |
 | `docs/protocol/licenses.md` | project | Licence rules; no 2.x source and no 1.16.1 source was opened for this section |
+| Black-box runs of 2.1.1, M4d task 1, 2026-12-23: `fixtures/server/m4d/` (`run.sh` drives them; `m4d_probe.py` on top of `rpc_probe.py` and `m4c_probe.py`; the `mimic/` program, a `kiyome-gossip` pool; output in `logs/`; `PROVENANCE`). Three podman `--internal` networks `10.89.250.0/24`, `10.89.251.0/24`, `10.89.252.0/24`, static addresses, nothing published | observed | Sections 9.9 and 9.10 |
 
 No release notes or changelogs were read. Where docs and observation differ, both are listed (section 9.3); the observation is what the pinned image does.
 
@@ -393,19 +394,55 @@ Exit code 1 in every row (`golden/fail-*.{code,log}`, timestamps removed).
 
 Operator-facing lines seen in the logs of the reference servers (`[WARN]`, `[INFO]`; text only, timing and addresses vary): `agent: bootstrap_expect > 0: expecting 3 servers` (WARN, also `bootstrap = true: do not enable unless necessary`); `agent: Joining cluster...: cluster=LAN`; `agent: (LAN) joining: lan_addresses=[...]`; `agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=N`; `agent.server: Found expected number of peers, attempting bootstrap: peers="a:8300,b:8300,c:8300"`; `agent.server.raft: entering leader state`; `agent.server: cluster leadership acquired`; `agent.server: New leader elected: payload=<node>`; `agent: Consul agent running!`; and the start banner block (`Version`, `Node ID`, `Node name`, `Datacenter`, `Server: true (Bootstrap: false)`, `Client Addr`, `Cluster Addr: <ip> (LAN: 8301, WAN: 8302)`, `Gossip Encryption`, `ACL Enabled`, TLS lines). Not required for compatibility; unsu writes its own (CLI-004).
 
+### 9.9 `leave_on_terminate` and `skip_leave_on_interrupt` on SIGTERM and SIGINT (M4d task 1, item c)
+
+Runs `c-1` and `c-2` in `fixtures/server/m4d/logs/` (`fixtures/server/m4d/run.sh c RUN`; `--internal` network `unsu_m4d1`, `10.89.250.0/24`). Each run has four parts, each on a fresh cluster: three servers (`.11` to `.13`, `bootstrap_expect` 3) and a fourth server `s4` (`.14`, `bootstrap_expect` 3, joined to `.11`). 10 s after the cluster has a leader, `podman kill --signal TERM` or `--signal INT` is sent to `s4`. In two parts `s4` has the defaults, and `/v1/agent/self` shows `LeaveOnTerm` false and `SkipLeaveOnInt` true. In the other two it has `leave_on_terminate = true` and `skip_leave_on_interrupt = false` (given as `-hcl`), and shows `LeaveOnTerm` true and `SkipLeaveOnInt` false. Recorded: `s4`'s log lines from the signal on, its exit code, its Serf status in `/v1/agent/members` of `s1` (polled every 0.25 s for 40 s from the exit, printed when it changes), the leader's lines naming `s4`, and `list-peers` afterwards. Times below are taken between the agents' own log lines, counted from `s4`'s `Caught` line; `podman wait` adds up to 3.5 s. The two runs agree except where a range is given.
+
+| Signal, settings | `s4`'s lines | Exit | `s4` at `s1` | Raft afterwards |
+|---|---|---|---|---|
+| TERM, defaults | `Caught: signal=terminated`, `Graceful shutdown disabled. Exiting`, `Requesting shutdown`, `serf: Shutdown without a Leave` for LAN and WAN, `Exit code: code=1` | **code 1**, 0.011 to 0.020 s after `Caught` | alive (1), then **failed (4)**, then left (3) | `s4` removed |
+| INT, defaults | the same, with `signal=interrupt` | **code 1**, 0.009 to 0.022 s after `Caught` | the same: 1, then 4, then 3 | `s4` removed |
+| TERM, leave on | `Caught: signal=terminated`, `Gracefully shutting down agent...`, `agent.server: server starting leave`, the WAN and LAN `EventMemberLeave` of itself, `Waiting to drain RPC traffic: drain_time=5s`, `Graceful exit completed`, `Exit code: code=0` | **code 0**, 12.40 and 12.61 s after `Caught` | already **left (3)** at the first poll after the exit | `s4` removed |
+| INT, leave on | the same, with `signal=interrupt` | **code 0**, 13.56 and 12.92 s after `Caught` | already left (3) | `s4` removed |
+
+- **Without a leave** (defaults, both signals): the leader logs `serf: EventMemberFailed: s4 <ip>` 5.0 to 5.5 s after `Caught` and `member failed, marking health critical`, and `s1` shows status 4. Then the leader's autopilot logs `Attempting removal of failed server node: id=... name=s4 address=...` and `serf: EventMemberLeave (forced): s4 <ip>`, followed by `deregistering member: ... reason=left`. That came 6.1 to 14.0 s after `Caught` (1.0 to 9.0 s after the failure), and from then on `s1` shows status 3. So `left` here comes from the leader's cleanup of a failed server in a cluster of four, not from `s4`. Not tried: a cluster in which removing the failed server would break quorum.
+- **With a leave** (both signals): the graceful steps took the same time each time. Each step is timed from `Caught`. The LAN `EventMemberLeave` came after 4.1 to 5.2 s. The drain wait (5 s, `drain_time=5s`) began 3.2 to 3.4 s after that, and `Graceful exit completed` followed 5.05 s after the drain line. The leader logged `EventMemberLeave: s4` (not forced) and `deregistering member: ... reason=left` within 0.2 s of `s4`'s own line. `s4` never showed as failed.
+- In both cases the server was gone from `list-peers` when it was read afterwards. In three of the eight parts, autopilot promoted `s4` to voter (`Promoting server`, `command=AddVoter`) 0.16 to 1.2 s after `s4`'s `Caught` line, because the promotion fell due at about that time. The outcome did not differ.
+- *Reading, not observed:* a server's exit code tells a graceful leave (0) from a stop without one (1). This matches the defaults in 9.2: a server keeps its Raft membership on SIGTERM and SIGINT unless told otherwise.
+
+### 9.10 The advertise address with several interfaces (M4d task 1, item d)
+
+Runs `d-1` and `d-2` in `fixtures/server/m4d/logs/` (`fixtures/server/m4d/run.sh d RUN`). One server (`-server -bootstrap-expect=1`, `bind_addr = "0.0.0.0"` given as `-hcl`, no `advertise_addr`, `log_level` debug). Its container is created on one `--internal` network, the others are attached with `podman network connect` before it starts, and every address is static (`.60`). The networks are `unsu_m4d1` `10.89.250.0/24`, `unsu_m4d1b` `10.89.251.0/24` and `unsu_m4d1c` `10.89.252.0/24`, all RFC 1918. The container's entrypoint prints `ip -o addr` and `ip route` before it starts the agent, so the interfaces are recorded even when the agent exits. Both runs give the same result in every case.
+
+| Case | Networks, in the order attached | Interfaces seen inside (`ip -o addr`) | Result |
+|---|---|---|---|
+| d1 | `unsu_m4d1`, `unsu_m4d1b` | `eth0` 10.89.250.60 and `eth1` 10.89.251.60. | exits at once with code 1: `==> Multiple private IPv4 addresses found. Please configure one with 'bind' and/or 'advertise'.` |
+| d2 | `unsu_m4d1b`, `unsu_m4d1` | `eth0` 10.89.251.60 and `eth1` 10.89.250.60 | the same exit and the same line |
+| d3 | `unsu_m4d1c`, `unsu_m4d1`, `unsu_m4d1b` | `eth0` 10.89.252.60, then 10.89.250.60 and 10.89.251.60 | the same exit and the same line |
+| d4 (control) | `unsu_m4d1` only | `eth0` 10.89.250.60 | runs. `AdvertiseAddrLAN` and `AdvertiseAddrWAN` are `10.89.250.60`, `BindAddr` is `0.0.0.0`, `SerfAdvertiseAddrLAN` is `tcp://10.89.250.60:8301`, `RPCAdvertiseAddr` is `tcp://10.89.250.60:8300`, and the member `Addr` is `10.89.250.60`. The banner prints `Cluster Addr: 10.89.250.60 (LAN: 8301, WAN: 8302)` |
+
+What this means (obs, both runs):
+
+- With an unspecified bind and no advertise address and one private IPv4 address, 2.1.1 takes that address. With two or three it refuses (below). Hosts with no private address, or with a private and a public one, were not tried.
+- With two or three private IPv4 addresses it never chooses one. The order of the interfaces and the order of attachment do not matter. The agent refuses to start: the line above goes to its output, no log line follows, and it exits with code 1 before the banner.
+- The refusal names `bind` and `advertise`, not `bind_addr` and `advertise_addr` (reading, not observed: these are the flag names).
+- *Open:* which ranges count as private, in particular `100.64.0.0/10`, the range the brief named. After the network correction no run here used a range outside RFC 1918, so the committed runs do not show it. Also open: what is chosen when there is one private address together with a public one, and the IPv6 case. Method: the same driver with one `--internal` network in `100.64.0.0/24`, or in a public documentation range, attached first, beside one RFC 1918 network.
+
 ## 10. How to reproduce section 9
 
 `fixtures/config/record.sh [OUTDIR]` (needs podman and python3) writes, per case: `NAME.cmd` (arguments after `consul`), and `NAME.json` (whole `DebugConfig`, `dev` and `server`), `NAME.fields` (chosen fields) or `NAME.{code,log}` (a start that exits), plus `validate-NAME.{cmd,stdout,stderr,code}` for each file in `fixtures/config/cfg/validate/` and `keyring.txt`. Recorded twice from scratch (`diff -r` empty; three earlier runs, made before four cases were added, were also identical). `validate` and the agents run in `--network none` containers; only the `server` case uses the `--internal` network `unsu_cfgrec` (10.89.241.0/24), which has no route out. A `.log` file holds only the filtered lines of section 9.8.
 
 `cfg/validate/` holds one file per case; the `-hcl` fragments are in the `.cmd` files.
 
+Sections 9.9 and 9.10: `fixtures/server/m4d/run.sh c RUN` and `run.sh d RUN` write `logs/c-RUN.txt` and `logs/d-RUN.txt` (networks and teardown in `fixtures/server/m4d/PROVENANCE`).
+
 ## 11. Open items (server subset)
 
 - Tombstone GC period: value and trigger (task 3). No config key found (section 9.2). *Closed by `server.md` section 7 (tombstone TTL fixed at 15 min, 30 s rounding).*
-- Effects not exercised: `reconnect_timeout` on a failed member, `leave_on_terminate` and `skip_leave_on_interrupt` on SIGTERM and SIGINT, `session_ttl_min` on the accepted TTL range. *`reconnect_timeout` and `session_ttl_min` are observed in `server.md` sections 5.3 and 6.1 (runs RP, SM); `leave_on_terminate` and `skip_leave_on_interrupt` remain open.*
+- Effects not exercised: `reconnect_timeout` on a failed member, `leave_on_terminate` and `skip_leave_on_interrupt` on SIGTERM and SIGINT, `session_ttl_min` on the accepted TTL range. *`reconnect_timeout` and `session_ttl_min` are observed in `server.md` sections 5.3 and 6.1 (runs RP, SM); `leave_on_terminate` and `skip_leave_on_interrupt` are observed in section 9.9 (runs `c-1`, `c-2`).*
 - Whether the gossip keyring loaded without `-encrypt` encrypts traffic (section 9.6).
 - The reference cluster logs `raft log verifier` lines (routine started on the leader, `verification checksum OK` on all servers) although `RaftLogStoreConfig.Verification.Enabled` is `false`.
-- Which interface `advertise_addr` takes when `bind_addr` is `0.0.0.0` and the host has several; `addresses.*` and `client_addr` templates.
+- Which interface `advertise_addr` takes when `bind_addr` is `0.0.0.0` and the host has several; `addresses.*` and `client_addr` templates. *Section 9.10: with two or three private IPv4 addresses, 2.1.1 takes none and refuses to start. Still open: which ranges count as private (`100.64.0.0/10` among them), one private address beside a public one, IPv6, and the templates.*
 - Reloadability beyond the docs list for every key in section 9.2 marked "not stated".
 - `-segment`, `-read-replica`, `-non-voting-server` are Enterprise-only per the help text and were not run.
 - Unrecorded observations (ad hoc runs, no golden file):

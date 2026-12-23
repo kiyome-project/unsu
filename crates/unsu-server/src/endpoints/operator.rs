@@ -7,8 +7,7 @@ use std::collections::BTreeSet;
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use kiyome_raft::openraft::error::{ChangeMembershipError, ClientWriteError, RaftError};
-use kiyome_raft::openraft::{ChangeMembers, ServerState};
+use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
 use tokio::time::Instant;
 use unsu_fsm::{Applied, MessageType};
@@ -22,7 +21,7 @@ use unsu_structs::{
 };
 
 use super::{Refusal, Served, WithMeta as _, entry, refused, unexpected};
-use crate::{ProposeError, Server};
+use crate::{MembershipError, ProposeError, Server};
 
 /// The system-metadata key whose `ModifyIndex` the feature gates report (`snapshot.md` §5;
 /// ruling M4c-Q40).
@@ -73,22 +72,6 @@ fn gates(index: u64) -> Vec<FeatureGate> {
             "Add inline virtual DNS and egress recursor DNS listeners to connect-proxy sidecars",
         ),
     ]
-}
-
-/// The text of a membership change openraft refused; `rpc.md` §9.17 p records none.
-fn membership_refusal(e: &ChangeMembershipError<u128>) -> &'static str {
-    match e {
-        // unsu text
-        ChangeMembershipError::InProgress(_) => {
-            "a Raft configuration change is in progress; try again"
-        }
-        // unsu text
-        ChangeMembershipError::EmptyMembership(_) => {
-            "cannot remove the last voter of the Raft configuration"
-        }
-        // unsu text
-        ChangeMembershipError::LearnerNotFound(_) => "the server left the Raft configuration",
-    }
 }
 
 /// Heartbeats paused while held (ruling M4c-Q139): dropped on every path, also with a call the
@@ -206,12 +189,12 @@ impl Server {
         encode_reply(Method::OperatorRaftGetConfiguration, &reply)
     }
 
-    /// Removes the server with `ID` (`by_id`) or `Address` from the membership with openraft's
-    /// `change_membership`, and answers `{}` (ruling M4c-Q98).
+    /// Removes the server with `ID` (`by_id`) or `Address` from the membership with
+    /// [`Server::remove_server`], and answers `{}` (ruling M4c-Q98).
     ///
-    /// The not-found refusal reads this leader's membership without confirming the leadership
-    /// (ruling M4c-Q79 does not apply): a deposed leader's membership holds every current member
-    /// only while the membership never grows, which holds until M4d's reconcile adds servers.
+    /// The not-found refusal comes only after `ensure_linearizable` confirmed the leadership
+    /// (ruling M4d-Q23): a deposed leader's membership may lack a server the reconciler added
+    /// since. A failed confirmation is [`Refusal::NotLeader`], so the call is routed again.
     ///
     /// Through a follower, removing the leader answers the M4c-Q83 text though it committed: the
     /// follower sees the leader go before the reply comes (ruling M4c-Q120).
@@ -234,9 +217,13 @@ impl Server {
                     n.addr == r.address
                 }
             });
-            found.map(|(id, _)| (*id, membership.voter_ids().any(|v| v == *id)))
+            found.map(|(id, _)| *id)
         };
-        let Some((id, voter)) = found else {
+        let Some(id) = found else {
+            // ruling: M4d-Q23
+            if self.0.raft.ensure_linearizable().await.is_err() {
+                return Err(Refusal::NotLeader);
+            }
             let (what, value) = if by_id {
                 ("id", &r.id)
             } else {
@@ -249,32 +236,10 @@ impl Server {
             ))
             .into());
         };
-        // ruling: M4c-Q98: removed, not kept as a learner.
-        let ids = BTreeSet::from([id]);
-        let change = if voter {
-            ChangeMembers::RemoveVoters(ids)
-        } else {
-            ChangeMembers::RemoveNodes(ids)
-        };
-        // ruling: M4c-Q109: in a task of its own, so the uniform step follows the joint one
-        // even when the hold ends or the client resets first; stopped by `shutdown` only.
-        let (raft, stop) = (self.0.raft.clone(), self.0.stop.clone());
-        let task = tokio::spawn(async move {
-            stop.run_until_cancelled(raft.change_membership(change, false))
-                .await
-        });
-        match task.await {
-            Ok(Some(Ok(_))) => Ok(EMPTY_MAP.to_vec()),
-            // ruling: M4c-Q83: it may have been appended, so it is not sent again; at
-            // shutdown too (ruling M4c-Q110).
-            Ok(None) | Err(_) => Err(Refusal::Changed),
-            Ok(Some(Err(RaftError::APIError(ClientWriteError::ForwardToLeader(_))))) => {
-                Err(Refusal::Changed)
-            }
-            Ok(Some(Err(RaftError::APIError(ClientWriteError::ChangeMembershipError(e))))) => {
-                Err(ErrorReply::from(membership_refusal(&e)).into())
-            }
-            Ok(Some(Err(e))) => Err(refused("", ProposeError::Raft(e.to_string()))),
+        match self.remove_server(id).await {
+            Ok(()) => Ok(EMPTY_MAP.to_vec()),
+            Err(MembershipError::Refused(text)) => Err(ErrorReply::from(text).into()),
+            Err(MembershipError::Propose(e)) => Err(refused("", e)),
         }
     }
 

@@ -19,7 +19,7 @@ use kiyome_raft::openraft::{BasicNode, Vote};
 use kiyome_rpc::rustls::pki_types::ServerName;
 use kiyome_rpc::{ClientTls, Preamble, RequestHeader, ResponseHeader, TurmoilNet, ValueReader};
 use kiyome_testkit::{FakeClock, SeqIdGen};
-use support::{Cluster, ELECTION_MAX, Opts, PORT, Pki, TICK, addr, call, config, kv_set, sim};
+use support::{Cluster, ELECTION_MAX, Opts, PORT, Pki, Raw, TICK, addr, call, config, kv_set, sim};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_fsm::DEFAULT_RESTORE_LIMITS;
@@ -811,6 +811,69 @@ fn acl_enabled_refuses_start() {
                 (r, _) => panic!("{hcl}: {:?}", r.err()),
             }
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn unread_reply_is_cut_after_the_client_timeout() {
+    let mut sim = sim(60);
+    let opts = Opts {
+        hcl: "limits {\n  rpc_client_timeout = \"5s\"\n}".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        // One `KVS.Apply` each: a session takes values of at most 4 MiB (ruling M4-Q4).
+        for i in 0..8 {
+            let entry = kv_set(&format!("big/{i}"), vec![b'x'; 512 << 10]);
+            support::rpc(&addr(1), "KVS.Apply", &entry[1..]).await?;
+        }
+        let list = support::enc(&unsu_structs::KeyRequest {
+            key: "big/".into(),
+            ..unsu_structs::KeyRequest::default()
+        });
+        let mut raw = Raw::open(&addr(1)).await?;
+        raw.send("KVS.List", &list).await?;
+        // ruling: M4d-Q7: the write deadline is limits.rpc_client_timeout (config.md §5.7).
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert!(!raw.io().get_ref().is_closed());
+        // From the send: one tick for the request to arrive, one for the reset to come back.
+        tokio::time::sleep(Duration::from_secs(1) + 3 * TICK).await;
+        // F1: cut by a reset, which only `is_closed` tells from a FIN.
+        assert!(raw.io().get_ref().is_closed(), "a reset");
+        let mut other = raw.stream().await?;
+        let (error, body) = other.call("Status.Leader", &kiyome_rpc::EMPTY_MAP).await?;
+        assert_eq!(error, "");
+        assert_eq!(kiyome_codec::from_slice::<String>(&body)?, "s1:8300");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004
+#[test]
+fn gossip_stream_byte_is_closed_without_a_reply() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let mut raw = Raw::open(&addr(1)).await?;
+        // rpc.md §1: `0x06` opens a gossip stream in Consul; ruling: M4d-Q3: unsu reads it as a
+        // header that is not a map and closes the stream with no reply.
+        raw.io().write_all(&[0x06]).await?;
+        raw.io().flush().await?;
+        let mut got = Vec::new();
+        assert_eq!(raw.io().read_to_end(&mut got).await?, 0);
+        let mut other = raw.stream().await?;
+        let (error, body) = other.call("Status.Leader", &kiyome_rpc::EMPTY_MAP).await?;
+        assert_eq!(error, "");
+        assert_eq!(kiyome_codec::from_slice::<String>(&body)?, "s1:8300");
         Ok(())
     });
     sim.run().unwrap();

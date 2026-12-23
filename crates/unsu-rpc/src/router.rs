@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kiyome_rpc::{Body, BodyDeadline, ErrorReply, Reply, Router, SessionConfig};
+use kiyome_rpc::{Body, BodyDeadline, ChargedReply, ErrorReply, Reply, Router, SessionConfig};
 use tokio::sync::Semaphore;
 
 use crate::request::{Request, decode_request};
@@ -280,6 +280,9 @@ pub trait Endpoints: Clone + Send + Sync + 'static {
     /// Answers `request`. `body` is the raw msgpack request body it was decoded from, kept for
     /// forwarding (ruling M4c-Q55), with its listener-budget charge, if any (ruling M4c-Q88).
     ///
+    /// The reply's [`Body`] holds what must stay held until the session has written it (ruling
+    /// M4d-Q7).
+    ///
     /// The future is dropped when the client resets the stream during the call (ruling
     /// M4c-Q89), so it must be cancel-safe at every `.await`.
     fn call(
@@ -287,13 +290,14 @@ pub trait Endpoints: Clone + Send + Sync + 'static {
         request: Request,
         body: Body,
         peer: SocketAddr,
-    ) -> impl Future<Output = Reply> + Send;
+    ) -> impl Future<Output = ChargedReply> + Send;
 }
 
 /// The `kiyome_rpc::Router` of port 8300: parses the method and decodes the body, answering the
 /// RPC-layer errors of `rpc.md` §9.2, then calls the endpoint. A body of at most
 /// [`RELEASE_BODY_MAX`] reaches the endpoint without its listener-budget charge; a larger one
-/// keeps it until the call ends (rulings M4c-Q88, Q111).
+/// keeps it until the call ends (rulings M4c-Q88, Q111). The reply keeps what the endpoint
+/// gave it until written (ruling M4d-Q7).
 #[derive(Debug, Clone)]
 pub struct RpcRouter<E>(pub E);
 
@@ -302,8 +306,15 @@ impl<E: Endpoints> Router for RpcRouter<E> {
         self.call_body(method, Body::new(body), peer).await
     }
 
-    // ruling: M4c-Q107
-    async fn call_body(&self, method: String, mut body: Body, peer: SocketAddr) -> Reply {
+    // ruling: M4c-Q107: the compatibility path; the charge ends with the call.
+    async fn call_body(&self, method: String, body: Body, peer: SocketAddr) -> Reply {
+        self.call_charged(method, body, peer)
+            .await
+            .map(Body::into_vec)
+    }
+
+    // ruling: M4d-Q4
+    async fn call_charged(&self, method: String, mut body: Body, peer: SocketAddr) -> ChargedReply {
         let request = decode_request(parse_method(&method)?, &body)?;
         // ruling: M4c-Q88, Q111: a small body holds no listener budget while its call waits.
         if body.len() <= RELEASE_BODY_MAX {
@@ -321,9 +332,10 @@ pub const RELEASE_BODY_MAX: usize = 4 << 10;
 pub const LISTENER_BUDGET: usize = 256 << 20;
 
 /// The session settings of port 8300. `budget` is the listener's one semaphore of
-/// [`LISTENER_BUDGET`] permits.
+/// [`LISTENER_BUDGET`] permits; `write_deadline` bounds each reply's write
+/// (`limits.rpc_client_timeout`, ruling M4d-Q7).
 #[must_use]
-pub fn session_config(budget: Arc<Semaphore>) -> SessionConfig {
+pub fn session_config(budget: Arc<Semaphore>, write_deadline: Duration) -> SessionConfig {
     SessionConfig {
         // ruling: M4-Q4.
         max_value: 4 << 20,
@@ -339,6 +351,8 @@ pub fn session_config(budget: Arc<Semaphore>) -> SessionConfig {
         }),
         // rpc.md §4: Consul writes non-negative signed integers in unsigned forms.
         header_options: kiyome_codec::Options::consul(),
+        // ruling: M4d-Q7: a client that does not read holds a reply at most this long.
+        write_deadline: Some(write_deadline),
         ..SessionConfig::default()
     }
 }

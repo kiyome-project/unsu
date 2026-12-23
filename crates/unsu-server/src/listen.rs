@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use kiyome_rpc::rustls::pki_types::ServerName;
-use kiyome_rpc::{Body, Conn, ErrorReply, Handler, ListenerConfig, Reply, serve_session};
+use kiyome_rpc::{Body, ChargedReply, Conn, ErrorReply, Handler, ListenerConfig, serve_session};
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use unsu_config::{Config, RpcTls};
@@ -62,6 +62,8 @@ pub(crate) struct Serving {
     prefix_deadline: Duration,
     /// How long a `0x55` connection may stay open after its length prefix.
     raft_deadline: Duration,
+    /// How long a `0x04` reply may take to be written (ruling M4d-Q7).
+    write_deadline: Duration,
 }
 
 impl Serving {
@@ -90,6 +92,8 @@ impl Serving {
             // ruling: Task 11 review M5: the frame and the reply within
             // limits.rpc_client_timeout (config.md §5.7, 60 s).
             raft_deadline: c.limits.rpc_client_timeout,
+            // ruling: M4d-Q7: limits.rpc_client_timeout (config.md §5.7, 60 s).
+            write_deadline: c.limits.rpc_client_timeout,
         }
     }
 }
@@ -98,7 +102,7 @@ impl Handler<Route> for Serving {
     async fn handle(&self, conn: Conn<Route>) {
         match conn.route {
             Route::Rpc => {
-                let mut cfg = session_config(Arc::clone(&self.budget));
+                let mut cfg = session_config(Arc::clone(&self.budget), self.write_deadline);
                 cfg.draining = Some(conn.draining.clone());
                 let router = RpcRouter(Endpoint(self.server.clone()));
                 if let Err(e) = serve_session(conn.io, conn.peer, router, cfg).await {
@@ -178,14 +182,22 @@ impl Serving {
     }
 }
 
-/// Open slots by peer IP.
-pub(crate) type IpSlots = Arc<Mutex<HashMap<IpAddr, usize>>>;
+/// Open slots by peer IP, and the bytes they hold.
+pub(crate) type IpSlots = Arc<Mutex<HashMap<IpAddr, Open>>>;
+
+/// One IP's open slots and the bytes charged to them ([`IpSlot::charge`]).
+#[derive(Default)]
+pub(crate) struct Open {
+    slots: usize,
+    bytes: usize,
+}
 
 /// One of at most `max` slots of a peer IP (a `0x55` connection, a forwarded blocking read);
-/// dropping it frees the slot.
+/// dropping it frees the slot and the bytes charged to it.
 pub(crate) struct IpSlot {
     ips: IpSlots,
     ip: IpAddr,
+    bytes: usize,
 }
 
 impl IpSlot {
@@ -193,15 +205,33 @@ impl IpSlot {
         // ruling: M4c-Q113: an IPv4-mapped IPv6 source counts as its IPv4 address.
         let ip = ip.to_canonical();
         let mut open = ips.lock().unwrap_or_else(PoisonError::into_inner);
-        let n = open.entry(ip).or_insert(0);
-        if *n >= max {
+        let n = open.entry(ip).or_default();
+        if n.slots >= max {
             return None;
         }
-        *n += 1;
+        n.slots += 1;
         Some(Self {
             ips: Arc::clone(ips),
             ip,
+            bytes: 0,
         })
+    }
+
+    /// Charges `bytes` to the IP until this slot is dropped, unless the IP's slots would then
+    /// hold more than `max` bytes; `false` then, and nothing is charged.
+    pub(crate) fn charge(&mut self, bytes: usize, max: usize) -> bool {
+        let mut open = self.ips.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(n) = open.get_mut(&self.ip) else {
+            return false;
+        };
+        match n.bytes.checked_add(bytes) {
+            Some(total) if total <= max => {
+                n.bytes = total;
+                self.bytes += bytes;
+                true
+            }
+            _ => false,
+        }
     }
 }
 
@@ -209,8 +239,9 @@ impl Drop for IpSlot {
     fn drop(&mut self) {
         let mut open = self.ips.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(n) = open.get_mut(&self.ip) {
-            *n -= 1;
-            if *n == 0 {
+            n.slots -= 1;
+            n.bytes -= self.bytes;
+            if n.slots == 0 {
                 open.remove(&self.ip);
             }
         }
@@ -340,7 +371,7 @@ impl Endpoints for Endpoint {
         request: Request,
         body: Body,
         peer: SocketAddr,
-    ) -> impl Future<Output = Reply> + Send {
+    ) -> impl Future<Output = ChargedReply> + Send {
         let server = self.0.upgrade();
         async move {
             match server {
@@ -416,6 +447,26 @@ mod tests {
         let _held = slots.take(IP, 1, 0).await.unwrap();
         // ruling: M4c-Q113: the same IP, so no slot is left and no wait is allowed.
         assert_eq!(slots.take(mapped, 1, 0).await.err(), Some(NoSlot::Full));
+    }
+
+    // req: ARC-6
+    #[test]
+    fn ip_slot_bytes_are_capped_per_ip_and_freed_with_the_slot() {
+        let ips = IpSlots::default();
+        let (mut a, mut b) = (
+            IpSlot::take(&ips, IP, 8).unwrap(),
+            IpSlot::take(&ips, IP, 8).unwrap(),
+        );
+        // ruling: M4d-Q40 (b): the IP's slots together hold at most `max` bytes.
+        assert!(a.charge(600, 1000));
+        assert!(!b.charge(401, 1000));
+        assert!(b.charge(400, 1000));
+        drop(a);
+        assert!(b.charge(600, 1000));
+        drop(b);
+        assert!(ips.lock().unwrap().is_empty());
+        let mut c = IpSlot::take(&ips, IP, 8).unwrap();
+        assert!(c.charge(1000, 1000));
     }
 
     // req: ARC-6

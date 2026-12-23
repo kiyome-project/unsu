@@ -1,0 +1,250 @@
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  leader    true   3             33            -
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  follower  true   3             33            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  follower  true   3             33            0 commits
+s4    00000000-0000-4000-8000-000000000014  10.89.250.14:8300  follower  true   3             33            0 commits
+{"LeaveOnTerm":false,"SkipLeaveOnInt":true}
+# 01:10:57.962 c. signal TERM to s4 (leave flags 0)
+# 01:10:58.588 s4 exited with code 1, .540333308 s after the signal
+# 01:10:58.591 s4's log lines from the signal on (no DEBUG)
+2026-12-23T01:10:58.028Z [INFO]  agent: Caught: signal=terminated
+2026-12-23T01:10:58.028Z [INFO]  agent: Graceful shutdown disabled. Exiting
+2026-12-23T01:10:58.028Z [INFO]  agent: Requesting shutdown
+2026-12-23T01:10:58.029Z [INFO]  agent.server: shutting down server
+2026-12-23T01:10:58.029Z [WARN]  agent.server.serf.lan: serf: Shutdown without a Leave
+2026-12-23T01:10:58.035Z [WARN]  agent.server.serf.wan: serf: Shutdown without a Leave
+2026-12-23T01:10:58.038Z [INFO]  agent.router.manager: shutting down
+2026-12-23T01:10:58.038Z [INFO]  agent.router.manager: shutting down
+2026-12-23T01:10:58.039Z [INFO]  agent: consul server down
+2026-12-23T01:10:58.039Z [INFO]  agent: shutdown complete
+2026-12-23T01:10:58.039Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+2026-12-23T01:10:58.039Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+2026-12-23T01:10:58.039Z [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+2026-12-23T01:10:58.039Z [INFO]  agent: Waiting for endpoints to shut down
+2026-12-23T01:10:58.039Z [INFO]  agent: Endpoints down
+2026-12-23T01:10:58.039Z [INFO]  agent: Exit code: code=1
+# 01:10:58.696 s4's Serf status at s1, polled every 0.25 s for 40 s from the exit (printed when it changes)
+01:10:58.850 s4 Serf status at s1: 1
+01:11:05.350 s4 Serf status at s1: 4
+01:11:07.033 s4 Serf status at s1: 3
+# 01:12:19.489 lines of the leader (s2) naming s4 since the signal (no DEBUG)
+2026-12-23T01:10:58.115Z [INFO]  agent.server.raft: aborting pipeline replication: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}"
+2026-12-23T01:10:58.145Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error making call: stream closed"
+2026-12-23T01:10:58.168Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}" error=EOF
+2026-12-23T01:10:59.143Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s4 has failed, no acks received
+2026-12-23T01:10:59.145Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:11:01.144Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:11:02.143Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s4 has failed, no acks received
+2026-12-23T01:11:03.144Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:11:03.144Z [INFO]  agent.server.memberlist.lan: memberlist: Marking s4 as failed, suspect timeout reached (2 peer confirmations)
+2026-12-23T01:11:03.144Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s4 10.89.250.14
+2026-12-23T01:11:03.144Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.250.14:8300) (DC: unsu-ref)"
+2026-12-23T01:11:03.144Z [INFO]  agent.server: member failed, marking health critical: member=s4 partition=default
+2026-12-23T01:11:04.143Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-000000000014 name=s4 address=10.89.250.14:8300
+2026-12-23T01:11:04.144Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s4 10.89.250.14
+2026-12-23T01:11:04.144Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.250.14:8300) (DC: unsu-ref)"
+2026-12-23T01:11:05.144Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:11:05.321Z [INFO]  agent.server: deregistering member: member=s4 partition=default reason=left
+2026-12-23T01:11:08.237Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}" error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:11:08.247Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:11:08.597Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.14:8300 backoff time=10ms error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:11:08.608Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:11:10.145Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:11:10.145Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+2026-12-23T01:11:10.145Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+2026-12-23T01:11:18.247Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}" error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:11:18.268Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:11:18.609Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.14:8300 backoff time=10ms error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:11:19.136Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:11:24.143Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s4.unsu-ref has failed, no acks received
+2026-12-23T01:11:28.269Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}" error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:11:29.137Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.14:8300 backoff time=10ms error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:11:34.336Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s4.unsu-ref as failed, suspect timeout reached (0 peer confirmations)
+2026-12-23T01:11:34.336Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s4.unsu-ref 10.89.250.14
+2026-12-23T01:11:34.336Z [INFO]  agent.server: Handled event for server in area: event=member-leave server=s4.unsu-ref area=wan
+2026-12-23T01:11:39.142Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s4.unsu-ref has failed, no acks received
+# 01:12:19.721 raft peers after the poll
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  leader    true   3             47            -
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  follower  true   3             47            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  follower  true   3             47            0 commits
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  leader    true   3             34            -
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  follower  true   3             34            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  follower  true   3             34            0 commits
+s4    00000000-0000-4000-8000-000000000014  10.89.250.14:8300  follower  true   3             34            0 commits
+{"LeaveOnTerm":false,"SkipLeaveOnInt":true}
+# 01:12:54.213 c. signal INT to s4 (leave flags 0)
+# 01:12:54.847 s4 exited with code 1, .163645038 s after the signal
+# 01:12:54.849 s4's log lines from the signal on (no DEBUG)
+2026-12-23T01:12:54.286Z [INFO]  agent: Caught: signal=interrupt
+2026-12-23T01:12:54.286Z [INFO]  agent: Graceful shutdown disabled. Exiting
+2026-12-23T01:12:54.286Z [INFO]  agent: Requesting shutdown
+2026-12-23T01:12:54.287Z [INFO]  agent.server: shutting down server
+2026-12-23T01:12:54.287Z [WARN]  agent.server.serf.lan: serf: Shutdown without a Leave
+2026-12-23T01:12:54.292Z [WARN]  agent.server.serf.wan: serf: Shutdown without a Leave
+2026-12-23T01:12:54.307Z [INFO]  agent.router.manager: shutting down
+2026-12-23T01:12:54.307Z [INFO]  agent.router.manager: shutting down
+2026-12-23T01:12:54.307Z [INFO]  agent: consul server down
+2026-12-23T01:12:54.307Z [INFO]  agent: shutdown complete
+2026-12-23T01:12:54.307Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+2026-12-23T01:12:54.307Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+2026-12-23T01:12:54.308Z [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+2026-12-23T01:12:54.308Z [INFO]  agent: Waiting for endpoints to shut down
+2026-12-23T01:12:54.308Z [INFO]  agent: Endpoints down
+2026-12-23T01:12:54.308Z [INFO]  agent: Exit code: code=1
+# 01:12:54.955 s4's Serf status at s1, polled every 0.25 s for 40 s from the exit (printed when it changes)
+01:12:55.101 s4 Serf status at s1: 1
+01:12:59.471 s4 Serf status at s1: 4
+01:13:08.681 s4 Serf status at s1: 3
+# 01:13:58.444 lines of the leader (s2) naming s4 since the signal (no DEBUG)
+2026-12-23T01:12:54.327Z [INFO]  agent.server.raft: aborting pipeline replication: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}"
+2026-12-23T01:12:54.330Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error making call: stream closed"
+2026-12-23T01:12:54.397Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}" error=EOF
+2026-12-23T01:12:55.329Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s4 has failed, no acks received
+2026-12-23T01:12:55.329Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:12:57.330Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:12:58.330Z [INFO]  agent.server.memberlist.lan: memberlist: Suspect s4 has failed, no acks received
+2026-12-23T01:12:59.329Z [INFO]  agent.server.memberlist.lan: memberlist: Marking s4 as failed, suspect timeout reached (2 peer confirmations)
+2026-12-23T01:12:59.329Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s4 10.89.250.14
+2026-12-23T01:12:59.329Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.250.14:8300) (DC: unsu-ref)"
+2026-12-23T01:12:59.329Z [INFO]  agent.server: member failed, marking health critical: member=s4 partition=default
+2026-12-23T01:12:59.330Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:13:01.330Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:13:03.330Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:13:04.434Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.14:8300 backoff time=10ms error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:13:04.444Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:13:04.476Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}" error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:13:04.486Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:13:05.331Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:13:06.329Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+2026-12-23T01:13:06.329Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:13:06.329Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+2026-12-23T01:13:06.329Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+2026-12-23T01:13:06.330Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+2026-12-23T01:13:07.330Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:13:08.330Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-000000000014 name=s4 address=10.89.250.14:8300
+2026-12-23T01:13:08.330Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s4 10.89.250.14
+2026-12-23T01:13:08.330Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.250.14:8300) (DC: unsu-ref)"
+2026-12-23T01:13:08.339Z [INFO]  agent.server: deregistering member: member=s4 partition=default reason=left
+2026-12-23T01:13:09.330Z [WARN]  agent: error getting server health from server: server=s4 error="context deadline exceeded"
+2026-12-23T01:13:13.329Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s4.unsu-ref has failed, no acks received
+2026-12-23T01:13:14.445Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.14:8300 backoff time=10ms error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:13:14.488Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}" error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:13:14.508Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:13:15.343Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:13:16.330Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:13:16.330Z [WARN]  agent: error getting server health from server: server=s4 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+2026-12-23T01:13:24.509Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}" error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:13:24.550Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:13:25.344Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.14:8300 backoff time=10ms error="dial tcp 10.89.250.12:0->10.89.250.14:8300: i/o timeout"
+2026-12-23T01:13:26.183Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:13:26.391Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}" error="dial tcp 10.89.250.12:0->10.89.250.14:8300: connect: no route to host"
+2026-12-23T01:13:26.391Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.250.14:8300 backoff time=20ms error="dial tcp 10.89.250.12:0->10.89.250.14:8300: connect: no route to host"
+2026-12-23T01:13:28.328Z [INFO]  agent.server.memberlist.wan: memberlist: Suspect s4.unsu-ref has failed, no acks received
+2026-12-23T01:13:33.086Z [INFO]  agent.server.memberlist.wan: memberlist: Marking s4.unsu-ref as failed, suspect timeout reached (0 peer confirmations)
+2026-12-23T01:13:33.086Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s4.unsu-ref 10.89.250.14
+2026-12-23T01:13:33.086Z [INFO]  agent.server: Handled event for server in area: event=member-leave server=s4.unsu-ref area=wan
+# 01:13:58.502 raft peers after the poll
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  leader    true   3             43            -
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  follower  true   3             43            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  follower  true   3             43            0 commits
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  leader    true   3             32            -
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  follower  true   3             32            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  follower  true   3             32            0 commits
+s4    00000000-0000-4000-8000-000000000014  10.89.250.14:8300  follower  false  3             32            0 commits
+{"LeaveOnTerm":true,"SkipLeaveOnInt":false}
+# 01:14:19.609 c. signal TERM to s4 (leave flags 1)
+# 01:14:32.469 s4 exited with code 0, 12.798970717 s after the signal
+# 01:14:32.471 s4's log lines from the signal on (no DEBUG)
+2026-12-23T01:14:19.781Z [INFO]  agent: Caught: signal=terminated
+2026-12-23T01:14:19.782Z [INFO]  agent: Gracefully shutting down agent...
+2026-12-23T01:14:19.782Z [INFO]  agent.server: server starting leave
+2026-12-23T01:14:20.329Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s4.unsu-ref 10.89.250.14
+2026-12-23T01:14:20.329Z [INFO]  agent.server: Handled event for server in area: event=member-leave server=s4.unsu-ref area=wan
+2026-12-23T01:14:23.920Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: s4 10.89.250.14
+2026-12-23T01:14:23.920Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.250.14:8300) (DC: unsu-ref)"
+2026-12-23T01:14:23.932Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:14:23.943Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:14:27.120Z [INFO]  agent.server: Waiting to drain RPC traffic: drain_time=5s
+2026-12-23T01:14:29.456Z [ERROR] agent: Coordinate update error: error="No cluster leader"
+2026-12-23T01:14:32.172Z [INFO]  agent: Graceful exit completed
+2026-12-23T01:14:32.172Z [INFO]  agent: Requesting shutdown
+2026-12-23T01:14:32.173Z [INFO]  agent.server: shutting down server
+2026-12-23T01:14:32.180Z [INFO]  agent.router.manager: shutting down
+2026-12-23T01:14:32.180Z [INFO]  agent.router.manager: shutting down
+2026-12-23T01:14:32.181Z [INFO]  agent: consul server down
+2026-12-23T01:14:32.181Z [INFO]  agent: shutdown complete
+2026-12-23T01:14:32.181Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+2026-12-23T01:14:32.181Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+2026-12-23T01:14:32.181Z [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+2026-12-23T01:14:32.181Z [INFO]  agent: Waiting for endpoints to shut down
+2026-12-23T01:14:32.181Z [INFO]  agent: Endpoints down
+2026-12-23T01:14:32.181Z [INFO]  agent: Exit code: code=0
+# 01:14:32.556 s4's Serf status at s1, polled every 0.25 s for 40 s from the exit (printed when it changes)
+01:14:32.681 s4 Serf status at s1: 3
+# 01:15:45.798 lines of the leader (s1) naming s4 since the signal (no DEBUG)
+2026-12-23T01:14:19.942Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-000000000014 address=10.89.250.14:8300 name=s4
+2026-12-23T01:14:19.942Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-000000000014 server-addr=10.89.250.14:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.250.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000012 Address:10.89.250.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.250.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000014 Address:10.89.250.14:8300}]"
+2026-12-23T01:14:20.522Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s4.unsu-ref 10.89.250.14
+2026-12-23T01:14:20.522Z [INFO]  agent.server: Handled event for server in area: event=member-leave server=s4.unsu-ref area=wan
+2026-12-23T01:14:23.922Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: s4 10.89.250.14
+2026-12-23T01:14:23.922Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.250.14:8300) (DC: unsu-ref)"
+2026-12-23T01:14:23.943Z [INFO]  agent.server: deregistering member: member=s4 partition=default reason=left
+2026-12-23T01:14:23.944Z [INFO]  agent.server.raft: aborting pipeline replication: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}"
+# 01:15:45.883 raft peers after the poll
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  leader    true   3             46            -
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  follower  true   3             46            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  follower  true   3             46            0 commits
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  follower  true   3             33            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  follower  true   3             33            0 commits
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  leader    true   3             33            -
+s4    00000000-0000-4000-8000-000000000014  10.89.250.14:8300  follower  true   3             33            0 commits
+{"LeaveOnTerm":true,"SkipLeaveOnInt":false}
+# 01:16:08.547 c. signal INT to s4 (leave flags 1)
+# 01:16:23.627 s4 exited with code 0, 14.984543316 s after the signal
+# 01:16:23.629 s4's log lines from the signal on (no DEBUG)
+2026-12-23T01:16:08.587Z [INFO]  agent: Caught: signal=interrupt
+2026-12-23T01:16:08.587Z [INFO]  agent: Gracefully shutting down agent...
+2026-12-23T01:16:08.587Z [INFO]  agent.server: server starting leave
+2026-12-23T01:16:09.482Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s4.unsu-ref 10.89.250.14
+2026-12-23T01:16:09.482Z [INFO]  agent.server: Handled event for server in area: event=member-leave server=s4.unsu-ref area=wan
+2026-12-23T01:16:13.741Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: s4 10.89.250.14
+2026-12-23T01:16:13.741Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.250.14:8300) (DC: unsu-ref)"
+2026-12-23T01:16:13.794Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:16:13.852Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:16:13.887Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:16:13.894Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000014 fallback=10.89.250.14:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000014"
+2026-12-23T01:16:14.596Z [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=1d43443c-7e0b-f56a-823d-83449d12b8f6&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 10.89.250.1:53: no such host"
+2026-12-23T01:16:17.084Z [INFO]  agent.server: Waiting to drain RPC traffic: drain_time=5s
+2026-12-23T01:16:22.134Z [INFO]  agent: Graceful exit completed
+2026-12-23T01:16:22.134Z [INFO]  agent: Requesting shutdown
+2026-12-23T01:16:22.135Z [INFO]  agent.server: shutting down server
+2026-12-23T01:16:22.147Z [INFO]  agent.router.manager: shutting down
+2026-12-23T01:16:22.147Z [INFO]  agent.router.manager: shutting down
+2026-12-23T01:16:22.148Z [INFO]  agent: consul server down
+2026-12-23T01:16:22.148Z [INFO]  agent: shutdown complete
+2026-12-23T01:16:22.148Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=tcp
+2026-12-23T01:16:22.148Z [INFO]  agent.dns: Stopping server: protocol=DNS address=0.0.0.0:8600 network=udp
+2026-12-23T01:16:22.148Z [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+2026-12-23T01:16:22.148Z [INFO]  agent: Waiting for endpoints to shut down
+2026-12-23T01:16:22.148Z [INFO]  agent: Endpoints down
+2026-12-23T01:16:22.148Z [INFO]  agent: Exit code: code=0
+# 01:16:23.745 s4's Serf status at s1, polled every 0.25 s for 40 s from the exit (printed when it changes)
+01:16:23.983 s4 Serf status at s1: 3
+# 01:18:04.730 lines of the leader (s1) naming s4 since the signal (no DEBUG)
+2026-12-23T01:16:09.982Z [INFO]  agent.server.serf.wan: serf: EventMemberLeave: s4.unsu-ref 10.89.250.14
+2026-12-23T01:16:09.982Z [INFO]  agent.server: Handled event for server in area: event=member-leave server=s4.unsu-ref area=wan
+2026-12-23T01:16:13.883Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: s4 10.89.250.14
+2026-12-23T01:16:13.883Z [INFO]  agent.server: Removing LAN server: server="s4 (Addr: tcp/10.89.250.14:8300) (DC: unsu-ref)"
+2026-12-23T01:16:13.894Z [INFO]  agent.server.raft: aborting pipeline replication: peer="{Nonvoter 00000000-0000-4000-8000-000000000014 10.89.250.14:8300}"
+2026-12-23T01:16:13.894Z [INFO]  agent.server: deregistering member: member=s4 partition=default reason=left
+# 01:18:05.044 raft peers after the poll
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  follower  true   3             52            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  follower  true   3             52            0 commits
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  leader    true   3             52            -
