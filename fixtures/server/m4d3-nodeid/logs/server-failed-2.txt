@@ -1,0 +1,98 @@
+# 2026-12-23T17:08:03 item server-failed run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  leader    true   3             23            -
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             23            0 commits
+s2    00000000-0000-4000-8000-000000000012  10.89.253.12:8300  follower  true   3             23            0 commits
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  leader    true   3             29            -
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             29            0 commits
+s2    00000000-0000-4000-8000-000000000012  10.89.253.12:8300  follower  true   3             29            0 commits
+# 17:08:31.079 === server s2 (a follower) at 10.89.253.12, mode failed: ID ~012 -> ~092
+17:08:31.414 members s2: 10.89.253.12 alive id ~012
+17:08:31.415 catalog s2: ID ~012 addr 10.89.253.12 services [consul]; checks [serfHealth=passing]
+17:08:31.415 raft s1~011 10.89.253.11:8300 voter, s2~012 10.89.253.12:8300 voter, s3~013 10.89.253.13:8300 voter leader
+# 17:08:34.087 podman kill s2
+17:08:40.140 members s2: 10.89.253.12 failed id ~012
+17:08:40.140 catalog s2: ID ~012 addr 10.89.253.12 services [consul]; checks [serfHealth=critical]
+17:08:43.991 catalog s2: absent; checks []
+17:08:43.991 raft s1~011 10.89.253.11:8300 voter, s3~013 10.89.253.13:8300 voter leader
+17:08:44.247 members s2: 10.89.253.12 left id ~012
+# 17:08:54.346 start new s2 (ID ~092, empty data directory) at 10.89.253.12
+17:08:54.764 members s2: 10.89.253.12 alive id ~092
+17:08:54.764 catalog s2: ID ~092 addr 10.89.253.12 services [consul]; checks [serfHealth=passing]
+17:08:54.764 raft s1~011 10.89.253.11:8300 voter, s2~092 10.89.253.12:8300 NONVOTER, s3~013 10.89.253.13:8300 voter leader
+17:09:14.048 raft s1~011 10.89.253.11:8300 voter, s2~092 10.89.253.12:8300 voter, s3~013 10.89.253.13:8300 voter leader
+17:13:31.654 watch ends
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  leader    true   3             78            -
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             78            0 commits
+s2    00000000-0000-4000-8000-000000000092  10.89.253.12:8300  follower  true   3             78            0 commits
+# 17:13:31.942 lines of the servers since the start of the case (s2: the new one)
+s1 | 2026-12-23T17:08:35.512Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error making call: stream closed"
+s1 | 2026-12-23T17:08:36.512Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s1 | 2026-12-23T17:08:38.513Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s1 | 2026-12-23T17:08:39.919Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.89.253.12
+s1 | 2026-12-23T17:08:39.919Z [INFO]  agent.server: Removing LAN server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T17:08:40.511Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s1 | 2026-12-23T17:08:42.511Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s1 | 2026-12-23T17:08:44.118Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s2 10.89.253.12
+s1 | 2026-12-23T17:08:44.118Z [INFO]  agent.server: Removing LAN server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T17:08:44.512Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s1 | 2026-12-23T17:08:47.513Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T17:08:47.513Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T17:08:47.513Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error getting client: failed to get conn: dial tcp 10.89.253.11:0->10.89.253.12:8300: i/o timeout"
+s1 | 2026-12-23T17:08:47.513Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s1 | 2026-12-23T17:08:54.718Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.253.12
+s1 | 2026-12-23T17:08:54.718Z [INFO]  agent.server: Adding LAN server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T17:08:54.720Z [INFO]  agent.server.serf.wan: serf: EventMemberUpdate: s2.unsu-ref
+s2 | 2026-12-23T17:08:54.620Z [WARN]  agent: bootstrap_expect > 0: expecting 3 servers
+s2 | 2026-12-23T17:08:54.629Z [WARN]  agent.auto_config: bootstrap_expect > 0: expecting 3 servers
+s2 | 2026-12-23T17:08:54.655Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.unsu-ref 10.89.253.12
+s2 | 2026-12-23T17:08:54.656Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.253.12
+s2 | 2026-12-23T17:08:54.656Z [INFO]  agent.server: Adding LAN server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T17:08:54.662Z [WARN]  agent.server.memberlist.lan: memberlist: Refuting a suspect message (from: s2)
+s2 | 2026-12-23T17:08:54.662Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.253.11
+s2 | 2026-12-23T17:08:54.662Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.253.13
+s2 | 2026-12-23T17:08:54.662Z [INFO]  agent.server: Adding LAN server: server="s1 (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T17:08:54.664Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.253.13:8300) (DC: unsu-ref)"
+s2 | 2026-12-23T17:08:54.665Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.unsu-ref 10.89.253.13
+s2 | 2026-12-23T17:08:54.666Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.unsu-ref 10.89.253.11
+s2 | 2026-12-23T17:08:54.666Z [WARN]  agent.server.memberlist.wan: memberlist: Refuting a suspect message (from: s2.unsu-ref)
+s2 | 2026-12-23T17:08:54.673Z [WARN]  agent.server.raft: failed to get previous log: previous-index=35 last-index=0 error="log not found"
+s2 | 2026-12-23T17:10:54.658Z [WARN]  agent: [core][Channel #1 SubChannel #11] grpc: addrConn.createTransport failed to connect to {Addr: "unsu-ref-10.89.253.13:8300", ServerName: "s3", }. Err: connection error: desc = "transport: failed to write client preface: write tcp 10.89.253.12:52621->10.89.253.13
+s3 | 2026-12-23T17:08:34.276Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-000000000012 10.89.253.12:8300}" error=EOF
+s3 | 2026-12-23T17:08:35.918Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error making call: stream closed"
+s3 | 2026-12-23T17:08:36.682Z [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-000000000012 time=2.500997586s
+s3 | 2026-12-23T17:08:36.918Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s3 | 2026-12-23T17:08:38.918Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s3 | 2026-12-23T17:08:39.169Z [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-000000000012 time=4.988650227s
+s3 | 2026-12-23T17:08:39.919Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.89.253.12
+s3 | 2026-12-23T17:08:39.919Z [INFO]  agent.server: Removing LAN server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+s3 | 2026-12-23T17:08:39.919Z [INFO]  agent.server: member failed, marking health critical: member=s2 partition=default
+s3 | 2026-12-23T17:08:40.919Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s3 | 2026-12-23T17:08:41.602Z [WARN]  agent.server.raft: failed to contact: server-id=00000000-0000-4000-8000-000000000012 time=7.421441724s
+s3 | 2026-12-23T17:08:42.919Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s3 | 2026-12-23T17:08:43.919Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-000000000012 name=s2 address=10.89.253.12:8300
+s3 | 2026-12-23T17:08:43.919Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s2 10.89.253.12
+s3 | 2026-12-23T17:08:43.919Z [INFO]  agent.server: Removing LAN server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+s3 | 2026-12-23T17:08:43.919Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000012 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.253.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000
+s3 | 2026-12-23T17:08:43.935Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000012 last-index=32
+s3 | 2026-12-23T17:08:43.938Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000012
+s3 | 2026-12-23T17:08:43.938Z [INFO]  agent.server: deregistering member: member=s2 partition=default reason=left
+s3 | 2026-12-23T17:08:44.367Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-000000000012 10.89.253.12:8300}" error="dial tcp 10.89.253.13:0->10.89.253.12:8300: i/o timeout"
+s3 | 2026-12-23T17:08:44.377Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000012 fallback=10.89.253.12:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000012"
+s3 | 2026-12-23T17:08:44.919Z [WARN]  agent: error getting server health from server: server=s2 error="context deadline exceeded"
+s3 | 2026-12-23T17:08:44.950Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.253.12:8300 backoff time=10ms error="dial tcp 10.89.253.13:0->10.89.253.12:8300: i/o timeout"
+s3 | 2026-12-23T17:08:44.961Z [WARN]  agent.server.raft: unable to get address for server, using fallback address: id=00000000-0000-4000-8000-000000000012 fallback=10.89.253.12:8300 error="Could not find address for server id 00000000-0000-4000-8000-000000000012"
+s3 | 2026-12-23T17:08:47.919Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error getting client: failed to get conn: dial tcp 10.89.253.13:0->10.89.253.12:8300: i/o timeout"
+s3 | 2026-12-23T17:08:47.919Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s3 | 2026-12-23T17:08:47.919Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s3 | 2026-12-23T17:08:47.919Z [WARN]  agent: error getting server health from server: server=s2 error="rpc error getting client: failed to get conn: rpc error: lead thread didn't get connection"
+s3 | 2026-12-23T17:08:54.378Z [ERROR] agent.server.raft: failed to appendEntries to: peer="{Voter 00000000-0000-4000-8000-000000000012 10.89.253.12:8300}" error="dial tcp 10.89.253.13:0->10.89.253.12:8300: i/o timeout"
+s3 | 2026-12-23T17:08:54.665Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.253.12
+s3 | 2026-12-23T17:08:54.665Z [INFO]  agent.server: Adding LAN server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+s3 | 2026-12-23T17:08:54.667Z [INFO]  agent.server.serf.wan: serf: EventMemberUpdate: s2.unsu-ref
+s3 | 2026-12-23T17:08:54.673Z [INFO]  agent.server: member joined, marking health alive: member=s2 partition=default
+s3 | 2026-12-23T17:08:54.673Z [WARN]  agent.server.raft: appendEntries rejected, sending older logs: peer="{Nonvoter 00000000-0000-4000-8000-000000000092 10.89.253.12:8300}" next=1
+s3 | 2026-12-23T17:08:54.962Z [ERROR] agent.server.raft: failed to heartbeat to: peer=10.89.253.12:8300 backoff time=10ms error="dial tcp 10.89.253.13:0->10.89.253.12:8300: i/o timeout"
+s3 | 2026-12-23T17:09:13.919Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-000000000092 address=10.89.253.12:8300 name=s2

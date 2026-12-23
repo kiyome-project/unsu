@@ -1,0 +1,271 @@
+# 2026-12-23T16:18:35 item client run 1, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s2    00000000-0000-4000-8000-000000000012  10.89.253.12:8300  leader    true   3             27            -
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             27            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  follower  true   3             27            0 commits
+# 16:18:51.052 === c1: old agent at 10.89.253.21, new agent at 10.89.253.21, mode quick
+16:18:59.701 members c1: 10.89.253.21 alive id ~111
+16:18:59.701 catalog c1: ID ~111 addr 10.89.253.21 services [svc-old]; checks [serfHealth=passing, service:svc-old=passing]
+16:18:59.701 raft s1~011 10.89.253.11:8300 voter, s2~012 10.89.253.12:8300 voter leader, s3~013 10.89.253.13:8300 voter
+# 16:19:02.261 podman kill c1 (ID ~111)
+# 16:19:03.369 start new c1 (ID ~112, empty data directory) at 10.89.253.21
+16:19:04.064 members c1: 10.89.253.21 alive id ~112
+16:22:19.934 watch ends
+# 16:22:20.113 c1: lines of the servers (leader: see the raft line above) since the start of the case
+s1 | 2026-12-23T16:19:03.863Z [INFO]  agent.server.serf.lan: serf: EventMemberUpdate: c1
+s1 | 2026-12-23T16:19:04.262Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:19:04.345Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:19:20.212Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:19:44.948Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:20:03.185Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:20:27.296Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:20:46.561Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:21:14.916Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:21:41.409Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:21:59.610Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s1 | 2026-12-23T16:22:17.895Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:19:03.733Z [INFO]  agent.server.serf.lan: serf: EventMemberUpdate: c1
+s2 | 2026-12-23T16:19:04.224Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:19:04.262Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:19:20.132Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:19:44.882Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:20:03.113Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:20:27.214Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:20:36.463Z [WARN]  agent: [core][Channel #1 SubChannel #12] grpc: addrConn.createTransport failed to connect to {Addr: "unsu-ref-10.89.253.11:8300", ServerName: "s1", }. Err: connection error: desc = "transport: failed to write client preface: write tcp 10.89.253.12:53847->10.89.253.11
+s2 | 2026-12-23T16:20:46.490Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:21:14.855Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:21:41.315Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:21:59.559Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s2 | 2026-12-23T16:22:17.808Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:19:03.734Z [INFO]  agent.server.serf.lan: serf: EventMemberUpdate: c1
+s3 | 2026-12-23T16:19:04.263Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:19:04.350Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:19:20.204Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:19:44.951Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:20:03.206Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:20:27.289Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:20:46.548Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:21:14.931Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:21:41.374Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:21:59.623Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+s3 | 2026-12-23T16:22:17.866Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+# 16:22:20.363 c1: WARN and ERROR lines of the new agent
+c1-new | 2026-12-23T16:19:03.726Z [WARN]  agent.router.manager: No servers available
+c1-new | 2026-12-23T16:19:03.726Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+c1-new | 2026-12-23T16:19:03.726Z [WARN]  agent.router.manager: No servers available
+c1-new | 2026-12-23T16:19:03.726Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+c1-new | 2026-12-23T16:19:03.728Z [WARN]  agent.router.manager: No servers available
+c1-new | 2026-12-23T16:19:03.728Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+c1-new | 2026-12-23T16:19:03.729Z [WARN]  agent.client.memberlist.lan: memberlist: Refuting an alive message for 'c1' (10.89.253.21:8301) meta:([255 136 163 118 115 110 161 50 167 118 115 110 95 109 105 110 161 50 167 118 115 110 95 109 97 120 161 51 165 98 117 105 108 100 174 50 46 49 46 49 58 50 57 52 99 9
+c1-new | 2026-12-23T16:19:04.226Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.13:8300 error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 0
+c1-new | 2026-12-23T16:19:04.226Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (1
+c1-new | 2026-12-23T16:19:04.226Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 
+c1-new | 2026-12-23T16:19:04.263Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.12:8300 error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-
+c1-new | 2026-12-23T16:19:04.263Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+c1-new | 2026-12-23T16:19:04.263Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253
+c1-new | 2026-12-23T16:19:20.133Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.11:8300 error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 0
+c1-new | 2026-12-23T16:19:20.133Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (1
+c1-new | 2026-12-23T16:19:20.133Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 
+c1-new | 2026-12-23T16:19:44.883Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.13:8300 error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 0
+c1-new | 2026-12-23T16:19:44.883Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (1
+c1-new | 2026-12-23T16:19:44.883Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 
+c1-new | 2026-12-23T16:20:03.113Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.12:8300 error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-
+c1-new | 2026-12-23T16:20:03.113Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+c1-new | 2026-12-23T16:20:03.113Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253
+c1-new | 2026-12-23T16:20:27.214Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.11:8300 error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 0
+c1-new | 2026-12-23T16:20:27.214Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (1
+c1-new | 2026-12-23T16:20:27.214Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 
+c1-new | 2026-12-23T16:20:46.490Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.13:8300 error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 0
+c1-new | 2026-12-23T16:20:46.490Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (1
+c1-new | 2026-12-23T16:20:46.490Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 
+c1-new | 2026-12-23T16:21:14.856Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.12:8300 error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-
+c1-new | 2026-12-23T16:21:14.856Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+c1-new | 2026-12-23T16:21:14.856Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253
+c1-new | 2026-12-23T16:21:41.316Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.13:8300 error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 0
+c1-new | 2026-12-23T16:21:41.316Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (1
+c1-new | 2026-12-23T16:21:41.316Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 
+c1-new | 2026-12-23T16:21:59.559Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.11:8300 error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 0
+c1-new | 2026-12-23T16:21:59.560Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (1
+c1-new | 2026-12-23T16:21:59.560Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 
+c1-new | 2026-12-23T16:22:17.808Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.12:8300 error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-
+c1-new | 2026-12-23T16:22:17.809Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253.21)"
+c1-new | 2026-12-23T16:22:17.809Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000112\": Node name c1 is reserved by node 00000000-0000-4000-8000-000000000111 with name c1 (10.89.253
+# 16:22:21.154 === c2: old agent at 10.89.253.22, new agent at 10.89.253.22, mode failed
+16:22:30.077 members c2: 10.89.253.22 alive id ~121
+16:22:30.077 catalog c2: ID ~121 addr 10.89.253.22 services [svc-old]; checks [serfHealth=passing, service:svc-old=passing]
+16:22:30.077 raft s1~011 10.89.253.11:8300 voter, s2~012 10.89.253.12:8300 voter leader, s3~013 10.89.253.13:8300 voter
+# 16:22:32.378 podman kill c2 (ID ~121)
+16:22:37.606 members c2: 10.89.253.22 failed id ~121
+16:22:37.606 catalog c2: ID ~121 addr 10.89.253.22 services [svc-old]; checks [serfHealth=critical, service:svc-old=passing]
+# 16:22:52.719 start new c2 (ID ~122, empty data directory) at 10.89.253.22
+16:22:53.291 members c2: 10.89.253.22 alive id ~122
+16:22:53.291 catalog c2: ID ~122 addr 10.89.253.22 services [svc-new]; checks [serfHealth=passing, service:svc-new=passing]
+16:25:50.220 watch ends
+# 16:25:50.362 c2: lines of the servers (leader: see the raft line above) since the start of the case
+s1 | 2026-12-23T16:22:37.465Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c2 10.89.253.22
+s1 | 2026-12-23T16:22:53.215Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c2 10.89.253.22
+s2 | 2026-12-23T16:22:37.464Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c2 10.89.253.22
+s2 | 2026-12-23T16:22:37.464Z [INFO]  agent.server: member failed, marking health critical: member=c2 partition=default
+s2 | 2026-12-23T16:22:53.143Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c2 10.89.253.22
+s2 | 2026-12-23T16:22:53.144Z [INFO]  agent.server: member joined, marking health alive: member=c2 partition=default
+s3 | 2026-12-23T16:22:37.615Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c2 10.89.253.22
+s3 | 2026-12-23T16:22:53.149Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c2 10.89.253.22
+# 16:25:50.637 c2: WARN and ERROR lines of the new agent
+c2-new | 2026-12-23T16:22:53.136Z [WARN]  agent.router.manager: No servers available
+c2-new | 2026-12-23T16:22:53.136Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+c2-new | 2026-12-23T16:22:53.136Z [WARN]  agent.router.manager: No servers available
+c2-new | 2026-12-23T16:22:53.137Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+c2-new | 2026-12-23T16:22:53.140Z [WARN]  agent.client.memberlist.lan: memberlist: Refuting a suspect message (from: c2)
+# 16:25:50.960 === c3: old agent at 10.89.253.23, new agent at 10.89.253.33, mode quick
+16:25:59.531 members c3: 10.89.253.23 alive id ~131
+16:25:59.531 catalog c3: ID ~131 addr 10.89.253.23 services [svc-old]; checks [serfHealth=passing, service:svc-old=passing]
+16:25:59.531 raft s1~011 10.89.253.11:8300 voter, s2~012 10.89.253.12:8300 voter leader, s3~013 10.89.253.13:8300 voter
+# 16:26:02.115 podman kill c3 (ID ~131)
+# 16:26:02.450 start new c3 (ID ~132, empty data directory) at 10.89.253.33
+16:26:07.439 members c3: 10.89.253.23 failed id ~131
+16:26:07.439 catalog c3: ID ~131 addr 10.89.253.23 services [svc-old]; checks [serfHealth=critical, service:svc-old=passing]
+16:26:08.206 catalog c3: ID ~132 addr 10.89.253.33 services [svc-new]; checks [serfHealth=critical, service:svc-new=passing]
+16:29:19.619 watch ends
+# 16:29:19.753 c3: lines of the servers (leader: see the raft line above) since the start of the case
+s1 | 2026-12-23T16:26:02.694Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 0
+s1 | 2026-12-23T16:26:02.694Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s1 | 2026-12-23T16:26:02.893Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 0
+s1 | 2026-12-23T16:26:02.893Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s1 | 2026-12-23T16:26:04.892Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 1
+s1 | 2026-12-23T16:26:04.892Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s1 | 2026-12-23T16:26:05.643Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000132\": Node name c3 is reserved by node 00000000-0000-4000-8000-000000000131 with name c3 (10.89.253.23)"
+s1 | 2026-12-23T16:26:07.284Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c3 10.89.253.23
+s2 | 2026-12-23T16:26:02.695Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 0
+s2 | 2026-12-23T16:26:02.695Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s2 | 2026-12-23T16:26:02.893Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 0
+s2 | 2026-12-23T16:26:02.893Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s2 | 2026-12-23T16:26:04.892Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 1
+s2 | 2026-12-23T16:26:04.892Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s2 | 2026-12-23T16:26:05.092Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 1
+s2 | 2026-12-23T16:26:05.092Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s2 | 2026-12-23T16:26:05.585Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000132\": Node name c3 is reserved by node 00000000-0000-4000-8000-000000000131 with name c3 (10.89.253.23)"
+s2 | 2026-12-23T16:26:07.284Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c3 10.89.253.23
+s2 | 2026-12-23T16:26:07.284Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s2 | 2026-12-23T16:26:44.110Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s2 | 2026-12-23T16:27:44.120Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s2 | 2026-12-23T16:28:44.120Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s3 | 2026-12-23T16:26:02.696Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 0
+s3 | 2026-12-23T16:26:02.696Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s3 | 2026-12-23T16:26:02.893Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 0
+s3 | 2026-12-23T16:26:02.893Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s3 | 2026-12-23T16:26:03.092Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 0
+s3 | 2026-12-23T16:26:03.092Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s3 | 2026-12-23T16:26:04.892Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.23:8301 Theirs: 10.89.253.33:8301 Old state: 1
+s3 | 2026-12-23T16:26:04.892Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c3' both 10.89.253.23:8301 and 10.89.253.33:8301 are claiming
+s3 | 2026-12-23T16:26:05.639Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000132\": Node name c3 is reserved by node 00000000-0000-4000-8000-000000000131 with name c3 (10.89.253.23)"
+s3 | 2026-12-23T16:26:07.216Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c3 10.89.253.23
+# 16:29:19.979 c3: WARN and ERROR lines of the new agent
+c3-new | 2026-12-23T16:26:02.691Z [WARN]  agent.router.manager: No servers available
+c3-new | 2026-12-23T16:26:02.691Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+c3-new | 2026-12-23T16:26:02.692Z [WARN]  agent.router.manager: No servers available
+c3-new | 2026-12-23T16:26:02.692Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+c3-new | 2026-12-23T16:26:02.693Z [WARN]  agent.router.manager: No servers available
+c3-new | 2026-12-23T16:26:02.693Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+c3-new | 2026-12-23T16:26:02.694Z [ERROR] agent.client.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.33:8301 Theirs: 10.89.253.23:8301 Old state: 0
+c3-new | 2026-12-23T16:26:02.694Z [ERROR] agent.client.serf.lan: serf: Node name conflicts with another node at 10.89.253.23:8301. Names must be unique! (Resolution enabled: true)
+c3-new | 2026-12-23T16:26:02.695Z [ERROR] agent.client.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.33:8301 Theirs: 10.89.253.23:8301 Old state: 0
+c3-new | 2026-12-23T16:26:02.695Z [ERROR] agent.client.serf.lan: serf: Node name conflicts with another node at 10.89.253.23:8301. Names must be unique! (Resolution enabled: true)
+c3-new | 2026-12-23T16:26:02.696Z [ERROR] agent.client.memberlist.lan: memberlist: Conflicting address for c3. Mine: 10.89.253.33:8301 Theirs: 10.89.253.23:8301 Old state: 0
+c3-new | 2026-12-23T16:26:02.696Z [ERROR] agent.client.serf.lan: serf: Node name conflicts with another node at 10.89.253.23:8301. Names must be unique! (Resolution enabled: true)
+c3-new | 2026-12-23T16:26:04.692Z [WARN]  agent.client.memberlist.lan: memberlist: Refuting a suspect message (from: s3)
+c3-new | 2026-12-23T16:26:05.586Z [ERROR] agent.client: RPC failed to server: method=Catalog.Register server=10.89.253.11:8300 error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000132\": Node name c3 is reserved by node 0
+c3-new | 2026-12-23T16:26:05.586Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000132\": Node name c3 is reserved by node 00000000-0000-4000-8000-000000000131 with name c3 (1
+c3-new | 2026-12-23T16:26:05.586Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000132\": Node name c3 is reserved by node 00000000-0000-4000-8000-000000000131 
+c3-new | 2026-12-23T16:26:05.894Z [WARN]  agent.client.serf.lan: serf: minority in name conflict resolution, quiting [0 / 3]
+c3-new | 2026-12-23T16:26:05.894Z [WARN]  agent.client.serf.lan: serf: Shutdown without a Leave
+c3-new | 2026-12-23T16:26:05.895Z [WARN]  agent.client.serf.lan: serf: minority in name conflict resolution, quiting [0 / 3]
+c3-new | 2026-12-23T16:26:05.896Z [WARN]  agent.client.serf.lan: serf: minority in name conflict resolution, quiting [0 / 3]
+# 16:29:36.135 === c4: old agent at 10.89.253.24, new agent at 10.89.253.34, mode failed
+16:29:44.801 members c4: 10.89.253.24 alive id ~141
+16:29:44.801 catalog c4: ID ~141 addr 10.89.253.24 services [svc-old]; checks [serfHealth=passing, service:svc-old=passing]
+16:29:44.801 raft s1~011 10.89.253.11:8300 voter, s2~012 10.89.253.12:8300 voter leader, s3~013 10.89.253.13:8300 voter
+# 16:29:47.376 podman kill c4 (ID ~141)
+16:29:53.710 members c4: 10.89.253.24 failed id ~141
+16:29:53.710 catalog c4: ID ~141 addr 10.89.253.24 services [svc-old]; checks [serfHealth=critical, service:svc-old=passing]
+# 16:30:07.602 start new c4 (ID ~142, empty data directory) at 10.89.253.34
+16:30:09.248 catalog c4: ID ~142 addr 10.89.253.34 services [svc-new]; checks [serfHealth=critical, service:svc-new=passing]
+16:31:08.124 members c4: 10.89.253.34 alive id ~142
+16:31:08.124 catalog c4: ID ~142 addr 10.89.253.34 services [svc-new]; checks [serfHealth=passing, service:svc-new=passing]
+16:33:05.028 watch ends
+# 16:33:05.206 c4: lines of the servers (leader: see the raft line above) since the start of the case
+s1 | 2026-12-23T16:29:53.484Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c4 10.89.253.24
+s1 | 2026-12-23T16:30:07.904Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s1 | 2026-12-23T16:30:07.904Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s1 | 2026-12-23T16:30:08.102Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s1 | 2026-12-23T16:30:08.102Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s1 | 2026-12-23T16:30:08.102Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s1 | 2026-12-23T16:30:08.102Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s1 | 2026-12-23T16:31:07.886Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c4 10.89.253.34
+s2 | 2026-12-23T16:29:44.126Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s2 | 2026-12-23T16:29:53.464Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c4 10.89.253.24
+s2 | 2026-12-23T16:29:53.464Z [INFO]  agent.server: member failed, marking health critical: member=c4 partition=default
+s2 | 2026-12-23T16:30:07.905Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s2 | 2026-12-23T16:30:07.905Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s2 | 2026-12-23T16:30:08.103Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s2 | 2026-12-23T16:30:08.103Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s2 | 2026-12-23T16:30:08.103Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s2 | 2026-12-23T16:30:08.103Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s2 | 2026-12-23T16:30:08.303Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s2 | 2026-12-23T16:30:08.303Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s2 | 2026-12-23T16:30:08.303Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s2 | 2026-12-23T16:30:08.303Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s2 | 2026-12-23T16:30:44.122Z [INFO]  agent.server: member failed, marking health critical: member=c4 partition=default
+s2 | 2026-12-23T16:30:44.139Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s2 | 2026-12-23T16:31:08.014Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c4 10.89.253.34
+s2 | 2026-12-23T16:31:08.014Z [INFO]  agent.server: member joined, marking health alive: member=c4 partition=default
+s2 | 2026-12-23T16:31:44.114Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s2 | 2026-12-23T16:32:44.124Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s3 | 2026-12-23T16:29:53.464Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: c4 10.89.253.24
+s3 | 2026-12-23T16:30:07.906Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s3 | 2026-12-23T16:30:07.906Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s3 | 2026-12-23T16:30:08.102Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s3 | 2026-12-23T16:30:08.102Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s3 | 2026-12-23T16:30:08.102Z [ERROR] agent.server.memberlist.lan: memberlist: Conflicting address for c4. Mine: 10.89.253.24:8301 Theirs: 10.89.253.34:8301 Old state: 2
+s3 | 2026-12-23T16:30:08.102Z [WARN]  agent.server.serf.lan: serf: Name conflict for 'c4' both 10.89.253.24:8301 and 10.89.253.34:8301 are claiming
+s3 | 2026-12-23T16:31:08.014Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c4 10.89.253.34
+# 16:33:05.449 c4: WARN and ERROR lines of the new agent
+c4-new | 2026-12-23T16:30:07.902Z [WARN]  agent.router.manager: No servers available
+c4-new | 2026-12-23T16:30:07.902Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+c4-new | 2026-12-23T16:30:07.902Z [WARN]  agent.router.manager: No servers available
+c4-new | 2026-12-23T16:30:07.902Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+c4-new | 2026-12-23T16:30:07.903Z [WARN]  agent.router.manager: No servers available
+c4-new | 2026-12-23T16:30:07.903Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+c4-new | 2026-12-23T16:30:07.904Z [WARN]  agent.client.memberlist.lan: memberlist: Refuting a suspect message (from: c4)
+# 16:33:05.925 === c5: old agent at 10.89.253.25, new agent at 10.89.253.25, mode leave
+16:33:14.464 members c5: 10.89.253.25 alive id ~151
+16:33:14.465 catalog c5: ID ~151 addr 10.89.253.25 services [svc-old]; checks [serfHealth=passing, service:svc-old=passing]
+16:33:14.465 raft s1~011 10.89.253.11:8300 voter, s2~012 10.89.253.12:8300 voter leader, s3~013 10.89.253.13:8300 voter
+# 16:33:17.135 consul leave on c5 (ID ~151)
+16:33:17.518 members c5: 10.89.253.25 leaving id ~151
+16:33:17.775 members c5: 10.89.253.25 left id ~151
+16:33:17.775 catalog c5: absent; checks []
+Graceful leave complete
+# 16:33:23.945 start new c5 (ID ~152, empty data directory) at 10.89.253.25
+16:33:24.393 members c5: 10.89.253.25 alive id ~152
+16:33:24.393 catalog c5: ID ~152 addr 10.89.253.25 services []; checks [serfHealth=passing]
+16:33:25.155 catalog c5: ID ~152 addr 10.89.253.25 services [svc-new]; checks [serfHealth=passing, service:svc-new=passing]
+16:34:54.617 watch ends
+# 16:34:54.763 c5: lines of the servers (leader: see the raft line above) since the start of the case
+s1 | 2026-12-23T16:33:17.582Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: c5 10.89.253.25
+s1 | 2026-12-23T16:33:24.264Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c5 10.89.253.25
+s2 | 2026-12-23T16:33:17.614Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: c5 10.89.253.25
+s2 | 2026-12-23T16:33:17.614Z [INFO]  agent.server: deregistering member: member=c5 partition=default reason=left
+s2 | 2026-12-23T16:33:24.218Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c5 10.89.253.25
+s2 | 2026-12-23T16:33:24.218Z [INFO]  agent.server: member joined, marking health alive: member=c5 partition=default
+s2 | 2026-12-23T16:33:44.124Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s2 | 2026-12-23T16:34:44.113Z [INFO]  agent.server: member failed, marking health critical: member=c3 partition=default
+s3 | 2026-12-23T16:33:17.582Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: c5 10.89.253.25
+s3 | 2026-12-23T16:33:24.218Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: c5 10.89.253.25
+# 16:34:55.003 c5: WARN and ERROR lines of the new agent
+c5-new | 2026-12-23T16:33:24.214Z [WARN]  agent.router.manager: No servers available
+c5-new | 2026-12-23T16:33:24.214Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+c5-new | 2026-12-23T16:33:24.214Z [WARN]  agent.router.manager: No servers available
+c5-new | 2026-12-23T16:33:24.214Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+c5-new | 2026-12-23T16:33:24.215Z [WARN]  agent.router.manager: No servers available
+c5-new | 2026-12-23T16:33:24.215Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+c5-new | 2026-12-23T16:33:24.217Z [WARN]  agent.client.memberlist.lan: memberlist: Refuting a dead message (from: c5)
