@@ -822,7 +822,8 @@ impl Machine {
             return Err(e.into());
         }
         // The new pair is on disk, so an old one that stays fails nothing: an error would discard
-        // the new one. The next publish or open tries again.
+        // the new one. The next publish tries an old pair again only while its `.json` is there;
+        // other files of it stay until the next open.
         let removed = pairs(&self.dir).and_then(|pairs| {
             let mut old = pairs.iter().rev().skip(KEEP);
             old.try_for_each(|n| remove_pair(&self.dir, *n))

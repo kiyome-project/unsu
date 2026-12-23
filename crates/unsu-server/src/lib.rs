@@ -107,6 +107,19 @@
 //!   time stays until `operator raft remove-peer`. Set `min_quorum` to the cluster size to stop
 //!   voter removals. Only a leader that a quorum confirms at that moment removes anything, so an
 //!   isolated leader does not.
+//! - **A server rebuilt at its old address** (rulings M4d-Q57, Q70, Q72). With a new node ID it
+//!   refuses the Raft frames meant for the old one, but it is added only once the old entry at
+//!   its address is gone, which dead-server cleanup sees to. Nothing removes that entry with
+//!   `cleanup_dead_servers` off, with `min_quorum` at the cluster size, or when the rebuilt
+//!   server leads a cluster of its own and so answers the health polls as a healthy leader: it
+//!   then stays out of Raft until `operator raft remove-peer`. With the *same* node ID on an
+//!   empty data directory the frames are meant for it, so it can vote a second time in a term
+//!   and has lost log entries it acknowledged. Remove the server from Raft before it starts
+//!   again.
+//! - **Development clusters from before M4d-2.** Reset the cluster, or have a snapshot on every
+//!   server, before the upgrade: a log entry with a service `Meta` over the limits (M4d-Q78) was
+//!   accepted then and is refused when it is replayed, so the servers' states could differ. All
+//!   servers upgrade together, as the Raft frames changed (M4d-Q70).
 //! - **A node rebuilt under its old name stays out of the catalog** (ruling M4c-Q132). The
 //!   catalog refuses another node ID under a name while the old node is there (`rpc.md` §9.12),
 //!   and only a handled leave of the old ID takes the old node out. None is handled when a
@@ -266,14 +279,21 @@
 //!     remove the server (`operator raft remove-peer`), take `bootstrap` or
 //!     `bootstrap_expect = 1` out of its config, move its data directory away and start it
 //!     again, so that it joins. The removal comes first: emptied but still a member under its
-//!     node ID, it could vote a second time in a term. With either key left in, it starts a
-//!     cluster of its own beside the real one (`server.md` §3).
+//!     node ID, it could vote a second time in a term. With either key left in, it takes over
+//!     the live cluster (the next row).
 //!   - Only if it is the only server, or the others can never elect a leader again, give the
 //!     cluster up as a whole: stop every server, keep every data directory, start a new cluster
 //!     on empty ones, with `bootstrap` or `bootstrap_expect` set (without either it gets no
 //!     leader to restore through), and restore the newest snapshot. That may be a saved one or
 //!     a `raft/snapshots/*.snap` file of any of the servers: those are Consul archives, and may
 //!     be newer than the saved one. The writes after it are lost.
+//! - **A rebuilt server that bootstraps takes over the live cluster** (ruling M4d-Q88). A server
+//!   started on an empty data directory with `bootstrap = true` or `bootstrap_expect = 1` elects
+//!   itself (`server.md` §3). While its old cluster lives it does not stay beside it: it adds the
+//!   real servers to its own Raft and can take them over. Acknowledged writes can then be lost,
+//!   or the servers' states can differ for good. Never start a rebuilt server with either key:
+//!   take it out of the config first, also on the server that once bootstrapped the cluster. The
+//!   fix is in M4d-3: a Raft group ID that every frame carries.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
