@@ -146,32 +146,56 @@
 //!   loses quorum while a `Restore` entry is pending, and which openraft 0.9 keeps leader
 //!   (M4c-Q30), refuses every save and restore until the entry is applied or truncated or the
 //!   server restarts.
-//! - **Gossip drives Raft membership** (rulings M4d-Q20, Q36, Q43, Q44; WIRE-006). The leader
-//!   adds every LAN member that claims to be an unsu server (`role=consul`, the local `dc`, an
-//!   `unsu` tag, a free node ID and a `port`) as a learner, dials the address the member
-//!   advertises and replicates the whole state to it: KV, sessions and the Connect CA private
-//!   key. Without `encrypt`, any host that reaches port 8301 can make that claim. Learners are
-//!   not capped, and a member that leaves and joins again costs two membership changes each
-//!   time, during which an operator's `RaftRemovePeer` may answer that a change is in progress.
-//!   The WIRE-005 refusal below trusts the `unsu` tag, which a crafted member sets as it likes.
-//!   A Raft removal on leave is bound to the live member that holds the node ID at the entry's
-//!   address (M4d-Q43). Gossip moves only a learner, in place, and only for the member this
-//!   leader added it for or first saw at its address this term (M4d-Q44); it never moves or
-//!   removes a voter: a voter at a new address is left to `operator raft remove-peer` or to
-//!   autopilot, then comes back as a learner. Gossip frees a dead server's name after 30 s
-//!   (`gossip.md` §10.6), so without `encrypt` a host that then takes that name and node ID can
-//!   claim the dead server's learner entry, or be added as a learner; after bootstrap, never a
-//!   voter seat. Before bootstrap, `bootstrap_expect` (`server.md` §3; rulings M4d-Q24, Q45,
-//!   Q46) counts every LAN member that makes the same claim toward `expect`, and makes it a
-//!   **voter** when the cluster is initialised, if it answers `Status.Peers` with `[]`. Without
-//!   `encrypt`, such members can make quorum unreachable or take a voter majority; they can
-//!   stall bootstrap with a `bootstrap` tag, a conflicting `expect` or a non-empty
-//!   `Status.Peers` answer; and each crafted join makes every server dial the address the
-//!   member chooses (at most 4 calls per server and sweep). Bootstrap refuses only members
-//!   whose node IDs alias an address, or that claim this server's own RPC address (M4d-Q45).
-//!   The defence is `encrypt` with `encrypt_verify_incoming`, plus TLS with `verify_incoming`,
-//!   `verify_outgoing` and `verify_server_hostname`, so a learner that is not a server cannot
-//!   take the Raft stream.
+//! - **Gossip drives Raft membership** (rulings M4d-Q20, Q36, Q43, Q44, Q47; WIRE-006). The
+//!   leader adds every LAN member that claims to be an unsu server (`role=consul`, the local
+//!   `dc`, an `unsu` tag, a free node ID and a `port`) as a learner, dials the address the
+//!   member advertises and replicates the whole state to it: KV, sessions and the Connect CA
+//!   private key. Without `encrypt`, any host that reaches port 8301 can make that claim.
+//!   Learners are not capped, and a member that leaves and joins again costs two membership
+//!   changes each time, during which an operator's `RaftRemovePeer` may answer that a change is
+//!   in progress. The WIRE-005 refusal below trusts the `unsu` tag, which a crafted member sets
+//!   as it likes. A Raft removal on leave is bound to the live member that holds the node ID at
+//!   the entry's address (M4d-Q43). Gossip moves only a learner, in place, and only for the
+//!   member this leader added it for or first saw at its address this term (M4d-Q44); it never
+//!   moves a voter, nor removes one because its address changed: a voter at a new address is
+//!   left to `operator raft remove-peer` or to autopilot, then comes back as a learner.
+//! - **A forged leave removes a live voter** (ruling M4d-Q47; `gossip.md` §10.6). A leave does
+//!   remove a voter, and without `encrypt` any host can forge one for a live server, as in
+//!   Consul: the leader removes it from Raft at once. The server refutes the leave and comes
+//!   back only as a learner, which in M4d-1 it stays, so each forged leave costs one voter seat
+//!   until M4d-2's promoter; repeated, it leaves the leader the only voter. The leave also
+//!   frees the server's node ID (M4d-Q41): until the server's refutation arrives, a crafted
+//!   member under another name can take that ID, after which the refutation is refused, the
+//!   real server drops out of the pool, and the crafted member is added as the learner for that
+//!   ID. Gossip frees a dead server's name after 30 s (`gossip.md` §10.6), so a host that then
+//!   takes that name and node ID can claim the dead server's learner entry, or be added as a
+//!   learner; after bootstrap, never a voter seat.
+//! - **Crafted servers at bootstrap** (`server.md` §3; rulings M4d-Q24, Q45, Q46, Q47). Before
+//!   bootstrap, `bootstrap_expect` counts every LAN member that makes the claim above toward
+//!   `expect`, and makes it a **voter** when the cluster is initialised, if it answers
+//!   `Status.Peers` with `[]`. Without `encrypt`, such members can make quorum unreachable or
+//!   take a voter majority. They can also stall bootstrap: a `bootstrap` tag, a conflicting
+//!   `expect`, or a node ID or address that aliases another server's or this server's own RPC
+//!   address each end the whole attempt, not only the member's part in it, and the attempt is
+//!   tried again only on the next join of a valid unsu server, not when the member leaves; a
+//!   non-empty `Status.Peers` answer ends bootstrap mode for good; and a member that never
+//!   answers `Status.Peers` ends every sweep. Each crafted join makes every server dial the
+//!   address the member chooses (at most 4 calls per server and sweep), and after a sweep a
+//!   member did not answer the dials repeat every `retry_interval` with no new join. A reply
+//!   is read only up to 64 KiB and 256 elements.
+//! - **Plaintext gossip writes the catalog** (ruling M4d-Q47; `server.md` §5, §6.4). Without
+//!   `encrypt`, gossip is unauthenticated and, as in Consul, the catalog follows it: any host
+//!   that reaches port 8301 can join under the name of any catalog node, one registered through
+//!   `Catalog.Register` included, and the leader overwrites that node's `Address`, so services
+//!   on it without an address of their own resolve to that host; its leave deregisters the
+//!   node with all its services. A forged failure of any member turns that member's
+//!   `serfHealth` critical, which invalidates the sessions that use the check, by default every
+//!   session on the node, and releases their locks, even when the member refutes it at once.
+//!   These writes bypass the `verify_incoming` defence of the rows above (M4c-Q75, Q121).
+//!
+//!   The defence against the four rows above is `encrypt` with `encrypt_verify_incoming`,
+//!   plus TLS with `verify_incoming`, `verify_outgoing` and `verify_server_hostname`, so a
+//!   learner that is not a server cannot take the Raft stream.
 //! - **Start exactly `bootstrap_expect` servers** (`server.md` §3; ruling M4d-Q24). Each server
 //!   initialises Raft with every server it knows. When more than `bootstrap_expect` start
 //!   together, two of them can count different sets and initialise different voter maps, which

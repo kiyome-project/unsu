@@ -416,8 +416,9 @@ impl Reconciler {
 
     /// Moves learner `m` to its gossip address `addr` in place, with `SetNodes`, when this
     /// term's binding shows `m` was that learner at its Raft address (ruling M4d-Q44). Every
-    /// refusal is checked first, and logged once per member and reason; a voter is never moved
-    /// or removed: the operator or autopilot removes it, and it is added again as a learner.
+    /// refusal is checked first, and logged once per member and reason; a voter is never moved,
+    /// nor removed for its new address: the operator or autopilot removes it, and it is added
+    /// again as a learner. Only a leave removes a voter ([`Reconciler::left`]).
     async fn readdress(
         &self,
         m: &MemberView,
@@ -942,7 +943,7 @@ mod tests {
                 .insert("id".into(), uuid::Uuid::from_u128(voter).to_string());
             r.handle(&v, false).await;
             r.handle(&v, false).await;
-            // ruling: M4d-Q44 (b): never moved or removed by gossip.
+            // ruling: M4d-Q44 (b): a new address never moves or removes a voter.
             assert_eq!(addr_of(&s, voter), raft);
             assert!(is_voter(&s, voter));
         });
