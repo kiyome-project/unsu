@@ -1297,12 +1297,14 @@ impl Endpoints for Server {
 mod tests {
     use kiyome_raft::network::{Envelope, Request, write_frame};
     use kiyome_raft::openraft::raft::{AppendEntriesRequest, VoteRequest};
-    use kiyome_raft::openraft::{CommittedLeaderId, LogId, Membership, StoredMembership};
+    use kiyome_raft::openraft::{
+        CommittedLeaderId, Entry, EntryPayload, LogId, Membership, StoredMembership,
+    };
     use tokio::io::AsyncWriteExt as _;
     use unsu_state::KvRead as _;
 
     use super::*;
-    use crate::raft::{set_install_delay, set_sync_dir_fails};
+    use crate::raft::{LogEntry, set_install_delay, set_restore_delay, set_sync_dir_fails};
     use crate::support::{
         Cluster, Opts, PORT, addr, config, env, heal, install, isolate, kv_set, read_all, sim,
         wait_until,
@@ -1521,6 +1523,106 @@ mod tests {
             Ok(())
         });
         sim.run().unwrap();
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_learner_behind_its_committed_log_serves_only_its_leader() {
+        // ruling: M4d-Q96 (amended): the backlog can hold the `Group` entry, and nothing keeps it
+        // from giving the ID between the check of a frame and its Raft call.
+        let (ours, theirs, none) = ([0x61; GROUP_LEN], [0x72; GROUP_LEN], [0; GROUP_LEN]);
+        for (named, voter) in [(true, false), (false, false), (false, true)] {
+            let mut sim = crate::support::sim(60);
+            let c = Cluster::start(&mut sim, 1, &joiner());
+            let logs = crate::support::capture::Logs::default();
+            let lines = logs.clone();
+            sim.client("test", async move {
+                c.started().await?;
+                let s = c.server(1).unwrap();
+                let me = s.metrics().borrow().id;
+                let nodes = [7, 8, me].map(|id| (id, BasicNode::new("s1:8300")));
+                let mut voters = BTreeSet::from([7, 8]);
+                voters.extend(voter.then_some(me));
+                let members = Membership::new(vec![voters], BTreeMap::from(nodes));
+                let bytes = crate::support::archive_with(5, &[("k".into(), b"v".to_vec())]);
+                let (id, len) = (1, bytes.len() as u64);
+                let last = if named {
+                    LogEntry::Group { id: ours }
+                } else {
+                    LogEntry::Restore { id, len }
+                };
+                let part = LogEntry::RestorePart {
+                    id,
+                    offset: 0,
+                    bytes,
+                };
+                let entries: Vec<Entry<TypeConfig>> = [
+                    EntryPayload::Membership(members),
+                    EntryPayload::Normal(part),
+                    // Applied for as long as the test says.
+                    EntryPayload::Normal(LogEntry::Restore { id, len }),
+                    EntryPayload::Normal(last),
+                ]
+                .into_iter()
+                .zip(0..)
+                .map(|(payload, i)| Entry {
+                    log_id: LogId::new(CommittedLeaderId::new(5, 7), i),
+                    payload,
+                })
+                .collect();
+                let last = entries.last().map(|e| e.log_id);
+                let leader = Vote::new_committed(5, 7);
+                let append = |vote, prev_log_id, entries| {
+                    Request::Append(AppendEntriesRequest {
+                        vote,
+                        prev_log_id,
+                        entries,
+                        leader_commit: last,
+                    })
+                };
+                let answered = async |id, request| {
+                    let mut io = send(id, me, request).await?;
+                    crate::support::Result::Ok(!read_all(&mut io).await.0.is_empty())
+                };
+                let applied = || s.0.machine.applied();
+                set_restore_delay(Duration::from_secs(5));
+                assert!(answered(none, append(leader, None, entries)).await?);
+                assert!(applied() < last);
+                if voter {
+                    // Left out, so that elections go on.
+                    let vote = VoteRequest::new(Vote::new(6, 8), last);
+                    assert!(answered(none, Request::Vote(vote)).await?);
+                    assert!(applied() < last);
+                    set_restore_delay(Duration::ZERO);
+                    return Ok(());
+                }
+                // With another ID, and without one.
+                for id in [theirs, none] {
+                    for request in [
+                        Request::Vote(VoteRequest::new(Vote::new(9, 9), last)),
+                        append(Vote::new_committed(9, 9), last, Vec::new()),
+                        Request::Snapshot(install(9, 9, 20, &[9, 8])),
+                    ] {
+                        assert!(!answered(id, request).await?);
+                    }
+                }
+                assert!(answered(none, append(leader, last, Vec::new())).await?);
+                assert_eq!(s.metrics().borrow().vote, leader);
+                assert!(applied() < last);
+                set_restore_delay(Duration::ZERO);
+                wait_until("the backlog", || applied() == last).await?;
+                assert_eq!(s.group(), named.then_some(ours));
+                // Without an ID it may be joining the other group.
+                let vote = Request::Vote(VoteRequest::new(Vote::new(9, 9), last));
+                assert_eq!(answered(theirs, vote).await?, !named);
+                Ok(())
+            });
+            tracing::subscriber::with_default(logs, || sim.run()).unwrap();
+            // Until the ID is known, no line calls the frames foreign.
+            let refused = |l: &&String| l.contains("Raft connection") && l.contains("refused");
+            let lines = lines.lines();
+            assert_eq!(lines.iter().filter(refused).count(), usize::from(named));
+        }
     }
 
     // req: RFT-004

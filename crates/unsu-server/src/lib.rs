@@ -316,7 +316,9 @@
 //!   later (ERROR `Raft connection refused: this voter knows no Raft group ID`) until a server
 //!   that it knows as a member leads. The same holds when `raft/group` could not be written
 //!   (ERROR `Raft group ID not stored`) and the server restarts. Empty its data directory again,
-//!   or give it a new node ID.
+//!   or give it a new node ID. Until a voter without an ID has applied its committed log, which
+//!   can hold the ID, it stays exposed to frames of another group that name a member it knows or
+//!   carry no ID; a server that is no voter serves only its leader in that time.
 //! - **A rebuilt server that bootstraps takes over the live cluster** (ruling M4d-Q88). A server
 //!   started on an empty data directory with `bootstrap = true` or `bootstrap_expect = 1` elects
 //!   itself (`server.md` §3). While its old cluster lives it does not stay beside it: it adds the

@@ -25,7 +25,7 @@ use unsu_rpc::{
 use crate::Server;
 use crate::group::{GroupFile, follows_member, is_voter, serves};
 use crate::grpc_conn::serve_grpc;
-use crate::raft::{TypeConfig, UNSU_RAFT_FRAME};
+use crate::raft::{Machine, TypeConfig, UNSU_RAFT_FRAME};
 use crate::server::Inner;
 use crate::snapshot_conn::serve_snapshot;
 
@@ -162,12 +162,13 @@ impl Serving {
             .ok_or("too many Raft connections from this address")?;
         // (b) The peer's certificate name, before any byte is read (rpc.md §8.3).
         authorize_server_conn(conn.tls.as_ref(), &self.name, self.verify_server_hostname)?;
-        let (raft, group, requests, stop) = self
+        let (raft, machine, group, requests, stop) = self
             .server
             .upgrade()
             .map(|s| {
-                let requests = s.raft_requests.clone();
-                (s.raft.clone(), s.group.clone(), requests, s.stop.clone())
+                let (machine, requests) = (s.machine.clone(), s.raft_requests.clone());
+                let (raft, group) = (s.raft.clone(), s.group.clone());
+                (raft, machine, group, requests, s.stop.clone())
             })
             .ok_or("server stopped")?;
         // (c) The group ID and the length prefix within the handshake timeout.
@@ -225,7 +226,7 @@ impl Serving {
             }
             let request = envelope.request;
             let joining = self
-                .admit(&raft, &group, theirs, conn.peer, &request)
+                .admit(&raft, &machine, &group, theirs, conn.peer, &request)
                 .await?;
             // A task of its own, with all it holds: the deadline of the connection ends neither a
             // long install nor the ID that follows it. The server's stop waits for it.
@@ -253,19 +254,25 @@ impl Serving {
 
     /// Refuses `request` unless [`serves`] lets it (ruling M4d-Q96). For [`run`]: the newest
     /// snapshot of this server, if the request can make it part of the sender's group: it knows no
-    /// ID, the sender has one, and it is no voter yet.
+    /// ID, and it is no voter yet.
+    ///
+    /// The backlog of a server without an ID can hold the `Group` entry, and gives the ID without
+    /// `unnamed`, so also between this check and Raft's turn. A server that is no voter therefore
+    /// serves only its leader until it has applied what is committed: after that nothing commits
+    /// but by a frame, and those wait for `unnamed`. A voter is left out: it would stop elections.
     ///
     /// Not `kiyome_raft::network::serve_with`: the vote in the frame decides before Raft runs.
     async fn admit(
         &self,
         raft: &Raft<TypeConfig>,
+        machine: &Machine,
         group: &GroupFile,
         theirs: Option<[u8; GROUP_LEN]>,
         peer: SocketAddr,
         request: &RaftRequest<TypeConfig>,
     ) -> Result<Option<Meta>, String> {
         let own = group.group().get();
-        if own == theirs {
+        if own.is_some() && own == theirs {
             return Ok(None);
         }
         let me = raft.metrics().borrow().id;
@@ -274,15 +281,23 @@ impl Serving {
             RaftRequest::Vote(rpc) => rpc.vote,
             RaftRequest::Snapshot(rpc) => rpc.vote,
         };
-        let state = raft.with_raft_state(move |st| {
-            let members = st.membership_state.effective().membership();
-            let joining = own.is_none() && !is_voter(members, me);
-            let served = serves(own, theirs, vote.leader_id.node_id, members, me);
-            (served, joining.then(|| st.snapshot_meta.clone()))
+        let state = raft.with_raft_state(|st| {
+            let members = Arc::clone(st.membership_state.effective());
+            let snapshot = st.snapshot_meta.clone();
+            (members, *st.vote_ref(), st.committed, snapshot)
         });
-        let (served, joining) = state.await.map_err(|e| e.to_string())?;
-        if served {
-            return Ok(joining);
+        let (members, current, committed, snapshot) = state.await.map_err(|e| e.to_string())?;
+        let members = members.membership();
+        // The ID last: a `Group` entry gives it before it counts as applied.
+        let behind = committed > machine.applied();
+        let own = group.group().get();
+        let joining = own.is_none() && !is_voter(members, me);
+        if joining && behind && vote != current {
+            // unsu text
+            return Err("not this server's leader, and its log is not applied yet".to_owned());
+        }
+        if serves(own, theirs, vote.leader_id.node_id, members, me) {
+            return Ok(joining.then_some(snapshot));
         }
         Err(self.other_group(peer, own, theirs))
     }
