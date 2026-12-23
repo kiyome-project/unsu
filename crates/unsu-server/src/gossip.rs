@@ -673,6 +673,7 @@ impl<T: Transport> Membership<T> {
     /// Stops both pools and the pump. Call it after every other `Arc` of the pools is
     /// dropped; a pool still shared is only stopped, without waiting for it. Returns whether
     /// every pool was waited for.
+    #[must_use = "false means a pool was still shared and is not waited for"]
     pub async fn shutdown(self) -> bool {
         let mut waited = true;
         for (pool, name) in [(Some(self.lan), "LAN"), (self.wan, "WAN")] {
