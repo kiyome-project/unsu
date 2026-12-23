@@ -1,0 +1,34 @@
+M4d task 1 observations of the Consul 2.1.1 reference binary, recorded for docs/protocol/rpc.md (8.7, 9.19), gossip.md (4) and
+config.md (9.9, 9.10) on 2026-12-23 by the protocol team. Black-box runs only: no Consul source, release notes or changelogs were read.
+
+Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (as devenv/compose.yaml)
+Probe image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d (3.15-slim; python -I,
+  standard library only)
+Mimic build: the dev image of devenv/image.lock, `run.sh build` (cargo --offline from the shared crate cache, the workspace Cargo.lock
+  copied beside mimic/Cargo.toml; kiyome-crates v0.8.1). The binary stays in WORK and is not committed.
+Networks: podman --internal, static addresses, joins by address, nothing published, no container on a network with egress:
+  unsu_m4d1   10.89.250.0/24  every item (servers .11-.14, mimics .40 and .41, probe .50, item d server .60)
+  unsu_m4d1b  10.89.251.0/24  item d only
+  unsu_m4d1c  10.89.252.0/24  item d only
+  (An early round used 10.89.246.0/24, 10.89.247.0/24 and 100.64.0.0/24, also --internal. It was torn down and discarded after the
+  coordinator's range correction. None of its output is committed.)
+Containers: all named m4d1-*; the mimic and its port-8300 listener run in one container (m4d1-m4d-mimic, m4d1-m4d-mimic-c).
+Clocks: host clock; every time is UTC.
+
+run.sh ITEM RUN   ITEM a | b | c | d (or `build`); writes logs/ITEM-RUN.txt (item b also logs/b-RUN-mimic.txt, the mimic container's
+                  output: the listener's line per connection, with every byte received in its first 2 s, and the mimic's own lines)
+m4d_probe.py      `raw` (msgpack-RPC with exact body bytes) and `listen` (the recording listener); imports
+                  fixtures/wire/rpc-port/rpc_probe.py and .../rpc-behaviour/m4c_probe.py
+mimic/            the mimic member: a kiyome-gossip pool with the tags of a fixtures/wire/gossip/*-tags.json file, minus `bootstrap`,
+                  plus KEY=VALUE pairs; it leaves gracefully after LIVE seconds
+teardown.sh       removes the containers m4d1-* and the networks unsu_m4d1, unsu_m4d1b, unsu_m4d1c, and nothing else
+
+Runs: two of each item (a-1, a-2, b-1, b-2, c-1, c-2, d-1, d-2), each on fresh containers. b-1 and c-1 were recorded again with the
+final script after its last change, which made the item b sample times absolute and the item c poll finer. The earlier takes are
+not kept. teardown.sh runs at the start and the end of every run.
+
+Known limits:
+- Item b: the members list is read on s1 only. The 2 s read window of the listener bounds what one connection shows.
+- Item c: podman wait adds up to a few seconds; the exit time is also in the stopped server's own log lines (Caught ... Exit code).
+  The members poll starts after the exit, so a `leaving` status during a graceful leave is not seen.
+- Item d: all three networks are RFC 1918; 100.64.0.0/24 (the brief's third range) is not in the committed runs (see config.md 9.10).

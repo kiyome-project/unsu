@@ -1,0 +1,86 @@
+# 00:42:19.187 d (d1): networks attached in the order unsu_m4d1 unsu_m4d1b
+# 00:42:19.277 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth1    inet 10.89.251.60/24 brd 10.89.251.255 scope global eth1\       valid_lft forever preferred_lft forever
+2: eth1    inet6 fe80::dc59:5eff:fe1b:1cd7/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth0    inet 10.89.250.60/24 brd 10.89.250.255 scope global eth0\       valid_lft forever preferred_lft forever
+3: eth0    inet6 fe80::a0e5:5aff:fe0e:c8e6/64 scope link tentative \       valid_lft forever preferred_lft forever
+-- ip route
+10.89.250.0/24 dev eth0 scope link  src 10.89.250.60 
+10.89.251.0/24 dev eth1 scope link  src 10.89.251.60 
+==> Multiple private IPv4 addresses found. Please configure one with 'bind' and/or 'advertise'.
+# 00:42:27.975 d (d2): networks attached in the order unsu_m4d1b unsu_m4d1
+# 00:42:28.062 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 10.89.251.60/24 brd 10.89.251.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::d855:3ff:fe84:bce/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth1    inet 10.89.250.60/24 brd 10.89.250.255 scope global eth1\       valid_lft forever preferred_lft forever
+3: eth1    inet6 fe80::d8ed:f4ff:fec2:513a/64 scope link tentative \       valid_lft forever preferred_lft forever
+-- ip route
+10.89.250.0/24 dev eth1 scope link  src 10.89.250.60 
+10.89.251.0/24 dev eth0 scope link  src 10.89.251.60 
+==> Multiple private IPv4 addresses found. Please configure one with 'bind' and/or 'advertise'.
+# 00:42:36.752 d (d3): networks attached in the order unsu_m4d1c unsu_m4d1 unsu_m4d1b
+# 00:42:36.843 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 10.89.252.60/24 brd 10.89.252.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::c462:7ff:fecf:7b2e/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth1    inet 10.89.250.60/24 brd 10.89.250.255 scope global eth1\       valid_lft forever preferred_lft forever
+3: eth1    inet6 fe80::3055:23ff:fead:f769/64 scope link tentative \       valid_lft forever preferred_lft forever
+4: eth2    inet 10.89.251.60/24 brd 10.89.251.255 scope global eth2\       valid_lft forever preferred_lft forever
+4: eth2    inet6 fe80::646c:16ff:fee9:a078/64 scope link tentative \       valid_lft forever preferred_lft forever
+-- ip route
+10.89.250.0/24 dev eth1 scope link  src 10.89.250.60 
+10.89.251.0/24 dev eth2 scope link  src 10.89.251.60 
+10.89.252.0/24 dev eth0 scope link  src 10.89.252.60 
+==> Multiple private IPv4 addresses found. Please configure one with 'bind' and/or 'advertise'.
+# 00:42:37.034 d4 (control): only unsu_m4d1
+# 00:42:45.364 d (d4): networks attached in the order unsu_m4d1 
+# 00:42:45.459 state running exit 0
+{"AdvertiseAddrLAN":"10.89.250.60","AdvertiseAddrWAN":"10.89.250.60","BindAddr":"0.0.0.0","SerfAdvertiseAddrLAN":"tcp://10.89.250.60:8301","RPCAdvertiseAddr":"tcp://10.89.250.60:8300","MemberAddr":"10.89.250.60"}
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 10.89.250.60/24 brd 10.89.250.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::24d6:9dff:fed9:be2d/64 scope link tentative \       valid_lft forever preferred_lft forever
+-- ip route
+10.89.250.0/24 dev eth0 scope link  src 10.89.250.60 
+==> Starting Consul agent...
+               Version: '2.1.1'
+            Build Date: '2026-11-30 11:31:51 +0000 UTC'
+               Node ID: '00000000-0000-4000-8000-000000000060'
+             Node name: 'd'
+            Datacenter: 'unsu-ref' (Segment: '<all>')
+                Server: true (Bootstrap: true)
+           Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+          Cluster Addr: 10.89.250.60 (LAN: 8301, WAN: 8302)
+     Gossip Encryption: false
+      Auto-Encrypt-TLS: false
+           ACL Enabled: false
+     Reporting Enabled: false
+    ACL Default Policy: allow
+             HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+              gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+      Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+
+==> Log data will now stream in as it occurs:
+
+2026-12-23T00:42:37.428Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-23T00:42:37.428Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+2026-12-23T00:42:37.436Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-23T00:42:37.436Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+2026-12-23T00:42:37.443Z [INFO]  agent.server.raft: initial configuration: index=1 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000060 Address:10.89.250.60:8300}]"
+2026-12-23T00:42:37.443Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.250.60:8300 [Follower]" leader-address= leader-id=
+2026-12-23T00:42:37.444Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: d.unsu-ref 10.89.250.60
+2026-12-23T00:42:37.444Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: d 10.89.250.60
+2026-12-23T00:42:37.444Z [INFO]  agent.router: Initializing LAN area manager
+2026-12-23T00:42:37.444Z [INFO]  agent.server: Adding LAN server: server="d (Addr: tcp/10.89.250.60:8300) (DC: unsu-ref)"
+2026-12-23T00:42:37.444Z [INFO]  agent.server: Handled event for server in area: event=member-join server=d.unsu-ref area=wan
+2026-12-23T00:42:37.445Z [INFO]  agent.server.autopilot: reconciliation now disabled
+2026-12-23T00:42:37.446Z [INFO]  agent.server.cert-manager: initialized server certificate management

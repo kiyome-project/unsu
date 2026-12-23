@@ -1,0 +1,169 @@
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s2    00000000-0000-4000-8000-000000000012  10.89.250.12:8300  leader    true   3             25            -
+s1    00000000-0000-4000-8000-000000000011  10.89.250.11:8300  follower  true   3             25            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.250.13:8300  follower  true   3             25            0 commits
+# 00:41:25.433 leader 10.89.250.12, follower 10.89.250.11
+# 00:41:25.436 a1. Status.RaftStats on the leader: nil body, {}, Datacenter other, Datacenter unsu-ref
+== Status.RaftStats body c0
+request hex 82a353657101ad536572766963654d6574686f64b05374617475732e526166745374617473c0
+reply after 0.001 s
+reply header hex 83a54572726f72a0a353657101ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 1, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374a130a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "0", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"0\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+== Status.RaftStats body 80
+request hex 82a353657102ad536572766963654d6574686f64b05374617475732e52616674537461747380
+reply after 0.001 s
+reply header hex 83a54572726f72a0a353657102ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 2, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374a130a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "0", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"0\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+== Status.RaftStats body 81aa4461746163656e746572a56f74686572
+request hex 82a353657103ad536572766963654d6574686f64b05374617475732e52616674537461747381aa4461746163656e746572a56f74686572
+reply after 0.001 s
+reply header hex 83a54572726f72a0a353657103ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 3, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374a130a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "0", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"0\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+== Status.RaftStats body 81aa4461746163656e746572a8756e73752d726566
+request hex 82a353657104ad536572766963654d6574686f64b05374617475732e52616674537461747381aa4461746163656e746572a8756e73752d726566
+reply after 0.000 s
+reply header hex 83a54572726f72a0a353657104ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 4, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374a130a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "0", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"0\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+# 00:41:25.817 a2. the same on a follower
+== Status.RaftStats body c0
+request hex 82a353657101ad536572766963654d6574686f64b05374617475732e526166745374617473c0
+reply after 0.001 s
+reply header hex 83a54572726f72a0a353657101ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 1, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374ab31302e3837323637336d73a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "10.872673ms", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"10.872673ms\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+== Status.RaftStats body 80
+request hex 82a353657102ad536572766963654d6574686f64b05374617475732e52616674537461747380
+reply after 0.000 s
+reply header hex 83a54572726f72a0a353657102ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 2, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374ab31312e3631303738356d73a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "11.610785ms", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"11.610785ms\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+== Status.RaftStats body 81aa4461746163656e746572a56f74686572
+request hex 82a353657103ad536572766963654d6574686f64b05374617475732e52616674537461747381aa4461746163656e746572a56f74686572
+reply after 0.000 s
+reply header hex 83a54572726f72a0a353657103ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 3, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374ab31322e3036303231346d73a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "12.060214ms", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"12.060214ms\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+== Status.RaftStats body 81aa4461746163656e746572a8756e73752d726566
+request hex 82a353657104ad536572766963654d6574686f64b05374617475732e52616674537461747381aa4461746163656e746572a8756e73752d726566
+reply after 0.000 s
+reply header hex 83a54572726f72a0a353657104ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 4, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374ab31322e3434363239366d73a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "12.446296ms", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"12.446296ms\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+# 00:41:26.180 a3. 5 s later, nil body on the leader and the follower again
+== Status.RaftStats body c0
+request hex 82a353657101ad536572766963654d6574686f64b05374617475732e526166745374617473c0
+reply after 0.000 s
+reply header hex 83a54572726f72a0a353657101ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 1, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374a130a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "0", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"0\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+== Status.RaftStats body c0
+request hex 82a353657101ad536572766963654d6574686f64b05374617475732e526166745374617473c0
+reply after 0.001 s
+reply header hex 83a54572726f72a0a353657101ad536572766963654d6574686f64b05374617475732e526166745374617473
+reply header {"Error": "", "Seq": 1, "ServiceMethod": "Status.RaftStats"}
+reply body hex 83ab4c617374436f6e74616374aa362e3734373233396d73a94c617374496e6465781aa84c6173745465726d02
+reply body {"LastContact": "6.747239ms", "LastIndex": 26, "LastTerm": 2}
+reply body with msgpack formats:
+{
+ "(fmt)": "fixmap",
+ "LastContact": "fixstr \"6.747239ms\"",
+ "LastIndex": "positive fixint 26",
+ "LastTerm": "positive fixint 2"
+}
+# 00:41:32.036 a4. the follower's view in consul info (raft section)
+raft:
+	applied_index = 26
+	commit_index = 26
+	fsm_pending = 0
+	last_contact = 2.894842ms
+	last_log_index = 26
+	last_log_term = 2
+	last_snapshot_index = 0
+	last_snapshot_term = 0
+	latest_configuration = [{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.250.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000012 Address:10.89.250.12:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.250.13:8300}]
+	latest_configuration_index = 0
+	num_peers = 2
+	protocol_version = 3
+	protocol_version_max = 3
+	protocol_version_min = 0
+	snapshot_version_max = 1
+	snapshot_version_min = 0
+	state = Follower
+	term = 2
+runtime:
