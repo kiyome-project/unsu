@@ -179,10 +179,12 @@
 #[cfg(test)]
 extern crate self as unsu_server;
 
+mod bootstrap;
 mod endpoints;
 mod forward;
 mod gossip;
 mod grpc_conn;
+mod join;
 mod leader;
 mod listen;
 mod node;

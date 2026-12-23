@@ -1,6 +1,7 @@
 //! A server node: the Raft server, the gossip pools and the leader loop under one supervisor
 //! (spec 03 §3; rulings M4d-Q28, Q31).
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -8,10 +9,12 @@ use kiyome_core::{Env, IdGen, ShutdownError, Supervisor};
 use kiyome_gossip::Transport;
 use kiyome_rpc::Net;
 use tokio::sync::watch;
-use tracing::warn;
+use tracing::{error, warn};
 use unsu_config::Config;
 
+use crate::bootstrap::{ExpectCtx, expect};
 use crate::gossip::{GossipOptions, Membership, gossip_options};
+use crate::join::retry_join;
 use crate::leader::{LeaderCtx, LeaderState, Members, leader_loop};
 use crate::server::{Bootstrap, Server, ServerOptions, StartError};
 
@@ -48,12 +51,20 @@ pub struct NodeOptions {
 
 impl NodeOptions {
     /// The options of `cfg`: [`ServerOptions::from_config`], with [`Bootstrap::Single`] for
-    /// `bootstrap_expect = 1` (ruling M4d-Q24), and [`gossip_options`] advertised at the same IP
-    /// as the RPC address.
+    /// `bootstrap_expect = 1` and [`Bootstrap::None`] with `expect` for 2 and more (ruling
+    /// M4d-Q24), and [`gossip_options`] advertised at the same IP as the RPC address.
     ///
     /// # Errors
-    /// [`StartError`] as [`ServerOptions::from_config`] and [`gossip_options`] give it.
+    /// [`StartError::CloudAutoJoin`] for a `retry_join` entry with a `provider=` key, before
+    /// anything is written (ruling M4d-Q26); else [`StartError`] as
+    /// [`ServerOptions::from_config`] and [`gossip_options`] give it.
     pub fn from_config(cfg: Arc<Config>, ids: &dyn IdGen) -> Result<Self, StartError> {
+        // ruling: M4d-Q26: a cloud auto-join entry is space-separated `key=value` pairs, in any
+        // order, so `provider=` is looked for in every word, not only the first.
+        let cloud = |e: &String| e.split_whitespace().any(|w| w.starts_with("provider="));
+        if cfg.retry_join.iter().any(cloud) {
+            return Err(StartError::CloudAutoJoin);
+        }
         let mut server = ServerOptions::from_config(cfg, ids)?;
         let cfg = Arc::clone(&server.config);
         if cfg.bootstrap_expect == 1 {
@@ -85,18 +96,24 @@ struct Inner<T: Transport> {
     server: Server,
     membership: Membership<T>,
     env: Env,
-    /// The children `membership` and `leader` (ruling M4d-Q28); Task 11 adds `bootstrap` and
-    /// `join`.
+    /// The children `membership`, `leader`, `bootstrap` and `join` (ruling M4d-Q28).
     root: Supervisor,
     leader: Supervisor,
+    /// `bootstrap_expect` and `retry_join`: they hold the LAN pool, so they stop before it
+    /// (ruling M4d-Q31).
+    bootstrap: Supervisor,
+    join: Supervisor,
     state: Arc<LeaderState>,
-    fatal: watch::Sender<Option<String>>,
+    fatal: Arc<watch::Sender<Option<String>>>,
+    /// The `retry_join` attempts so far.
+    attempts: Arc<AtomicU64>,
     log: Arc<Mutex<Vec<String>>>,
 }
 
 impl<T: Transport> ServerNode<T> {
     /// Starts the Raft server on `rpc`, then the gossip pools on `gossip`, then the leader
-    /// loop. A pool that does not start shuts the server down again.
+    /// loop, `bootstrap_expect` when it is 2 or more (`server.md` §3) and `retry_join` when it
+    /// has entries. A pool that does not start shuts the server down again.
     ///
     /// # Errors
     /// [`StartError`] from [`Server::start`] or [`Membership::start`].
@@ -138,14 +155,51 @@ impl<T: Transport> ServerNode<T> {
         };
         let l = leader.clone();
         drop(leader.spawn(|_| leader_loop(ctx, l)));
+        let bootstrap = root.child("bootstrap");
+        if opts.expect >= 2 {
+            let ctx = ExpectCtx {
+                server: server.clone(),
+                lan: Arc::clone(membership.lan()) as _,
+                events: membership.subscribe(),
+                expect: opts.expect,
+                clock: Arc::clone(env.clock()),
+            };
+            drop(bootstrap.spawn(|stop| async move {
+                tokio::select! {
+                    () = stop.cancelled() => {}
+                    () = expect(ctx) => {}
+                }
+            }));
+        }
+        let join = root.child("join");
+        let fatal = Arc::new(watch::Sender::new(None));
+        let attempts = Arc::new(AtomicU64::new(0));
+        if !opts.retry_join.is_empty() {
+            let (pool, clock) = (Arc::clone(membership.lan()), Arc::clone(env.clock()));
+            let (fatal, attempts) = (Arc::clone(&fatal), Arc::clone(&attempts));
+            let (addrs, interval, max) = (opts.retry_join, opts.retry_interval, opts.retry_max);
+            drop(join.spawn(|stop| async move {
+                let joined = tokio::select! {
+                    () = stop.cancelled() => return,
+                    r = retry_join(&*pool, &addrs, interval, max, &*clock, &attempts) => r,
+                };
+                if let Err(e) = joined {
+                    error!(error = %e, "Retry join failed"); // config.md §9.2
+                    fatal.send_replace(Some(e));
+                }
+            }));
+        }
         Ok(Self(Arc::new(Inner {
             server,
             membership,
             env,
             root,
             leader,
+            bootstrap,
+            join,
             state,
-            fatal: watch::Sender::new(None),
+            fatal,
+            attempts,
             log: Arc::default(),
         })))
     }
@@ -162,10 +216,18 @@ impl<T: Transport> ServerNode<T> {
         &self.0.membership
     }
 
-    /// Why the node must exit, once it must (retry-join exhaustion, Task 11).
+    /// Why the node must exit, once it must: `retry_join` ran out of attempts (`config.md`
+    /// §9.2).
     #[must_use]
     pub fn fatal(&self) -> watch::Receiver<Option<String>> {
         self.0.fatal.subscribe()
+    }
+
+    /// Test hook: the `retry_join` attempts so far.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn join_attempts(&self) -> u64 {
+        self.0.attempts.load(Ordering::SeqCst)
     }
 
     /// Test hook: the leader subsystems running now, in start order.
@@ -184,20 +246,14 @@ impl<T: Transport> ServerNode<T> {
     #[doc(hidden)]
     #[must_use]
     pub fn establishments(&self) -> u64 {
-        self.0
-            .state
-            .establishments
-            .load(std::sync::atomic::Ordering::SeqCst)
+        self.0.state.establishments.load(Ordering::SeqCst)
     }
 
     /// Test hook: how many full reconciles this node ran as leader (`server.md` §5.5).
     #[doc(hidden)]
     #[must_use]
     pub fn reconciles(&self) -> u64 {
-        self.0
-            .state
-            .reconciles
-            .load(std::sync::atomic::Ordering::SeqCst)
+        self.0.state.reconciles.load(Ordering::SeqCst)
     }
 
     /// Test hook: the steps [`ServerNode::shutdown`] finished, in order.
@@ -208,7 +264,7 @@ impl<T: Transport> ServerNode<T> {
     }
 
     /// Stops the node one child at a time (ruling M4d-Q31): the leader loop and its
-    /// subsystems; with `leave`, a graceful leave of both pools; the server (drain, then Raft);
+    /// subsystems; `bootstrap_expect` and `retry_join`; with `leave`, a graceful leave of both pools; the server (drain, then Raft);
     /// the pools; then the root supervisor with whatever is left. The pools are waited for
     /// only when this is the last handle; otherwise they are only stopped.
     pub async fn shutdown(self, leave: bool) {
@@ -229,6 +285,12 @@ impl<T: Transport> ServerNode<T> {
         let (clock, root) = (Arc::clone(self.0.env.clock()), self.0.root.clone());
         let stopped = self.0.leader.shutdown(&*clock, SHUTDOWN_GRACE).await;
         log(supervisor("leader", stopped));
+        for (name, child) in [("bootstrap", &self.0.bootstrap), ("join", &self.0.join)] {
+            log(supervisor(
+                name,
+                child.shutdown(&*clock, SHUTDOWN_GRACE).await,
+            ));
+        }
         if leave {
             self.0.membership.leave().await;
             log("leave".into());

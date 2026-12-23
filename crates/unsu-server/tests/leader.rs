@@ -161,6 +161,8 @@ fn shutdown_stops_the_leader_loop_first() -> Result {
             *log.lock().unwrap(),
             [
                 "leader: drained",
+                "bootstrap: drained",
+                "join: drained",
                 "leave",
                 "server",
                 "pools",
@@ -184,7 +186,14 @@ fn shutdown_stops_the_leader_loop_first() -> Result {
         c.shutdown_node(l, false).await?;
         assert_eq!(
             *log.lock().unwrap(),
-            ["leader: drained", "server", "pools", "root: drained"]
+            [
+                "leader: drained",
+                "bootstrap: drained",
+                "join: drained",
+                "server",
+                "pools",
+                "root: drained"
+            ]
         );
         Ok(())
     });

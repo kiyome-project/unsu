@@ -1,0 +1,394 @@
+//! `bootstrap_expect` (Task 11): servers wait for the expected number of unsu servers, ask each
+//! other for their Raft peers, and initialise Raft with one identical voter map (`server.md` §3;
+//! rulings M4d-Q24, Q34).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)] // test-only crate
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use kiyome_gossip::{MemberStatus, Pool, TurmoilTransport};
+use kiyome_raft::openraft::ServerState;
+use kiyome_testkit::SeqIdGen;
+use serde_json::Value;
+use support::{
+    Cluster, NodeOpts, Result, SERF_LAN, call, capture, config, env, host, ip_addr, node_uuid, sim,
+    wait_until,
+};
+use tokio_util::sync::CancellationToken;
+use unsu_server::{Bootstrap, NodeOptions, gossip_options};
+
+/// `GET /v1/agent/members` of a 2.1.1 server, LAN pool (`gossip.md` §4).
+const SERVER_TAGS: &str =
+    include_str!("../../../fixtures/wire/gossip/consul-2.1.1-lan-server-tags.json");
+
+// server.md §3
+const RAFT_DATA: &str = "Raft data found, disabling bootstrap mode";
+const CONFLICT: &str =
+    "Member has a conflicting expect value. All nodes should expect the same number.";
+const BOOTSTRAP_MEMBER: &str = "Member has bootstrap mode. Expect disabled.";
+const EXISTING: &str = "Existing Raft peers reported by server, disabling bootstrap mode";
+const FOUND: &str = "Found expected number of peers, attempting bootstrap";
+
+const S: Duration = Duration::from_secs(1);
+
+/// `n` servers with `bootstrap_expect` `expect`, hosts 2.. retry-joining host 1 every second.
+fn expecting(n: usize, expect: u32) -> NodeOpts {
+    NodeOpts {
+        n,
+        expect,
+        retry_join_to_first: true,
+        hcl: "retry_interval = \"1s\"".into(),
+        ..NodeOpts::default()
+    }
+}
+
+/// Polls `cond` every 10 ms for at most `limit` of simulated time.
+async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool) -> Result {
+    let end = tokio::time::Instant::now() + limit;
+    while tokio::time::Instant::now() < end {
+        if cond() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Err(format!("not within {limit:?}: {what}").into())
+}
+
+/// Sleeps until `t` into the simulation.
+async fn until(t: Duration) {
+    let now = turmoil::sim_elapsed().unwrap();
+    tokio::time::sleep(t.saturating_sub(now)).await;
+}
+
+/// The hosts among `among` that lead now.
+fn leaders(c: &Cluster, among: &[usize]) -> Vec<usize> {
+    let leads = |i: &usize| {
+        c.server(*i)
+            .is_some_and(|s| s.metrics().borrow().state == ServerState::Leader)
+    };
+    among.iter().copied().filter(leads).collect()
+}
+
+/// No host of `among` knows a leader.
+fn leaderless(c: &Cluster, among: &[usize]) -> bool {
+    among
+        .iter()
+        .all(|i| c.server(*i).is_some_and(|s| s.leader_addr().is_none()))
+}
+
+/// The alive members host `i`'s LAN pool lists.
+fn alive(c: &Cluster, i: usize) -> usize {
+    c.node(i).map_or(0, |n| {
+        let m = n.membership().lan().members();
+        m.iter().filter(|m| m.status == MemberStatus::Alive).count()
+    })
+}
+
+async fn peers(i: usize) -> Vec<String> {
+    call(&ip_addr(i), "Status.Peers").await
+}
+
+/// How many captured lines contain `text`.
+fn count(logs: &capture::Logs, text: &str) -> usize {
+    logs.lines().iter().filter(|l| l.contains(text)).count()
+}
+
+/// The fixture server's tags with node ID `node_uuid(id)`, changed by `edit`.
+fn server_tags(
+    id: usize,
+    edit: impl FnOnce(&mut BTreeMap<String, String>),
+) -> BTreeMap<String, String> {
+    let v: Value = serde_json::from_str(SERVER_TAGS).unwrap();
+    let mut t: BTreeMap<String, String> =
+        serde_json::from_value(v["member"]["Tags"].clone()).unwrap();
+    t.insert("id".into(), node_uuid(id).to_string());
+    edit(&mut t);
+    t
+}
+
+/// A member that is only a LAN pool on host `name`, with `tags`; it joins host 1 at once.
+fn member(
+    sim: &mut turmoil::Sim<'_>,
+    name: &'static str,
+    id: usize,
+    tags: BTreeMap<String, String>,
+) {
+    sim.host(name, move || {
+        let tags = tags.clone();
+        async move {
+            let ip = turmoil::lookup(name);
+            let dir = tempfile::tempdir()?;
+            let cfg = config(
+                dir.path(),
+                "",
+                &format!("node_name = \"{name}\"\nbind_addr = \"{ip}\"\n"),
+            );
+            let mut lan = gossip_options(&cfg, node_uuid(id), ip)?.lan;
+            lan.serf.tags = tags;
+            (lan.snapshot_path, lan.keyring_path) = (None, None);
+            let (pool, _events) = Pool::start(
+                TurmoilTransport,
+                turmoil::net::UdpSocket::bind(("0.0.0.0", SERF_LAN)).await?,
+                turmoil::net::TcpListener::bind(("0.0.0.0", SERF_LAN)).await?,
+                lan,
+                env(id),
+                CancellationToken::new(),
+            )
+            .await?;
+            let to = [format!("{}:{SERF_LAN}", turmoil::lookup(host(1)))];
+            while pool.join(&to).await.is_err() {
+                tokio::time::sleep(S).await;
+            }
+            std::future::pending::<()>().await;
+            Ok(())
+        }
+    });
+}
+
+// req: RFT-004
+#[test]
+fn three_servers_with_expect_3_elect_one_leader() -> Result {
+    let mut sim = sim(60);
+    let c = Cluster::start_nodes(&mut sim, &expecting(3, 3));
+    sim.client("test", async move {
+        c.started().await?;
+        within(30 * S, "one leader", || leaders(&c, &c.all()).len() == 1).await?;
+        let first = peers(1).await;
+        assert_eq!(first.len(), 3, "{first:?}");
+        for i in c.all() {
+            assert!(first.contains(&ip_addr(i)), "{first:?}");
+            assert_eq!(peers(i).await, first, "s{i}");
+            assert_eq!(c.server(i).unwrap().peers(), first, "s{i}: all voters");
+        }
+        assert_eq!(leaders(&c, &c.all()).len(), 1);
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004
+#[test]
+fn two_of_three_do_not_bootstrap() -> Result {
+    let mut sim = sim(100);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            start_after: vec![Duration::ZERO, Duration::ZERO, 60 * S],
+            ..expecting(3, 3)
+        },
+    );
+    sim.client("test", async move {
+        until(30 * S).await;
+        assert_eq!(alive(&c, 1), 2);
+        assert!(leaderless(&c, &[1, 2]));
+        assert_eq!(peers(1).await, Vec::<String>::new());
+        assert_eq!(peers(2).await, Vec::<String>::new());
+        within(60 * S, "a leader by 90 s", || {
+            leaders(&c, &c.all()).len() == 1
+        })
+        .await?;
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004
+#[test]
+fn mismatched_expect_does_not_bootstrap() -> Result {
+    let logs = capture::Logs::default();
+    let mut sim = sim(60);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            host_hcl: vec![String::new(), String::new(), "bootstrap_expect = 2".into()],
+            ..expecting(3, 3)
+        },
+    );
+    sim.client("test", async move {
+        c.started().await?;
+        wait_until("three members", || alive(&c, 1) == 3).await?;
+        until(40 * S).await;
+        assert!(leaderless(&c, &c.all()));
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    assert!(count(&logs, CONFLICT) > 0);
+    assert_eq!(count(&logs, FOUND), 0);
+    Ok(())
+}
+
+// req: RFT-004
+#[test]
+fn restart_with_data_skips_bootstrap() {
+    let logs = capture::Logs::default();
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &expecting(3, 3));
+    let (h, l) = (c.clone(), logs.clone());
+    sim.client("test", async move {
+        h.started().await?;
+        h.wait_leader(&h.all()).await?;
+        let before = peers(1).await;
+        let seen = count(&l, RAFT_DATA);
+        for i in h.all() {
+            h.restart_node(i);
+        }
+        wait_until("every host restarted", || {
+            h.all().iter().all(|i| h.starts(*i) == 2)
+        })
+        .await?;
+        h.wait_leader(&h.all()).await?;
+        assert_eq!(count(&l, RAFT_DATA), seen + 3);
+        for i in h.all() {
+            assert_eq!(peers(i).await, before, "s{i}");
+        }
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || c.run(&mut sim));
+}
+
+// req: RFT-004
+#[test]
+fn server_joining_a_running_cluster_does_not_bootstrap() -> Result {
+    let logs = capture::Logs::default();
+    let mut sim = sim(90);
+    let opts = NodeOpts {
+        start_after: vec![Duration::ZERO, Duration::ZERO, Duration::ZERO, 20 * S],
+        ..expecting(3, 3)
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    let l = logs.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        // The first three may have logged it while forming the cluster.
+        until(19 * S).await;
+        let seen = count(&l, EXISTING);
+        let id = node_uuid(4).as_u128();
+        let s = c.server(leader).unwrap();
+        within(60 * S, "s4 is a learner", || {
+            let m = s.metrics();
+            let m = m.borrow();
+            let members = m.membership_config.membership();
+            members.learner_ids().any(|i| i == id)
+        })
+        .await?;
+        assert_eq!(count(&l, EXISTING), seen + 1);
+        let voters = s.peers();
+        assert!(!voters.contains(&ip_addr(4)), "{voters:?}");
+        assert_eq!(voters.len(), 3);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || sim.run())
+}
+
+// req: RFT-004
+#[test]
+fn bootstrap_member_disables_expect() -> Result {
+    let logs = capture::Logs::default();
+    let mut sim = sim(60);
+    let c = Cluster::start_nodes(&mut sim, &expecting(1, 3));
+    // The fixture server has the `bootstrap` tag; `unsu` makes it a valid unsu server.
+    member(
+        &mut sim,
+        "b1",
+        50,
+        server_tags(50, |t| {
+            t.insert("unsu".into(), "0.1.0".into());
+        }),
+    );
+    sim.client("test", async move {
+        c.started().await?;
+        wait_until("b1 is a member", || alive(&c, 1) == 2).await?;
+        until(30 * S).await;
+        assert!(leaderless(&c, &[1]));
+        assert_eq!(peers(1).await, Vec::<String>::new());
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    assert_eq!(count(&logs, BOOTSTRAP_MEMBER), 1);
+    assert_eq!(count(&logs, FOUND), 0);
+    Ok(())
+}
+
+// req: RFT-004
+#[test]
+fn expect_1_is_bootstrap() -> Result {
+    let dir = tempfile::tempdir()?;
+    let opts = NodeOptions::from_config(
+        config(dir.path(), "", "bootstrap_expect = 1"),
+        &SeqIdGen::default(),
+    )?;
+    assert_eq!(opts.server.bootstrap, Bootstrap::Single);
+
+    let mut sim = sim(60);
+    let c = Cluster::start_nodes(&mut sim, &expecting(1, 1));
+    sim.client("test", async move {
+        c.started().await?;
+        assert_eq!(c.wait_leader(&[1]).await?, 1);
+        assert_eq!(peers(1).await, [ip_addr(1)]);
+        Ok(())
+    });
+    sim.run()
+}
+
+/// Two unsu servers expecting 3, and `name` with `tags` as the third member: it must not count.
+fn third_does_not_count(name: &'static str, tags: BTreeMap<String, String>) -> Result {
+    let logs = capture::Logs::default();
+    let mut sim = sim(60);
+    // The member joins first, so the join of s2 makes both servers try with it listed.
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            start_after: vec![Duration::ZERO, 5 * S],
+            ..expecting(2, 3)
+        },
+    );
+    member(&mut sim, name, 50, tags);
+    sim.client("test", async move {
+        c.started().await?;
+        wait_until("three members", || alive(&c, 1) == 3 && alive(&c, 2) == 3).await?;
+        until(30 * S).await;
+        assert!(leaderless(&c, &c.all()));
+        assert_eq!(peers(1).await, Vec::<String>::new());
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    // Counted, the member would be asked for its peers and never answer.
+    assert_eq!(count(&logs, "Status.Peers"), 0);
+    assert_eq!(count(&logs, FOUND), 0);
+    Ok(())
+}
+
+// req: WIRE-005
+#[test]
+fn go_servers_do_not_count_toward_expect() -> Result {
+    third_does_not_count(
+        "g1",
+        server_tags(50, |t| {
+            t.remove("bootstrap");
+            t.insert("expect".into(), "3".into());
+        }),
+    )
+}
+
+// req: RFT-004
+#[test]
+fn malformed_expect_is_not_counted() -> Result {
+    third_does_not_count(
+        "m1",
+        server_tags(50, |t| {
+            t.remove("bootstrap");
+            t.insert("unsu".into(), "0.1.0".into());
+            t.insert("expect".into(), "x".into());
+        }),
+    )
+}

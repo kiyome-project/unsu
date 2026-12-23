@@ -553,7 +553,7 @@ pub struct NodeOpts {
     pub retry_join_to_first: bool,
     /// Further top-level HCL.
     pub hcl: String,
-    /// Further top-level HCL of host `i` at `i - 1`.
+    /// Further top-level HCL of host `i` at `i - 1`; a `bootstrap_expect` here replaces `expect`.
     pub host_hcl: Vec<String>,
     /// Each host's clock offset from [`EPOCH`], in seconds; 0 when missing.
     pub offsets: Vec<i64>,
@@ -644,7 +644,10 @@ impl Cluster {
             node_uuid(i)
         );
         let added = i > o.n;
-        if o.expect > 1 || (o.expect == 1 && !added) {
+        let hcl = o.host_hcl.get(i - 1).map_or("", String::as_str);
+        if hcl.contains("bootstrap_expect") {
+            // The host's own value; HCL refuses a duplicate attribute.
+        } else if o.expect > 1 || (o.expect == 1 && !added) {
             writeln!(extra, "bootstrap_expect = {}", o.expect)?;
         } else if o.n == 1 && !added {
             extra.push_str("bootstrap = true\n");
@@ -652,7 +655,6 @@ impl Cluster {
         if o.retry_join_to_first && i > 1 {
             writeln!(extra, "retry_join = [\"{}\"]", turmoil::lookup(host(1)))?;
         }
-        let hcl = o.host_hcl.get(i - 1).map_or("", String::as_str);
         let cfg = config(&self.dir(i), "", &format!("{extra}{}\n{hcl}", o.hcl));
         let mut opts = NodeOptions::from_config(cfg, &SeqIdGen::default())?;
         if o.expect == 0 && o.n > 1 && i <= o.n {

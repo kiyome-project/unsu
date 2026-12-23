@@ -50,8 +50,6 @@ pub(crate) enum ServerMember {
         /// The `bootstrap` tag is set (`server.md` §3).
         bootstrap: bool,
         /// The `expect` tag.
-        // Task 11's `bootstrap_expect` reads it.
-        #[allow(dead_code)]
         expect: Option<u32>,
         /// The version of the `build` tag.
         version: String,

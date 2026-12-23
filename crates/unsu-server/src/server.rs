@@ -14,7 +14,9 @@ use std::time::Duration;
 use kiyome_core::{Clock, Env, IdGen, Rng};
 use kiyome_raft::log_store::{RedbLogStore, StoreError};
 use kiyome_raft::network::StreamNetworkFactory;
-use kiyome_raft::openraft::error::{ChangeMembershipError, ClientWriteError, RaftError};
+use kiyome_raft::openraft::error::{
+    ChangeMembershipError, ClientWriteError, InitializeError, RaftError,
+};
 use kiyome_raft::openraft::raft::ClientWriteResponse;
 use kiyome_raft::openraft::{
     BasicNode, ChangeMembers, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
@@ -115,6 +117,11 @@ pub enum StartError {
     // unsu text
     #[error("gossip: {0}")]
     Gossip(String),
+    /// A `retry_join` entry is a cloud auto-join string; the entry, which can hold
+    /// credentials, is not repeated (ruling M4d-Q26).
+    // unsu text
+    #[error("retry_join: cloud auto-join (provider=...) is not supported")]
+    CloudAutoJoin,
     /// The gossip key or a keyring file (config.md §9.8).
     #[error("Failed to configure keyring: {0}")]
     Keyring(String),
@@ -625,6 +632,27 @@ impl Server {
         self.0.machine.restores()
     }
 
+    /// Whether the Raft log or the vote holds anything (`server.md` §3 step 1, F3). A Raft that
+    /// stopped counts as holding data, so it is never bootstrapped.
+    pub async fn raft_data(&self) -> bool {
+        self.0.raft.is_initialized().await.unwrap_or(true)
+    }
+
+    /// Initialises an empty Raft log with `voters`, node ID to `<member IP>:<port tag>`
+    /// (`server.md` §3 step 5; rulings M4d-Q24, Q34). A log that holds anything is left alone,
+    /// and so is one another server initialised first.
+    ///
+    /// # Errors
+    /// [`StartError::Raft`] when openraft refuses otherwise, as when this server is not among
+    /// `voters`.
+    pub async fn initialize(&self, voters: BTreeMap<u128, String>) -> Result<(), StartError> {
+        let members = voters
+            .into_iter()
+            .map(|(id, a)| (id, BasicNode::new(a)))
+            .collect();
+        initialize(&self.0.raft, members).await
+    }
+
     /// Stops accepting, drains the RPC port for up to `performance.leave_drain_time` (ruling
     /// M4c-Q5), then shuts Raft down.
     pub async fn shutdown(self) {
@@ -671,11 +699,24 @@ async fn bootstrap(raft: &Raft<TypeConfig>, opts: &ServerOptions) -> Result<(), 
         Bootstrap::Single => BTreeMap::from([(opts.node_id, BasicNode::new(&opts.rpc_addr))]),
         Bootstrap::Members(m) => m.iter().map(|(id, a)| (*id, BasicNode::new(a))).collect(),
     };
+    initialize(raft, members).await
+}
+
+/// Initialises `raft` with `members` unless its log or vote holds anything. A log that stopped
+/// being empty since the check is not an error: another server initialised this one first
+/// (F3; ruling M4d-Q24).
+async fn initialize(
+    raft: &Raft<TypeConfig>,
+    members: BTreeMap<u128, BasicNode>,
+) -> Result<(), StartError> {
     let raft_error = |e: &dyn std::fmt::Display| StartError::Raft(e.to_string());
     if raft.is_initialized().await.map_err(|e| raft_error(&e))? {
         return Ok(());
     }
-    raft.initialize(members).await.map_err(|e| raft_error(&e))
+    match raft.initialize(members).await {
+        Err(RaftError::APIError(InitializeError::NotAllowed(_))) | Ok(()) => Ok(()),
+        Err(e) => Err(raft_error(&e)),
+    }
 }
 
 /// The leadership signal of [`Server::leadership`], following `raft`'s metrics until Raft
