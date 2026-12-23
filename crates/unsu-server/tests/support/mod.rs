@@ -273,6 +273,8 @@ enum Request {
     Restart(usize),
     /// Crash host `i` and start it again on its data (a `ServerNode` host).
     RestartNode(usize),
+    /// Crash host `i` and start it again on a new empty data directory.
+    ReplaceNode(usize),
 }
 
 /// The running servers by host number; hosts register on start, the run loop removes them on
@@ -289,6 +291,8 @@ pub struct Cluster {
     starts: Arc<Mutex<BTreeMap<usize, u64>>>,
     /// Each node host's shutdown requests (turmoil drops a socket only on its own host).
     stops: Arc<Mutex<BTreeMap<usize, Stops>>>,
+    /// The node ID of each host [`Cluster::replace_node`] replaced.
+    replaced: Arc<Mutex<BTreeMap<usize, uuid::Uuid>>>,
     requests: Arc<Mutex<Vec<Request>>>,
     /// The Raft frames each host received.
     frames: Vec<Frames>,
@@ -316,6 +320,7 @@ impl Cluster {
             nodes: Arc::default(),
             starts: Arc::default(),
             stops: Arc::default(),
+            replaced: Arc::default(),
             requests: Arc::default(),
             frames: (0..n).map(|_| Frames::default()).collect(),
             accepted: (0..n).map(|_| Accepted::default()).collect(),
@@ -522,6 +527,14 @@ impl Cluster {
                         self.nodes.lock().unwrap().remove(&i);
                         sim.bounce(host(i));
                     }
+                    Request::ReplaceNode(i) => {
+                        self.servers.lock().unwrap().remove(&i);
+                        self.nodes.lock().unwrap().remove(&i);
+                        // The old node's tasks are gone before its directory is.
+                        sim.crash(host(i));
+                        self.dirs.lock().unwrap()[i - 1] = tempfile::tempdir().unwrap();
+                        sim.bounce(host(i));
+                    }
                 }
             }
             if sim.step().unwrap() {
@@ -536,6 +549,9 @@ pub type Node = ServerNode<TurmoilTransport>;
 
 /// Shutdown requests to a node's host: the node, whether it leaves, and the reply.
 type Stops = tokio::sync::mpsc::UnboundedSender<(Node, bool, tokio::sync::oneshot::Sender<()>)>;
+
+/// The RPC port of a host [`Cluster::replace_node`] replaced.
+pub const REPLACED_PORT: u16 = 8310;
 
 /// The gossip ports (`gossip.md` §2).
 pub const SERF_LAN: u16 = 8301;
@@ -582,6 +598,7 @@ impl Cluster {
             nodes: Arc::default(),
             starts: Arc::default(),
             stops: Arc::default(),
+            replaced: Arc::default(),
             requests: Arc::default(),
             frames: Vec::new(),
             accepted: Vec::new(),
@@ -640,11 +657,15 @@ impl Cluster {
 
     async fn run_node(&self, i: usize, o: &NodeOpts) -> Result<Node> {
         let ip = turmoil::lookup(host(i));
+        let replaced = self.replaced.lock().unwrap().get(&i).copied();
         let mut extra = format!(
             "node_name = \"{}\"\nnode_id = \"{}\"\nbind_addr = \"{ip}\"\nadvertise_addr = \"{ip}\"\n",
             host(i),
-            node_uuid(i)
+            replaced.unwrap_or_else(|| node_uuid(i))
         );
+        if replaced.is_some() {
+            writeln!(extra, "ports {{\n  server = {REPLACED_PORT}\n}}")?;
+        }
         let added = i > o.n;
         let hcl = o.host_hcl.get(i - 1).map_or("", String::as_str);
         if hcl.contains("bootstrap_expect") {
@@ -663,7 +684,7 @@ impl Cluster {
             &format!("{extra}{}\n{hcl}", o.hcl),
         );
         let mut opts = NodeOptions::from_config(cfg, &SeqIdGen::default())?;
-        if o.expect == 0 && o.n > 1 && i <= o.n {
+        if o.expect == 0 && o.n > 1 && i <= o.n && replaced.is_none() {
             let voters = (1..=o.n).map(|j| {
                 let addr = format!("{}:{PORT}", turmoil::lookup(host(j)));
                 (node_uuid(j).as_u128(), addr)
@@ -690,7 +711,12 @@ impl Cluster {
                 None => None,
             },
         };
-        let rpc = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+        let port = if replaced.is_some() {
+            REPLACED_PORT
+        } else {
+            PORT
+        };
+        let rpc = turmoil::net::TcpListener::bind(("0.0.0.0", port)).await?;
         Ok(ServerNode::start(TurmoilNet, rpc, gossip, opts, env).await?)
     }
 
@@ -698,6 +724,16 @@ impl Cluster {
     /// the simulation.
     pub fn restart_node(&self, i: usize) {
         self.requests.lock().unwrap().push(Request::RestartNode(i));
+    }
+
+    /// Crashes host `i` and starts it again, when [`Cluster::run`] drives the simulation, at the
+    /// same IP and under the same name but on a new empty data directory with node ID `new_id`,
+    /// its RPC port [`REPLACED_PORT`]: a new server that never bootstraps. The port differs
+    /// because openraft 0.9.26 asserts, in debug builds, when another node answers Raft at a
+    /// member's address with a shorter log.
+    pub fn replace_node(&self, i: usize, new_id: uuid::Uuid) {
+        self.replaced.lock().unwrap().insert(i, new_id);
+        self.requests.lock().unwrap().push(Request::ReplaceNode(i));
     }
 
     /// How often host `i` started its `ServerNode`; a restart counts once it is in the cluster.

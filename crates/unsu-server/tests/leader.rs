@@ -15,10 +15,12 @@ use std::time::Duration;
 
 use kiyome_gossip::MemberStatus;
 use support::{
-    Cluster, NodeOpts, Result, archive_with, heal, host, isolate, sim, wait_until, within,
+    Cluster, NodeOpts, Result, addr, archive_with, enc, heal, host, isolate, rpc, sim, wait_until,
+    within,
 };
 use tokio::sync::broadcast::error::RecvError;
 use unsu_server::GossipEvent;
+use unsu_structs::{CoordinateCoordinate, CoordinateUpdateRequest, Session, SessionRequest};
 
 /// A static three-node cluster.
 fn three() -> NodeOpts {
@@ -251,4 +253,89 @@ fn a_restarted_leader_and_an_added_node_start_without_subsystems() {
         Ok(())
     });
     c.run(&mut sim);
+}
+
+// req: RFT-004, ARC-3
+#[test]
+fn isolated_leader_revokes_every_subsystem_at_once() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    sim.client("test", async move {
+        c.started().await?;
+        let l = established(&c, &c.all()).await?;
+        let n = c.node(l).unwrap();
+        let s = n.server().clone();
+        // ruling M4d-Q48 (amended by M4d-Q69): server.md §4's order, once the transient
+        // `new-leader-event` and `autopilot-config` ended.
+        let all = [
+            "contact-ticker",
+            "tombstone-gc",
+            "session-timers",
+            "autopilot",
+            "coordinates",
+            "reconciler",
+        ];
+        wait_until("the default config is stored", || {
+            s.reader().snapshot().autopilot_config().is_some()
+                && s.reader().snapshot().node(&host(l)).is_some()
+                && n.leader_tasks() == all
+        })
+        .await?;
+        // A TTL session armed, a coordinate update waiting for its flush.
+        let session = enc(&SessionRequest {
+            op: "create".into(),
+            session: Session {
+                node: host(l),
+                ttl: "30s".into(),
+                ..Session::default()
+            },
+            ..SessionRequest::default()
+        });
+        rpc(&addr(l), "Session.Apply", &session).await?;
+        assert_eq!(s.session_timers(), 1);
+        // rpc.md §9.17 o: eight numbers.
+        let coordinate = enc(&CoordinateUpdateRequest {
+            node: host(l),
+            coord: Some(Box::new(CoordinateCoordinate {
+                vec: Some(vec![0.1; 8]),
+                error: 1.5,
+                adjustment: 0.0,
+                height: 0.0001,
+            })),
+            ..CoordinateUpdateRequest::default()
+        });
+        rpc(&addr(l), "Coordinate.Update", &coordinate).await?;
+        assert_eq!(s.pending_coordinates(), Some(1));
+        let others: Vec<usize> = c.all().into_iter().filter(|f| *f != l).collect();
+        isolate(l, &others);
+        established(&c, &others).await?;
+        // openraft 0.9 has no check-quorum: the old leader is deposed once it hears the new
+        // term (ruling M4d-Q16).
+        heal(l, &others);
+        wait_until("the old leader steps down", || {
+            s.leadership().borrow().is_none()
+        })
+        .await?;
+        within(Duration::from_millis(100), "every subsystem ends", || {
+            n.leader_tasks().is_empty()
+        })
+        .await?;
+        let log = n.shutdown_log();
+        drop(n);
+        c.shutdown_node(l, false).await?;
+        let log = log.lock().unwrap().clone();
+        assert_eq!(
+            log,
+            [
+                "leader: drained",
+                "bootstrap: drained",
+                "join: drained",
+                "server",
+                "pools",
+                "root: drained"
+            ]
+        );
+        Ok(())
+    });
+    sim.run()
 }

@@ -32,7 +32,6 @@ use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{AutopilotConfig, RaftStats};
 
 use crate::Server;
-use crate::endpoints::autopilot_defaults;
 use crate::gossip::MemberView;
 use crate::leader::Members;
 use crate::reconcile::{ServerMember, server_member};
@@ -468,11 +467,7 @@ pub(crate) async fn health_loop(
         let Some((servers, lead)) = stop.run_until_cancelled(ticked).await else {
             return;
         };
-        let config = server
-            .reader()
-            .snapshot()
-            .autopilot_config()
-            .map_or_else(autopilot_defaults, |c| (**c).clone());
+        let config = crate::autopilot::stored_config(&server);
         let now = go_now(&*clock);
         {
             let mut health = server
@@ -502,6 +497,7 @@ mod tests {
     use unsu_structs::go::duration::parse_go;
 
     use super::*;
+    use crate::endpoints::autopilot_defaults;
     use crate::server::last_contact_text;
     use crate::support::capture;
 
@@ -1159,6 +1155,14 @@ mod tests {
 
         fn user_event(&self, _: &str, _: &[u8]) -> Result<(), kiyome_gossip::PoolError> {
             Ok(())
+        }
+
+        fn force_leave<'a>(
+            &'a self,
+            _: &'a str,
+        ) -> Pin<Box<dyn Future<Output = Result<(), kiyome_gossip::PoolError>> + Send + 'a>>
+        {
+            Box::pin(std::future::ready(Ok(())))
         }
     }
 

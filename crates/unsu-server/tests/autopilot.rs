@@ -1,6 +1,7 @@
 //! `Status.RaftStats`, the health loop behind `Operator.ServerHealth` and
-//! `Operator.AutopilotState`, and the default autopilot configuration (`rpc.md` §9.16 m, §9.17 w,
-//! §9.19; `server.md` §9.1 to §9.3; `http-api.md` §7.4; rulings M4d-Q52 to Q54, Q62).
+//! `Operator.AutopilotState`, the default autopilot configuration, promotion and dead-server
+//! cleanup (`rpc.md` §9.16 m, §9.17 w, §9.19; `server.md` §9.1 to §9.6; `http-api.md` §7.4;
+//! rulings M4d-Q52 to Q57, Q62).
 
 #![allow(
     clippy::unwrap_used,
@@ -11,20 +12,22 @@
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use kiyome_codec::Value;
+use kiyome_core::Clock as _;
+use kiyome_gossip::MemberStatus;
 use support::{
-    Cluster, NodeOpts, Opts, PORT, Result, addr, enc, host, node_uuid, rpc, sim, transfer_leader,
-    wait_until,
+    Cluster, NodeOpts, Opts, PORT, Result, SimClock, addr, capture, enc, host, node_uuid, rpc, sim,
+    transfer_leader, wait_until, within,
 };
 use tokio::time::Instant;
 use unsu_structs::go::GoTime;
 use unsu_structs::go::duration::parse_go;
 use unsu_structs::{
-    AutopilotConfig, AutopilotHealthReply, AutopilotServerHealth, AutopilotStateReply,
-    DCSpecificRequest, RaftStats,
+    AutopilotConfig, AutopilotHealthReply, AutopilotServerHealth, AutopilotSetConfigRequest,
+    AutopilotStateReply, DCSpecificRequest, RaftStats,
 };
 
 /// `server.md` §10: the health interval.
@@ -648,4 +651,307 @@ fn quiet_cluster_stays_healthy_at_the_default_multiplier() {
 fn quiet_cluster_stays_healthy_at_multiplier_10() {
     // config.md §9.7: 10 is the largest; openraft's heartbeat is 1 s there.
     quiet_cluster_stays_healthy(10);
+}
+
+/// Host `l`'s Raft voters and learners, by node ID; empty while it runs no server.
+fn raft(c: &Cluster, l: usize) -> (BTreeSet<u128>, BTreeSet<u128>) {
+    c.server(l).map_or_else(Default::default, |s| {
+        let m = s.metrics();
+        let m = m.borrow();
+        let members = m.membership_config.membership();
+        (
+            members.voter_ids().collect(),
+            members.learner_ids().collect(),
+        )
+    })
+}
+
+fn uid(h: usize) -> u128 {
+    node_uuid(h).as_u128()
+}
+
+/// The simulated wall clock of the nodes, a [`SimClock`] without offset (Go time).
+fn go_now() -> GoTime {
+    let t = SimClock::new(0).now();
+    GoTime::from_unix(t.as_second(), u32::try_from(t.subsec_nanosecond()).unwrap())
+}
+
+/// `b − a`.
+fn since(a: GoTime, b: GoTime) -> Duration {
+    let ns = |t: GoTime| i128::from(t.sec) * 1_000_000_000 + i128::from(t.nsec);
+    Duration::from_nanos(u64::try_from(ns(b) - ns(a)).unwrap_or(0))
+}
+
+/// The number of `logs` lines that contain `text`.
+fn count(logs: &capture::Logs, text: &str) -> usize {
+    logs.lines().iter().filter(|l| l.contains(text)).count()
+}
+
+/// `server.md` §9.6: the log line of a removal.
+const REMOVAL: &str = "Attempting removal of failed server node";
+
+/// The default autopilot configuration with `change` applied, through host `l`.
+async fn set_config(l: usize, change: impl FnOnce(&mut AutopilotConfig)) -> Result {
+    let mut config = defaults();
+    change(&mut config);
+    let body = enc(&AutopilotSetConfigRequest {
+        config,
+        ..AutopilotSetConfigRequest::default()
+    });
+    rpc(&addr(l), "Operator.AutopilotSetConfiguration", &body).await?;
+    Ok(())
+}
+
+/// Waits until the leader's health reply shows `SerfStatus` 4 (`gossip.md` §13.1) for every
+/// host of `dead`.
+async fn serf_failed(leader: usize, dead: &[usize]) -> Result {
+    health_until(leader, false, Duration::from_secs(30), |r| {
+        dead.iter().all(|h| {
+            r.servers
+                .iter()
+                .flatten()
+                .any(|s| s.id == id(*h) && s.serf_status == 4)
+        })
+    })
+    .await?;
+    Ok(())
+}
+
+// req: RFT-005
+#[test]
+fn non_voter_is_promoted_after_stabilization() {
+    let mut sim = sim(120);
+    // server.md §9.5 (E3b): s4 starts after autopilot's young window of 10 s.
+    let opts = NodeOpts {
+        start_after: vec![
+            Duration::ZERO,
+            Duration::ZERO,
+            Duration::ZERO,
+            25 * INTERVAL / 2,
+        ],
+        ..three("")
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        wait_until("s4 starts", || c.starts(4) == 1).await?;
+        let end = Instant::now() + Duration::from_secs(60);
+        let mut stable = None;
+        loop {
+            let (reply, _) = health(leader, false).await?;
+            let now = go_now();
+            if let Some(s) = reply.servers.iter().flatten().find(|s| s.id == id(4))
+                && s.healthy
+            {
+                stable = Some(s.stable_since);
+            }
+            let voter = raft(&c, leader).0.contains(&uid(4));
+            if let Some(since4) = stable {
+                // ruling M4d-Q56: not before 10 s of stability; by the tick after (server.md
+                // §10: 10 s), read every 100 ms.
+                if since(since4, now) < Duration::from_secs(10) {
+                    assert!(
+                        !voter,
+                        "promoted {:?} after StableSince",
+                        since(since4, now)
+                    );
+                }
+                if voter {
+                    assert!(since(since4, now) <= Duration::from_millis(20_100));
+                    return Ok(());
+                }
+            }
+            assert!(Instant::now() < end, "s4 is not promoted: {reply:?}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005
+#[test]
+fn dead_server_is_removed_when_cleanup_allows() {
+    let logs = capture::Logs::default();
+    let mut sim = sim(90);
+    let c = Cluster::start_nodes(&mut sim, &three(""));
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        health_until(leader, false, 4 * INTERVAL, all_healthy(3)).await?;
+        let dead = if leader == 3 { 2 } else { 3 };
+        c.crash(dead);
+        serf_failed(leader, &[dead]).await?;
+        // server.md §9.6 (E3a): at the next tick.
+        within(
+            Duration::from_secs(11),
+            "the dead server is removed",
+            || {
+                let (voters, learners) = raft(&c, leader);
+                !voters.contains(&uid(dead)) && !learners.contains(&uid(dead))
+            },
+        )
+        .await?;
+        // server.md §5.4: forced out, so the reconciler deregisters it (§5.3).
+        let s = c.server(leader).unwrap();
+        within(Duration::from_secs(1), "its node is deregistered", || {
+            s.reader().snapshot().node(&host(dead)).is_none()
+        })
+        .await?;
+        assert_eq!(raft(&c, leader).0.len(), 2);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, REMOVAL), 1, "{:?}", logs.lines());
+}
+
+// req: RFT-005
+#[test]
+fn cleanup_off_keeps_a_dead_server() {
+    let mut sim = sim(150);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &three("autopilot {\n  cleanup_dead_servers = false\n}"),
+    );
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        let dead = if leader == 3 { 2 } else { 3 };
+        c.crash(dead);
+        serf_failed(leader, &[dead]).await?;
+        // server.md §9.6 (AP3): kept for 41 s.
+        let end = Instant::now() + Duration::from_secs(41);
+        while Instant::now() < end {
+            assert!(raft(&c, leader).0.contains(&uid(dead)));
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        set_config(leader, |a| a.cleanup_dead_servers = true).await?;
+        within(
+            Duration::from_secs(11),
+            "the dead server is removed",
+            || !raft(&c, leader).0.contains(&uid(dead)),
+        )
+        .await
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-005
+#[test]
+fn min_quorum_blocks_cleanup() {
+    let logs = capture::Logs::default();
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &three("autopilot {\n  min_quorum = 3\n}"));
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        let dead = if leader == 3 { 2 } else { 3 };
+        c.crash(dead);
+        serf_failed(leader, &[dead]).await?;
+        // server.md §9.6 (AP4): kept for 31 s, three ticks.
+        let end = Instant::now() + Duration::from_secs(31);
+        while Instant::now() < end {
+            assert!(raft(&c, leader).0.contains(&uid(dead)));
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        set_config(leader, |a| a.min_quorum = 2).await?;
+        within(
+            Duration::from_secs(11),
+            "the dead server is removed",
+            || !raft(&c, leader).0.contains(&uid(dead)),
+        )
+        .await
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    // server.md §9.6
+    let refused =
+        "will not remove server as it would leave less voters than the minimum number allowed";
+    assert!(count(&logs, refused) >= 3, "{:?}", logs.lines());
+}
+
+// req: RFT-005
+#[test]
+fn two_dead_of_five_are_removed_in_one_tick() {
+    let mut sim = sim(120);
+    let opts = NodeOpts {
+        n: 5,
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        health_until(leader, false, 4 * INTERVAL, all_healthy(5)).await?;
+        let dead = [followers[2], followers[3]];
+        for h in dead {
+            c.crash(h);
+        }
+        serf_failed(leader, &dead).await?;
+        // server.md §9.6 (AP6b): (5 − 1) / 2 = 2 in one tick, by the second tick after both
+        // show failed (the first may read the health of a tick before).
+        let end = Instant::now() + 2 * Duration::from_secs(10) + Duration::from_secs(1);
+        loop {
+            let voters = raft(&c, leader).0;
+            assert!(voters.len() >= 3, "{voters:?}");
+            if dead.iter().all(|h| !voters.contains(&uid(*h))) {
+                break;
+            }
+            assert!(Instant::now() < end, "{voters:?}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(raft(&c, leader).0.len(), 3);
+        // server.md §9.3: 3 healthy voters of 3.
+        health_until(leader, false, 4 * INTERVAL, |r| {
+            r.failure_tolerance == 1 && all_healthy(3)(r)
+        })
+        .await?;
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-005, RFT-004
+#[test]
+fn dead_entry_at_a_reused_address_is_replaced() {
+    let logs = capture::Logs::default();
+    let mut sim = sim(240);
+    let c = Cluster::start_nodes(&mut sim, &three(""));
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        health_until(leader, false, 4 * INTERVAL, all_healthy(3)).await?;
+        let h = followers[1];
+        let new = node_uuid(100 + h);
+        c.replace_node(h, new);
+        wait_until("the new server starts", || c.starts(h) == 2).await?;
+        // The old entry is unknown to Serf: the member at its IP and under its name carries
+        // another ID and port. It is removed without a force-leave (ruling M4d-Q57), so the
+        // new server is never forced out, and it is added as a learner and promoted.
+        let want: BTreeSet<u128> = [leader, followers[0]]
+            .iter()
+            .map(|h| uid(*h))
+            .chain([new.as_u128()])
+            .collect();
+        let end = Instant::now() + Duration::from_secs(150);
+        loop {
+            for i in c.all() {
+                if let Some(n) = c.node(i) {
+                    let members = n.membership().lan().members();
+                    let m = members.iter().find(|m| m.name == host(h));
+                    assert!(
+                        m.is_some_and(|m| m.status == MemberStatus::Alive),
+                        "s{i} lists {m:?}"
+                    );
+                }
+            }
+            let (voters, learners) = raft(&c, leader);
+            if voters == want && learners.is_empty() {
+                return Ok(());
+            }
+            assert!(Instant::now() < end, "{voters:?} {learners:?}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, REMOVAL), 1, "{:?}", logs.lines());
 }

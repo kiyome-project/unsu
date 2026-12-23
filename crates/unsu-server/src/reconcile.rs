@@ -37,6 +37,10 @@ const CRITICAL: &str = "critical"; // server.md §5.2
 const CONSUL_SERVICE: &str = "consul"; // server.md §5.1
 /// Why a learner is not added or moved (ruling M4d-Q44). unsu text
 const ADDRESS_TAKEN: &str = "another Raft member has its address";
+/// The membership actions a warning is logged once for, per member and reason.
+const ADD: &str = "add";
+const REMOVE: &str = "remove";
+const MOVE: &str = "move";
 
 /// A `role=consul` member of this datacenter (ruling M4d-Q19).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,8 +108,8 @@ fn build_version(m: &MemberView) -> String {
 pub(crate) struct Reconciler {
     server: Server,
     lan: Arc<dyn Members>,
-    /// The (member, reason) warnings logged this term (rulings M4d-Q10, Q19, Q44).
-    warned: Mutex<BTreeSet<(String, &'static str)>>,
+    /// The (member, action, reason) warnings logged this term (rulings M4d-Q10, Q19, Q44).
+    warned: Mutex<BTreeSet<(String, &'static str, &'static str)>>,
     /// This term's evidence that a member is a learner: member name → its node ID and Raft
     /// address, recorded when the learner is added or the member is first seen at its address
     /// (ruling M4d-Q44 (c)).
@@ -190,7 +194,7 @@ impl Reconciler {
         self.warned
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(name, _)| names.contains(name.as_str()));
+            .retain(|(name, ..)| names.contains(name.as_str()));
         let gone: BTreeSet<String> = {
             let snap = self.server.reader().snapshot();
             snap.checks_in_state("any")
@@ -232,7 +236,7 @@ impl Reconciler {
         let version = match server {
             Some(ServerMember::Go) => {
                 // ruling: M4d-Q10, Q36
-                self.warn_once(m, "go", || {
+                self.warn_once(m, ADD, "go", || {
                     warn!(
                         "not adding Consul (Go) server {}: unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)",
                         m.name
@@ -242,7 +246,7 @@ impl Reconciler {
             }
             Some(ServerMember::Malformed(why)) => {
                 // ruling: M4d-Q19. unsu text
-                self.warn_once(m, "malformed", || {
+                self.warn_once(m, ADD, "malformed", || {
                     warn!(member = %m.name, tag = %why, "server member tags do not parse: registered as a plain node");
                 });
                 None
@@ -255,7 +259,7 @@ impl Reconciler {
                 ..
             }) => {
                 if bootstrap && self.another_bootstrap(m) {
-                    self.warn_once(m, "bootstrap", || {
+                    self.warn_once(m, ADD, "bootstrap", || {
                         // server.md §3
                         warn!(
                             "Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer."
@@ -380,7 +384,7 @@ impl Reconciler {
                 }
             };
             if let Some(why) = why {
-                self.warn_once(m, why, || {
+                self.warn_once(m, REMOVE, why, || {
                     // unsu text
                     warn!(member = %m.name, why, "not removing the server from the Raft configuration");
                 });
@@ -394,7 +398,7 @@ impl Reconciler {
     /// node ID.
     async fn add(&self, m: &MemberView, id: u128, addr: &str) -> Result<(), String> {
         if self.address_taken(id, addr) {
-            self.warn_once(m, ADDRESS_TAKEN, || {
+            self.warn_once(m, ADD, ADDRESS_TAKEN, || {
                 // unsu text
                 warn!(member = %m.name, %addr, "not adding the server: {ADDRESS_TAKEN}");
             });
@@ -407,6 +411,8 @@ impl Reconciler {
         self.bind(m, id, addr, true);
         // unsu text
         info!(member = %m.name, %addr, "added server to the Raft configuration as a non-voter");
+        // server.md §9.1: cleanup runs at once when a server joins.
+        self.server.kick_autopilot();
         Ok(())
     }
 
@@ -459,7 +465,7 @@ impl Reconciler {
             None
         };
         if let Some(why) = why {
-            self.warn_once(m, why, || {
+            self.warn_once(m, MOVE, why, || {
                 // unsu text
                 warn!(member = %m.name, %addr, why, "server address changed; the Raft configuration keeps the old one");
             });
@@ -548,10 +554,17 @@ impl Reconciler {
         &self.server.0.config.datacenter
     }
 
-    /// Runs `log` the first time this term for `m` and `reason`.
-    fn warn_once(&self, m: &MemberView, reason: &'static str, log: impl FnOnce()) {
+    /// Runs `log` the first time this term for `m`, `action` ([`ADD`], [`REMOVE`] or [`MOVE`])
+    /// and `reason`.
+    fn warn_once(
+        &self,
+        m: &MemberView,
+        action: &'static str,
+        reason: &'static str,
+        log: impl FnOnce(),
+    ) {
         let mut warned = self.warned.lock().unwrap_or_else(PoisonError::into_inner);
-        if warned.insert((m.name.clone(), reason)) {
+        if warned.insert((m.name.clone(), action, reason)) {
             log();
         }
     }
@@ -645,6 +658,13 @@ mod tests {
 
         fn user_event(&self, _: &str, _: &[u8]) -> Result<(), PoolError> {
             Ok(())
+        }
+
+        fn force_leave<'a>(
+            &'a self,
+            _: &'a str,
+        ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), PoolError>> + Send + 'a>> {
+            Box::pin(std::future::ready(Ok(())))
         }
     }
 
@@ -979,15 +999,46 @@ mod tests {
     // req: RFT-004
     #[test]
     fn a_reconcile_forgets_members_that_are_gone() {
-        with_reconciler(vec![], async move |r, _| {
-            let x = unsu("x", MemberStatus::Alive, 7);
-            r.handle(&x, false).await;
-            r.warn_once(&x, "a", || {});
-            assert_eq!(r.bindings.lock().unwrap().len(), 1);
+        let x = unsu("x", MemberStatus::Alive, 7);
+        let mut z = unsu("z", MemberStatus::Alive, 8);
+        z.tags
+            .insert("id".into(), uuid::Uuid::from_u128(8).to_string());
+        with_reconciler(vec![x.clone()], async move |r, _| {
+            for m in [&x, &z] {
+                r.handle(m, false).await;
+                r.warn_once(m, MOVE, "a", || {});
+            }
+            assert_eq!(r.bindings.lock().unwrap().len(), 2);
             r.reconcile_all().await;
-            assert!(r.bindings.lock().unwrap().is_empty());
-            assert!(r.warned.lock().unwrap().is_empty());
+            // `z` is no member any more; `x`, still listed, keeps both (review M2).
+            let bound: Vec<String> = r.bindings.lock().unwrap().keys().cloned().collect();
+            assert_eq!(bound, ["x"]);
+            let warned = r.warned.lock().unwrap().clone();
+            assert_eq!(warned, BTreeSet::from([("x".to_owned(), MOVE, "a")]));
         });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn leave_and_move_refusals_warn_separately() {
+        // `y` holds node ID 7 too (ruling M4d-Q43 (b)).
+        let holder = member("y", MemberStatus::Alive, &[]);
+        let logs = with_reconciler(vec![holder], async move |r, s| {
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            for _ in 0..2 {
+                r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
+                r.handle(&unsu("x", MemberStatus::Left, 7), false).await;
+            }
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
+        });
+        let why = "why=another member holds its node ID";
+        let lines = logs.lines();
+        let logged = |text: &str| {
+            let hits = lines.iter().filter(|l| l.contains(text) && l.contains(why));
+            hits.count()
+        };
+        assert_eq!(logged("server address changed"), 1);
+        assert_eq!(logged("not removing the server"), 1);
     }
 
     // req: RFT-004
@@ -1039,7 +1090,7 @@ mod tests {
             let m = member("c1", MemberStatus::Alive, &[]);
             let mut n = 0;
             for reason in ["a", "a", "b", "b"] {
-                r.warn_once(&m, reason, || n += 1);
+                r.warn_once(&m, ADD, reason, || n += 1);
             }
             assert_eq!(n, 2);
         });

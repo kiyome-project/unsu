@@ -332,9 +332,10 @@ fn server_joining_a_running_cluster_does_not_bootstrap() -> Result {
         })
         .await?;
         assert_eq!(count(&l, EXISTING), seen + 1);
-        let voters = s.peers();
-        assert!(!voters.contains(&ip_addr(4)), "{voters:?}");
-        assert_eq!(voters.len(), 3);
+        assert!(!s.peers().contains(&ip_addr(4)));
+        // server.md §3: it joins as a non-voter and is promoted (§9.5).
+        within(30 * S, "s4 is a voter", || s.peers().contains(&ip_addr(4))).await?;
+        assert_eq!(s.peers().len(), 4);
         Ok(())
     });
     tracing::subscriber::with_default(logs, || sim.run())

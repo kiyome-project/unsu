@@ -2,6 +2,7 @@
 //! server leads, its leader subsystems run as tasks under the node's one `leader` supervisor,
 //! each establishment with its own token and tracker.
 
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -31,6 +32,11 @@ pub(crate) trait Members: Send + Sync + 'static {
     fn local_name(&self) -> String;
     /// Sends a user event, not coalesced.
     fn user_event(&self, name: &str, payload: &[u8]) -> Result<(), PoolError>;
+    /// Forces member `name` out without pruning it (`server.md` §5.4).
+    fn force_leave<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), PoolError>> + Send + 'a>>;
 }
 
 impl<T: Transport> Members for Pool<T> {
@@ -44,6 +50,13 @@ impl<T: Transport> Members for Pool<T> {
 
     fn user_event(&self, name: &str, payload: &[u8]) -> Result<(), PoolError> {
         Pool::user_event(self, name, payload, false)
+    }
+
+    fn force_leave<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<(), PoolError>> + Send + 'a>> {
+        Box::pin(Pool::force_leave(self, name, false))
     }
 }
 
@@ -128,6 +141,15 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
         spawn(&ctx.state, &l, t, "autopilot-config", {
             let s = &ctx.server;
             crate::autopilot::run_config(s.clone(), Arc::clone(&s.0.clock), t.token.clone())
+        });
+        spawn(&ctx.state, &l, t, "autopilot", {
+            let s = &ctx.server;
+            crate::autopilot::run(
+                s.clone(),
+                Arc::clone(&ctx.lan),
+                Arc::clone(&s.0.clock),
+                t.token.clone(),
+            )
         });
         spawn(&ctx.state, &l, t, "coordinates", {
             let s = &ctx.server;
@@ -318,6 +340,13 @@ mod tests {
                 .unwrap()
                 .push((name.into(), payload.into()));
             Ok(())
+        }
+
+        fn force_leave<'a>(
+            &'a self,
+            _: &'a str,
+        ) -> Pin<Box<dyn Future<Output = Result<(), PoolError>> + Send + 'a>> {
+            Box::pin(std::future::ready(Ok(())))
         }
     }
 

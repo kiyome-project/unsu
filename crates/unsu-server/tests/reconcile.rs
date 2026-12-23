@@ -572,10 +572,12 @@ fn joined_server_is_added_as_a_non_voter() -> Result {
             tokio::time::sleep(Duration::from_millis(100)).await;
         };
         assert!(!entry.voter);
-        // ruling: M4d-Q20: a learner until M4d-2's promoter.
-        tokio::time::sleep_until(end + Duration::from_secs(50)).await;
-        let entry = raft_servers(l).await.into_iter().find(|s| s.id == s4);
-        assert!(!entry.unwrap().voter);
+        // ruling: M4d-Q56: then promoted, once healthy, stable and caught up.
+        let end = end + Duration::from_secs(30);
+        while !raft_servers(l).await.iter().any(|s| s.id == s4 && s.voter) {
+            assert!(Instant::now() < end, "s4 is not promoted");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         Ok(())
     });
     sim.run()
@@ -668,11 +670,18 @@ fn removed_live_server_is_re_added_on_reconcile() -> Result {
         loop {
             if let Some(s) = raft_servers(l).await.into_iter().find(|s| s.id == id) {
                 assert!(!s.voter);
-                return Ok(());
+                break;
             }
             assert!(Instant::now() < end, "s{f} is not back");
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+        // server.md §9.5: promoted after the stabilisation time (10 s) and a tick (10 s).
+        let end = Instant::now() + Duration::from_secs(25);
+        while !raft_servers(l).await.iter().any(|s| s.id == id && s.voter) {
+            assert!(Instant::now() < end, "s{f} is not promoted");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Ok(())
     });
     sim.run()
 }

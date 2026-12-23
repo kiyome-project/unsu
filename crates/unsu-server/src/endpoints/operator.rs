@@ -191,7 +191,7 @@ impl Server {
     }
 
     /// Removes the server with `ID` (`by_id`) or `Address` from the membership with
-    /// [`Server::remove_server`], and answers `{}` (ruling M4c-Q98).
+    /// [`Server::remove_server_now`], and answers `{}` (ruling M4c-Q98).
     ///
     /// The not-found refusal comes only after `ensure_linearizable` confirmed the leadership
     /// (ruling M4d-Q23): a deposed leader's membership may lack a server the reconciler added
@@ -237,7 +237,8 @@ impl Server {
             ))
             .into());
         };
-        match self.remove_server(id).await {
+        // ruling: M4d-Q61: refused, not queued, while another change holds the lock.
+        match self.remove_server_now(id).await {
             Ok(()) => Ok(EMPTY_MAP.to_vec()),
             Err(MembershipError::Refused(text)) => Err(ErrorReply::from(text).into()),
             Err(MembershipError::Propose(e)) => Err(refused("", e)),

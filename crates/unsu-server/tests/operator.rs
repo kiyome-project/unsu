@@ -339,6 +339,33 @@ fn concurrent_removal_is_refused_while_one_is_in_progress() {
     sim.run().unwrap();
 }
 
+// req: RFT-005
+#[test]
+fn operator_removal_is_refused_while_the_lock_is_held() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        let s = c.server(leader).unwrap();
+        let held = s.membership_lock().lock().await;
+        let start = Instant::now();
+        let body = remove(&id(followers[0]), "");
+        let refused = rpc(&addr(leader), "Operator.RaftRemovePeerByID", &body).await;
+        // ruling M4d-Q61: refused at once, not queued behind the change that holds the lock.
+        assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+        match refused {
+            Err(CallError::Remote(e)) => {
+                assert_eq!(e, "a Raft configuration change is in progress; try again");
+            }
+            other => panic!("{other:?}"),
+        }
+        drop(held);
+        rpc(&addr(leader), "Operator.RaftRemovePeerByID", &body).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 /// http-api.md §7.4, rpc.md §9.17 q: a fresh configuration's values.
 fn defaults() -> AutopilotConfig {
     AutopilotConfig {

@@ -16,12 +16,13 @@ use crate::bootstrap::{ExpectCtx, expect};
 use crate::gossip::{GossipOptions, Membership, gossip_options};
 use crate::health;
 use crate::join::retry_join;
-use crate::leader::{LeaderCtx, LeaderState, Members, leader_loop};
+use crate::leader::{LeaderCtx, LeaderState, Members, REVOKE_GRACE, leader_loop};
 use crate::server::{Bootstrap, Server, ServerOptions, StartError};
 
-/// How long each supervisor step of [`ServerNode::shutdown`] waits (unsu value, as the revoke
-/// of ruling M4d-Q16).
-const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+/// How long each supervisor step of [`ServerNode::shutdown`] waits (unsu value): one second
+/// past a revoke's grace, so the `leader` child outlasts a revoke that reaches it.
+// ruling: M4d-Q48
+const SHUTDOWN_GRACE: Duration = REVOKE_GRACE.saturating_add(Duration::from_secs(1));
 
 /// The bound gossip sockets of a node: the LAN pair, and the WAN pair when the WAN pool runs.
 pub struct GossipSockets<T: Transport> {

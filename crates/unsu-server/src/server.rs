@@ -1,7 +1,7 @@
 //! The server: its Raft node, the RPC port and the options read from the config (spec 05 §1;
 //! RFT-001).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write as _};
 use std::net::SocketAddr;
@@ -22,7 +22,7 @@ use kiyome_raft::openraft::{
     BasicNode, ChangeMembers, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
 };
 use kiyome_rpc::{Body, ChargedReply, ClientTls, Net};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Notify, Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
@@ -384,6 +384,11 @@ pub(crate) struct Inner {
     pub(crate) session_expiries: AtomicU64,
     /// The coordinate updates waiting for the leader's next flush (ruling M4d-Q51).
     pub(crate) coordinates: Arc<Mutex<Pending>>,
+    /// Held around the check and the change of every membership change unsu makes on its own
+    /// (ruling M4d-Q61).
+    membership_lock: tokio::sync::Mutex<()>,
+    /// Asks the `autopilot` subsystem to prune at once; coalescing (ruling M4d-Q57).
+    pub(crate) autopilot_kick: Notify,
     leadership: watch::Receiver<Option<u64>>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
     pub(crate) stop: CancellationToken,
@@ -484,6 +489,8 @@ impl Server {
             session_timers: SessionTimers::default(),
             session_expiries: AtomicU64::new(0),
             coordinates: Arc::default(),
+            membership_lock: tokio::sync::Mutex::new(()),
+            autopilot_kick: Notify::new(),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
@@ -857,48 +864,78 @@ impl Server {
     ///
     /// # Errors
     /// [`MembershipError`]: not the leader, the leadership lost, a change in progress (F3), or
-    /// no commit within the propose timeout.
+    /// no commit within the propose timeout, the wait for the membership lock included (ruling
+    /// M4d-Q61).
     pub async fn add_nonvoter(&self, id: u128, addr: String) -> Result<(), MembershipError> {
         let raft = self.0.raft.clone();
-        self.change(async move { raft.add_learner(id, BasicNode::new(addr), false).await })
-            .await
+        self.change(|| {
+            Ok(Some(async move {
+                raft.add_learner(id, BasicNode::new(addr), false).await
+            }))
+        })
+        .await
     }
 
     /// Removes `id` from the membership: `RemoveVoters` for a voter, `RemoveNodes` for a
-    /// learner, so it is not kept as a learner (rulings M4c-Q98, M4d-Q21).
+    /// learner, so it is not kept as a learner (rulings M4c-Q98, M4d-Q21). A node that is no
+    /// member by the time the membership lock is held is not changed: another removal won.
     ///
     /// # Errors
     /// As [`Server::add_nonvoter`]; also the last voter.
     pub async fn remove_server(&self, id: u128) -> Result<(), MembershipError> {
-        let voter = self
-            .0
-            .raft
-            .metrics()
-            .borrow()
-            .membership_config
-            .membership()
-            .voter_ids()
-            .any(|v| v == id);
-        let ids = std::collections::BTreeSet::from([id]);
+        self.change(|| Ok(self.removal(id))).await
+    }
+
+    /// [`Server::remove_server`] for `Operator.RaftRemovePeer*`: refused with the in-progress
+    /// text, not queued, while another membership change holds the lock (ruling M4d-Q61).
+    pub(crate) async fn remove_server_now(&self, id: u128) -> Result<(), MembershipError> {
+        let Ok(_held) = self.0.membership_lock.try_lock() else {
+            return Err(MembershipError::Refused(IN_PROGRESS));
+        };
+        let deadline = tokio::time::Instant::now() + self.0.propose_timeout;
+        match self.removal(id) {
+            Some(change) => self.run_change(change, deadline).await,
+            None => Ok(()),
+        }
+    }
+
+    /// The change that removes `id`, or `None` when it is no member.
+    fn removal(
+        &self,
+        id: u128,
+    ) -> Option<impl Future<Output = ChangeResult> + Send + 'static + use<>> {
+        let (member, voter) = self.membership_of(id);
+        let ids = BTreeSet::from([id]);
         let change = if voter {
             ChangeMembers::RemoveVoters(ids)
         } else {
             ChangeMembers::RemoveNodes(ids)
         };
         let raft = self.0.raft.clone();
-        self.change(async move { raft.change_membership(change, false).await })
-            .await
+        member.then_some(async move { raft.change_membership(change, false).await })
+    }
+
+    /// Makes learners `ids` voters in one `AddVoterIds` change (ruling M4d-Q56).
+    ///
+    /// # Errors
+    /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] when one is no member.
+    pub(crate) async fn promote(&self, ids: BTreeSet<u128>) -> Result<(), MembershipError> {
+        let raft = self.0.raft.clone();
+        self.change(|| {
+            Ok(Some(async move {
+                raft.change_membership(ChangeMembers::AddVoterIds(ids), false)
+                    .await
+            }))
+        })
+        .await
     }
 
     /// Sets learner `id`'s address to `addr` in place with `SetNodes`: no removal, the voters
     /// unchanged (ruling M4d-Q44 (c)). openraft warns that `SetNodes` on a voter can split the
     /// cluster, so a voter is refused. `SetNodes` adds or replaces: a node that is no member
-    /// would be added back, so one is refused too.
-    ///
-    /// Both checks read the membership just before the change, but are not part of it (check
-    /// then act): a change committed in between, an operator's `RaftRemovePeer` or (from M4d-2)
-    /// a promotion, is not seen, and the learner is then added back at `addr` or the voter
-    /// moved. The reconciler makes its own changes one at a time (ruling M4d-Q34).
+    /// would be added back, so one is refused too. Both checks run under the membership lock,
+    /// so no promotion or removal of unsu's own comes between them and the change (ruling
+    /// M4d-Q61).
     ///
     /// # Errors
     /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] for a voter or a node that is
@@ -908,46 +945,82 @@ impl Server {
         id: u128,
         addr: String,
     ) -> Result<(), MembershipError> {
-        let (member, voter) = {
-            let metrics = self.0.raft.metrics();
-            let m = metrics.borrow();
-            let membership = m.membership_config.membership();
-            let voter = membership.voter_ids().any(|v| v == id);
-            (membership.get_node(&id).is_some(), voter)
-        };
-        // unsu text
-        if voter {
-            return Err(MembershipError::Refused("a voter's address is not changed"));
-        }
-        if !member {
-            return Err(MembershipError::Refused(
-                "not a member of the Raft configuration",
-            ));
-        }
-        let nodes = BTreeMap::from([(id, BasicNode::new(addr))]);
         let raft = self.0.raft.clone();
-        self.change(async move {
-            raft.change_membership(ChangeMembers::SetNodes(nodes), true)
-                .await
+        self.change(|| {
+            let (member, voter) = self.membership_of(id);
+            // unsu text
+            if voter {
+                return Err(MembershipError::Refused("a voter's address is not changed"));
+            }
+            if !member {
+                return Err(MembershipError::Refused(
+                    "not a member of the Raft configuration",
+                ));
+            }
+            let nodes = BTreeMap::from([(id, BasicNode::new(addr))]);
+            Ok(Some(async move {
+                raft.change_membership(ChangeMembers::SetNodes(nodes), true)
+                    .await
+            }))
         })
         .await
     }
 
+    /// Whether `id` is a member, and a voter, of the membership now.
+    fn membership_of(&self, id: u128) -> (bool, bool) {
+        let metrics = self.0.raft.metrics();
+        let m = metrics.borrow();
+        let membership = m.membership_config.membership();
+        let voter = membership.voter_ids().any(|v| v == id);
+        (membership.get_node(&id).is_some(), voter)
+    }
+
+    /// The membership lock (ruling M4d-Q61), for the tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn membership_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.0.membership_lock
+    }
+
+    /// Asks the `autopilot` subsystem to prune dead servers at once (`server.md` §9.1).
+    pub(crate) fn kick_autopilot(&self) {
+        self.0.autopilot_kick.notify_one();
+    }
+
+    /// Waits for the membership lock, then runs `make`'s check and its change under it; `None`
+    /// changes nothing. The wait counts toward the propose timeout (ruling M4d-Q61).
+    async fn change<F>(
+        &self,
+        make: impl FnOnce() -> Result<Option<F>, MembershipError>,
+    ) -> Result<(), MembershipError>
+    where
+        F: Future<Output = ChangeResult> + Send + 'static,
+    {
+        let deadline = tokio::time::Instant::now() + self.0.propose_timeout;
+        let lock = self.0.membership_lock.lock();
+        let Ok(_held) = tokio::time::timeout_at(deadline, lock).await else {
+            return Err(ProposeError::Timeout.into());
+        };
+        match make()? {
+            Some(change) => self.run_change(change, deadline).await,
+            None => Ok(()),
+        }
+    }
+
     /// Runs the membership change `change` in a task of its own, so the uniform step follows
     /// the joint one even when the caller goes away; only `shutdown` stops it (ruling M4c-Q109).
-    /// The caller waits for it up to the propose timeout ([`ProposeError::Timeout`]).
-    async fn change(
+    /// The caller waits for it until `deadline` ([`ProposeError::Timeout`]).
+    async fn run_change(
         &self,
-        change: impl Future<Output = Result<ClientWriteResponse<TypeConfig>, ChangeRaftError>>
-        + Send
-        + 'static,
+        change: impl Future<Output = ChangeResult> + Send + 'static,
+        deadline: tokio::time::Instant,
     ) -> Result<(), MembershipError> {
         let stop = self.0.stop.clone();
         let task = tokio::spawn(async move { stop.run_until_cancelled(change).await });
         let changed = |leader| MembershipError::Propose(ProposeError::LeaderChanged { leader });
         // Review Minor 2: a leader without a quorum stays leader (M4c-Q30), so the caller waits
         // at most the propose timeout; the task goes on and may still commit.
-        let Ok(done) = tokio::time::timeout(self.0.propose_timeout, task).await else {
+        let Ok(done) = tokio::time::timeout_at(deadline, task).await else {
             return Err(ProposeError::Timeout.into());
         };
         match done {
@@ -966,16 +1039,18 @@ impl Server {
     }
 }
 
+/// What a membership change answers.
+type ChangeResult = Result<ClientWriteResponse<TypeConfig>, ChangeRaftError>;
+
+/// unsu text: a change is in progress, in openraft or under the membership lock.
+const IN_PROGRESS: &str = "a Raft configuration change is in progress; try again";
 /// openraft's answer to a membership change.
 type ChangeRaftError = RaftError<u128, ClientWriteError<u128, BasicNode>>;
 
 /// The text of a membership change openraft refused; `rpc.md` §9.17 p records none.
 fn membership_refusal(e: &ChangeMembershipError<u128>) -> &'static str {
     match e {
-        // unsu text
-        ChangeMembershipError::InProgress(_) => {
-            "a Raft configuration change is in progress; try again"
-        }
+        ChangeMembershipError::InProgress(_) => IN_PROGRESS,
         // unsu text
         ChangeMembershipError::EmptyMembership(_) => {
             "cannot remove the last voter of the Raft configuration"
@@ -1018,6 +1093,72 @@ mod tests {
             // Only the watch ended it: this Raft still leads, and the machine never halted.
             assert_eq!(s.metrics().borrow().state, ServerState::Leader);
             assert!(s.halted().is_none());
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn readdress_waits_for_a_promotion_in_flight() {
+        use crate::support::{NodeOpts, node_uuid};
+
+        let mut sim = sim(120);
+        // server.md §9.5: s4 joins after autopilot's young window (30 s from the
+        // establishment), and needs 30 s of stability, so autopilot does not promote it while
+        // the test holds the lock.
+        let opts = NodeOpts {
+            n: 3,
+            hcl: "autopilot {\n  server_stabilization_time = \"30s\"\n}".into(),
+            start_after: vec![
+                Duration::ZERO,
+                Duration::ZERO,
+                Duration::ZERO,
+                Duration::from_secs(40),
+            ],
+            ..NodeOpts::default()
+        };
+        let c = Cluster::start_nodes(&mut sim, &opts);
+        c.add_node(&mut sim, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let id = node_uuid(4).as_u128();
+            let mut leader = None;
+            wait_until("s4 is a learner", || {
+                leader = c.leader(&c.all()).and_then(|l| c.server(l));
+                leader.as_ref().is_some_and(|s| {
+                    let m = s.metrics();
+                    let m = m.borrow();
+                    m.membership_config
+                        .membership()
+                        .learner_ids()
+                        .any(|l| l == id)
+                })
+            })
+            .await?;
+            let s = leader.unwrap();
+            let held = s.membership_lock().lock().await;
+            assert_eq!(s.membership_of(id), (true, false));
+            let promote = tokio::spawn({
+                let s = s.clone();
+                async move { s.promote(BTreeSet::from([id])).await }
+            });
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let readdress = tokio::spawn({
+                let s = s.clone();
+                async move { s.readdress_learner(id, "192.0.2.9:8300".into()).await }
+            });
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(!promote.is_finished() && !readdress.is_finished());
+            // ruling M4d-Q61: tokio's `Mutex` is FIFO, so the promotion runs first and the
+            // readdress sees a voter.
+            drop(held);
+            promote.await??;
+            assert_eq!(
+                readdress.await?,
+                Err(MembershipError::Refused("a voter's address is not changed"))
+            );
+            assert_eq!(s.membership_of(id), (true, true));
             Ok(())
         });
         sim.run().unwrap();
