@@ -16,7 +16,7 @@ use unsu_state::{
 };
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DeregisterRequest, DirEntry, HealthCheck, KVSRequest, NodeService, RegisterRequest,
+    DeregisterRequest, DirEntry, HealthCheck, KVSRequest, Node, NodeService, RegisterRequest,
     ServiceCheck, Session, SessionRequest,
 };
 
@@ -289,6 +289,45 @@ fn node_deregister_invalidates_its_sessions() {
     // One write: the session and KV indexes move together.
     assert_eq!(snap.table_index_for(&[Table::Sessions]), 9);
     assert_eq!(snap.kv_list("k/").1, 9);
+}
+
+// req: KV-001, CAT-001
+#[test]
+fn a_rename_ends_sessions_by_their_behavior_and_lock_delay() {
+    // server.md §5.6, "Sessions with `Behavior` `delete`, lock delay and prepared queries across
+    // a rename" (NI-M): as a deregistration of the node.
+    let set = |store: &mut Store, index: u64, name: &str| {
+        apply(store, index, |w| {
+            w.set_now(1_000);
+            w.ensure_node(Node {
+                node: name.into(),
+                id: "i1".into(),
+                ..Node::default()
+            })
+        })
+        .unwrap()
+        .1
+    };
+    let mut store = Store::new();
+    set(&mut store, 1, "n1");
+    for (index, id, behavior) in [(2, "rel", "release"), (4, "del", "delete")] {
+        let s = Session {
+            lock_delay: 20_000,
+            ..sess(id, "n1", behavior, &[])
+        };
+        open(&mut store, index, s);
+        lock(&mut store, index + 1, &format!("k/{id}"), id);
+    }
+    let snap = set(&mut store, 6, "n2");
+    assert_eq!(ids(&snap), Vec::<String>::new());
+    assert_eq!(holder(&snap, "k/rel").unwrap(), "");
+    assert_eq!(holder(&snap, "k/del"), None);
+    let tomb: Vec<&str> = snap.tombstones().map(|t| t.key.as_str()).collect();
+    assert_eq!(tomb, ["k/del"]);
+    for key in ["k/rel", "k/del"] {
+        assert!(snap.kv_lock_delayed(key, 20_999), "{key}");
+        assert!(!snap.kv_lock_delayed(key, 21_000), "{key}");
+    }
 }
 
 // req: KV-001, CAT-001

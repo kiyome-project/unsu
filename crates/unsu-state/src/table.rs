@@ -1,5 +1,7 @@
 //! Table names and their Raft indexes.
 
+use crate::catalog::node_key;
+
 /// A table of the state store.
 ///
 /// Every table carries the Raft index of its last change: blocking reads
@@ -88,7 +90,8 @@ impl Table {
 // `peer.~:node.*` values (node ModifyIndex) do not contradict it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IndexKey {
-    /// `peer.~:node.<name>`
+    /// `peer.~:node.<name>`, by the node's [`node_key`]; [`index_records`](crate::index_records)
+    /// gives the record the node's spelling.
     Node(String),
     /// `peer.~:service.<name>`
     Service(String),
@@ -131,7 +134,7 @@ impl IndexKey {
             KIND_SERVICE_NAMES => Some(Self::KindServiceNames),
             _ => name
                 .strip_prefix(NODE)
-                .map(|n| Self::Node(n.to_owned()))
+                .map(|n| Self::Node(node_key(n)))
                 .or_else(|| {
                     name.strip_prefix(SERVICE)
                         .map(|s| Self::Service(s.to_owned()))

@@ -1732,16 +1732,34 @@ async fn restore_that_saves_over_the_ceiling_is_refused_at_apply() {
 
 // req: RFT-003, CAT-001
 #[tokio::test]
-async fn an_archive_with_an_id_twice_is_refused_at_apply() {
+async fn an_archive_with_an_id_twice_or_folded_names_is_refused_at_apply() {
+    for (second, id, text) in [
+        (
+            "n2",
+            "i1",
+            "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"",
+        ),
+        (
+            "N1",
+            "i2",
+            "nodes \"n1\" and \"N1\" of the snapshot have names that differ only in case",
+        ),
+    ] {
+        refused_at_apply([("n1", "i1"), (second, id)], text).await;
+    }
+}
+
+/// An archive of `nodes`, names with their IDs, is refused with `text`.
+async fn refused_at_apply(nodes: [(&str, &str); 2], text: &str) {
     // ruling: M4d-Q109: forced past the proposer's check, every server refuses it the same.
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock());
     let mut bin = Vec::new();
     kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
-    for node in ["n1", "n2"] {
+    for (node, id) in nodes {
         let record = RegisterRequest {
             node: node.into(),
-            id: "i1".into(),
+            id: id.into(),
             ..RegisterRequest::default()
         };
         // `snapshot.md` §5: type 0 is Register.
@@ -1750,7 +1768,6 @@ async fn an_archive_with_an_id_twice_is_refused_at_apply() {
     let meta =
         kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
     let archive = kiyome_snapshot::write_archive(Vec::new(), &meta, &bin, 0).unwrap();
-    let text = "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"";
     assert_eq!(m.check_user(&archive).unwrap_err().to_string(), text);
     m.apply(vec![membership(1), kv_set(2, "old")])
         .await

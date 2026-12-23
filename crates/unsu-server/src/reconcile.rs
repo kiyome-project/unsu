@@ -15,7 +15,7 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 use unsu_fsm::{Applied, MessageType};
-use unsu_state::Data;
+use unsu_state::{Data, folds_equal, node_key};
 use unsu_structs::{DeregisterRequest, HealthCheck, NodeService, RegisterRequest, Weights};
 
 use crate::endpoints::entry;
@@ -196,10 +196,13 @@ impl Reconciler {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|(name, ..)| names.contains(name.as_str()));
+        // server.md §5.6: a catalog node is one with a member of its name in another spelling; the
+        // pool's own members are told apart by their exact names.
+        let nodes: BTreeSet<String> = names.iter().map(|n| node_key(n)).collect();
         let gone: BTreeSet<String> = {
             let snap = self.server.reader().snapshot();
             snap.checks_in_state("any")
-                .filter(|c| c.check_id == SERF_CHECK && !names.contains(c.node.as_str()))
+                .filter(|c| c.check_id == SERF_CHECK && !nodes.contains(&node_key(&c.node)))
                 .map(|c| c.node.clone())
                 .collect()
         };
@@ -212,7 +215,7 @@ impl Reconciler {
             let members = self.lan.members();
             if members
                 .iter()
-                .any(|m| m.name == node && m.status == MemberStatus::Alive)
+                .any(|m| folds_equal(&m.name, &node) && m.status == MemberStatus::Alive)
             {
                 continue;
             }
@@ -223,20 +226,20 @@ impl Reconciler {
     }
 
     /// Whether a late leave, reap or failure of `m` leaves the catalog node of its name alone: a
-    /// member of that name is alive now with `m`'s node ID, at any address, or with another one
-    /// while the node's ID is not `m`'s either. Read right before the catalog write.
+    /// member of that name, in any spelling (`server.md` §5.6), is alive now with `m`'s node ID, at
+    /// any address, or with another one while the node's ID is not `m`'s either. Read right before
+    /// the catalog write.
     fn keeps_node(&self, m: &MemberView) -> bool {
-        let id = m.tags.get("id");
+        let id = |m: &MemberView| m.tags.get("id").cloned().unwrap_or_default();
         let members = self.lan.members();
-        let mut alive = members
-            .iter()
-            .filter(|now| now.name == m.name && now.status == MemberStatus::Alive);
-        let Some(now) = alive.next() else {
-            return false;
-        };
         let snap = self.server.reader().snapshot();
         let node = snap.node(&m.name);
-        now.tags.get("id") == id || node.is_some_and(|n| n.id != id.map_or("", String::as_str))
+        let another = node.is_some_and(|n| !folds_equal(&n.id, &id(m)));
+        // Two members whose names differ only in case can both be alive.
+        members
+            .iter()
+            .filter(|now| folds_equal(&now.name, &m.name) && now.status == MemberStatus::Alive)
+            .any(|now| another || id(now) == id(m))
     }
 
     /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
@@ -1408,6 +1411,59 @@ mod tests {
             lan.0.lock().unwrap().clear();
             r.reconcile_all().await;
             assert!(s.reader().snapshot().node("c1").is_none());
+        });
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_member_spelled_otherwise_is_not_reaped() {
+        // server.md §5.6: `c1` and `C1` are one node.
+        with_reconciler(vec![], async move |_, s| {
+            let c1 = member("c1", MemberStatus::Alive, &[]);
+            let respelled = member("C1", MemberStatus::Alive, &[]);
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            r.handle(&c1, false).await;
+            let before = s.reader().snapshot().node("c1").cloned();
+            let kept = |what: &str| {
+                let snap = s.reader().snapshot();
+                assert_eq!(snap.node("c1").cloned(), before, "{what}");
+                let status = &serf_check(&snap, "c1").unwrap().status;
+                assert_eq!(status, PASSING, "{what}");
+            };
+            assert!(before.is_some());
+            // The first look, at the names of all members.
+            *lan.0.lock().unwrap() = vec![respelled.clone()];
+            r.reconcile_all().await;
+            kept("reconcile");
+            // The second look, at a node that was gone at the first.
+            lan.0.lock().unwrap().clear();
+            s.0.transfers.send_modify(|t| t.running = true);
+            tokio::join!(r.reconcile_all(), comes_back(&lan, &respelled, &s));
+            kept("second look");
+            // Late events of the old spelling, also while another member has it.
+            let mut other = member("c1", MemberStatus::Alive, &[]);
+            let id = uuid::Uuid::from_u128(8).to_string();
+            other.tags.insert("id".into(), id);
+            for members in [vec![respelled.clone()], vec![other, respelled.clone()]] {
+                *lan.0.lock().unwrap() = members;
+                for (status, reaped) in [
+                    (MemberStatus::Failed, false),
+                    (MemberStatus::Left, false),
+                    (MemberStatus::Left, true),
+                ] {
+                    r.handle(&member("c1", status, &[]), reaped).await;
+                    kept("late event");
+                }
+            }
+            // A failed member is not gone: only its check turns.
+            *lan.0.lock().unwrap() = vec![member("C1", MemberStatus::Failed, &[])];
+            r.reconcile_all().await;
+            assert!(s.reader().snapshot().node("c1").is_some());
+            // Without a member of the name in any spelling it goes.
+            lan.0.lock().unwrap().clear();
+            r.reconcile_all().await;
+            assert!(s.reader().snapshot().node("C1").is_none());
         });
     }
 

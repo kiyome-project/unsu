@@ -183,7 +183,7 @@ impl Write<'_> {
     }
 
     fn txn_node(&mut self, node: &Node, verb: &str) -> OpResult {
-        let found = |w: &Self| w.data().nodes.get(&node.node).cloned();
+        let found = |w: &Self| w.data().node(&node.node).cloned();
         let result = |n: Option<Arc<Node>>| {
             n.map(|n| TxnResult {
                 node: Some(Box::new((*n).clone())),

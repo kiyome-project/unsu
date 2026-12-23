@@ -26,9 +26,10 @@ pub(crate) type Index = OrdSet<(String, Key)>;
 /// which are local to a replica, are left out.
 #[derive(Debug, Clone, Default)]
 pub struct Data {
-    /// Nodes by name.
+    /// Nodes by [`node_key`](crate::node_key), as every key made of a node name below.
     pub(crate) nodes: OrdMap<String, Arc<Node>>,
-    /// Node names by node `ID` (nodes with an ID only; no two share one).
+    /// Node keys by node `ID` without regard to its case (nodes with an ID only; no two share
+    /// one).
     pub(crate) nodes_by_id: OrdMap<String, String>,
     /// Services by `(node, service ID)`; by node is a range of this map.
     pub(crate) services: OrdMap<Key, Arc<NodeService>>,

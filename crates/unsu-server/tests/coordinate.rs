@@ -229,6 +229,9 @@ fn coordinate_reads_match_the_state() {
             assert_eq!(listed.index, index);
             let one = coordinates(i, "Coordinate.Node", &node("b")).await;
             assert_eq!(one.coordinates, Some(vec![stored("b", cb.clone())]));
+            // server.md §5.6: `B` is the same node.
+            let one = coordinates(i, "Coordinate.Node", &node("B")).await;
+            assert_eq!(one.coordinates, Some(vec![stored("b", cb.clone())]));
             let unknown = coordinates(i, "Coordinate.Node", &node("nope")).await;
             assert_eq!((unknown.coordinates, unknown.index), (None, index));
         }

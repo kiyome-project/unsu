@@ -13,6 +13,9 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 /// How long each string of a record is.
 #[derive(Clone, Copy)]
 struct Lens {
+    /// The character the node name is made of, and how its checks spell it: `None` for no name.
+    letter: char,
+    checks_node: Option<char>,
     node: usize,
     node_id: usize,
     service: usize,
@@ -24,13 +27,17 @@ struct Lens {
 
 fn record(l: Lens) -> RegisterRequest {
     let check = |c: &str| HealthCheck {
+        node: l
+            .checks_node
+            .map(|c| c.to_string().repeat(l.node))
+            .unwrap_or_default(),
         check_id: c.repeat(l.check),
         service_id: "s".repeat(l.service_id),
         status: "p".repeat(l.status),
         ..HealthCheck::default()
     };
     RegisterRequest {
-        node: "n".repeat(l.node),
+        node: l.letter.to_string().repeat(l.node),
         id: "d".repeat(l.node_id),
         service: Some(Box::new(NodeService {
             id: "i".repeat(l.id),
@@ -58,6 +65,8 @@ fn measure(l: Lens) -> (u64, u64) {
 fn register_copies_what_the_count_says() {
     let _profiler = dhat::Profiler::builder().testing().build();
     let base = Lens {
+        letter: 'n',
+        checks_node: None,
         node: 10,
         node_id: 10,
         service: 10,
@@ -68,17 +77,29 @@ fn register_copies_what_the_count_says() {
     };
     let no_id = Lens { id: 0, ..base };
     let no_node_id = Lens { node_id: 0, ..base };
+    // Checks that name their node, in its spelling or another, keep that name.
+    let kept = Lens {
+        checks_node: Some('N'),
+        ..base
+    };
+    // `Ⱥ` has two bytes and its lower case three; U+212A has three and `k` one.
+    let longer_key = Lens {
+        letter: 'Ⱥ',
+        ..base
+    };
+    let shorter_key = Lens {
+        letter: '\u{212a}',
+        checks_node: Some('k'),
+        ..base
+    };
+    let longer = |from: Lens| Lens { node: 1010, ..from };
     // Lengthening one string changes only its copies: the maps and objects stay the same size.
     for (name, from, to) in [
-        ("node", base, Lens { node: 1010, ..base }),
-        (
-            "node without ID",
-            no_node_id,
-            Lens {
-                node: 1010,
-                ..no_node_id
-            },
-        ),
+        ("node", base, longer(base)),
+        ("kept", kept, longer(kept)),
+        ("longer key", longer_key, longer(longer_key)),
+        ("shorter key", shorter_key, longer(shorter_key)),
+        ("node without ID", no_node_id, longer(no_node_id)),
         (
             "node ID",
             base,

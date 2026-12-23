@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use unsu_structs::Coordinate;
 
+use crate::catalog::{key, node_key};
 use crate::data::{Data, Write};
 use crate::table::Table;
 
@@ -11,7 +12,7 @@ impl Data {
     /// The coordinate of `node` in `segment` (`""` for the default one).
     #[must_use]
     pub fn coordinate(&self, node: &str, segment: &str) -> Option<&Arc<Coordinate>> {
-        self.coordinates.get(&(node.to_owned(), segment.to_owned()))
+        self.coordinates.get(&key(node, segment))
     }
 
     /// All coordinates, by node then segment.
@@ -34,8 +35,8 @@ impl Write<'_> {
             if c.coord.is_none() || self.data().node(&c.node).is_none() {
                 continue;
             }
-            let key = (c.node.clone(), c.segment.clone());
-            self.data_mut().coordinates.insert(key, Arc::new(c.clone()));
+            let k = key(&c.node, &c.segment);
+            self.data_mut().coordinates.insert(k, Arc::new(c.clone()));
             stored = true;
         }
         if stored {
@@ -46,11 +47,12 @@ impl Write<'_> {
     /// Removes every coordinate of `node` (a node delete); the table index
     /// moves only if there was one (`http-api.md` §3.4.2).
     pub(crate) fn delete_coordinates(&mut self, node: &str) {
+        let node = node_key(node);
         let keys: Vec<_> = self
             .data()
             .coordinates
-            .range((node.to_owned(), String::new())..)
-            .take_while(|((n, _), _)| n == node)
+            .range((node.clone(), String::new())..)
+            .take_while(|((n, _), _)| *n == node)
             .map(|(k, _)| k.clone())
             .collect();
         if keys.is_empty() {

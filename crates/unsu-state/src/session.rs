@@ -5,7 +5,7 @@ use std::sync::Arc;
 use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{DirEntry, Session, SessionRequest};
 
-use crate::catalog::CRITICAL;
+use crate::catalog::{CRITICAL, key, node_key};
 use crate::data::{Data, Write};
 use crate::error::StateError;
 use crate::table::Table;
@@ -57,19 +57,18 @@ impl Data {
     pub(crate) fn put_session(&mut self, session: Arc<Session>) {
         let id = session.id.clone();
         if let Some(old) = self.sessions.get(&id) {
-            self.sessions_by_node
-                .remove(&(old.node.clone(), id.clone()));
+            self.sessions_by_node.remove(&key(&old.node, &id));
         }
-        self.sessions_by_node
-            .insert((session.node.clone(), id.clone()));
+        self.sessions_by_node.insert(key(&session.node, &id));
         self.sessions.insert(id, session);
     }
 
     /// The sessions of `node`, by ID.
     pub fn node_sessions<'a>(&'a self, node: &'a str) -> impl Iterator<Item = &'a Arc<Session>> {
+        let node = node_key(node);
         self.sessions_by_node
-            .range((node.to_owned(), String::new())..)
-            .take_while(move |(n, _)| n == node)
+            .range((node.clone(), String::new())..)
+            .take_while(move |(n, _)| *n == node)
             .filter_map(|(_, id)| self.sessions.get(id))
     }
 }
@@ -162,8 +161,7 @@ impl Write<'_> {
         };
         self.prune_lock_delays();
         let data = self.data_mut();
-        data.sessions_by_node
-            .remove(&(s.node.clone(), id.to_owned()));
+        data.sessions_by_node.remove(&key(&s.node, id));
         let held: Vec<DirEntry> = data
             .kvs_by_session
             .range((id.to_owned(), String::new())..)

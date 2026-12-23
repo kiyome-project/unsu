@@ -640,20 +640,32 @@ fn duplicate_records_last_wins() {
 
 // req: FSM-3, CAT-001
 #[test]
-fn an_archive_with_an_id_twice_is_refused() {
+fn an_archive_with_an_id_twice_or_folded_names_is_refused() {
     // ruling: M4d-Q109.
-    let with_id = |node: &str| {
+    let with_id = |node: &str, id: &str| {
         enc(&RegisterRequest {
-            id: "i1".into(),
+            id: id.into(),
             ..node_rec(node, "192.0.2.1")
         })
     };
-    let twice = archive_of(5, &[(0, with_id("n1")), (0, with_id("n2"))]);
-    let text = "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"";
-    let err = prepare_restore(twice.as_slice(), NO_RESTORE_LIMITS).unwrap_err();
-    assert_eq!(err.to_string(), text);
-    let err = refused(&mut with_one_key(Fsm::new()), &twice);
-    assert_eq!(err.to_string(), text);
+    for (second, id, text) in [
+        (
+            "n2",
+            "i1",
+            "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"",
+        ),
+        (
+            "N1",
+            "i2",
+            "nodes \"n1\" and \"N1\" of the snapshot have names that differ only in case",
+        ),
+    ] {
+        let twice = archive_of(5, &[(0, with_id("n1", "i1")), (0, with_id(second, id))]);
+        let err = prepare_restore(twice.as_slice(), NO_RESTORE_LIMITS).unwrap_err();
+        assert_eq!(err.to_string(), text);
+        let err = refused(&mut with_one_key(Fsm::new()), &twice);
+        assert_eq!(err.to_string(), text);
+    }
 }
 
 // req: FSM-3

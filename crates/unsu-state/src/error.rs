@@ -19,8 +19,8 @@ pub enum StateError {
     /// A service without a name.
     #[error("Must provide service name (Service.Service) when service ID is provided")]
     MissingServiceName,
-    /// A node name registered with another non-empty `ID` while its node has one and its
-    /// `serfHealth` is not critical (`server.md` §5.6).
+    /// A node name registered with the `ID` of another node, or with another `ID` than its node
+    /// has, while the stored `serfHealth` is not critical (`server.md` §5.6).
     #[error(
         "Error while renaming Node ID: {}{}: Node name {name} is reserved by node {old_id} with \
          name {stored_name} ({address})",
@@ -35,7 +35,7 @@ pub enum StateError {
         new_id: Box<str>,
         /// The request's `Address`, if another node holds the request's `ID`.
         new_address: Option<String>,
-        /// The stored node's `ID`.
+        /// The stored node's `ID`, which can be empty.
         old_id: Box<str>,
         /// The stored node's name.
         stored_name: String,
@@ -60,6 +60,19 @@ pub enum StateError {
         second: String,
         /// Their `ID`.
         id: String,
+    },
+    /// Two nodes of a snapshot whose names are one but for their case (ruling M4d-Q109).
+    // unsu text
+    #[error(
+        "nodes {} and {} of the snapshot have names that differ only in case",
+        quote(first),
+        quote(second)
+    )]
+    NodeNameTwice {
+        /// The node restored first.
+        first: String,
+        /// The other node.
+        second: String,
     },
     // ruling: the text recorded for a session on an unknown node (without the RPC layer's
     // "apply failed: " prefix) also rejects a service or check on one — no other text is recorded.

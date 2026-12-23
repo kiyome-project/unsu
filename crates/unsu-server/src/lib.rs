@@ -118,9 +118,10 @@
 //!   again.
 //! - **Development clusters from before M4d-3.** Reset the cluster before the upgrade: a log
 //!   entry with a service `Meta` over the limits (M4d-Q78) was accepted before M4d-2 and is
-//!   refused when it is replayed, and one with another node ID does something else (M4d-Q91,
-//!   Q93), so the servers' states could differ. All
-//!   servers upgrade together, as the Raft frames changed (M4d-Q70).
+//!   refused when it is replayed, and one with another node ID, or with a node name or ID in
+//!   another case, does something else (M4d-Q90, Q91, Q93), so the servers' states could differ;
+//!   a snapshot with two such nodes is refused (M4d-Q109). All servers upgrade together, as the
+//!   Raft frames changed (M4d-Q70).
 //! - **A node rebuilt under its old name can stay out of the catalog** (ruling M4d-Q91). The
 //!   catalog refuses another node ID under a name while the old node's `serfHealth` is not
 //!   critical (`server.md` §5.6). A server or client agent that crashed and is back with a new

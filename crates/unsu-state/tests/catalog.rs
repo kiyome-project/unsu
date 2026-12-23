@@ -19,7 +19,7 @@ use proptest::prelude::*;
 use serde_json::Value;
 use unsu_state::{
     Data, IndexKey, KvRead, Restore, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey,
-    Write, index_records, write,
+    Write, index_records, node_key, write,
 };
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -604,13 +604,227 @@ fn skip_node_update_with_another_id_writes_only_the_checks() {
     assert_eq!(snap.node("n1").unwrap().id, "i-new");
     assert_eq!(status(&snap), ["critical"]);
 
-    // ruling: M4d-Q91: a node that the flag creates follows the ID rules: this is a rename.
-    let created = RegisterRequest {
-        node: "n2".into(),
-        ..req
+    // server.md §5.6, `SkipNodeUpdate` (NI-M): a new name with a held ID is a rename, whatever
+    // the holder's `serfHealth`.
+    let all: [Checks; 3] = [
+        &[("serfHealth", "passing")],
+        &[("serfHealth", "critical")],
+        &[],
+    ];
+    for checks in all {
+        let mut store = Store::new();
+        full_node(&mut store, 1, "n1", "i1", checks);
+        let created = RegisterRequest {
+            id: "i1".into(),
+            address: "192.0.2.52".into(),
+            skip_node_update: true,
+            service: service("web1", "web", &[]),
+            check: Some(Box::new(check("c1", "", "passing"))),
+            ..node_req("n2")
+        };
+        let snap = register(&mut store, 2, &created);
+        assert_eq!(ids(snap.nodes(), |n| &n.node), ["n2"], "{checks:?}");
+        assert_eq!(on_node(&snap, "n1"), OnNode::default(), "{checks:?}");
+        let node = snap.node("n2").unwrap();
+        assert_eq!((&*node.id, &*node.address), ("i1", "192.0.2.52"));
+        assert_eq!(ids(snap.node_services("n2"), |s| &s.id), ["web1"]);
+        assert_eq!(ids(snap.node_checks("n2"), |c| &c.check_id), ["c1"]);
+    }
+}
+
+// req: CAT-001
+#[test]
+fn an_id_in_another_case_is_the_same_id() {
+    // server.md §5.6, `index-{1,2}.txt`, "ID in upper case": `serfHealth` passes.
+    let (lower, upper) = (
+        "00000000-0000-4000-8000-00000000abcd",
+        "00000000-0000-4000-8000-00000000ABCD",
+    );
+    for (old, new) in [(lower, upper), (upper, lower)] {
+        for txn in [false, true] {
+            let mut store = Store::new();
+            full_node(&mut store, 1, "n1", old, &[("serfHealth", "passing")]);
+            let before = on_node(&store.snapshot(), "n1");
+            // Under the same name the node takes the request's spelling and keeps the rest.
+            let snap = set_node(&mut store, 2, ("n1", new, "192.0.2.52"), txn).unwrap();
+            let node = snap.node("n1").unwrap();
+            assert_eq!((&*node.id, &*node.address), (new, "192.0.2.52"));
+            assert_eq!((node.create_index, node.modify_index), (1, 2));
+            assert_eq!(on_node(&snap, "n1"), before);
+            // Under another name it is a rename.
+            let snap = set_node(&mut store, 3, ("n2", old, "192.0.2.53"), txn).unwrap();
+            assert_eq!(ids(snap.nodes(), |n| &n.node), ["n2"]);
+            assert_eq!(snap.node("n2").unwrap().create_index, 1);
+        }
+    }
+}
+
+/// Pairs of names that are one node (server.md §5.6, `X-e` and "Which names are one").
+const ONE_NODE: [(&str, &str); 6] = [
+    ("n1", "N1"),
+    ("É1", "é1"),
+    ("Σ2", "σ2"),
+    ("\u{212a}4", "k4"),
+    ("İ5", "i5"),
+    ("Ü-6", "ü-6"),
+];
+
+// req: CAT-001, KV-001, TXN-001
+#[test]
+fn names_differing_in_case_are_one_node() {
+    let passing: Checks = &[("serfHealth", "passing")];
+    for (a, b) in ONE_NODE {
+        for (stored, asked, txn) in [(a, b, false), (b, a, false), (a, b, true), (b, a, true)] {
+            let mut store = Store::new();
+            full_node(&mut store, 1, stored, "i1", passing);
+            // Its key is `{stored}-key`, so only the objects by node are read by both names.
+            let on = |snap: &Snapshot, name: &str| {
+                let checks: Vec<_> = snap.node_checks(name).cloned().collect();
+                let services: Vec<_> = snap.node_services(name).cloned().collect();
+                let sessions: Vec<_> = snap.node_sessions(name).cloned().collect();
+                let svc = format!("{stored}-svc");
+                assert_eq!(snap.node_service(name, &svc), services.first(), "{name}");
+                let of_instance: Vec<_> = snap.instance_checks(name, &svc).cloned().collect();
+                assert_eq!(of_instance, checks, "{name}");
+                (
+                    checks,
+                    services,
+                    sessions,
+                    snap.coordinate(name, "").cloned(),
+                )
+            };
+            let snap = store.snapshot();
+            let before = on(&snap, stored);
+            assert_eq!((before.0.len(), before.1.len(), before.2.len()), (1, 1, 1));
+            assert!(before.3.is_some());
+            assert_eq!(on(&snap, asked), before, "{asked}");
+            assert_eq!(snap.node(asked), snap.node(stored));
+            assert_eq!(ids(snap.nodes(), |n| &n.node), [stored]);
+
+            // The request's spelling comes first, the stored one second.
+            assert_eq!(
+                set_node(&mut store, 2, (asked, "i2", "192.0.2.52"), txn).unwrap_err(),
+                format!(
+                    "Error while renaming Node ID: \"i2\": Node name {asked} is reserved by node \
+                     i1 with name {stored} (192.0.2.51)"
+                )
+            );
+            // With its own ID, and with none, the node takes the new spelling; what is on it
+            // keeps its own ("What keeps the old spelling after a change of case").
+            for (index, id) in [(2, "i1"), (3, "")] {
+                let snap = set_node(&mut store, index, (asked, id, "192.0.2.52"), txn).unwrap();
+                assert_eq!(ids(snap.nodes(), |n| &n.node), [asked]);
+                let node = snap.node(stored).unwrap();
+                assert_eq!((&*node.id, node.create_index), (id, 1));
+                assert_eq!(on(&snap, asked), before, "{asked}");
+                assert_eq!(on(&snap, stored), before, "{stored}");
+                assert_eq!(before.0[0].node, stored);
+                assert_eq!(
+                    (&*before.2[0].node, &*before.3.as_ref().unwrap().node),
+                    (stored, stored)
+                );
+                // One index entry, by the key.
+                let entries: Vec<_> = snap
+                    .index_entries()
+                    .filter(|(k, _)| matches!(k, IndexKey::Node(_)))
+                    .collect();
+                assert_eq!(entries, [(&IndexKey::Node(node_key(asked)), index)]);
+            }
+            // A deregistration under the first spelling takes everything.
+            let snap = apply(&mut store, 4, |w| {
+                w.deregister(&DeregisterRequest {
+                    node: stored.into(),
+                    ..DeregisterRequest::default()
+                })
+            })
+            .unwrap();
+            assert_eq!(on(&snap, asked), (vec![], vec![], vec![], None));
+            assert_eq!((snap.nodes().count(), snap.sessions().count()), (0, 0));
+            assert_eq!(snap.index_entry(&IndexKey::Node(node_key(asked))), 0);
+        }
+    }
+    // The final sigma is a letter of its own.
+    let mut store = Store::new();
+    register(&mut store, 1, &node_req("Σ3"));
+    let snap = register(&mut store, 2, &node_req("ς3"));
+    assert_eq!(snap.nodes().count(), 2);
+}
+
+// req: CAT-001
+#[test]
+fn a_node_key_is_its_own_key() {
+    // Keys are folded again on some paths, and `lower` takes one character for one.
+    for c in char::MIN..=char::MAX {
+        let key = node_key(&c.to_string());
+        assert_eq!(node_key(&key), key, "{c:?}");
+        assert_eq!(key.chars().count(), 1, "{c:?}");
+        assert!(c == 'İ' || c.to_lowercase().count() == 1, "{c:?}");
+    }
+    // The table comes with the toolchain and is replicated semantics (M4d-Q90): a new version
+    // needs a migration plan for clusters whose servers differ.
+    assert_eq!(char::UNICODE_VERSION, (17, 0, 0));
+}
+
+// req: STS-3, CAT-001
+#[test]
+fn node_watchers_wake_under_either_spelling() {
+    let mut store = Store::new();
+    register(&mut store, 1, &node_req("n1"));
+    let set = |key: WatchKey| {
+        let mut set = WatchSet::new();
+        set.key(&key);
+        set
     };
-    let snap = register(&mut store, 4, &created);
-    assert_eq!(ids(snap.nodes(), |n| &n.node), ["n2"]);
+    let mut watched = |index: u64, key: WatchKey, req: RegisterRequest| {
+        let mut watch = store.reader().watch(&set(key), index - 1);
+        assert!(!fired(&mut watch), "{index}");
+        register(&mut store, index, &req);
+        assert!(fired(&mut watch), "{index}");
+    };
+    let respelled = RegisterRequest {
+        address: "192.0.2.52".into(),
+        ..node_req("n1")
+    };
+    watched(2, WatchKey::node("N1"), respelled.clone());
+    let with_service = RegisterRequest {
+        service: service("s1", "web", &[]),
+        ..respelled.clone()
+    };
+    watched(3, WatchKey::node_services("N1"), with_service);
+    let with_check = RegisterRequest {
+        check: Some(Box::new(check("c1", "", "passing"))),
+        ..respelled
+    };
+    watched(4, WatchKey::node_checks("N1"), with_check);
+    watched(5, WatchKey::node("n1"), node_req("N1"));
+}
+
+// req: STS-3, CAT-001
+#[test]
+fn a_rename_wakes_the_watchers_of_both_names() {
+    let mut store = Store::new();
+    full_node(&mut store, 1, "n1", "i1", &[("serfHealth", "passing")]);
+    let reader = store.reader();
+    let keys = [
+        WatchKey::node("n1"),
+        WatchKey::node_services("n1"),
+        WatchKey::node_checks("n1"),
+        WatchKey::Session("n1-s".into()),
+        WatchKey::node("n2"),
+    ];
+    let mut watches: Vec<_> = keys
+        .iter()
+        .map(|key| {
+            let mut set = WatchSet::new();
+            set.key(key);
+            reader.watch(&set, 1)
+        })
+        .collect();
+    assert!(!watches.iter_mut().any(fired));
+    set_node(&mut store, 2, ("n2", "i1", "192.0.2.52"), false).unwrap();
+    for (key, watch) in keys.iter().zip(&mut watches) {
+        assert!(fired(watch), "{key:?}");
+    }
 }
 
 // req: CAT-001, KV-001
@@ -631,8 +845,7 @@ fn rename_drops_the_old_node_with_everything_on_it() {
             assert_eq!(snap.checks_in_state("any").count(), 0);
             assert_eq!(snap.coordinates().count(), 0);
             assert_eq!(snap.index_entry(&IndexKey::Node("n1".into())), 0);
-            // The new name keeps the `CreateIndex`
-            // (`fixtures/server/m4d3-nodeid/logs/extra-1.txt`, case f).
+            // The new name keeps the `CreateIndex` (server.md §5.6, `index-{1,2}.txt`).
             let node = snap.node("n2").unwrap();
             assert_eq!(node.id, "i1");
             assert_eq!((node.create_index, node.modify_index), (1, 2));
@@ -644,45 +857,47 @@ fn rename_drops_the_old_node_with_everything_on_it() {
 #[test]
 fn rename_onto_a_taken_name_follows_that_names_serf_health() {
     // server.md §5.6, `X-a`. The old node's own `serfHealth` does not count.
-    let rows: [(Checks, &str, bool); 5] = [
-        (&[("serfHealth", "passing")], "i-m", true),
-        (&[("serfHealth", "critical")], "i-m", false),
-        (&[("disk", "passing")], "i-m", false),
-        // ruling: M4d-Q91: not recorded.
-        (&[("serfHealth", "warning")], "i-m", true),
-        (&[("serfHealth", "passing")], "", false),
+    // And "Further renames" (NI-M): so it is for a name without an ID, and over `Txn`.
+    let rows: [(Checks, bool); 4] = [
+        (&[("serfHealth", "passing")], true),
+        (&[("serfHealth", "warning")], true),
+        (&[("serfHealth", "critical")], false),
+        (&[("disk", "passing")], false),
     ];
-    for (checks, m_id, refused) in rows {
-        // ruling: M4d-Q91: the transaction's form is not recorded.
-        for txn in [false, true] {
-            let case = format!("{checks:?}, ID {m_id:?}, txn {txn}");
-            let mut store = Store::new();
-            full_node(&mut store, 1, "n", "i-n", &[("serfHealth", "passing")]);
-            full_node(&mut store, 2, "m", m_id, checks);
-            let before = on_node(&store.snapshot(), "m");
-            let set = set_node(&mut store, 3, ("m", "i-n", "192.0.2.53"), txn);
-            if refused {
-                assert_eq!(
-                    set.unwrap_err(),
-                    "Error while renaming Node ID: \"i-n\" (192.0.2.53): Node name m is reserved \
-                     by node i-m with name m (192.0.2.51)",
-                    "{case}"
-                );
-                continue;
-            }
-            let snap = set.expect(&case);
-            assert_eq!(ids(snap.nodes(), |n| &n.node), ["m"], "{case}");
-            assert_eq!(on_node(&snap, "n"), OnNode::default(), "{case}");
-            assert_eq!(on_node(&snap, "m"), before, "{case}");
-            let node = snap.node("m").unwrap();
+    let cases = |(checks, refused)| {
+        let of = move |m_id| [false, true].map(|txn| (checks, refused, m_id, txn));
+        ["i-m", ""].into_iter().flat_map(of)
+    };
+    for (checks, refused, m_id, txn) in rows.into_iter().flat_map(cases) {
+        let case = format!("{checks:?}, ID {m_id:?}, txn {txn}");
+        let mut store = Store::new();
+        full_node(&mut store, 1, "n", "i-n", &[("serfHealth", "passing")]);
+        full_node(&mut store, 2, "m", m_id, checks);
+        let before = on_node(&store.snapshot(), "m");
+        let set = set_node(&mut store, 3, ("m", "i-n", "192.0.2.53"), txn);
+        if refused {
             assert_eq!(
-                (node.id.as_str(), node.address.as_str()),
-                ("i-n", "192.0.2.53"),
+                set.unwrap_err(),
+                format!(
+                    "Error while renaming Node ID: \"i-n\" (192.0.2.53): Node name m is \
+                         reserved by node {m_id} with name m (192.0.2.51)"
+                ),
                 "{case}"
             );
-            // ruling: M4d-Q91: `m` stays the same node, with its `CreateIndex`.
-            assert_eq!((node.create_index, node.modify_index), (2, 3), "{case}");
+            continue;
         }
+        let snap = set.expect(&case);
+        assert_eq!(ids(snap.nodes(), |n| &n.node), ["m"], "{case}");
+        assert_eq!(on_node(&snap, "n"), OnNode::default(), "{case}");
+        assert_eq!(on_node(&snap, "m"), before, "{case}");
+        let node = snap.node("m").unwrap();
+        assert_eq!(
+            (node.id.as_str(), node.address.as_str()),
+            ("i-n", "192.0.2.53"),
+            "{case}"
+        );
+        // server.md §5.6, `index-{1,2}.txt`: the `CreateIndex` of `n`, which was renamed.
+        assert_eq!((node.create_index, node.modify_index), (1, 3), "{case}");
     }
 }
 
@@ -1003,7 +1218,7 @@ fn blocked_reads_wake_per_the_wake_table() {
     let mut by_name = WatchSet::new();
     by_name.key(&WatchKey::ServiceName("web".into()));
     let mut node_services = WatchSet::new();
-    node_services.key(&WatchKey::NodeServices("n1".into()));
+    node_services.key(&WatchKey::node_services("n1"));
 
     // A service register wakes its name and node, not the nodes table (W3).
     let snap = register(
@@ -1029,11 +1244,11 @@ fn blocked_reads_wake_per_the_wake_table() {
     );
     let mut checks = WatchSet::new();
     checks
-        .key(&WatchKey::NodeChecks("n1".into()))
+        .key(&WatchKey::node_checks("n1"))
         .key(&WatchKey::ServiceChecks("web".into()));
     assert!(checks.changed_after(&snap, 2));
     let mut node = WatchSet::new();
-    node.key(&WatchKey::Node("n1".into()));
+    node.key(&WatchKey::node("n1"));
     assert!(!node.changed_after(&snap, 1));
 
     // A node deregister wakes the node and everything that went with it.
@@ -1272,8 +1487,9 @@ fn table_names_are_the_snapshot_index_keys() {
 #[derive(Debug, Clone)]
 enum Op {
     Register {
+        /// The node [`node_name`]`(node)`, as in every op.
         node: u8,
-        /// The ID `i{id}`, or none for 0.
+        /// The ID [`node_id`]`(id)`.
         id: u8,
         /// Which of two addresses the request carries.
         addr: bool,
@@ -1298,7 +1514,7 @@ enum Op {
         session: Option<u8>,
     },
     QueryDelete(u8),
-    /// A coordinate update for node `n{node}`.
+    /// A coordinate update for a node.
     Coordinate(u8),
     /// `lock` or `unlock` of key `k{key}` by session `x{session}`.
     Kv {
@@ -1313,8 +1529,8 @@ const STATUSES: [&str; 3] = ["passing", "warning", "critical"];
 fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         (
-            0..3u8,
-            0..4u8,
+            0..6u8,
+            0..7u8,
             any::<bool>(),
             any::<bool>(),
             proptest::option::of((0..3u8, 0..2u8)),
@@ -1330,10 +1546,10 @@ fn op() -> impl Strategy<Value = Op> {
                     check
                 }
             ),
-        (0..3u8).prop_map(Op::DeregisterNode),
-        (0..3u8, 0..3u8).prop_map(|(n, s)| Op::DeregisterService(n, s)),
-        (0..3u8, 0..3u8).prop_map(|(n, c)| Op::DeregisterCheck(n, c)),
-        (0..3u8, 0..3u8, proptest::option::of(0..3u8), any::<bool>()).prop_map(
+        (0..6u8).prop_map(Op::DeregisterNode),
+        (0..6u8, 0..3u8).prop_map(|(n, s)| Op::DeregisterService(n, s)),
+        (0..6u8, 0..3u8).prop_map(|(n, c)| Op::DeregisterCheck(n, c)),
+        (0..3u8, 0..6u8, proptest::option::of(0..3u8), any::<bool>()).prop_map(
             |(id, node, check, delete)| Op::SessionCreate {
                 id,
                 node,
@@ -1345,7 +1561,7 @@ fn op() -> impl Strategy<Value = Op> {
         (0..3u8, proptest::option::of(0..3u8))
             .prop_map(|(id, session)| Op::QueryCreate { id, session }),
         (0..3u8).prop_map(Op::QueryDelete),
-        (0..3u8).prop_map(Op::Coordinate),
+        (0..6u8).prop_map(Op::Coordinate),
         (
             prop::sample::select(&["lock", "unlock", "set", "delete"][..]),
             0..3u8,
@@ -1355,19 +1571,31 @@ fn op() -> impl Strategy<Value = Op> {
     ]
 }
 
-/// Expected node addresses and IDs, by node name.
-type Nodes = std::collections::BTreeMap<String, (String, String)>;
+/// Expected node names, addresses and IDs, by the number of the name without its spelling.
+type Nodes = std::collections::BTreeMap<u8, (String, String, String)>;
+
+/// Three nodes, each in two spellings: 0 and 3 are `n0` and `N0`. The first also changes its
+/// length: `Ⱥ` has two bytes, `ⱥ` three.
+fn node_name(n: u8) -> String {
+    let id = n % 3;
+    match (id, n < 3) {
+        (0, true) => "ⱥ0".into(),
+        (0, false) => "Ⱥ0".into(),
+        (_, true) => format!("n{id}"),
+        (_, false) => format!("N{id}"),
+    }
+}
 
 fn address(addr: bool) -> String {
     if addr { "192.0.2.52" } else { "192.0.2.51" }.to_owned()
 }
 
-/// The ID of node `i{id}`, or none for 0.
+/// None for 0, else one of three IDs, each in two spellings.
 fn node_id(id: u8) -> String {
-    if id == 0 {
-        String::new()
-    } else {
-        format!("i{id}")
+    match id {
+        0 => String::new(),
+        1..=3 => format!("i{id}"),
+        _ => format!("I{}", id - 3),
     }
 }
 
@@ -1391,15 +1619,16 @@ fn run(w: &mut Write<'_>, op: &Op, model: &mut Nodes) -> Result<(), StateError> 
             skip_node_update,
             ..
         } => {
-            let name = format!("n{node}");
-            if !*skip_node_update || !model.contains_key(&name) {
+            let n = node % 3;
+            if !*skip_node_update || !model.contains_key(&n) {
                 // A rename: the ID leaves its old name.
-                model.retain(|_, (_, held)| held.is_empty() || *held != node_id(*id));
-                model.insert(name, (address(*addr), node_id(*id)));
+                let id = node_id(*id);
+                model.retain(|_, (_, _, held)| held.is_empty() || !held.eq_ignore_ascii_case(&id));
+                model.insert(n, (node_name(*node), address(*addr), id));
             }
         }
         Op::DeregisterNode(n) => {
-            model.remove(&format!("n{n}"));
+            model.remove(&(n % 3));
         }
         _ => {}
     }
@@ -1429,19 +1658,19 @@ fn run(w: &mut Write<'_>, op: &Op, model: &mut Nodes) -> Result<(), StateError> 
                     STATUSES[usize::from(st)],
                 ))
             }),
-            ..node_req(&format!("n{node}"))
+            ..node_req(&node_name(*node))
         }),
         Op::DeregisterNode(n) => w.deregister(&DeregisterRequest {
-            node: format!("n{n}"),
+            node: node_name(*n),
             ..DeregisterRequest::default()
         }),
         Op::DeregisterService(n, s) => w.deregister(&DeregisterRequest {
-            node: format!("n{n}"),
+            node: node_name(*n),
             service_id: format!("s{s}"),
             ..DeregisterRequest::default()
         }),
         Op::DeregisterCheck(n, c) => w.deregister(&DeregisterRequest {
-            node: format!("n{n}"),
+            node: node_name(*n),
             check_id: check_id(*c),
             ..DeregisterRequest::default()
         }),
@@ -1455,7 +1684,7 @@ fn run(w: &mut Write<'_>, op: &Op, model: &mut Nodes) -> Result<(), StateError> 
                 op: "create".into(),
                 session: Session {
                     id: format!("x{id}"),
-                    node: format!("n{node}"),
+                    node: node_name(*node),
                     behavior: if *delete { "delete" } else { "release" }.into(),
                     node_checks: check.map(|c| vec![check_id(c)]),
                     ..Session::default()
@@ -1501,7 +1730,7 @@ fn run(w: &mut Write<'_>, op: &Op, model: &mut Nodes) -> Result<(), StateError> 
             .map(drop),
         Op::Coordinate(n) => {
             w.coordinate_batch_update(&[Coordinate {
-                node: format!("n{n}"),
+                node: node_name(*n),
                 coord: Some(Box::default()),
                 ..Coordinate::default()
             }]);
@@ -1579,6 +1808,8 @@ fn check_sessions(snap: &Snapshot) {
 
 /// Every index read agrees with a scan of the primary tables.
 fn check_indexes(snap: &Snapshot) {
+    // A check can spell its node's name otherwise.
+    let on = |node: &str, c: &HealthCheck| node_key(node) == node_key(&c.node);
     let mut services = Vec::new();
     let mut checks = Vec::new();
     for node in snap.nodes() {
@@ -1608,7 +1839,7 @@ fn check_indexes(snap: &Snapshot) {
             .filter(|c| {
                 services
                     .iter()
-                    .any(|(n, s)| *n == c.node && s.id == c.service_id && s.service == *name)
+                    .any(|(n, s)| on(n, c) && s.id == c.service_id && s.service == *name)
             })
             .map(|c| (c.node.clone(), c.check_id.clone()))
             .collect();
@@ -1639,7 +1870,8 @@ fn check_indexes(snap: &Snapshot) {
         };
     }
     assert_eq!(entry_services, names);
-    assert_eq!(entry_nodes, snap.nodes().map(|n| n.node.as_str()).collect());
+    let keys: Vec<String> = snap.nodes().map(|n| node_key(&n.node)).collect();
+    assert_eq!(entry_nodes, keys.iter().map(String::as_str).collect());
     for status in STATUSES {
         let got: Vec<_> = snap
             .checks_in_state(status)
@@ -1658,7 +1890,7 @@ fn check_indexes(snap: &Snapshot) {
             c.service_id.is_empty()
                 || services
                     .iter()
-                    .any(|(n, s)| *n == c.node && s.id == c.service_id),
+                    .any(|(n, s)| on(n, c) && s.id == c.service_id),
             "dangling {c:?}"
         );
     }
@@ -1668,7 +1900,7 @@ fn check_indexes(snap: &Snapshot) {
 fn rebuilt(snap: &Snapshot) -> Store {
     let mut r = Restore::new();
     for req in snap.register_records() {
-        // Refused when two nodes hold one ID.
+        // Refused when two nodes hold one ID or one name.
         r.register(req).unwrap();
     }
     r.coordinates(snap.coordinates().map(|c| (**c).clone()).collect());
@@ -1731,11 +1963,12 @@ proptest! {
                 check_indexes(&snap);
                 check_sessions(&snap);
                 check_queries(&snap);
-                let got: Nodes = snap
+                let got: BTreeSet<_> = snap
                     .nodes()
-                    .map(|n| (n.node.clone(), (n.address.clone(), n.id.clone())))
+                    .map(|n| (n.node.clone(), n.address.clone(), n.id.clone()))
                     .collect();
-                prop_assert_eq!(&got, &next);
+                prop_assert_eq!(snap.nodes().count(), next.len());
+                prop_assert_eq!(got, next.values().cloned().collect());
                 model = next;
             }
         }

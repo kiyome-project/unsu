@@ -10,6 +10,7 @@ use unsu_structs::{
     PreparedQuery, RegisterRequest, Session, SystemMetadataEntry,
 };
 
+use crate::catalog::{fold, fold_len, folds_equal, key, node_key};
 use crate::data::{Data, Snapshot, Store};
 use crate::error::StateError;
 use crate::table::{IndexKey, Table};
@@ -43,10 +44,10 @@ const MIRRORS: [Mirror; 4] = [
 ///
 /// A record for an object an earlier record stored (the same node, service,
 /// check, key, session, query, ...) replaces it: the last one wins. Records
-/// are not checked against each other, but for two nodes with one ID, which
-/// are refused: a check names its record's node (which the record itself
-/// creates), and a session's node or a lock's session that no record stores
-/// is kept as the snapshot has it.
+/// are not checked against each other, but for two nodes with one ID, or with
+/// names that differ only in case, which are refused: a check names its
+/// record's node (which the record itself creates), and a session's node or a
+/// lock's session that no record stores is kept as the snapshot has it.
 // ruling: duplicates are last-wins for every type, nodes included, so one rule holds — the docs
 // record no Go behaviour for duplicate records. References are not validated, as a restore
 // installs a state the leader already accepted; a dangling lock stays held until its key is
@@ -66,16 +67,26 @@ impl Restore {
 
     /// A Register record (§6): the node, and its `Service`, `Check` and
     /// `Checks` if set. A service without an ID takes its name, as on a
-    /// write; a check belongs to the record's node.
+    /// write; a check belongs to the record's node, whose name it keeps in
+    /// its own spelling (`snapshot.md` §6.1), so that this state equals that
+    /// of a server that applied the writes (ruling M4d-Q90).
     ///
     /// # Errors
-    /// [`StateError::NodeIdTwice`] if another node holds the record's ID:
-    /// servers must agree on which node an ID means.
+    /// [`StateError::NodeIdTwice`] if another node holds the record's ID, and
+    /// [`StateError::NodeNameTwice`] if an earlier record spells the node's
+    /// name otherwise: servers must agree on which node an ID or a name means.
     // ruling: M4d-Q78: stored as the archive has it, so a service `Meta` is not held to the
     // limits of a write (`http-api.md` §4.3.1).
     pub fn register(&mut self, req: RegisterRequest) -> Result<(), StateError> {
+        let (k, id) = (node_key(&req.node), fold(&req.id));
         // ruling: M4d-Q109
-        if let Some(other) = self.data.other_holder(&req.id, &req.node) {
+        if let Some(old) = self.data.nodes.get(&k).filter(|n| n.node != req.node) {
+            return Err(StateError::NodeNameTwice {
+                first: old.node.clone(),
+                second: req.node,
+            });
+        }
+        if let Some(other) = self.data.other_holder(&id, &k) {
             return Err(StateError::NodeIdTwice {
                 first: other.node.clone(),
                 second: req.node,
@@ -96,7 +107,7 @@ impl Restore {
             ..Node::default()
         };
         // Every record of a node carries the node; like every repeated record, the last wins.
-        self.data.put_node(Arc::new(node));
+        self.data.put_node(k, id, Arc::new(node));
         if let Some(mut s) = req.service {
             if s.id.is_empty() {
                 s.id.clone_from(&s.service);
@@ -105,10 +116,12 @@ impl Restore {
         }
         let checks = req.check.map(|c| *c).into_iter();
         for c in checks.chain(req.checks.into_iter().flatten()) {
-            self.data.put_check(Arc::new(HealthCheck {
-                node: req.node.clone(),
-                ..c
-            }));
+            let node = if folds_equal(&c.node, &req.node) {
+                c.node
+            } else {
+                req.node.clone()
+            };
+            self.data.put_check(Arc::new(HealthCheck { node, ..c }));
         }
         Ok(())
     }
@@ -116,8 +129,8 @@ impl Restore {
     /// A coordinate record: each coordinate under its node and segment.
     pub fn coordinates(&mut self, batch: Vec<Coordinate>) {
         for c in batch {
-            let key = (c.node.clone(), c.segment.clone());
-            self.data.coordinates.insert(key, Arc::new(c));
+            let k = key(&c.node, &c.segment);
+            self.data.coordinates.insert(k, Arc::new(c));
         }
     }
 
@@ -217,7 +230,7 @@ fn len(s: &str) -> u64 {
 
 /// The bytes of strings [`Restore::register`] copies for `req` beyond the record's own
 /// ([`node_copy_bytes`], [`service_copy_bytes`], [`check_copy_bytes`]). A record's checks all
-/// copy its node name, so a long name with many checks costs their product (ruling M4d-Q76).
+/// copy its node's key, so a long name with many checks costs their product (ruling M4d-Q76).
 /// Saturating: past `u64` it is over every budget.
 ///
 /// Replicated semantics: every server decides by this count, and those it calls, whether a
@@ -226,31 +239,36 @@ fn len(s: &str) -> u64 {
 /// log-format change does (M4c-Q11), also when the in-memory indexes change.
 #[must_use]
 pub fn register_copy_bytes(req: &RegisterRequest) -> u64 {
-    let services = req.service.iter().map(|s| service_copy_bytes(&req.node, s));
+    // Once: a long name with many checks would cost its length for each.
+    let key = node_key(&req.node);
+    let services = req.service.iter().map(|s| service_copy_bytes(&key, s));
     let checks = req.check.iter().map(|c| &**c);
     let checks = checks
         .chain(req.checks.iter().flatten())
-        .map(|c| check_copy_bytes(&req.node, c));
+        .map(|c| check_copy_bytes(&req.node, &key, c));
     services
         .chain(checks)
         .fold(node_copy_bytes(&req.node, &req.id), u64::saturating_add)
 }
 
 /// The copies of a Register record's node name and ID for the node itself: `Node.node` and its
-/// key, and for an ID that is not empty the ID index's ID and name. Replicated semantics, as
-/// [`register_copy_bytes`].
+/// [`node_key`], and for an ID that is not empty the ID index's lower-cased ID and key. A key can
+/// be longer or shorter than the name. Replicated semantics, as [`register_copy_bytes`].
 #[must_use]
 pub fn node_copy_bytes(node: &str, id: &str) -> u64 {
-    let names = len(node).saturating_mul(2);
+    let folded = |s: &str| u64::try_from(fold_len(s)).unwrap_or(u64::MAX);
+    let key = folded(node);
+    let names = len(node).saturating_add(key);
     if id.is_empty() {
         names
     } else {
-        names.saturating_add(len(node)).saturating_add(len(id))
+        names.saturating_add(key).saturating_add(folded(id))
     }
 }
 
-/// The copies `put_service` makes: the key twice (one in the name index) and the name; an
-/// empty service ID takes the name first. Replicated semantics, as [`register_copy_bytes`].
+/// The copies `put_service` makes for a node with the [`node_key`] `node`: the key twice (one in
+/// the name index) and the name; an empty service ID takes the name first. Replicated semantics,
+/// as [`register_copy_bytes`].
 #[must_use]
 pub fn service_copy_bytes(node: &str, s: &NodeService) -> u64 {
     let name = len(&s.service);
@@ -266,13 +284,20 @@ pub fn service_copy_bytes(node: &str, s: &NodeService) -> u64 {
         .saturating_add(filled)
 }
 
-/// The copies of a check: `HealthCheck.node`, then in `put_check` the key twice (one in the
-/// status index), the status, and the service index's node, service ID and check ID. Replicated
-/// semantics, as [`register_copy_bytes`].
+/// The copies of a check in a record of the node `node`, whose [`node_key`] is `key`:
+/// `HealthCheck.node` unless the check has that name itself, in any spelling, then in `put_check`
+/// the key twice (one in the status index), the status, and the service index's node, service ID
+/// and check ID. Replicated semantics, as [`register_copy_bytes`].
 #[must_use]
-pub fn check_copy_bytes(node: &str, c: &HealthCheck) -> u64 {
-    len(node)
-        .saturating_mul(4)
+pub fn check_copy_bytes(node: &str, key: &str, c: &HealthCheck) -> u64 {
+    let name = if folds_equal(&c.node, node) {
+        0
+    } else {
+        len(node)
+    };
+    len(key)
+        .saturating_mul(3)
+        .saturating_add(name)
         .saturating_add(len(&c.check_id).saturating_mul(3))
         .saturating_add(len(&c.service_id))
         .saturating_add(len(&c.status))
@@ -297,23 +322,32 @@ pub fn node_record(n: &Node) -> RegisterRequest {
     }
 }
 
-/// The index records of a snapshot of `state`, sorted by name (§6): every
-/// table index, every named entry, the derived mirrors of a table or entry
-/// that was written, and the index records unsu keeps without modelling.
+/// The index records of a snapshot of `state`, sorted by name (§6), a node's
+/// by its key but with its name as the node spells it (§6.1): every table
+/// index, every named entry, the derived mirrors of a table or entry that was
+/// written, and the index records unsu keeps without modelling.
 #[must_use]
 pub fn index_records(state: &State) -> Vec<IndexEntry> {
     let mirrors = MIRRORS
         .iter()
         .map(|(name, of)| ((*name).to_owned(), of(state)))
         .filter(|(_, i)| *i > 0);
-    let mut out: Vec<IndexEntry> = state
+    let mut out: Vec<(String, u64)> = state
         .table_indexes()
         .map(|(t, i)| (t.name().to_owned(), i))
         .chain(state.index_entries().map(|(k, i)| (k.name(), i)))
         .chain(state.other_index_entries().map(|(k, i)| (k.to_owned(), i)))
         .chain(mirrors)
-        .map(|(key, value)| IndexEntry { key, value })
         .collect();
-    out.sort_by(|a, b| a.key.cmp(&b.key));
-    out
+    out.sort();
+    out.into_iter()
+        .map(|(name, value)| {
+            let node = match IndexKey::from_name(&name) {
+                Some(IndexKey::Node(n)) => state.node(&n),
+                _ => None,
+            };
+            let key = node.map_or(name, |n| IndexKey::Node(n.node.clone()).name());
+            IndexEntry { key, value }
+        })
+        .collect()
 }

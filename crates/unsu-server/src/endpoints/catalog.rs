@@ -13,7 +13,7 @@ use kiyome_state::WatchSet;
 use serde::Serialize;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
-use unsu_state::{Data, IndexKey, Snapshot, Table, TableIndexFor as _, WatchKey};
+use unsu_state::{Data, IndexKey, Snapshot, Table, TableIndexFor as _, WatchKey, node_key};
 use unsu_structs::{
     DCSpecificRequest, DeregisterRequest, IndexedNodeServiceList, IndexedNodeServices,
     IndexedNodes, IndexedServiceNodes, IndexedServices, Node, NodeService, NodeServiceList,
@@ -133,8 +133,8 @@ pub(super) fn instances<'a>(
         .key(&WatchKey::ServiceChecks(name.clone()));
     let all: Vec<_> = s.service_nodes(name).collect();
     for (node, _) in &all {
-        set.key(&WatchKey::Node(node.node.clone()))
-            .key(&WatchKey::NodeChecks(node.node.clone()));
+        set.key(&WatchKey::node(&node.node))
+            .key(&WatchKey::node_checks(&node.node));
     }
     if all.is_empty() {
         set.table(Table::Nodes).table(Table::Services);
@@ -367,10 +367,10 @@ impl Server {
 /// Watches `node`, its services and its checks, and gives its `Node(n)` entry (`http-api.md`
 /// §4.3: "an index of the node's entries"; ruling M4c-Q129).
 fn watch_node(s: &Snapshot, node: &str, set: &mut WatchSet<Table>) -> u64 {
-    set.key(&WatchKey::Node(node.to_owned()))
-        .key(&WatchKey::NodeServices(node.to_owned()))
-        .key(&WatchKey::NodeChecks(node.to_owned()));
-    s.index_entry(&IndexKey::Node(node.to_owned()))
+    set.key(&WatchKey::node(node))
+        .key(&WatchKey::node_services(node))
+        .key(&WatchKey::node_checks(node));
+    s.index_entry(&IndexKey::Node(node_key(node)))
 }
 
 /// The node `name` and its services that pass `filter`; `None` for an unknown node.

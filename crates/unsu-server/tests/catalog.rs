@@ -698,6 +698,14 @@ fn catalog_indexes_and_wakes_follow_http_api_3_4_2() {
             "Catalog.NodeServiceList",
             wake("Catalog.NodeServiceList", "n-b", svc).await,
         );
+        // server.md §5.6: the node in another spelling, read and woken alike.
+        for method in ["Catalog.NodeServiceList", "Catalog.NodeServices"] {
+            let port = u16::try_from(method.len()).unwrap();
+            let mut w2 = service("w2", "w2", &[]);
+            w2.port = port.into();
+            let svc = register("n-b", "192.0.2.2", N_B, Some(w2), vec![]);
+            woke(method, wake(method, "N-B", svc).await);
+        }
         // Run W2: a status change wakes `health/state/any`.
         let status = register(
             "n-a",

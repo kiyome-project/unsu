@@ -23,12 +23,16 @@ fn members<'a>(index: &'a Index, group: &'a str) -> impl Iterator<Item = &'a Key
 }
 
 /// Values of a `(node, ID)` map for one node, by ID.
-fn of_node<'a, V>(map: &'a imbl::OrdMap<Key, V>, node: &'a str) -> impl Iterator<Item = &'a V> + 'a
+fn of_node<'a, V>(
+    map: &'a imbl::OrdMap<Key, V>,
+    node: &str,
+) -> impl Iterator<Item = &'a V> + use<'a, V>
 where
     V: Clone,
 {
-    map.range((node.to_owned(), String::new())..)
-        .take_while(move |((n, _), _)| n == node)
+    let node = node_key(node);
+    map.range((node.clone(), String::new())..)
+        .take_while(move |((n, _), _)| *n == node)
         .map(|(_, v)| v)
 }
 
@@ -38,8 +42,54 @@ pub(crate) const CRITICAL: &str = "critical";
 /// The check that keeps its node's ID while it is not critical (`server.md` §5.6).
 const SERF_HEALTH: &str = "serfHealth";
 
+/// Each character of `text` in lower case, alone and as one character: only `İ` has more.
+fn lower(text: &str) -> impl Iterator<Item = char> {
+    text.chars().map(|c| c.to_lowercase().next().unwrap_or(c))
+}
+
+/// The bytes of [`fold`]'s result, which can be more or fewer than those of `text`.
+pub(crate) fn fold_len(text: &str) -> usize {
+    if text.is_ascii() {
+        text.len()
+    } else {
+        lower(text).map(char::len_utf8).sum()
+    }
+}
+
+/// `text` as a key that is the same for every spelling of it.
+///
+/// Consul compares node names and node IDs character by character in lower case (`server.md`
+/// §5.6, NI-M, NI-F, `index-{1,2}.txt`; ruling M4d-Q90): `É` is `é`, `Σ` is `σ` but not `ς`.
+///
+/// The table of cases comes with the Rust toolchain. Replicated semantics: servers whose tables
+/// differ hold different states, so a toolchain with another Unicode version
+/// (`char::UNICODE_VERSION`) needs a migration plan, as a log-format change does (M4c-Q11).
+pub(crate) fn fold(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    // Exactly as long as `restore.rs` counts it.
+    let mut key = String::with_capacity(fold_len(text));
+    key.extend(lower(text));
+    key
+}
+
+/// Whether [`fold`] makes one key of `a` and `b`; allocates nothing.
+#[must_use]
+pub fn folds_equal(a: &str, b: &str) -> bool {
+    a == b || lower(a).eq(lower(b))
+}
+
+/// The key of the node `name`: names that differ only in case are one node (`server.md` §5.6;
+/// ruling M4d-Q90). The lower case is that of each character alone, from the table of the Rust
+/// toolchain: a toolchain with another Unicode version changes replicated semantics.
+#[must_use]
+pub fn node_key(name: &str) -> String {
+    fold(name)
+}
+
 pub(crate) fn key(node: &str, id: &str) -> Key {
-    (node.to_owned(), id.to_owned())
+    (node_key(node), id.to_owned())
 }
 
 /// The ID a service is stored under.
@@ -122,15 +172,16 @@ pub(crate) fn stamp<T: Indexed>(new: &mut T, old: Option<&T>, index: u64) -> boo
 }
 
 impl Data {
-    /// The node with this name.
+    /// The node with this name, in any spelling, as in every read by node ([`node_key`]).
     #[must_use]
     pub fn node(&self, name: &str) -> Option<&Arc<Node>> {
-        self.nodes.get(name)
+        self.nodes.get(&node_key(name))
     }
 
-    /// The node other than `name` that holds the ID `id`; none for an empty `id`.
-    pub(crate) fn other_holder(&self, id: &str, name: &str) -> Option<&Arc<Node>> {
-        let holder = self.nodes_by_id.get(id).filter(|n| *n != name)?;
+    /// The node other than the one with key `node` that holds the ID with key `id`; none for an
+    /// empty `id`.
+    pub(crate) fn other_holder(&self, id: &str, node: &str) -> Option<&Arc<Node>> {
+        let holder = self.nodes_by_id.get(id).filter(|n| *n != node)?;
         self.nodes.get(holder)
     }
 
@@ -212,12 +263,13 @@ impl Data {
     /// check ID.
     fn check_ids<'a>(
         &'a self,
-        node: &'a str,
+        node: &str,
         service_id: &'a str,
-    ) -> impl Iterator<Item = &'a String> + 'a {
+    ) -> impl Iterator<Item = &'a String> + use<'a> {
+        let node = node_key(node);
         self.checks_by_service
-            .range((node.to_owned(), service_id.to_owned(), String::new())..)
-            .take_while(move |(n, s, _)| n == node && s == service_id)
+            .range((node.clone(), service_id.to_owned(), String::new())..)
+            .take_while(move |(n, s, _)| *n == node && s == service_id)
             .map(|(_, _, c)| c)
     }
 
@@ -373,27 +425,28 @@ impl Write<'_> {
     /// identical node is not written.
     ///
     /// If another node holds its `ID`, this is a rename (`server.md` §5.6): that node is removed
-    /// as by [`delete_node`](Self::delete_node), and a new name takes its `CreateIndex`. A name
-    /// that exists keeps what is on it, whatever its new `ID`.
+    /// as by [`delete_node`](Self::delete_node), and the name takes its `CreateIndex`. A name
+    /// that exists keeps what is on it, whatever its new `ID`, and takes the new spelling; its
+    /// checks, sessions and coordinates keep theirs.
     ///
     /// # Errors
-    /// [`StateError::MissingNode`] for a node without a name, [`StateError::NodeIdTaken`] for
-    /// a node whose stored `ID` differs from the new one, both not empty, while its `serfHealth`
-    /// check is not critical. Nothing is written then.
+    /// [`StateError::MissingNode`] for a node without a name. [`StateError::NodeIdTaken`] while
+    /// the `serfHealth` check stored under the name is not critical, for a rename onto that name,
+    /// or for an `ID` other than the stored one, both not empty. Nothing is written then.
     pub fn ensure_node(&mut self, mut node: Node) -> Result<(), StateError> {
         if node.node.is_empty() {
             return Err(StateError::MissingNode);
         }
-        let old = self.data().node(&node.node).cloned();
-        let renamed = self.data().other_holder(&node.id, &node.node).cloned();
-        // server.md §5.6: the ID and `serfHealth` stored under the request's name decide alone.
-        // ruling: M4d-Q91: so they do in the cases not recorded: a rename onto a name without an
-        // ID (accepted) or with a `serfHealth` of `warning` (refused), the forms of `Txn`, and a
-        // node that a registration with `SkipNodeUpdate` creates.
+        let (k, id) = (node_key(&node.node), fold(&node.id));
+        let old = self.data().nodes.get(&k).cloned();
+        let renamed = self.data().other_holder(&id, &k).cloned();
+        // server.md §5.6: the `serfHealth` stored under the request's name keeps it from a node
+        // renamed onto it, whether it has an ID or not ("Further renames", NI-M), and else its ID
+        // from another one; an ID in another case is the same (`index-{1,2}.txt`). `Txn` and a node
+        // that a registration with `SkipNodeUpdate` creates (NI-M) follow the same rules.
         if let Some(old) = &old
-            && !old.id.is_empty()
-            && !node.id.is_empty()
-            && old.id != node.id
+            && (renamed.is_some()
+                || !(id.is_empty() || old.id.is_empty() || folds_equal(&old.id, &node.id)))
             && self
                 .data()
                 .checks
@@ -412,13 +465,12 @@ impl Write<'_> {
         if let Some(renamed) = &renamed {
             self.delete_node(&renamed.node);
         }
-        // A new name keeps the `CreateIndex` of the node it renames
-        // (`fixtures/server/m4d3-nodeid/logs/extra-1.txt`, case f).
-        // ruling: M4d-Q91: a taken name keeps its own (not recorded).
-        if !stamp(&mut node, old.or(renamed).as_deref(), self.index()) {
+        // server.md §5.6 (`index-{1,2}.txt`): the `CreateIndex` is that of the renamed node, also
+        // when the name was taken.
+        if !stamp(&mut node, renamed.or(old).as_deref(), self.index()) {
             return Ok(());
         }
-        self.touch(Table::Nodes, &[WatchKey::Node(node.node.clone())]);
+        self.touch(Table::Nodes, &[WatchKey::node(&node.node)]);
         // ruling: a node update moves the entries of the services on it — the Phase 1 snapshot has
         // `peer.~:service.web` at 22 and `.consul` at 54, the ModifyIndex of a node hosting them
         // and of no instance.
@@ -430,9 +482,9 @@ impl Write<'_> {
         for name in names {
             self.set_entry(IndexKey::Service(name));
         }
-        self.set_entry(IndexKey::Node(node.node.clone()));
+        self.set_entry(IndexKey::Node(k.clone()));
         self.set_entry(IndexKey::ServiceKind);
-        self.data_mut().put_node(Arc::new(node));
+        self.data_mut().put_node(k, id, Arc::new(node));
         Ok(())
     }
 
@@ -484,7 +536,7 @@ impl Write<'_> {
             .is_none();
         let mut keys = vec![
             WatchKey::ServiceName(name.clone()),
-            WatchKey::NodeServices(node.to_owned()),
+            WatchKey::node_services(node),
         ];
         if let Some(old) = &old {
             keys.push(WatchKey::ServiceName(old.service.clone()));
@@ -503,7 +555,7 @@ impl Write<'_> {
         if new_name {
             self.set_entry(IndexKey::KindServiceNames);
         }
-        self.set_entry(IndexKey::Node(node.to_owned()));
+        self.set_entry(IndexKey::Node(node_key(node)));
         self.set_entry(IndexKey::ServiceKind);
         Ok(())
     }
@@ -545,7 +597,7 @@ impl Write<'_> {
         if !stamp(&mut check, old.as_deref(), self.index()) {
             return Ok(());
         }
-        let mut keys = vec![WatchKey::NodeChecks(check.node.clone())];
+        let mut keys = vec![WatchKey::node_checks(&check.node)];
         keys.extend(self.service_checks_key(&check));
         if let Some(old) = old {
             keys.extend(self.service_checks_key(&old));
@@ -593,11 +645,12 @@ impl Write<'_> {
             self.invalidate_session(&id);
         }
         self.delete_coordinates(name);
+        let k = node_key(name);
         let data = self.data_mut();
-        data.nodes.remove(name);
-        data.nodes_by_id.remove(&node.id);
-        data.index_entries.remove(&IndexKey::Node(name.to_owned()));
-        self.touch(Table::Nodes, &[WatchKey::Node(name.to_owned())]);
+        data.nodes.remove(&k);
+        data.nodes_by_id.remove(&fold(&node.id));
+        data.index_entries.remove(&IndexKey::Node(k));
+        self.touch(Table::Nodes, &[WatchKey::node(name)]);
     }
 
     /// Removes the service `id` of `node` with its checks.
@@ -609,13 +662,7 @@ impl Write<'_> {
             return;
         };
         // Its checks first, while they still find the service.
-        let checks: Vec<String> = self
-            .data()
-            .checks_by_service
-            .range((node.to_owned(), id.to_owned(), String::new())..)
-            .take_while(|(n, s, _)| n == node && s == id)
-            .map(|(_, _, c)| c.clone())
-            .collect();
+        let checks: Vec<String> = self.data().check_ids(node, id).cloned().collect();
         for c in checks {
             self.delete_check(node, &c);
         }
@@ -626,12 +673,12 @@ impl Write<'_> {
             Table::Services,
             &[
                 WatchKey::ServiceName(old.service.clone()),
-                WatchKey::NodeServices(node.to_owned()),
+                WatchKey::node_services(node),
             ],
         );
         self.touch(Table::Checks, &[]);
         self.move_service_entry(&old.service);
-        self.set_entry(IndexKey::Node(node.to_owned()));
+        self.set_entry(IndexKey::Node(node_key(node)));
         self.set_entry(IndexKey::ServiceKind);
     }
 
@@ -643,7 +690,7 @@ impl Write<'_> {
         };
         self.data_mut().unindex_check(&old);
         self.move_check_entries(&old);
-        let mut keys = vec![WatchKey::NodeChecks(node.to_owned())];
+        let mut keys = vec![WatchKey::node_checks(node)];
         keys.extend(self.service_checks_key(&old));
         self.touch(Table::Checks, &keys);
         self.invalidate_check_sessions(node, id);
@@ -703,26 +750,27 @@ impl Write<'_> {
         for name in names {
             self.set_entry(IndexKey::Service(name));
         }
-        self.set_entry(IndexKey::Node(check.node.clone()));
+        self.set_entry(IndexKey::Node(node_key(&check.node)));
     }
 }
 
 /// Storing objects with their secondary indexes, for writes and restores
 /// alike.
 impl Data {
-    /// Stores `node` under its name, replacing the one there. No other node may hold its ID.
+    /// Stores `node` under its [`node_key`] `k`, replacing the one there. `id` is its [`fold`]ed
+    /// ID, which no other node may hold.
     // Its copies are counted in `restore::node_copy_bytes`, those of `put_service` in
     // `restore::service_copy_bytes`, those of `put_check` in `restore::check_copy_bytes`;
     // `unsu-fsm`'s `tests/copy_bytes.rs` compares them. The counts are replicated semantics:
     // another copy here needs a migration plan before they change.
-    pub(crate) fn put_node(&mut self, node: Arc<Node>) {
-        if let Some(old) = self.nodes.get(&node.node) {
-            self.nodes_by_id.remove(&old.id);
+    pub(crate) fn put_node(&mut self, k: String, id: String, node: Arc<Node>) {
+        if let Some(old) = self.nodes.get(&k) {
+            self.nodes_by_id.remove(&fold(&old.id));
         }
-        if !node.id.is_empty() {
-            self.nodes_by_id.insert(node.id.clone(), node.node.clone());
+        if !id.is_empty() {
+            self.nodes_by_id.insert(id, k.clone());
         }
-        self.nodes.insert(node.node.clone(), node);
+        self.nodes.insert(k, node);
     }
 
     /// Stores `service` on `node` under its ID, replacing the one there.
@@ -741,7 +789,7 @@ impl Data {
         let k = key(&check.node, &check.check_id);
         let status = check.status.clone();
         let by_service = (
-            check.node.clone(),
+            k.0.clone(),
             check.service_id.clone(),
             check.check_id.clone(),
         );
@@ -754,13 +802,13 @@ impl Data {
 
     /// Removes `check` from the check indexes.
     pub(crate) fn unindex_check(&mut self, check: &HealthCheck) {
-        self.checks_by_status
-            .remove(&(check.status.clone(), key(&check.node, &check.check_id)));
+        let k = key(&check.node, &check.check_id);
         self.checks_by_service.remove(&(
-            check.node.clone(),
+            k.0.clone(),
             check.service_id.clone(),
             check.check_id.clone(),
         ));
+        self.checks_by_status.remove(&(check.status.clone(), k));
     }
 }
 

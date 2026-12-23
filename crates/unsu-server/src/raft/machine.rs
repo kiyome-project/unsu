@@ -59,6 +59,9 @@ const KEEP: usize = 2;
 
 /// The file of the open staging, in the snapshot directory (ruling M4c-Q104).
 const STAGING: &str = "staging";
+/// The characters of a refused registration's text that are logged: more than two IDs, names and
+/// addresses of usual length.
+const REFUSAL_LOGGED: usize = 512; // unsu value
 
 /// The first reason the machine halted (FSM-2). Clones share it.
 #[derive(Debug, Clone)]
@@ -590,8 +593,9 @@ impl Machine {
                 if let Applied::Error(error) = &applied
                     && error.starts_with(INSERTING_NODE)
                 {
-                    // server.md §5.6: on every server. `?`: a name in the text may hold control
-                    // characters.
+                    // server.md §5.6: on every server. Cut, as it holds the request's name, ID and
+                    // address whole; `?`: a name may hold control characters.
+                    let error = format!("{error:.REFUSAL_LOGGED$}");
                     tracing::warn!(?error, "node registration refused"); // unsu text
                 }
                 applied
@@ -1427,6 +1431,10 @@ pub(crate) mod tests {
             node("n1\nforged", "i2"),
             bad_meta,
             node("", ""),
+            node(&"x".repeat(100_000), "i1"),
+            // A rename onto the long name: refused, with that name in the text twice.
+            node("n3", "i3"),
+            node(&"x".repeat(100_000), "i3"),
         ];
         let entries: Vec<_> = (1..)
             .zip(&requests)
@@ -1459,9 +1467,16 @@ pub(crate) mod tests {
                 _ => None,
             })
             .collect();
-        assert!(matches!(&texts[..], [_, meta, "Must provide node"] if meta.contains("hunter2")));
+        assert!(matches!(&texts[..], [_, meta, "Must provide node", long]
+            if meta.contains("hunter2") && long.len() > 200_000));
+        let lines = logs.lines();
+        let [first, second] = &lines[..] else {
+            panic!("{} lines", lines.len());
+        };
+        // The whole of a long text would be in every server's log.
+        assert!(second.contains("node registration refused") && second.len() < 1000);
         assert_eq!(
-            logs.lines(),
+            [first],
             [
                 r#" message=node registration refused error="failed inserting node: Error while renaming Node ID: \"i2\": Node name n1\nforged is reserved by node i1 with name n1\nforged (192.0.2.1)""#
             ]

@@ -31,6 +31,7 @@ mod table;
 mod txn;
 mod watch;
 
+pub use catalog::{folds_equal, node_key};
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
 pub use error::{INSERTING_NODE, StateError};
 pub use kv::KvRead;

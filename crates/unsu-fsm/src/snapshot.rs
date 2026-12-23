@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use unsu_state::{
     KvRead, Restore, Snapshot, StateError, Store, check_copy_bytes, index_records, node_copy_bytes,
-    node_record, register_copy_bytes, service_copy_bytes,
+    node_key, node_record, register_copy_bytes, service_copy_bytes,
 };
 use unsu_structs::{Coordinates, IndexEntry};
 
@@ -197,7 +197,8 @@ pub enum SnapshotError {
         /// The limit of the bytes, and of the copies.
         max_bytes: u64,
     },
-    /// Records that cannot be one state: two nodes with one ID (ruling M4d-Q109).
+    /// Records that cannot be one state: two nodes with one ID, or with names that
+    /// differ only in case (ruling M4d-Q109).
     #[error(transparent)]
     State(#[from] StateError),
     /// The restored state cannot be installed (index 0).
@@ -382,12 +383,13 @@ impl Sink for SavedSize {
             // Every record carries the node name and ID, so each copies them for the node again.
             let node_copies = node_copy_bytes(&n.node, &n.id);
             self.copies = self.copies.saturating_add(node_copies);
+            let key = node_key(&n.node);
             let services = snap
                 .node_services(&n.node)
-                .map(|s| (service_copy_bytes(&n.node, s), encode(&**s)));
+                .map(|s| (service_copy_bytes(&key, s), encode(&**s)));
             let checks = snap
                 .node_checks(&n.node)
-                .map(|c| (check_copy_bytes(&n.node, c), encode(&**c)));
+                .map(|c| (check_copy_bytes(&n.node, &key, c), encode(&**c)));
             for (copies, object) in services.chain(checks) {
                 let object = object?;
                 self.copies = self

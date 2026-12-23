@@ -11,6 +11,7 @@ use std::time::Duration;
 use kiyome_core::Clock;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
+use unsu_state::node_key;
 use unsu_structs::Coordinate;
 
 use crate::endpoints::{batch_entry, batch_slices};
@@ -33,7 +34,7 @@ pub(crate) fn period(dev: bool) -> Duration {
     if dev { DEV_PERIOD } else { PERIOD }
 }
 
-/// The updates waiting for the next flush, by node (the segment is always empty, ruling
+/// The updates waiting for the next flush, by [`node_key`] (the segment is always empty, ruling
 /// M4c-Q122), and how many were discarded since the last one (ruling M4d-Q51).
 ///
 /// Bound: at most [`BATCH_SIZE`] × [`MAX_BATCHES`] nodes of at most [`MAX_UPDATE`] bytes each
@@ -67,11 +68,12 @@ impl Pending {
         if !self.active {
             return Some(c);
         }
-        if self.updates.len() >= BATCH_SIZE * MAX_BATCHES && !self.updates.contains_key(&c.node) {
+        let node = node_key(&c.node);
+        if self.updates.len() >= BATCH_SIZE * MAX_BATCHES && !self.updates.contains_key(&node) {
             self.discarded = self.discarded.saturating_add(1);
             return None;
         }
-        self.updates.insert(c.node.clone(), c);
+        self.updates.insert(node, c);
         None
     }
 
@@ -264,6 +266,23 @@ mod tests {
         p.insert(update("n1", 0.2));
         assert_eq!(p.len(), Some(1));
         assert_eq!(p.take(), (vec![update("n1", 0.2)], 0));
+    }
+
+    // req: CAT-003
+    #[test]
+    fn updates_under_two_spellings_are_one() {
+        // server.md §5.6: they are one node.
+        let mut p = active();
+        p.insert(update("n1", 0.1));
+        p.insert(update("N1", 0.2));
+        assert_eq!(p.take(), (vec![update("N1", 0.2)], 0));
+        // Also in a full buffer.
+        for i in 0..640 {
+            p.insert(update(&format!("n{i:03}"), 0.1));
+        }
+        p.insert(update("N000", 0.2));
+        let (updates, discarded) = p.take();
+        assert_eq!((updates[0].clone(), discarded), (update("N000", 0.2), 0));
     }
 
     // req: CAT-003
