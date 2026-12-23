@@ -16,7 +16,7 @@ use unsu_structs::{AutopilotConfig, AutopilotSetConfigRequest};
 
 use crate::Server;
 use crate::endpoints::{autopilot_defaults, entry};
-use crate::health::{HealthState, SerfState, ServerHealth, go_now};
+use crate::health::{HealthState, SerfState, ServerHealth, go_now, serf_state};
 use crate::leader::Members;
 
 /// How often autopilot promotes and prunes (`server.md` §10, the membership interval).
@@ -25,6 +25,11 @@ pub(crate) const AUTOPILOT_INTERVAL: Duration = Duration::from_secs(10);
 /// `server.md` §9.6: a voter removal would go below `MinQuorum`.
 const BELOW_MIN_QUORUM: &str =
     "will not remove server as it would leave less voters than the minimum number allowed";
+
+/// A voter removal would leave a voter set that cannot commit (unsu text).
+// ruling: M4d-Q83
+const NO_QUORUM: &str =
+    "will not remove server: the voters left that answer their health polls are not a quorum";
 
 /// A voter removal would remove a majority (unsu text around `server.md` §9.6's fragment).
 // ruling: M4d-Q57
@@ -89,12 +94,13 @@ fn failing(s: &ServerHealth, config: &AutopilotConfig) -> bool {
         .is_none_or(|st| !(0..=config.last_contact_threshold).contains(&st.last_contact_ns))
 }
 
-/// `server.md` §9.6's three steps, in order (rulings M4d-Q57, Q72): learners `failed` or
-/// `left`, then learners `unknown`, without limit; then, with [`Steps::All`], voters `failed`
-/// or `left`, and `unknown` ones the health loop shows [`failing`], in node-ID order while
-/// `voters − 1 ≥ MinQuorum` and `(voters − 1) / 2 ≥ 1`, each removal lowering both. `voters`
-/// are the membership's, dead ones included; `local` is never removed; nothing is without
-/// `CleanupDeadServers`.
+/// `server.md` §9.6's three steps, in order (rulings M4d-Q57, Q72, Q83): learners `failed` or
+/// `left`, then learners `unknown`, without limit; then, with [`Steps::All`], voters that are
+/// not alive in Serf and that the health loop shows [`failing`], in node-ID order while
+/// `voters − 1 ≥ MinQuorum`, `(voters − 1) / 2 ≥ 1`, each removal lowering both, and the
+/// voters left that answer their polls (`local` does) are a quorum of the voters left.
+/// `voters` are the membership's, dead ones included; `local` is never removed; nothing is
+/// without `CleanupDeadServers`.
 pub(crate) fn removals(
     health: &HealthState,
     local: u128,
@@ -122,8 +128,16 @@ pub(crate) fn removals(
     }
     let mut count = voters.len();
     let mut max = count.saturating_sub(1) / 2;
+    // Every voter removed is failing, so a removal does not change this.
+    let answering = voters
+        .iter()
+        .filter(|id| {
+            let mut servers = health.servers.iter();
+            **id == local || servers.any(|s| s.id == **id && !failing(s, config))
+        })
+        .count();
     let mut doomed: Vec<u128> = dead(true)
-        .filter(|s| gone(s) || failing(s, config))
+        .filter(|s| failing(s, config))
         .map(|s| s.id)
         .collect();
     doomed.sort_unstable();
@@ -135,6 +149,10 @@ pub(crate) fn removals(
         }
         if max < 1 {
             prune.refused = Some(MAJORITY);
+            break;
+        }
+        if answering <= count.saturating_sub(1) / 2 {
+            prune.refused = Some(NO_QUORUM);
             break;
         }
         prune.remove.push(id);
@@ -160,8 +178,8 @@ pub(crate) fn caught_up(
 
 /// The `autopilot` subsystem (`server.md` §9.1; rulings M4d-Q56, Q57): a tick every
 /// [`AUTOPILOT_INTERVAL`] from its start, the phase fixed then, promotes and then prunes; a kick
-/// ([`Server::kick_autopilot`]) prunes the learners at once (ruling M4d-Q72 (b)). `stop` ends it
-/// within one await.
+/// ([`Server::kick_autopilot`]) prunes the learners at once (ruling M4d-Q72 (b)). Each step
+/// waits for the end of a leadership transfer (ruling M4d-Q82). `stop` ends it within one await.
 pub(crate) async fn run(
     server: Server,
     lan: Arc<dyn Members>,
@@ -195,6 +213,8 @@ pub(crate) async fn run(
 /// Promotes, in one change, every learner [`promotions`] gives (`server.md` §9.5), each bound to
 /// the address its health was judged at (ruling M4d-Q71). Caught-up is read at the tick.
 async fn promote(server: &Server, clock: &dyn Clock, started: GoTime) {
+    // Before the health is read, so a transfer does not make it stale.
+    server.unpaused().await;
     let config = stored_config(server);
     let health = server.health_state();
     let (learners, caught) = {
@@ -222,24 +242,10 @@ async fn promote(server: &Server, clock: &dyn Clock, started: GoTime) {
     }
 }
 
-/// Removes, one at a time, the dead servers [`removals`] gives for `steps` (`server.md` §9.6),
-/// when the stored config allows and a quorum confirms the leadership now: an isolated leader
-/// sees every other server failed (ruling M4d-Q72 (a)). A `failed` or `left` server's member is
-/// forced out first (`server.md` §5.4); an `unknown` one has none, so a new member at its
-/// address or under its name stays (ruling M4d-Q57). The first removal that fails ends the
-/// prune (ruling M4d-Q72 (e)): the confirmation may be stale by then.
-async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
-    let config = stored_config(server);
-    if !config.cleanup_dead_servers {
-        return;
-    }
-    let confirm = server.0.raft.ensure_linearizable();
-    if !matches!(
-        tokio::time::timeout(server.0.propose_timeout, confirm).await,
-        Ok(Ok(_))
-    ) {
-        return;
-    }
+/// What [`removals`] gives now for `steps`: the stored config, Serf's members, the health
+/// loop's last tick and the membership are read at the call (ruling M4d-Q83). With it, the
+/// health it judged.
+fn dead_now(server: &Server, lan: &dyn Members, steps: Steps) -> (HealthState, Prune) {
     let mut health = server.health_state();
     let (local, voters) = {
         // The membership now: a server the last health tick saw may have changed since.
@@ -251,15 +257,47 @@ async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
             .retain(|s| membership.get_node(&s.id).is_some_and(|n| n.addr == s.addr));
         (m.id, membership.voter_ids().collect::<BTreeSet<u128>>())
     };
-    let p = removals(&health, local, &voters, &config, steps);
+    let members = lan.members();
+    let dc = &server.0.config.datacenter;
+    for s in &mut health.servers {
+        (s.serf, s.name) = serf_state(&members, dc, s.id, &s.addr);
+    }
+    let prune = removals(&health, local, &voters, &stored_config(server), steps);
+    (health, prune)
+}
+
+/// Removes, one at a time, the dead servers [`removals`] gives for `steps` (`server.md` §9.6),
+/// if there are any and a quorum confirms the leadership now: an isolated leader sees every
+/// other server failed (rulings M4d-Q72 (a), Q82). Each is judged again right before its
+/// member is forced out and under the membership lock (ruling M4d-Q83), so one that came back
+/// stays. A `failed` or `left` server's member is forced out first (`server.md` §5.4); an
+/// `unknown` one has none, so a new member at its address or under its name stays (ruling
+/// M4d-Q57). The first removal that fails ends the prune (ruling M4d-Q72 (e)): the confirmation
+/// may be stale by then.
+async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
+    server.unpaused().await;
+    let (_, p) = dead_now(server, lan, steps);
     if let Some(why) = p.refused {
         warn!("{why}");
     }
-    for s in p
-        .remove
-        .iter()
-        .filter_map(|id| health.servers.iter().find(|s| s.id == *id))
-    {
+    // ruling: M4d-Q82: a confirmation renews the followers' leases.
+    if p.remove.is_empty() {
+        return;
+    }
+    let confirm = server.0.raft.ensure_linearizable();
+    if !matches!(
+        tokio::time::timeout(server.0.propose_timeout, confirm).await,
+        Ok(Ok(_))
+    ) {
+        return;
+    }
+    for id in p.remove {
+        server.unpaused().await;
+        let (health, now) = dead_now(server, lan, steps);
+        let mut servers = health.servers.iter();
+        let Some(s) = servers.find(|s| s.id == id && now.remove.contains(&id)) else {
+            continue;
+        };
         let id = uuid::Uuid::from_u128(s.id);
         // server.md §9.6
         info!(id = %id, name = %s.name, address = %s.addr, "Attempting removal of failed server node");
@@ -269,7 +307,8 @@ async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
             // unsu text
             warn!(name = %s.name, error = %e, "failed to force the dead server out");
         }
-        if let Err(e) = server.remove_server(s.id).await {
+        let still = || dead_now(server, lan, steps).1.remove.contains(&s.id);
+        if let Err(e) = server.remove_server_if(s.id, still).await {
             // unsu text
             warn!(id = %id, error = %e, "failed to remove the dead server");
             return;
@@ -316,7 +355,7 @@ pub(crate) async fn run_config(server: Server, clock: Arc<dyn Clock>, stop: Canc
                 &default_config_request(&server.0.config),
             )
             .map_err(|e| e.text)?;
-            server.propose(e).await.map_err(|e| e.to_string())
+            server.propose_own(e).await.map_err(|e| e.to_string())
         };
         match stop.run_until_cancelled(write).await {
             None => return,
@@ -341,20 +380,23 @@ mod tests {
     use std::pin::Pin;
     use std::sync::Mutex;
 
-    use kiyome_gossip::PoolError;
+    use kiyome_gossip::{MemberStatus, PoolError};
     use unsu_fsm::Applied;
 
     use super::*;
     use crate::gossip::MemberView;
-    use crate::health::ServerHealth;
-    use crate::support::{Cluster, EPOCH, Opts, addr, config, enc, rpc, sim};
+    use crate::health::{ServerHealth, Stats};
+    use crate::support::{
+        Cluster, EPOCH, Opts, SimClock, addr, config, enc, kv_set, node_id, rpc, sim,
+    };
 
     /// `sec` seconds after [`EPOCH`].
     fn at(sec: i64) -> GoTime {
         GoTime::from_unix(EPOCH + sec, 0)
     }
 
-    /// Server `id`, a voter or a learner, `healthy` and stable since `at(since)`.
+    /// Server `id`, a voter or a learner, `healthy` and stable since `at(since)`; it answers its
+    /// polls when `healthy`.
     fn server(id: u128, voter: bool, serf: SerfState, healthy: bool, since: i64) -> ServerHealth {
         ServerHealth {
             id,
@@ -363,7 +405,7 @@ mod tests {
             voter,
             leader: false,
             serf,
-            stats: None,
+            stats: healthy.then(Stats::default),
             healthy,
             stable_since: at(since),
         }
@@ -505,16 +547,16 @@ mod tests {
     // req: RFT-005
     #[test]
     fn voter_removals_stop_at_a_majority() {
-        let servers = vec![
-            server(1, true, SerfState::Alive, true, 0),
-            server(2, true, SerfState::Alive, true, 0),
-            server(5, true, SerfState::Failed, false, 0),
-            server(3, true, SerfState::Failed, false, 0),
-            server(4, true, SerfState::Unknown, false, 0),
-        ];
-        let p = all(&state(servers), 1, &defaults());
+        let up = |id| server(id, true, SerfState::Alive, true, 0);
+        let dead = |id| server(id, true, SerfState::Failed, false, 0);
         // server.md §9.6 AP6b: (5 − 1) / 2 = 2 at most, in node-ID order (ruling M4d-Q57).
-        assert_eq!(p.remove, [3, 4]);
+        let five = vec![up(1), up(2), up(5), dead(4), dead(3)];
+        let p = all(&state(five), 1, &defaults());
+        assert_eq!((p.remove, p.refused), (vec![3, 4], None));
+        // (4 − 1) / 2 = 1.
+        let four = vec![up(1), up(2), dead(4), dead(3)];
+        let p = all(&state(four), 1, &defaults());
+        assert_eq!(p.remove, [3]);
         assert_eq!(
             p.refused,
             Some("will not remove server: removal of a majority of servers is not safe")
@@ -523,13 +565,33 @@ mod tests {
 
     // req: RFT-005
     #[test]
+    fn voter_removals_keep_an_answering_quorum() {
+        let up = |id| server(id, true, SerfState::Alive, true, 0);
+        let dead = |id| server(id, true, SerfState::Failed, false, 0);
+        // ruling M4d-Q83: two answer; without `3` they are no quorum of the four left.
+        let servers = vec![up(1), up(2), dead(3), dead(4), dead(5)];
+        let p = all(&state(servers), 1, &defaults());
+        assert_eq!((p.remove, p.refused), (vec![], Some(NO_QUORUM)));
+        // A voter the health loop has not seen yet does not count as answering.
+        let voters = ids(&[1, 2, 3, 4]);
+        let h = state(vec![up(1), dead(2)]);
+        let p = removals(&h, 1, &voters, &defaults(), Steps::All);
+        assert_eq!((p.remove, p.refused), (vec![], Some(NO_QUORUM)));
+        // The local server counts, whatever its own figures.
+        let mut local = up(1);
+        local.stats = None;
+        let p = all(&state(vec![local, up(2), dead(3)]), 1, &defaults());
+        assert_eq!((p.remove, p.refused), (vec![3], None));
+    }
+
+    // req: RFT-005
+    #[test]
     fn leader_is_never_removed() {
         for serf in [SerfState::Failed, SerfState::Left, SerfState::Unknown] {
             let servers = (1..=5)
-                .map(|i| server(i, true, serf, false, 0))
+                .map(|i| server(i, true, serf, i > 3, 0))
                 .collect::<Vec<_>>();
             let p = all(&state(servers), 3, &defaults());
-            assert!(!p.remove.contains(&3), "{serf:?}: {p:?}");
             assert_eq!(p.remove, [1, 2], "{serf:?}");
         }
     }
@@ -547,7 +609,7 @@ mod tests {
     // req: RFT-005
     #[test]
     fn a_moved_learner_waits_a_new_stabilisation_time() {
-        use crate::health::{Stats, assess};
+        use crate::health::assess;
 
         let figures = Some(Stats {
             last_contact_ns: 0,
@@ -581,30 +643,36 @@ mod tests {
 
     // req: RFT-005
     #[test]
-    fn unknown_voter_that_answers_its_polls_is_kept() {
-        let figures = |contact_ms: i64| {
-            Some(crate::health::Stats {
+    fn voter_that_answers_its_polls_is_kept() {
+        let entry = |id, voter, serf, contact_ms: i64| ServerHealth {
+            stats: Some(Stats {
                 last_contact_ns: contact_ms * 1_000_000,
                 last_index: 10,
                 last_term: 1,
-            })
+            }),
+            ..server(id, voter, serf, false, 0)
         };
-        let unknown = |id, voter, contact_ms| ServerHealth {
-            stats: figures(contact_ms),
-            ..server(id, voter, SerfState::Unknown, false, 0)
-        };
+        // rulings M4d-Q72 (d), Q83: whatever Serf says, `5` is reached by Raft (50 ms, under
+        // the 200 ms threshold); `6` is failing too. A learner needs no such proof.
+        for serf in [SerfState::Failed, SerfState::Left, SerfState::Unknown] {
+            let mut servers: Vec<ServerHealth> = (1..=4)
+                .map(|i| server(i, true, SerfState::Alive, true, 0))
+                .collect();
+            servers.extend([
+                entry(5, true, serf, 50),
+                entry(6, true, serf, 300),
+                entry(9, false, serf, 50),
+            ]);
+            let p = all(&state(servers), 1, &defaults());
+            assert_eq!(p.remove, [9, 6], "{serf:?}");
+        }
+        // One Serf calls alive stays though it does not answer.
         let servers = vec![
             server(1, true, SerfState::Alive, true, 0),
             server(2, true, SerfState::Alive, true, 0),
-            server(3, true, SerfState::Alive, true, 0),
-            server(4, true, SerfState::Alive, true, 0),
-            unknown(5, true, 50),
-            unknown(6, true, 300),
-            unknown(9, false, 50),
+            server(3, true, SerfState::Alive, false, 0),
         ];
-        // ruling M4d-Q72 (d): `5` is missing from gossip only, Raft reaches it (50 ms, under
-        // the 200 ms threshold); `6` is failing too. A learner needs no such proof.
-        assert_eq!(all(&state(servers), 1, &defaults()).remove, [9, 6]);
+        assert_eq!(all(&state(servers), 1, &defaults()), Prune::default());
     }
 
     // req: RFT-005
@@ -622,7 +690,10 @@ mod tests {
         let p = removals(&state(servers), 1, &voters, &defaults(), Steps::Learners);
         assert_eq!(p.remove, [4, 5]);
         // ruling M4d-Q72 (c): the membership's voters count, not the health entries.
-        let one = vec![server(3, true, SerfState::Failed, false, 0)];
+        let one = vec![
+            server(2, false, SerfState::Alive, true, 0),
+            server(3, true, SerfState::Failed, false, 0),
+        ];
         assert_eq!(
             all(&state(one.clone()), 1, &defaults()).remove,
             [] as [u128; 0]
@@ -647,13 +718,29 @@ mod tests {
         assert_eq!(all(&state(servers), 1, &off), Prune::default());
     }
 
-    /// A LAN pool that records the members forced out.
+    /// A LAN pool that records the members forced out, which it then lists as left.
     #[derive(Default)]
-    struct Forced(Mutex<Vec<String>>);
+    struct Forced {
+        members: Mutex<Vec<MemberView>>,
+        out: Mutex<Vec<String>>,
+    }
+
+    impl Forced {
+        fn out(&self) -> Vec<String> {
+            self.out.lock().unwrap().clone()
+        }
+
+        /// Sets the status of node `id`'s member.
+        fn set(&self, id: u128, status: MemberStatus) {
+            let mut members = self.members.lock().unwrap();
+            let m = members.iter_mut().find(|m| m.name == format!("s{id}"));
+            m.unwrap().status = status;
+        }
+    }
 
     impl Members for Forced {
         fn members(&self) -> Vec<MemberView> {
-            Vec::new()
+            self.members.lock().unwrap().clone()
         }
 
         fn local_name(&self) -> String {
@@ -668,60 +755,108 @@ mod tests {
             &'a self,
             name: &'a str,
         ) -> Pin<Box<dyn Future<Output = Result<(), PoolError>> + Send + 'a>> {
-            self.0.lock().unwrap().push(name.into());
+            self.out.lock().unwrap().push(name.into());
+            let mut members = self.members.lock().unwrap();
+            if let Some(m) = members.iter_mut().find(|m| m.name == name) {
+                m.status = MemberStatus::Left;
+            }
             Box::pin(std::future::ready(Ok(())))
         }
+    }
+
+    /// Servers that advertise their IPs, as the LAN members name them.
+    fn by_ip() -> Opts {
+        Opts {
+            ip_addrs: true,
+            ..Opts::default()
+        }
+    }
+
+    /// Gives `s` the health of its membership's nodes, all answering their polls but `dead`,
+    /// and returns a LAN pool of the same nodes, alive but `failed`, and without `missing`.
+    /// Member `s<id>` is node `id`.
+    fn observed(s: &Server, dead: &[u128], failed: &[u128], missing: &[u128]) -> Arc<Forced> {
+        let nodes = s.view().nodes;
+        let entries = nodes.iter().map(|n| ServerHealth {
+            addr: n.addr.clone(),
+            ..server(n.id, n.voter, SerfState::Alive, !dead.contains(&n.id), 0)
+        });
+        *s.0.health.lock().unwrap() = state(entries.collect());
+        let member = |n: &crate::health::Node| {
+            let at: std::net::SocketAddr = n.addr.parse().unwrap();
+            let tags = [
+                ("role", "consul".to_owned()),
+                ("dc", "dc1".to_owned()),
+                ("port", at.port().to_string()),
+                (crate::gossip::UNSU_TAG, "0.1.0".to_owned()),
+                ("id", uuid::Uuid::from_u128(n.id).to_string()),
+            ];
+            MemberView {
+                name: format!("s{}", n.id),
+                addr: at,
+                tags: tags.map(|(k, v)| (k.to_owned(), v)).into(),
+                status: if failed.contains(&n.id) {
+                    MemberStatus::Failed
+                } else {
+                    MemberStatus::Alive
+                },
+                vsn: kiyome_gossip::Vsn([1, 5, 2, 2, 5, 4]),
+            }
+        };
+        let listed = nodes.iter().filter(|n| !missing.contains(&n.id));
+        Arc::new(Forced {
+            members: Mutex::new(listed.map(member).collect()),
+            out: Mutex::default(),
+        })
+    }
+
+    /// The other voters of leader `s`, by node ID.
+    fn others(s: &Server) -> Vec<u128> {
+        let view = s.view();
+        let others = view.nodes.iter().filter(|n| n.voter && n.id != view.me);
+        others.map(|n| n.id).collect()
+    }
+
+    /// Whether `id` is a member of `s`'s Raft configuration.
+    fn is_member(s: &Server, id: u128) -> bool {
+        s.view().nodes.iter().any(|n| n.id == id)
+    }
+
+    /// The largest log index of `s`.
+    fn last_index(s: &Server) -> Option<u64> {
+        s.metrics().borrow().last_log_index
     }
 
     // req: RFT-005
     #[test]
     fn a_kick_prunes_learners_at_once_and_voters_at_the_tick() {
-        use crate::support::{SimClock, within};
+        use crate::support::within;
 
         let mut sim = sim(60);
-        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        let c = Cluster::start(&mut sim, 3, &by_ip());
         sim.client("test", async move {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
             s.add_nonvoter(7, "192.0.2.7:8300".into()).await?;
-            let view = s.view();
-            let failed = view.nodes.iter().find(|n| n.voter && n.id != view.me);
-            let failed = failed.unwrap().id;
-            let entries = view
-                .nodes
-                .iter()
-                .map(|n| {
-                    let serf = if n.id == 7 || n.id == failed {
-                        SerfState::Failed
-                    } else {
-                        SerfState::Alive
-                    };
-                    ServerHealth {
-                        addr: n.addr.clone(),
-                        ..server(n.id, n.voter, serf, serf == SerfState::Alive, 0)
-                    }
-                })
-                .collect();
-            *s.0.health.lock().unwrap() = state(entries);
+            let failed = others(&s)[0];
+            let lan = observed(&s, &[7, failed], &[7, failed], &[]);
             let stop = CancellationToken::new();
-            let lan: Arc<dyn Members> = Arc::new(Forced::default());
             let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
             let task = tokio::spawn(run(s.clone(), lan, clock, stop.clone()));
-            let member = |id: u128| s.view().nodes.iter().any(|n| n.id == id);
             tokio::time::sleep(Duration::from_secs(1)).await;
-            assert!(member(7) && member(failed));
+            assert!(is_member(&s, 7) && is_member(&s, failed));
             // server.md §9.1: a kick prunes at once; ruling M4d-Q72 (b): the learners only.
             s.kick_autopilot();
             within(Duration::from_secs(1), "the learner is removed", || {
-                !member(7)
+                !is_member(&s, 7)
             })
             .await?;
             tokio::time::sleep(Duration::from_secs(5)).await;
-            assert!(member(failed));
+            assert!(is_member(&s, failed));
             // The tick (10 s from the start) removes the voter.
             within(Duration::from_secs(5), "the voter is removed", || {
-                !member(failed)
+                !is_member(&s, failed)
             })
             .await?;
             stop.cancel();
@@ -737,41 +872,25 @@ mod tests {
         use crate::support::{isolate, wait_until};
 
         let mut sim = sim(60);
-        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        let c = Cluster::start(&mut sim, 3, &by_ip());
         sim.client("test", async move {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
-            let view = s.view();
-            // Every other server failed, as an isolated leader's Serf soon says.
-            let entries = view
-                .nodes
-                .iter()
-                .map(|n| {
-                    let serf = if n.id == view.me {
-                        SerfState::Alive
-                    } else {
-                        SerfState::Failed
-                    };
-                    ServerHealth {
-                        addr: n.addr.clone(),
-                        ..server(n.id, n.voter, serf, serf == SerfState::Alive, 0)
-                    }
-                })
-                .collect();
-            *s.0.health.lock().unwrap() = state(entries);
-            let others: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
-            isolate(l, &others);
+            // One server is dead, and the other's last answer is still fresh.
+            let dead = others(&s)[0];
+            let lan = observed(&s, &[dead], &[dead], &[]);
+            let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
+            isolate(l, &rest);
             wait_until("heartbeats fail", || {
                 s.metrics().borrow().millis_since_quorum_ack > Some(1000)
             })
             .await?;
-            let lan = Forced::default();
-            let last = s.metrics().borrow().last_log_index;
-            prune(&s, &lan, Steps::All).await;
+            let last = last_index(&s);
+            prune(&s, &*lan, Steps::All).await;
             // No quorum confirms it: nothing is forced out, and nothing is proposed.
-            assert_eq!(*lan.0.lock().unwrap(), [] as [String; 0]);
-            assert_eq!(s.metrics().borrow().last_log_index, last);
+            assert_eq!(lan.out(), [] as [String; 0]);
+            assert_eq!(last_index(&s), last);
             Ok(())
         });
         sim.run().unwrap();
@@ -781,39 +900,131 @@ mod tests {
     #[test]
     fn unknown_server_is_removed_without_a_force_leave() {
         let mut sim = sim(60);
-        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        let c = Cluster::start(&mut sim, 3, &by_ip());
         sim.client("test", async move {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
             s.add_nonvoter(7, "192.0.2.7:8300".into()).await?;
-            let view = s.view();
-            let failed = view.nodes.iter().find(|n| n.voter && n.id != view.me);
-            let failed = failed.unwrap().id;
-            let entries = view
-                .nodes
-                .iter()
-                .map(|n| {
-                    let serf = match n.id {
-                        7 => SerfState::Unknown,
-                        id if id == failed => SerfState::Failed,
-                        _ => SerfState::Alive,
-                    };
-                    ServerHealth {
-                        addr: n.addr.clone(),
-                        ..server(n.id, n.voter, serf, serf == SerfState::Alive, 0)
-                    }
-                })
-                .collect();
-            *s.0.health.lock().unwrap() = state(entries);
-            let lan = Forced::default();
-            prune(&s, &lan, Steps::All).await;
+            let failed = others(&s)[0];
+            let lan = observed(&s, &[7, failed], &[failed], &[7]);
+            prune(&s, &*lan, Steps::All).await;
             // ruling M4d-Q57: the failed voter's member is forced out (server.md §5.4), the
             // unknown learner has none.
-            assert_eq!(*lan.0.lock().unwrap(), [format!("s{failed}")]);
-            let nodes: Vec<u128> = s.view().nodes.iter().map(|n| n.id).collect();
-            assert!(!nodes.contains(&7) && !nodes.contains(&failed), "{nodes:?}");
-            assert_eq!(nodes.len(), 2);
+            assert_eq!(lan.out(), [format!("s{failed}")]);
+            assert!(!is_member(&s, 7) && !is_member(&s, failed));
+            assert_eq!(s.view().nodes.len(), 2);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005, RFT-004
+    #[test]
+    fn cleanup_keeps_a_live_voter_that_serf_calls_failed() {
+        use crate::support::wait_until;
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        let cc = c.clone();
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            c.converged(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            // `live` has the lower node ID, so it would go first.
+            let (live, dead) = (others(&s)[0], others(&s)[1]);
+            let host = c.all().into_iter().find(|i| node_id(*i, 3) == dead);
+            c.crash(host.unwrap());
+            wait_until("the crash", || c.running().len() == 2).await?;
+            let lan = observed(&s, &[dead], &[live, dead], &[]);
+            prune(&s, &*lan, Steps::All).await;
+            // ruling M4d-Q83: without `live` the voters left could not commit.
+            assert!(is_member(&s, live) && !is_member(&s, dead));
+            assert_eq!(lan.out(), [format!("s{dead}")]);
+            s.propose(kv_set("k", b"v".to_vec())).await?;
+            Ok(())
+        });
+        cc.run(&mut sim);
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_server_that_came_back_is_not_removed() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 5, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let (first, second) = (others(&s)[0], others(&s)[1]);
+            let lan = observed(&s, &[first, second], &[first, second], &[]);
+            // The first removal waits for the lock while both servers come back.
+            let held = s.membership_lock().lock().await;
+            let pruning = tokio::spawn({
+                let (s, lan) = (s.clone(), Arc::clone(&lan));
+                async move { prune(&s, &*lan, Steps::All).await }
+            });
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(lan.out(), [format!("s{first}")]);
+            // One is alive in Serf again; the other answers its polls again.
+            lan.set(first, MemberStatus::Alive);
+            for e in &mut s.0.health.lock().unwrap().servers {
+                e.stats = Some(Stats::default());
+            }
+            drop(held);
+            pruning.await?;
+            // ruling M4d-Q83: read again under the lock, and before the next force-leave.
+            assert!(is_member(&s, first) && is_member(&s, second));
+            assert_eq!(lan.out(), [format!("s{first}")]);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_prune_stops_at_its_first_failed_removal() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 5, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let (first, second) = (others(&s)[0], others(&s)[1]);
+            let lan = observed(&s, &[first, second], &[first, second], &[]);
+            // The removal times out on the lock.
+            let held = s.membership_lock().lock().await;
+            prune(&s, &*lan, Steps::All).await;
+            // ruling M4d-Q72 (e)
+            assert_eq!(lan.out(), [format!("s{first}")]);
+            drop(held);
+            assert!(is_member(&s, first) && is_member(&s, second));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_quiet_cluster_confirms_no_leadership() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let lan = observed(&s, &[], &[], &[]);
+            // Without heartbeats, only a confirmation or an entry reaches the followers.
+            s.0.raft.runtime_config().heartbeat(false);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let follower = c.all().into_iter().find(|i| *i != l).unwrap();
+            let follower = c.server(follower).unwrap();
+            prune(&s, &*lan, Steps::All).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            // ruling M4d-Q82
+            let age = follower.contact_age();
+            assert!(age >= Duration::from_millis(400), "{age:?}");
             Ok(())
         });
         sim.run().unwrap();

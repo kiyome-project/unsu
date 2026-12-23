@@ -117,7 +117,7 @@ impl Apply for Server {
         &self,
         entry: Vec<u8>,
     ) -> Pin<Box<dyn Future<Output = Result<(), ProposeError>> + Send + '_>> {
-        Box::pin(async move { self.propose(entry).await.map(drop) })
+        Box::pin(async move { self.propose_own(entry).await.map(drop) })
     }
 }
 

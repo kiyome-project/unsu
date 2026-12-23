@@ -4,7 +4,6 @@
 //! gRPC `TransferLeader` (`rpc.md` §5.1, §9.14; ruling M4c-Q139).
 
 use std::collections::BTreeSet;
-use std::sync::PoisonError;
 use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
@@ -81,13 +80,11 @@ struct HeartbeatPause(Server);
 
 impl HeartbeatPause {
     fn new(server: &Server) -> Self {
-        let mut held = server
-            .0
-            .heartbeat_pauses
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *held += 1;
-        server.0.raft.runtime_config().heartbeat(false);
+        // Inside the closure, so a pause that ends at the same time does not undo it.
+        server.0.heartbeat_pauses.send_modify(|held| {
+            *held += 1;
+            server.0.raft.runtime_config().heartbeat(false);
+        });
         Self(server.clone())
     }
 }
@@ -95,14 +92,12 @@ impl HeartbeatPause {
 impl Drop for HeartbeatPause {
     fn drop(&mut self) {
         let inner = &self.0.0;
-        let mut held = inner
-            .heartbeat_pauses
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *held = held.saturating_sub(1);
-        if *held == 0 {
-            inner.raft.runtime_config().heartbeat(true);
-        }
+        inner.heartbeat_pauses.send_modify(|held| {
+            *held = held.saturating_sub(1);
+            if *held == 0 {
+                inner.raft.runtime_config().heartbeat(true);
+            }
+        });
     }
 }
 

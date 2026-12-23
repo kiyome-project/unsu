@@ -181,6 +181,8 @@ impl Reconciler {
     /// `server.md` §5.5: every LAN member by its status, then every node with a `serfHealth`
     /// check that is no member is deregistered as reaped.
     pub(crate) async fn reconcile_all(&self) {
+        // ruling: M4d-Q82: before the members are read, so a transfer does not make them stale.
+        self.server.unpaused().await;
         let members = self.lan.members();
         for m in &members {
             self.handle(m, false).await;
@@ -214,6 +216,8 @@ impl Reconciler {
 
     /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
     pub(crate) async fn handle(&self, m: &MemberView, reaped: bool) {
+        // ruling: M4d-Q82: before its checks, which read the pool and the membership.
+        self.server.unpaused().await;
         let server = server_member(m, self.dc());
         // server.md §5: only clients and the servers of this datacenter.
         if server.is_none() && m.tags.get("role").map(String::as_str) != Some("node") {
@@ -518,7 +522,7 @@ impl Reconciler {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(entry.clone());
-        match self.server.propose(entry).await {
+        match self.server.propose_own(entry).await {
             Ok(c) => match c.applied {
                 Applied::Error(text) => Err(text),
                 _ => Ok(()),

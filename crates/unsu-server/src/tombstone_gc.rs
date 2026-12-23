@@ -111,7 +111,7 @@ impl Reap for Server {
             };
             let entry =
                 crate::endpoints::entry(MessageType::Tombstone, &request).map_err(|e| e.text)?;
-            self.propose(entry)
+            self.propose_own(entry)
                 .await
                 .map(drop)
                 .map_err(|e| e.to_string())

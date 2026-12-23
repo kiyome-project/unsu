@@ -70,6 +70,16 @@ impl Server {
         .await
     }
 
+    /// Proposes an entry of the leader's own subsystems, as [`propose`](Self::propose) does,
+    /// after waiting for the end of a leadership transfer (ruling M4d-Q82).
+    ///
+    /// # Errors
+    /// As for [`propose`](Self::propose); the wait does not count towards `propose_timeout`.
+    pub(crate) async fn propose_own(&self, entry: Vec<u8>) -> Result<Committed, ProposeError> {
+        self.unpaused().await;
+        self.propose(entry).await
+    }
+
     /// Proposes `entry` as [`propose`](Self::propose) does, if `check` passes on the latest
     /// state at the time stamped into the entry; an `Err` from `check` proposes nothing. It
     /// holds the write guard of the lane, so every entry before it has applied when `check`

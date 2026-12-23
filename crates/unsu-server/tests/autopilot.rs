@@ -17,17 +17,18 @@ use std::time::Duration;
 
 use kiyome_codec::Value;
 use kiyome_core::Clock as _;
-use kiyome_gossip::MemberStatus;
+use kiyome_gossip::{MemberStatus, SecretKey};
 use support::{
-    Cluster, NodeOpts, Opts, PORT, Result, SimClock, addr, capture, enc, host, node_uuid, rpc, sim,
-    transfer_leader, wait_until, within,
+    Cluster, NodeOpts, Opts, PORT, Result, SimClock, addr, capture, enc, host, kv_set, node_uuid,
+    rpc, sim, transfer_leader, wait_until, within,
 };
 use tokio::time::Instant;
 use unsu_structs::go::GoTime;
 use unsu_structs::go::duration::parse_go;
 use unsu_structs::{
     AutopilotConfig, AutopilotHealthReply, AutopilotServerHealth, AutopilotSetConfigRequest,
-    AutopilotStateReply, DCSpecificRequest, RaftStats,
+    AutopilotStateReply, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest,
+    RaftStats, Session, SessionRequest,
 };
 
 /// `server.md` §10: the health interval.
@@ -60,6 +61,14 @@ fn three(hcl: &str) -> NodeOpts {
         n: 3,
         hcl: hcl.to_owned(),
         ..NodeOpts::default()
+    }
+}
+
+/// [`three`] at `raft_multiplier` `n`; 5 is the default (config.md §9.7).
+fn at_multiplier(n: u32, hcl: &str) -> NodeOpts {
+    NodeOpts {
+        performance: format!("raft_multiplier = {n}"),
+        ..three(hcl)
     }
 }
 
@@ -602,11 +611,7 @@ fn bootstrap_writes_the_default_autopilot_config() {
 /// at most 100 ms, under the 200 ms threshold (ruling M4d-Q69).
 fn quiet_cluster_stays_healthy(n: u32) {
     let mut sim = sim(240);
-    let opts = NodeOpts {
-        performance: format!("raft_multiplier = {n}"),
-        ..three("")
-    };
-    let c = Cluster::start_nodes(&mut sim, &opts);
+    let c = Cluster::start_nodes(&mut sim, &at_multiplier(n, ""));
     sim.client("test", async move {
         let (leader, followers) = up(&c).await?;
         let (first, _) = health_until(leader, false, 4 * INTERVAL, all_healthy(3)).await?;
@@ -702,19 +707,18 @@ async fn set_config(l: usize, change: impl FnOnce(&mut AutopilotConfig)) -> Resu
     Ok(())
 }
 
-/// Waits until the leader's health reply shows `SerfStatus` 4 (`gossip.md` §13.1) for every
-/// host of `dead`.
-async fn serf_failed(leader: usize, dead: &[usize]) -> Result {
-    health_until(leader, false, Duration::from_secs(30), |r| {
-        dead.iter().all(|h| {
-            r.servers
-                .iter()
-                .flatten()
-                .any(|s| s.id == id(*h) && s.serf_status == 4)
-        })
+/// Waits until the leader's LAN pool lists every host of `dead` as failed: what a prune reads,
+/// up to one health tick before the health reply shows it.
+async fn serf_failed(c: &Cluster, leader: usize, dead: &[usize]) -> Result {
+    within(Duration::from_secs(30), "failed in Serf", || {
+        let members = c.node(leader).unwrap().membership().lan().members();
+        let failed = |h: &usize| {
+            let mut m = members.iter();
+            m.any(|m| m.name == host(*h) && m.status == MemberStatus::Failed)
+        };
+        dead.iter().all(failed)
     })
-    .await?;
-    Ok(())
+    .await
 }
 
 // req: RFT-005
@@ -781,7 +785,7 @@ fn dead_server_is_removed_when_cleanup_allows() {
         health_until(leader, false, 4 * INTERVAL, all_healthy(3)).await?;
         let dead = if leader == 3 { 2 } else { 3 };
         c.crash(dead);
-        serf_failed(leader, &[dead]).await?;
+        serf_failed(&c, leader, &[dead]).await?;
         // server.md §9.6 (E3a): at the next tick.
         within(
             Duration::from_secs(11),
@@ -818,7 +822,7 @@ fn cleanup_off_keeps_a_dead_server() {
         let (leader, _) = up(&c).await?;
         let dead = if leader == 3 { 2 } else { 3 };
         c.crash(dead);
-        serf_failed(leader, &[dead]).await?;
+        serf_failed(&c, leader, &[dead]).await?;
         // server.md §9.6 (AP3): kept for 41 s.
         let end = Instant::now() + Duration::from_secs(41);
         while Instant::now() < end {
@@ -847,7 +851,7 @@ fn min_quorum_blocks_cleanup() {
         let (leader, _) = up(&c).await?;
         let dead = if leader == 3 { 2 } else { 3 };
         c.crash(dead);
-        serf_failed(leader, &[dead]).await?;
+        serf_failed(&c, leader, &[dead]).await?;
         // server.md §9.6 (AP4): kept for 31 s, three ticks.
         let end = Instant::now() + Duration::from_secs(31);
         while Instant::now() < end {
@@ -875,7 +879,8 @@ fn two_dead_of_five_are_removed_in_one_tick() {
     let mut sim = sim(120);
     let opts = NodeOpts {
         n: 5,
-        ..NodeOpts::default()
+        // Off until Serf shows both failed, so one tick sees both.
+        ..at_multiplier(5, "autopilot {\n  cleanup_dead_servers = false\n}")
     };
     let c = Cluster::start_nodes(&mut sim, &opts);
     let cc = c.clone();
@@ -886,10 +891,15 @@ fn two_dead_of_five_are_removed_in_one_tick() {
         for h in dead {
             c.crash(h);
         }
-        serf_failed(leader, &dead).await?;
-        // server.md §9.6 (AP6b): (5 − 1) / 2 = 2 in one tick, by the second tick after both
-        // show failed (the first may read the health of a tick before).
-        let end = Instant::now() + 2 * Duration::from_secs(10) + Duration::from_secs(1);
+        serf_failed(&c, leader, &dead).await?;
+        // Both fail their health polls too (ruling M4d-Q83).
+        health_until(leader, false, 4 * INTERVAL, |r| {
+            dead.iter().all(|h| !entry_of(r, *h).healthy)
+        })
+        .await?;
+        set_config(leader, |a| a.cleanup_dead_servers = true).await?;
+        // server.md §9.6 (AP6b): (5 − 1) / 2 = 2 in one tick, the next one.
+        let end = Instant::now() + Duration::from_secs(11);
         let mut gone: BTreeMap<usize, Instant> = BTreeMap::new();
         loop {
             let voters = raft(&c, leader).0;
@@ -961,6 +971,236 @@ fn dead_entry_at_a_reused_address_is_replaced() {
             assert!(Instant::now() < end, "{voters:?} {learners:?}");
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, REMOVAL), 1, "{:?}", logs.lines());
+}
+
+/// Sends a coordinate of node `node` to host `l`, whose leader buffers it (`server.md` §8.1).
+async fn send_coordinate(l: usize, node: &str) -> Result {
+    let c = CoordinateCoordinate {
+        vec: Some(vec![0.1; 8]), // http-api.md §7.1: 8 numbers
+        ..CoordinateCoordinate::default()
+    };
+    let body = enc(&CoordinateUpdateRequest {
+        node: node.into(),
+        coord: Some(Box::new(c)),
+        ..CoordinateUpdateRequest::default()
+    });
+    rpc(&addr(l), "Coordinate.Update", &body).await?;
+    Ok(())
+}
+
+/// Creates a session with TTL 10 s on node `node` through host `l`; its timer is 20 s
+/// (`server.md` §6.2).
+async fn create_session(l: usize, node: &str) -> Result<String> {
+    let body = enc(&SessionRequest {
+        op: "create".into(),
+        session: Session {
+            node: node.into(),
+            ttl: "10s".into(),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    });
+    Ok(de(&rpc(&addr(l), "Session.Apply", &body).await?))
+}
+
+/// What the subsystems of a leader with work pending do, as host `l`'s state shows it: the
+/// session `session` expires, the coordinate of `node` is stored, `dead` is critical in the
+/// catalog (or gone), and `dead` is no voter.
+fn work_done(c: &Cluster, l: usize, session: &str, node: &str, dead: usize) -> [bool; 4] {
+    let snap = c.server(l).unwrap().reader().snapshot();
+    let passing = snap
+        .node_checks(&host(dead))
+        .any(|k| k.check_id == "serfHealth" && k.status == "passing");
+    [
+        snap.session(session).is_none(),
+        snap.coordinate(node, "").is_some(),
+        !passing,
+        !raft(c, l).0.contains(&uid(dead)),
+    ]
+}
+
+/// A transfer on three quiet full nodes at `raft_multiplier` `n`, started `phase` s later than
+/// the first, with dead-server cleanup on and coordinate updates coming in all the time. The
+/// new leader's subsystems then run.
+fn transfer_succeeds(n: u32, phase: u64) {
+    let mut sim = sim(240);
+    let c = Cluster::start_nodes(&mut sim, &at_multiplier(n, ""));
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        health_until(leader, false, 8 * INTERVAL, all_healthy(3)).await?;
+        tokio::time::sleep(Duration::from_secs(15 + phase)).await;
+        let session = create_session(leader, &host(leader)).await?;
+        let updates = tokio::spawn(async move {
+            loop {
+                let _ = send_coordinate(leader, &host(leader)).await;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        });
+        // ruling M4d-Q82: every tick of a subsystem would renew the followers' leases.
+        transfer_leader(leader).await?;
+        let new = c.wait_leader(&followers).await?;
+        // server.md §6.2: a new leader gives the session its whole 20 s again.
+        within(Duration::from_secs(25), "the new leader's work", || {
+            let snap = c.server(new).unwrap().reader().snapshot();
+            snap.session(&session).is_none() && snap.coordinate(&host(leader), "").is_some()
+        })
+        .await?;
+        updates.abort();
+        health_until(new, false, 8 * INTERVAL, all_healthy(3)).await?;
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, RFT-006
+#[test]
+fn transfer_succeeds_at_the_default_multiplier() {
+    for phase in [0, 3, 6] {
+        // `rpc`'s pool is per thread, and does not outlive its simulation.
+        std::thread::spawn(move || transfer_succeeds(5, phase))
+            .join()
+            .unwrap();
+    }
+}
+
+// req: RFT-005, RFT-006
+#[test]
+fn transfer_succeeds_at_multiplier_1() {
+    for phase in [0, 2, 4, 6, 8] {
+        std::thread::spawn(move || transfer_succeeds(1, phase))
+            .join()
+            .unwrap();
+    }
+}
+
+// req: RFT-005, RFT-006
+#[test]
+fn cleanup_pending_at_a_transfer_runs_on_the_new_leader() {
+    let mut sim = sim(240);
+    let opts = NodeOpts {
+        n: 5,
+        ..at_multiplier(5, "")
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        health_until(leader, false, 8 * INTERVAL, all_healthy(5)).await?;
+        let (dead, live) = (followers[3], &followers[..3]);
+        let s = c.server(leader).unwrap();
+        c.crash(dead);
+        serf_failed(&c, leader, &[dead]).await?;
+        let transfer =
+            tokio::spawn(async move { transfer_leader(leader).await.map_err(|e| e.to_string()) });
+        wait_until("the pause", || s.heartbeats_paused()).await?;
+        // At least 15 s (the lease and an election timeout), so a tick falls into it.
+        while s.heartbeats_paused() {
+            assert!(raft(&c, leader).0.contains(&uid(dead)));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        transfer.await??;
+        let new = c.wait_leader(live).await?;
+        within(Duration::from_secs(21), "the dead voter is removed", || {
+            !raft(&c, new).0.contains(&uid(dead))
+        })
+        .await?;
+        assert_eq!(raft(&c, new).0.len(), 4);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-005, RFT-006
+#[test]
+fn subsystems_wait_for_a_transfer_that_fails_and_then_go_on() {
+    let mut sim = sim(240);
+    let c = Cluster::start_nodes(&mut sim, &at_multiplier(5, ""));
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        health_until(leader, false, 8 * INTERVAL, all_healthy(3)).await?;
+        let (live, dead) = (followers[0], followers[1]);
+        let session = create_session(leader, &host(leader)).await?;
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        let s = c.server(leader).unwrap();
+        let transfer =
+            tokio::spawn(async move { transfer_leader(leader).await.map_err(|e| e.to_string()) });
+        wait_until("the pause", || s.heartbeats_paused()).await?;
+        c.crash(dead);
+        send_coordinate(leader, &host(live)).await?;
+        // Client writes renew the leases, so this transfer runs into its bound (lib.rs,
+        // "Leadership transfer under load").
+        let start = Instant::now();
+        while s.heartbeats_paused() {
+            s.propose(kv_set("k", b"v".to_vec())).await?;
+            let done = work_done(&c, leader, &session, &host(live), dead);
+            assert_eq!(done, [false; 4], "{:?} into the pause", start.elapsed());
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        // ruling M4c-Q139: 3 × election_timeout_max, 10 s at multiplier 5.
+        assert!(
+            start.elapsed() >= Duration::from_secs(29),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(!matches!(transfer.await, Ok(Ok(()))));
+        assert_eq!(c.leader(&[leader, live]), Some(leader));
+        // server.md §10: autopilot's tick is 10 s; the first one may read health of the pause.
+        within(Duration::from_secs(21), "the pending work", || {
+            work_done(&c, leader, &session, &host(live), dead) == [true; 4]
+        })
+        .await
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-005, RFT-004
+#[test]
+fn cleanup_keeps_a_live_voter_with_broken_gossip() {
+    let logs = capture::Logs::default();
+    let mut sim = sim(240);
+    // Two 32-byte keys, every byte 1 and every byte 2.
+    let (old, new) = (
+        format!("{}AQE=", "AQEB".repeat(10)),
+        format!("{}AgI=", "AgIC".repeat(10)),
+    );
+    let hcl = format!("encrypt = \"{old}\"");
+    let c = Cluster::start_nodes(&mut sim, &at_multiplier(5, &hcl));
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        health_until(leader, false, 8 * INTERVAL, all_healthy(3)).await?;
+        // The live one has the lower node ID, so it would go first.
+        let (live, dead) = (followers[0], followers[1]);
+        // Another gossip key cuts `live` off from the pool; Raft and the polls still reach it.
+        let ring = c.node(live).unwrap().membership().lan().keyring();
+        ring.install(SecretKey::from_base64(&new)?).await?;
+        ring.use_key(&SecretKey::from_base64(&new)?).await?;
+        ring.remove(&SecretKey::from_base64(&old)?).await?;
+        serf_failed(&c, leader, &[live]).await?;
+        let voters = || raft(&c, leader).0;
+        // ruling M4d-Q83: three ticks remove nothing, though Serf says it failed.
+        let end = Instant::now() + Duration::from_secs(31);
+        while Instant::now() < end {
+            assert_eq!(voters().len(), 3);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        c.crash(dead);
+        within(Duration::from_secs(60), "the dead voter is removed", || {
+            !voters().contains(&uid(dead))
+        })
+        .await?;
+        // The two left are a quorum: writes go on, and the live voter stays.
+        let s = c.server(leader).unwrap();
+        for _ in 0..25 {
+            s.propose(kv_set("k", b"v".to_vec())).await?;
+            assert_eq!(voters(), BTreeSet::from([uid(leader), uid(live)]));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        Ok(())
     });
     tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
     assert_eq!(count(&logs, REMOVAL), 1, "{:?}", logs.lines());

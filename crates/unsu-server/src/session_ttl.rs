@@ -408,6 +408,8 @@ impl Expire for Server {
             };
             let entry = crate::endpoints::entry(MessageType::Session, &r).map_err(|e| e.text)?;
             let timers = &self.0.session_timers;
+            // ruling: M4d-Q82
+            self.unpaused().await;
             let checked = self.propose_checked(entry, |snap, _| {
                 // ruling: M4d-Q63: a renew acknowledged before this check wins.
                 let live = snap.session(id).is_some() && timers.current(id, generation);

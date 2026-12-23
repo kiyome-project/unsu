@@ -556,10 +556,10 @@ mod tests {
             let with_ticker = worst(Duration::from_secs(3)).await;
             assert!(with_ticker <= Duration::from_millis(110), "{with_ticker:?}");
             // ruling M4c-Q139: a transfer's pause holds, the ticker included.
-            *s.0.heartbeat_pauses.lock().unwrap() += 1;
+            s.0.heartbeat_pauses.send_modify(|n| *n += 1);
             s.0.raft.runtime_config().heartbeat(false);
             assert!(worst(Duration::from_secs(1)).await > Duration::from_millis(800));
-            *s.0.heartbeat_pauses.lock().unwrap() -= 1;
+            s.0.heartbeat_pauses.send_modify(|n| *n -= 1);
             s.0.raft.runtime_config().heartbeat(true);
             // A stopped Raft ends it, with one line.
             s.0.raft.shutdown().await?;
@@ -571,6 +571,73 @@ mod tests {
                 .count();
             assert_eq!(stopped, 1);
             assert!(!stop.is_cancelled());
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004, RFT-005
+    #[test]
+    fn every_subsystem_waits_while_heartbeats_are_paused() {
+        use std::collections::BTreeMap;
+
+        use crate::coordinates::Apply as _;
+        use crate::session_ttl::Expire as _;
+        use crate::support::{Cluster, Opts, SimClock, coordinate_batch, sim, within};
+        use crate::tombstone_gc::Reap as _;
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await?;
+            let last = || s.metrics().borrow().last_log_index;
+            let before = last();
+            // As a transfer holds it.
+            s.0.heartbeat_pauses.send_modify(|n| *n += 1);
+            // One write of each subsystem, and every membership change but the operator's.
+            let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
+            let mut tasks = tokio::task::JoinSet::new();
+            macro_rules! start {
+                ($name:literal, |$s:ident| $work:expr) => {{
+                    let $s = s.clone();
+                    tasks.spawn(async move {
+                        let _ = $work.await;
+                        $name
+                    });
+                }};
+            }
+            start!("tombstone-gc", |s| s.reap(1));
+            start!("coordinates", |s| s.apply(coordinate_batch(&[])));
+            start!("session-timers", |s| s.destroy("none", 0));
+            start!("autopilot-config", |s| {
+                crate::autopilot::run_config(s, clock, CancellationToken::new())
+            });
+            start!("reconciler", |s| s
+                .propose_own(crate::support::register("n1")));
+            start!("add", |s| s.add_nonvoter(8, "192.0.2.8:8300".into()));
+            start!("readdress", |s| s
+                .readdress_learner(7, "192.0.2.9:8300".into()));
+            start!("promote", |s| s.promote(BTreeMap::new()));
+            start!("remove", |s| s.remove_server(9));
+            tokio::time::sleep(Duration::from_secs(8)).await;
+            // ruling M4d-Q82: past the propose timeout (7 s), none has ended or proposed.
+            assert!(tasks.try_join_next().is_none());
+            assert_eq!(last(), before);
+            // Nor does one hold the membership lock, so an operator's removal is not refused.
+            assert!(s.membership_lock().try_lock().is_ok());
+            // A client's write does not wait.
+            s.propose(crate::support::register("n2")).await?;
+            s.0.heartbeat_pauses.send_modify(|n| *n -= 1);
+            within(Duration::from_secs(2), "every subsystem goes on", || {
+                while tasks.try_join_next().is_some() {}
+                tasks.is_empty()
+            })
+            .await?;
+            let snap = s.reader().snapshot();
+            assert!(snap.autopilot_config().is_some() && snap.node("n1").is_some());
             Ok(())
         });
         sim.run().unwrap();

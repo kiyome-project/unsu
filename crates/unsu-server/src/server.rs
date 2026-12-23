@@ -381,7 +381,7 @@ pub(crate) struct Inner {
     /// The servers' health after the health loop's last tick (ruling M4d-Q53).
     pub(crate) health: Mutex<HealthState>,
     /// The leadership transfers holding heartbeats paused (ruling M4c-Q139).
-    pub(crate) heartbeat_pauses: Mutex<usize>,
+    pub(crate) heartbeat_pauses: watch::Sender<usize>,
     /// The `:authority` of the latest gRPC calls served here, for the tests.
     pub(crate) grpc_authorities: Mutex<Vec<String>>,
     /// Permits for `TransferLeader` relays to the leader (ruling M4c-Q147).
@@ -492,7 +492,7 @@ impl Server {
             last_contact: Mutex::new(None),
             raft_started,
             health: Mutex::default(),
-            heartbeat_pauses: Mutex::new(0),
+            heartbeat_pauses: watch::Sender::new(0),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
             session_timers: SessionTimers::default(),
@@ -628,12 +628,17 @@ impl Server {
     /// M4c-Q139).
     #[must_use]
     pub fn heartbeats_paused(&self) -> bool {
-        *self
-            .0
-            .heartbeat_pauses
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            > 0
+        *self.0.heartbeat_pauses.borrow() > 0
+    }
+
+    /// Waits while a leadership transfer holds heartbeats paused (ruling M4d-Q82): an entry or
+    /// a confirmation of the leadership would renew the followers' leases, and no election
+    /// would start. The one gate of everything the leader does on its own; client calls do not
+    /// wait. A transfer ends within [`Server::transfer_bound`].
+    pub(crate) async fn unpaused(&self) {
+        let mut pauses = self.0.heartbeat_pauses.subscribe();
+        // The sender is in `self`, so this ends only at 0.
+        let _ = pauses.wait_for(|held| *held == 0).await;
     }
 
     /// The `:authority` of each gRPC call served here, oldest first; the latest 64 only.
@@ -894,7 +899,18 @@ impl Server {
     /// # Errors
     /// As [`Server::add_nonvoter`]; also the last voter.
     pub async fn remove_server(&self, id: u128) -> Result<(), MembershipError> {
-        self.change(|| Ok(self.removal(id))).await
+        self.remove_server_if(id, || true).await
+    }
+
+    /// [`Server::remove_server`] if `still` holds once the membership lock is held (ruling
+    /// M4d-Q83); otherwise nothing changes.
+    pub(crate) async fn remove_server_if(
+        &self,
+        id: u128,
+        still: impl FnOnce() -> bool,
+    ) -> Result<(), MembershipError> {
+        self.change(|| Ok(if still() { self.removal(id) } else { None }))
+            .await
     }
 
     /// [`Server::remove_server`] for `Operator.RaftRemovePeer*`: refused with the in-progress
@@ -1017,8 +1033,10 @@ impl Server {
         self.0.autopilot_kick.notify_one();
     }
 
-    /// Waits for the membership lock, then runs `make`'s check and its change under it; `None`
-    /// changes nothing. The wait counts toward the propose timeout (ruling M4d-Q61).
+    /// Waits for the end of a leadership transfer (ruling M4d-Q82) and for the membership lock,
+    /// then runs `make`'s check and its change under it; `None` changes nothing. The wait for
+    /// the lock counts toward the propose timeout (ruling M4d-Q61), the one for the transfer
+    /// does not.
     async fn change<F>(
         &self,
         make: impl FnOnce() -> Result<Option<F>, MembershipError>,
@@ -1026,10 +1044,17 @@ impl Server {
     where
         F: Future<Output = ChangeResult> + Send + 'static,
     {
-        let deadline = tokio::time::Instant::now() + self.0.propose_timeout;
-        let lock = self.0.membership_lock.lock();
-        let Ok(_held) = tokio::time::timeout_at(deadline, lock).await else {
-            return Err(ProposeError::Timeout.into());
+        let (deadline, _held) = loop {
+            self.unpaused().await;
+            let deadline = tokio::time::Instant::now() + self.0.propose_timeout;
+            let lock = self.0.membership_lock.lock();
+            let Ok(held) = tokio::time::timeout_at(deadline, lock).await else {
+                return Err(ProposeError::Timeout.into());
+            };
+            // A transfer that began meanwhile is waited for without the lock.
+            if !self.heartbeats_paused() {
+                break (deadline, held);
+            }
         };
         match make()? {
             Some(change) => self.run_change(change, deadline).await,
