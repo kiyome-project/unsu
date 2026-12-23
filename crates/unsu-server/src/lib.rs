@@ -86,9 +86,13 @@
 //!   `limits.rpc_client_timeout` (60 s by default); one that is not is cut with a reset, and the
 //!   session's other streams go on. The risk left: a client that does not read holds its own
 //!   IP's slots, and up to 32 MiB of the follower's 256 MiB reply budget, for up to
-//!   `limits.rpc_client_timeout` at a time, renewable; past 32 MiB its next forwarded blocking
-//!   reply is refused with `RPC reply: buffer budget exhausted`, and eight such IPs fill the
-//!   budget, so every client's forwarded blocking reads on that follower fail meanwhile. Its
+//!   `limits.rpc_client_timeout` at a time, renewable; a forwarded blocking reply that would
+//!   take its IP past 32 MiB is refused with `RPC reply: buffer budget exhausted`, and eight
+//!   such IPs fill the budget, so every client's forwarded blocking reads on that follower fail
+//!   meanwhile. The 32 MiB counts every reply from the leader's answer until it is written, so
+//!   it also refuses clients that do read when more than 32 MiB of blocking replies are in
+//!   flight to one IP at once: a busy agent whose watches wake together, or clients behind one
+//!   NAT address (M4d-Q40); before M4d-Q40 such a burst was refused only past the 256 MiB. Its
 //!   replies also stay in memory, one per stream, held once plus a copy of up to 64 KiB: 1024
 //!   streams per session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100
 //!   by default, 0 for no cap), with no cap on sessions per server. A forwarded reply is at most

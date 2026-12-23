@@ -1111,6 +1111,13 @@ fn stalled_write_reply_keeps_only_its_client_slot() {
         let head = kiyome_codec::to_vec_with(&head, kiyome_codec::Options::consul())?;
         let value = probe + window - head.len() - body.len();
         assert!(!kv_apply(&kv_set("fill", vec![b'x'; value])[1..]).await);
+        // Index fields keep their msgpack width only while they stay below 128.
+        let (_, body) = raw.call("KVS.Get", &get).await?;
+        assert_eq!(
+            head.len() + body.len(),
+            window,
+            "the KVS.Get reply no longer fills one yamux window"
+        );
         let mut stalled = raw.stream().await?;
         stalled.send("KVS.Get", &get).await?;
         stalled

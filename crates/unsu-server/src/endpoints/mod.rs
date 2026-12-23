@@ -144,10 +144,10 @@ fn leader_changed() -> ChargedReply {
 
 impl Server {
     /// Answers `request` from `peer`. `body` is the request as it came, kept for forwarding;
-    /// a call answered here drops it (ruling M4c-Q111). The reply holds what bounded its call
-    /// until written (ruling M4d-Q7): a forwarded reply its reply-budget charge, its
-    /// detached-read permits and its write slot; a write served here its write slot and its
-    /// server permit. A read served here holds nothing beyond its bytes.
+    /// a call answered here drops it (ruling M4c-Q111). Until written, the reply keeps (rulings
+    /// M4d-Q7, Q40): a forwarded blocking read its reply-budget charge and its client IP's slot,
+    /// charged with its bytes; a write, served here or forwarded, its client IP's write slot;
+    /// any other reply nothing beyond its bytes. The server-wide permits go once it is served.
     ///
     /// Dropped when the client resets the stream (ruling M4c-Q89): a write served here runs in
     /// a task of its own (ruling M4c-Q109), so it keeps its lane guard until its entry applied

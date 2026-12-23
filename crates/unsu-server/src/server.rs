@@ -61,6 +61,7 @@ pub struct ServerOptions {
     /// How long [`Server::propose`] waits for the commit (ruling M4c-Q30).
     pub propose_timeout: Duration,
     /// The bytes that replies to forwarded blocking reads may hold together (ruling M4c-Q90).
+    /// The 32 MiB one client IP may hold (ruling M4d-Q40) does not scale with it.
     pub blocking_reply_budget: usize,
 }
 

@@ -808,10 +808,15 @@ fn end_error(e: EndError) -> MachineError {
         EndError::Unread(n) => MachineError::Unread(n),
         EndError::AfterGzip(n) => MachineError::AfterGzip(n),
         EndError::Io(e) => MachineError::Archive(e.to_string()),
-        // A variant after v0.9.0: its text without the prefix `Archive` adds again.
+        // A variant after v0.9.0: its text without the prefix `Archive` adds again, with or
+        // without its colon.
         e => {
             let text = e.to_string();
-            let text = text.strip_prefix("snapshot archive: ").unwrap_or(&text);
+            let text = text
+                .strip_prefix("snapshot archive")
+                .map_or(text.as_str(), |rest| {
+                    rest.trim_start_matches(':').trim_start()
+                });
             MachineError::Archive(text.to_owned())
         }
     }

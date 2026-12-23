@@ -1412,8 +1412,11 @@ fn stalled_replies_of_one_ip_are_capped_in_bytes() {
         // Two replies the client does not read: about 24 MiB of the IP's 32 MiB.
         first.send("KVS.List", &list).await?;
         second.send("KVS.List", &list).await?;
+        // No read in flight (each detached read charges its IP before it ends, M4d-Q40) and
+        // about 24 MiB still held: both replies are charged and stalled.
         wait_until("two stalled replies", || {
-            follower.blocking_reply_budget_free() <= (256 << 20) - (24 << 20)
+            follower.detached_reads() == 0
+                && follower.blocking_reply_budget_free() <= (256 << 20) - (24 << 20)
         })
         .await?;
         // ruling: M4d-Q40 (b): a third would pass 32 MiB, so it is refused with the budget's
