@@ -208,7 +208,11 @@ impl Reconciler {
         for node in gone {
             // ruling: M4d-Q82: the members were read before a transfer that began since.
             self.server.unpaused().await;
-            if self.is_alive(&node) {
+            let members = self.lan.members();
+            if members
+                .iter()
+                .any(|m| m.name == node && m.status == MemberStatus::Alive)
+            {
                 continue;
             }
             if let Err(e) = self.deregister(&node, "reaped").await {
@@ -217,12 +221,14 @@ impl Reconciler {
         }
     }
 
-    /// Whether member `name` is alive in the pool now.
-    fn is_alive(&self, name: &str) -> bool {
-        let members = self.lan.members();
-        members
-            .iter()
-            .any(|m| m.name == name && m.status == MemberStatus::Alive)
+    /// Whether `m` is alive in the pool now: the same name and node ID, so a server rebuilt
+    /// under its old name does not keep the old ID in Raft. Its address may have changed.
+    fn is_back(&self, m: &MemberView) -> bool {
+        self.lan.members().iter().any(|now| {
+            now.name == m.name
+                && now.status == MemberStatus::Alive
+                && now.tags.get("id") == m.tags.get("id")
+        })
     }
 
     /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
@@ -230,7 +236,7 @@ impl Reconciler {
         // ruling: M4d-Q82: before its checks, which read the pool and the membership.
         self.server.unpaused().await;
         // `m` can be from before a transfer; one that is back since is left alone.
-        if (reaped || m.status != MemberStatus::Alive) && self.is_alive(&m.name) {
+        if (reaped || m.status != MemberStatus::Alive) && self.is_back(m) {
             return;
         }
         let server = server_member(m, self.dc());
@@ -395,10 +401,10 @@ impl Reconciler {
                 Some(_) => {
                     // It may come back while this waits for a transfer or the lock.
                     self.server
-                        .remove_server_if(id, || !self.is_alive(&m.name))
+                        .remove_server_if(id, || !self.is_back(m))
                         .await
                         .map_err(|e| e.to_string())?;
-                    if self.is_alive(&m.name) {
+                    if self.is_back(m) {
                         return Ok(());
                     }
                     // unsu text
@@ -1152,6 +1158,55 @@ mod tests {
                 drop(held);
             });
             kept("locked");
+        });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_rebuilt_server_does_not_keep_the_old_one_in_raft() {
+        // Server `x` with node ID `id` at `192.0.2.<ip>`.
+        let x = |status, id, ip| {
+            let mut m = unsu("x", status, ip);
+            m.tags
+                .insert("id".into(), uuid::Uuid::from_u128(id).to_string());
+            m
+        };
+        // The node ID in the catalog.
+        let registered = |s: &Server| {
+            let snap = s.reader().snapshot();
+            snap.node("x").map(|n| n.id.clone())
+        };
+        let text = |id| Some(uuid::Uuid::from_u128(id).to_string());
+        with_reconciler(vec![], async move |_, s| {
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let (alive, left) = (MemberStatus::Alive, MemberStatus::Left);
+            r.handle(&x(alive, 7, 7), false).await;
+            // Rebuilt at its address, twice: the old ID left, then was reaped.
+            for (old, new, reaped) in [(7, 8, false), (8, 7, true)] {
+                *lan.0.lock().unwrap() = vec![x(alive, new, 7)];
+                r.handle(&x(left, old, 7), reaped).await;
+                assert_eq!((addr_of(&s, old), registered(&s)), (None, None));
+                // Its own join follows.
+                r.handle(&x(alive, new, 7), false).await;
+                assert_eq!(addr_of(&s, new).as_deref(), Some("192.0.2.7:8300"));
+                assert_eq!(registered(&s), text(new));
+            }
+            // A full reconcile sees the new ID before the old one's leave is handled: at the
+            // old address, which its entry still holds, and at another.
+            for (old, new, ip) in [(7, 8, 7), (8, 9, 9)] {
+                *lan.0.lock().unwrap() = vec![x(alive, new, ip)];
+                r.reconcile_all().await;
+                let added = addr_of(&s, new);
+                assert_eq!(added.is_some(), ip == 9);
+                r.handle(&x(left, old, 7), false).await;
+                assert_eq!(addr_of(&s, old), None);
+                // The old event does not remove the new ID.
+                assert_eq!(addr_of(&s, new), added);
+                r.reconcile_all().await;
+                assert_eq!(addr_of(&s, new), Some(format!("192.0.2.{ip}:8300")));
+                assert_eq!(registered(&s), text(new));
+            }
         });
     }
 
