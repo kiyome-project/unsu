@@ -3,6 +3,7 @@
 standard library, no unsu code; builds on fixtures/wire/rpc-port/rpc_probe.py.
 
 usage: m4d3_probe.py HOST names                  node names in mixed case: archive records and list orders (snapshot.md 6)
+       m4d3_probe.py HOST more                   Task 25 items 2 to 6: change of case, folding, renames, SkipNodeUpdate, sessions
        m4d3_probe.py HOST register               the catalog cases, over HTTP and over RPC
        m4d3_probe.py HOST extra                  further catalog cases over HTTP (and txn), sessions, coordinates
        m4d3_probe.py HOST watch NODE SECONDS     print what members, catalog, health and Raft show for NODE, on change
@@ -15,6 +16,7 @@ import json
 import sys
 import tarfile
 import time
+from urllib.parse import quote
 
 sys.path.insert(0, "/probe")
 from rpc_probe import DC, Session, dec, enc  # noqa: E402
@@ -377,6 +379,309 @@ def names():
         s = get(f"/v1/session/node/{spelling}")
         print(f"  lookup {spelling}: health Node fields {sorted({x['Node'] for x in h})}; coordinate "
               f"{[x['Node'] for x in c] if isinstance(c, list) else c}; sessions {[x['Node'] for x in s]}")
+    restore_names()
+
+
+# ---- more: Task 25 items 2 to 6 ---------------------------------------------------------------
+def uid(n):
+    return f"00000000-0000-4000-8000-000000000{n:03d}"
+
+
+def call(method, path, body=None, raw=False):
+    c = HTTPConnection(HOST, 8500, timeout=20)
+    c.request(method, quote(path, safe="/?=&"), body if raw or body is None else json.dumps(body).encode())
+    r = c.getresponse()
+    out = r.status, r.read()
+    c.close()
+    return out
+
+
+def put(path, body):
+    st, tx = call("PUT", path, body)
+    return f"HTTP {st} {tx.decode().strip()}"
+
+
+def qget(path):
+    st, tx = call("GET", path)
+    return json.loads(tx) if st == 200 else f"HTTP {st} {tx.decode().strip()[:120]}"
+
+
+def reg(node, n=0, addr="192.0.2.1", **kw):
+    return put("/v1/catalog/register", {"Node": node, "Address": addr, **({"ID": uid(n)} if n else {}), **kw})
+
+
+def chk(cid, status="passing", svc=""):
+    return {"CheckID": cid, "Name": cid, "Status": status, "ServiceID": svc}
+
+
+def one(node):
+    """The catalog's view of one node: its spelling, ID, address, services, and checks with their Node field."""
+    c = qget(f"/v1/catalog/node/{node}")
+    if not isinstance(c, dict):
+        return f"{node}: {'absent' if c is None else c}"
+    n = c["Node"]
+    h = qget(f"/v1/health/node/{node}")
+    return (f"{node}: Node {n['Node']} ID {short(n['ID'])} addr {n['Address']} services [{', '.join(sorted(c['Services']))}] "
+            f"checks [{', '.join(sorted(x['CheckID'] + '=' + x['Status'] + ' on ' + x['Node'] for x in h))}]")
+
+
+def case(label):
+    print(f"\n## {now()} {label}")
+
+
+def session(node, name, **kw):
+    st, tx = call("PUT", "/v1/session/create", {"Node": node, "Name": name, "NodeChecks": [], "LockDelay": "0s", **kw})
+    print(f"  session {name} on {node}: HTTP {st} {tx.decode().strip()}")
+    return json.loads(tx)["ID"] if st == 200 else None
+
+
+def coordinate(node, x=0.001):
+    print(f"  coordinate update for {node}: " + put("/v1/coordinate/update", {
+        "Node": node, "Coord": {"Vec": [x] + [0] * 7, "Error": 1.5, "Adjustment": 0, "Height": 0.00001}}))
+
+
+def spellings(label, nodes):
+    print(f"  -- {label}")
+    for n in nodes:
+        print(f"    {one(n)}")
+    print("    /v1/catalog/service/web Node: " + ", ".join(x["Node"] for x in qget("/v1/catalog/service/web")))
+    print("    sessions: " + ", ".join(sorted(f"{x['Name']} Node {x['Node']}" for x in qget("/v1/session/list"))))
+    print("    /v1/coordinate/nodes: " + ", ".join(f"{x['Node']} {x['Coord']['Vec'][0]:.3f}"
+                                                   for x in qget("/v1/coordinate/nodes")))
+
+
+def item2():
+    nodes = ["cs-bare", "cs-req", "cs-skip", "cs-id"]
+    for k, node in enumerate(nodes):
+        case(f"item 2 setup {node}")
+        extra = [chk("serfHealth", "critical")] if node == "cs-id" else []
+        print("  " + reg(node, 110 + k, Service={"ID": "w", "Service": "web"},
+                         Checks=extra + [chk("nc"), chk("sc", svc="w")]))
+        session(node, f"on-{node}")
+        coordinate(node)
+    time.sleep(8)
+    spellings("before", nodes)
+    case("item 2: CS-BARE, same ID, nothing else")
+    print("  " + reg("CS-BARE", 110, "192.0.2.2"))
+    case("item 2: CS-REQ, same ID, the request re-sends service w and check nc (warning) and adds check new")
+    print("  " + reg("CS-REQ", 111, "192.0.2.2", Service={"ID": "w", "Service": "web"},
+                     Checks=[chk("nc", "warning"), chk("new")]))
+    case("item 2: CS-SKIP, SkipNodeUpdate, same ID, one new check")
+    print("  " + reg("CS-SKIP", 112, "192.0.2.2", SkipNodeUpdate=True, Checks=[chk("new")]))
+    case("item 2: CS-ID, another ID, old serfHealth critical")
+    print("  " + reg("CS-ID", 119, "192.0.2.2"))
+    time.sleep(2)
+    spellings("after the change of case", nodes)
+    case("item 2: a session and a coordinate update written under a third spelling, Cs-Bare")
+    session("Cs-Bare", "third")
+    coordinate("Cs-Bare", 0.005)
+    time.sleep(8)
+    spellings("after them", nodes[:1])
+    case("item 2: the archive saved and restored into the same server")
+    st, raw = call("GET", "/v1/snapshot")
+    st2, tx = call("PUT", "/v1/snapshot", raw, raw=True)
+    print(f"  save HTTP {st}, restore HTTP {st2} {tx.decode().strip()}")
+    time.sleep(3)
+    spellings("after the restore", nodes)
+
+
+def item3():
+    for k, (a, b) in enumerate((("É1", "é1"), ("Σ2", "σ2"), ("Σ3", "ς3"), ("\u212a4", "k4"), ("İ5", "i5"), ("Ü-6", "ü-6"))):
+        case(f"item 3: node {a!r} then {b!r}, other ID, other address")
+        print("  " + reg(a, 130 + 2 * k, Checks=[chk("first")]))
+        print("  " + reg(b, 131 + 2 * k, "192.0.2.2"))
+        print("  nodes with these IDs: " + ", ".join(
+            f"{n['Node']!r} {short(n['ID'])}" for n in qget("/v1/catalog/nodes")
+            if n["ID"] in (uid(130 + 2 * k), uid(131 + 2 * k))))
+        print(f"  {one(a)}\n  {one(b)}")
+
+    def show(node):
+        c = qget(f"/v1/catalog/node/{node}")
+        h = qget(f"/v1/health/node/{node}")
+        print("  services: " + ", ".join(sorted(f"ID {s['ID']!r} name {s['Service']!r} port {s['Port']}"
+                                                for s in c["Services"].values())))
+        print("  checks: " + ", ".join(sorted(f"{x['CheckID']!r}={x['Status']} ServiceID {x['ServiceID']!r} "
+                                              f"ServiceName {x['ServiceName']!r}" for x in h)))
+
+    case("item 3: services web/Web and é/É by ID on one node, checks chk/CHK and é/É")
+    for body in ({"Service": {"ID": "svc", "Service": "web", "Port": 1}, "Checks": [chk("chk")]},
+                 {"Service": {"ID": "SVC", "Service": "Web", "Port": 2}, "Checks": [chk("CHK", "warning")]},
+                 {"Service": {"ID": "é", "Service": "é", "Port": 3}, "Checks": [chk("é")]},
+                 {"Service": {"ID": "É", "Service": "É", "Port": 4}, "Checks": [chk("É", "warning")]}):
+        print("  " + reg("n3", 160, **body))
+    show("n3")
+    print("  /v1/catalog/services: " + ", ".join(qget("/v1/catalog/services")))
+    for name in ("web", "Web", "WEB", "é", "É"):
+        print(f"  /v1/catalog/service/{name}: " + ", ".join(
+            f"ID {x['ServiceID']} name {x['ServiceName']}" for x in qget(f"/v1/catalog/service/{name}")))
+    print("  check svcchk with ServiceID Svc: " + reg("n3", 160, Checks=[chk("svcchk", svc="Svc")]))
+    show("n3")
+    print("  deregister CheckID Chk: " + put("/v1/catalog/deregister", {"Node": "n3", "CheckID": "Chk"}))
+    print("  deregister ServiceID Svc: " + put("/v1/catalog/deregister", {"Node": "n3", "ServiceID": "Svc"}))
+    show("n3")
+    case("item 3: service names api and API on two nodes")
+    print("  " + reg("n3a", 161, Service={"ID": "a", "Service": "api"}))
+    print("  " + reg("n3b", 162, Service={"ID": "b", "Service": "API"}))
+    print("  /v1/catalog/services: " + ", ".join(qget("/v1/catalog/services")))
+    print("  /v1/catalog/service/Api: " + ", ".join(
+        f"{x['Node']} name {x['ServiceName']}" for x in qget("/v1/catalog/service/Api")))
+
+
+def item6():
+    print("  " + reg("other", 179))
+    setups = {}
+    for k, (node, label) in enumerate((("q-ren-old", "rename"), ("q-dereg", "deregister the node (control)"))):
+        case(f"item 6 setup for {label}: {node}")
+        print("  " + reg(node, 170 + k))
+        s = {"del": session(node, f"{node}-del", Behavior="delete", LockDelay="20s"),
+             "rel": session(node, f"{node}-rel", LockDelay="20s"),
+             "q": session(node, f"{node}-q")}
+        for key in ("del", "rel"):
+            print(f"  acquire {node}/{key}: " + put(f"/v1/kv/{node}/{key}?acquire={s[key]}", "v"))
+        st, tx = call("POST", "/v1/query", {"Name": f"{node}-query", "Session": s["q"], "Service": {"Service": "web"}})
+        print(f"  prepared query bound to {node}-q: HTTP {st} {tx.decode().strip()}")
+        setups[node] = json.loads(tx)["ID"]
+
+    def look(node):
+        kv = {k: qget(f"/v1/kv/{node}/{k}") for k in ("del", "rel")}
+        kv = {k: v if isinstance(v, str) else f"LockIndex {v[0]['LockIndex']} Session {v[0].get('Session')!r}"
+              for k, v in kv.items()}
+        st, tx = call("GET", f"/v1/query/{setups[node]}")
+        print(f"    sessions of the node: {[x['Name'] for x in qget('/v1/session/list') if x['Name'].startswith(node)]}")
+        print(f"    keys: {kv}")
+        print(f"    query: HTTP {st} {tx.decode().strip()[:80]}")
+
+    other = session("other", "taker")
+    for node, label in (("q-ren-old", "rename to q-ren-new"), ("q-dereg", "PUT /v1/catalog/deregister")):
+        case(f"item 6: {label}")
+        look(node)
+        t0 = time.time()
+        if node == "q-ren-old":
+            print(f"  {now()} " + reg("q-ren-new", 170))
+        else:
+            print(f"  {now()} " + put("/v1/catalog/deregister", {"Node": node}))
+        look(node)
+        for wait in (0, 10, 18, 22):
+            time.sleep(max(0, t0 + wait - time.time()))
+            print(f"    {now()} {wait} s after: " + ", ".join(
+                f"acquire {k}: " + put(f"/v1/kv/{node}/{k}?acquire={other}", "w") for k in ("del", "rel")))
+        st, raw = call("GET", "/v1/snapshot")
+        print("    archive tombstones: " + ", ".join(v["Key"] for t, v in archive() if t == 5) or "none")
+
+
+def item45():
+    reg("canary", 999, Checks=[chk("serfHealth")])
+    while qget("/v1/catalog/node/canary") is not None:
+        time.sleep(0.2)
+    print(f"{now()} the canary node was removed by the reconcile: the cases start")
+
+    def serf(status):
+        return [chk("serfHealth", status)] if status else []
+
+    def old(node, n, status):
+        print(f"  old {node}: {reg(node, n, Service={'ID': 'o-' + node, 'Service': 'o'}, Checks=serf(status) + [chk('c-' + node)])}")
+
+    def txn(node, n, addr="192.0.2.9"):
+        body = {"Node": node, "Address": addr, **({"ID": uid(n)} if n else {})}
+        print(f"  {now()} txn set {node} ID {short(uid(n)) if n else '(none)'}: " + put("/v1/txn", [{"Node": {"Verb": "set", "Node": body}}]))
+
+    k = 200
+    for path in ("register", "txn"):
+        for mid, mstatus in ((False, "passing"), (False, "critical"), (False, "warning"), (False, None),
+                             (True, "warning"), (True, "passing"), (True, "critical"), (True, None)):
+            if path == "register" and mid and mstatus != "warning":
+                continue  # recorded before (X-a)
+            k += 2
+            tag = f"{path}-{'id' if mid else 'noid'}-{mstatus}"
+            case(f"item 4: {path}: rename {tag}-n (ID, serfHealth passing) onto {tag}-m, {'with' if mid else 'without'} ID, serfHealth {mstatus}")
+            old(f"{tag}-n", k, "passing")
+            old(f"{tag}-m", k + 1 if mid else 0, mstatus)
+            if path == "register":
+                print(f"  {now()} register {tag}-m with ID {short(uid(k))}: " + reg(f"{tag}-m", k, "192.0.2.9"))
+            else:
+                txn(f"{tag}-m", k)
+            print(f"  {one(tag + '-n')}\n  {one(tag + '-m')}")
+    for status in ("passing", "critical", "warning"):
+        for label, step in (("same ID", 0), ("another ID", 1)):
+            k += 2
+            low = f"tc-{status}-{step}"
+            case(f"item 4: txn: change of case, {label}, serfHealth {status}")
+            old(low, k, status)
+            txn(low.upper(), k + step)
+            print(f"  {one(low)}")
+    for status in ("passing", "critical", "warning", None):
+        k += 2
+        case(f"item 4: txn: set with an ID on a node without one, serfHealth {status}")
+        old(f"tn-{status}", 0, status)
+        txn(f"tn-{status}", k)
+        print(f"  {one(f'tn-{status}')}")
+    for label, step, to in (("another ID", 1, ""), ("rename", 0, "-new"), ("no ID in the request", None, "")):
+        k += 2
+        node = f"ts-{step}"
+        case(f"item 4: txn: {label}, old node without serfHealth")
+        old(node, k, None)
+        txn(node + to, 0 if step is None else k + step)
+        print(f"  {one(node)}" + (f"\n  {one(node + to)}" if to else ""))
+
+    for status in ("passing", "critical", None):
+        for label, extra in (("bare", {}), ("with a service and a check", {"Service": {"ID": "s5", "Service": "five"}, "Checks": [chk("c5")]})):
+            k += 2
+            tag = f"sk-{status}-{'svc' if extra else 'bare'}"
+            case(f"item 5: SkipNodeUpdate creates {tag}-m with the ID of {tag}-n (serfHealth {status}), {label}")
+            old(f"{tag}-n", k, status)
+            print(f"  {now()} " + reg(f"{tag}-m", k, "192.0.2.9", SkipNodeUpdate=True, **extra))
+            print(f"  {one(tag + '-n')}\n  {one(tag + '-m')}")
+    for status in ("passing", "critical"):
+        k += 2
+        node = f"sk2-{status}"
+        case(f"item 5: SkipNodeUpdate on {node} with another ID and a service, serfHealth {status}")
+        old(node, k, status)
+        print(f"  {now()} " + reg(node, k + 1, "192.0.2.9", SkipNodeUpdate=True,
+                                  Service={"ID": "s5", "Service": "five"}, Checks=[chk("c5", svc="s5")]))
+        print(f"  {one(node)}")
+
+
+def restore_names():
+    print("\n## the archive of this state saved and restored into the same server")
+    st, raw = call("GET", "/v1/snapshot")
+    st2, tx = call("PUT", "/v1/snapshot", raw, raw=True)
+    print(f"  save HTTP {st}, restore HTTP {st2} {tx.decode().strip()}")
+    time.sleep(3)
+    show_state("after the restore")
+    print(f"  /v1/health/node/BB, check: Node: " + ", ".join(
+        f"{x['CheckID']}: {x['Node']}" for x in qget("/v1/health/node/BB")))
+    print("  /v1/catalog/service/web, entry: Node: " + ", ".join(x["Node"] for x in qget("/v1/catalog/service/web")))
+
+
+def more():
+    item2()
+    item3()
+    item6()
+    item45()
+
+
+# ---- fold: controls for item 3 ----------------------------------------------------------------
+def fold():
+    case("item 3: check ServiceID in another spelling, and in the stored one")
+    print("  " + reg("f1", 301, Service={"ID": "SVC", "Service": "web"}))
+    for sid in ("svc", "Svc", "SVC"):
+        print(f"  check c-{sid} with ServiceID {sid}: " + reg("f1", 301, Checks=[chk("c-" + sid, svc=sid)]))
+    print("  service svc and a check with ServiceID svc in one request: "
+          + reg("f1", 301, Service={"ID": "svc", "Service": "web"}, Checks=[chk("c-both", svc="svc")]))
+    print("  " + one("f1"))
+    case("item 3: a session listing the check in another spelling")
+    session("F1", "upper", NodeChecks=["C-SVC"])
+    case("item 3: service names é and É on two nodes")
+    print("  " + reg("f2", 302, Service={"ID": "a", "Service": "é"}))
+    print("  " + reg("f3", 303, Service={"ID": "b", "Service": "É"}))
+    print("  /v1/catalog/services: " + ", ".join(qget("/v1/catalog/services")))
+    for name in ("é", "É"):
+        print(f"  /v1/catalog/service/{name}: " + ", ".join(
+            f"{x['Node']} name {x['ServiceName']}" for x in qget(f"/v1/catalog/service/{name}")))
+    case("item 3: deregister node É9 by the name é9")
+    print("  " + reg("É9", 309))
+    print("  deregister é9: " + put("/v1/catalog/deregister", {"Node": "é9"}))
+    print("  " + one("É9"))
 
 
 # ---- watch ----------------------------------------------------------------------------------
@@ -397,6 +702,21 @@ def view(node):
         return {"error": f"poll failed: {e}"}
 
 
+def pair(case_name, seconds):
+    """Item 10: members and catalog of CASE-old and CASE-new, on change."""
+    last, end = {}, time.time() + float(seconds)
+    while time.time() < end:
+        for node in (f"{case_name}-old", f"{case_name}-new"):
+            v = view(node)
+            v.pop("raft", None)
+            for k, val in v.items():
+                if last.get((node, k)) != val:
+                    last[(node, k)] = val
+                    print(f"{now()} {val}", flush=True)
+        time.sleep(0.25)
+    print(f"{now()} watch ends", flush=True)
+
+
 def watch(node, seconds):
     last, end = {}, time.time() + float(seconds)
     while time.time() < end:
@@ -408,7 +728,13 @@ def watch(node, seconds):
     print(f"{now()} watch ends", flush=True)
 
 
-if sys.argv[2] == "names":
+if sys.argv[2] == "pair":
+    pair(*sys.argv[3:])
+elif sys.argv[2] == "fold":
+    fold()
+elif sys.argv[2] == "more":
+    more()
+elif sys.argv[2] == "names":
     names()
 elif sys.argv[2] == "register":
     register()

@@ -185,6 +185,8 @@ Accepted means the node takes the new ID and address and **keeps its services an
 
 **Sessions and coordinates** (`X-g`; each node had a session holding a KV key and a coordinate). After an accepted **ID change** (`serfHealth` absent or critical, session created with `NodeChecks: []`) the session, its hold on the key and the coordinate are still there 8 s later. After a **rename** (`serfHealth` passing with a default session, or absent with `NodeChecks: []`) the session is gone, the key stays with no `Session`, and neither the old nor the new name has a coordinate.
 
+**`SkipNodeUpdate` (NI-M, `fixtures/server/m4d3-nodeid/logs/more-{1,2}.txt`, both runs agree).** A `SkipNodeUpdate: true` registration of a **new** node name `M` with the ID of node `N` is accepted and is a rename: with `N`'s `serfHealth` passing, critical or absent, `N` is gone with everything, and `M` has the request's ID and address (and the request's service and check, when it carries them). On an **existing** node with another ID, a service and check in the request are written and the node's ID and address stay (`serfHealth` passing and critical).
+
 **Client agent (NI-C; `client-{1,2}.txt`).** In `c1` (and in the server's `quick` case below) the new member is alive, `serfHealth` passes, the ID differs from the catalog's, and the leader writes nothing (compare the skip test of 5.1). The other outcomes agree with the rules above applied to the leader's writes and the agent's anti-entropy (inference).
 
 | Case (new agent) | Members | Catalog (`/v1/catalog/node`, `/v1/health/node`) |
