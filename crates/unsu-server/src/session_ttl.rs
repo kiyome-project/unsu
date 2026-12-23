@@ -77,8 +77,9 @@ struct Timers {
     next_generation: u64,
     /// The establishment the set belongs to; kept across terms (ruling M4d-Q66).
     term: u64,
-    /// Expiries taken by `expired` that have not ended: waiting for a slot or in flight.
-    pending: HashSet<String>,
+    /// The generation of each session's latest expiry taken by `expired` that has not ended:
+    /// waiting for a slot or in flight.
+    pending: HashMap<String, u64>,
     /// The sessions whose TTL was logged as not armed.
     warned: HashSet<String>,
     /// The sessions given up on this term, logged once each (ruling M4d-Q64).
@@ -159,7 +160,7 @@ impl SessionTimers {
                 && let Some((_, attempt)) = t.by_id.remove(&id)
             {
                 let generation = t.generations.get(&id).copied().unwrap_or_default();
-                t.pending.insert(id.clone());
+                t.pending.insert(id.clone(), generation);
                 out.push((id, attempt, generation));
             }
         }
@@ -173,10 +174,10 @@ impl SessionTimers {
         t.active && t.generations.get(id) == Some(&generation)
     }
 
-    /// The expiry of `id` ended: proposed, or dropped.
-    pub(crate) fn done(&self, id: &str) {
+    /// The expiry of `id` taken at `generation` ended: proposed, or dropped.
+    pub(crate) fn done(&self, id: &str, generation: u64) {
         let mut t = self.lock();
-        t.pending.remove(id);
+        t.end(id, generation);
         t.forget(id);
     }
 
@@ -188,7 +189,7 @@ impl SessionTimers {
         if !t.active {
             return false;
         }
-        t.pending.remove(&id);
+        t.end(&id, generation);
         if t.generations.get(&id) != Some(&generation) || t.by_id.contains_key(&id) {
             return true;
         }
@@ -234,7 +235,7 @@ impl SessionTimers {
             t.warned.retain(|id| snap.session(id).is_some());
             t.gave_up.retain(|id| snap.session(id).is_some());
             snap.sessions()
-                .filter(|s| !t.by_id.contains_key(&s.id) && !t.pending.contains(&s.id))
+                .filter(|s| !t.by_id.contains_key(&s.id) && !t.pending.contains_key(&s.id))
                 .map(|s| (s.id.clone(), s.ttl.clone()))
                 .collect()
         };
@@ -289,9 +290,16 @@ impl Timers {
         }
     }
 
+    /// Ends `id`'s expiry taken at `generation`; a later one stays pending.
+    fn end(&mut self, id: &str, generation: u64) {
+        if self.pending.get(id) == Some(&generation) {
+            self.pending.remove(id);
+        }
+    }
+
     /// Drops `id`'s generation once it is neither armed nor pending.
     fn forget(&mut self, id: &str) {
-        if !self.by_id.contains_key(id) && !self.pending.contains(id) {
+        if !self.by_id.contains_key(id) && !self.pending.contains_key(id) {
             self.generations.remove(id);
         }
     }
@@ -348,7 +356,7 @@ pub(crate) async fn run(
             // ruling: M4d-Q49: a session gone from the state is dropped without a proposal;
             // M4d-Q63: so is one renewed since its timer fired.
             if snap.session(&id).is_none() || !timers.current(&id, generation) {
-                timers.done(&id);
+                timers.done(&id, generation);
                 tokio::task::yield_now().await;
                 if stop.is_cancelled() {
                     break;
@@ -370,7 +378,7 @@ pub(crate) async fn run(
             // shortcut: a panicked destroy (none can: no panics outside tests) leaves its session
             // pending, unarmed until the next term.
             Some(done) = in_flight.join_next() => match done {
-                Ok((id, _, _, Ok(()))) => timers.done(&id),
+                Ok((id, _, generation, Ok(()))) => timers.done(&id, generation),
                 Ok((id, attempt, generation, Err(e))) => {
                     let now = clock.monotonic();
                     if !timers.retry(id.clone(), attempt, generation, now) && timers.give_up(&id) {
@@ -436,7 +444,7 @@ mod tests {
     use unsu_structs::{HealthCheck, RegisterRequest};
 
     use super::*;
-    use crate::support::capture;
+    use crate::support::{Cluster, Opts, capture, register, session_create, sim};
 
     const S: Duration = Duration::from_secs(1);
 
@@ -673,7 +681,7 @@ mod tests {
         t.resync(&store.snapshot(), 21 * S);
         assert_eq!(t.len(), 0);
         assert!(t.current(&id, generation));
-        t.done(&id);
+        t.done(&id, generation);
         // Once it ended, the resync arms it again.
         t.resync(&store.snapshot(), 22 * S);
         assert_eq!(t.len(), 1);
@@ -869,5 +877,90 @@ mod tests {
         assert_eq!(*held.proposed.lock().unwrap(), [false, true]);
         stop.cancel();
         task.await.unwrap();
+    }
+
+    // req: KV-001, ARC-7
+    #[tokio::test]
+    async fn renew_while_the_expiry_waits_for_a_slot_starts_no_destroy() {
+        // ruling: M4d-Q63: 64 destroys in flight, the 65th waits and is renewed.
+        let sessions: Vec<_> = (0..65).map(|i| (format!("t{i:02}"), "10s")).collect();
+        let store = store(&sessions);
+        let stuck = Arc::new(Stuck {
+            started: AtomicUsize::new(0),
+            finish: Semaphore::new(0),
+        });
+        let clock = FakeClock::default();
+        let (timers, stop) = (SessionTimers::default(), CancellationToken::new());
+        let task = tokio::spawn(run(
+            timers.clone(),
+            Arc::clone(&stuck) as Arc<dyn Expire>,
+            store.reader(),
+            Arc::new(clock.clone()),
+            stop.clone(),
+        ));
+        until(|| timers.len() == 65).await;
+        clock.advance(20 * S);
+        until(|| stuck.started.load(Ordering::SeqCst) >= EXPIRY_IN_FLIGHT).await;
+        timers.arm("t64", "10s", clock.monotonic());
+        stuck.finish.add_permits(64);
+        until(|| timers.lock().pending.is_empty()).await;
+        assert_eq!(stuck.started.load(Ordering::SeqCst), 64);
+        assert_eq!(timers.next_deadline(), Some(40 * S));
+        stop.cancel();
+        task.await.unwrap();
+    }
+
+    // req: KV-001, RFT-004
+    #[test]
+    fn server_destroys_only_for_a_current_expiry() {
+        // ruling: M4d-Q63: a renew acknowledged before the proposal's check wins.
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            c.propose(&[1], register("n1")).await?;
+            c.propose(&[1], session_create("s1", "n1")).await?;
+            let s = c.server(1).unwrap();
+            let held = || s.reader().snapshot().session("s1").is_some();
+            assert!(held());
+            let timers = &s.0.session_timers;
+            timers.activate(&s.reader(), Duration::ZERO);
+            timers.arm("s1", "10s", Duration::ZERO);
+            let [(id, _, fired)] = timers.expired(20 * S).try_into().unwrap();
+            timers.arm("s1", "10s", 20 * S);
+            Expire::destroy(&s, &id, fired).await?;
+            assert!(held());
+            assert_eq!(s.session_expiries(), 0);
+            let [(id, _, fired)] = timers.expired(40 * S).try_into().unwrap();
+            Expire::destroy(&s, &id, fired).await?;
+            assert!(!held());
+            assert_eq!(s.session_expiries(), 1);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: KV-001, ARC-7
+    #[test]
+    fn a_stale_expiry_that_ends_late_keeps_the_newer_one() {
+        // ruling: M4d-Q63: renewed while its destroy was in flight, then fired again.
+        for failed in [false, true] {
+            let t = active();
+            t.arm("s1", "10s", Duration::ZERO);
+            let [(id, attempt, stale)] = t.expired(20 * S).try_into().unwrap();
+            t.arm("s1", "10s", 20 * S);
+            let [(_, _, newer)] = t.expired(40 * S).try_into().unwrap();
+            if failed {
+                assert!(t.retry(id.clone(), attempt, stale, 41 * S));
+            } else {
+                t.done(&id, stale);
+            }
+            assert!(t.current(&id, newer), "failed: {failed}");
+            assert_eq!(t.len(), 0);
+            t.done(&id, newer);
+            let t = t.lock();
+            assert!(t.pending.is_empty() && t.generations.is_empty());
+        }
     }
 }
