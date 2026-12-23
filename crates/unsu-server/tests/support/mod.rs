@@ -41,8 +41,8 @@ use unsu_config::{Config, Source, Sources, load};
 use unsu_server::raft::Committed;
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, Server, ServerNode, ServerOptions};
 use unsu_structs::{
-    DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest, SnapshotRequest,
-    SnapshotResponse,
+    Coordinate, CoordinateCoordinate, DirEntry, KVSRequest, RegisterRequest, Session,
+    SessionRequest, SnapshotRequest, SnapshotResponse,
 };
 
 /// The RPC port (`rpc.md` §1: 8300 in the reference cluster).
@@ -902,6 +902,21 @@ pub fn register(node: &str) -> Vec<u8> {
         ..RegisterRequest::default()
     });
     raw(0, &body)
+}
+
+/// The `CoordinateBatchUpdate` entry of `coords` with the ignore flag (`0x86`,
+/// `snapshot.md` §5.1; `server.md` §8.1), as the leader's flush writes it: for tests of the reads
+/// on plain `Server`s, which run no batch loop.
+pub fn coordinate_batch(coords: &[(&str, CoordinateCoordinate)]) -> Vec<u8> {
+    let batch: Vec<Coordinate> = coords
+        .iter()
+        .map(|(node, c)| Coordinate {
+            coord: Some(Box::new(c.clone())),
+            node: (*node).into(),
+            ..Coordinate::default()
+        })
+        .collect();
+    raw(0x86, &enc(&batch))
 }
 
 /// A session create of `id` on `node` (message type 3).

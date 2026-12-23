@@ -22,16 +22,16 @@ use std::time::Duration;
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use support::{Cluster, Opts, Raw, Result, TICK, addr, enc, rpc, sim};
+use support::{Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, rpc, sim};
 use tokio::time::Instant;
 use unsu_state::{IndexKey, Table, TableIndexFor as _};
 use unsu_structs::{
-    ChecksInStateRequest, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest,
-    DeregisterRequest, HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks,
-    IndexedNodeServiceList, IndexedNodeServices, IndexedNodes, IndexedPreparedQueries,
-    IndexedServiceNodes, IndexedServices, NodeService, NodeSpecificRequest, PreparedQuery,
-    PreparedQueryRequest, QueryMeta, QuerySource, RegisterRequest, ServiceQuery,
-    ServiceSpecificRequest, TxnOp, TxnRequest, TxnResponse, TxnServiceOp, Weights,
+    ChecksInStateRequest, CoordinateCoordinate, DCSpecificRequest, DeregisterRequest, HealthCheck,
+    IndexedCheckServiceNodes, IndexedHealthChecks, IndexedNodeServiceList, IndexedNodeServices,
+    IndexedNodes, IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, NodeService,
+    NodeSpecificRequest, PreparedQuery, PreparedQueryRequest, QueryMeta, QuerySource,
+    RegisterRequest, ServiceQuery, ServiceSpecificRequest, TxnOp, TxnRequest, TxnResponse,
+    TxnServiceOp, Weights,
 };
 
 /// "At once", on a pool already used.
@@ -1194,20 +1194,15 @@ fn near_sorts_by_coordinate_distance() {
             // rpc.md §9.17 u: the other components 0, `Error` 1.5, `Height` 0.0001.
             let mut vec = vec![0.0; 8];
             vec[0] = *x;
-            let u = enc(&CoordinateUpdateRequest {
-                node: (*node).into(),
-                coord: Some(Box::new(CoordinateCoordinate {
-                    vec: Some(vec),
-                    error: 1.5,
-                    adjustment: 0.0,
-                    height: 0.0001,
-                })),
-                ..CoordinateUpdateRequest::default()
-            });
-            assert_eq!(
-                rpc(&addr(leader), "Coordinate.Update", &u).await?,
-                EMPTY_MAP
-            );
+            let coord = CoordinateCoordinate {
+                vec: Some(vec),
+                error: 1.5,
+                adjustment: 0.0,
+                height: 0.0001,
+            };
+            // A plain `Server` runs no batch loop: the batch entry itself (server.md §8.1).
+            c.propose(&[leader], coordinate_batch(&[(*node, coord)]))
+                .await?;
         }
         c.converged(&c.all()).await?;
         let near = strings(&["u-src", "u-a", "u-b", "u-far", "u-0", "u-c"]);

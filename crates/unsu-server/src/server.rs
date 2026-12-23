@@ -30,6 +30,7 @@ use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_rpc::{Endpoints, LISTENER_BUDGET, RaftConnector, Request, dispatch_table};
 use unsu_structs::go::{GoTime, quote};
 
+use crate::coordinates::Pending;
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::propose::ProposeError;
@@ -365,6 +366,8 @@ pub(crate) struct Inner {
     pub(crate) session_timers: SessionTimers,
     /// The destroys the timers proposed.
     pub(crate) session_expiries: AtomicU64,
+    /// The coordinate updates waiting for the leader's next flush (ruling M4d-Q51).
+    pub(crate) coordinates: Arc<Mutex<Pending>>,
     leadership: watch::Receiver<Option<u64>>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
     pub(crate) stop: CancellationToken,
@@ -473,6 +476,7 @@ impl Server {
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
             session_timers: SessionTimers::default(),
             session_expiries: AtomicU64::new(0),
+            coordinates: Arc::default(),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
@@ -635,6 +639,14 @@ impl Server {
     #[must_use]
     pub fn session_expiries(&self) -> u64 {
         self.0.session_expiries.load(Ordering::SeqCst)
+    }
+
+    /// The nodes whose coordinate updates wait for the next flush; 0 unless the `coordinates`
+    /// subsystem runs (ruling M4d-Q51).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn pending_coordinates(&self) -> usize {
+        crate::coordinates::lock(&self.0.coordinates).len()
     }
 
     /// Why the state machine halted, if it did (FSM-2, ruling M4c-Q26).

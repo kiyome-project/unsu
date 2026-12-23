@@ -1,5 +1,7 @@
 //! `Coordinate.Update`, `ListDatacenters`, `ListNodes` and `Node` on three servers (`rpc.md`
-//! §5.1, §9.16 g, §9.17 o; `http-api.md` §7.1; `server.md` §8.1; rulings M4c-Q94 to Q96).
+//! §5.1, §9.16 g, §9.17 o; `http-api.md` §7.1; `server.md` §8.1; rulings M4c-Q95, Q96 and
+//! M4d-Q51). The updates' batching runs on `ServerNode`s; plain `Server`s run no batch loop, so
+//! the tests of the reads write the batch entry themselves.
 
 #![allow(
     clippy::unwrap_used,
@@ -14,7 +16,10 @@ use std::time::Duration;
 
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::de::DeserializeOwned;
-use support::{Cluster, Opts, Result, addr, enc, isolate, register, rpc, sim, wait_until};
+use support::{
+    Cluster, NodeOpts, Opts, Result, addr, coordinate_batch, enc, heal, isolate, register, rpc,
+    sim, wait_until, within,
+};
 use tokio::time::Instant;
 use unsu_state::{Table, TableIndexFor as _};
 use unsu_structs::{
@@ -192,49 +197,6 @@ fn update_without_coord_answers_an_error_and_stays_up() {
 
 // req: WIRE-004
 #[test]
-fn coordinate_update_is_readable_after_its_reply() {
-    let mut sim = sim(60);
-    let c = Cluster::start(&mut sim, 3, &Opts::default());
-    sim.client("test", async move {
-        let (leader, _) = up(&c, &["n1"]).await?;
-        // rpc.md §5.1: the reply is `struct{}`; ruling M4c-Q94: after the commit.
-        let reply = rpc(
-            &addr(leader),
-            "Coordinate.Update",
-            &update("n1", Some(good())),
-        )
-        .await?;
-        assert_eq!(reply, EMPTY_MAP);
-        let want = Some(vec![stored("n1", good())]);
-        assert_eq!(
-            coordinates(leader, "Coordinate.Node", &node("n1"))
-                .await
-                .coordinates,
-            want
-        );
-        assert_eq!(
-            coordinates(leader, "Coordinate.ListNodes", &list_nodes())
-                .await
-                .coordinates,
-            want
-        );
-        // rpc.md §9.12, §9.17 o: an unregistered node answers `{}` and is never listed.
-        let ghost = rpc(
-            &addr(leader),
-            "Coordinate.Update",
-            &update("ghost", Some(good())),
-        )
-        .await?;
-        assert_eq!(ghost, EMPTY_MAP);
-        let listed = coordinates(leader, "Coordinate.ListNodes", &list_nodes()).await;
-        assert_eq!(listed.coordinates, want);
-        Ok(())
-    });
-    sim.run().unwrap();
-}
-
-// req: WIRE-004
-#[test]
 fn coordinate_reads_match_the_state() {
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 3, &Opts::default());
@@ -249,14 +211,11 @@ fn coordinate_reads_match_the_state() {
             assert_eq!((unknown.coordinates, unknown.index), (None, 1));
         }
         let (cb, ca) = (good(), coord(vec![0.5; 8], 0.0002));
-        for (n, cc) in [("b", &cb), ("a", &ca)] {
-            rpc(
-                &addr(leader),
-                "Coordinate.Update",
-                &update(n, Some(cc.clone())),
-            )
-            .await?;
-        }
+        c.propose(
+            &[leader],
+            coordinate_batch(&[("b", cb.clone()), ("a", ca.clone())]),
+        )
+        .await?;
         let snap = c.converged(&c.all()).await?;
         let index = snap.table_index_for(&[Table::Coordinates]);
         // http-api.md §7.1: by node name, `Segment` `""`.
@@ -329,4 +288,209 @@ fn coordinate_list_datacenters_answers_the_local_datacenter() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+/// A static cluster of three `ServerNode`s.
+fn three() -> NodeOpts {
+    NodeOpts {
+        n: 3,
+        ..NodeOpts::default()
+    }
+}
+
+/// `server.md` §8.1, C1: readable 0 to 5 s after the reply, plus the apply.
+const BATCH_WAIT: Duration = Duration::from_secs(6);
+
+/// Waits for an established leader whose `coordinates` subsystem runs and whose catalog lists
+/// `s1` to `s3` (the reconciler registers them, `server.md` §5.1), and returns it.
+async fn nodes_up(c: &Cluster) -> Result<usize> {
+    c.started().await?;
+    let l = c.wait_leader(&c.all()).await?;
+    wait_until("the coordinates subsystem and the servers' nodes", || {
+        let s = c.server(l).unwrap().reader().snapshot();
+        c.node(l)
+            .is_some_and(|n| n.leader_tasks().contains(&"coordinates"))
+            && ["s1", "s2", "s3"].iter().all(|n| s.node(n).is_some())
+    })
+    .await?;
+    Ok(l)
+}
+
+/// Server `i`'s `Coordinates` table index.
+fn coordinates_index(c: &Cluster, i: usize) -> u64 {
+    let s = c.server(i).unwrap().reader().snapshot();
+    s.table_index(Table::Coordinates)
+}
+
+/// Updates `node` through leader `l` and waits for a flush to move the `Coordinates` index:
+/// the next flush is a whole period away (pre-flight C8).
+async fn prime(c: &Cluster, l: usize, node: &str) -> Result {
+    let before = coordinates_index(c, l);
+    let reply = rpc(&addr(l), "Coordinate.Update", &update(node, Some(good()))).await?;
+    assert_eq!(reply, EMPTY_MAP);
+    wait_until("a flush", || coordinates_index(c, l) > before).await
+}
+
+/// The nodes `Coordinate.ListNodes` on `i` lists.
+async fn listed_nodes(i: usize) -> Vec<String> {
+    let listed = coordinates(i, "Coordinate.ListNodes", &list_nodes()).await;
+    let nodes = listed.coordinates.unwrap_or_default().into_iter();
+    nodes.map(|c| c.node).collect()
+}
+
+/// Polls `ListNodes` on `i` every 20 ms until it lists `node`, for at most [`BATCH_WAIT`].
+async fn listed_within(i: usize, node: &str) -> Result {
+    let end = Instant::now() + BATCH_WAIT;
+    while Instant::now() < end {
+        if listed_nodes(i).await.iter().any(|n| n == node) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Err(format!("{node} not listed within {BATCH_WAIT:?}").into())
+}
+
+// req: CAT-003, WIRE-004
+#[test]
+fn coordinate_batch_applies_on_the_documented_period() -> Result {
+    let mut sim = sim(60);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    sim.client("test", async move {
+        let l = nodes_up(&c).await?;
+        prime(&c, l, "s1").await?;
+        let (index, start) = (coordinates_index(&c, l), Instant::now());
+        // server.md §8.1: answered at once, applied by the next flush.
+        for n in ["s2", "s3"] {
+            let reply = rpc(&addr(l), "Coordinate.Update", &update(n, Some(good()))).await?;
+            assert_eq!(reply, EMPTY_MAP);
+            assert_eq!(coordinates_index(&c, l), index);
+        }
+        assert_eq!(c.server(l).unwrap().pending_coordinates(), 2);
+        // Polled every 20 ms, both appear in the same read: one entry.
+        loop {
+            let late: Vec<String> = listed_nodes(l)
+                .await
+                .into_iter()
+                .filter(|n| n != "s1")
+                .collect();
+            if !late.is_empty() {
+                assert_eq!(late, ["s2", "s3"]);
+                break;
+            }
+            assert!(start.elapsed() <= BATCH_WAIT, "{:?}", start.elapsed());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // server.md §8.1: the flush a period after the primed one, not before.
+        assert!(
+            start.elapsed() >= Duration::from_millis(4500),
+            "{:?}",
+            start.elapsed()
+        );
+        assert_eq!(c.server(l).unwrap().pending_coordinates(), 0);
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: CAT-003, WIRE-004
+#[test]
+fn coordinate_update_is_readable_within_the_batch_period() -> Result {
+    let mut sim = sim(60);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    sim.client("test", async move {
+        let l = nodes_up(&c).await?;
+        // rpc.md §5.1: the reply is `struct{}`.
+        let reply = rpc(&addr(l), "Coordinate.Update", &update("s1", Some(good()))).await?;
+        assert_eq!(reply, EMPTY_MAP);
+        listed_within(l, "s1").await?;
+        let want = Some(vec![stored("s1", good())]);
+        assert_eq!(
+            coordinates(l, "Coordinate.Node", &node("s1"))
+                .await
+                .coordinates,
+            want
+        );
+        assert_eq!(
+            coordinates(l, "Coordinate.ListNodes", &list_nodes())
+                .await
+                .coordinates,
+            want
+        );
+        // rpc.md §9.12, §9.17 o: an unregistered node answers `{}` and is never listed.
+        let ghost = rpc(
+            &addr(l),
+            "Coordinate.Update",
+            &update("ghost", Some(good())),
+        )
+        .await?;
+        assert_eq!(ghost, EMPTY_MAP);
+        tokio::time::sleep(BATCH_WAIT).await;
+        let listed = coordinates(l, "Coordinate.ListNodes", &list_nodes()).await;
+        assert_eq!(listed.coordinates, want);
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: CAT-003, WIRE-004
+#[test]
+fn update_for_an_unknown_node_is_not_buffered() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    sim.client("test", async move {
+        let l = nodes_up(&c).await?;
+        let s = c.server(l).unwrap();
+        // rpc.md §9.12: each answers `{}`; ruling M4d-Q51: none takes a place in the buffer.
+        for n in 0..1000 {
+            let body = update(&format!("ghost-{n}"), Some(good()));
+            assert_eq!(rpc(&addr(l), "Coordinate.Update", &body).await?, EMPTY_MAP);
+            assert_eq!(s.pending_coordinates(), 0);
+        }
+        tokio::time::sleep(BATCH_WAIT).await;
+        let ghosts = listed_nodes(l).await;
+        assert!(
+            !ghosts.iter().any(|n| n.starts_with("ghost-")),
+            "{ghosts:?}"
+        );
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: CAT-003, WIRE-004
+#[test]
+fn pending_updates_are_dropped_at_revoke() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    sim.client("test", async move {
+        let old = nodes_up(&c).await?;
+        let others: Vec<usize> = c.all().into_iter().filter(|i| *i != old).collect();
+        prime(&c, old, "s1").await?;
+        let s = c.server(old).unwrap();
+        let reply = rpc(&addr(old), "Coordinate.Update", &update("s2", Some(good()))).await?;
+        assert_eq!(reply, EMPTY_MAP);
+        assert_eq!(s.pending_coordinates(), 1);
+        // Pre-flight C6: isolate, wait for a new leader, heal; only then is the old one deposed
+        // (ruling M4d-Q16).
+        isolate(old, &others);
+        let new = c.wait_leader(&others).await?;
+        // No flush yet: the update is still buffered when the old leader steps down.
+        assert_eq!(s.pending_coordinates(), 1);
+        heal(old, &others);
+        within(
+            Duration::from_secs(5),
+            "the old leader's subsystems stop",
+            || c.node(old).unwrap().leader_tasks().is_empty(),
+        )
+        .await?;
+        assert_eq!(s.pending_coordinates(), 0);
+        // Forwarded to the new leader, which buffers and applies it.
+        let reply = rpc(&addr(old), "Coordinate.Update", &update("s3", Some(good()))).await?;
+        assert_eq!(reply, EMPTY_MAP);
+        assert_eq!(s.pending_coordinates(), 0);
+        listed_within(new, "s3").await?;
+        assert!(!listed_nodes(new).await.contains(&"s2".to_owned()));
+        Ok(())
+    });
+    sim.run()
 }

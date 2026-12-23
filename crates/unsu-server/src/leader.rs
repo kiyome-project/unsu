@@ -115,6 +115,16 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
                 t.token.clone(),
             )
         });
+        spawn(&ctx.state, &l, t, "coordinates", {
+            let s = &ctx.server;
+            crate::coordinates::run(
+                Arc::clone(&s.0.coordinates),
+                Arc::new(s.clone()),
+                Arc::clone(&s.0.clock),
+                crate::coordinates::period(s.0.config.dev),
+                t.token.clone(),
+            )
+        });
         spawn(&ctx.state, &l, t, "reconciler", {
             let r = Reconciler::new(ctx.server.clone(), Arc::clone(&ctx.lan));
             let clock = Arc::clone(ctx.env.clock());

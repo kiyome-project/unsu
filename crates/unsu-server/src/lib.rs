@@ -229,6 +229,7 @@
 extern crate self as unsu_server;
 
 mod bootstrap;
+mod coordinates;
 mod endpoints;
 mod forward;
 mod gossip;

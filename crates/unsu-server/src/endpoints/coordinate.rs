@@ -3,17 +3,18 @@
 //! watch table `Coordinates` and report its index.
 
 use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
-use unsu_fsm::{Applied, IGNORE_UNKNOWN_FLAG, MessageType};
+use unsu_fsm::{IGNORE_UNKNOWN_FLAG, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{Snapshot, Table, TableIndexFor as _};
 use unsu_structs::go::quote;
 use unsu_structs::{
-    Coordinate, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest, DatacenterMap,
-    IndexedCoordinates, NodeSpecificRequest,
+    Coordinate, CoordinateUpdateRequest, DCSpecificRequest, DatacenterMap, IndexedCoordinates,
+    NodeSpecificRequest,
 };
 
-use super::{Served, WithMeta as _, entry, refused, unexpected};
+use super::{Served, WithMeta as _, entry};
 use crate::Server;
+use crate::coordinates::{BATCH_SIZE, lock};
 
 /// The length of every recorded `Vec` (`http-api.md` §7.1); unsu has no local coordinate to
 /// compare with until M4d.
@@ -33,30 +34,27 @@ fn listed<'a>(
     )
 }
 
-/// The entry of one checked update: `0x80 | 6`, a `CoordinateBatchUpdate` older servers skip
-/// (`snapshot.md` §5.1), then the msgpack `Coordinates` of one coordinate (`server.md` §8.1).
-fn update_entry(
-    r: &CoordinateUpdateRequest,
-    coord: &CoordinateCoordinate,
-) -> Result<Vec<u8>, ErrorReply> {
-    let batch = vec![Coordinate {
-        coord: Some(Box::new(coord.clone())),
-        node: r.node.clone(),
-        segment: r.segment.clone(),
-        ..Coordinate::default()
-    }];
-    let mut entry = entry(MessageType::CoordinateBatchUpdate, &Some(batch))?;
-    if let Some(kind) = entry.first_mut() {
-        *kind |= IGNORE_UNKNOWN_FLAG;
-    }
-    Ok(entry)
+/// The entries of `updates`: slices of [`BATCH_SIZE`] in order, each `0x80 | 6`, a
+/// `CoordinateBatchUpdate` older servers skip (`snapshot.md` §5.1), then the msgpack
+/// `Coordinates` of the slice (`server.md` §8.1).
+pub(crate) fn batch_entries(updates: &[Coordinate]) -> Result<Vec<Vec<u8>>, ErrorReply> {
+    updates
+        .chunks(BATCH_SIZE)
+        .map(|slice| {
+            let mut entry = entry(MessageType::CoordinateBatchUpdate, &slice)?;
+            if let Some(kind) = entry.first_mut() {
+                *kind |= IGNORE_UNKNOWN_FLAG;
+            }
+            Ok(entry)
+        })
+        .collect()
 }
 
 impl Server {
-    /// Checks the coordinate and proposes it at once as a batch of one (ruling M4c-Q94); the
-    /// reply `{}` comes after the commit. An unregistered node's update stores nothing
-    /// (`rpc.md` §9.12).
-    pub(super) async fn coordinate_update(&self, r: &CoordinateUpdateRequest) -> Served {
+    /// Checks the coordinate, buffers it for the leader's next flush when its node is in the
+    /// catalog, and answers `{}` at once (`server.md` §8.1; ruling M4d-Q51). An unregistered
+    /// node's update is dropped, as the apply would store nothing (`rpc.md` §9.12).
+    pub(super) fn coordinate_update(&self, r: &CoordinateUpdateRequest) -> Served {
         // ruling: M4c-Q95, in its order.
         let Some(coord) = &r.coord else {
             // unsu text
@@ -81,14 +79,14 @@ impl Server {
             ))
             .into());
         }
-        let entry = update_entry(r, coord)?;
-        let committed = self.propose(entry).await.map_err(|e| refused("", e))?;
-        match committed.applied {
-            Applied::None => Ok(EMPTY_MAP.to_vec()),
-            // ruling: M4c-Q39: bare.
-            Applied::Error(text) => Err(ErrorReply::from(text).into()),
-            other => Err(unexpected(&other).into()),
+        if self.reader().snapshot().node(&r.node).is_some() {
+            lock(&self.0.coordinates).insert(Coordinate {
+                coord: Some(coord.clone()),
+                node: r.node.clone(),
+                ..Coordinate::default()
+            });
         }
+        Ok(EMPTY_MAP.to_vec())
     }
 
     /// One `DatacenterMap`: the local datacenter, `AreaID` `wan`, `Coordinates` nil.
@@ -137,29 +135,27 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use unsu_structs::CoordinateCoordinate;
+
     use super::*;
 
     // req: WIRE-004
     #[test]
-    fn update_entry_carries_the_ignore_flag() {
-        let coord = CoordinateCoordinate {
-            vec: Some(vec![0.5; DIMENSIONS]),
-            error: 1.5,
-            ..CoordinateCoordinate::default()
-        };
-        let r = CoordinateUpdateRequest {
-            node: "n1".into(),
-            ..CoordinateUpdateRequest::default()
-        };
-        let entry = update_entry(&r, &coord).unwrap();
-        // snapshot.md §5.1: `0x80 | 6`.
-        assert_eq!(entry[0], 0x86);
-        let batch: unsu_structs::Coordinates = kiyome_codec::from_slice(&entry[1..]).unwrap();
-        let want = Coordinate {
-            coord: Some(Box::new(coord)),
+    fn batch_entries_carry_the_ignore_flag() {
+        let one = Coordinate {
+            coord: Some(Box::new(CoordinateCoordinate {
+                vec: Some(vec![0.5; DIMENSIONS]),
+                error: 1.5,
+                ..CoordinateCoordinate::default()
+            })),
             node: "n1".into(),
             ..Coordinate::default()
         };
-        assert_eq!(batch, Some(vec![want]));
+        let entries = batch_entries(std::slice::from_ref(&one)).unwrap();
+        // snapshot.md §5.1: `0x80 | 6`.
+        assert_eq!(entries[0][0], 0x86);
+        let batch: unsu_structs::Coordinates = kiyome_codec::from_slice(&entries[0][1..]).unwrap();
+        assert_eq!((entries.len(), batch), (1, Some(vec![one])));
+        assert_eq!(batch_entries(&[]).unwrap(), Vec::<Vec<u8>>::new());
     }
 }
