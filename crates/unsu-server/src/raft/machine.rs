@@ -278,6 +278,10 @@ impl Machine {
         clock: Arc<dyn Clock>,
     ) -> Result<Self, MachineError> {
         fs::create_dir_all(dir)?;
+        // The purge that relies on a pair in `dir` relies on `dir` itself outlasting a power loss.
+        if let Some(parent) = dir.parent() {
+            sync_dir(parent)?;
+        }
         tidy(dir)?;
         // ruling: M4c-Q104: the loaded pair brings its own.
         remove_if_exists(&dir.join(STAGING))?;
