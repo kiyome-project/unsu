@@ -20,7 +20,7 @@ use kiyome_rpc::CallError;
 use serde_json::Value;
 use support::{
     Cluster, NodeOpts, Result, SERF_LAN, addr, capture, enc, env, heal, host, isolate, node_uuid,
-    rpc, sim, wait_until,
+    rpc, sim, wait_until, within,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
@@ -51,18 +51,6 @@ fn three() -> NodeOpts {
         n: 3,
         ..NodeOpts::default()
     }
-}
-
-/// Polls `cond` every 10 ms for at most `limit` of simulated time.
-async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool) -> Result {
-    let end = Instant::now() + limit;
-    while Instant::now() < end {
-        if cond() {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    Err(format!("not within {limit:?}: {what}").into())
 }
 
 /// Waits for an established leader whose first reconcile ran, and returns it.

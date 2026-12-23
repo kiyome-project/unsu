@@ -14,16 +14,17 @@ mod support;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use kiyome_gossip::{MemberStatus, Pool, TurmoilTransport};
+use kiyome_gossip::{Pool, TurmoilTransport};
 use kiyome_raft::openraft::ServerState;
+use kiyome_rpc::TurmoilNet;
 use kiyome_testkit::SeqIdGen;
 use serde_json::Value;
 use support::{
-    Cluster, NodeOpts, Result, SERF_LAN, call, capture, config, env, host, ip_addr, node_uuid, sim,
-    wait_until,
+    Cluster, NodeOpts, PORT, Result, SERF_LAN, alive, call, capture, config, env, host, ip_addr,
+    node_uuid, sim, until, wait_until, within,
 };
 use tokio_util::sync::CancellationToken;
-use unsu_server::{Bootstrap, NodeOptions, gossip_options};
+use unsu_server::{Bootstrap, NodeOptions, Server, ServerOptions, gossip_options};
 
 /// `GET /v1/agent/members` of a 2.1.1 server, LAN pool (`gossip.md` §4).
 const SERVER_TAGS: &str =
@@ -50,24 +51,6 @@ fn expecting(n: usize, expect: u32) -> NodeOpts {
     }
 }
 
-/// Polls `cond` every 10 ms for at most `limit` of simulated time.
-async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool) -> Result {
-    let end = tokio::time::Instant::now() + limit;
-    while tokio::time::Instant::now() < end {
-        if cond() {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    Err(format!("not within {limit:?}: {what}").into())
-}
-
-/// Sleeps until `t` into the simulation.
-async fn until(t: Duration) {
-    let now = turmoil::sim_elapsed().unwrap();
-    tokio::time::sleep(t.saturating_sub(now)).await;
-}
-
 /// The hosts among `among` that lead now.
 fn leaders(c: &Cluster, among: &[usize]) -> Vec<usize> {
     let leads = |i: &usize| {
@@ -82,14 +65,6 @@ fn leaderless(c: &Cluster, among: &[usize]) -> bool {
     among
         .iter()
         .all(|i| c.server(*i).is_some_and(|s| s.leader_addr().is_none()))
-}
-
-/// The alive members host `i`'s LAN pool lists.
-fn alive(c: &Cluster, i: usize) -> usize {
-    c.node(i).map_or(0, |n| {
-        let m = n.membership().lan().members();
-        m.iter().filter(|m| m.status == MemberStatus::Alive).count()
-    })
 }
 
 async fn peers(i: usize) -> Vec<String> {
@@ -114,12 +89,26 @@ fn server_tags(
     t
 }
 
-/// A member that is only a LAN pool on host `name`, with `tags`; it joins host 1 at once.
+/// What a [`member`] does once it joined.
+#[derive(Clone, Copy)]
+enum Then {
+    /// Nothing more.
+    Stay,
+    /// Leaves gracefully at this time into the simulation.
+    Leave(Duration),
+    /// Serves an empty unsu `Server` on the RPC port from this time on, so it answers
+    /// `Status.Peers` with `[]`.
+    Serve(Duration),
+}
+
+/// A member that is a LAN pool on host `name`, with `tags`; it joins host 1 at once, then does
+/// `then`.
 fn member(
     sim: &mut turmoil::Sim<'_>,
     name: &'static str,
     id: usize,
     tags: BTreeMap<String, String>,
+    then: Then,
 ) {
     sim.host(name, move || {
         let tags = tags.clone();
@@ -129,7 +118,10 @@ fn member(
             let cfg = config(
                 dir.path(),
                 "",
-                &format!("node_name = \"{name}\"\nbind_addr = \"{ip}\"\n"),
+                &format!(
+                    "node_name = \"{name}\"\nnode_id = \"{}\"\nbind_addr = \"{ip}\"\n",
+                    node_uuid(id)
+                ),
             );
             let mut lan = gossip_options(&cfg, node_uuid(id), ip)?.lan;
             lan.serf.tags = tags;
@@ -147,7 +139,22 @@ fn member(
             while pool.join(&to).await.is_err() {
                 tokio::time::sleep(S).await;
             }
+            let mut server = None;
+            match then {
+                Then::Stay => {}
+                Then::Leave(t) => {
+                    until(t).await;
+                    pool.leave().await?;
+                }
+                Then::Serve(t) => {
+                    until(t).await;
+                    let opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
+                    let rpc = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+                    server = Some(Server::start(TurmoilNet, rpc, opts, env(id)).await?);
+                }
+            }
             std::future::pending::<()>().await;
+            drop((pool, server));
             Ok(())
         }
     });
@@ -290,32 +297,99 @@ fn server_joining_a_running_cluster_does_not_bootstrap() -> Result {
     tracing::subscriber::with_default(logs, || sim.run())
 }
 
+/// Two unsu servers expecting 2, s2 starting 5 s late, and `b1`, a valid unsu server with the
+/// `bootstrap` tag that joins first and then does `then`.
+fn with_bootstrap_member(sim: &mut turmoil::Sim<'_>, then: Then) -> Cluster {
+    let opts = NodeOpts {
+        start_after: vec![Duration::ZERO, 5 * S, 30 * S],
+        // An added s3 has no `bootstrap_expect`: it never bootstraps by itself.
+        host_hcl: vec![String::new(), String::new(), "bootstrap_expect = 0".into()],
+        ..expecting(2, 2)
+    };
+    let c = Cluster::start_nodes(sim, &opts);
+    // The fixture server has the `bootstrap` tag; `unsu` makes it a valid unsu server.
+    let tags = server_tags(50, |t| {
+        t.insert("unsu".into(), "0.1.0".into());
+    });
+    member(sim, "b1", 50, tags, then);
+    if matches!(then, Then::Leave(_)) {
+        c.add_node(sim, &opts);
+    }
+    c
+}
+
 // req: RFT-004
 #[test]
 fn bootstrap_member_disables_expect() -> Result {
     let logs = capture::Logs::default();
     let mut sim = sim(60);
-    let c = Cluster::start_nodes(&mut sim, &expecting(1, 3));
-    // The fixture server has the `bootstrap` tag; `unsu` makes it a valid unsu server.
-    member(
-        &mut sim,
-        "b1",
-        50,
-        server_tags(50, |t| {
-            t.insert("unsu".into(), "0.1.0".into());
-        }),
-    );
+    // b1 answers `Status.Peers` with `[]`: counted, it would let s1 and s2 bootstrap.
+    let c = with_bootstrap_member(&mut sim, Then::Serve(Duration::ZERO));
     sim.client("test", async move {
         c.started().await?;
-        wait_until("b1 is a member", || alive(&c, 1) == 2).await?;
+        wait_until("three members", || alive(&c, 1) == 3 && alive(&c, 2) == 3).await?;
         until(30 * S).await;
-        assert!(leaderless(&c, &[1]));
+        assert!(leaderless(&c, &c.all()));
         assert_eq!(peers(1).await, Vec::<String>::new());
         Ok(())
     });
     tracing::subscriber::with_default(logs.clone(), || sim.run())?;
-    assert_eq!(count(&logs, BOOTSTRAP_MEMBER), 1);
+    assert!(count(&logs, BOOTSTRAP_MEMBER) >= 2);
     assert_eq!(count(&logs, FOUND), 0);
+    Ok(())
+}
+
+// req: RFT-004
+#[test]
+fn expect_disabled_skips_only_that_attempt() -> Result {
+    let mut sim = sim(90);
+    // b1 leaves at 20 s; s3, which never bootstraps by itself, joins at 30 s.
+    let c = with_bootstrap_member(&mut sim, Then::Leave(20 * S));
+    sim.client("test", async move {
+        wait_until("three members", || alive(&c, 1) == 3 && alive(&c, 2) == 3).await?;
+        until(29 * S).await;
+        assert!(leaderless(&c, &[1, 2]));
+        within(30 * S, "a leader", || leaders(&c, &[1, 2, 3]).len() == 1).await?;
+        let voters = c.server(1).unwrap().peers();
+        assert_eq!(voters.len(), 3, "{voters:?}");
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004
+#[test]
+fn a_failed_peers_sweep_is_tried_again_on_the_timer() -> Result {
+    let logs = capture::Logs::default();
+    let mut sim = sim(90);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            start_after: vec![Duration::ZERO, 5 * S],
+            hcl: "retry_interval = \"10s\"".into(),
+            ..expecting(2, 3)
+        },
+    );
+    // A third unsu server whose RPC port answers only from 40 s on: the sweeps the joins start
+    // fail by then, and no join follows.
+    let tags = server_tags(50, |t| {
+        t.remove("bootstrap");
+        t.insert("unsu".into(), "0.1.0".into());
+        t.insert("expect".into(), "3".into());
+    });
+    member(&mut sim, "x1", 50, tags, Then::Serve(40 * S));
+    let l = logs.clone();
+    sim.client("test", async move {
+        wait_until("three members", || alive(&c, 1) == 3 && alive(&c, 2) == 3).await?;
+        until(39 * S).await;
+        assert!(leaderless(&c, &[1, 2]));
+        assert!(count(&l, "no Status.Peers answer") > 0);
+        within(30 * S, "a leader", || leaders(&c, &[1, 2]).len() == 1).await?;
+        assert_eq!(c.server(1).unwrap().peers().len(), 3);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    assert!(count(&logs, FOUND) > 0);
     Ok(())
 }
 
@@ -352,7 +426,7 @@ fn third_does_not_count(name: &'static str, tags: BTreeMap<String, String>) -> R
             ..expecting(2, 3)
         },
     );
-    member(&mut sim, name, 50, tags);
+    member(&mut sim, name, 50, tags, Then::Stay);
     sim.client("test", async move {
         c.started().await?;
         wait_until("three members", || alive(&c, 1) == 3 && alive(&c, 2) == 3).await?;

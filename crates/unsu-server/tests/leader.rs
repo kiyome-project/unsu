@@ -14,7 +14,9 @@ mod support;
 use std::time::Duration;
 
 use kiyome_gossip::MemberStatus;
-use support::{Cluster, NodeOpts, Result, archive_with, heal, host, isolate, sim, wait_until};
+use support::{
+    Cluster, NodeOpts, Result, archive_with, heal, host, isolate, sim, wait_until, within,
+};
 use tokio::sync::broadcast::error::RecvError;
 use unsu_server::GossipEvent;
 
@@ -24,18 +26,6 @@ fn three() -> NodeOpts {
         n: 3,
         ..NodeOpts::default()
     }
-}
-
-/// Polls `cond` every 10 ms for at most `limit` of simulated time.
-async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool) -> Result {
-    let end = tokio::time::Instant::now() + limit;
-    while tokio::time::Instant::now() < end {
-        if cond() {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    Err(format!("not within {limit:?}: {what}").into())
 }
 
 /// Waits for an established leader whose `reconciler` runs, and returns it.

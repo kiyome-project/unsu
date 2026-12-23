@@ -160,10 +160,22 @@
 //!   removes a voter: a voter at a new address is left to `operator raft remove-peer` or to
 //!   autopilot, then comes back as a learner. Gossip frees a dead server's name after 30 s
 //!   (`gossip.md` §10.6), so without `encrypt` a host that then takes that name and node ID can
-//!   claim the dead server's learner entry, or be added as a learner; never a voter seat. The
-//!   defence is `encrypt` with `encrypt_verify_incoming`, plus TLS with `verify_incoming`,
+//!   claim the dead server's learner entry, or be added as a learner; after bootstrap, never a
+//!   voter seat. Before bootstrap, `bootstrap_expect` (`server.md` §3; rulings M4d-Q24, Q45,
+//!   Q46) counts every LAN member that makes the same claim toward `expect`, and makes it a
+//!   **voter** when the cluster is initialised, if it answers `Status.Peers` with `[]`. Without
+//!   `encrypt`, such members can make quorum unreachable or take a voter majority; they can
+//!   stall bootstrap with a `bootstrap` tag, a conflicting `expect` or a non-empty
+//!   `Status.Peers` answer; and each crafted join makes every server dial the address the
+//!   member chooses (at most 4 calls per server and sweep). Bootstrap refuses only members
+//!   whose node IDs alias an address, or that claim this server's own RPC address (M4d-Q45).
+//!   The defence is `encrypt` with `encrypt_verify_incoming`, plus TLS with `verify_incoming`,
 //!   `verify_outgoing` and `verify_server_hostname`, so a learner that is not a server cannot
 //!   take the Raft stream.
+//! - **Start exactly `bootstrap_expect` servers** (`server.md` §3; ruling M4d-Q24). Each server
+//!   initialises Raft with every server it knows. When more than `bootstrap_expect` start
+//!   together, two of them can count different sets and initialise different voter maps, which
+//!   openraft does not merge: the cluster splits. Add further servers once a leader exists.
 //! - **Mixed LAN pools** (rulings M4d-Q10, Q36; WIRE-005). An unsu server never adds a genuine
 //!   Go (Consul) server, a member without the `unsu` tag, to its Raft configuration: it logs the
 //!   WIRE-005 reason once per member and leadership term. A crafted member that sets the tag is

@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use kiyome_gossip::{MemberStatus, SecretKey, TurmoilTransport};
 use serde_json::Value;
-use support::{Result, capture, env, host, sim};
+use support::{Result, capture, env, host, sim, within};
 use tokio_util::sync::CancellationToken;
 use unsu_config::Config;
 use unsu_server::{
@@ -360,18 +360,6 @@ fn spawn(sim: &mut turmoil::Sim<'_>, hosts: &Hosts, spec: Spec) {
             }
         }
     });
-}
-
-/// Polls `cond` every 10 ms for at most `limit` of simulated time.
-async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool) -> Result {
-    let end = tokio::time::Instant::now() + limit;
-    while tokio::time::Instant::now() < end {
-        if cond() {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    Err(format!("not within {limit:?}: {what}").into())
 }
 
 // req: RFT-004, ARC-7

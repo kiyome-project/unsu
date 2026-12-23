@@ -1,6 +1,7 @@
-//! `bootstrap_expect` (`server.md` §3; rulings M4d-Q24, Q34): a server waits for the expected
-//! number of unsu servers, asks each of them for its Raft peers, and initialises Raft with
-//! every one of them as a voter.
+//! `bootstrap_expect` (`server.md` §3; rulings M4d-Q24, Q34, Q45, Q46): a server waits for the
+//! expected number of unsu servers, asks each of them for its Raft peers, and initialises Raft
+//! with every one of them as a voter. Start exactly `bootstrap_expect` servers: more, starting
+//! together, can initialise different voter maps (`lib.rs`, known limitations).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use tracing::{error, info, warn};
 use unsu_structs::DCSpecificRequest;
 
-use crate::gossip::GossipEvent;
+use crate::gossip::{GossipEvent, MemberView};
 use crate::leader::Members;
 use crate::reconcile::{ServerMember, server_member};
 use crate::server::Server;
@@ -35,75 +36,89 @@ pub(crate) struct ExpectCtx {
     pub(crate) events: broadcast::Receiver<GossipEvent>,
     /// `bootstrap_expect`, 2 or more.
     pub(crate) expect: u32,
+    /// `retry_interval`: how soon a failed `Status.Peers` sweep is tried again (ruling M4d-Q46).
+    pub(crate) interval: Duration,
     pub(crate) clock: Arc<dyn Clock>,
 }
 
-/// Runs `server.md` §3 steps 1 to 5 now and on each LAN join of a valid unsu server, until one
-/// attempt bootstraps or disables bootstrap mode. A lost event counts as a join.
+/// How one attempt ended.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// Bootstrap mode is over.
+    Done,
+    /// Try again on the next LAN join of a valid unsu server.
+    Join,
+    /// Try again on that join or after `retry_interval`, whichever comes first: a server did not
+    /// answer `Status.Peers` (ruling M4d-Q46).
+    Timer,
+}
+
+/// The valid unsu servers counted toward `expect`: node ID to (member name, Raft address).
+type Servers = BTreeMap<u128, (String, String)>;
+
+/// Runs `server.md` §3 steps 1 to 5 now and on each LAN join of a valid unsu server, and after a
+/// failed `Status.Peers` sweep also every `retry_interval` (ruling M4d-Q46), until one attempt
+/// bootstraps or a server reports a cluster. A lost event counts as a join.
 pub(crate) async fn expect(mut ctx: ExpectCtx) {
     let dc = ctx.server.0.config.datacenter.clone();
-    while !attempt(&ctx, &dc).await {
-        loop {
-            match ctx.events.recv().await {
-                Ok(GossipEvent::Join(m))
-                    if matches!(server_member(&m, &dc), Some(ServerMember::Unsu { .. })) =>
-                {
-                    break;
-                }
-                Ok(_) => {}
-                Err(RecvError::Lagged(_)) => break,
-                Err(RecvError::Closed) => return,
+    loop {
+        let timer = match attempt(&ctx, &dc).await {
+            Next::Done => return,
+            Next::Join => None,
+            Next::Timer => Some(ctx.clock.sleep(ctx.interval)),
+        };
+        let ticked = async {
+            match timer {
+                Some(t) => t.await,
+                None => std::future::pending().await,
             }
+        };
+        tokio::select! {
+            () = ticked => {}
+            joined = next_join(&mut ctx.events, &dc) => if !joined { return },
         }
     }
 }
 
-/// One pass of `server.md` §3; true once bootstrap mode is over.
-async fn attempt(ctx: &ExpectCtx, dc: &str) -> bool {
+/// Waits for the next LAN join of a valid unsu server, or a lost event; false once the events
+/// end.
+async fn next_join(events: &mut broadcast::Receiver<GossipEvent>, dc: &str) -> bool {
+    loop {
+        match events.recv().await {
+            Ok(GossipEvent::Join(m))
+                if matches!(server_member(&m, dc), Some(ServerMember::Unsu { .. })) =>
+            {
+                return true;
+            }
+            Ok(_) => {}
+            Err(RecvError::Lagged(_)) => return true,
+            Err(RecvError::Closed) => return false,
+        }
+    }
+}
+
+/// One pass of `server.md` §3.
+async fn attempt(ctx: &ExpectCtx, dc: &str) -> Next {
     // Step 1.
     if ctx.server.raft_data().await {
         info!("Raft data found, disabling bootstrap mode"); // server.md §3
-        return true;
+        return Next::Done;
     }
-    // Step 2: Go servers and malformed members are no servers here (rulings M4d-Q10, Q19).
-    let mut servers: BTreeMap<u128, (String, String)> = BTreeMap::new();
-    for m in ctx.lan.members() {
-        if m.status != MemberStatus::Alive {
-            continue;
-        }
-        let Some(ServerMember::Unsu {
-            id,
-            addr,
-            bootstrap,
-            expect,
-            ..
-        }) = server_member(&m, dc)
-        else {
-            continue;
-        };
-        if expect.is_some_and(|e| e != 0 && e != ctx.expect) {
-            // server.md §3
-            error!(
-                member = m.name,
-                "Member has a conflicting expect value. All nodes should expect the same number."
-            );
-            return false;
-        }
-        if bootstrap {
-            warn!(
-                member = m.name,
-                "Member has bootstrap mode. Expect disabled."
-            ); // server.md §3
-            return true;
-        }
-        servers.insert(id, (m.name, addr));
-    }
+    let me = ctx.server.metrics().borrow().id;
+    let Some(servers) = known(
+        ctx.lan.members(),
+        dc,
+        ctx.expect,
+        me,
+        &ctx.server.0.rpc_addr,
+    ) else {
+        return Next::Join;
+    };
     // Step 3.
     if servers.len() < ctx.expect as usize {
-        return false;
+        return Next::Join;
     }
     // Step 4.
-    let me = ctx.server.metrics().borrow().id;
     for (id, (name, addr)) in &servers {
         if *id == me {
             continue;
@@ -115,16 +130,16 @@ async fn attempt(ctx: &ExpectCtx, dc: &str) -> bool {
                     server = name,
                     "Existing Raft peers reported by server, disabling bootstrap mode"
                 );
-                return true;
+                return Next::Done;
             }
             Some(_) => {}
             None => {
                 // unsu text
                 warn!(
                     server = name,
-                    "no Status.Peers answer from a server: bootstrap waits for the next join"
+                    "no Status.Peers answer from a server: bootstrap tries again later"
                 );
-                return false;
+                return Next::Timer;
             }
         }
     }
@@ -139,7 +154,64 @@ async fn attempt(ctx: &ExpectCtx, dc: &str) -> bool {
         // unsu text
         error!(error = %e, "bootstrap failed");
     }
-    true
+    Next::Done
+}
+
+/// Step 2 over `members`, then ruling M4d-Q45: the alive valid unsu servers, or `None` when
+/// this attempt ends. Go servers and malformed members are no servers here (rulings M4d-Q10,
+/// Q19). A conflicting `expect` or a `bootstrap` tag ends only this attempt, as §3 step 2
+/// "returns" (ruling M4d-Q46). So does an aliased address: two node IDs at one address, or
+/// another node ID at this server's own RPC address `own`, so the voter map's addresses are
+/// unique, as the reconciler's learner guard keeps them (M4d-Q43).
+fn known(members: Vec<MemberView>, dc: &str, expect: u32, me: u128, own: &str) -> Option<Servers> {
+    let mut servers = Servers::new();
+    let mut at: BTreeMap<String, u128> = BTreeMap::new();
+    for m in members {
+        if m.status != MemberStatus::Alive {
+            continue;
+        }
+        let Some(ServerMember::Unsu {
+            id,
+            addr,
+            bootstrap,
+            expect: theirs,
+            ..
+        }) = server_member(&m, dc)
+        else {
+            continue;
+        };
+        if theirs.is_some_and(|e| e != 0 && e != expect) {
+            // server.md §3
+            error!(
+                member = m.name,
+                "Member has a conflicting expect value. All nodes should expect the same number."
+            );
+            return None;
+        }
+        if bootstrap {
+            warn!(
+                member = m.name,
+                "Member has bootstrap mode. Expect disabled."
+            ); // server.md §3
+            return None;
+        }
+        let aliased = if id != me && addr == own {
+            Some("another server claims this server's RPC address")
+        } else if at.insert(addr.clone(), id).is_some_and(|other| other != id) {
+            Some("two servers claim one address")
+        } else if servers.contains_key(&id) {
+            Some("two members claim one node ID")
+        } else {
+            None
+        };
+        if let Some(why) = aliased {
+            // unsu text; ruling: M4d-Q45
+            warn!(member = m.name, address = addr, why, "bootstrap refused");
+            return None;
+        }
+        servers.insert(id, (m.name, addr));
+    }
+    Some(servers)
 }
 
 /// The Raft peers the server at `addr` reports, asked up to four times with the pauses of
@@ -163,5 +235,66 @@ async fn peers(ctx: &ExpectCtx, dc: &str, addr: &str) -> Option<Vec<String>> {
             return p.ok();
         }
         ctx.clock.sleep(*pauses.next()?).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::SocketAddr;
+
+    use kiyome_gossip::Vsn;
+
+    use super::*;
+
+    const ME: u128 = 1;
+    const OWN: &str = "192.0.2.1:8300";
+
+    /// An alive unsu server of `dc1` with node ID `id` at gossip IP `ip` and `port` tag 8300.
+    fn server(name: &str, id: u128, ip: &str) -> MemberView {
+        let tags = [
+            ("role", "consul"),
+            ("dc", "dc1"),
+            ("port", "8300"),
+            ("unsu", "0.1.0"),
+            ("expect", "3"),
+        ];
+        let mut tags: BTreeMap<String, String> = tags
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        tags.insert("id".into(), uuid::Uuid::from_u128(id).to_string());
+        MemberView {
+            name: name.into(),
+            addr: SocketAddr::new(ip.parse().unwrap(), 8301),
+            tags,
+            status: MemberStatus::Alive,
+            vsn: Vsn([1, 5, 2, 2, 5, 4]),
+        }
+    }
+
+    fn known_of(members: Vec<MemberView>) -> Option<Vec<u128>> {
+        known(members, "dc1", 3, ME, OWN).map(|s| s.into_keys().collect())
+    }
+
+    // req: RFT-004, SEC-004
+    #[test]
+    fn aliased_addresses_refuse_the_attempt() {
+        let me = server("s1", ME, "192.0.2.1");
+        let s2 = server("s2", 2, "192.0.2.2");
+        let s3 = server("s3", 3, "192.0.2.3");
+        assert_eq!(
+            known_of(vec![me.clone(), s2.clone(), s3]),
+            Some(vec![1, 2, 3])
+        );
+        // Another node ID at this server's own RPC address.
+        assert_eq!(
+            known_of(vec![s2.clone(), server("x", 9, "192.0.2.1")]),
+            None
+        );
+        // Two node IDs at one address, neither of them this server's.
+        let x = server("x", 9, "192.0.2.2");
+        assert_eq!(known_of(vec![me.clone(), s2.clone(), x]), None);
+        // One node ID on two members.
+        assert_eq!(known_of(vec![me, s2, server("x", 2, "192.0.2.3")]), None);
     }
 }

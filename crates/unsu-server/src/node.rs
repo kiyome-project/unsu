@@ -55,8 +55,9 @@ impl NodeOptions {
     /// M4d-Q24), and [`gossip_options`] advertised at the same IP as the RPC address.
     ///
     /// # Errors
-    /// [`StartError::CloudAutoJoin`] for a `retry_join` entry with a `provider=` key, before
-    /// anything is written (ruling M4d-Q26); else [`StartError`] as
+    /// [`StartError::CloudAutoJoin`] for a `retry_join` entry with a `provider=` key, and
+    /// [`StartError::RetryJoinEntry`] for one with whitespace or `=`, before anything is
+    /// written (ruling M4d-Q26); else [`StartError`] as
     /// [`ServerOptions::from_config`] and [`gossip_options`] give it.
     pub fn from_config(cfg: Arc<Config>, ids: &dyn IdGen) -> Result<Self, StartError> {
         // ruling: M4d-Q26: a cloud auto-join entry is space-separated `key=value` pairs, in any
@@ -64,6 +65,12 @@ impl NodeOptions {
         let cloud = |e: &String| e.split_whitespace().any(|w| w.starts_with("provider="));
         if cfg.retry_join.iter().any(cloud) {
             return Err(StartError::CloudAutoJoin);
+        }
+        // No `[name/]host[:port]` holds whitespace or `=`; such an entry may hold credentials,
+        // which the join errors would repeat on every attempt (Task 11 review Minor 3).
+        let odd = |e: &String| e.contains(|c: char| c.is_whitespace() || c == '=');
+        if cfg.retry_join.iter().any(odd) {
+            return Err(StartError::RetryJoinEntry);
         }
         let mut server = ServerOptions::from_config(cfg, ids)?;
         let cfg = Arc::clone(&server.config);
@@ -162,6 +169,7 @@ impl<T: Transport> ServerNode<T> {
                 lan: Arc::clone(membership.lan()) as _,
                 events: membership.subscribe(),
                 expect: opts.expect,
+                interval: opts.retry_interval,
                 clock: Arc::clone(env.clock()),
             };
             drop(bootstrap.spawn(|stop| async move {
@@ -264,9 +272,10 @@ impl<T: Transport> ServerNode<T> {
     }
 
     /// Stops the node one child at a time (ruling M4d-Q31): the leader loop and its
-    /// subsystems; `bootstrap_expect` and `retry_join`; with `leave`, a graceful leave of both pools; the server (drain, then Raft);
-    /// the pools; then the root supervisor with whatever is left. The pools are waited for
-    /// only when this is the last handle; otherwise they are only stopped.
+    /// subsystems; `bootstrap_expect` and `retry_join`; with `leave`, a graceful leave of both
+    /// pools; the server (drain, then Raft); the pools; then the root supervisor with whatever
+    /// is left. The pools are waited for only when this is the last handle; otherwise they are
+    /// only stopped.
     pub async fn shutdown(self, leave: bool) {
         let steps = Arc::clone(&self.0.log);
         let log = |step: String| {

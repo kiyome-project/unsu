@@ -122,6 +122,11 @@ pub enum StartError {
     // unsu text
     #[error("retry_join: cloud auto-join (provider=...) is not supported")]
     CloudAutoJoin,
+    /// A `retry_join` entry holds whitespace or `=`, so it is no `[name/]host[:port]`; the
+    /// entry is not repeated.
+    // unsu text
+    #[error("retry_join: an entry is not [name/]host[:port]")]
+    RetryJoinEntry,
     /// The gossip key or a keyring file (config.md §9.8).
     #[error("Failed to configure keyring: {0}")]
     Keyring(String),

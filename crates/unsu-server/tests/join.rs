@@ -13,35 +13,14 @@ mod support;
 
 use std::time::Duration;
 
-use kiyome_gossip::MemberStatus;
 use kiyome_testkit::SeqIdGen;
-use support::{Cluster, NodeOpts, Result, config, sim, wait_until};
+use support::{Cluster, NodeOpts, Result, alive, config, sim, wait_until, within};
 use unsu_server::NodeOptions;
 
 /// The text a server that ran out of join attempts exits with (`config.md` §9.2
 /// `fail-retry-max`).
 const EXHAUSTED: &str = "agent: max join LAN retry exhausted, exiting";
 const S: Duration = Duration::from_secs(1);
-
-/// Polls `cond` every 10 ms for at most `limit` of simulated time.
-async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool) -> Result {
-    let end = tokio::time::Instant::now() + limit;
-    while tokio::time::Instant::now() < end {
-        if cond() {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    Err(format!("not within {limit:?}: {what}").into())
-}
-
-/// The alive members host `i`'s LAN pool lists.
-fn alive(c: &Cluster, i: usize) -> usize {
-    c.node(i).map_or(0, |n| {
-        let m = n.membership().lan().members();
-        m.iter().filter(|m| m.status == MemberStatus::Alive).count()
-    })
-}
 
 /// One server whose only `retry_join` entry is the test client's host, where nothing listens.
 fn nobody(extra: &str) -> NodeOpts {
@@ -186,4 +165,21 @@ fn cloud_auto_join_is_refused_without_echo() {
         "{debug}"
     );
     assert!(!debug.contains("tag_key"), "{debug}");
+}
+
+// req: SEC-004
+#[test]
+fn odd_retry_join_entries_are_refused_without_echo() {
+    for entry in ["tag_key=x secret_access_key=SECRET", "SECRET 10.0.0.1"] {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = config(dir.path(), "", &format!("retry_join = [\"{entry}\"]"));
+        let e = NodeOptions::from_config(cfg, &SeqIdGen::default()).unwrap_err();
+        let (display, debug) = (e.to_string(), format!("{e:?}"));
+        // unsu text (Task 11 review Minor 3)
+        assert_eq!(display, "retry_join: an entry is not [name/]host[:port]");
+        assert!(
+            !display.contains("SECRET") && !debug.contains("SECRET"),
+            "{debug}"
+        );
+    }
 }

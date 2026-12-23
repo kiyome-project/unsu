@@ -752,6 +752,34 @@ pub async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) -> Result {
     Err(format!("timed out waiting for {what}").into())
 }
 
+/// Polls `cond` every 10 ms for at most `limit` of simulated time.
+pub async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool) -> Result {
+    let end = tokio::time::Instant::now() + limit;
+    while tokio::time::Instant::now() < end {
+        if cond() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Err(format!("not within {limit:?}: {what}").into())
+}
+
+/// Sleeps until `t` into the simulation.
+pub async fn until(t: Duration) {
+    let now = turmoil::sim_elapsed().unwrap_or_default();
+    tokio::time::sleep(t.saturating_sub(now)).await;
+}
+
+/// The alive members host `i`'s LAN pool lists; 0 while it runs no node.
+pub fn alive(c: &Cluster, i: usize) -> usize {
+    c.node(i).map_or(0, |n| {
+        let m = n.membership().lan().members();
+        m.iter()
+            .filter(|m| m.status == kiyome_gossip::MemberStatus::Alive)
+            .count()
+    })
+}
+
 pub fn enc<T: Serialize>(v: &T) -> Vec<u8> {
     kiyome_codec::to_vec_with(v, Options::consul()).unwrap()
 }
