@@ -253,6 +253,8 @@ pub struct Machine {
     snapshot_limits: RestoreLimits,
     /// The checked capture the next build writes (ruling M4d-Q80).
     pending: Arc<Mutex<Option<Captured>>>,
+    /// The pairs newer than the loaded one that did not load, and whether each is corrupt.
+    skipped: Arc<[(u64, bool)]>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -268,6 +270,10 @@ impl Machine {
     /// pairs are not limited (rulings M4c-Q51, Q53, Q117). `clock` dates the
     /// snapshots it builds.
     ///
+    /// A newer pair that does not load is logged and never served, but stays
+    /// on disk until [`remove_unreadable`](Self::remove_unreadable). The
+    /// caller syncs the directory that holds `dir`.
+    ///
     /// # Errors
     /// [`MachineError`] when the directory cannot be read or synced, or no
     /// pair in it loads.
@@ -278,10 +284,6 @@ impl Machine {
         clock: Arc<dyn Clock>,
     ) -> Result<Self, MachineError> {
         fs::create_dir_all(dir)?;
-        // The purge that relies on a pair in `dir` relies on `dir` itself outlasting a power loss.
-        if let Some(parent) = dir.parent() {
-            sync_dir(parent)?;
-        }
         tidy(dir)?;
         // ruling: M4c-Q104: the loaded pair brings its own.
         remove_if_exists(&dir.join(STAGING))?;
@@ -290,7 +292,7 @@ impl Machine {
         sync_dir(dir)?;
         let pairs = pairs(dir)?;
         let fsm = Fsm::new();
-        let machine = Self {
+        let mut machine = Self {
             reader: fsm.reader(),
             inner: Arc::new(Mutex::new(Inner {
                 fsm,
@@ -314,27 +316,32 @@ impl Machine {
             writer: Arc::new(ConsulArchive),
             snapshot_limits: APPLY_RESTORE_LIMITS,
             pending: Arc::default(),
+            skipped: Arc::default(),
         };
         let mut loaded = Ok(());
-        let mut unreadable = Vec::new();
+        let mut skipped = Vec::new();
         for &n in pairs.iter().rev() {
             // ruling: M4c-Q51: the node's own pairs are not limited.
             loaded = read_pair(dir, n)
                 .and_then(|(meta, data)| machine.load(&meta, &data, NO_RESTORE_LIMITS).map(drop));
-            match &loaded {
-                Ok(()) => break,
-                Err(e) if is_corrupt(e) => unreadable.push(n),
-                // A failing read may pass: that pair stays (ruling M4c-Q51).
-                Err(_) => {}
-            }
+            let Err(e) = &loaded else { break };
+            tracing::error!("snapshot pair {n} not loaded: {e}"); // unsu text
+            skipped.push((n, is_corrupt(e)));
         }
         loaded?;
-        // Newer pairs that do not load go, so openraft is served the loaded
-        // one; the next open tidies their archives.
-        for n in unreadable {
-            fs::remove_file(path(dir, n, "json"))?;
-        }
+        machine.skipped = skipped.into();
         Ok(machine)
+    }
+
+    /// Removes the corrupt pairs newer than the loaded one. Only for a server whose start was
+    /// accepted: when the log does not reach back to the loaded pair, they are all that is left.
+    /// A pair whose read failed stays, as that may pass (ruling M4c-Q51).
+    pub(crate) fn remove_unreadable(&self) {
+        for (n, _) in self.skipped.iter().filter(|(_, corrupt)| *corrupt) {
+            if let Err(e) = self.discard(*n) {
+                tracing::error!("snapshot pair {n} not removed: {e}"); // unsu text
+            }
+        }
     }
 
     /// This machine with `writer` for the archives it builds, instead of
@@ -755,15 +762,10 @@ impl Machine {
         Err(e)
     }
 
-    /// Removes what a failed write or publish left of pair `n`, its `.json` first.
+    /// [`remove_pair`] under the files lock.
     fn discard(&self, n: u64) -> io::Result<()> {
         let _files = lock(&self.files);
-        for ext in ["json", "snap", "stage"] {
-            let file = path(&self.dir, n, ext);
-            remove_if_exists(&file)?;
-            remove_if_exists(&tmp(&file))?;
-        }
-        Ok(())
+        remove_pair(&self.dir, n)
     }
 
     /// Writes and publishes `captured` as its pair; returns its metadata and its data, the
@@ -798,7 +800,8 @@ impl Machine {
 
     /// Publishes snapshot pair `n`, whose archive (and staging, if `meta`
     /// names one) is written to its temporary file already, with `meta`;
-    /// then removes all but the newest pairs.
+    /// then removes all but the newest pairs. A pair that is not renamed and
+    /// synced is removed.
     fn publish(&self, n: u64, meta: &Meta) -> Result<(), MachineError> {
         let json = serde_json::to_vec(meta)?;
         write_synced(&tmp(&path(&self.dir, n, "json")), |f| {
@@ -807,13 +810,17 @@ impl Machine {
         let staged = parse_id(&meta.snapshot_id).is_some_and(|(_, s)| s.is_some());
         let _files = lock(&self.files);
         // The `.json` last: a pair is complete once it is there.
-        for ext in ["snap", "stage", "json"] {
-            if ext != "stage" || staged {
-                let to = path(&self.dir, n, ext);
-                fs::rename(tmp(&to), to)?;
-            }
+        let placed = ["snap", "stage", "json"]
+            .into_iter()
+            .filter(|ext| *ext != "stage" || staged)
+            .map(|ext| path(&self.dir, n, ext))
+            .try_for_each(|to| fs::rename(tmp(&to), to))
+            .and_then(|()| sync_dir(&self.dir));
+        if let Err(e) = placed {
+            // Under the same lock, so nobody is served a pair that a power loss can take back.
+            let _ = remove_pair(&self.dir, n);
+            return Err(e.into());
         }
-        sync_dir(&self.dir)?;
         for old in pairs(&self.dir)?.iter().rev().skip(KEEP) {
             fs::remove_file(path(&self.dir, *old, "json"))?;
             fs::remove_file(path(&self.dir, *old, "snap"))?;
@@ -822,13 +829,12 @@ impl Machine {
         Ok(())
     }
 
-    /// The newest snapshot pair on disk.
+    /// The newest snapshot pair on disk, but for those the open skipped.
     fn newest(&self) -> Result<Option<(Meta, Vec<u8>)>, MachineError> {
         let _files = lock(&self.files);
-        pairs(&self.dir)?
-            .pop()
-            .map(|n| read_pair(&self.dir, n))
-            .transpose()
+        let mut pairs = pairs(&self.dir)?;
+        pairs.retain(|n| self.skipped.iter().all(|(skipped, _)| skipped != n));
+        pairs.pop().map(|n| read_pair(&self.dir, n)).transpose()
     }
 }
 
@@ -1050,10 +1056,20 @@ fn write_synced(
     Ok(file.sync_all()?)
 }
 
+/// Removes what there is of pair `n` in `dir`, its `.json` first.
+fn remove_pair(dir: &Path, n: u64) -> io::Result<()> {
+    for ext in ["json", "snap", "stage"] {
+        let file = path(dir, n, ext);
+        remove_if_exists(&file)?;
+        remove_if_exists(&tmp(&file))?;
+    }
+    Ok(())
+}
+
 /// Syncs `dir`, so the renames and removals in it outlast a power loss.
-fn sync_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(test)]
-    tests::sync_dir_result()?;
+    tests::sync_dir_result(dir)?;
     File::open(dir)?.sync_all()
 }
 
@@ -1284,15 +1300,23 @@ pub(crate) mod tests {
     }
 
     thread_local! {
-        /// Whether syncing a directory fails on this thread.
-        static SYNC_DIR_FAILS: Cell<bool> = const { Cell::new(false) };
+        /// Syncing a directory that holds an entry of this name fails on this thread; "" is any.
+        static SYNC_DIR_FAILS: Cell<Option<&'static str>> = const { Cell::new(None) };
     }
 
-    pub(crate) fn sync_dir_result() -> io::Result<()> {
-        if SYNC_DIR_FAILS.with(Cell::get) {
+    pub(crate) fn sync_dir_result(dir: &Path) -> io::Result<()> {
+        if SYNC_DIR_FAILS
+            .with(Cell::get)
+            .is_some_and(|name| dir.join(name).exists())
+        {
             return Err(io::Error::other("sync refused"));
         }
         Ok(())
+    }
+
+    /// Makes syncing a directory that holds `name` fail on this thread, until `None`.
+    pub(crate) fn set_sync_dir_fails(name: Option<&'static str>) {
+        SYNC_DIR_FAILS.with(|c| c.set(name));
     }
 
     /// Makes each `Restore` apply on this thread wait `d` after its decode.
@@ -1374,9 +1398,9 @@ pub(crate) mod tests {
                 Arc::new(FakeClock::default()),
             )
         };
-        SYNC_DIR_FAILS.with(|c| c.set(true));
+        set_sync_dir_fails(Some(""));
         let refused = open().map(|m| m.applied()).map_err(|e| e.to_string());
-        SYNC_DIR_FAILS.with(|c| c.set(false));
+        set_sync_dir_fails(None);
         assert_eq!(refused, Err("snapshot directory: sync refused".to_owned()));
         assert_eq!(open().unwrap().applied().map(|id| id.index), Some(2));
     }
@@ -1393,16 +1417,35 @@ pub(crate) mod tests {
             payload: EntryPayload::Blank,
         };
         m.apply(vec![next]).await.unwrap();
-        SYNC_DIR_FAILS.with(|c| c.set(true));
+        set_sync_dir_fails(Some(""));
         let logs = capture::Logs::default();
         let answered = tracing::subscriber::with_default(logs.clone(), || m.build(None));
-        SYNC_DIR_FAILS.with(|c| c.set(false));
+        set_sync_dir_fails(None);
         assert_eq!(answered.unwrap().0, first);
         let text = "snapshot not built: snapshot directory: sync refused; keeping the one before";
         let lines = logs.lines();
         assert!(matches!(&lines[..], [l] if l.contains(text)), "{lines:?}");
         assert_eq!(m.newest().unwrap().unwrap().0, first);
         assert_eq!(m.build(None).unwrap().0.last_log_id.unwrap().index, 3);
+    }
+
+    // req: RFT-003, FSM-3
+    #[tokio::test]
+    async fn a_pair_whose_publish_failed_is_never_served() {
+        // Neither a build's nor an install's, whoever asks before it is cleaned up.
+        let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut a = applied_to(a_dir.path(), 3).await;
+        let sent = a.build_snapshot().await.unwrap();
+        let mut b = applied_to(b_dir.path(), 2).await;
+        let (first, _) = b.build(None).unwrap();
+        set_sync_dir_fails(Some(""));
+        let built = b.write_pair(b.capture().unwrap());
+        let served = b.newest().unwrap().unwrap().0;
+        let installed = b.install_snapshot(&sent.meta, sent.snapshot).await;
+        set_sync_dir_fails(None);
+        assert!(built.is_err() && installed.is_err());
+        assert_eq!(served, first);
+        assert_eq!(b.newest().unwrap().unwrap().0, first);
     }
 
     // req: SNAP-001, ARC-6

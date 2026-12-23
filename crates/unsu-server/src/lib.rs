@@ -181,8 +181,9 @@
 //!   all of it. The fix is M4d-Q79 (M4d-3): refuse the write that would cross the ceiling;
 //!   until then, monitor that ERROR. A user save (`0x05`) of such a state fails. A build that
 //!   fails for another reason, such as a full disk, logs the same ERROR, keeps the pair before it
-//!   and is tried again after another threshold of entries; without a pair before it, Raft stops
-//!   on that server.
+//!   and is tried again after another threshold of entries. Without a pair before it that reads,
+//!   or when the failed pair's files cannot be removed (a file system remounted read-only), Raft
+//!   stops on that server, and only that ERROR shows it: no halt reason is set.
 //! - **Snapshot builds hold the whole state** (rulings M4d-Q75, Q80). A build, and a user save
 //!   (`0x05`), write the uncompressed `state.bin` in memory before they compress it: up to the
 //!   ceiling of 16 GiB, for a state that fits it. Records repeat their node's fields, so one
@@ -246,9 +247,9 @@
 //!   beside its pair, and the log holds the parts: about 2 S to 3 S of disk per server. A
 //!   server that runs out of disk while it stages or decodes halts (FSM-2), on that server
 //!   only. So does one that cannot write a snapshot the leader sends; the log is not purged for
-//!   it, so the server starts again once there is space (M4d-Q84). openraft 0.9.26 purges only entries at least `max_in_snapshot_log_to_keep` behind
-//!   the last snapshot, which unsu sets to `raft_trailing_logs` plus `raft_snapshot_threshold`
-//!   (26 624 by default, M4c-Q49), and a snapshot follows every `raft_snapshot_threshold`
+//!   it, so the server starts again once there is space (M4d-Q84). openraft 0.9.26 purges only
+//!   entries at least `max_in_snapshot_log_to_keep` behind the last snapshot, which unsu
+//!   sets to `raft_trailing_logs` plus `raft_snapshot_threshold` (26 624 by default, M4c-Q49), and a snapshot follows every `raft_snapshot_threshold`
 //!   entries (16 384) when the state fits the apply ceiling (M4d-Q77). So the parts stay until
 //!   that many later entries are in a snapshot, on a quiet cluster indefinitely, and until a
 //!   snapshot covers the `Restore` entry every restart stages and decodes the restore again.
@@ -260,11 +261,19 @@
 //!   and there is no deadline. A server killed in between keeps its old pair and log and gets
 //!   the snapshot again.
 //! - **A lost snapshot pair can end a server** (ruling M4d-Q84). A server whose log is purged
-//!   beyond the newest pair that loads refuses to start: the entries between are gone. Remove it
-//!   from the cluster (`operator raft remove-peer`), remove its data directory and join again.
-//!   The removal comes first: emptied but still a member under its node ID, it could vote a
-//!   second time in a term. The older pair helps only while the log reaches back to it, which
-//!   it may not after a refused, failed or slow build or an install.
+//!   beyond the newest pair that loads refuses to start: the entries between are gone. The older
+//!   pair helps only while the log reaches back to it, which it may not after a refused, failed
+//!   or slow build or an install. Each pair that did not load is logged with its error and
+//!   kept, so a passing read error or a repaired file lets the server start again. Otherwise:
+//!   - If the cluster has a leader, remove the server (`operator raft remove-peer`), take
+//!     `bootstrap` or `bootstrap_expect = 1` out of its config, move its data directory away and
+//!     start it again, so that it joins. The removal comes first: emptied but still a member
+//!     under its node ID, it could vote a second time in a term. With either key left in, it
+//!     starts a cluster of its own beside the real one (`server.md` §3).
+//!   - If it is the only server, or no leader is left, its data directory may hold the only copy
+//!     of the state: keep it, start with an empty one and restore the newest saved snapshot.
+//!     Without one, the `raft/snapshots/*.snap` files are Consul archives: the newest that reads
+//!     is the last resort, without the writes after it.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the

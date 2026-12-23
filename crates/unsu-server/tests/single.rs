@@ -1,10 +1,16 @@
 //! One server with `bootstrap = true` on turmoil (RFT-001, ARC-7), and the options it reads from
 //! the config (M4c-Q10, Q16).
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test-only crate
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::case_sensitive_file_extension_comparisons
+)] // test-only crate
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::future::poll_fn;
 use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
@@ -22,10 +28,11 @@ use kiyome_testkit::{FakeClock, SeqIdGen};
 use support::{Cluster, ELECTION_MAX, Opts, PORT, Pki, Raw, TICK, addr, call, config, kv_set, sim};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
+use tracing::instrument::WithSubscriber as _;
 use unsu_fsm::DEFAULT_RESTORE_LIMITS;
 use unsu_rpc::RaftConnector;
 use unsu_server::raft::{MAX_ENTRY, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
-use unsu_server::{ProposeError, ServerOptions, StartError};
+use unsu_server::{ProposeError, Server, ServerOptions, StartError};
 use unsu_state::KvRead as _;
 
 // req: RFT-001, ARC-7
@@ -766,10 +773,30 @@ fn hand_built_options_without_tls_fail_closed() {
     sim.run().unwrap();
 }
 
+/// The files in `dir` by name.
+fn files(dir: &std::path::Path) -> BTreeMap<String, Vec<u8>> {
+    let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap());
+    let file = |e: std::fs::DirEntry| (e.file_name(), std::fs::read(e.path()).unwrap());
+    let named = |(name, bytes): (std::ffi::OsString, _)| (name.into_string().unwrap(), bytes);
+    entries.map(file).map(named).collect()
+}
+
+/// Starts a server with `bootstrap = true` on `dir`; its log lines go to `logs`.
+async fn start_on(
+    dir: &std::path::Path,
+    logs: &support::capture::Logs,
+) -> support::Result<Result<Server, StartError>> {
+    let opts =
+        ServerOptions::from_config(config(dir, "", "bootstrap = true"), &SeqIdGen::default())?;
+    let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+    let started = Server::start(TurmoilNet, listener, opts, support::env(1));
+    Ok(started.with_subscriber(logs.clone()).await)
+}
+
 // req: RFT-003, FSM-3
 #[test]
 fn a_log_purged_beyond_the_snapshots_refuses_start() {
-    // ruling: M4d-Q84: the entries between are gone, and the text names the way back.
+    // ruling: M4d-Q84: an older pair loads, but the entries after it are gone.
     let mut sim = sim(120);
     let opts = Opts {
         hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
@@ -780,32 +807,77 @@ fn a_log_purged_beyond_the_snapshots_refuses_start() {
     sim.client("test", async move {
         c.started().await?;
         c.wait_leader(&[1]).await?;
-        for i in 0..40 {
+        for i in 0..12 {
             c.propose(&[1], kv_set(&format!("k{i}"), b"v".to_vec()))
                 .await?;
         }
-        support::wait_until("log purge", || {
-            c.server(1).unwrap().metrics().borrow().purged.is_some()
+        let metrics = c.server(1).unwrap().metrics();
+        support::wait_until("a pair", || metrics.borrow().snapshot.is_some()).await?;
+        let (dir, mut old) = (c.snapshots(1), BTreeMap::new());
+        support::wait_until("a complete pair", || {
+            old = files(&dir);
+            old.len() == 2
+        })
+        .await?;
+        let last = metrics.borrow().last_log_index;
+        for i in 12..60 {
+            c.propose(&[1], kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        support::wait_until("a purge past the old pair", || {
+            metrics.borrow().purged.map(|p| p.index) > last
         })
         .await?;
         c.crash(1);
         support::wait_until("crash", || c.running().is_empty()).await?;
-        std::fs::remove_dir_all(c.snapshots(1))?;
-        let cfg = config(&c.dir(1), "", "bootstrap = true");
-        let opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
-        let env = kiyome_core::Env::new(
-            Arc::new(FakeClock::default()),
-            Arc::new(kiyome_testkit::SeededRng::new(1)),
-            Arc::new(SeqIdGen::default()),
-        );
-        let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
-        let r = unsu_server::Server::start(TurmoilNet, listener, opts, env).await;
-        let e = r.err().unwrap();
+        // The newer pairs do not read, and the old one is back.
+        let good = files(&dir);
+        for name in good.keys().filter(|n| n.ends_with(".snap")) {
+            std::fs::write(dir.join(name), b"corrupt")?;
+        }
+        for (name, bytes) in &old {
+            std::fs::write(dir.join(name), bytes)?;
+        }
+        let before = files(&dir);
+        let logs = support::capture::Logs::default();
+        let e = start_on(&c.dir(1), &logs).await?.err().unwrap();
         assert!(matches!(e, StartError::LogPurged(_)), "{e:?}");
         let text = e.to_string();
-        assert!(text.contains("state machine at index none"), "{text}");
-        assert!(text.contains("remove-peer"), "{text}");
-        assert!(text.contains("remove the data directory"), "{text}");
+        // Both cases: a cluster with a leader, and a server that holds the only copy.
+        for part in [
+            "purged beyond the state machine",
+            "If the cluster has a leader: remove this server (operator raft remove-peer), take \
+             bootstrap or bootstrap_expect = 1 out of its config, move its data directory away",
+            "If this is the only server, or no leader is left: keep the data directory, start \
+             with an empty one and restore the newest saved snapshot",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        // Why the newer pairs did not count, and all of them are kept.
+        let skipped = |l: &String| l.contains("snapshot pair") && l.contains("not loaded: ");
+        let newer = (good.keys())
+            .filter(|n| n.ends_with(".snap") && !old.contains_key(*n))
+            .count();
+        let lines = logs.lines();
+        assert_eq!(
+            lines.iter().filter(|l| skipped(l)).count(),
+            newer,
+            "{lines:?}"
+        );
+        assert_eq!(files(&dir), before);
+
+        // Repaired, the server starts again. A pair that still does not read goes only now.
+        for (name, bytes) in &good {
+            std::fs::write(dir.join(name), bytes)?;
+        }
+        let bad = |ext: &str| dir.join(format!("{:020}.{ext}", 999));
+        let meta = good.iter().rfind(|(n, _)| n.ends_with(".json")).unwrap().1;
+        std::fs::write(bad("json"), meta)?;
+        std::fs::write(bad("snap"), b"corrupt")?;
+        let s = start_on(&c.dir(1), &logs).await?.unwrap();
+        assert!(s.reader().snapshot().kv_get("k30").0.is_some());
+        assert!(!bad("json").exists() && !bad("snap").exists());
+        s.shutdown().await;
         Ok(())
     });
     cc.run(&mut sim);

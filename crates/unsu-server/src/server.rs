@@ -40,7 +40,8 @@ use crate::health::HealthState;
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::propose::ProposeError;
 use crate::raft::{
-    APPLY_RESTORE_LIMITS, HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME,
+    APPLY_RESTORE_LIMITS, HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig,
+    UNSU_RAFT_FRAME, sync_dir,
 };
 use crate::session_ttl::SessionTimers;
 
@@ -113,13 +114,15 @@ pub enum StartError {
     // unsu text
     #[error("raft log: {0}")]
     Log(#[from] StoreError),
-    /// The Raft log is purged beyond the newest snapshot pair, so the entries between are gone
-    /// (ruling M4d-Q84). With its node ID still a member, an emptied server could vote twice in
-    /// a term, so the removal comes first.
+    /// The Raft log is purged beyond the newest snapshot pair that loads, so the entries between
+    /// are gone (ruling M4d-Q84). The two ways out are explained in the crate docs.
     // unsu text
     #[error(
-        "raft: {0}; to recover, remove this server from the cluster (operator raft remove-peer), \
-         remove the data directory and join again"
+        "raft: {0}; this server cannot continue from its data. If the cluster has a leader: \
+         remove this server (operator raft remove-peer), take bootstrap or bootstrap_expect = 1 \
+         out of its config, move its data directory away and start it again. If this is the only \
+         server, or no leader is left: keep the data directory, start with an empty one and \
+         restore the newest saved snapshot"
     )]
     LogPurged(String),
     /// openraft refused the config, did not start or did not initialise.
@@ -456,11 +459,8 @@ impl Server {
         for line in raft_timings(&cfg).1 {
             tracing::info!("{line}");
         }
-        let raft_dir = cfg
-            .data_dir
-            .as_deref()
-            .ok_or(StartError::NoDataDir)?
-            .join("raft");
+        let data_dir = cfg.data_dir.as_deref().ok_or(StartError::NoDataDir)?;
+        let raft_dir = data_dir.join("raft");
         private_dir(&raft_dir)?;
         let halt = HaltCell::default();
         let machine = Machine::open(
@@ -473,6 +473,10 @@ impl Server {
         .with_verified_peers(opts.tls.as_ref().is_some_and(|t| t.verify_server_hostname))
         .with_snapshot_limits(opts.snapshot_limits);
         let log = RedbLogStore::<TypeConfig>::open(raft_dir.join("raft.redb"))?;
+        // Raft relies on the log, the vote and the pairs, so on the entries that lead to them
+        // outlasting a power loss, once all of them exist.
+        sync_dir(&raft_dir)?;
+        sync_dir(data_dir)?;
         let raft_started = tokio::time::Instant::now();
         // ruling: M4c-Q29.
         let network = StreamNetworkFactory::new(raft_connector(net.clone(), &opts))
@@ -487,6 +491,7 @@ impl Server {
         let raft = Raft::new(opts.node_id, config, network, log, wrapped)
             .await
             .map_err(|e| StartError::Raft(e.to_string()))?;
+        machine.remove_unreadable();
         bootstrap(&raft, &opts).await?;
 
         let replies = Arc::new(Semaphore::new(opts.blocking_reply_budget));
@@ -1176,8 +1181,33 @@ mod tests {
     use unsu_state::KvRead as _;
 
     use super::*;
-    use crate::raft::set_install_delay;
-    use crate::support::{Cluster, Opts, heal, isolate, kv_set, sim, wait_until};
+    use crate::raft::{set_install_delay, set_sync_dir_fails};
+    use crate::support::{
+        Cluster, Opts, PORT, config, env, heal, isolate, kv_set, sim, wait_until,
+    };
+
+    // req: RFT-003, FSM-3
+    #[test]
+    fn a_new_raft_directory_and_its_log_are_synced_before_raft_starts() {
+        // The vote and the log are gone if a power loss takes back the entry of `raft.redb`, or
+        // of `raft/` itself.
+        let mut sim = sim(10);
+        sim.client("s1", async move {
+            for name in ["raft.redb", "raft"] {
+                let tmp = tempfile::tempdir()?;
+                let ids = kiyome_testkit::SeqIdGen::default();
+                let opts = ServerOptions::from_config(config(tmp.path(), "", ""), &ids)?;
+                let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+                set_sync_dir_fails(Some(name));
+                let r = Server::start(kiyome_rpc::TurmoilNet, listener, opts, env(1)).await;
+                set_sync_dir_fails(None);
+                let e = r.err().map(|e| e.to_string());
+                assert_eq!(e.as_deref(), Some("data_dir: sync refused"), "{name}");
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
 
     // req: RFT-003, FSM-3
     #[test]
@@ -1200,11 +1230,7 @@ mod tests {
                 c.propose(&rest, kv_set(&format!("k{i}"), b"v".to_vec()))
                     .await?;
             }
-            wait_until("log purge", || {
-                let leader = c.leader(&rest).and_then(|l| c.server(l));
-                leader.is_some_and(|l| l.metrics().borrow().purged.is_some())
-            })
-            .await?;
+            c.purged_past(&rest, lag).await?;
             // Longer than the test: the install starts and never publishes.
             set_install_delay(Duration::from_hours(1));
             heal(lag, &rest);

@@ -8,11 +8,12 @@ mod machine;
 mod snapshot_buf;
 
 pub use entry::LogEntry;
+pub(crate) use machine::sync_dir;
 pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
 pub use snapshot_buf::SnapshotBuf;
 
 #[cfg(test)]
-pub(crate) use machine::tests::{set_install_delay, set_restore_delay};
+pub(crate) use machine::tests::{set_install_delay, set_restore_delay, set_sync_dir_fails};
 
 use kiyome_raft::openraft::BasicNode;
 use kiyome_snapshot::Limits;
