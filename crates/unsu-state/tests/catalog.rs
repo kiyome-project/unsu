@@ -495,8 +495,10 @@ fn data(snap: &Snapshot) -> &Data {
 #[test]
 fn id_change_follows_the_recorded_table() {
     // server.md §5.6, first table: the stored checks, and whether they refuse another ID.
-    let rows: [(Checks, bool); 6] = [
+    let rows: [(Checks, bool); 7] = [
         (&[("disk", "critical"), ("serfHealth", "passing")], true),
+        // ruling: M4d-Q111
+        (&[("SERFHEALTH", "passing")], true),
         (&[("disk", "passing"), ("serfHealth", "warning")], true),
         (&[("disk", "passing"), ("serfHealth", "critical")], false),
         (&[], false),

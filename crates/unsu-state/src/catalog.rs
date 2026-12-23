@@ -354,7 +354,9 @@ impl Write<'_> {
     /// [`StateError::InsertingNode`] for a refused `ID` ([`ensure_node`](Self::ensure_node)),
     /// [`StateError::InsertingService`] for a service `Meta` over its limits, or
     /// [`StateError::UnknownServiceForCheck`] for a check whose `ServiceID`
-    /// is neither the request's service nor one on the node.
+    /// is neither the request's service nor one on the node, as each is spelled: a request whose
+    /// service is `WEB` and whose check names the stored `web` is refused too, since the service
+    /// is `WEB` by the time the check is written.
     pub fn ensure_registration(&mut self, req: &RegisterRequest) -> Result<(), StateError> {
         if req.node.is_empty() {
             return Err(StateError::MissingNode);
@@ -462,6 +464,7 @@ impl Write<'_> {
         // renamed onto it, whether it has an ID or not ("Further renames", NI-M), and else its ID
         // from another one; an ID in another case is the same (`index-{1,2}.txt`). `Txn` and a node
         // that a registration with `SkipNodeUpdate` creates (NI-M) follow the same rules.
+        // ruling: M4d-Q111: a `serfHealth` in any spelling counts.
         if let Some(old) = &old
             && (renamed.is_some()
                 || !(id.is_empty() || old.id.is_empty() || folds_equal(&old.id, &node.id)))

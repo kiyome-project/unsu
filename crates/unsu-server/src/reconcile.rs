@@ -324,7 +324,9 @@ impl Reconciler {
                     snap.node_service(&m.name, CONSUL_SERVICE)
                         .is_some_and(|c| c.meta == s.meta)
                 })
-                && serf_check(&snap, &m.name).is_some_and(|c| c.status == PASSING);
+                // ruling: M4d-Q111: exact readers such as filters miss another spelling.
+                && serf_check(&snap, &m.name)
+                    .is_some_and(|c| c.status == PASSING && c.check_id == SERF_CHECK);
             if current {
                 return Ok(());
             }
@@ -643,6 +645,7 @@ fn serf_health(m: &MemberView, status: &str, output: &str) -> HealthCheck {
 }
 
 /// The `serfHealth` check of `node`, in any spelling (`server.md` §5.6).
+// ruling: M4d-Q111
 fn serf_check<'a>(snap: &'a Data, node: &'a str) -> Option<&'a Arc<HealthCheck>> {
     snap.node_checks(node)
         .find(|c| folds_equal(&c.check_id, SERF_CHECK))
@@ -1512,6 +1515,36 @@ mod tests {
             assert!(serf_check(&s.reader().snapshot(), "ghost").is_some());
             r.reconcile_all().await;
             assert!(s.reader().snapshot().node("ghost").is_none());
+        });
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn the_spelling_of_serf_health_is_written_back_once() {
+        // ruling: M4d-Q111
+        let c1 = member("c1", MemberStatus::Alive, &[]);
+        with_reconciler(vec![c1], async move |r, s| {
+            r.reconcile_all().await;
+            let respelled = RegisterRequest {
+                node: "c1".into(),
+                skip_node_update: true,
+                check: Some(Box::new(HealthCheck {
+                    check_id: "SERFHEALTH".into(),
+                    status: PASSING.into(),
+                    ..HealthCheck::default()
+                })),
+                ..RegisterRequest::default()
+            };
+            s.propose_own(entry(MessageType::Register, &respelled).unwrap())
+                .await
+                .unwrap();
+            let spelled = || serf_check(&s.reader().snapshot(), "c1").map(|c| c.check_id.clone());
+            assert_eq!(spelled().as_deref(), Some("SERFHEALTH"));
+            for _ in 0..3 {
+                r.reconcile_all().await;
+                assert_eq!(spelled().as_deref(), Some(SERF_CHECK));
+            }
+            assert_eq!(registers(&r).len(), 2);
         });
     }
 

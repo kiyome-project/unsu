@@ -95,6 +95,7 @@ impl Write<'_> {
     // the recorded "unknown KV operation: <verb>" (`txn.json`); none of the others is recorded.
     // ruling: intention ops are not Phase 1 and fail; session ops are not reachable over HTTP
     // (`rpc.md` lists them for `Txn.Apply`): `set` is a create and `delete` a destroy, `get` fails.
+    // ruling: M4d-Q111: the service and check verbs fold IDs as `register` and `deregister` do.
     pub fn txn(&mut self, req: &TxnRequest) -> Result<TxnResults, TxnErrors> {
         let before = self.data().clone();
         let mut results = Vec::new();

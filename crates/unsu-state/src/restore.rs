@@ -268,6 +268,10 @@ fn folded(s: &str) -> u64 {
 /// copy its node's key, so a long name with many checks costs their product (ruling M4d-Q76).
 /// Saturating: past `u64` it is over every budget.
 ///
+/// A repeated record that changes a name, service ID, status or node ID also copies the old value
+/// as a temporary key, which is not counted: each was counted with its own record, so the copies
+/// stay under twice the count.
+///
 /// Replicated semantics: every server decides by this count, and those it calls, whether a
 /// `Restore` entry applies (rulings M4d-Q75, Q80). Servers that count differently answer the same
 /// entry differently, so a change needs a migration plan for mixed-version clusters, as a
