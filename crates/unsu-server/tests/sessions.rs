@@ -28,7 +28,7 @@ const S: Duration = Duration::from_secs(1);
 /// `rpc.md` §6: `Op` 0 saves, 1 restores.
 const SAVE: i64 = 0;
 const RESTORE: i64 = 1;
-/// The config's datacenter (config.md: `datacenter` defaults to `dc1`).
+/// The config's datacenter (config.md §4: `datacenter` defaults to `dc1`).
 const DC: &str = "dc1";
 
 fn three() -> NodeOpts {

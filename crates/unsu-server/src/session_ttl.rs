@@ -61,8 +61,9 @@ struct Shared {
 }
 
 /// Bounds (ruling M4d-Q49): `by_id` and `queue` hold one entry per armed session, at most the
-/// live TTL sessions plus those invalidated since the last resync; `warned` holds IDs of
-/// sessions in the state, pruned to the state at each resync.
+/// live TTL sessions plus those invalidated since the last resync; `pending` holds the expiries
+/// taken from them, and `generations` one entry per armed or pending session; `warned` and
+/// `gave_up` hold IDs of sessions in the state, pruned to the state at each resync.
 #[derive(Default)]
 struct Timers {
     active: bool,
@@ -70,8 +71,16 @@ struct Timers {
     by_id: HashMap<String, (Duration, u32)>,
     /// (deadline, session ID), earliest first.
     queue: BTreeSet<(Duration, String)>,
+    /// The generation of each armed or pending session's last arming (ruling M4d-Q63).
+    generations: HashMap<String, u64>,
+    /// The next generation; kept across terms, so no expiry of an earlier term is current.
+    next_generation: u64,
+    /// Expiries taken by `expired` that have not ended: waiting for a slot or in flight.
+    pending: HashSet<String>,
     /// The sessions whose TTL was logged as not armed.
     warned: HashSet<String>,
+    /// The sessions given up on this term, logged once each (ruling M4d-Q64).
+    gave_up: HashSet<String>,
 }
 
 impl SessionTimers {
@@ -90,7 +99,12 @@ impl SessionTimers {
 
     /// Drops every timer and stops arming.
     pub(crate) fn deactivate(&self) {
-        *self.lock() = Timers::default();
+        let mut t = self.lock();
+        let next_generation = t.next_generation;
+        *t = Timers {
+            next_generation,
+            ..Timers::default()
+        };
     }
 
     /// Arms session `id` at `now + timer_ttl(ttl)`, replacing its deadline (also the renew).
@@ -104,6 +118,9 @@ impl SessionTimers {
         match timer_ttl(ttl) {
             Some(after) => {
                 let due = now.saturating_add(after);
+                let generation = t.next_generation;
+                t.next_generation = generation.wrapping_add(1);
+                t.generations.insert(id.to_owned(), generation);
                 if t.set(id.to_owned(), due, 1) {
                     self.0.earlier.notify_one();
                 }
@@ -123,25 +140,51 @@ impl SessionTimers {
         self.lock().remove(id);
     }
 
-    /// Removes and returns the timers due at `now`, with their attempt number, earliest first.
-    pub(crate) fn expired(&self, now: Duration) -> Vec<(String, u32)> {
+    /// Removes and returns the timers due at `now`, with their attempt number and generation,
+    /// earliest first; each is pending until [`done`](Self::done) or [`retry`](Self::retry).
+    pub(crate) fn expired(&self, now: Duration) -> Vec<(String, u32, u64)> {
         let mut t = self.lock();
         let mut out = Vec::new();
         while t.queue.first().is_some_and(|(due, _)| *due <= now) {
             if let Some((_, id)) = t.queue.pop_first()
                 && let Some((_, attempt)) = t.by_id.remove(&id)
             {
-                out.push((id, attempt));
+                let generation = t.generations.get(&id).copied().unwrap_or_default();
+                t.pending.insert(id.clone());
+                out.push((id, attempt, generation));
             }
         }
         out
     }
 
-    /// After failed attempt `attempt` (from 1), re-arms `id` at `now + 10 s × 2^(attempt − 1)`
-    /// while `attempt < 6` (`server.md` §10); `false` when it gives up.
-    pub(crate) fn retry(&self, id: String, attempt: u32, now: Duration) -> bool {
+    /// Whether the expiry of `id` taken at `generation` still holds: the set is active and `id`
+    /// was not armed since, as by a renew (ruling M4d-Q63).
+    pub(crate) fn current(&self, id: &str, generation: u64) -> bool {
+        let t = self.lock();
+        t.active && t.generations.get(id) == Some(&generation)
+    }
+
+    /// The expiry of `id` ended: proposed, or dropped.
+    pub(crate) fn done(&self, id: &str) {
         let mut t = self.lock();
-        if !t.active || attempt >= INVALIDATE_ATTEMPTS {
+        t.pending.remove(id);
+        t.forget(id);
+    }
+
+    /// After failed attempt `attempt` (from 1) of the expiry taken at `generation`, re-arms `id`
+    /// at `now + 10 s × 2^(attempt − 1)` while `attempt < 6` (`server.md` §10), unless it was
+    /// armed since (ruling M4d-Q63); `false` when it gives up.
+    pub(crate) fn retry(&self, id: String, attempt: u32, generation: u64, now: Duration) -> bool {
+        let mut t = self.lock();
+        if !t.active {
+            return false;
+        }
+        t.pending.remove(&id);
+        if t.generations.get(&id) != Some(&generation) || t.by_id.contains_key(&id) {
+            return true;
+        }
+        if attempt >= INVALIDATE_ATTEMPTS {
+            t.forget(&id);
             return false;
         }
         let doubling = 1_u32
@@ -154,8 +197,16 @@ impl SessionTimers {
         true
     }
 
+    /// Whether `id` was not given up on before this term; logged once per session and term
+    /// (ruling M4d-Q64).
+    pub(crate) fn give_up(&self, id: &str) -> bool {
+        let mut t = self.lock();
+        t.active && t.gave_up.insert(id.to_owned())
+    }
+
     /// Drops the timers whose session `snap` no longer holds, arms its TTL sessions that have
-    /// none, and prunes the warned IDs to it.
+    /// none and no pending expiry (a given-up one too, ruling M4d-Q64), and prunes the warned
+    /// and given-up IDs to it.
     pub(crate) fn resync(&self, snap: &Snapshot, now: Duration) {
         let unarmed: Vec<(String, String)> = {
             let mut t = self.lock();
@@ -172,8 +223,9 @@ impl SessionTimers {
                 t.remove(&id);
             }
             t.warned.retain(|id| snap.session(id).is_some());
+            t.gave_up.retain(|id| snap.session(id).is_some());
             snap.sessions()
-                .filter(|s| !t.by_id.contains_key(&s.id))
+                .filter(|s| !t.by_id.contains_key(&s.id) && !t.pending.contains(&s.id))
                 .map(|s| (s.id.clone(), s.ttl.clone()))
                 .collect()
         };
@@ -201,25 +253,40 @@ impl SessionTimers {
 impl Timers {
     /// Sets `id`'s deadline and attempt, replacing its timer; whether it is now the earliest.
     fn set(&mut self, id: String, due: Duration, attempt: u32) -> bool {
-        self.remove(&id);
+        self.unset(&id);
         self.queue.insert((due, id.clone()));
         self.by_id.insert(id, (due, attempt));
         self.queue.first().is_some_and(|(first, _)| *first == due)
     }
 
+    /// Drops `id`'s timer and, unless its expiry is pending, its generation.
     fn remove(&mut self, id: &str) {
+        self.unset(id);
+        self.forget(id);
+    }
+
+    fn unset(&mut self, id: &str) {
         if let Some((due, _)) = self.by_id.remove(id) {
             self.queue.remove(&(due, id.to_owned()));
+        }
+    }
+
+    /// Drops `id`'s generation once it is neither armed nor pending.
+    fn forget(&mut self, id: &str) {
+        if !self.by_id.contains_key(id) && !self.pending.contains(id) {
+            self.generations.remove(id);
         }
     }
 }
 
 /// Destroys an expired session; [`Server`] proposes it, a fake in unit tests.
 pub(crate) trait Expire: Send + Sync {
-    /// Proposes the destroy of session `id` unless the state no longer holds it.
+    /// Proposes the destroy of session `id` unless the state no longer holds it or its expiry,
+    /// taken at `generation`, is no longer current (ruling M4d-Q63).
     fn destroy<'a>(
         &'a self,
         id: &'a str,
+        generation: u64,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
 }
 
@@ -255,19 +322,26 @@ pub(crate) async fn run(
             resync_at = now.saturating_add(RESYNC_INTERVAL);
         }
         waiting.extend(timers.expired(now));
+        let snap = reader.snapshot();
         while in_flight.len() < EXPIRY_IN_FLIGHT {
-            let Some((id, attempt)) = waiting.pop_front() else {
+            let Some((id, attempt, generation)) = waiting.pop_front() else {
                 break;
             };
-            // ruling: M4d-Q49: a session gone from the state is dropped without a proposal.
-            if reader.snapshot().session(&id).is_none() {
+            // ruling: M4d-Q49: a session gone from the state is dropped without a proposal;
+            // M4d-Q63: so is one renewed since its timer fired.
+            if snap.session(&id).is_none() || !timers.current(&id, generation) {
+                timers.done(&id);
+                tokio::task::yield_now().await;
+                if stop.is_cancelled() {
+                    break;
+                }
                 continue;
             }
             debug!(session = %id, "session expired"); // unsu text
             let expire = Arc::clone(&expire);
             in_flight.spawn(async move {
-                let done = expire.destroy(&id).await;
-                (id, attempt, done)
+                let done = expire.destroy(&id, generation).await;
+                (id, attempt, generation, done)
             });
         }
         let wake = timers.next_deadline().unwrap_or(resync_at).min(resync_at);
@@ -275,14 +349,19 @@ pub(crate) async fn run(
             biased;
             () = stop.cancelled() => break,
             // Any end frees a slot, so the loop runs again.
-            Some(done) = in_flight.join_next() => {
-                if let Ok((id, attempt, Err(e))) = done
-                    && !timers.retry(id.clone(), attempt, clock.monotonic())
-                {
-                    // unsu text
-                    error!(session = %id, error = %e, "session invalidation failed, giving up");
+            // shortcut: a panicked destroy (none can: no panics outside tests) leaves its session
+            // pending, unarmed until the next term.
+            Some(done) = in_flight.join_next() => match done {
+                Ok((id, _, _, Ok(()))) => timers.done(&id),
+                Ok((id, attempt, generation, Err(e))) => {
+                    let now = clock.monotonic();
+                    if !timers.retry(id.clone(), attempt, generation, now) && timers.give_up(&id) {
+                        // unsu text
+                        error!(session = %id, error = %e, "session invalidation failed, giving up");
+                    }
                 }
-            }
+                Err(_) => {}
+            },
             () = timers.earlier() => {}
             () = clock.sleep(wake.saturating_sub(now)) => {}
         }
@@ -291,11 +370,13 @@ pub(crate) async fn run(
 
 impl Expire for Server {
     /// `SessionRequest{Datacenter, Op: "destroy", Session{ID}}` through `propose_checked` with
-    /// the destroy endpoint's existence check (ruling M4d-Q49); counted in
+    /// the destroy endpoint's existence check (ruling M4d-Q49) and the expiry's generation
+    /// (Q63); counted in
     /// [`Server::session_expiries`] when proposed.
     fn destroy<'a>(
         &'a self,
         id: &'a str,
+        generation: u64,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         Box::pin(async move {
             let r = SessionRequest {
@@ -308,8 +389,12 @@ impl Expire for Server {
                 ..SessionRequest::default()
             };
             let entry = crate::endpoints::entry(MessageType::Session, &r).map_err(|e| e.text)?;
-            let checked =
-                self.propose_checked(entry, |snap, _| snap.session(id).map(drop).ok_or(()));
+            let timers = &self.0.session_timers;
+            let checked = self.propose_checked(entry, |snap, _| {
+                // ruling: M4d-Q63: a renew acknowledged before this check wins.
+                let live = snap.session(id).is_some() && timers.current(id, generation);
+                live.then_some(()).ok_or(())
+            });
             match checked.await.map_err(|e| e.to_string())? {
                 Ok(_) => {
                     self.0.session_expiries.fetch_add(1, Ordering::SeqCst);
@@ -388,7 +473,7 @@ mod tests {
         // server.md §6.2, S1
         assert_eq!(t.next_deadline(), Some(20 * S));
         assert_eq!(t.expired(Duration::from_millis(19_999)), []);
-        assert_eq!(t.expired(20 * S), [("s1".to_owned(), 1)]);
+        assert_eq!(t.expired(20 * S), [("s1".to_owned(), 1, 0)]);
         assert_eq!((t.len(), t.next_deadline()), (0, None));
     }
 
@@ -401,7 +486,7 @@ mod tests {
         t.arm("s1", "10s", 12 * S);
         assert_eq!(t.len(), 1);
         assert_eq!(t.expired(Duration::from_millis(31_900)), []);
-        assert_eq!(t.expired(32 * S), [("s1".to_owned(), 1)]);
+        assert_eq!(t.expired(32 * S), [("s1".to_owned(), 1, 1)]);
     }
 
     // req: KV-001, ARC-7
@@ -416,7 +501,7 @@ mod tests {
         t.deactivate();
         assert_eq!((t.len(), t.next_deadline()), (0, None));
         t.arm("s2", "10s", Duration::ZERO);
-        assert!(!t.retry("s3".into(), 1, Duration::ZERO));
+        assert!(!t.retry("s3".into(), 1, 0, Duration::ZERO));
         t.resync(&store(&ids(3, "10s")).snapshot(), Duration::ZERO);
         assert_eq!(t.len(), 0);
     }
@@ -495,15 +580,22 @@ mod tests {
     fn failed_expiry_retries_with_doubling_pauses() {
         let t = active();
         // server.md §10: 6 attempts, a pause of 10 s doubling.
-        for (attempt, pause) in (1..=5).zip([10, 20, 40, 80, 160]) {
-            let id = format!("s{attempt}");
-            assert!(t.retry(id.clone(), attempt, Duration::ZERO));
+        for attempt in 1..=6 {
+            t.arm(&format!("s{attempt}"), "1h", Duration::ZERO);
+        }
+        let taken = t.expired(Duration::from_hours(2));
+        for ((id, _, generation), (attempt, pause)) in
+            taken.into_iter().zip((1..=6).zip([10, 20, 40, 80, 160]))
+        {
+            assert!(t.retry(id.clone(), attempt, generation, Duration::ZERO));
             let due = t.lock().by_id[&id];
             assert_eq!(due, (pause * S, attempt + 1), "attempt {attempt}");
         }
-        assert!(!t.retry("s6".into(), 6, Duration::ZERO));
+        assert!(!t.retry("s6".into(), 6, 5, Duration::ZERO));
         assert_eq!(t.len(), 5);
-        assert_eq!(t.expired(10 * S), [("s1".to_owned(), 2)]);
+        // Nothing is left pending: the given-up one and the re-armed ones are done.
+        assert!(t.lock().pending.is_empty());
+        assert_eq!(t.expired(10 * S), [("s1".to_owned(), 2, 0)]);
     }
 
     // req: KV-001, ARC-7
@@ -516,7 +608,37 @@ mod tests {
         t.arm("s1", "10s", Duration::ZERO);
         assert_eq!(t.len(), 1);
         assert_eq!(t.lock().queue.len(), 1);
-        assert_eq!(t.expired(20 * S), [("s1".to_owned(), 1)]);
+        assert_eq!(t.expired(20 * S), [("s1".to_owned(), 1, 1)]);
+    }
+
+    // req: KV-001, ARC-7
+    #[test]
+    fn retry_after_a_renew_keeps_the_renewed_timer() {
+        let t = active();
+        t.arm("s1", "10s", Duration::ZERO);
+        let [(id, attempt, generation)] = t.expired(20 * S).try_into().unwrap();
+        // ruling: M4d-Q63: renewed while its destroy was in flight.
+        t.arm("s1", "10s", 21 * S);
+        assert!(!t.current("s1", generation));
+        assert!(t.retry(id, attempt, generation, 22 * S));
+        assert_eq!(t.lock().by_id["s1"], (41 * S, 1));
+        assert!(t.lock().pending.is_empty());
+    }
+
+    // req: KV-001, ARC-7
+    #[test]
+    fn resync_does_not_re_arm_a_pending_expiry() {
+        let store = store(&[("s1".to_owned(), "10s")]);
+        let t = SessionTimers::default();
+        t.activate(&store.reader(), Duration::ZERO);
+        let [(id, _, generation)] = t.expired(20 * S).try_into().unwrap();
+        t.resync(&store.snapshot(), 21 * S);
+        assert_eq!(t.len(), 0);
+        assert!(t.current(&id, generation));
+        t.done(&id);
+        // Once it ended, the resync arms it again.
+        t.resync(&store.snapshot(), 22 * S);
+        assert_eq!(t.len(), 1);
     }
 
     /// Destroys that start, count, and end only when a permit is added.
@@ -529,6 +651,7 @@ mod tests {
         fn destroy<'a>(
             &'a self,
             _id: &'a str,
+            _generation: u64,
         ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
             Box::pin(async move {
                 self.started.fetch_add(1, Ordering::SeqCst);
@@ -592,6 +715,7 @@ mod tests {
         fn destroy<'a>(
             &'a self,
             id: &'a str,
+            _generation: u64,
         ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
             self.0.lock().unwrap().push(id.to_owned());
             Box::pin(async { Err("no quorum".to_owned()) })
@@ -601,6 +725,7 @@ mod tests {
     // req: KV-001, ARC-7
     #[tokio::test]
     async fn failed_expiry_gives_up_after_six_attempts_and_a_gone_session_proposes_nothing() {
+        // ruling: M4d-Q64: retried by the next resync, the ERROR once per session and term.
         let mut store = store(&[("a".to_owned(), "10s"), ("b".to_owned(), "10s")]);
         let failing = Arc::new(Failing::default());
         let clock = FakeClock::default();
@@ -627,12 +752,83 @@ mod tests {
         }
         assert_eq!(*failing.0.lock().unwrap(), ["a"; 6]);
         assert_eq!(timers.len(), 0);
+        // 330 s: the resync at 360 s arms it again; it gives up again at 690 s.
+        for _ in 0..40 {
+            clock.advance(10 * S);
+            until(|| true).await;
+        }
+        assert_eq!(*failing.0.lock().unwrap(), ["a"; 12]);
         let gave_up = logs
             .lines()
             .into_iter()
             .filter(|l| l.contains("session invalidation failed, giving up"))
             .count();
         assert_eq!(gave_up, 1);
+        stop.cancel();
+        task.await.unwrap();
+    }
+
+    /// One destroy, held until `release`, that then proposes only if its expiry is current,
+    /// as [`Server`]'s check does.
+    struct Held {
+        timers: SessionTimers,
+        started: Semaphore,
+        release: Semaphore,
+        proposed: Mutex<Vec<bool>>,
+    }
+
+    impl Expire for Held {
+        fn destroy<'a>(
+            &'a self,
+            id: &'a str,
+            generation: u64,
+        ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
+            Box::pin(async move {
+                self.started.add_permits(1);
+                self.release.acquire().await.unwrap().forget();
+                let current = self.timers.current(id, generation);
+                self.proposed.lock().unwrap().push(current);
+                Ok(())
+            })
+        }
+    }
+
+    // req: KV-001, ARC-7
+    #[tokio::test]
+    async fn renew_after_the_timer_fired_keeps_the_session() {
+        let store = store(&[("s1".to_owned(), "10s")]);
+        let clock = FakeClock::default();
+        let (timers, stop) = (SessionTimers::default(), CancellationToken::new());
+        let held = Arc::new(Held {
+            timers: timers.clone(),
+            started: Semaphore::new(0),
+            release: Semaphore::new(0),
+            proposed: Mutex::default(),
+        });
+        let task = tokio::spawn(run(
+            timers.clone(),
+            Arc::clone(&held) as Arc<dyn Expire>,
+            store.reader(),
+            Arc::new(clock.clone()),
+            stop.clone(),
+        ));
+        until(|| timers.len() == 1).await;
+        clock.advance(20 * S);
+        until(|| held.started.available_permits() == 1).await;
+        held.started.acquire().await.unwrap().forget();
+        // ruling: M4d-Q63: the renew is acknowledged before the proposal.
+        timers.arm("s1", "10s", clock.monotonic());
+        held.release.add_permits(1);
+        until(|| !held.proposed.lock().unwrap().is_empty()).await;
+        assert_eq!(*held.proposed.lock().unwrap(), [false]);
+        assert_eq!(timers.next_deadline(), Some(40 * S));
+        // The renewed timer fires and, unrenewed, proposes.
+        clock.advance(20 * S);
+        until(|| held.started.available_permits() == 1).await;
+        held.started.acquire().await.unwrap().forget();
+        held.release.add_permits(1);
+        until(|| held.proposed.lock().unwrap().len() == 2).await;
+        assert_eq!(*held.proposed.lock().unwrap(), [false, true]);
         stop.cancel();
         task.await.unwrap();
     }
