@@ -8,8 +8,8 @@ mod machine;
 mod snapshot_buf;
 
 pub use entry::LogEntry;
-pub(crate) use machine::sync_dir;
 pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
+pub(crate) use machine::{logged, sync_dir};
 pub use snapshot_buf::SnapshotBuf;
 
 #[cfg(test)]

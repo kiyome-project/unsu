@@ -63,6 +63,12 @@ const STAGING: &str = "staging";
 /// addresses of usual length.
 const REFUSAL_LOGGED: usize = 512; // unsu value
 
+/// `text`, which can hold a catalog write's name, ID and address whole, as it is logged: cut at
+/// [`REFUSAL_LOGGED`]. Log it with `?`: a name may hold control characters.
+pub(crate) fn logged(text: &str) -> String {
+    format!("{text:.REFUSAL_LOGGED$}")
+}
+
 /// The first reason the machine halted (FSM-2). Clones share it.
 #[derive(Debug, Clone)]
 pub struct HaltCell(Arc<(OnceLock<String>, watch::Sender<bool>)>);
@@ -593,10 +599,8 @@ impl Machine {
                 if let Applied::Error(error) = &applied
                     && error.starts_with(INSERTING_NODE)
                 {
-                    // server.md §5.6: on every server. Cut, as it holds the request's name, ID and
-                    // address whole; `?`: a name may hold control characters.
-                    let error = format!("{error:.REFUSAL_LOGGED$}");
-                    tracing::warn!(?error, "node registration refused"); // unsu text
+                    // server.md §5.6: on every server.
+                    tracing::warn!(error = ?logged(error), "node registration refused"); // unsu text
                 }
                 applied
             }

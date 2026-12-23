@@ -22,6 +22,7 @@ use crate::endpoints::entry;
 use crate::gossip::{GossipEvent, MemberView, UNSU_TAG};
 use crate::health::{SerfState, serf_state};
 use crate::leader::{LeaderState, Members};
+use crate::raft::logged;
 use crate::server::Server;
 
 /// How often every member is reconciled; the timer is armed again after each reconcile.
@@ -220,7 +221,7 @@ impl Reconciler {
                 continue;
             }
             if let Err(e) = self.deregister(&node, "reaped").await {
-                error!(member = %node, error = %e, "failed to reconcile member");
+                error!(member = %node, error = ?logged(&e), "failed to reconcile member");
             }
         }
     }
@@ -239,7 +240,7 @@ impl Reconciler {
         members
             .iter()
             .filter(|now| folds_equal(&now.name, &m.name) && now.status == MemberStatus::Alive)
-            .any(|now| another || id(now) == id(m))
+            .any(|now| another || folds_equal(&id(now), &id(m)))
     }
 
     /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
@@ -259,7 +260,7 @@ impl Reconciler {
             MemberStatus::Leaving | MemberStatus::None => Ok(()),
         };
         if let Err(e) = done {
-            error!(member = %m.name, error = %e, "failed to reconcile member"); // server.md §5
+            error!(member = %m.name, error = ?logged(&e), "failed to reconcile member"); // server.md §5
         }
     }
 
@@ -1465,6 +1466,55 @@ mod tests {
             r.reconcile_all().await;
             assert!(s.reader().snapshot().node("C1").is_none());
         });
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_member_id_in_another_case_is_the_same() {
+        // server.md §5.6, `index-{1,2}.txt`.
+        with_reconciler(vec![], async move |_, s| {
+            let with_id = |status, id: &str| {
+                let mut m = member("c1", status, &[]);
+                m.tags.insert("id".into(), id.into());
+                m
+            };
+            let id = "00000000-0000-4000-8000-00000000abcd";
+            let now = with_id(MemberStatus::Alive, &id.to_uppercase());
+            let r = Reconciler::new(s.clone(), Arc::new(Fake(vec![now].into())));
+            r.handle(&with_id(MemberStatus::Alive, id), false).await;
+            r.handle(&with_id(MemberStatus::Left, id), false).await;
+            assert!(s.reader().snapshot().node("c1").is_some());
+        });
+    }
+
+    // req: RFT-004, ARC-6
+    #[test]
+    fn a_refused_member_is_logged_cut_and_escaped() {
+        let logs = with_reconciler(vec![], async move |r, s| {
+            let stored = RegisterRequest {
+                node: "c1".into(),
+                id: "i1".into(),
+                address: format!("a\nforged{}", "x".repeat(100_000)),
+                check: Some(Box::new(HealthCheck {
+                    check_id: SERF_CHECK.into(),
+                    status: PASSING.into(),
+                    ..HealthCheck::default()
+                })),
+                ..RegisterRequest::default()
+            };
+            s.propose_own(entry(MessageType::Register, &stored).unwrap())
+                .await
+                .unwrap();
+            r.handle(&member("c1", MemberStatus::Alive, &[]), false)
+                .await;
+        });
+        let lines = logs.lines();
+        let refused: Vec<_> = lines
+            .iter()
+            .filter(|l| l.contains("failed to reconcile member"))
+            .collect();
+        assert_eq!(refused.len(), 1);
+        assert!(refused[0].contains(r"(a\nforgedxxx") && refused[0].len() < 1000);
     }
 
     // req: RFT-004

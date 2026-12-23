@@ -764,7 +764,8 @@ impl Data {
     // `unsu-fsm`'s `tests/copy_bytes.rs` compares them. The counts are replicated semantics:
     // another copy here needs a migration plan before they change.
     pub(crate) fn put_node(&mut self, k: String, id: String, node: Arc<Node>) {
-        if let Some(old) = self.nodes.get(&k) {
+        // The same ID is overwritten below, without a copy that `node_copy_bytes` does not count.
+        if let Some(old) = self.nodes.get(&k).filter(|n| !folds_equal(&n.id, &id)) {
             self.nodes_by_id.remove(&fold(&old.id));
         }
         if !id.is_empty() {

@@ -60,6 +60,23 @@ fn measure(l: Lens) -> (u64, u64) {
     (dhat::HeapStats::get().total_bytes - before, counted)
 }
 
+/// As [`measure`], for `record(l)` after another record of the same node, as every service and
+/// check has one.
+fn measure_again(l: Lens) -> (u64, u64) {
+    let mut restore = Restore::new();
+    restore.register(record(l)).unwrap();
+    let req = RegisterRequest {
+        service: None,
+        check: None,
+        checks: None,
+        ..record(l)
+    };
+    let counted = register_copy_bytes(&req);
+    let before = dhat::HeapStats::get().total_bytes;
+    restore.register(req).unwrap();
+    (dhat::HeapStats::get().total_bytes - before, counted)
+}
+
 // req: SNAP-001, ARC-6
 #[test]
 fn register_copies_what_the_count_says() {
@@ -154,4 +171,10 @@ fn register_copies_what_the_count_says() {
         assert!(counted_b > counted_a, "{name}");
         assert_eq!(b - a, counted_b - counted_a, "{name}");
     }
+    let long_id = Lens {
+        node_id: 1010,
+        ..base
+    };
+    let ((a, counted_a), (b, counted_b)) = (measure_again(base), measure_again(long_id));
+    assert_eq!(b - a, counted_b - counted_a, "node ID again");
 }
