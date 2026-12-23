@@ -39,6 +39,7 @@ use kiyome_raft::openraft::{
     SnapshotMeta, StorageError, StorageIOError, StoredMembership,
 };
 use kiyome_snapshot::{Configuration, EndError, Server, check_archive_end};
+use tokio::sync::watch;
 use unsu_fsm::{
     Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SnapshotError,
     prepare_restore, save_snapshot,
@@ -58,20 +59,33 @@ const KEEP: usize = 2;
 const STAGING: &str = "staging";
 
 /// The first reason the machine halted (FSM-2). Clones share it.
-#[derive(Debug, Clone, Default)]
-pub struct HaltCell(Arc<OnceLock<String>>);
+#[derive(Debug, Clone)]
+pub struct HaltCell(Arc<(OnceLock<String>, watch::Sender<bool>)>);
+
+impl Default for HaltCell {
+    fn default() -> Self {
+        Self(Arc::new((OnceLock::new(), watch::Sender::new(false))))
+    }
+}
 
 impl HaltCell {
     /// Why the machine halted, if it did.
     #[must_use]
     pub fn get(&self) -> Option<&str> {
-        self.0.get().map(String::as_str)
+        self.0.0.get().map(String::as_str)
+    }
+
+    /// Turns `true` once the machine halted (ruling M4d-Q16).
+    pub(crate) fn watch(&self) -> watch::Receiver<bool> {
+        self.0.1.subscribe()
     }
 
     /// Records `reason` unless a reason is recorded already.
     fn set(&self, reason: String) {
         // The first reason stays.
-        let _ = self.0.set(reason);
+        if self.0.0.set(reason).is_ok() {
+            self.0.1.send_replace(true);
+        }
     }
 }
 
@@ -211,6 +225,8 @@ pub struct Machine {
     /// Whether Raft peers are authenticated servers (ruling M4c-Q53).
     verified_peers: bool,
     halt: HaltCell,
+    /// The user `Restore` entries installed since the open (ruling M4d-Q17).
+    restores: Arc<watch::Sender<u64>>,
     clock: Arc<dyn Clock>,
     writer: Arc<dyn SnapshotWriter>,
 }
@@ -262,6 +278,7 @@ impl Machine {
             limits,
             verified_peers: false,
             halt,
+            restores: Arc::new(watch::Sender::new(0)),
             clock,
             writer: Arc::new(ConsulArchive),
         };
@@ -417,6 +434,13 @@ impl Machine {
             save_snapshot(&snap, Vec::new(), &archive, millis / 1000)?,
             index,
         ))
+    }
+
+    /// Counts the user `Restore` entries installed since the open, a replay of the log
+    /// included; a refused one does not count (ruling M4d-Q17).
+    #[must_use]
+    pub fn restores(&self) -> watch::Receiver<u64> {
+        self.restores.subscribe()
     }
 
     /// The open staging of a user restore, as its ID and length (ruling M4c-Q91).
@@ -597,6 +621,9 @@ impl Machine {
             Ok(prepared) => install(&mut inner, log_id.index, prepared)?,
             Err(e) => Applied::Error(e.to_string()),
         };
+        if matches!(applied, Applied::None) {
+            self.restores.send_modify(|n| *n = n.wrapping_add(1));
+        }
         Ok(commit(&mut inner, log_id, applied))
     }
 

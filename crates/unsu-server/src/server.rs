@@ -433,7 +433,7 @@ impl Server {
         let replies = Arc::new(Semaphore::new(opts.blocking_reply_budget));
         let forward = forwarder(net.clone(), &cfg, opts.tls.as_ref(), Arc::clone(&replies));
         let server = Self(Arc::new(Inner {
-            leadership: leadership(&raft),
+            leadership: leadership(&raft, halt.watch()),
             raft,
             machine,
             halt,
@@ -608,11 +608,18 @@ impl Server {
     }
 
     /// `Some(term)` while this server leads in `term` and has applied the term's first entry;
-    /// `None` otherwise (ronin's leadership rule). A term rather than a flag, so losing and
-    /// regaining leadership between two looks is seen.
+    /// `None` otherwise (ronin's leadership rule), and for good once it halted (ruling
+    /// M4d-Q16). A term rather than a flag, so losing and regaining leadership between two
+    /// looks is seen.
     #[must_use]
     pub fn leadership(&self) -> watch::Receiver<Option<u64>> {
         self.0.leadership.clone()
+    }
+
+    /// The user restores installed here since the start (ruling M4d-Q17).
+    #[must_use]
+    pub fn restores(&self) -> watch::Receiver<u64> {
+        self.0.machine.restores()
     }
 
     /// Stops accepting, drains the RPC port for up to `performance.leave_drain_time` (ruling
@@ -669,16 +676,21 @@ async fn bootstrap(raft: &Raft<TypeConfig>, opts: &ServerOptions) -> Result<(), 
 }
 
 /// The leadership signal of [`Server::leadership`], following `raft`'s metrics until Raft
-/// stops; then `None`.
-fn leadership(raft: &Raft<TypeConfig>) -> watch::Receiver<Option<u64>> {
+/// stops or the machine halts (ruling M4d-Q16); then `None`.
+fn leadership(
+    raft: &Raft<TypeConfig>,
+    mut halted: watch::Receiver<bool>,
+) -> watch::Receiver<Option<u64>> {
     let (tx, rx) = watch::channel(None);
     let mut metrics = raft.metrics();
     tokio::spawn(async move {
-        loop {
+        while !*halted.borrow() {
             let now = leading(&metrics.borrow_and_update());
             tx.send_if_modified(|was| std::mem::replace(was, now) != now);
-            if metrics.changed().await.is_err() {
-                break;
+            tokio::select! {
+                changed = metrics.changed() => if changed.is_err() { break },
+                // A halt is for good; a closed cell means the machine is gone.
+                _ = halted.wait_for(|h| *h) => break,
             }
         }
         tx.send_replace(None);

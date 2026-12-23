@@ -1,5 +1,7 @@
 //! Server leader loops and endpoints; see `docs/spec/03-architecture.md` section 2.
 //!
+//! - [`ServerNode`]: the server, the gossip pools and the leader subsystems under one
+//!   supervisor.
 //! - [`Server`]: the Raft node over the state machine, the RPC port and the propose lane.
 //! - [`raft`]: the state machine, the log entry and the frame limits.
 //!
@@ -156,7 +158,9 @@ mod endpoints;
 mod forward;
 mod gossip;
 mod grpc_conn;
+mod leader;
 mod listen;
+mod node;
 mod propose;
 pub mod raft;
 mod restore;
@@ -170,6 +174,7 @@ pub use gossip::{
     EVENT_BUFFER, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG, gossip_options,
     lan_timings, serf_timings, server_tags, wan_timings,
 };
+pub use node::{GossipSockets, NodeOptions, ServerNode};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
 pub use server::{Bootstrap, Server, ServerOptions, StartError};
