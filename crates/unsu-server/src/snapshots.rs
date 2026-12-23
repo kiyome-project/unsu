@@ -16,7 +16,7 @@ use kiyome_raft::openraft::error::Fatal;
 use kiyome_raft::openraft::{BasicNode, LogId, RaftMetrics};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-use unsu_fsm::SavedSize;
+use unsu_fsm::{SavedSize, SnapshotError};
 
 use crate::raft::MachineError;
 use crate::server::{Server, ServerOptions};
@@ -112,9 +112,15 @@ pub(crate) async fn run<T, F>(
                     }
                 }
                 // unsu text
-                Ok(Err(e)) => tracing::error!(
-                    "snapshot not built: {e}; the log keeps growing until the state fits"
-                ),
+                Ok(Err(e)) => {
+                    let until = match e {
+                        MachineError::Snapshot(SnapshotError::SaveTooLarge { .. }) => {
+                            "the state fits"
+                        }
+                        _ => "a later build succeeds",
+                    };
+                    tracing::error!("snapshot not built: {e}; the log keeps growing until {until}");
+                }
                 Err(e) => tracing::error!("snapshot size check failed: {e}"),
             }
         }
@@ -133,7 +139,6 @@ mod tests {
     use std::time::Duration;
 
     use kiyome_raft::openraft::CommittedLeaderId;
-    use unsu_fsm::SnapshotError;
 
     use super::*;
     use crate::support::capture;
@@ -234,6 +239,27 @@ mod tests {
                 .iter()
                 .any(|l| l.contains("the log keeps growing until the state fits"))
         );
+        stop.cancel();
+        task.await.unwrap();
+    }
+
+    // req: RFT-003, ARC-6
+    #[tokio::test]
+    async fn a_check_that_fails_otherwise_does_not_blame_the_size() {
+        let (tx, rx) = watch::channel(RaftMetrics::new_initial(1));
+        tx.send_modify(|m| m.last_applied = Some(LogId::new(CommittedLeaderId::new(1, 1), 9)));
+        let fits: Fits = Arc::new(|| Err(std::io::Error::other("no staging").into()));
+        let logs = capture::Logs::default();
+        let stop = CancellationToken::new();
+        let task = tokio::spawn(tracing::instrument::WithSubscriber::with_subscriber(
+            run(rx, 10, fits, || std::future::ready(Ok(())), stop.clone()),
+            logs.clone(),
+        ));
+        until(|| !logs.lines().is_empty()).await;
+        let text = "snapshot not built: snapshot directory: no staging; the log keeps growing \
+                    until a later build succeeds";
+        let lines = logs.lines();
+        assert!(lines[0].contains(text), "{lines:?}");
         stop.cancel();
         task.await.unwrap();
     }

@@ -1377,6 +1377,130 @@ async fn oversize_build_without_a_pair_before_is_an_error() {
     assert_eq!(pairs(tmp.path()), Vec::<String>::new());
 }
 
+/// Fails every write, after some bytes, as a full disk does.
+struct FullDisk;
+
+impl SnapshotWriter for FullDisk {
+    fn write(
+        &self,
+        _: &unsu_state::Snapshot,
+        _: &kiyome_snapshot::SnapshotMeta,
+        out: &mut std::fs::File,
+    ) -> Result<(), SnapshotError> {
+        std::io::Write::write_all(out, b"part").unwrap();
+        let full = std::io::Error::from(ErrorKind::StorageFull);
+        Err(SnapshotError::Archive(full.into()))
+    }
+}
+
+// req: RFT-003, FSM-2
+#[tokio::test]
+async fn a_build_that_cannot_write_answers_the_pair_before() {
+    // An error would stop Raft (final review M6); openraft ignores a pair it has.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let first = m.build_snapshot().await.unwrap().meta;
+    let before = pairs(tmp.path());
+    m.apply(vec![kv_set(3, "b")]).await.unwrap();
+    let mut full = m.clone().with_writer(Arc::new(FullDisk));
+    assert_eq!(full.build_snapshot().await.unwrap().meta, first);
+    // As the trigger does it, with a checked capture.
+    full.check_build().unwrap();
+    assert_eq!(full.build_snapshot().await.unwrap().meta, first);
+    // Nothing is left behind to fill the disk further.
+    assert_eq!(pairs(tmp.path()), before);
+    // A staging that cannot be read back fails after the archive is written.
+    let p = thirds(&small_archive());
+    m.apply(vec![part(4, ID, &p, 0)]).await.unwrap();
+    std::fs::write(tmp.path().join("staging"), b"").unwrap();
+    assert_eq!(m.build_snapshot().await.unwrap().meta, first);
+    std::fs::remove_file(tmp.path().join("staging")).unwrap();
+    // So does one that cannot be opened, in the capture.
+    assert_eq!(m.build_snapshot().await.unwrap().meta, first);
+    assert_eq!(pairs(tmp.path()), before);
+}
+
+// req: RFT-003, FSM-2
+#[tokio::test]
+async fn a_build_that_cannot_write_without_a_pair_before_is_an_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock()).with_writer(Arc::new(FullDisk));
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let err = m.build_snapshot().await.unwrap_err();
+    assert!(err.to_string().contains("no storage space"), "{err}");
+    assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+}
+
+/// Builds `m`'s kept capture and returns the snapshot's log index.
+async fn build_kept(m: &mut Machine) -> Option<u64> {
+    let built = m.build_snapshot().await.unwrap();
+    built.meta.last_log_id.map(|id| id.index)
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn a_kept_capture_built_after_an_install_stays_older() {
+    // ruling: M4d-Q80: the pair number is the capture's, so the installed pair stays newest.
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    a.apply(vec![membership(1), kv_set(2, "a"), kv_set(3, "b")])
+        .await
+        .unwrap();
+    let installed = a.build_snapshot().await.unwrap();
+    let mut b = open(b_dir.path(), clock());
+    b.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    b.check_build().unwrap();
+    transfer(installed, &mut b).await.unwrap();
+    assert_eq!(build_kept(&mut b).await, Some(2));
+    let current = b.get_current_snapshot().await.unwrap().unwrap();
+    assert_eq!(current.meta.last_log_id, Some(log_id(3)));
+    drop(b);
+    assert_eq!(open(b_dir.path(), clock()).applied(), Some(log_id(3)));
+}
+
+// req: RFT-003, SNAP-001
+#[tokio::test]
+async fn a_kept_capture_replays_a_restore_and_later_stagings() {
+    // ruling: M4d-Q80: captured with two of three parts staged; then the third, the restore and
+    // another staging change the state, `base` and the staging file.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let archive = small_archive();
+    let p = thirds(&archive);
+    m.apply(vec![
+        membership(1),
+        kv_set(2, "a"),
+        part(3, ID, &p, 0),
+        part(4, ID, &p, 1),
+    ])
+    .await
+    .unwrap();
+    let staged = m.staged();
+    m.check_build().unwrap();
+    let tail = || {
+        vec![
+            part(5, ID, &p, 2),
+            restore(6, ID, archive.len()),
+            part(7, ID + 1, &p, 0),
+        ]
+    };
+    m.apply(tail()).await.unwrap();
+    assert_eq!(build_kept(&mut m).await, Some(4));
+    let stage = std::fs::read(tmp.path().join(&ends(tmp.path(), ".stage")[0])).unwrap();
+    assert_eq!(stage, [&p[0][..], &p[1][..]].concat());
+    // A restart from the pair and the log after it reaches the same state.
+    let live = (m.staged(), m.base(), (**m.reader().snapshot()).clone());
+    drop(m);
+    let mut m = open(tmp.path(), clock());
+    assert_eq!((m.applied(), m.staged()), (Some(log_id(4)), staged));
+    m.apply(tail()).await.unwrap();
+    assert_eq!(
+        (m.staged(), m.base(), (**m.reader().snapshot()).clone()),
+        live
+    );
+}
+
 /// A Register record (`snapshot.md` §6) of node `n` with `meta` entries of `NodeMeta` and
 /// `checks` checks; each check record of a save repeats the node's fields. The node is stored
 /// once, so the restore holds about the archive's size: only the save would repeat it.

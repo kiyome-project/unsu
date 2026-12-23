@@ -124,9 +124,7 @@ impl SnapshotWriter for ConsulArchive {
         // ruling: M4d-Q75: a state past the apply ceiling is refused before it is built; the
         // backstop of the size check before each build (Q77).
         let ceiling = APPLY_RESTORE_LIMITS;
-        save_snapshot(snap, out, meta, millis.unwrap_or(0) / 1000, ceiling)
-            .map(drop)
-            .inspect_err(|e| tracing::error!("snapshot not built: {e}"))
+        save_snapshot(snap, out, meta, millis.unwrap_or(0) / 1000, ceiling).map(drop)
     }
 }
 
@@ -271,8 +269,8 @@ impl Machine {
     /// snapshots it builds.
     ///
     /// # Errors
-    /// [`MachineError`] when the directory cannot be read, or no pair in it
-    /// loads.
+    /// [`MachineError`] when the directory cannot be read or synced, or no
+    /// pair in it loads.
     pub fn open(
         dir: &Path,
         limits: RestoreLimits,
@@ -283,6 +281,9 @@ impl Machine {
         tidy(dir)?;
         // ruling: M4c-Q104: the loaded pair brings its own.
         remove_if_exists(&dir.join(STAGING))?;
+        // A pair renamed just before a crash may not be on disk yet, and Raft purges the log up
+        // to the pair loaded here.
+        sync_dir(dir)?;
         let pairs = pairs(dir)?;
         let fsm = Fsm::new();
         let machine = Self {
@@ -717,6 +718,50 @@ impl Machine {
         Ok(size)
     }
 
+    /// Writes `pending`, or the current state if it fits the limits, as the next pair; see
+    /// [`write_pair`](Self::write_pair). A build that fails answers the newest pair before it,
+    /// if there is one, and leaves no files.
+    fn build(&self, pending: Option<Captured>) -> Result<(Meta, Vec<u8>), MachineError> {
+        let mut n = None;
+        let built = pending
+            .map_or_else(
+                || {
+                    let captured = self.capture()?;
+                    captured.check(self.snapshot_limits)?;
+                    Ok(captured)
+                },
+                Ok,
+            )
+            .and_then(|captured| {
+                n = Some(captured.n);
+                self.write_pair(captured)
+            });
+        let e = match built {
+            Ok(pair) => return Ok(pair),
+            Err(e) => e,
+        };
+        // The failed pair first: its renames may not be on disk, so it must not be answered.
+        let discarded = n.is_none_or(|n| self.discard(n).is_ok());
+        if discarded && let Ok(Some(newest)) = self.newest() {
+            // unsu text
+            tracing::error!("snapshot not built: {e}; keeping the one before");
+            return Ok(newest);
+        }
+        tracing::error!("snapshot not built: {e}"); // unsu text
+        Err(e)
+    }
+
+    /// Removes what a failed write or publish left of pair `n`, its `.json` first.
+    fn discard(&self, n: u64) -> io::Result<()> {
+        let _files = lock(&self.files);
+        for ext in ["json", "snap", "stage"] {
+            let file = path(&self.dir, n, ext);
+            remove_if_exists(&file)?;
+            remove_if_exists(&tmp(&file))?;
+        }
+        Ok(())
+    }
+
     /// Writes and publishes `captured` as its pair; returns its metadata and its data, the
     /// archive and then any staged bytes.
     fn write_pair(&self, captured: Captured) -> Result<(Meta, Vec<u8>), MachineError> {
@@ -764,7 +809,7 @@ impl Machine {
                 fs::rename(tmp(&to), to)?;
             }
         }
-        File::open(&self.dir)?.sync_all()?;
+        sync_dir(&self.dir)?;
         for old in pairs(&self.dir)?.iter().rev().skip(KEEP) {
             fs::remove_file(path(&self.dir, *old, "json"))?;
             fs::remove_file(path(&self.dir, *old, "snap"))?;
@@ -1001,6 +1046,13 @@ fn write_synced(
     Ok(file.sync_all()?)
 }
 
+/// Syncs `dir`, so the renames and removals in it outlast a power loss.
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    tests::sync_dir_result()?;
+    File::open(dir)?.sync_all()
+}
+
 /// The numbers of the complete snapshot pairs in `dir`, oldest first.
 fn pairs(dir: &Path) -> io::Result<Vec<u64>> {
     let mut pairs = Vec::new();
@@ -1051,33 +1103,17 @@ impl RaftSnapshotBuilder<TypeConfig> for Machine {
     /// the current one.
     ///
     /// Without a capture it takes the current state and checks it here. When that is too
-    /// large it answers the newest published pair, which openraft ignores: an error would
-    /// stop Raft.
+    /// large, or the pair cannot be written (a full disk), it answers the newest published
+    /// pair, which openraft ignores: an error would stop Raft.
     async fn build_snapshot(&mut self) -> Result<Snapshot<TypeConfig>, StorageError<u128>> {
         let pending = lock(&self.pending).take();
-        let checked = pending.is_some();
-        let captured = pending
-            .map_or_else(|| self.capture(), Ok)
-            .map_err(|e| write_error(&e))?;
         let this = self.clone();
         // Off the apply path, outside every lock until the pair is published.
-        let (meta, data) = tokio::task::spawn_blocking(move || {
-            if !checked && let Err(e) = captured.check(this.snapshot_limits) {
-                if matches!(e, SnapshotError::SaveTooLarge { .. })
-                    && let Some(newest) = this.newest()?
-                {
-                    // unsu text
-                    tracing::error!("snapshot not built: {e}; keeping the one before");
-                    return Ok(newest);
-                }
-                return Err(e.into());
-            }
-            this.write_pair(captured)
-        })
-        .await
-        .map_err(|e| MachineError::Io(io::Error::other(e)))
-        .and_then(|r| r)
-        .map_err(|e| write_error(&e))?;
+        let (meta, data) = tokio::task::spawn_blocking(move || this.build(pending))
+            .await
+            .map_err(|e| MachineError::Io(io::Error::other(e)))
+            .and_then(|r| r)
+            .map_err(|e| write_error(&e))?;
         Ok(Snapshot {
             meta,
             snapshot: Box::new(SnapshotBuf::from_vec(data)),
@@ -1188,6 +1224,7 @@ pub(crate) mod tests {
     use unsu_fsm::DEFAULT_RESTORE_LIMITS;
 
     use super::*;
+    use crate::support::capture;
 
     /// The thread the last `Restore` decode ran on.
     static DECODE_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
@@ -1224,6 +1261,18 @@ pub(crate) mod tests {
 
     pub(crate) fn raw_ceiling() -> Option<u64> {
         RAW_CEILING.with(Cell::get)
+    }
+
+    thread_local! {
+        /// Whether syncing a directory fails on this thread.
+        static SYNC_DIR_FAILS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(crate) fn sync_dir_result() -> io::Result<()> {
+        if SYNC_DIR_FAILS.with(Cell::get) {
+            return Err(io::Error::other("sync refused"));
+        }
+        Ok(())
     }
 
     /// Makes each `Restore` apply on this thread wait `d` after its decode.
@@ -1267,6 +1316,73 @@ pub(crate) mod tests {
         assert_eq!(out[1].applied, Applied::None);
         let decoded_on = lock(&DECODE_THREAD).take();
         assert!(decoded_on.is_some_and(|t| t != std::thread::current().id()));
+    }
+
+    /// A machine in `dir` that applied blank entries up to `index`.
+    async fn applied_to(dir: &Path, index: u64) -> Machine {
+        let mut m = Machine::open(
+            dir,
+            DEFAULT_RESTORE_LIMITS,
+            HaltCell::default(),
+            Arc::new(FakeClock::default()),
+        )
+        .unwrap();
+        let blank = |index| Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Blank,
+        };
+        m.apply((1..=index).map(blank).collect::<Vec<_>>())
+            .await
+            .unwrap();
+        m
+    }
+
+    // req: RFT-003, FSM-3
+    #[tokio::test]
+    async fn open_syncs_the_directory_before_it_trusts_a_pair() {
+        // A process crash between a pair's rename and the directory sync leaves a pair that a
+        // power loss could still take back; the log must not be purged up to it.
+        let tmp = tempfile::tempdir().unwrap();
+        let mut m = applied_to(tmp.path(), 2).await;
+        m.build_snapshot().await.unwrap();
+        drop(m);
+        let open = || {
+            Machine::open(
+                tmp.path(),
+                DEFAULT_RESTORE_LIMITS,
+                HaltCell::default(),
+                Arc::new(FakeClock::default()),
+            )
+        };
+        SYNC_DIR_FAILS.with(|c| c.set(true));
+        let refused = open().map(|m| m.applied()).map_err(|e| e.to_string());
+        SYNC_DIR_FAILS.with(|c| c.set(false));
+        assert_eq!(refused, Err("snapshot directory: sync refused".to_owned()));
+        assert_eq!(open().unwrap().applied().map(|id| id.index), Some(2));
+    }
+
+    // req: RFT-003, FSM-3
+    #[tokio::test]
+    async fn a_pair_whose_publish_failed_is_not_answered() {
+        // The failed pair's rename may not be on disk, so the log must not be purged up to it.
+        let tmp = tempfile::tempdir().unwrap();
+        let mut m = applied_to(tmp.path(), 2).await;
+        let (first, _) = m.build(None).unwrap();
+        let next = Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), 3),
+            payload: EntryPayload::Blank,
+        };
+        m.apply(vec![next]).await.unwrap();
+        SYNC_DIR_FAILS.with(|c| c.set(true));
+        let logs = capture::Logs::default();
+        let answered = tracing::subscriber::with_default(logs.clone(), || m.build(None));
+        SYNC_DIR_FAILS.with(|c| c.set(false));
+        assert_eq!(answered.unwrap().0, first);
+        let text = "snapshot not built: snapshot directory: sync refused; keeping the one before";
+        let lines = logs.lines();
+        assert!(matches!(&lines[..], [l] if l.contains(text)), "{lines:?}");
+        assert_eq!(m.newest().unwrap().unwrap().0, first);
+        assert_eq!(m.build(None).unwrap().0.last_log_id.unwrap().index, 3);
     }
 
     // req: SNAP-001, ARC-6
