@@ -206,7 +206,8 @@ fn reencoded_size_per_element_is_bounded() {
             1,
         )
         .unwrap();
-        let saved = save_snapshot(&fsm.snapshot(), Vec::new(), &meta, 0, u64::MAX).unwrap();
+        let saved =
+            save_snapshot(&fsm.snapshot(), Vec::new(), &meta, 0, NO_RESTORE_LIMITS).unwrap();
         let (out_units, out_bytes) = cost(&read_archive(saved.as_slice()).unwrap().state_bin);
 
         eprintln!(
@@ -309,7 +310,7 @@ fn saved_size_is_the_size_of_the_save() {
     for (name, kind, records) in cases {
         let (prepared, fsm) = restored(kind, &records);
         let snap = fsm.snapshot();
-        let saved = save_snapshot(&snap, Vec::new(), &meta(), 0, u64::MAX).unwrap();
+        let saved = save_snapshot(&snap, Vec::new(), &meta(), 0, NO_RESTORE_LIMITS).unwrap();
         let (units, bytes) = cost(&read_archive(saved.as_slice()).unwrap().state_bin);
         assert_eq!(
             saved_size(&snap, 1).unwrap(),
@@ -338,13 +339,24 @@ fn saved_size_is_the_size_of_the_save() {
         let mut fsm = Fsm::new();
         let m = fsm.restore(archive.as_slice()).unwrap();
         let snap = fsm.snapshot();
-        let saved = save_snapshot(&snap, Vec::new(), &m, 0, u64::MAX).unwrap();
+        let saved = save_snapshot(&snap, Vec::new(), &m, 0, NO_RESTORE_LIMITS).unwrap();
         let (units, bytes) = cost(&read_archive(saved.as_slice()).unwrap().state_bin);
         assert_eq!(
             saved_size(&snap, m.index).unwrap(),
             SavedSize { units, bytes },
             "{dir}"
         );
+    }
+}
+
+/// Restore limits of `max_elements` units and `state_bin` bytes.
+fn limits(max_elements: u64, state_bin: u64) -> RestoreLimits {
+    RestoreLimits {
+        archive: kiyome_snapshot::Limits {
+            state_bin,
+            small_member: 1 << 20,
+        },
+        max_elements,
     }
 }
 
@@ -356,13 +368,6 @@ fn restore_that_saves_over_its_limits_is_refused() {
     for (name, records) in amplifying(256) {
         let (prepared, _) = restored(M::Register, &records);
         let size = prepared.check_saved(NO_RESTORE_LIMITS).unwrap();
-        let limits = |max_elements, state_bin| RestoreLimits {
-            archive: kiyome_snapshot::Limits {
-                state_bin,
-                small_member: 1 << 20,
-            },
-            max_elements,
-        };
         let at = prepared
             .check_saved(limits(size.units, size.bytes))
             .unwrap();
@@ -387,28 +392,78 @@ fn restore_that_saves_over_its_limits_is_refused() {
 
 // req: SNAP-001, ARC-6
 #[test]
-fn save_over_its_limit_fails_before_writing() {
-    // ruling: M4d-Q75.
+fn save_over_its_limits_fails_before_writing() {
+    // ruling: M4d-Q75: over either bound, the ones an install is held to.
     let (_, records) = amplifying(256).swap_remove(0);
     let (_, fsm) = restored(M::Register, &records);
     let snap = fsm.snapshot();
     let size = saved_size(&snap, 1).unwrap();
+    for over in [
+        limits(u64::MAX, size.bytes - 1),
+        limits(size.units - 1, u64::MAX),
+    ] {
+        let mut out = Vec::new();
+        let err = save_snapshot(&snap, &mut out, &meta(), 0, over).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "snapshot state.bin would be {} bytes and {} elements, over the save limit of \
+                 {} bytes and {} elements",
+                size.bytes, size.units, over.archive.state_bin, over.max_elements
+            )
+        );
+        assert_eq!(out, Vec::<u8>::new());
+    }
     let mut out = Vec::new();
-    let err = save_snapshot(&snap, &mut out, &meta(), 0, size.bytes - 1).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        format!(
-            "snapshot state.bin would be {} bytes, over the save limit of {} bytes",
-            size.bytes,
-            size.bytes - 1
-        )
-    );
-    assert_eq!(out, Vec::<u8>::new());
-    save_snapshot(&snap, &mut out, &meta(), 0, size.bytes).unwrap();
+    save_snapshot(&snap, &mut out, &meta(), 0, limits(size.units, size.bytes)).unwrap();
     assert_eq!(
         read_archive(out.as_slice()).unwrap().state_bin.len() as u64,
         size.bytes
     );
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn restore_copies_are_charged_to_the_byte_budget() {
+    // ruling: M4d-Q76: each check copies its record's node name (and the check key holds it
+    // twice more, the service index once more). A 128 KiB name with 1024 checks would copy
+    // 512 MiB; with a budget of 4 MiB it is refused before any copy, at the first record.
+    let name = "x".repeat(128 << 10);
+    let checks: Vec<Json> = (0..1024)
+        .map(|i| json!({"CheckID": format!("c{i}")}))
+        .collect();
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, 1).unwrap();
+    let record = json!({"Node": name, "Checks": checks});
+    StateBin::write_record(
+        &mut bin,
+        M::Register.id(),
+        &kiyome_codec::to_vec(&record).unwrap(),
+    );
+    let archive = write_archive(Vec::new(), &meta(), &bin, 0).unwrap();
+    let budget = limits(1 << 22, 4 << 20);
+    let err = prepare_restore(archive.as_slice(), budget).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "snapshot restore copies more than 4194304 bytes of names into its records \
+         (limits.restore_max_bytes)"
+    );
+    // Within budget: 1024 checks × (4 × 128 KiB + ...) is about 512 MiB of copies.
+    let copies = unsu_state::register_copy_bytes(
+        &kiyome_codec::from_slice(&kiyome_codec::to_vec(&record).unwrap()).unwrap(),
+    );
+    assert!(copies > 512 << 20 && copies < 513 << 20, "{copies}");
+    // A short name with the same checks fits.
+    let mut bin = Vec::new();
+    StateBin::write_header(&mut bin, 1).unwrap();
+    let record = json!({"Node": "n", "Checks": (0..1024).map(|i| json!({"CheckID": format!("c{i}")})).collect::<Vec<_>>()});
+    StateBin::write_record(
+        &mut bin,
+        M::Register.id(),
+        &kiyome_codec::to_vec(&record).unwrap(),
+    );
+    let archive = write_archive(Vec::new(), &meta(), &bin, 0).unwrap();
+    prepare_restore(archive.as_slice(), budget).unwrap();
 }
 
 /// Whether a restore of `n` units and [`RESTORE_USER_MAX_BYTES`] re-encodes within the apply

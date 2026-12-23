@@ -18,7 +18,7 @@ pub struct RaftTimings {
     pub election_max_ms: u64,
     /// `max(N × 200 ms, 1 s)` (ruling M4c-Q29).
     pub install_snapshot_timeout_ms: u64,
-    /// `raft_snapshot_threshold` (§9.2), for `LogsSinceLast`.
+    /// `raft_snapshot_threshold` (§9.2): the entries between snapshot builds (ruling M4d-Q77).
     pub snapshot_threshold: u64,
     /// `raft_trailing_logs` (§9.2), for `max_in_snapshot_log_to_keep`.
     pub trailing_logs: u64,

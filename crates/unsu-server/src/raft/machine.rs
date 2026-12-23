@@ -120,8 +120,9 @@ impl SnapshotWriter for ConsulArchive {
             .rsplit('-')
             .next()
             .and_then(|m| m.parse::<u64>().ok());
-        // ruling: M4d-Q75: a state past the apply ceiling is refused before it is built.
-        let ceiling = APPLY_RESTORE_LIMITS.archive.state_bin;
+        // ruling: M4d-Q75: a state past the apply ceiling is refused before it is built; the
+        // backstop of the size check before each build (Q77).
+        let ceiling = APPLY_RESTORE_LIMITS;
         save_snapshot(snap, out, meta, millis.unwrap_or(0) / 1000, ceiling)
             .map(drop)
             .inspect_err(|e| tracing::error!("snapshot not built: {e}"))
@@ -444,7 +445,7 @@ impl Machine {
                 Vec::new(),
                 &archive,
                 millis / 1000,
-                APPLY_RESTORE_LIMITS.archive.state_bin,
+                APPLY_RESTORE_LIMITS,
             )?,
             index,
         ))

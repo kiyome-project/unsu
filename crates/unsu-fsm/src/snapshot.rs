@@ -18,7 +18,9 @@ use kiyome_codec::{Budget, Options};
 use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
-use unsu_state::{KvRead, Restore, Snapshot, Store, index_records, node_record};
+use unsu_state::{
+    KvRead, Restore, Snapshot, Store, index_records, node_record, register_copy_bytes,
+};
 use unsu_structs::{Coordinates, IndexEntry};
 
 use crate::apply::{Fsm, MessageType};
@@ -144,14 +146,32 @@ pub enum SnapshotError {
         /// The limit it exceeded.
         limit: u64,
     },
-    /// A state whose `state.bin` would be longer than a save's limit (ruling M4d-Q75).
+    /// A restore whose records copy more bytes of strings (a node's name into each of its
+    /// checks and services, and their indexes) than its byte budget (ruling M4d-Q76).
+    // unsu text: names the config key, as `TooLarge` does.
+    #[error(
+        "snapshot restore copies more than {limit} bytes of names into its records \
+         (limits.restore_max_bytes)"
+    )]
+    CopiesTooLarge {
+        /// The budget, [`Limits::state_bin`].
+        limit: u64,
+    },
+    /// A state whose `state.bin` would be over a save's limits (ruling M4d-Q75).
     // unsu text
-    #[error("snapshot state.bin would be {bytes} bytes, over the save limit of {limit} bytes")]
+    #[error(
+        "snapshot state.bin would be {bytes} bytes and {units} elements, over the save limit of \
+         {max_bytes} bytes and {max_elements} elements"
+    )]
     SaveTooLarge {
+        /// The saved records' restore units.
+        units: u64,
         /// The `state.bin` length.
         bytes: u64,
-        /// The limit.
-        limit: u64,
+        /// The units limit.
+        max_elements: u64,
+        /// The bytes limit.
+        max_bytes: u64,
     },
     /// A restore whose state would save as more units or bytes than the limits
     /// [`PreparedRestore::check_saved`] was given (ruling M4d-Q75).
@@ -179,13 +199,35 @@ fn decode<T: DeserializeOwned>(kind: u8, raw: &[u8]) -> Result<T, SnapshotError>
     kiyome_codec::from_slice(raw).map_err(|source| SnapshotError::Decode { kind, source })
 }
 
-/// Files one record into `r`.
-fn restore_record(r: &mut Restore, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
+/// The bytes of strings a restore may copy beyond its records' own, and how many are left
+/// (ruling M4d-Q76).
+struct Copies {
+    limit: u64,
+    used: u64,
+}
+
+/// Files one record into `r`; a Register record's copies are charged to `copies` first.
+fn restore_record(
+    r: &mut Restore,
+    kind: u8,
+    raw: &[u8],
+    copies: &mut Copies,
+) -> Result<(), SnapshotError> {
     if kind >= ENTERPRISE {
         return Err(SnapshotError::Enterprise(kind));
     }
     match MessageType::from_id(kind) {
-        Some(M::Register) => r.register(decode(kind, raw)?),
+        Some(M::Register) => {
+            let req = decode(kind, raw)?;
+            // ruling: M4d-Q76: refused before the copies are made.
+            copies.used = copies.used.saturating_add(register_copy_bytes(&req));
+            if copies.used > copies.limit {
+                return Err(SnapshotError::CopiesTooLarge {
+                    limit: copies.limit,
+                });
+            }
+            r.register(req);
+        }
         Some(M::Kvs) => r.kv(decode(kind, raw)?),
         Some(M::Session) => r.session(decode(kind, raw)?),
         Some(M::Tombstone) => r.tombstone(decode(kind, raw)?),
@@ -405,27 +447,45 @@ pub fn saved_size(snap: &Snapshot, last_index: u64) -> Result<SavedSize, Snapsho
     Ok(size)
 }
 
-/// Writes `snap` as a snapshot archive to `out`; [`Fsm::save`] with the point-in-time state
-/// given, so a caller can take the [`Snapshot`] on the apply path and write it elsewhere.
-/// A `state.bin` longer than `max_bytes` is refused before it is built ([`saved_size`];
-/// ruling M4d-Q75).
+/// [`saved_size`] of `snap` with `LastIndex` `last_index`, refused when it is over `limits`:
+/// more units than `max_elements` or more bytes than `archive.state_bin`, the bounds an
+/// install of the snapshot is held to (rulings M4d-Q75, Q77).
 ///
 /// # Errors
-/// As [`Fsm::save`], and [`SnapshotError::SaveTooLarge`] over `max_bytes`.
+/// [`SnapshotError::SaveTooLarge`] over `limits`; [`SnapshotError::Encode`] if an object does
+/// not encode.
+pub fn check_save(
+    snap: &Snapshot,
+    last_index: u64,
+    limits: RestoreLimits,
+) -> Result<SavedSize, SnapshotError> {
+    let size = saved_size(snap, last_index)?;
+    if size.units > limits.max_elements || size.bytes > limits.archive.state_bin {
+        return Err(SnapshotError::SaveTooLarge {
+            units: size.units,
+            bytes: size.bytes,
+            max_elements: limits.max_elements,
+            max_bytes: limits.archive.state_bin,
+        });
+    }
+    Ok(size)
+}
+
+/// Writes `snap` as a snapshot archive to `out`; [`Fsm::save`] with the point-in-time state
+/// given, so a caller can take the [`Snapshot`] on the apply path and write it elsewhere.
+/// A state over `limits` ([`check_save`]) is refused before `state.bin` is built (ruling
+/// M4d-Q75).
+///
+/// # Errors
+/// As [`Fsm::save`], and [`SnapshotError::SaveTooLarge`] over `limits`.
 pub fn save_snapshot<W: Write>(
     snap: &Snapshot,
     out: W,
     meta: &SnapshotMeta,
     mtime: u64,
-    max_bytes: u64,
+    limits: RestoreLimits,
 ) -> Result<W, SnapshotError> {
-    let size = saved_size(snap, meta.index)?;
-    if size.bytes > max_bytes {
-        return Err(SnapshotError::SaveTooLarge {
-            bytes: size.bytes,
-            limit: max_bytes,
-        });
-    }
+    let size = check_save(snap, meta.index, limits)?;
     let mut bin = Vec::with_capacity(usize::try_from(size.bytes).unwrap_or(0));
     StateBin::write_header(&mut bin, meta.index).map_err(SnapshotError::Encode)?;
     records(snap, &mut bin)?;
@@ -446,7 +506,8 @@ impl Fsm {
     /// they keep the order they were restored in, but records of different
     /// types that were interleaved in the restored file are regrouped.
     ///
-    /// No size limit: the server saves through [`save_snapshot`] with the apply ceiling.
+    /// No size limit ([`NO_RESTORE_LIMITS`]): the server saves through [`save_snapshot`] with
+    /// the apply ceiling.
     ///
     /// # Errors
     /// [`SnapshotError::Archive`] if writing fails, [`SnapshotError::Encode`]
@@ -460,7 +521,7 @@ impl Fsm {
         meta: &SnapshotMeta,
         mtime: u64,
     ) -> Result<W, SnapshotError> {
-        save_snapshot(&self.snapshot(), out, meta, mtime, u64::MAX)
+        save_snapshot(&self.snapshot(), out, meta, mtime, NO_RESTORE_LIMITS)
     }
 
     /// Replaces the state with a snapshot archive's, at the archive's
@@ -593,9 +654,14 @@ pub fn prepare_restore<R: Read>(
         charge(rec.kind, rec.raw, &mut budget, limits.max_elements)?;
     }
     let mut restore = Restore::new();
+    // ruling: M4d-Q76: the copies share the byte budget of `state.bin`.
+    let mut copies = Copies {
+        limit: limits.archive.state_bin,
+        used: 0,
+    };
     for rec in records {
         let rec = rec?;
-        restore_record(&mut restore, rec.kind, rec.raw)?;
+        restore_record(&mut restore, rec.kind, rec.raw, &mut copies)?;
     }
     Ok(PreparedRestore {
         restore,

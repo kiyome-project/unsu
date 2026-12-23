@@ -161,6 +161,65 @@ fn lagging_follower_catches_up_from_a_consul_format_snapshot() {
     sim.run().unwrap();
 }
 
+// req: RFT-003, ARC-6
+#[test]
+fn state_over_the_snapshot_limits_is_not_built_and_the_cluster_runs_on() {
+    // ruling: M4d-Q77: limits of 1 unit and 1 byte make every state too large to save, so no
+    // build is triggered: no server stops, the log keeps growing, and each server logs one
+    // ERROR per threshold of entries.
+    let logs = support::capture::Logs::default();
+    let mut sim = sim(120);
+    let tiny = unsu_fsm::RestoreLimits {
+        archive: kiyome_snapshot::Limits {
+            state_bin: 1,
+            small_member: 1,
+        },
+        max_elements: 1,
+    };
+    let opts = Opts {
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        snapshot_limits: Some(tiny),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let applied = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let seen = std::sync::Arc::clone(&applied);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&c.all()).await?;
+        // Past the first threshold of 10 entries: at least one refusal per server.
+        for i in 0..12 {
+            c.propose(&c.all(), kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        let data = c.converged(&c.all()).await?;
+        assert!(data.kv_get("k11").0.is_some());
+        for i in c.all() {
+            let s = c.server(i).unwrap();
+            assert_eq!(s.halted(), None, "s{i}");
+            let m = s.metrics();
+            let m = m.borrow();
+            assert!(m.snapshot.is_none() && m.purged.is_none(), "s{i}: {m:?}");
+            let next = m.last_applied.map_or(0, |l| l.index + 1);
+            seen.fetch_max(next, std::sync::atomic::Ordering::SeqCst);
+        }
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run().unwrap());
+    let refused = logs
+        .lines()
+        .iter()
+        .filter(|l| l.contains("snapshot not built"))
+        .count();
+    // Once per threshold crossing: no more than one per 10 entries on each server.
+    let crossings = applied.load(std::sync::atomic::Ordering::SeqCst) / 10;
+    assert!(
+        (3..=3 * crossings).contains(&(refused as u64)),
+        "{refused} refusals, {crossings} crossings: {:?}",
+        logs.lines()
+    );
+}
+
 // req: RFT-001, WIRE-004
 #[test]
 fn status_peers_follow_the_raft_configuration_order() {

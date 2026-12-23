@@ -37,7 +37,9 @@ use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 use crate::health::HealthState;
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::propose::ProposeError;
-use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
+use crate::raft::{
+    APPLY_RESTORE_LIMITS, HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME,
+};
 use crate::session_ttl::SessionTimers;
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
@@ -73,6 +75,10 @@ pub struct ServerOptions {
     /// The bytes that replies to forwarded blocking reads may hold together (ruling M4c-Q90).
     /// The 32 MiB one client IP may hold (ruling M4d-Q40) does not scale with it.
     pub blocking_reply_budget: usize,
+    /// The size a snapshot must fit before it is built: [`APPLY_RESTORE_LIMITS`], which an
+    /// install is held to (ruling M4d-Q77). Lowered only by tests.
+    #[doc(hidden)]
+    pub snapshot_limits: RestoreLimits,
 }
 
 /// Why a server did not start.
@@ -182,6 +188,7 @@ impl ServerOptions {
             timings: raft_timings(&cfg).0,
             propose_timeout: cfg.performance.rpc_hold_timeout,
             blocking_reply_budget: BLOCKING_REPLY_BUDGET,
+            snapshot_limits: APPLY_RESTORE_LIMITS,
             config: cfg,
         })
     }
@@ -313,7 +320,8 @@ fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
         election_timeout_min: t.election_min_ms,
         election_timeout_max: t.election_max_ms,
         install_snapshot_timeout: t.install_snapshot_timeout_ms,
-        snapshot_policy: SnapshotPolicy::LogsSinceLast(t.snapshot_threshold),
+        // ruling: M4d-Q77: unsu triggers builds itself, after a size check (`snapshots`).
+        snapshot_policy: SnapshotPolicy::Never,
         // ruling: M4c-Q49: a snapshot is at least `threshold` entries after the one before,
         // so this keeps the log back to the older pair, which a fallback replays from.
         max_in_snapshot_log_to_keep: t.trailing_logs.saturating_add(t.snapshot_threshold),
@@ -521,6 +529,8 @@ impl Server {
             server.0.stop.clone(),
         );
         *server.listener() = Some(tokio::spawn(listening));
+        // ruling: M4d-Q77: on every server, until Raft stops or the server does.
+        crate::snapshots::spawn(&server, &opts);
         Ok(server)
     }
 

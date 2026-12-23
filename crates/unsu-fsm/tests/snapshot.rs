@@ -15,7 +15,7 @@ use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde::Serialize;
 use serde_json::Value as Json;
-use unsu_fsm::{DEFAULT_RESTORE_LIMITS, Fsm, RestoreLimits, SnapshotError};
+use unsu_fsm::{DEFAULT_RESTORE_LIMITS, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError};
 use unsu_state::{Data, IndexKey, KvRead, Snapshot, Table};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -1142,7 +1142,8 @@ fn save_snapshot_writes_a_held_state() {
         ),
     )
     .unwrap();
-    let via_fn = unsu_fsm::save_snapshot(&held, Vec::new(), &meta(at), 0, u64::MAX).unwrap();
+    let via_fn =
+        unsu_fsm::save_snapshot(&held, Vec::new(), &meta(at), 0, NO_RESTORE_LIMITS).unwrap();
     let mut again = Fsm::new();
     again.restore(via_fn.as_slice()).unwrap();
     assert!(again.snapshot().kv_get("later").0.is_none());

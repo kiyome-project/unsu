@@ -260,6 +260,8 @@ pub struct Opts {
     pub ids: Option<fn() -> Arc<dyn IdGen>>,
     /// Overrides `ServerOptions::blocking_reply_budget`.
     pub blocking_reply_budget: Option<usize>,
+    /// Overrides `ServerOptions::snapshot_limits`.
+    pub snapshot_limits: Option<unsu_fsm::RestoreLimits>,
     /// Servers advertise [`ip_addr`] rather than [`addr`], so a peer's address names its IP.
     pub ip_addrs: bool,
     /// Further `performance` lines of host `i` at `i - 1`.
@@ -348,6 +350,7 @@ impl Cluster {
             let cfg = config(&cluster.dir(i), &performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
             let reply_budget = opts.blocking_reply_budget;
+            let snapshot_limits = opts.snapshot_limits;
             let ip_addrs = opts.ip_addrs;
             let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
             let tap = Some((
@@ -372,6 +375,9 @@ impl Cluster {
                     }
                     if let Some(b) = reply_budget {
                         opts.blocking_reply_budget = b;
+                    }
+                    if let Some(l) = snapshot_limits {
+                        opts.snapshot_limits = l;
                     }
                     let env = Env::new(
                         Arc::new(c.clocks[i - 1].clone()),

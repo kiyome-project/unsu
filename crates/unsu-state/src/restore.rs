@@ -194,6 +194,50 @@ impl Data {
     }
 }
 
+/// The bytes of strings [`Restore::register`] copies for `req` beyond the record's own: the
+/// node's name into the node and its key; into each service's key and name index (an empty
+/// service ID takes the name); and into each check, its key, its status index and its service
+/// index. A record's checks all copy its node name, so a long name with many checks costs
+/// their product (ruling M4d-Q76). Saturating: past `u64` it is over every budget.
+#[must_use]
+pub fn register_copy_bytes(req: &RegisterRequest) -> u64 {
+    let n = |s: &str| u64::try_from(s.len()).unwrap_or(u64::MAX);
+    let node = n(&req.node);
+    // `Node.node` and the `nodes` key.
+    let mut bytes = node.saturating_mul(2);
+    if let Some(s) = &req.service {
+        let id = if s.id.is_empty() {
+            n(&s.service)
+        } else {
+            n(&s.id)
+        };
+        let filled = if s.id.is_empty() { n(&s.service) } else { 0 };
+        // `put_service`: the key and its copy in `services_by_name`, and the name.
+        let copies = node
+            .saturating_add(id)
+            .saturating_mul(2)
+            .saturating_add(n(&s.service))
+            .saturating_add(filled);
+        bytes = bytes.saturating_add(copies);
+    }
+    for c in req
+        .check
+        .iter()
+        .map(|c| &**c)
+        .chain(req.checks.iter().flatten())
+    {
+        // `HealthCheck.node`, then in `put_check` the key, its copy, the service index and the
+        // status.
+        let copies = node
+            .saturating_mul(4)
+            .saturating_add(n(&c.check_id).saturating_mul(3))
+            .saturating_add(n(&c.service_id))
+            .saturating_add(n(&c.status));
+        bytes = bytes.saturating_add(copies);
+    }
+    bytes
+}
+
 /// The node-only Register record of `n` (§6): its node fields, with no `Service` or `Check`.
 /// [`Data::register_records`] repeats it in each of the node's service and check records.
 #[must_use]
