@@ -620,7 +620,7 @@ mod tests {
             start!("add", |s| s.add_nonvoter(8, "192.0.2.8:8300".into()));
             start!("readdress", |s| s
                 .readdress_learner(7, "192.0.2.9:8300".into()));
-            start!("promote", |s| s.promote(BTreeMap::new()));
+            start!("promote", |s| s.promote(BTreeMap::new));
             start!("remove", |s| s.remove_server(9));
             tokio::time::sleep(Duration::from_secs(8)).await;
             // ruling M4d-Q82: past the propose timeout (7 s), none has ended or proposed.

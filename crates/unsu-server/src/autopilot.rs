@@ -2,7 +2,7 @@
 //! writes the default configuration once, unless one is stored (ruling M4d-Q54); `autopilot`
 //! promotes stable learners and removes dead servers every 10 s (rulings M4d-Q56, Q57).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -211,13 +211,11 @@ pub(crate) async fn run(
     stop.run_until_cancelled(ticks).await;
 }
 
-/// Promotes, in one change, every learner [`promotions`] gives (`server.md` §9.5), each bound to
-/// the address its health was judged at (ruling M4d-Q71). Caught-up is read at the tick.
-async fn promote(server: &Server, clock: &dyn Clock, started: Duration) {
-    // Before the health is read, so a transfer does not make it stale.
-    server.unpaused().await;
+/// What [`promotions`] gives now: the stored config, the health loop's last tick, the learners
+/// and what they hold of the log are read at the call.
+fn due_now(server: &Server, clock: &dyn Clock, started: Duration) -> Vec<ServerHealth> {
     let config = stored_config(server);
-    let health = server.health_state();
+    let mut health = server.health_state();
     let (learners, caught) = {
         let m = server.metrics();
         let m = m.borrow();
@@ -235,16 +233,27 @@ async fn promote(server: &Server, clock: &dyn Clock, started: Duration) {
         clock.monotonic(),
         started,
     );
-    if ids.is_empty() {
+    health.servers.retain(|s| ids.contains(&s.id));
+    health.servers
+}
+
+/// Promotes, in one change, every learner [`promotions`] gives (`server.md` §9.5), each bound to
+/// the address its health was judged at (ruling M4d-Q71). They are judged again under the
+/// membership lock, so one that failed during the wait for it or for a transfer stays a learner.
+async fn promote(server: &Server, clock: &dyn Clock, started: Duration) {
+    if due_now(server, clock, started).is_empty() {
         return;
     }
-    let mut pairs = BTreeMap::new();
-    for s in health.servers.iter().filter(|s| ids.contains(&s.id)) {
-        let id = uuid::Uuid::from_u128(s.id);
-        info!(id = %id, name = %s.name, address = %s.addr, "Promoting server"); // server.md §9.5
-        pairs.insert(s.id, s.addr.clone());
-    }
-    if let Err(e) = server.promote(pairs).await {
+    let judged = || {
+        let due = due_now(server, clock, started).into_iter();
+        due.map(|s| {
+            let id = uuid::Uuid::from_u128(s.id);
+            info!(id = %id, name = %s.name, address = %s.addr, "Promoting server"); // server.md §9.5
+            (s.id, s.addr)
+        })
+        .collect()
+    };
+    if let Err(e) = server.promote(judged).await {
         // unsu text
         warn!(error = %e, "failed to promote servers");
     }
@@ -1021,6 +1030,67 @@ mod tests {
 
     // req: RFT-005
     #[test]
+    fn a_pause_holds_back_a_prune_past_its_confirmation() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let dead = others(&s)[0];
+            let lan = observed(&s, &[dead], &[dead], &[]);
+            let last = last_index(&s);
+            tokio::join!(prune(&s, &*lan, Steps::All), async {
+                // The prune is confirming the leadership now, a round trip.
+                s.0.transfers.send_modify(|t| t.running = true);
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                // ruling M4d-Q82
+                assert_eq!(lan.out(), [] as [String; 0]);
+                assert_eq!(last_index(&s), last);
+                s.0.transfers.send_modify(|t| t.running = false);
+            });
+            assert_eq!(lan.out(), [format!("s{dead}")]);
+            assert!(!is_member(&s, dead));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_learner_that_died_meanwhile_is_not_promoted() {
+        use kiyome_raft::openraft::ChangeMembers;
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            c.converged(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let (dies, lives) = (others(&s)[0], others(&s)[1]);
+            let demote = ChangeMembers::RemoveVoters(BTreeSet::from([dies, lives]));
+            s.0.raft.change_membership(demote, true).await?;
+            observed(&s, &[], &[], &[]);
+            // The change that promotes both waits for the lock.
+            let held = s.membership_lock().lock().await;
+            let clock = SimClock::new(0);
+            tokio::join!(promote(&s, &clock, clock.monotonic()), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                for e in &mut s.0.health.lock().unwrap().servers {
+                    e.healthy = e.id != dies;
+                }
+                drop(held);
+            });
+            // The re-review's R2.
+            assert_eq!(others(&s), [lives]);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
     fn a_quiet_cluster_confirms_no_leadership() {
         let mut sim = sim(60);
         let c = Cluster::start(&mut sim, 3, &by_ip());
@@ -1125,7 +1195,7 @@ mod tests {
         }
     }
 
-    /// Two learners, stable from 0 s and from 5 s of autopilot's time. The tick at 10 s waits
+    /// Two learners, stable from 0 s and from 8 s of autopilot's time. The tick at 10 s waits
     /// for the membership lock until 16 s. The wall clock jumps by `jump` seconds before that
     /// tick and again within it. The first is promoted at that tick, the second at the next, at
     /// 20 s.
@@ -1147,7 +1217,7 @@ mod tests {
             let lan = observed(&s, &[], &[], &[]);
             for e in &mut s.0.health.lock().unwrap().servers {
                 e.stable_since = crate::health::go_now(&clock);
-                e.stable_from = at(if e.id == second { 5 } else { 0 });
+                e.stable_from = at(if e.id == second { 8 } else { 0 });
             }
             let start = tokio::time::Instant::now();
             let until = |t: u64| tokio::time::sleep_until(start + at(t));

@@ -959,18 +959,19 @@ impl Server {
         member.then_some(async move { raft.change_membership(change, false).await })
     }
 
-    /// Makes voters, in one `AddVoterIds` change, those of `learners` (node ID to the address
-    /// they were judged at) that are still learners at that address once the membership lock is
-    /// held (rulings M4d-Q56, Q71); none left changes nothing.
+    /// Makes voters, in one `AddVoterIds` change, those of `judged` (node ID to the address they
+    /// were judged at) that are learners at that address (rulings M4d-Q56, Q71). `judged` runs
+    /// once the membership lock is held; none changes nothing.
     ///
     /// # Errors
     /// As [`Server::add_nonvoter`].
     pub(crate) async fn promote(
         &self,
-        learners: BTreeMap<u128, String>,
+        judged: impl FnOnce() -> BTreeMap<u128, String>,
     ) -> Result<(), MembershipError> {
         let raft = self.0.raft.clone();
         self.change(|| {
+            let learners = judged();
             let ids: BTreeSet<u128> = {
                 let metrics = self.0.raft.metrics();
                 let m = metrics.borrow();
@@ -1299,7 +1300,7 @@ mod tests {
                     .find(|n| n.id == id)
                     .unwrap()
                     .addr;
-                async move { s.promote(BTreeMap::from([(id, at)])).await }
+                async move { s.promote(|| BTreeMap::from([(id, at)])).await }
             });
             tokio::time::sleep(Duration::from_millis(10)).await;
             let readdress = tokio::spawn({
@@ -1317,6 +1318,33 @@ mod tests {
                 Err(MembershipError::Refused("a voter's address is not changed"))
             );
             assert_eq!(s.membership_of(id), (true, true));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_pause_that_begins_in_the_wait_for_the_lock_is_waited_for() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let held = s.membership_lock().lock().await;
+            let (added, ()) = tokio::join!(s.add_nonvoter(7, "192.0.2.7:8300".into()), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                s.0.transfers.send_modify(|t| t.running = true);
+                drop(held);
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                // ruling M4d-Q82: nor does it hold the lock.
+                assert_eq!(s.membership_of(7), (false, false));
+                assert!(s.membership_lock().try_lock().is_ok());
+                s.0.transfers.send_modify(|t| t.running = false);
+            });
+            added?;
+            assert_eq!(s.membership_of(7), (true, false));
             Ok(())
         });
         sim.run().unwrap();
@@ -1353,12 +1381,12 @@ mod tests {
             assert_eq!(s.membership_of(moved), (true, false));
             // ruling M4d-Q71: `gone` is removed after it was judged; `moved` still promotes.
             s.remove_server(gone).await?;
-            s.promote(others.clone()).await?;
+            s.promote(|| others.clone()).await?;
             assert_eq!(s.membership_of(moved), (true, true));
             assert_eq!(s.membership_of(gone), (false, false));
             // A learner judged at another address than it is at now is not promoted.
             demote(BTreeSet::from([moved])).await?;
-            s.promote(BTreeMap::from([(moved, "192.0.2.9:8300".to_owned())]))
+            s.promote(|| BTreeMap::from([(moved, "192.0.2.9:8300".to_owned())]))
                 .await?;
             assert_eq!(s.membership_of(moved), (true, false));
             Ok(())
