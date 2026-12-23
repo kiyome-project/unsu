@@ -89,6 +89,11 @@ pub(crate) struct Forwarder<N: Net> {
 // ruling: M4d-Q34
 const OTHERS_IDLE: Duration = Duration::from_secs(10);
 
+/// The largest reply a [`Forward::call_to`] session takes (unsu value): its one caller reads
+/// `Status.Peers`, a few hundred bytes, from any member that claims to be a server.
+// ruling: M4d-Q47
+const OTHERS_MAX_VALUE: usize = 64 << 10;
+
 /// The pools of one leader; each pool holds one session to it.
 struct Pools<N: Net> {
     addr: String,
@@ -231,6 +236,7 @@ pub(crate) fn forwarder<N: Net>(
         ..p.clone()
     };
     let others = PoolConfig {
+        max_value: OTHERS_MAX_VALUE,
         max_streams: 1,
         idle_timeout: OTHERS_IDLE,
         ..p.clone()

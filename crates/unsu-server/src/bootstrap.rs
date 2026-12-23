@@ -28,6 +28,11 @@ const PEERS_PAUSES: [Duration; 3] = [
     Duration::from_secs(4),
 ];
 
+/// The decode budget of a `Status.Peers` reply, in `kiyome_codec` units (unsu value): a
+/// member that claims to be a server answers it, and bootstrap only asks whether it is empty.
+// ruling: M4d-Q47
+const PEERS_MAX_ELEMENTS: u64 = 256;
+
 /// What [`expect`] runs with.
 pub(crate) struct ExpectCtx {
     pub(crate) server: Server,
@@ -231,11 +236,18 @@ async fn peers(ctx: &ExpectCtx, dc: &str, addr: &str) -> Option<Vec<String>> {
             .0
             .forward
             .call_to(addr, "Status.Peers", &body, hold);
-        if let Ok(p) = reply.await.map(|r| kiyome_codec::from_slice(&r)) {
-            return p.ok();
+        if let Ok(r) = reply.await {
+            return decode_peers(&r);
         }
         ctx.clock.sleep(*pauses.next()?).await;
     }
+}
+
+/// A `Status.Peers` reply within [`PEERS_MAX_ELEMENTS`]; `None` when it does not decode.
+fn decode_peers(reply: &[u8]) -> Option<Vec<String>> {
+    let mut opts = Options::consul();
+    opts.max_elements = Some(PEERS_MAX_ELEMENTS);
+    kiyome_codec::from_slice_with(reply, opts).ok()
 }
 
 #[cfg(test)]
@@ -270,6 +282,28 @@ mod tests {
             status: MemberStatus::Alive,
             vsn: Vsn([1, 5, 2, 2, 5, 4]),
         }
+    }
+
+    /// A msgpack array of `n` empty strings.
+    fn empty_strings(n: u32) -> Vec<u8> {
+        let mut v = vec![0xdd];
+        v.extend(n.to_be_bytes());
+        v.resize(v.len() + n as usize, 0xa0);
+        v
+    }
+
+    // req: RFT-004
+    #[test]
+    fn peers_replies_decode_within_a_budget() {
+        let peers = vec!["192.0.2.1:8300".to_owned(), "192.0.2.2:8300".to_owned()];
+        let reply = kiyome_codec::to_vec_with(&peers, Options::consul()).unwrap();
+        assert_eq!(decode_peers(&reply), Some(peers));
+        // The array and its elements: 255 fit, 256 do not.
+        assert_eq!(
+            decode_peers(&empty_strings(255)).map(|p| p.len()),
+            Some(255)
+        );
+        assert_eq!(decode_peers(&empty_strings(256)), None);
     }
 
     fn known_of(members: Vec<MemberView>) -> Option<Vec<u128>> {

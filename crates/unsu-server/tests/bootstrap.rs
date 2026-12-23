@@ -12,17 +12,19 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use kiyome_gossip::{Pool, TurmoilTransport};
 use kiyome_raft::openraft::ServerState;
-use kiyome_rpc::TurmoilNet;
+use kiyome_rpc::{SessionConfig, TurmoilNet, serve_session};
 use kiyome_testkit::SeqIdGen;
 use serde_json::Value;
 use support::{
     Cluster, NodeOpts, PORT, Result, SERF_LAN, alive, call, capture, config, env, host, ip_addr,
     node_uuid, sim, until, wait_until, within,
 };
+use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 use unsu_server::{Bootstrap, NodeOptions, Server, ServerOptions, gossip_options};
 
@@ -99,6 +101,46 @@ enum Then {
     /// Serves an empty unsu `Server` on the RPC port from this time on, so it answers
     /// `Status.Peers` with `[]`.
     Serve(Duration),
+    /// Answers every RPC call on the RPC port with an array of 1 Mi empty strings until this
+    /// time, and with an empty array from then on.
+    Crafted(Duration),
+}
+
+/// The RPC router of [`Then::Crafted`].
+#[derive(Clone, Copy)]
+struct Crafted(Duration);
+
+impl kiyome_rpc::Router for Crafted {
+    fn call(
+        &self,
+        _: String,
+        _: Vec<u8>,
+        _: SocketAddr,
+    ) -> impl Future<Output = kiyome_rpc::Reply> + Send {
+        let n: u32 = if turmoil::sim_elapsed().unwrap_or_default() >= self.0 {
+            0
+        } else {
+            1 << 20
+        };
+        let mut v = vec![0xdd];
+        v.extend(n.to_be_bytes());
+        v.resize(v.len() + n as usize, 0xa0);
+        std::future::ready(Ok(v))
+    }
+}
+
+/// Serves [`Crafted`] on the RPC port: the multiplex byte, then a session.
+async fn crafted(until: Duration) -> Result {
+    let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+    loop {
+        let (mut io, peer) = listener.accept().await?;
+        tokio::spawn(async move {
+            if io.read_u8().await.is_ok() {
+                let session = SessionConfig::default();
+                let _ = serve_session(Box::new(io), peer, Crafted(until), session).await;
+            }
+        });
+    }
 }
 
 /// A member that is a LAN pool on host `name`, with `tags`; it joins host 1 at once, then does
@@ -146,6 +188,7 @@ fn member(
                     until(t).await;
                     pool.leave().await?;
                 }
+                Then::Crafted(t) => crafted(t).await?,
                 Then::Serve(t) => {
                     until(t).await;
                     let opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
@@ -389,6 +432,43 @@ fn a_failed_peers_sweep_is_tried_again_on_the_timer() -> Result {
         Ok(())
     });
     tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    assert!(count(&logs, FOUND) > 0);
+    Ok(())
+}
+
+// req: RFT-004
+#[test]
+fn a_huge_peers_answer_is_refused() -> Result {
+    let logs = capture::Logs::default();
+    let mut sim = sim(90);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            start_after: vec![Duration::ZERO, 5 * S],
+            hcl: "retry_interval = \"10s\"".into(),
+            ..expecting(2, 3)
+        },
+    );
+    // ruling: M4d-Q47: a crafted third server answers `Status.Peers` with 1 Mi empty strings;
+    // decoded, that list is not empty and would end bootstrap mode.
+    let tags = server_tags(50, |t| {
+        t.remove("bootstrap");
+        t.insert("unsu".into(), "0.1.0".into());
+        t.insert("expect".into(), "3".into());
+    });
+    member(&mut sim, "x1", 50, tags, Then::Crafted(40 * S));
+    let l = logs.clone();
+    sim.client("test", async move {
+        wait_until("three members", || alive(&c, 1) == 3 && alive(&c, 2) == 3).await?;
+        until(39 * S).await;
+        assert!(leaderless(&c, &[1, 2]));
+        assert!(count(&l, "no Status.Peers answer") > 0);
+        within(30 * S, "a leader", || leaders(&c, &[1, 2]).len() == 1).await?;
+        assert_eq!(c.server(1).unwrap().peers().len(), 3);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    assert_eq!(count(&logs, EXISTING), 0);
     assert!(count(&logs, FOUND) > 0);
     Ok(())
 }
