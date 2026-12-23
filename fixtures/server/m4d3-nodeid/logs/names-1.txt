@@ -1,0 +1,133 @@
+# 2026-12-23T18:26:09 item names run 1, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+## registrations, in this order: Bb, aa, Cc (no serfHealth, so no reconcile removes them)
+  PUT /v1/catalog/register: HTTP 200 true
+  PUT /v1/coordinate/update: HTTP 200 
+  PUT /v1/session/create: HTTP 200 {"ID":"7182c25b-98a8-d0e1-2b0c-38d93e3fb161"}
+  PUT /v1/catalog/register: HTTP 200 true
+  PUT /v1/coordinate/update: HTTP 200 
+  PUT /v1/session/create: HTTP 200 {"ID":"c367cee4-72d0-37ef-36e8-b369bae4c70e"}
+  PUT /v1/catalog/register: HTTP 200 true
+  PUT /v1/coordinate/update: HTTP 200 
+  PUT /v1/session/create: HTTP 200 {"ID":"8de13964-3324-2d5d-b62c-71b80c2d6b9e"}
+
+## 18:26:27.966 three nodes
+  /v1/catalog/nodes: aa, Bb, Cc, solo
+  /v1/catalog/service/web: aa/web/web-aa, Bb/web/web-Bb, Cc/web/web-Cc
+  /v1/catalog/service/Web: aa/web/web-aa, Bb/web/web-Bb, Cc/web/web-Cc
+  /v1/health/state/any: aa/n-aa, aa/s-aa, Bb/n-Bb, Bb/s-Bb, Cc/n-Cc, Cc/s-Cc, solo/serfHealth
+  /v1/coordinate/nodes: aa, Bb, Cc
+  /v1/session/list: on-Bb on Bb, on-Cc on Cc, on-aa on aa
+  /v1/catalog/services: consul, web
+  archive, records in file order:
+    0 Register: Node aa
+    0 Register: Node aa Service ID web-aa name web
+    0 Register: Node aa Check n-aa (Check.Node aa, ServiceID '')
+    0 Register: Node aa Check s-aa (Check.Node aa, ServiceID 'web-aa')
+    0 Register: Node Bb
+    0 Register: Node Bb Service ID web-Bb name web
+    0 Register: Node Bb Check n-Bb (Check.Node Bb, ServiceID '')
+    0 Register: Node Bb Check s-Bb (Check.Node Bb, ServiceID 'web-Bb')
+    0 Register: Node Cc
+    0 Register: Node Cc Service ID web-Cc name web
+    0 Register: Node Cc Check n-Cc (Check.Node Cc, ServiceID '')
+    0 Register: Node Cc Check s-Cc (Check.Node Cc, ServiceID 'web-Cc')
+    0 Register: Node solo
+    0 Register: Node solo Service ID consul name consul
+    0 Register: Node solo Check serfHealth (Check.Node solo, ServiceID '')
+    6 Coordinate: aa
+    6 Coordinate: Bb
+    6 Coordinate: Cc
+    3 Session: on-Bb Node Bb
+    3 Session: on-Cc Node Cc
+    3 Session: on-aa Node aa
+   16 Index: checks = 21
+   16 Index: config-entries = 12
+   16 Index: connect-ca-builtin = 10
+   16 Index: connect-ca-builtin-serial = 10
+   16 Index: connect-ca-roots = 11
+   16 Index: connect-intentions = 12
+   16 Index: coordinates = 26
+   16 Index: federation-states = 16
+   16 Index: kind_service_names.typical = 17
+   16 Index: nodes = 23
+   16 Index: peer.~:checks = 21
+   16 Index: peer.~:node.aa = 19
+   16 Index: peer.~:node.Bb = 17
+   16 Index: peer.~:node.Cc = 21
+   16 Index: peer.~:node.solo = 23
+   16 Index: peer.~:nodes = 23
+   16 Index: peer.~:service.consul = 23
+   16 Index: peer.~:service.web = 21
+   16 Index: peer.~:service_kind.typical = 23
+   16 Index: peer.~:services = 21
+   16 Index: service_kind.typical = 23
+   16 Index: services = 21
+   16 Index: sessions = 22
+   16 Index: system-metadata = 15
+
+## the same IDs under another spelling: BB (was Bb) and AA (was aa), new addresses, nothing else in the request
+  PUT /v1/catalog/register: HTTP 200 true
+  PUT /v1/catalog/register: HTTP 200 true
+
+## 18:26:30.038 after the change of case
+  /v1/catalog/nodes: AA, BB, Cc, solo
+  /v1/catalog/service/web: aa/web/web-aa, Bb/web/web-Bb, Cc/web/web-Cc
+  /v1/catalog/service/Web: aa/web/web-aa, Bb/web/web-Bb, Cc/web/web-Cc
+  /v1/health/state/any: aa/n-aa, aa/s-aa, Bb/n-Bb, Bb/s-Bb, Cc/n-Cc, Cc/s-Cc, solo/serfHealth
+  /v1/coordinate/nodes: aa, Bb, Cc
+  /v1/session/list: on-Bb on Bb, on-Cc on Cc, on-aa on aa
+  /v1/catalog/services: consul, web
+  archive, records in file order:
+    0 Register: Node AA
+    0 Register: Node AA Service ID web-aa name web
+    0 Register: Node AA Check n-aa (Check.Node aa, ServiceID '')
+    0 Register: Node AA Check s-aa (Check.Node aa, ServiceID 'web-aa')
+    0 Register: Node BB
+    0 Register: Node BB Service ID web-Bb name web
+    0 Register: Node BB Check n-Bb (Check.Node Bb, ServiceID '')
+    0 Register: Node BB Check s-Bb (Check.Node Bb, ServiceID 'web-Bb')
+    0 Register: Node Cc
+    0 Register: Node Cc Service ID web-Cc name web
+    0 Register: Node Cc Check n-Cc (Check.Node Cc, ServiceID '')
+    0 Register: Node Cc Check s-Cc (Check.Node Cc, ServiceID 'web-Cc')
+    0 Register: Node solo
+    0 Register: Node solo Service ID consul name consul
+    0 Register: Node solo Check serfHealth (Check.Node solo, ServiceID '')
+    6 Coordinate: aa
+    6 Coordinate: Bb
+    6 Coordinate: Cc
+    3 Session: on-Bb Node Bb
+    3 Session: on-Cc Node Cc
+    3 Session: on-aa Node aa
+   16 Index: checks = 21
+   16 Index: config-entries = 12
+   16 Index: connect-ca-builtin = 10
+   16 Index: connect-ca-builtin-serial = 10
+   16 Index: connect-ca-roots = 11
+   16 Index: connect-intentions = 12
+   16 Index: coordinates = 26
+   16 Index: federation-states = 16
+   16 Index: kind_service_names.typical = 17
+   16 Index: nodes = 28
+   16 Index: peer.~:checks = 21
+   16 Index: peer.~:node.AA = 28
+   16 Index: peer.~:node.BB = 27
+   16 Index: peer.~:node.Cc = 21
+   16 Index: peer.~:node.solo = 23
+   16 Index: peer.~:nodes = 28
+   16 Index: peer.~:service.consul = 23
+   16 Index: peer.~:service.web = 28
+   16 Index: peer.~:service_kind.typical = 28
+   16 Index: peer.~:services = 21
+   16 Index: service_kind.typical = 28
+   16 Index: services = 21
+   16 Index: sessions = 22
+   16 Index: system-metadata = 15
+  lookup Bb: health Node fields ['Bb']; coordinate ['Bb']; sessions ['Bb']
+  lookup BB: health Node fields ['Bb']; coordinate ['BB']; sessions ['Bb']
+# 18:26:30.269 WARN and ERROR lines of solo (the leader), and its deregistrations
+solo | 2026-12-23T18:26:10.246Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T18:26:10.246Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T18:26:10.254Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T18:26:10.254Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T18:26:15.572Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=

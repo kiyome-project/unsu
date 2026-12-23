@@ -15,6 +15,7 @@ A node ID is 00000000-0000-4000-8000-000000000NNN, printed as ~NNN by the probe.
 new container (the old one removed with its anonymous volume) given another -node-id.
 
 run.sh ITEM RUN   writes logs/ITEM-RUN.txt; two runs of each
+  names          Task 25 items 1 and 2 (snapshot.md 6.1, server.md 5.6): mixed-case node names, one server (m4d3_probe.py names)
   register       catalog only, one server: same name with another ID, and same ID with another name, over
                  PUT /v1/catalog/register and Catalog.Register (m4d3_probe.py register)
   extra          catalog only, one server: further cases X-a to X-h (printed a to h in the logs) over PUT /v1/catalog/register and /v1/txn, with sessions and

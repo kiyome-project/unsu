@@ -2,7 +2,7 @@
 # M4d-3 runs of Consul 2.1.1 (docs/protocol/server.md 5.6, rpc.md 9.12): a node name that comes back with a new node ID.
 # Black box, as fixtures/server/m4d2/run.sh: one podman `--internal` network, static addresses, joins by address, nothing
 # published, no container on a network with egress, every container named m4d3n-* (teardown.sh). Nothing is built.
-#   run.sh ITEM RUN     ITEM register | extra | client | server-quick | server-failed; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
+#   run.sh ITEM RUN     ITEM names | register | extra | client | server-quick | server-failed; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
@@ -57,6 +57,7 @@ logs() { # CONTAINER SINCE PATTERN: log lines since SINCE (epoch), cut at 300 ch
 }
 SERVER_LINES='\[(WARN|ERROR)\]|EventMember|member joined|marking health|deregistering|[Rr]emov|[Aa]dding|[Pp]romot|name conflict|Refuting'
 
+item_names() { solo names; }
 item_register() { solo register; }
 item_extra() { solo extra; }
 

@@ -2,18 +2,22 @@
 """A node name that comes back with another node ID (docs/protocol/server.md 5.6). Black box against Consul 2.1.1, Python
 standard library, no unsu code; builds on fixtures/wire/rpc-port/rpc_probe.py.
 
-usage: m4d3_probe.py HOST register               the catalog cases, over HTTP and over RPC
+usage: m4d3_probe.py HOST names                  node names in mixed case: archive records and list orders (snapshot.md 6)
+       m4d3_probe.py HOST register               the catalog cases, over HTTP and over RPC
        m4d3_probe.py HOST extra                  further catalog cases over HTTP (and txn), sessions, coordinates
        m4d3_probe.py HOST watch NODE SECONDS     print what members, catalog, health and Raft show for NODE, on change
 An ID is printed as ~ and its last three characters.
 """
 from http.client import HTTPConnection
+import gzip
+import io
 import json
 import sys
+import tarfile
 import time
 
 sys.path.insert(0, "/probe")
-from rpc_probe import DC, Session, enc  # noqa: E402
+from rpc_probe import DC, Session, dec, enc  # noqa: E402
 
 HOST = sys.argv[1]
 
@@ -295,6 +299,86 @@ def extra():
             print(f"  {coord(n)}; {session(n, sid, node)}")
 
 
+# ---- names ----------------------------------------------------------------------------------
+def archive():
+    """The records of state.bin of a saved archive, as (type, value) in file order."""
+    c = HTTPConnection(HOST, 8500, timeout=20)
+    c.request("GET", "/v1/snapshot")
+    raw = c.getresponse().read()
+    c.close()
+    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(raw))) as t:
+        b = t.extractfile("state.bin").read()
+    _, i = dec(b)
+    out = []
+    while i < len(b):
+        typ = b[i]
+        v, i = dec(b, i + 1)
+        out.append((typ, v))
+    return out
+
+
+def show_state(label):
+    print(f"\n## {now()} {label}")
+    print("  /v1/catalog/nodes: " + ", ".join(n["Node"] for n in get("/v1/catalog/nodes")))
+    for svc in ("web", "Web"):
+        print(f"  /v1/catalog/service/{svc}: " + ", ".join(f"{x['Node']}/{x['ServiceName']}/{x['ServiceID']}"
+                                                          for x in get(f"/v1/catalog/service/{svc}")))
+    print("  /v1/health/state/any: " + ", ".join(f"{x['Node']}/{x['CheckID']}" for x in get("/v1/health/state/any")))
+    print("  /v1/coordinate/nodes: " + ", ".join(x["Node"] for x in get("/v1/coordinate/nodes")))
+    print("  /v1/session/list: " + ", ".join(f"{x['Name']} on {x['Node']}" for x in get("/v1/session/list")))
+    print("  /v1/catalog/services: " + ", ".join(get("/v1/catalog/services")))
+    print("  archive, records in file order:")
+    for typ, v in archive():
+        if typ == 0:
+            what = f"Node {v['Node']}"
+            if v.get("Service"):
+                what += f" Service ID {v['Service']['ID']} name {v['Service']['Service']}"
+            if v.get("Check"):
+                k = v["Check"]
+                what += f" Check {k['CheckID']} (Check.Node {k['Node']}, ServiceID {k['ServiceID']!r})"
+            print(f"    0 Register: {what}")
+        elif typ == 3:
+            print(f"    3 Session: {v['Name']} Node {v['Node']}")
+        elif typ == 6:
+            print(f"    6 Coordinate: {', '.join(x['Node'] for x in v)}")
+        elif typ == 16:
+            print(f"   16 Index: {v['Key']} = {v['Value']}")
+
+
+def names():
+    def put(path, body):
+        st, tx = http("PUT", path, body)
+        print(f"  PUT {path}: HTTP {st} {tx.strip()[:80]}")
+        return tx
+
+    def reg(node, n, addr, **kw):
+        put("/v1/catalog/register", {"Node": node, "ID": f"00000000-0000-4000-8000-000000000{n:03d}",
+                                     "Address": addr, **kw})
+
+    print("## registrations, in this order: Bb, aa, Cc (no serfHealth, so no reconcile removes them)")
+    for n, node in ((101, "Bb"), (102, "aa"), (103, "Cc")):
+        sid = f"web-{node}"
+        reg(node, n, f"192.0.2.{n}", Service={"ID": sid, "Service": "web"}, Checks=[
+            {"CheckID": f"n-{node}", "Name": "n", "Status": "passing"},
+            {"CheckID": f"s-{node}", "Name": "s", "Status": "passing", "ServiceID": sid}])
+        put("/v1/coordinate/update", {"Node": node, "Coord": {"Vec": [0.001] * 8, "Error": 1.5, "Adjustment": 0,
+                                                              "Height": 0.00001}})
+        put("/v1/session/create", {"Node": node, "Name": f"on-{node}", "NodeChecks": [], "LockDelay": "0s"})
+    time.sleep(8)  # the coordinate batch
+    show_state("three nodes")
+    print("\n## the same IDs under another spelling: BB (was Bb) and AA (was aa), new addresses, nothing else in the request")
+    reg("BB", 101, "192.0.2.201")
+    reg("AA", 102, "192.0.2.202")
+    time.sleep(2)
+    show_state("after the change of case")
+    for spelling in ("Bb", "BB"):
+        h = get(f"/v1/health/node/{spelling}")
+        c = get(f"/v1/coordinate/node/{spelling}")
+        s = get(f"/v1/session/node/{spelling}")
+        print(f"  lookup {spelling}: health Node fields {sorted({x['Node'] for x in h})}; coordinate "
+              f"{[x['Node'] for x in c] if isinstance(c, list) else c}; sessions {[x['Node'] for x in s]}")
+
+
 # ---- watch ----------------------------------------------------------------------------------
 STATUS = {0: "none", 1: "alive", 2: "leaving", 3: "left", 4: "failed"}
 
@@ -324,7 +408,9 @@ def watch(node, seconds):
     print(f"{now()} watch ends", flush=True)
 
 
-if sys.argv[2] == "register":
+if sys.argv[2] == "names":
+    names()
+elif sys.argv[2] == "register":
     register()
 elif sys.argv[2] == "extra":
     extra()
