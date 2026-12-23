@@ -17,7 +17,7 @@ use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::{
     BasicNode, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
 };
-use kiyome_rpc::{Body, ClientTls, Net, Reply};
+use kiyome_rpc::{Body, ChargedReply, ClientTls, Net};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -307,6 +307,8 @@ pub(crate) struct Inner {
     pub(crate) propose_timeout: Duration,
     /// Calls to the leader (ruling M4c-Q60).
     pub(crate) forward: Arc<dyn Forward>,
+    /// The bytes replies to forwarded blocking reads may hold together (ruling M4c-Q90).
+    blocking_reply_budget: Arc<Semaphore>,
     /// The address other servers reach this one at; never forwarded to (review M1).
     pub(crate) rpc_addr: String,
     /// Forwarded blocking reads by client IP (ruling M4c-Q81).
@@ -420,6 +422,8 @@ impl Server {
         .map_err(|e| StartError::Raft(e.to_string()))?;
         bootstrap(&raft, &opts).await?;
 
+        let replies = Arc::new(Semaphore::new(opts.blocking_reply_budget));
+        let forward = forwarder(net.clone(), &cfg, opts.tls.as_ref(), Arc::clone(&replies));
         let server = Self(Arc::new(Inner {
             leadership: leadership(&raft),
             raft,
@@ -432,12 +436,8 @@ impl Server {
             lane: tokio::sync::RwLock::new(()),
             snapshot_op: Arc::default(),
             propose_timeout: opts.propose_timeout,
-            forward: Arc::new(forwarder(
-                net.clone(),
-                &cfg,
-                opts.tls.as_ref(),
-                opts.blocking_reply_budget,
-            )),
+            forward: Arc::new(forward),
+            blocking_reply_budget: replies,
             last_contact: Mutex::new(None),
             stable_since: Mutex::default(),
             heartbeat_pauses: Mutex::new(0),
@@ -548,6 +548,14 @@ impl Server {
     #[must_use]
     pub fn listener_budget_free(&self) -> usize {
         self.0.listener_budget.available_permits()
+    }
+
+    /// The free permits of the blocking lanes' reply budget
+    /// ([`ServerOptions::blocking_reply_budget`]): a reply stays charged until written (ruling
+    /// M4d-Q7).
+    #[must_use]
+    pub fn blocking_reply_budget_free(&self) -> usize {
+        self.0.blocking_reply_budget.available_permits()
     }
 
     /// The free permits of [`RAFT_BUDGET`]: bytes of incoming Raft frames that may still be
@@ -683,7 +691,7 @@ impl Endpoints for Server {
         request: Request,
         body: Body,
         peer: SocketAddr,
-    ) -> impl Future<Output = Reply> + Send {
+    ) -> impl Future<Output = ChargedReply> + Send {
         self.handle(request, body, peer)
     }
 }

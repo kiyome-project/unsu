@@ -1329,6 +1329,53 @@ fn blocking_replies_share_the_reply_budget() {
     sim.run().unwrap();
 }
 
+// req: WIRE-004, ARC-6
+#[test]
+fn forwarded_reply_keeps_its_budget_until_written() {
+    // ruling: M4c-Q90: the reply needs about twice its size while it is read, so 2 MiB.
+    const BUDGET: usize = 2 << 20;
+    const VALUE: usize = 600 << 10;
+    let mut sim = sim(120);
+    let c = Cluster::start(
+        &mut sim,
+        3,
+        &Opts {
+            blocking_reply_budget: Some(BUDGET),
+            ..Opts::default()
+        },
+    );
+    sim.client("test", async move {
+        let (_, f) = up(&c).await?;
+        c.propose(&c.all(), kv_set("big", vec![b'x'; VALUE]))
+            .await?;
+        c.converged(&c.all()).await?;
+        let follower = c.server(f).unwrap();
+        // Behind the index, so the leader answers at once, on a blocking session; the client
+        // does not read, so the reply stalls behind its yamux window.
+        let mut raw = Raw::open(&addr(f)).await?;
+        raw.send("KVS.Get", &get("big", |r| r.min_query_index = 1))
+            .await?;
+        // ruling: M4d-Q7: the forwarded reply keeps its reply-budget charge until written.
+        wait_until("the reply to be charged", || {
+            follower.blocking_reply_budget_free() <= BUDGET - VALUE
+        })
+        .await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(follower.blocking_reply_budget_free() <= BUDGET - VALUE);
+        let (error, body) = raw.reply().await?;
+        assert_eq!(error, "");
+        let got: IndexedDirEntries = de(&body);
+        assert_eq!(
+            got.entries.unwrap()[0].value.as_ref().unwrap().0.len(),
+            VALUE
+        );
+        tokio::time::sleep(TICK).await;
+        assert_eq!(follower.blocking_reply_budget_free(), BUDGET);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: WIRE-004, WIRE-006
 #[test]
 fn follower_forwards_over_tls() {

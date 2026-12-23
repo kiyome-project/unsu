@@ -10,7 +10,6 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
-flate2.workspace = true
 h2.workspace = true
 http.workspace = true
 indexmap.workspace = true
@@ -36,6 +35,8 @@ unsu-structs.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# Tests repack archives.
+flate2.workspace = true
 jiff.workspace = true
 # The tests run the server on turmoil (M4c-Q32).
 kiyome-rpc = { workspace = true, features = ["turmoil"] }

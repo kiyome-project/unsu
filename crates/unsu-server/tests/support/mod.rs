@@ -673,10 +673,15 @@ fn leaf(issuer: &Issuer<'static, KeyPair>, name: &str) -> (rcgen::Certificate, K
     (params.signed_by(&key, issuer).unwrap(), key)
 }
 
+/// Opens a stream of the session on its driver.
+type Opens = tokio::sync::mpsc::UnboundedSender<tokio::sync::oneshot::Sender<yamux::Stream>>;
+
 /// One raw `0x04` stream, to see an error reply's body and reuse the stream.
 pub struct Raw {
     stream: ValueReader<tokio_util::compat::Compat<yamux::Stream>>,
-    pub driver: tokio::task::JoinHandle<()>,
+    /// The session's driver; aborting it ends every stream of the session.
+    pub driver: tokio::task::AbortHandle,
+    opens: Opens,
     seq: u64,
 }
 
@@ -689,21 +694,57 @@ impl Raw {
         let io = kiyome_rpc::dial(&TurmoilNet, addr, &preamble, Duration::from_secs(5)).await?;
         let mut conn =
             yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
-        let stream = poll_fn(|cx| conn.poll_new_outbound(cx)).await?;
+        let (opens, mut asks) =
+            tokio::sync::mpsc::unbounded_channel::<tokio::sync::oneshot::Sender<yamux::Stream>>();
+        let mut asked = None;
         let driver = tokio::spawn(poll_fn(move |cx| {
             loop {
+                if asked.is_none()
+                    && let Poll::Ready(Some(ask)) = asks.poll_recv(cx)
+                {
+                    asked = Some(ask);
+                }
+                if let Some(ask) = asked.take() {
+                    match conn.poll_new_outbound(cx) {
+                        Poll::Ready(Ok(s)) => {
+                            let _ = ask.send(s);
+                            continue;
+                        }
+                        Poll::Ready(Err(_)) => return Poll::Ready(()),
+                        Poll::Pending => asked = Some(ask),
+                    }
+                }
                 match conn.poll_next_inbound(cx) {
                     Poll::Ready(Some(Ok(_))) => {}
                     Poll::Ready(_) => return Poll::Ready(()),
                     Poll::Pending => return Poll::Pending,
                 }
             }
-        }));
+        }))
+        .abort_handle();
+        Self::on(opens, driver).await
+    }
+
+    /// A new stream of the session.
+    async fn on(opens: Opens, driver: tokio::task::AbortHandle) -> Result<Self> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        opens.send(tx)?;
         Ok(Self {
-            stream: ValueReader::new(stream.compat(), 64 << 20),
+            stream: ValueReader::new(rx.await?.compat(), 64 << 20),
             driver,
+            opens,
             seq: 0,
         })
+    }
+
+    /// Another stream of the same session.
+    pub async fn stream(&self) -> Result<Self> {
+        Self::on(self.opens.clone(), self.driver.clone()).await
+    }
+
+    /// The yamux stream, for raw bytes and `is_closed`.
+    pub fn io(&mut self) -> &mut tokio_util::compat::Compat<yamux::Stream> {
+        self.stream.get_mut()
     }
 
     /// Sends a call without waiting for its reply.
@@ -729,6 +770,11 @@ impl Raw {
     /// The reply's `Error` and its body.
     pub async fn call(&mut self, method: &str, body: &[u8]) -> Result<(String, Vec<u8>)> {
         self.send(method, body).await?;
+        self.reply().await
+    }
+
+    /// The `Error` and the body of the reply to the last call sent.
+    pub async fn reply(&mut self) -> Result<(String, Vec<u8>)> {
         let reply: ResponseHeader = kiyome_codec::from_slice(&self.stream.next().await?.unwrap())?;
         assert_eq!(reply.seq, self.seq);
         Ok((reply.error, self.stream.next().await?.unwrap()))

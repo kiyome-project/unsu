@@ -173,12 +173,12 @@ impl<N: Net> Forward for Forwarder<N> {
 }
 
 /// The forwarding pools of ruling M4c-Q60; the blocking-read sessions share `reply_budget`
-/// bytes of replies (ruling M4c-Q90).
+/// (ruling M4c-Q90).
 pub(crate) fn forwarder<N: Net>(
     net: N,
     cfg: &Config,
     tls: Option<&RpcTls>,
-    reply_budget: usize,
+    reply_budget: Arc<Semaphore>,
 ) -> Forwarder<N> {
     let mut p = PoolConfig::new(Preamble {
         tls: tls.map(|t| ClientTls {
@@ -197,7 +197,7 @@ pub(crate) fn forwarder<N: Net>(
     p.call_timeout = Duration::MAX;
     let blocking_cfg = PoolConfig {
         max_value: BLOCKING_MAX_VALUE,
-        reply_budget: Some(Arc::new(Semaphore::new(reply_budget))),
+        reply_budget: Some(reply_budget),
         ..p.clone()
     };
     Forwarder {

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use kiyome_rpc::rustls::pki_types::ServerName;
-use kiyome_rpc::{Body, Conn, ErrorReply, Handler, ListenerConfig, Reply, serve_session};
+use kiyome_rpc::{Body, ChargedReply, Conn, ErrorReply, Handler, ListenerConfig, serve_session};
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use unsu_config::{Config, RpcTls};
@@ -62,6 +62,8 @@ pub(crate) struct Serving {
     prefix_deadline: Duration,
     /// How long a `0x55` connection may stay open after its length prefix.
     raft_deadline: Duration,
+    /// How long a `0x04` reply may take to be written (ruling M4d-Q7).
+    write_deadline: Duration,
 }
 
 impl Serving {
@@ -90,6 +92,8 @@ impl Serving {
             // ruling: Task 11 review M5: the frame and the reply within
             // limits.rpc_client_timeout (config.md §5.7, 60 s).
             raft_deadline: c.limits.rpc_client_timeout,
+            // ruling: M4d-Q7: limits.rpc_client_timeout (config.md §5.7, 60 s).
+            write_deadline: c.limits.rpc_client_timeout,
         }
     }
 }
@@ -98,7 +102,7 @@ impl Handler<Route> for Serving {
     async fn handle(&self, conn: Conn<Route>) {
         match conn.route {
             Route::Rpc => {
-                let mut cfg = session_config(Arc::clone(&self.budget));
+                let mut cfg = session_config(Arc::clone(&self.budget), self.write_deadline);
                 cfg.draining = Some(conn.draining.clone());
                 let router = RpcRouter(Endpoint(self.server.clone()));
                 if let Err(e) = serve_session(conn.io, conn.peer, router, cfg).await {
@@ -340,7 +344,7 @@ impl Endpoints for Endpoint {
         request: Request,
         body: Body,
         peer: SocketAddr,
-    ) -> impl Future<Output = Reply> + Send {
+    ) -> impl Future<Output = ChargedReply> + Send {
         let server = self.0.upgrade();
         async move {
             match server {

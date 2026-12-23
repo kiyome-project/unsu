@@ -38,7 +38,7 @@ use kiyome_raft::openraft::{
     AnyError, BasicNode, Entry, EntryPayload, LogId, OptionalSend, RaftSnapshotBuilder, Snapshot,
     SnapshotMeta, StorageError, StorageIOError, StoredMembership,
 };
-use kiyome_snapshot::{Configuration, Server};
+use kiyome_snapshot::{Configuration, EndError, Server, check_archive_end};
 use unsu_fsm::{
     Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SnapshotError,
     prepare_restore, save_snapshot,
@@ -365,7 +365,7 @@ impl Machine {
         if meta.index >= 1 << 63 {
             return Err(MachineError::IndexTooLarge(meta.index));
         }
-        check_end(archive, raw_bound(self.limits))?;
+        check_archive_end(archive, raw_bound(self.limits)).map_err(end_error)?;
         Ok(meta)
     }
 
@@ -785,102 +785,31 @@ fn raw_ceiling() -> u64 {
 /// The members of an archive, in order (`snapshot.md` §1).
 const MEMBERS: [&str; 3] = ["meta.json", "state.bin", "SHA256SUMS"];
 
-/// Refuses an `archive` that read as one already unless its tar is exactly [`MEMBERS`] as
-/// regular files and nothing follows the tar's end blocks (rpc.md §9.17 r) or its gzip stream
-/// (rulings M4c-Q115, Q116). Everything it decompresses is capped at `bound` (the members and
-/// the tar's overhead) plus a window of 1 MiB after the tar.
-fn check_end(archive: &[u8], bound: u64) -> Result<(), MachineError> {
-    // ruling: M4c-Q116: one cap on the whole decompressed stream.
-    let cap = bound.saturating_add(1 << 20);
-    let mut gz = flate2::bufread::GzDecoder::new(archive);
-    let mut tar = (&mut gz).take(cap.saturating_add(1));
-    let too_large = || {
-        MachineError::Snapshot(SnapshotError::TooLarge {
+/// [`kiyome_snapshot::check_archive_end`]'s refusal in unsu's `0x05` answers (ruling M4d-Q8).
+fn end_error(e: EndError) -> MachineError {
+    match e {
+        EndError::TooLarge { limit } => MachineError::Snapshot(SnapshotError::TooLarge {
             member: "archive",
-            limit: cap,
-        })
-    };
-    // An error once the cap is used up is the cap's.
-    let fail = |left: u64, e: io::Error| {
-        if left == 0 {
-            too_large()
-        } else {
-            MachineError::Archive(e.to_string())
-        }
-    };
-    let mut block = [0_u8; 512];
-    for name in MEMBERS {
-        let read = tar.read_exact(&mut block);
-        read.map_err(|e| fail(tar.limit(), e))?;
-        let found = text(&block, 0..100);
-        let kind = block.get(156).copied().unwrap_or(0);
-        // ruling: M4c-Q116: no PAX (`x`, `g`) or GNU (`L`, `K`, `S`) entries, which a reader may
-        // apply to the next member; `0` and NUL are regular files.
-        if !matches!(kind, b'0' | 0) || found != name || !text(&block, 345..500).is_empty() {
-            return Err(MachineError::Archive(format!(
-                "expected the regular file {name}, found {found:?} of tar type {:?}",
-                char::from(kind)
-            )));
-        }
-        let padded = tar_size(&block)
-            .and_then(|size| size.checked_next_multiple_of(512))
-            .ok_or_else(|| MachineError::Archive(format!("{name}: bad tar size")))?;
-        let copied = io::copy(&mut (&mut tar).take(padded), &mut io::sink());
-        if copied.map_err(|e| fail(tar.limit(), e))? != padded {
-            return Err(fail(tar.limit(), io::ErrorKind::UnexpectedEof.into()));
-        }
-    }
-    // Go's tar reader ends at two zero blocks.
-    let mut end = Vec::new();
-    let read = (&mut tar).take(1024).read_to_end(&mut end);
-    read.map_err(|e| fail(tar.limit(), e))?;
-    let (first, second) = end.split_at(end.len().min(512));
-    if first.iter().any(|&b| b != 0) {
-        return Err(MachineError::Archive(format!(
-            "a member after {}",
-            MEMBERS.join(", ")
-        )));
-    }
-    let rest = io::copy(&mut tar, &mut io::sink());
-    let mut unread = rest.map_err(|e| fail(tar.limit(), e))?;
-    if tar.limit() == 0 {
-        return Err(too_large());
-    }
-    if second.iter().any(|&b| b != 0) {
-        unread = unread.saturating_add(u64::try_from(second.len()).unwrap_or(u64::MAX));
-    }
-    if unread > 0 {
-        return Err(MachineError::Unread(unread));
-    }
-    match gz.into_inner().len() {
-        0 => Ok(()),
-        n => Err(MachineError::AfterGzip(
-            u64::try_from(n).unwrap_or(u64::MAX),
+            limit,
+        }),
+        EndError::Member {
+            expected,
+            found,
+            kind,
+        } => MachineError::Archive(format!(
+            "expected the regular file {expected}, found {found:?} of tar type {:?}",
+            char::from(kind)
         )),
+        EndError::Size(name) => MachineError::Archive(format!("{name}: bad tar size")),
+        EndError::AfterMembers => {
+            MachineError::Archive(format!("a member after {}", MEMBERS.join(", ")))
+        }
+        // rpc.md §9.17 r
+        EndError::Unread(n) => MachineError::Unread(n),
+        EndError::AfterGzip(n) => MachineError::AfterGzip(n),
+        EndError::Io(e) => MachineError::Archive(e.to_string()),
+        e => MachineError::Archive(e.to_string()),
     }
-}
-
-/// A NUL-terminated header field.
-fn text(header: &[u8; 512], at: std::ops::Range<usize>) -> String {
-    let field = header.get(at).unwrap_or_default();
-    let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
-    String::from_utf8_lossy(field.get(..end).unwrap_or_default()).into_owned()
-}
-
-/// The data size in a tar header: octal, or base-256 when the first byte has its high bit.
-fn tar_size(header: &[u8; 512]) -> Option<u64> {
-    let (&first, rest) = header.get(124..136)?.split_first()?;
-    if first & 0x80 != 0 {
-        return rest.iter().try_fold(u64::from(first & 0x7f), |n, &b| {
-            n.checked_mul(256)?.checked_add(u64::from(b))
-        });
-    }
-    let field = header.get(124..136)?;
-    let text = std::str::from_utf8(field).ok()?.trim_matches(['\0', ' ']);
-    if text.is_empty() {
-        return Some(0);
-    }
-    u64::from_str_radix(text, 8).ok()
 }
 
 fn remove_if_exists(file: &Path) -> io::Result<()> {
@@ -1260,7 +1189,7 @@ pub(crate) mod tests {
 
     // req: ARC-6
     #[test]
-    fn check_end_bounds_total_decompressed_bytes() {
+    fn archive_end_check_bounds_total_decompressed_bytes() {
         // ruling: M4c-Q116: 32 MiB of zeros after the tar, in about 32 KiB of gzip.
         let meta = kiyome_snapshot::SnapshotMeta::new(1, 1, 0, Configuration::default(), 0);
         let archive = Fsm::new().save(Vec::new(), &meta, 0).unwrap();
@@ -1278,7 +1207,9 @@ pub(crate) mod tests {
         assert!(bomb.len() < 1 << 20, "{}", bomb.len());
         let bound = 64 << 10;
         let start = std::time::Instant::now();
-        let err = check_end(&bomb, bound).unwrap_err();
+        let err = check_archive_end(&bomb, bound)
+            .map_err(end_error)
+            .unwrap_err();
         assert!(start.elapsed() < Duration::from_secs(2));
         let cap = bound + (1 << 20);
         assert!(
@@ -1288,6 +1219,6 @@ pub(crate) mod tests {
             ),
             "{err}"
         );
-        check_end(&archive, bound).unwrap();
+        check_archive_end(&archive, bound).unwrap();
     }
 }

@@ -136,7 +136,8 @@ impl<R: Router> Handler<Route> for Serving<R> {
     async fn handle(&self, conn: Conn<Route>) {
         match (conn.route, &self.raft) {
             (Route::Rpc, _) => {
-                let mut cfg = session_config(Arc::clone(&self.budget));
+                // config.md §5.7: limits.rpc_client_timeout, 60 s by default.
+                let mut cfg = session_config(Arc::clone(&self.budget), Duration::from_secs(60));
                 let streams = Arc::clone(&self.server.streams);
                 cfg.report = Some(Arc::new(move |r| streams.lock().unwrap().push(r)));
                 let read = Arc::default();
@@ -573,7 +574,7 @@ impl unsu_rpc::Endpoints for Stub {
         request: unsu_rpc::Request,
         body: kiyome_rpc::Body,
         _peer: SocketAddr,
-    ) -> impl std::future::Future<Output = kiyome_rpc::Reply> + Send {
+    ) -> impl std::future::Future<Output = kiyome_rpc::ChargedReply> + Send {
         let reply = match request.method() {
             unsu_rpc::Method::StatusLeader => unsu_rpc::status_leader_reply(Some(LEADER)),
             unsu_rpc::Method::StatusPeers => unsu_rpc::status_peers_reply(&peers()),
@@ -584,7 +585,7 @@ impl unsu_rpc::Endpoints for Stub {
             .lock()
             .unwrap()
             .push((request, body.into_vec(), charged));
-        std::future::ready(Ok(reply))
+        std::future::ready(Ok(kiyome_rpc::Body::new(reply)))
     }
 }
 

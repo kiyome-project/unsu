@@ -23,8 +23,11 @@ use unsu_rpc::{
 };
 use unsu_structs::{DCSpecificRequest, KeyRequest, PreparedQueryExecuteRequest};
 
+/// `limits.rpc_client_timeout` by default (config.md §5.7).
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(60);
+
 fn cfg() -> kiyome_rpc::SessionConfig {
-    session_config(Arc::new(Semaphore::new(LISTENER_BUDGET)))
+    session_config(Arc::new(Semaphore::new(LISTENER_BUDGET)), CLIENT_TIMEOUT)
 }
 
 /// A stream of a session served by `RpcRouter` over the stub, under `session_config(..)`.
@@ -61,6 +64,8 @@ async fn session_config_applies_the_section_9_2_limits() {
     assert_eq!(c.max_streams, 1024);
     assert_eq!(LISTENER_BUDGET, 256 << 20);
     assert!(c.budget.is_some());
+    // ruling: M4d-Q7: a reply's write is bounded by the client timeout.
+    assert_eq!(c.write_deadline, Some(CLIENT_TIMEOUT));
 
     let client = session(stub(), cfg());
     let mut s = client.stream().await;
