@@ -231,6 +231,19 @@ impl Reconciler {
         })
     }
 
+    /// Whether the catalog node of `m`'s name is another server's: its node ID is not `m`'s, and
+    /// a member of that name with another node ID than `m`'s is alive now. Read right before a
+    /// catalog write for a leave or a failure of `m`, which would hit the other server.
+    fn replaced(&self, m: &MemberView) -> bool {
+        let id = m.tags.get("id");
+        let snap = self.server.reader().snapshot();
+        let node = snap.node(&m.name);
+        node.is_some_and(|n| n.id != id.map_or("", String::as_str))
+            && self.lan.members().iter().any(|now| {
+                now.name == m.name && now.status == MemberStatus::Alive && now.tags.get("id") != id
+            })
+    }
+
     /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
     pub(crate) async fn handle(&self, m: &MemberView, reaped: bool) {
         // ruling: M4d-Q82: before its checks, which read the pool and the membership.
@@ -349,6 +362,9 @@ impl Reconciler {
 
     /// `server.md` §5.2.
     async fn failed(&self, m: &MemberView) -> Result<(), String> {
+        if self.replaced(m) {
+            return Ok(());
+        }
         let ip = m.addr.ip().to_string();
         {
             let snap = self.server.reader().snapshot();
@@ -399,16 +415,19 @@ impl Reconciler {
                 Some(_) if !self.sole_holder(m, id) => Some("another member holds its node ID"),
                 Some(old) if old != addr => Some("its Raft address is another"),
                 Some(_) => {
-                    // It may come back while this waits for a transfer or the lock.
-                    self.server
-                        .remove_server_if(id, || !self.is_back(m))
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    if self.is_back(m) {
-                        return Ok(());
+                    // It may come back, also under another name, while this waits for a
+                    // transfer or the lock.
+                    let mut gone = false;
+                    let still = || {
+                        gone = !self.is_back(m) && self.sole_holder(m, id);
+                        gone
+                    };
+                    let removed = self.server.remove_server_if(id, still).await;
+                    removed.map_err(|e| e.to_string())?;
+                    if gone {
+                        // unsu text
+                        info!(member = %m.name, "removed server from the Raft configuration");
                     }
-                    // unsu text
-                    info!(member = %m.name, "removed server from the Raft configuration");
                     None
                 }
             };
@@ -418,6 +437,11 @@ impl Reconciler {
                     warn!(member = %m.name, why, "not removing the server from the Raft configuration");
                 });
             }
+        }
+        // ruling: M4d-Q82: the removal took time, and a transfer may have begun since.
+        self.server.unpaused().await;
+        if self.is_back(m) || self.replaced(m) {
+            return Ok(());
         }
         self.deregister(&m.name, reason).await
     }
@@ -1161,22 +1185,24 @@ mod tests {
         });
     }
 
+    /// Server `x` with node ID `id` at `192.0.2.<ip>`.
+    fn x(status: MemberStatus, id: u128, ip: u8) -> MemberView {
+        let mut m = unsu("x", status, ip);
+        m.tags
+            .insert("id".into(), uuid::Uuid::from_u128(id).to_string());
+        m
+    }
+
+    /// The node ID of `x` in the catalog.
+    fn registered(s: &Server) -> Option<u128> {
+        let snap = s.reader().snapshot();
+        let id = snap.node("x").map(|n| n.id.clone());
+        id.map(|id| uuid::Uuid::parse_str(&id).unwrap().as_u128())
+    }
+
     // req: RFT-004
     #[test]
     fn a_rebuilt_server_does_not_keep_the_old_one_in_raft() {
-        // Server `x` with node ID `id` at `192.0.2.<ip>`.
-        let x = |status, id, ip| {
-            let mut m = unsu("x", status, ip);
-            m.tags
-                .insert("id".into(), uuid::Uuid::from_u128(id).to_string());
-            m
-        };
-        // The node ID in the catalog.
-        let registered = |s: &Server| {
-            let snap = s.reader().snapshot();
-            snap.node("x").map(|n| n.id.clone())
-        };
-        let text = |id| Some(uuid::Uuid::from_u128(id).to_string());
         with_reconciler(vec![], async move |_, s| {
             let lan = Arc::new(Fake(Mutex::default()));
             let r = Reconciler::new(s.clone(), lan.clone());
@@ -1190,23 +1216,117 @@ mod tests {
                 // Its own join follows.
                 r.handle(&x(alive, new, 7), false).await;
                 assert_eq!(addr_of(&s, new).as_deref(), Some("192.0.2.7:8300"));
-                assert_eq!(registered(&s), text(new));
+                assert_eq!(registered(&s), Some(new));
             }
-            // A full reconcile sees the new ID before the old one's leave is handled: at the
-            // old address, which its entry still holds, and at another.
-            for (old, new, ip) in [(7, 8, 7), (8, 9, 9)] {
-                *lan.0.lock().unwrap() = vec![x(alive, new, ip)];
-                r.reconcile_all().await;
-                let added = addr_of(&s, new);
-                assert_eq!(added.is_some(), ip == 9);
-                r.handle(&x(left, old, 7), false).await;
+            // The same node ID under another name, seen while the removal waits.
+            *lan.0.lock().unwrap() = vec![x(left, 7, 7)];
+            let held = s.membership_lock().lock().await;
+            let leave = x(left, 7, 7);
+            tokio::join!(r.handle(&leave, false), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                *lan.0.lock().unwrap() = vec![unsu("y", alive, 7)];
+                drop(held);
+            });
+            assert!(addr_of(&s, 7).is_some());
+        });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_late_event_of_an_old_node_id_leaves_the_new_node() {
+        with_reconciler(vec![], async move |_, s| {
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let (alive, left) = (MemberStatus::Alive, MemberStatus::Left);
+            // A service of `x`, as its agent registers it.
+            let serve = async |id: u128| {
+                let request = RegisterRequest {
+                    node: "x".into(),
+                    id: uuid::Uuid::from_u128(id).to_string(),
+                    address: "192.0.2.7".into(),
+                    datacenter: "dc1".into(),
+                    service: Some(Box::new(NodeService {
+                        id: "web".into(),
+                        service: "web".into(),
+                        ..NodeService::default()
+                    })),
+                    ..RegisterRequest::default()
+                };
+                let entry = entry(MessageType::Register, &request).unwrap();
+                let done = s.propose(entry).await.unwrap().applied;
+                assert!(!matches!(done, Applied::Error(_)), "{done:?}");
+            };
+            let intact = |new: u128, what: &str| {
+                assert_eq!(registered(&s), Some(new), "{what}");
+                let snap = s.reader().snapshot();
+                assert!(snap.node_service("x", "web").is_some(), "{what}");
+                assert_eq!(serf_check(&snap, "x").unwrap().status, PASSING, "{what}");
+            };
+            let mut old = 10;
+            for (what, status, reaped) in [
+                ("left", left, false),
+                ("reaped", left, true),
+                ("failed", MemberStatus::Failed, false),
+                ("joined", alive, false),
+            ] {
+                // Each round has a node ID of its own, at an address of its own or its
+                // predecessor's.
+                for ip in [7, 9] {
+                    let new = old + 1;
+                    *lan.0.lock().unwrap() = vec![x(alive, old, 7)];
+                    r.reconcile_all().await;
+                    assert_eq!(registered(&s), Some(old), "{what}");
+                    // The state gives the name to no other node ID before the old node is gone
+                    // (rpc.md §9.12): reaped as no member, which keeps its Raft entry.
+                    lan.0.lock().unwrap().clear();
+                    r.reconcile_all().await;
+                    assert_eq!((registered(&s), addr_of(&s, old).is_some()), (None, true));
+                    *lan.0.lock().unwrap() = vec![x(alive, new, ip)];
+                    r.reconcile_all().await;
+                    serve(new).await;
+                    let added = addr_of(&s, new);
+                    intact(new, "before");
+                    r.handle(&x(status, old, 7), reaped).await;
+                    intact(new, what);
+                    assert_eq!(addr_of(&s, new), added, "{what}");
+                    if status == left {
+                        assert_eq!(addr_of(&s, old), None, "{what}");
+                    }
+                    // Both leave before the next round. With no other member of the name alive,
+                    // the old event deregisters the node, whatever its ID.
+                    lan.0.lock().unwrap().clear();
+                    r.handle(&x(left, old, 7), false).await;
+                    assert_eq!(registered(&s), None, "{what}");
+                    for id in [old, new] {
+                        for ip in [7, 9] {
+                            r.handle(&x(left, id, ip), false).await;
+                        }
+                        assert_eq!(addr_of(&s, id), None, "{what}");
+                    }
+                    old = new + 1;
+                }
+            }
+            // The new ID registers while the removal of the old one commits and a transfer
+            // then holds back the deregistration.
+            *lan.0.lock().unwrap() = vec![x(alive, old, 7)];
+            r.reconcile_all().await;
+            *lan.0.lock().unwrap() = vec![x(left, old, 7)];
+            let leave = x(left, old, 7);
+            tokio::join!(r.handle(&leave, false), async {
+                s.0.transfers.send_modify(|t| t.running = true);
+                tokio::time::sleep(Duration::from_secs(1)).await;
                 assert_eq!(addr_of(&s, old), None);
-                // The old event does not remove the new ID.
-                assert_eq!(addr_of(&s, new), added);
-                r.reconcile_all().await;
-                assert_eq!(addr_of(&s, new), Some(format!("192.0.2.{ip}:8300")));
-                assert_eq!(registered(&s), text(new));
-            }
+                let gone = DeregisterRequest {
+                    node: "x".into(),
+                    ..DeregisterRequest::default()
+                };
+                let gone = entry(MessageType::Deregister, &gone).unwrap();
+                s.propose(gone).await.unwrap();
+                serve(old + 1).await;
+                *lan.0.lock().unwrap() = vec![x(alive, old + 1, 7)];
+                s.0.transfers.send_modify(|t| t.running = false);
+            });
+            assert_eq!(registered(&s), Some(old + 1));
         });
     }
 
