@@ -710,11 +710,11 @@ fn write_reset_while_queued_in_the_lane_still_applies() {
 
 // req: RFT-002, RFT-006
 #[test]
-fn large_entry_commits_within_the_append_entries_deadline() {
+fn slow_link_commits_within_the_append_entries_deadline() {
     // openraft uses its heartbeat interval as each `AppendEntries` deadline: 100 ms at
     // `raft_multiplier` 1 (rulings M4c-Q13, Q29, M4d-Q69). A 30 ms link (a 60 ms round trip)
-    // fits it; the 20 ms of M4d-Q68 did not. turmoil models latency, not bandwidth, so the round
-    // trip stands for a large frame's send time.
+    // fits it; the 20 ms of M4d-Q68 did not. turmoil models latency, not bandwidth, so the
+    // entry's size is incidental: a small one takes as long.
     let mut sim = turmoil::Builder::new()
         .simulation_duration(Duration::from_secs(120))
         .tick_duration(TICK)

@@ -395,7 +395,8 @@ pub(crate) struct Inner {
     /// Held around the check and the change of every membership change unsu makes on its own
     /// (ruling M4d-Q61).
     membership_lock: tokio::sync::Mutex<()>,
-    /// Asks the `autopilot` subsystem to prune at once; coalescing (ruling M4d-Q57).
+    /// Asks the `autopilot` subsystem to prune the dead learners at once, no voter; coalescing
+    /// (rulings M4d-Q57, Q72 (b)).
     pub(crate) autopilot_kick: Notify,
     leadership: watch::Receiver<Option<u64>>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
@@ -1054,7 +1055,8 @@ impl Server {
         &self.0.membership_lock
     }
 
-    /// Asks the `autopilot` subsystem to prune dead servers at once (`server.md` §9.1).
+    /// Asks the `autopilot` subsystem to prune the dead learners at once (`server.md` §9.1);
+    /// dead voters wait for its tick (ruling M4d-Q72 (b)).
     pub(crate) fn kick_autopilot(&self) {
         self.0.autopilot_kick.notify_one();
     }
