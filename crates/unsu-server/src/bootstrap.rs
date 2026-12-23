@@ -1,7 +1,7 @@
 //! `bootstrap_expect` (`server.md` §3; rulings M4d-Q24, Q34, Q45, Q46): a server waits for the
 //! expected number of unsu servers, asks each of them for its Raft peers, and initialises Raft
 //! with every one of them as a voter. Start exactly `bootstrap_expect` servers: more, starting
-//! together, can initialise different voter maps (`lib.rs`, known limitations).
+//! together, can initialise different voter maps (crate docs, accepted risks).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -37,7 +37,8 @@ const PEERS_MAX_ELEMENTS: u64 = 256;
 pub(crate) struct ExpectCtx {
     pub(crate) server: Server,
     pub(crate) lan: Arc<dyn Members>,
-    /// The LAN events, subscribed before the pool could see a join.
+    /// The LAN events, subscribed once the pools run: a join before that is not lost, as the
+    /// first attempt reads the members afresh.
     pub(crate) events: broadcast::Receiver<GossipEvent>,
     /// `bootstrap_expect`, 2 or more.
     pub(crate) expect: u32,

@@ -51,7 +51,8 @@
 //!   contact time: on the leader, every follower's `LastContact` in `Operator.ServerHealth`
 //!   and `AutopilotState` is the age of the leader's last quorum ack. So in a quiet 3-server
 //!   cluster a dead follower stays healthy, and `FailureTolerance` stays 1, until it trails by
-//!   `MaxTrailingLogs`. The Serf status is alive for every server until M4d.
+//!   `MaxTrailingLogs`. The Serf status is alive for every server until M4d-2 (Task 16): M4d-1
+//!   runs Serf, but the health figures do not read it yet.
 //! - **Filter cost** (rulings M4c-Q126, Q141). A read's `Filter` is at most 64 KiB, 256 terms,
 //!   64 levels deep and 16 distinct regular expressions. It is evaluated on every instance or
 //!   entry the read lists, again on every wake of a blocking read, so many blocked reads with
