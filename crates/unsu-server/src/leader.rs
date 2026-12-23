@@ -133,10 +133,11 @@ async fn follow(
         if !keep {
             if let Some(t) = current.take() {
                 revoke(&*clock, t).await;
-                // The revoke may take seconds: establish only what holds now (review I1).
-                if stop.is_cancelled() {
-                    break;
-                }
+            }
+            // The revoke may take seconds, and `stop` may come with no revoke at all:
+            // establish only what holds now (review I1).
+            if stop.is_cancelled() {
+                break;
             }
             current = leadership.borrow_and_update().map(|term| {
                 state.establishments.fetch_add(1, Ordering::SeqCst);
@@ -381,6 +382,20 @@ mod tests {
         shutdown.await.unwrap().unwrap();
         assert_eq!(rig.establishments(), 1);
         assert_eq!(*rig.state.running(), [] as [&str; 0]);
+    }
+
+    // req: RFT-004, ARC-3
+    #[tokio::test]
+    async fn a_stopped_loop_does_not_establish() {
+        let (_lead, leadership) = watch::channel(Some(1));
+        let (_restores, restores) = watch::channel(0);
+        let state = Arc::new(LeaderState::default());
+        let leader = Supervisor::new("leader");
+        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(jiff::Timestamp::UNIX_EPOCH));
+        leader.shutdown(&*clock, REVOKE_GRACE).await.unwrap();
+        let st = Arc::clone(&state);
+        follow(leadership, restores, leader, st, clock, |_| {}).await;
+        assert_eq!(state.establishments.load(Ordering::SeqCst), 0);
     }
 
     // req: ARC-3
