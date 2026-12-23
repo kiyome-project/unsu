@@ -183,9 +183,19 @@
 //!   non-voter at once; its Raft replication to it fails, and the Go cluster's autopilot health
 //!   answers 429 until the unsu server leaves. unsu cannot keep itself out of a Go Raft group:
 //!   keep unsu and Go servers in separate LAN pools.
+//! - **Joined servers stay non-voters until M4d-2** (ruling M4d-Q20). M4d-1 has no autopilot
+//!   promoter. A cluster formed by `bootstrap_expect` has all its first servers as voters; a
+//!   later server stays a non-voter until M4d-2 merges, so it adds no failure tolerance. No
+//!   release ships M4d-1 alone.
+//! - **Dropped member events** (ruling M4d-Q15). Past 256 queued events ([`EVENT_BUFFER`]),
+//!   events are dropped, as Consul's full channel drops them. The catalog can then be stale for
+//!   up to 60 s, until the next full reconcile.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
+//! - **An isolated leader keeps its subsystems** (ruling M4d-Q16). openraft 0.9 has no
+//!   check-quorum step-down, so an isolated leader runs its reconciler until it hears a higher
+//!   term. Its proposals end at `propose_timeout` (M4c-Q30) and change nothing.
 
 // The unit tests share the integration tests' turmoil harness, which names this crate.
 #[cfg(test)]
