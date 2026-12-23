@@ -20,6 +20,7 @@ use unsu_structs::{DeregisterRequest, HealthCheck, NodeService, RegisterRequest,
 
 use crate::endpoints::entry;
 use crate::gossip::{GossipEvent, MemberView, UNSU_TAG};
+use crate::health::{SerfState, serf_state};
 use crate::leader::{LeaderState, Members};
 use crate::server::Server;
 
@@ -221,37 +222,27 @@ impl Reconciler {
         }
     }
 
-    /// Whether `m` is alive in the pool now: the same name and node ID, so a server rebuilt
-    /// under its old name does not keep the old ID in Raft. Its address may have changed.
-    fn is_back(&self, m: &MemberView) -> bool {
-        self.lan.members().iter().any(|now| {
-            now.name == m.name
-                && now.status == MemberStatus::Alive
-                && now.tags.get("id") == m.tags.get("id")
-        })
-    }
-
-    /// Whether the catalog node of `m`'s name is another server's: its node ID is not `m`'s, and
-    /// a member of that name with another node ID than `m`'s is alive now. Read right before a
-    /// catalog write for a leave or a failure of `m`, which would hit the other server.
-    fn replaced(&self, m: &MemberView) -> bool {
+    /// Whether a late leave, reap or failure of `m` leaves the catalog node of its name alone: a
+    /// member of that name is alive now with `m`'s node ID, at any address, or with another one
+    /// while the node's ID is not `m`'s either. Read right before the catalog write.
+    fn keeps_node(&self, m: &MemberView) -> bool {
         let id = m.tags.get("id");
+        let members = self.lan.members();
+        let mut alive = members
+            .iter()
+            .filter(|now| now.name == m.name && now.status == MemberStatus::Alive);
+        let Some(now) = alive.next() else {
+            return false;
+        };
         let snap = self.server.reader().snapshot();
         let node = snap.node(&m.name);
-        node.is_some_and(|n| n.id != id.map_or("", String::as_str))
-            && self.lan.members().iter().any(|now| {
-                now.name == m.name && now.status == MemberStatus::Alive && now.tags.get("id") != id
-            })
+        now.tags.get("id") == id || node.is_some_and(|n| n.id != id.map_or("", String::as_str))
     }
 
     /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
     pub(crate) async fn handle(&self, m: &MemberView, reaped: bool) {
         // ruling: M4d-Q82: before its checks, which read the pool and the membership.
         self.server.unpaused().await;
-        // `m` can be from before a transfer; one that is back since is left alone.
-        if (reaped || m.status != MemberStatus::Alive) && self.is_back(m) {
-            return;
-        }
         let server = server_member(m, self.dc());
         // server.md §5: only clients and the servers of this datacenter.
         if server.is_none() && m.tags.get("role").map(String::as_str) != Some("node") {
@@ -362,7 +353,7 @@ impl Reconciler {
 
     /// `server.md` §5.2.
     async fn failed(&self, m: &MemberView) -> Result<(), String> {
-        if self.replaced(m) {
+        if self.keeps_node(m) {
             return Ok(());
         }
         let ip = m.addr.ip().to_string();
@@ -415,11 +406,13 @@ impl Reconciler {
                 Some(_) if !self.sole_holder(m, id) => Some("another member holds its node ID"),
                 Some(old) if old != addr => Some("its Raft address is another"),
                 Some(_) => {
-                    // It may come back, also under another name, while this waits for a
-                    // transfer or the lock.
+                    // `m` can be from before a transfer, and the lock takes time: a server
+                    // alive at this address again, also under another name, stays. At another
+                    // address its old entry goes, and its join adds it there.
                     let mut gone = false;
                     let still = || {
-                        gone = !self.is_back(m) && self.sole_holder(m, id);
+                        let now = serf_state(&self.lan.members(), self.dc(), id, &addr);
+                        gone = now.0 != SerfState::Alive;
                         gone
                     };
                     let removed = self.server.remove_server_if(id, still).await;
@@ -440,7 +433,7 @@ impl Reconciler {
         }
         // ruling: M4d-Q82: the removal took time, and a transfer may have begun since.
         self.server.unpaused().await;
-        if self.is_back(m) || self.replaced(m) {
+        if self.keeps_node(m) {
             return Ok(());
         }
         self.deregister(&m.name, reason).await
@@ -1228,6 +1221,48 @@ mod tests {
                 drop(held);
             });
             assert!(addr_of(&s, 7).is_some());
+        });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_voter_back_at_a_new_address_leaves_its_old_entry() {
+        with_servers(3, vec![], async move |_, s| {
+            let local = s.metrics().borrow().id;
+            let nodes = s.view().nodes;
+            let voters: Vec<_> = nodes.into_iter().filter(|n| n.id != local).collect();
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let at_old = |status| {
+                let mut m = x(status, voters[0].id, 0);
+                m.addr = voters[0].addr.parse().unwrap();
+                m
+            };
+            let moved = x(MemberStatus::Alive, voters[0].id, 9);
+            let id = voters[0].id;
+            r.handle(&at_old(MemberStatus::Alive), false).await;
+            // A full reconcile registers it at its new address; a voter is not moved.
+            *lan.0.lock().unwrap() = vec![moved.clone()];
+            r.reconcile_all().await;
+            assert_eq!(addr_of(&s, id).as_ref(), Some(&voters[0].addr));
+            let node = || s.reader().snapshot().node("x").cloned();
+            let before = node().unwrap();
+            assert_eq!(before.address, "192.0.2.9");
+            // A late failure does not mark it critical.
+            r.handle(&at_old(MemberStatus::Failed), false).await;
+            let passing = || {
+                let snap = s.reader().snapshot();
+                serf_check(&snap, "x").is_some_and(|c| c.status == PASSING)
+            };
+            assert!(passing());
+            // The leave takes the old entry out of Raft, and nothing out of the catalog.
+            r.handle(&at_old(MemberStatus::Left), false).await;
+            assert_eq!(addr_of(&s, id), None);
+            assert_eq!(node(), Some(before));
+            assert!(passing());
+            r.handle(&moved, false).await;
+            assert_eq!(addr_of(&s, id).as_deref(), Some("192.0.2.9:8300"));
+            assert!(!is_voter(&s, id));
         });
     }
 
