@@ -95,8 +95,8 @@
 //!   meanwhile. The 32 MiB counts every reply from the leader's answer until it is written, so
 //!   it also refuses clients that do read when more than 32 MiB of blocking replies are in
 //!   flight to one IP at once: a busy agent whose watches wake together, or clients behind one
-//!   NAT address (M4d-Q40); before M4d-Q40 such a burst was refused only past the 256 MiB. Its
-//!   replies also stay in memory, one per stream, held once plus a copy of up to 64 KiB: 1024
+//!   NAT address (M4d-Q40); before M4d-Q40 such a burst was refused only past the 256 MiB. A
+//!   non-reading client's replies also stay in memory, one per stream, held once plus a copy of up to 64 KiB: 1024
 //!   streams per session (M4c-Q33) times `limits.rpc_max_conns_per_client` sessions per IP (100
 //!   by default, 0 for no cap), with no cap on sessions per server. A forwarded reply is at most
 //!   64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a read served here is as large as

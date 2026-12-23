@@ -837,16 +837,15 @@ fn end_error(e: EndError) -> MachineError {
         EndError::Io(e) => MachineError::Archive(e.to_string()),
         // A variant after v0.9.0: its text without the prefix `Archive` adds again, with or
         // without its colon.
-        e => {
-            let text = e.to_string();
-            let text = text
-                .strip_prefix("snapshot archive")
-                .map_or(text.as_str(), |rest| {
-                    rest.trim_start_matches(':').trim_start()
-                });
-            MachineError::Archive(text.to_owned())
-        }
+        e => MachineError::Archive(unprefixed(&e.to_string()).to_owned()),
     }
+}
+
+/// `text` without a leading `snapshot archive` word and its colon, if it has them.
+fn unprefixed(text: &str) -> &str {
+    text.strip_prefix("snapshot archive")
+        .filter(|rest| rest.is_empty() || rest.starts_with([':', ' ']))
+        .map_or(text, |rest| rest.trim_start_matches(':').trim_start())
 }
 
 fn remove_if_exists(file: &Path) -> io::Result<()> {
@@ -1092,6 +1091,18 @@ pub(crate) mod tests {
     thread_local! {
         /// How long a `Restore` apply waits after its decode, on this thread's runtimes.
         static RESTORE_DELAY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    }
+
+    // req: FSM-2
+    #[test]
+    fn only_the_whole_prefix_word_is_stripped() {
+        assert_eq!(unprefixed("snapshot archive: bad end"), "bad end");
+        assert_eq!(unprefixed("snapshot archive bad end"), "bad end");
+        assert_eq!(
+            unprefixed("snapshot archives differ"),
+            "snapshot archives differ"
+        );
+        assert_eq!(unprefixed("other"), "other");
     }
 
     pub(crate) fn record_decode_thread() {
