@@ -303,6 +303,15 @@ fn node_id_is_kept_in_the_data_dir() {
     let ids = SeqIdGen::default();
     let first = ServerOptions::from_config(config(tmp, "", ""), &ids).unwrap();
     assert_eq!(first.node_id, 1);
+    // Written once the start holds the directory's lock.
+    assert!(!tmp.exists());
+    let mut sim = sim(10);
+    sim.client("test", async move {
+        let logs = support::capture::Logs::default();
+        start_with(first, &logs).await?.unwrap().shutdown().await;
+        Ok(())
+    });
+    sim.run().unwrap();
     // Final review M6: a data directory unsu creates is the owner's only.
     let mode = std::fs::metadata(tmp).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
@@ -795,12 +804,19 @@ fn hand_built_options_without_tls_fail_closed() {
     sim.run().unwrap();
 }
 
-/// The files in `dir` by name.
+/// The files in `dir` and the directories below it, by their path from `dir`.
 fn files(dir: &std::path::Path) -> BTreeMap<String, Vec<u8>> {
-    let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap());
-    let file = |e: std::fs::DirEntry| (e.file_name(), std::fs::read(e.path()).unwrap());
-    let named = |(name, bytes): (std::ffi::OsString, _)| (name.into_string().unwrap(), bytes);
-    entries.map(file).map(named).collect()
+    let mut found = BTreeMap::new();
+    for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap()) {
+        let name = e.file_name().into_string().unwrap();
+        if e.file_type().unwrap().is_dir() {
+            let below = files(&e.path()).into_iter();
+            found.extend(below.map(|(n, bytes)| (format!("{name}/{n}"), bytes)));
+        } else {
+            found.insert(name, std::fs::read(e.path()).unwrap());
+        }
+    }
+    found
 }
 
 /// Starts a server with `bootstrap = true` on `dir`; its log lines go to `logs`.
@@ -810,6 +826,14 @@ async fn start_on(
 ) -> support::Result<Result<Server, StartError>> {
     let opts =
         ServerOptions::from_config(config(dir, "", "bootstrap = true"), &SeqIdGen::default())?;
+    start_with(opts, logs).await
+}
+
+/// Starts a server with `opts`; its log lines go to `logs`.
+async fn start_with(
+    opts: ServerOptions,
+    logs: &support::capture::Logs,
+) -> support::Result<Result<Server, StartError>> {
     let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
     let started = Server::start(TurmoilNet, listener, opts, support::env(1));
     Ok(started.with_subscriber(logs.clone()).await)
@@ -911,21 +935,69 @@ fn a_log_purged_beyond_the_snapshots_refuses_start() {
 // req: RFT-003, FSM-3
 #[test]
 fn a_second_server_on_a_data_directory_changes_nothing_in_it() {
+    // Without a `node-id` file there, and with one (`node_id` keeps the first from writing it).
+    for (hcl, node_id_file) in [
+        ("node_id = \"00000000-0000-4000-8000-000000000007\"", false),
+        ("", true),
+    ] {
+        let mut sim = sim(60);
+        let opts = Opts {
+            hcl: hcl.into(),
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 1, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            // As the running server has them during a restore and a build.
+            let snapshots = c.snapshots(1);
+            std::fs::write(snapshots.join("staging"), b"staged")?;
+            std::fs::write(snapshots.join(format!("{:020}.snap.tmp", 9)), b"written")?;
+            let before = files(&c.dir(1));
+            assert_eq!(before.contains_key("node-id"), node_id_file);
+            let logs = support::capture::Logs::default();
+            let e = start_on(&c.dir(1), &logs).await?.err().unwrap();
+            assert!(matches!(e, StartError::Log(_)), "{e:?}");
+            assert!(files(&c.dir(1)) == before, "a file changed");
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+}
+
+// req: RFT-003, ARC-7
+#[test]
+fn of_two_first_starts_only_the_one_with_the_lock_keeps_its_node_id() {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = parent.path().join("data");
     let mut sim = sim(60);
-    let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
-        c.started().await?;
-        c.wait_leader(&[1]).await?;
-        // As the running server has them during a restore and a build.
-        let dir = c.snapshots(1);
-        std::fs::write(dir.join("staging"), b"staged")?;
-        std::fs::write(dir.join(format!("{:020}.snap.tmp", 9)), b"written")?;
-        let before = files(&dir);
+        let ids = SeqIdGen::default();
+        let first = || ServerOptions::from_config(config(&dir, "", "bootstrap = true"), &ids);
+        // All find no file.
+        let (a, b, late) = (first()?, first()?, first()?);
+        assert!(!dir.exists());
+        let own = a.node_id;
+        assert_ne!(own, b.node_id);
         let logs = support::capture::Logs::default();
-        let e = start_on(&c.dir(1), &logs).await?.err().unwrap();
+        let running = start_with(a, &logs).await?.unwrap();
+        let before = files(&dir);
+        let e = Server::start(
+            TurmoilNet,
+            turmoil::net::TcpListener::bind(("0.0.0.0", PORT + 1)).await?,
+            b,
+            support::env(1),
+        );
+        let e = e.await.err().unwrap();
         assert!(matches!(e, StartError::Log(_)), "{e:?}");
-        assert_eq!(files(&dir), before);
-        assert_eq!(before.len(), 2);
+        assert!(files(&dir) == before, "a file changed");
+        running.shutdown().await;
+        // The lock is free again, but the directory has an ID by now.
+        let e = start_with(late, &logs).await?.err().unwrap();
+        assert!(matches!(e, StartError::NodeId(_)), "{e:?}");
+        let kept = first()?;
+        assert_eq!(kept.node_id, own);
+        start_with(kept, &logs).await?.unwrap().shutdown().await;
         Ok(())
     });
     sim.run().unwrap();
