@@ -4,10 +4,13 @@ config.md (9.9, 9.10) on 2026-12-23 by the protocol team. Black-box runs only: n
 Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (as devenv/compose.yaml)
 Probe image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d (3.15-slim; python -I,
   standard library only)
-Mimic build: the dev image of devenv/image.lock, `run.sh build` (--network none, cargo --offline from the shared crate cache mounted
-  read-only, the workspace Cargo.lock copied beside mimic/Cargo.toml; kiyome-crates v0.8.1). The binary stays in WORK (default
-  ${XDG_CACHE_HOME:-$HOME/.cache}/unsu-m4d1, mode 700) and is not committed. The committed runs used a binary built the same way but
-  on the default network with writable cache mounts; the source is the same apart from comments.
+Mimic build: the dev image of devenv/image.lock, `run.sh build` (--network none, cargo --offline --locked from the shared crate cache
+  mounted read-only; kiyome-crates v0.8.1). mimic/Cargo.lock is the workspace Cargo.lock of the recorded runs (commit e6f2077),
+  trimmed by an offline cargo build to the mimic's own dependencies, so a rebuild resolves as the recorded build did. Until the M4d-1
+  final review run.sh copied the current workspace Cargo.lock in instead, which pins kiyome-crates v0.9.0 since Task 7.
+  The binary stays in WORK (default ${XDG_CACHE_HOME:-$HOME/.cache}/unsu-m4d1, mode 700) and is not committed. The committed runs
+  used a binary built the same way but on the default network with writable cache mounts; the source is the same apart from
+  comments.
 Networks: podman --internal, static addresses, joins by address, nothing published, no container on a network with egress:
   unsu_m4d1   10.89.250.0/24  every item (servers .11-.14, mimics .40 and .41, probe .50, item d server .60)
   unsu_m4d1b  10.89.251.0/24  item d only

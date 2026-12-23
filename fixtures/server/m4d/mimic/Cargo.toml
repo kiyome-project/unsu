@@ -1,5 +1,5 @@
 # Mimic member for M4d task 1 item b (docs/protocol/rpc.md section 8.7): a kiyome-gossip pool with chosen tags.
-# Standalone (not a workspace member); run.sh copies the workspace Cargo.lock beside it before building.
+# Standalone (not a workspace member), with its own Cargo.lock (kiyome-crates v0.8.1); run.sh builds it --locked.
 [package]
 name = "m4d-mimic"
 version = "0.0.0"

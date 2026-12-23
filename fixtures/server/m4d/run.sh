@@ -28,11 +28,11 @@ if [ -L "$WORK" ] || [ ! -d "$WORK" ] || [ ! -O "$WORK" ] || [ $((8#$(stat -c %a
 fi
 
 if [ "$ITEM" = build ]; then # the mimic, in the dev image
-    rm -rf "$WORK/mimic" && cp -r "$HERE/mimic" "$WORK/mimic" && cp "$ROOT/Cargo.lock" "$WORK/mimic/"
-    # no network: the crates come from the shared cache, mounted read-only
+    rm -rf "$WORK/mimic" && cp -r "$HERE/mimic" "$WORK/mimic"
+    # no network: the crates come from the shared cache, mounted read-only; --locked keeps mimic/Cargo.lock
     podman run --rm --init --network none --userns=keep-id -v "$WORK:/w:Z" -w /w/mimic \
         -v kiyome-cargo-registry:/opt/cargo/registry:ro -v kiyome-cargo-git:/opt/cargo/git:ro \
-        -e CARGO_TARGET_DIR=/w/target "$DEV_IMAGE" cargo build --release --offline
+        -e CARGO_TARGET_DIR=/w/target "$DEV_IMAGE" cargo build --release --offline --locked
     exit 0
 fi
 
