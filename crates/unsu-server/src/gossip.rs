@@ -490,18 +490,54 @@ fn track(ids: &Ids, e: &SerfEvent) {
     }
 }
 
-/// Rebuilds `ids` from the pool's alive and leaving `members`, after the pool dropped events
-/// (M4b-Q80) that the pump never saw.
+/// Rebuilds `ids` from the pool's `members` that have not left (alive, leaving and failed, as
+/// M4d-Q33 holds them), after the pool dropped events (M4b-Q80) that the pump never saw.
 fn rebuild(ids: &Ids, members: &[SerfMember]) {
     let mut held = ids.lock().unwrap_or_else(PoisonError::into_inner);
     held.clear();
     for m in members {
-        if matches!(m.status, MemberStatus::Alive | MemberStatus::Leaving)
+        if m.status != MemberStatus::Left
             && let Some(id) = m.tags.get("id").and_then(|id| canonical_id(id))
         {
             held.insert(id, m.name.clone());
         }
     }
+}
+
+/// Where the id map stands against the pool's dropped events.
+#[derive(Debug, Default)]
+struct IdSync {
+    /// `Pool::dropped_events` when last seen.
+    dropped: u64,
+    /// Events were dropped and the map is not yet rebuilt.
+    stale: bool,
+}
+
+/// One pump step for the id map: applies `e` (an event, or `None` when the queue was found
+/// empty), notes a change of the pool's `dropped` count, and rebuilds from `members` once
+/// `caught_up`. The events queued before a drop are older than the dropped one, so the map is
+/// rebuilt only after they are applied, never before; returns true when it rebuilt.
+fn sync_ids(
+    ids: &Ids,
+    sync: &mut IdSync,
+    e: Option<&SerfEvent>,
+    dropped: u64,
+    caught_up: bool,
+    members: impl FnOnce() -> Vec<SerfMember>,
+) -> bool {
+    if let Some(e) = e {
+        track(ids, e);
+    }
+    if dropped != sync.dropped {
+        sync.dropped = dropped;
+        sync.stale = true;
+    }
+    if sync.stale && caught_up {
+        rebuild(ids, &members());
+        sync.stale = false;
+        return true;
+    }
+    false
 }
 
 /// The running LAN and WAN pools (rulings M4d-Q14, Q15, Q34).
@@ -665,14 +701,7 @@ async fn leave<T: Transport>(p: &Pool<T>, name: &str) {
 fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(), StartError> {
     let dir = cfg.snapshot_path.as_deref().or(cfg.keyring_path.as_deref());
     if let Some(dir) = dir.and_then(Path::parent) {
-        private_dir(dir)?; // config.md §9.6: `serf` is 0700
-        // An existing directory keeps its mode, so a wider one is tightened.
-        if fs::metadata(dir)?.permissions().mode() & 0o077 != 0 {
-            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
-                // unsu text
-                StartError::Gossip(format!("{}: cannot set mode 0700: {e}", dir.display()))
-            })?;
-        }
+        serf_dir(dir)?;
     }
     let Some(path) = cfg.keyring_path.as_deref() else {
         return Ok(());
@@ -698,6 +727,28 @@ fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(),
     }
     // The pool loads the file's keys; a configured key stays out of it (ruling M4d-Q12).
     cfg.memberlist.framing.keyring = None;
+    Ok(())
+}
+
+/// Makes `dir` (`serf/`) with mode 0700 (`config.md` §9.6), or tightens an existing one. A
+/// symlink is refused, so no mode change reaches its target.
+fn serf_dir(dir: &Path) -> Result<(), StartError> {
+    private_dir(dir)?;
+    let meta = fs::symlink_metadata(dir)?;
+    if meta.file_type().is_symlink() {
+        // unsu text
+        return Err(StartError::Gossip(format!(
+            "{} is a symlink: make it a directory owned by this user",
+            dir.display()
+        )));
+    }
+    // An existing directory keeps its mode, so a wider one is tightened.
+    if meta.permissions().mode() & 0o077 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
+            // unsu text
+            StartError::Gossip(format!("{}: cannot set mode 0700: {e}", dir.display()))
+        })?;
+    }
     Ok(())
 }
 
@@ -754,27 +805,39 @@ async fn pump<T: Transport>(
     stop: CancellationToken,
 ) {
     let mut lagged: u64 = 0;
-    let mut dropped: u64 = 0;
-    loop {
-        let e = tokio::select! {
-            () = stop.cancelled() => return,
-            e = rx.recv() => match e {
-                Some(e) => e,
-                None => return,
-            },
+    let mut sync = IdSync::default();
+    // Applies `e`, or with `None` the caught-up point, to the id map.
+    let mut apply = |e: Option<&SerfEvent>| {
+        let Some(pool) = lan.upgrade() else {
+            return;
         };
-        track(&ids, &e);
-        if let Some(pool) = lan.upgrade()
-            && pool.dropped_events() != dropped
-        {
-            dropped = pool.dropped_events();
-            rebuild(&ids, &pool.members());
+        let dropped = pool.dropped_events();
+        if sync_ids(&ids, &mut sync, e, dropped, e.is_none(), || pool.members()) {
             // unsu text
             warn!(
                 dropped,
                 "gossip events dropped: node IDs rebuilt from the members"
             );
         }
+    };
+    loop {
+        let e = tokio::select! {
+            biased;
+            () = stop.cancelled() => return,
+            e = rx.recv() => e,
+            // Nothing is queued: the pump has caught up.
+            () = std::future::ready(()) => {
+                apply(None);
+                tokio::select! {
+                    () = stop.cancelled() => return,
+                    e = rx.recv() => e,
+                }
+            }
+        };
+        let Some(e) = e else {
+            return;
+        };
+        apply(Some(&e));
         let Some(ev) = GossipEvent::from_serf(e) else {
             continue;
         };
@@ -865,7 +928,8 @@ mod tests {
 
     // req: WIRE-001, SEC-004
     #[test]
-    fn a_refused_member_leaves_no_entry() {
+    /// A guard, not a regression test: the check refuses before anything could be recorded.
+    fn guard_a_refused_member_is_not_recorded() {
         let (ids, check) = held();
         let other = "00000000-0000-4000-8000-000000000003";
         assert!(check(&[member("s3", &[("dc", "dc2"), ("id", other)])]).is_err());
@@ -927,10 +991,88 @@ mod tests {
         left.status = MemberStatus::Left;
         let mut leaving = dc1("s4", "00000000-0000-4000-8000-000000000004");
         leaving.status = MemberStatus::Leaving;
-        rebuild(&ids, &[dc1("s2", S2), left, leaving]);
+        let mut failed = dc1("s5", "00000000-0000-4000-8000-000000000005");
+        failed.status = MemberStatus::Failed;
+        rebuild(&ids, &[dc1("s2", S2), left, leaving, failed]);
         let mut names: Vec<String> = ids.lock().unwrap().values().cloned().collect();
         names.sort();
-        assert_eq!(names, vec!["s2".to_owned(), "s4".to_owned()]);
+        // Everything not left holds its id, a failed member too (M4d-Q33).
+        assert_eq!(
+            names,
+            vec!["s2".to_owned(), "s4".to_owned(), "s5".to_owned()]
+        );
+    }
+
+    fn names(ids: &Ids) -> Vec<String> {
+        ids.lock().unwrap().values().cloned().collect()
+    }
+
+    // req: WIRE-001
+    #[test]
+    fn a_queued_join_does_not_survive_its_dropped_leave() {
+        // s2 is held. Queued: an update of s2; dropped (the queue was full): s2's leave.
+        let (ids, _) = held();
+        let mut sync = IdSync::default();
+        let mut left = dc1("s2", S2);
+        left.status = MemberStatus::Left;
+        let now = || vec![left.clone()];
+        let update = SerfEvent::MemberUpdate(dc1("s2", S2));
+        assert!(!sync_ids(&ids, &mut sync, Some(&update), 1, false, now));
+        assert_eq!(
+            names(&ids),
+            vec!["s2".to_owned()],
+            "not rebuilt before the queue drains"
+        );
+        let join = SerfEvent::MemberJoin(dc1("s2", S2));
+        assert!(!sync_ids(&ids, &mut sync, Some(&join), 1, false, now));
+        assert!(sync_ids(&ids, &mut sync, None, 1, true, now));
+        assert_eq!(names(&ids), Vec::<String>::new());
+        // Caught up again with no new drop: no second rebuild.
+        assert!(!sync_ids(&ids, &mut sync, None, 1, true, now));
+    }
+
+    // req: WIRE-001
+    #[test]
+    fn a_queued_leave_does_not_remove_a_rejoined_member() {
+        // s2 is held. Queued: s2's leave; dropped: s2's join after it came back.
+        let (ids, _) = held();
+        let mut sync = IdSync::default();
+        let s4 = dc1("s4", "00000000-0000-4000-8000-000000000004");
+        let now = || vec![dc1("s2", S2), s4.clone()];
+        // The first event after the drop is another member's; s2's leave comes after it.
+        let join = SerfEvent::MemberJoin(s4.clone());
+        assert!(!sync_ids(&ids, &mut sync, Some(&join), 1, false, now));
+        let leave = SerfEvent::MemberLeave(dc1("s2", S2));
+        assert!(!sync_ids(&ids, &mut sync, Some(&leave), 1, false, now));
+        assert_eq!(
+            names(&ids),
+            vec!["s4".to_owned()],
+            "not rebuilt before the queue drains"
+        );
+        assert!(sync_ids(&ids, &mut sync, None, 1, true, now));
+        let mut held = names(&ids);
+        held.sort();
+        assert_eq!(held, vec!["s2".to_owned(), "s4".to_owned()]);
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_symlinked_serf_dir_is_refused_and_its_target_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        fs::create_dir(&target).unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+        let serf = dir.path().join("serf");
+        std::os::unix::fs::symlink(&target, &serf).unwrap();
+        let e = serf_dir(&serf).unwrap_err();
+        assert!(e.to_string().contains("is a symlink"), "{e}");
+        assert_eq!(mode(&target), 0o755);
+        // A real directory that is too wide is tightened.
+        let real = dir.path().join("real");
+        fs::create_dir(&real).unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
+        serf_dir(&real).unwrap();
+        assert_eq!(mode(&real), 0o700);
     }
 
     fn mode(p: &Path) -> u32 {
