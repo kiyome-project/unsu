@@ -4,6 +4,7 @@
 //! §4.3; rulings M4c-Q126 to Q131). What each read reports and watches is `unsu-state`'s
 //! `watch.rs` (ruling M4c-Q129).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use indexmap::{IndexMap, IndexSet};
@@ -129,8 +130,8 @@ pub(super) fn instances<'a>(
     set: &mut WatchSet<Table>,
 ) -> Vec<(&'a Arc<Node>, &'a Arc<NodeService>)> {
     let name = &r.service_name;
-    set.key(&WatchKey::ServiceName(name.clone()))
-        .key(&WatchKey::ServiceChecks(name.clone()));
+    set.key(&WatchKey::service_name(name))
+        .key(&WatchKey::service_checks(name));
     let all: Vec<_> = s.service_nodes(name).collect();
     for (node, _) in &all {
         set.key(&WatchKey::node(&node.node))
@@ -185,7 +186,8 @@ fn refusal(text: &str) -> Served {
 }
 
 /// rpc.md §9.12: a `Check` or `Checks` entry whose `ServiceID` is neither the request's
-/// service (its ID, or its name when the ID is empty) nor a service of the node.
+/// service (its ID, or its name when the ID is empty) nor a service of the node, in the same
+/// spelling (`server.md` §5.6).
 // Final review A-M3: a keyed lookup, as it runs under the write lane.
 fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
     let own = r
@@ -198,7 +200,7 @@ fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
         .chain(r.checks.iter().flatten())
         .find(|c| {
             let sid = &c.service_id;
-            !sid.is_empty() && own != Some(sid) && s.node_service(&r.node, sid).is_none()
+            !sid.is_empty() && own != Some(sid) && s.service_of_check(&r.node, sid).is_none()
         })
         .map(|c| {
             format!(
@@ -413,22 +415,21 @@ fn union(
             .collect();
         return Ok((!all.is_empty()).then_some(all));
     }
-    let mut out = IndexMap::new();
-    for name in s.service_names() {
-        // An insertion-ordered set: linear in the tags (security review S2).
-        let mut tags: Option<IndexSet<&str>> = None;
-        for (node, service) in s.service_nodes(name) {
-            let kept = meta_matches(node, filters)
-                && (filter.is_none() || keep(filter, &service_node(node, service))?);
-            if kept {
-                let tags = tags.get_or_insert_default();
-                tags.extend(service.tags.iter().flatten().map(String::as_str));
-            }
-        }
-        if let Some(tags) = tags {
-            out.insert(name.to_owned(), owned(tags.into_iter().collect()));
+    // One pass, however many spellings a name has, and insertion-ordered sets: linear in the
+    // instances and their tags (security review S2).
+    let mut sets: BTreeMap<&str, IndexSet<&str>> = BTreeMap::new();
+    for (node, service) in s.instances() {
+        let kept = meta_matches(node, filters)
+            && (filter.is_none() || keep(filter, &service_node(node, service))?);
+        if kept {
+            let tags = sets.entry(&service.service).or_default();
+            tags.extend(service.tags.iter().flatten().map(String::as_str));
         }
     }
+    let out: IndexMap<String, Vec<String>> = sets
+        .into_iter()
+        .map(|(name, tags)| (name.to_owned(), owned(tags.into_iter().collect())))
+        .collect();
     Ok((!out.is_empty()).then_some(out))
 }
 

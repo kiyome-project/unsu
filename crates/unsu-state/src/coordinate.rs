@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use unsu_structs::Coordinate;
 
-use crate::catalog::{key, node_key};
+use crate::catalog::{exact_key, node_key};
 use crate::data::{Data, Write};
 use crate::table::Table;
 
@@ -12,7 +12,7 @@ impl Data {
     /// The coordinate of `node` in `segment` (`""` for the default one).
     #[must_use]
     pub fn coordinate(&self, node: &str, segment: &str) -> Option<&Arc<Coordinate>> {
-        self.coordinates.get(&key(node, segment))
+        self.coordinates.get(&exact_key(node, segment))
     }
 
     /// All coordinates, by node then segment.
@@ -35,7 +35,7 @@ impl Write<'_> {
             if c.coord.is_none() || self.data().node(&c.node).is_none() {
                 continue;
             }
-            let k = key(&c.node, &c.segment);
+            let k = exact_key(&c.node, &c.segment);
             self.data_mut().coordinates.insert(k, Arc::new(c.clone()));
             stored = true;
         }

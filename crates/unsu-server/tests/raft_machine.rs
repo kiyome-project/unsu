@@ -48,7 +48,9 @@ use unsu_server::raft::{
 };
 use unsu_state::KvRead as _;
 use unsu_state::Table;
-use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest, TxnResponse};
+use unsu_structs::{
+    DirEntry, KVSRequest, NodeService, RegisterRequest, Session, SessionRequest, TxnResponse,
+};
 
 /// The stamped time of the session entries, in Unix nanoseconds.
 const T: u64 = 1_800_000_000_000_000_000;
@@ -1733,35 +1735,49 @@ async fn restore_that_saves_over_the_ceiling_is_refused_at_apply() {
 // req: RFT-003, CAT-001
 #[tokio::test]
 async fn an_archive_with_an_id_twice_or_folded_names_is_refused_at_apply() {
-    for (second, id, text) in [
+    let node = |name: &str, id: &str| RegisterRequest {
+        node: name.into(),
+        id: id.into(),
+        ..RegisterRequest::default()
+    };
+    let service = |id: &str| RegisterRequest {
+        service: Some(Box::new(NodeService {
+            id: id.into(),
+            service: "web".into(),
+            ..NodeService::default()
+        })),
+        ..node("n1", "i1")
+    };
+    for (first, second, text) in [
         (
-            "n2",
-            "i1",
+            service("s1"),
+            service("S1"),
+            "services \"s1\" and \"S1\" on node \"n1\" of the snapshot have IDs that differ only in \
+             case",
+        ),
+        (
+            node("n1", "i1"),
+            node("n2", "i1"),
             "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"",
         ),
         (
-            "N1",
-            "i2",
+            node("n1", "i1"),
+            node("N1", "i2"),
             "nodes \"n1\" and \"N1\" of the snapshot have names that differ only in case",
         ),
     ] {
-        refused_at_apply([("n1", "i1"), (second, id)], text).await;
+        refused_at_apply([first, second], text).await;
     }
 }
 
-/// An archive of `nodes`, names with their IDs, is refused with `text`.
-async fn refused_at_apply(nodes: [(&str, &str); 2], text: &str) {
-    // ruling: M4d-Q109: forced past the proposer's check, every server refuses it the same.
+/// An archive of `records` is refused with `text`.
+async fn refused_at_apply(records: [RegisterRequest; 2], text: &str) {
+    // rulings: M4d-Q109, Q111: forced past the proposer's check, every server refuses it the same.
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock());
     let mut bin = Vec::new();
     kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
-    for (node, id) in nodes {
-        let record = RegisterRequest {
-            node: node.into(),
-            id: id.into(),
-            ..RegisterRequest::default()
-        };
+    for record in records {
         // `snapshot.md` §5: type 0 is Register.
         kiyome_snapshot::StateBin::write_record(&mut bin, 0, &enc(&record));
     }

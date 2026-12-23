@@ -258,9 +258,9 @@ impl Write<'_> {
         match verb {
             "set" => {
                 if !check.service_id.is_empty()
-                    && !before
-                        .services
-                        .contains_key(&key(&check.node, &check.service_id))
+                    && before
+                        .service_of_check(&check.node, &check.service_id)
+                        .is_none()
                 {
                     return Err(StateError::UnknownServiceForCheck {
                         service: check.service_id.clone(),

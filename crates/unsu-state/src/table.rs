@@ -1,6 +1,6 @@
 //! Table names and their Raft indexes.
 
-use crate::catalog::node_key;
+use crate::catalog::{fold, node_key};
 
 /// A table of the state store.
 ///
@@ -93,7 +93,8 @@ pub enum IndexKey {
     /// `peer.~:node.<name>`, by the node's [`node_key`]; [`index_records`](crate::index_records)
     /// gives the record the node's spelling.
     Node(String),
-    /// `peer.~:service.<name>`
+    /// `peer.~:service.<name>`, by the folded name ([`service`](Self::service));
+    /// [`index_records`](crate::index_records) gives the record a spelling that is in use.
     Service(String),
     /// `peer.~:service_kind.typical`
     ServiceKind,
@@ -113,6 +114,12 @@ const SERVICE_LAST_EXTINCTION: &str = "peer.~:service_last_extinction";
 const KIND_SERVICE_NAMES: &str = "kind_service_names.typical";
 
 impl IndexKey {
+    /// The entry of the service `name`, in any spelling.
+    #[must_use]
+    pub fn service(name: &str) -> Self {
+        Self::Service(fold(name))
+    }
+
     /// The entry's key in snapshot index records.
     #[must_use]
     pub fn name(&self) -> String {
@@ -135,10 +142,7 @@ impl IndexKey {
             _ => name
                 .strip_prefix(NODE)
                 .map(|n| Self::Node(node_key(n)))
-                .or_else(|| {
-                    name.strip_prefix(SERVICE)
-                        .map(|s| Self::Service(s.to_owned()))
-                }),
+                .or_else(|| name.strip_prefix(SERVICE).map(Self::service)),
         }
     }
 }

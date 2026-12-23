@@ -19,13 +19,13 @@ use proptest::prelude::*;
 use serde_json::Value;
 use unsu_state::{
     Data, IndexKey, KvRead, Restore, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey,
-    Write, index_records, node_key, write,
+    Write, fold, folds_equal, index_records, node_key, write,
 };
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     Coordinate, DeregisterRequest, DirEntry, HealthCheck, IndexEntry, KVSRequest, Node,
     NodeService, PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceQuery, Session,
-    SessionRequest, TxnError, TxnNodeOp, TxnOp, TxnRequest, TxnServiceOp,
+    SessionRequest, TxnCheckOp, TxnError, TxnNodeOp, TxnOp, TxnRequest, TxnResult, TxnServiceOp,
 };
 
 fn root() -> &'static Path {
@@ -803,6 +803,255 @@ fn node_watchers_wake_under_either_spelling() {
 
 // req: STS-3, CAT-001
 #[test]
+fn service_watchers_wake_under_either_spelling() {
+    let mut store = Store::new();
+    let with = |name: &str, status: &str| RegisterRequest {
+        service: service("s1", name, &[]),
+        check: Some(Box::new(check("c1", "s1", status))),
+        ..node_req("n1")
+    };
+    register(&mut store, 1, &with("web", "passing"));
+    let mut watched = |index: u64, key: WatchKey, req: RegisterRequest| {
+        let mut set = WatchSet::new();
+        set.key(&key);
+        let mut watch = store.reader().watch(&set, index - 1);
+        assert!(!fired(&mut watch), "{index}");
+        register(&mut store, index, &req);
+        assert!(fired(&mut watch), "{index}");
+    };
+    watched(2, WatchKey::service_checks("WEB"), with("web", "warning"));
+    watched(3, WatchKey::service_name("web"), with("Web", "warning"));
+    watched(4, WatchKey::service_name("web"), with("db", "warning"));
+}
+
+// req: CAT-001
+#[test]
+fn a_check_spells_its_service_as_it_is_stored() {
+    // server.md §5.6, the exception (`fold-{1,2}.txt`): a service in another spelling is unknown
+    // to a check, unless the request has it in that spelling.
+    let mut store = Store::new();
+    let bind = |sid: &str, own: Option<&str>| RegisterRequest {
+        service: own.and_then(|id| service(id, "web", &[])),
+        check: Some(Box::new(check("c1", sid, "passing"))),
+        ..node_req("n1")
+    };
+    register(&mut store, 1, &bind("web1", Some("web1")));
+    for (sid, own) in [
+        ("WEB1", None),
+        ("Web1", None),
+        ("Web1", Some("WEB1")),
+        // ruling: M4d-Q111: the stored `web1` is `WEB1` when the check is written.
+        ("web1", Some("WEB1")),
+    ] {
+        let err = apply(&mut store, 2, |w| w.ensure_registration(&bind(sid, own))).unwrap_err();
+        let unknown = StateError::UnknownServiceForCheck {
+            service: sid.into(),
+            check: "c1".into(),
+        };
+        assert_eq!(err, unknown, "{sid} {own:?}");
+        // ruling: M4d-Q111: `Txn` alike, where the state before it decides (http-api.md §4.7), also
+        // for a service that an earlier operation spells as the check does.
+        let own = own.map(|id| TxnOp {
+            service: Some(Box::new(TxnServiceOp {
+                node: "n1".into(),
+                service: *service(id, "web", &[]).unwrap(),
+                verb: "set".into(),
+            })),
+            ..TxnOp::default()
+        });
+        let sid = if own.is_some() { "WEB1" } else { sid };
+        let bound = TxnOp {
+            check: Some(Box::new(TxnCheckOp {
+                check: HealthCheck {
+                    node: "n1".into(),
+                    ..check("c1", sid, "passing")
+                },
+                verb: "set".into(),
+            })),
+            ..TxnOp::default()
+        };
+        let req = TxnRequest {
+            ops: Some(own.into_iter().chain([bound]).collect()),
+            ..TxnRequest::default()
+        };
+        let mut w = write(&mut store, 2).unwrap();
+        let errors = w.txn(&req).unwrap_err().unwrap();
+        let text = format!("unknown service ID \"{sid}\" for check ID \"c1\"");
+        assert_eq!(errors[0].what, text);
+    }
+    register(&mut store, 2, &bind("web1", None));
+    register(&mut store, 3, &bind("WEB1", Some("WEB1")));
+}
+
+/// Applies `verb` to `object`, a service or check, on `n1` over `Txn`, and gives the results.
+fn txn_op(store: &mut Store, index: u64, verb: &str, object: &TxnOp) -> (Vec<TxnResult>, Snapshot) {
+    let mut op = object.clone();
+    if let Some(s) = &mut op.service {
+        s.verb = verb.into();
+    }
+    if let Some(c) = &mut op.check {
+        c.verb = verb.into();
+    }
+    let req = TxnRequest {
+        ops: Some(vec![op]),
+        ..TxnRequest::default()
+    };
+    let mut results = Vec::new();
+    let snap = apply(store, index, |w| {
+        results = w.txn(&req).unwrap().unwrap_or_default();
+        Ok(())
+    });
+    (results, snap.unwrap())
+}
+
+// req: CAT-001
+#[test]
+fn service_and_check_ids_differing_in_case_are_one() {
+    // server.md §5.6 (`more-{1,2}.txt`, `fold-{1,2}.txt`).
+    for (first, second, third) in [
+        ("svc", "SVC", "Svc"),
+        ("é", "É", "é"),
+        ("K", "\u{212a}", "k"),
+    ] {
+        let of_service = |id: &str| TxnOp {
+            service: Some(Box::new(TxnServiceOp {
+                node: "N1".into(),
+                service: *service(id, "web", &[]).unwrap(),
+                ..TxnServiceOp::default()
+            })),
+            ..TxnOp::default()
+        };
+        let of_check = |id: &str| TxnOp {
+            check: Some(Box::new(TxnCheckOp {
+                check: HealthCheck {
+                    node: "n1".into(),
+                    ..check(id, "", "warning")
+                },
+                ..TxnCheckOp::default()
+            })),
+            ..TxnOp::default()
+        };
+        for txn in [false, true] {
+            let mut store = Store::new();
+            register(
+                &mut store,
+                1,
+                &RegisterRequest {
+                    service: service(first, "web", &[]),
+                    checks: Some(vec![
+                        check(first, "", "passing"),
+                        check("b", first, "passing"),
+                    ]),
+                    ..node_req("n1")
+                },
+            );
+            let snap = if txn {
+                // ruling: M4d-Q111: the verbs as `register` and `deregister`.
+                txn_op(&mut store, 2, "set", &of_service(second));
+                txn_op(&mut store, 3, "set", &of_check(second));
+                let (got, _) = txn_op(&mut store, 4, "get", &of_service(third));
+                assert_eq!(got[0].service.as_ref().unwrap().id, second);
+                let (got, snap) = txn_op(&mut store, 5, "get", &of_check(third));
+                assert_eq!(got[0].check.as_ref().unwrap().check_id, second);
+                snap
+            } else {
+                register(
+                    &mut store,
+                    2,
+                    &RegisterRequest {
+                        service: service(second, "web", &[]),
+                        checks: Some(vec![check(second, "", "warning")]),
+                        ..node_req("n1")
+                    },
+                )
+            };
+            // The later spelling, in the entry of the first.
+            assert_eq!(ids(snap.node_services("n1"), |s| &s.id), [second]);
+            let s = snap.node_service("n1", third).unwrap();
+            assert_eq!((s.create_index, s.modify_index), (1, 2));
+            let checks = ids(snap.node_checks("n1"), |c| &c.check_id);
+            assert_eq!(checks, ["b", second]);
+            let warning = ids(snap.checks_in_state("warning"), |c| &c.check_id);
+            assert_eq!(warning, [second]);
+            // The service's check is still its check, and says what it was written with.
+            let bound: Vec<_> = snap.service_checks("web").collect();
+            assert_eq!((bound.len(), &*bound[0].service_id), (1, first));
+            assert_eq!(snap.instance_checks("n1", third).count(), 2);
+
+            // Any spelling removes.
+            let snap = if txn {
+                txn_op(&mut store, 6, "delete", &of_check(third));
+                txn_op(&mut store, 7, "delete", &of_service(third)).1
+            } else {
+                apply(&mut store, 3, |w| {
+                    w.deregister(&DeregisterRequest {
+                        node: "n1".into(),
+                        service_id: third.into(),
+                        check_id: third.into(),
+                        ..DeregisterRequest::default()
+                    })
+                })
+                .unwrap()
+            };
+            assert_eq!(snap.node_services("n1").count(), 0);
+            assert_eq!(snap.checks_in_state("any").count(), 0);
+        }
+    }
+}
+
+// req: CAT-001
+#[test]
+fn service_names_differing_in_case_answer_as_one() {
+    // server.md §5.6 (`more-{1,2}.txt`): names `api` and `API` on two nodes.
+    let mut store = Store::new();
+    let with = |node: &str, name: &str| RegisterRequest {
+        service: service("s1", name, &[name]),
+        check: Some(Box::new(check("c1", "s1", "passing"))),
+        ..node_req(node)
+    };
+    let entries = |snap: &Snapshot| {
+        [
+            IndexKey::service("api"),
+            IndexKey::KindServiceNames,
+            IndexKey::ServiceLastExtinction,
+        ]
+        .map(|k| snap.index_entry(&k))
+    };
+    let snap = register(&mut store, 1, &with("n3a", "api"));
+    assert_eq!(entries(&snap), [1, 1, 0]);
+    let snap = register(&mut store, 2, &with("n3b", "API"));
+    // ruling: M4d-Q111: another spelling is no new name.
+    assert_eq!(entries(&snap), [2, 1, 0]);
+    for name in ["api", "API", "Api"] {
+        let nodes: Vec<_> = snap.service_nodes(name).map(|(n, _)| &*n.node).collect();
+        assert_eq!(nodes, ["n3a", "n3b"], "{name}");
+        assert_eq!(snap.service_checks(name).count(), 2, "{name}");
+        assert_eq!(snap.service_index(name), 2, "{name}");
+    }
+    let listed: Vec<_> = snap.services().into_iter().collect();
+    assert_eq!(listed, [("API", vec!["API"]), ("api", vec!["api"])]);
+
+    // The last instance of one spelling goes: no extinction, and the entry moves up, not back.
+    let gone = |store: &mut Store, index: u64, node: &str| {
+        let req = DeregisterRequest {
+            node: node.into(),
+            service_id: "s1".into(),
+            ..DeregisterRequest::default()
+        };
+        apply(store, index, |w| w.deregister(&req)).unwrap()
+    };
+    let snap = gone(&mut store, 3, "n3b");
+    assert_eq!(entries(&snap), [3, 1, 0]);
+    assert_eq!(snap.service_index("API"), 3);
+    // The only instance changes its spelling.
+    let snap = register(&mut store, 4, &with("n3a", "Api"));
+    assert_eq!(entries(&snap), [4, 1, 0]);
+    let snap = gone(&mut store, 5, "n3a");
+    assert_eq!(entries(&snap), [0, 5, 5]);
+}
+
+// req: STS-3, CAT-001
+#[test]
 fn a_rename_wakes_the_watchers_of_both_names() {
     let mut store = Store::new();
     full_node(&mut store, 1, "n1", "i1", &[("serfHealth", "passing")]);
@@ -1218,7 +1467,7 @@ fn blocked_reads_wake_per_the_wake_table() {
     let mut nodes = WatchSet::new();
     nodes.table(Table::Nodes);
     let mut by_name = WatchSet::new();
-    by_name.key(&WatchKey::ServiceName("web".into()));
+    by_name.key(&WatchKey::service_name("web"));
     let mut node_services = WatchSet::new();
     node_services.key(&WatchKey::node_services("n1"));
 
@@ -1247,7 +1496,7 @@ fn blocked_reads_wake_per_the_wake_table() {
     let mut checks = WatchSet::new();
     checks
         .key(&WatchKey::node_checks("n1"))
-        .key(&WatchKey::ServiceChecks("web".into()));
+        .key(&WatchKey::service_checks("web"));
     assert!(checks.changed_after(&snap, 2));
     let mut node = WatchSet::new();
     node.key(&WatchKey::node("n1"));
@@ -1284,7 +1533,7 @@ fn rename_wakes_service_checks_readers() {
     register(&mut store, 1, &req);
     let reader = store.reader();
     let mut set = WatchSet::new();
-    set.key(&WatchKey::ServiceChecks("b".into()));
+    set.key(&WatchKey::service_checks("b"));
 
     // The service is renamed under its ID: readers of its new name's checks wake.
     let mut watch = reader.watch(&set, 1);
@@ -1535,8 +1784,8 @@ fn op() -> impl Strategy<Value = Op> {
             0..7u8,
             any::<bool>(),
             any::<bool>(),
-            proptest::option::of((0..3u8, 0..2u8)),
-            proptest::option::of((0..3u8, proptest::option::of(0..3u8), 0..3u8))
+            proptest::option::of((0..6u8, 0..4u8)),
+            proptest::option::of((0..6u8, proptest::option::of(0..6u8), 0..3u8))
         )
             .prop_map(
                 |(node, id, addr, skip_node_update, service, check)| Op::Register {
@@ -1549,9 +1798,9 @@ fn op() -> impl Strategy<Value = Op> {
                 }
             ),
         (0..6u8).prop_map(Op::DeregisterNode),
-        (0..6u8, 0..3u8).prop_map(|(n, s)| Op::DeregisterService(n, s)),
-        (0..6u8, 0..3u8).prop_map(|(n, c)| Op::DeregisterCheck(n, c)),
-        (0..3u8, 0..6u8, proptest::option::of(0..3u8), any::<bool>()).prop_map(
+        (0..6u8, 0..6u8).prop_map(|(n, s)| Op::DeregisterService(n, s)),
+        (0..6u8, 0..6u8).prop_map(|(n, c)| Op::DeregisterCheck(n, c)),
+        (0..3u8, 0..6u8, proptest::option::of(0..6u8), any::<bool>()).prop_map(
             |(id, node, check, delete)| Op::SessionCreate {
                 id,
                 node,
@@ -1601,13 +1850,25 @@ fn node_id(id: u8) -> String {
     }
 }
 
-/// The ID of check `n`; the first is the one that protects its node's ID (`server.md` §5.6).
+/// Three IDs, each in two spellings; the first is that of the check that protects its node's ID
+/// (`server.md` §5.6).
 fn check_id(n: u8) -> String {
-    if n == 0 {
-        "serfHealth".into()
-    } else {
-        format!("c{n}")
+    match n {
+        0 => "serfHealth".into(),
+        1 | 2 => format!("c{n}"),
+        3 => "SERFHEALTH".into(),
+        _ => format!("C{}", n - 3),
     }
+}
+
+/// Three IDs, each in two spellings.
+fn service_id(n: u8) -> String {
+    format!("{}{}", if n < 3 { "s" } else { "S" }, n % 3)
+}
+
+/// Two names, each in two spellings.
+fn service_name(n: u8) -> String {
+    format!("{}{}", if n < 2 { "é" } else { "É" }, n % 2)
 }
 
 /// Applies `op` to `w`, and its effect on the nodes to `model`, as if it were not refused.
@@ -1647,16 +1908,12 @@ fn run(w: &mut Write<'_>, op: &Op, model: &mut Nodes) -> Result<(), StateError> 
             address: address(*addr),
             skip_node_update: *skip_node_update,
             service: svc.and_then(|(id, name)| {
-                service(
-                    &format!("s{id}"),
-                    &format!("name{name}"),
-                    &[&format!("t{id}")],
-                )
+                service(&service_id(id), &service_name(name), &[&format!("t{id}")])
             }),
             check: chk.map(|(id, sid, st)| {
                 Box::new(check(
                     &check_id(id),
-                    &sid.map(|s| format!("s{s}")).unwrap_or_default(),
+                    &sid.map(service_id).unwrap_or_default(),
                     STATUSES[usize::from(st)],
                 ))
             }),
@@ -1668,7 +1925,7 @@ fn run(w: &mut Write<'_>, op: &Op, model: &mut Nodes) -> Result<(), StateError> 
         }),
         Op::DeregisterService(n, s) => w.deregister(&DeregisterRequest {
             node: node_name(*n),
-            service_id: format!("s{s}"),
+            service_id: service_id(*s),
             ..DeregisterRequest::default()
         }),
         Op::DeregisterCheck(n, c) => w.deregister(&DeregisterRequest {
@@ -1798,7 +2055,9 @@ fn check_sessions(snap: &Snapshot) {
         assert!(snap.node(&s.node).is_some(), "{} on a gone node", s.id);
         assert!(snap.node_sessions(&s.node).any(|t| t.id == s.id));
         for c in s.node_checks.iter().flatten() {
-            let check = snap.node_checks(&s.node).find(|k| k.check_id == *c);
+            let check = snap
+                .node_checks(&s.node)
+                .find(|k| folds_equal(&k.check_id, c));
             assert!(
                 check.is_some_and(|k| k.status != "critical"),
                 "{} uses {c}: {check:?}",
@@ -1811,8 +2070,12 @@ fn check_sessions(snap: &Snapshot) {
 /// Every index read agrees with a scan of the primary tables.
 fn check_indexes(snap: &Snapshot) {
     // A check can spell its node's name otherwise.
-    let on = |node: &str, c: &HealthCheck| node_key(node) == node_key(&c.node);
-    let mut services = Vec::new();
+    let on = |node: &str, c: &HealthCheck| folds_equal(node, &c.node);
+    // And its service's ID, when the service came again in another case.
+    let bound = |node: &str, s: &NodeService, c: &HealthCheck| {
+        on(node, c) && folds_equal(&s.id, &c.service_id)
+    };
+    let mut services: Vec<(String, std::sync::Arc<NodeService>)> = Vec::new();
     let mut checks = Vec::new();
     for node in snap.nodes() {
         services.extend(
@@ -1828,7 +2091,7 @@ fn check_indexes(snap: &Snapshot) {
             .collect();
         let want: Vec<_> = services
             .iter()
-            .filter(|(_, s)| s.service == *name)
+            .filter(|(_, s)| folds_equal(&s.service, name))
             .map(|(n, s)| (n.clone(), s.id.clone()))
             .collect();
         assert_eq!(got, want, "service_nodes({name})");
@@ -1841,7 +2104,7 @@ fn check_indexes(snap: &Snapshot) {
             .filter(|c| {
                 services
                     .iter()
-                    .any(|(n, s)| on(n, c) && s.id == c.service_id && s.service == *name)
+                    .any(|(n, s)| bound(n, s, c) && folds_equal(&s.service, name))
             })
             .map(|c| (c.node.clone(), c.check_id.clone()))
             .collect();
@@ -1871,7 +2134,8 @@ fn check_indexes(snap: &Snapshot) {
             _ => false,
         };
     }
-    assert_eq!(entry_services, names);
+    let folded: Vec<String> = names.iter().map(|n| fold(n)).collect();
+    assert_eq!(entry_services, folded.iter().map(String::as_str).collect());
     let keys: Vec<String> = snap.nodes().map(|n| node_key(&n.node)).collect();
     assert_eq!(entry_nodes, keys.iter().map(String::as_str).collect());
     for status in STATUSES {
@@ -1889,10 +2153,7 @@ fn check_indexes(snap: &Snapshot) {
     assert_eq!(snap.checks_in_state("any").count(), checks.len());
     for c in &checks {
         assert!(
-            c.service_id.is_empty()
-                || services
-                    .iter()
-                    .any(|(n, s)| on(n, c) && s.id == c.service_id),
+            c.service_id.is_empty() || services.iter().any(|(n, s)| bound(n, s, c)),
             "dangling {c:?}"
         );
     }

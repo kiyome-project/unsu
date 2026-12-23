@@ -203,7 +203,9 @@ impl Reconciler {
         let gone: BTreeSet<String> = {
             let snap = self.server.reader().snapshot();
             snap.checks_in_state("any")
-                .filter(|c| c.check_id == SERF_CHECK && !nodes.contains(&node_key(&c.node)))
+                .filter(|c| {
+                    folds_equal(&c.check_id, SERF_CHECK) && !nodes.contains(&node_key(&c.node))
+                })
                 .map(|c| c.node.clone())
                 .collect()
         };
@@ -640,9 +642,10 @@ fn serf_health(m: &MemberView, status: &str, output: &str) -> HealthCheck {
     }
 }
 
-/// The `serfHealth` check of `node`.
+/// The `serfHealth` check of `node`, in any spelling (`server.md` §5.6).
 fn serf_check<'a>(snap: &'a Data, node: &'a str) -> Option<&'a Arc<HealthCheck>> {
-    snap.node_checks(node).find(|c| c.check_id == SERF_CHECK)
+    snap.node_checks(node)
+        .find(|c| folds_equal(&c.check_id, SERF_CHECK))
 }
 
 /// The `consul` service of server `m` (`server.md` §5.1).
@@ -1484,6 +1487,31 @@ mod tests {
             r.handle(&with_id(MemberStatus::Alive, id), false).await;
             r.handle(&with_id(MemberStatus::Left, id), false).await;
             assert!(s.reader().snapshot().node("c1").is_some());
+        });
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn serf_health_in_another_case_is_the_same_check() {
+        // server.md §5.6: check IDs compare without case; §5.3 (S3): a node with that check and
+        // no member is reaped.
+        with_reconciler(vec![], async move |r, s| {
+            let ghost = RegisterRequest {
+                node: "ghost".into(),
+                address: "192.0.2.9".into(),
+                check: Some(Box::new(HealthCheck {
+                    check_id: "SERFhealth".into(),
+                    status: PASSING.into(),
+                    ..HealthCheck::default()
+                })),
+                ..RegisterRequest::default()
+            };
+            s.propose_own(entry(MessageType::Register, &ghost).unwrap())
+                .await
+                .unwrap();
+            assert!(serf_check(&s.reader().snapshot(), "ghost").is_some());
+            r.reconcile_all().await;
+            assert!(s.reader().snapshot().node("ghost").is_none());
         });
     }
 

@@ -74,6 +74,25 @@ pub enum StateError {
         /// The other node.
         second: String,
     },
+    /// Two services or two checks on one node of a snapshot whose IDs are one but for their case
+    /// (ruling M4d-Q111).
+    // unsu text
+    #[error(
+        "{kind}s {} and {} on node {} of the snapshot have IDs that differ only in case",
+        quote(first),
+        quote(second),
+        quote(node)
+    )]
+    IdTwice {
+        /// `service` or `check`.
+        kind: &'static str,
+        /// The node's name.
+        node: String,
+        /// The ID restored first.
+        first: String,
+        /// The other ID.
+        second: String,
+    },
     // ruling: the text recorded for a session on an unknown node (without the RPC layer's
     // "apply failed: " prefix) also rejects a service or check on one — no other text is recorded.
     /// A service or check for a node that is not registered.

@@ -154,7 +154,7 @@ fn restored_objects_join_every_secondary_index() {
     assert_eq!(snap.node_sessions("n1").count(), 1);
     assert_eq!(snap.prepared_query("q").unwrap().id, QID);
     assert_eq!(snap.service_index("web"), 5);
-    assert_eq!(snap.index_entry(&IndexKey::Service("web".into())), 5);
+    assert_eq!(snap.index_entry(&IndexKey::service("web")), 5);
 
     // Writes after the restore find the restored indexes: the session's
     // invalidation frees its lock and takes its query along.
@@ -273,6 +273,16 @@ fn check(node: &str, id: &str) -> HealthCheck {
     }
 }
 
+/// The service `id` (its name if empty) named `name`.
+#[allow(clippy::unnecessary_wraps)] // a request's field
+fn service(id: &str, name: &str) -> Option<Box<NodeService>> {
+    Some(Box::new(NodeService {
+        id: id.into(),
+        service: name.into(),
+        ..NodeService::default()
+    }))
+}
+
 /// One write of [`case_change_installs_as_the_live_state`].
 type Step = fn(&mut unsu_state::Write<'_>);
 
@@ -291,14 +301,11 @@ fn req(name: &str) -> RegisterRequest {
 fn case_change_installs_as_the_live_state() {
     // server.md §5.6, "What keeps the old spelling after a change of case"; snapshot.md §6.1.
     let mut store = Store::new();
-    let steps: [(&str, Step); 4] = [
+    let steps: [(&str, Step); 6] = [
         ("registered", |w| {
             w.ensure_registration(&RegisterRequest {
-                service: Some(Box::new(NodeService {
-                    service: "web".into(),
-                    ..NodeService::default()
-                })),
-                check: Some(Box::new(check("", "c1"))),
+                service: service("", "web"),
+                checks: Some(vec![check("", "c1"), check("", "c9")]),
                 ..req("Bb")
             })
             .unwrap();
@@ -329,6 +336,25 @@ fn case_change_installs_as_the_live_state() {
             })
             .unwrap();
         }),
+        ("service and check IDs in another case", |w| {
+            w.ensure_registration(&RegisterRequest {
+                service: service("WEB", "Web"),
+                check: Some(Box::new(check("", "C9"))),
+                ..req("BB")
+            })
+            .unwrap();
+        }),
+        ("a second spelling of a service name", |w| {
+            w.ensure_registration(&RegisterRequest {
+                service: service("w2", "web"),
+                check: Some(Box::new(HealthCheck {
+                    service_id: "w2".into(),
+                    ..check("", "w")
+                })),
+                ..req("BB")
+            })
+            .unwrap();
+        }),
         ("Txn", |w| {
             let op = TxnOp {
                 check: Some(Box::new(TxnCheckOp {
@@ -353,7 +379,7 @@ fn case_change_installs_as_the_live_state() {
     }
     let snap = store.snapshot();
     let spelled: Vec<_> = snap.node_checks("bb").map(|c| &*c.node).collect();
-    assert_eq!(spelled, ["Bb", "bB", "bb"]);
+    assert_eq!(spelled, ["Bb", "bB", "bb", "BB", "BB"]);
     assert_eq!(snap.node("bb").unwrap().node, "BB");
 
     // A check that names another node gets its record's name.
@@ -366,6 +392,124 @@ fn case_change_installs_as_the_live_state() {
     let snap = r.install(&mut Store::new(), 1).unwrap();
     let spelled: Vec<_> = snap.node_checks("BB").map(|c| &*c.node).collect();
     assert_eq!(spelled, ["BB", "BB"]);
+}
+
+// req: FSM-3, CAT-001
+#[test]
+fn ids_that_differ_only_in_case_are_refused() {
+    // ruling: M4d-Q111, as M4d-Q109 for names.
+    let of_service = |id: &str, name: &str| RegisterRequest {
+        service: service(id, name),
+        ..req("n1")
+    };
+    let of_check = |id: &str| RegisterRequest {
+        check: Some(Box::new(check("n1", id))),
+        ..req("n1")
+    };
+    let mut r = Restore::new();
+    // The last record of one ID wins.
+    for record in [
+        of_service("svc", "a"),
+        of_service("svc", "b"),
+        of_check("chk"),
+        of_check("chk"),
+    ] {
+        r.register(record).unwrap();
+    }
+    let elsewhere = RegisterRequest {
+        node: "n2".into(),
+        id: "i2".into(),
+        ..of_service("SVC", "a")
+    };
+    r.register(elsewhere).unwrap();
+    for (record, kind, first, second) in [
+        (of_service("SVC", "a"), "service", "svc", "SVC"),
+        // An empty ID is the name.
+        (of_service("", "Svc"), "service", "svc", "Svc"),
+        (of_check("CHK"), "check", "chk", "CHK"),
+    ] {
+        let err = r.clone().register(record).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "{kind}s \"{first}\" and \"{second}\" on node \"n1\" of the snapshot have IDs that \
+                 differ only in case"
+            )
+        );
+    }
+}
+
+// req: SNAP-001, CAT-001
+#[test]
+fn a_service_name_in_two_spellings_has_one_index_record() {
+    // ruling: M4d-Q111.
+    let records = |snap: &Snapshot| -> Vec<(String, u64)> {
+        let all = index_records(snap).into_iter();
+        all.filter_map(|e| Some((e.key.strip_prefix("peer.~:service.")?.to_owned(), e.value)))
+            .collect()
+    };
+    let record = |name: &str, value| (name.to_owned(), value);
+    let mut store = Store::new();
+    for (index, node, name) in [
+        (1, "n1", "Web"),
+        (2, "n2", "web"),
+        (3, "n2", "api"),
+        (4, "n1", "Zed"),
+    ] {
+        let mut w = write(&mut store, index).unwrap();
+        w.ensure_registration(&RegisterRequest {
+            node: node.into(),
+            address: "192.0.2.1".into(),
+            service: service("", name),
+            ..RegisterRequest::default()
+        })
+        .unwrap();
+        w.commit();
+    }
+    let live = store.snapshot();
+    let want = [record("api", 3), record("Web", 2), record("Zed", 4)];
+    let steady = |live: &Snapshot, want: &[(String, u64)]| {
+        assert_eq!(records(live), want);
+        assert_eq!(records(&installed(live)), want);
+        let (live, fresh): (&Data, &Data) = (live, &installed(live));
+        assert_eq!(live, fresh);
+    };
+    steady(&live, &want);
+    // The first instance goes, on the live server and on one that installed its archive: both save
+    // the spelling that is left.
+    let mut other = Store::new();
+    let mut r = Restore::new();
+    for req in live.register_records() {
+        r.register(req).unwrap();
+    }
+    for e in index_records(&live) {
+        r.index(e);
+    }
+    r.install(&mut other, 4).unwrap();
+    for store in [&mut store, &mut other] {
+        let mut w = write(store, 5).unwrap();
+        w.delete_service("n1", "web");
+        let snap = w.commit();
+        steady(
+            &snap,
+            &[record("api", 3), record("web", 5), record("Zed", 4)],
+        );
+    }
+    assert_eq!(
+        index_records(&store.snapshot()),
+        index_records(&other.snapshot())
+    );
+
+    // An archive with a record for each spelling: the later change, in any order.
+    for values in [[7, 9], [9, 7]] {
+        let mut r = Restore::new();
+        for (name, value) in ["web", "Web"].into_iter().zip(values) {
+            let key = format!("peer.~:service.{name}");
+            r.index(IndexEntry { key, value });
+        }
+        let snap = r.install(&mut Store::new(), 10).unwrap();
+        assert_eq!(snap.index_entry(&IndexKey::service("WEB")), 9);
+    }
 }
 
 // req: SNAP-001, CAT-001

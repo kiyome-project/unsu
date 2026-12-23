@@ -641,6 +641,17 @@ fn duplicate_records_last_wins() {
 // req: FSM-3, CAT-001
 #[test]
 fn an_archive_with_an_id_twice_or_folded_names_is_refused() {
+    // ruling: M4d-Q111
+    let with_check = |id: &str| {
+        enc(&RegisterRequest {
+            check: Some(Box::new(HealthCheck {
+                check_id: id.into(),
+                ..HealthCheck::default()
+            })),
+            ..node_rec("n1", "192.0.2.1")
+        })
+    };
+    let first = with_check("c1");
     // ruling: M4d-Q109.
     let with_id = |node: &str, id: &str| {
         enc(&RegisterRequest {
@@ -648,19 +659,24 @@ fn an_archive_with_an_id_twice_or_folded_names_is_refused() {
             ..node_rec(node, "192.0.2.1")
         })
     };
-    for (second, id, text) in [
+    for (first, second, text) in [
         (
-            "n2",
-            "i1",
+            first,
+            with_check("C1"),
+            "checks \"c1\" and \"C1\" on node \"n1\" of the snapshot have IDs that differ only in case",
+        ),
+        (
+            with_id("n1", "i1"),
+            with_id("n2", "i1"),
             "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"",
         ),
         (
-            "N1",
-            "i2",
+            with_id("n1", "i1"),
+            with_id("N1", "i2"),
             "nodes \"n1\" and \"N1\" of the snapshot have names that differ only in case",
         ),
     ] {
-        let twice = archive_of(5, &[(0, with_id("n1", "i1")), (0, with_id(second, id))]);
+        let twice = archive_of(5, &[(0, first), (0, second)]);
         let err = prepare_restore(twice.as_slice(), NO_RESTORE_LIMITS).unwrap_err();
         assert_eq!(err.to_string(), text);
         let err = refused(&mut with_one_key(Fsm::new()), &twice);

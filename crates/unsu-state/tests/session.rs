@@ -332,6 +332,20 @@ fn a_rename_ends_sessions_by_their_behavior_and_lock_delay() {
 
 // req: KV-001, CAT-001
 #[test]
+fn a_session_names_its_checks_in_any_case() {
+    // server.md §5.6 (`fold-{1,2}.txt`).
+    let mut store = Store::new();
+    node(&mut store, 1, "n1", "passing");
+    open(&mut store, 2, sess("s", "n1", "release", &["SERFhealth"]));
+    register_check(&mut store, 3, "n1", check("serfhealth", "", "critical"));
+    assert_eq!(ids(&store.snapshot()), Vec::<String>::new());
+    let critical = sess("s", "n1", "release", &["serfHealth"]);
+    let err = apply(&mut store, 4, |w| w.session_apply(&create(critical))).unwrap_err();
+    assert_eq!(err, StateError::CriticalCheck("serfHealth".into()));
+}
+
+// req: KV-001, CAT-001
+#[test]
 fn check_critical_invalidates_sessions_using_it() {
     let mut store = Store::new();
     node(&mut store, 1, "n1", "passing");

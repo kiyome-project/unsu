@@ -15,10 +15,10 @@ use crate::table::{IndexKey, Table};
 use crate::watch::WatchKey;
 
 /// Primary keys filed under `group` in `index`, in key order.
-fn members<'a>(index: &'a Index, group: &'a str) -> impl Iterator<Item = &'a Key> + 'a {
+fn members(index: &Index, group: String) -> impl Iterator<Item = &Key> {
     index
-        .range((group.to_owned(), Key::default())..)
-        .take_while(move |(g, _)| g == group)
+        .range((group.clone(), Key::default())..)
+        .take_while(move |(g, _)| *g == group)
         .map(|(_, k)| k)
 }
 
@@ -58,13 +58,15 @@ pub(crate) fn fold_len(text: &str) -> usize {
 
 /// `text` as a key that is the same for every spelling of it.
 ///
-/// Consul compares node names and node IDs character by character in lower case (`server.md`
-/// §5.6, NI-M, NI-F, `index-{1,2}.txt`; ruling M4d-Q90): `É` is `é`, `Σ` is `σ` but not `ς`.
+/// Consul compares node names, node IDs, service IDs, service names (in lookups) and check IDs
+/// character by character in lower case (`server.md` §5.6, NI-M, NI-F, `index-{1,2}.txt`;
+/// rulings M4d-Q90, Q111): `É` is `é`, `Σ` is `σ` but not `ς`.
 ///
 /// The table of cases comes with the Rust toolchain. Replicated semantics: servers whose tables
 /// differ hold different states, so a toolchain with another Unicode version
 /// (`char::UNICODE_VERSION`) needs a migration plan, as a log-format change does (M4c-Q11).
-pub(crate) fn fold(text: &str) -> String {
+#[must_use]
+pub fn fold(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
     }
@@ -88,8 +90,14 @@ pub fn node_key(name: &str) -> String {
     fold(name)
 }
 
+/// The key of the service or check `id` of `node`.
 pub(crate) fn key(node: &str, id: &str) -> Key {
-    (node_key(node), id.to_owned())
+    (node_key(node), fold(id))
+}
+
+/// The key of a node's session or coordinate: a session ID and a segment are compared as they are.
+pub(crate) fn exact_key(node: &str, rest: &str) -> Key {
+    (node_key(node), rest.to_owned())
 }
 
 /// The ID a service is stored under.
@@ -190,8 +198,9 @@ impl Data {
         self.nodes.values()
     }
 
-    /// Every service name with the union of its instances' tags, each once
-    /// in first-seen order over the instances by node then ID (as
+    /// Every service name, in each spelling that instances use (`server.md`
+    /// §5.6), with the union of those instances' tags, each once in
+    /// first-seen order over the instances by node then ID (as
     /// `catalog.json` step `services` records).
     #[must_use]
     pub fn services(&self) -> BTreeMap<&str, Vec<&str>> {
@@ -206,23 +215,21 @@ impl Data {
             .collect()
     }
 
-    /// Every service name that has an instance, in name order.
-    pub fn service_names(&self) -> impl Iterator<Item = &str> {
-        let mut last: Option<&str> = None;
-        self.services_by_name.iter().filter_map(move |(name, _)| {
-            let new = last != Some(name.as_str());
-            last = Some(name);
-            new.then_some(name.as_str())
-        })
+    /// Every service instance with its node, by node then service ID.
+    pub fn instances(&self) -> impl Iterator<Item = (&Arc<Node>, &Arc<NodeService>)> {
+        self.services
+            .iter()
+            .filter_map(|(k, s)| Some((self.nodes.get(&k.0)?, s)))
     }
 
-    /// The instances of the service `name`, each with its node, by node then
+    /// The instances of the service `name`, in any spelling, as in every read
+    /// by service name (`server.md` §5.6), each with its node, by node then
     /// service ID.
     pub fn service_nodes<'a>(
         &'a self,
-        name: &'a str,
-    ) -> impl Iterator<Item = (&'a Arc<Node>, &'a Arc<NodeService>)> + 'a {
-        members(&self.services_by_name, name)
+        name: &str,
+    ) -> impl Iterator<Item = (&'a Arc<Node>, &'a Arc<NodeService>)> + use<'a> {
+        members(&self.services_by_name, fold(name))
             .filter_map(|k| Some((self.nodes.get(&k.0)?, self.services.get(k)?)))
     }
 
@@ -237,7 +244,7 @@ impl Data {
     #[must_use]
     pub fn service_index(&self, name: &str) -> u64 {
         self.index_entries
-            .get(&IndexKey::Service(name.to_owned()))
+            .get(&IndexKey::service(name))
             .copied()
             .unwrap_or_else(|| {
                 self.index_entry(&IndexKey::ServiceKind)
@@ -259,17 +266,17 @@ impl Data {
         of_node(&self.checks, node)
     }
 
-    /// The IDs of the checks of `node` bound to `service_id` (`""` for its node checks), by
-    /// check ID.
+    /// The folded IDs of the checks of `node` bound to `service_id` (`""` for its node checks), in
+    /// order.
     fn check_ids<'a>(
         &'a self,
         node: &str,
-        service_id: &'a str,
+        service_id: &str,
     ) -> impl Iterator<Item = &'a String> + use<'a> {
-        let node = node_key(node);
+        let (node, service) = key(node, service_id);
         self.checks_by_service
-            .range((node.clone(), service_id.to_owned(), String::new())..)
-            .take_while(move |(n, s, _)| *n == node && s == service_id)
+            .range((node.clone(), service.clone(), String::new())..)
+            .take_while(move |(n, s, _)| *n == node && *s == service)
             .map(|(_, _, c)| c)
     }
 
@@ -290,10 +297,19 @@ impl Data {
             .filter_map(move |c| self.checks.get(&key(node, c)))
     }
 
-    /// The service of `node` with this ID.
+    /// The service of `node` with this ID, in any spelling (`server.md` §5.6).
     #[must_use]
     pub fn node_service(&self, node: &str, id: &str) -> Option<&Arc<NodeService>> {
         self.services.get(&key(node, id))
+    }
+
+    /// The service of `node` that a check written with the `ServiceID` `id` is bound to: only its
+    /// stored spelling names it, the one exception of `server.md` §5.6.
+    // ruling: M4d-Q111: so it is over `Txn` (recorded for `/v1/catalog/register` alone), and for a
+    // check sent with a service in another spelling than the check's `ServiceID`.
+    #[must_use]
+    pub fn service_of_check(&self, node: &str, id: &str) -> Option<&Arc<NodeService>> {
+        self.node_service(node, id).filter(|s| s.id == id)
     }
 
     /// The checks of the instances of the service `name`, by node, service
@@ -302,7 +318,7 @@ impl Data {
         &'a self,
         name: &'a str,
     ) -> impl Iterator<Item = &'a Arc<HealthCheck>> + 'a {
-        members(&self.services_by_name, name).flat_map(move |(node, sid)| {
+        members(&self.services_by_name, fold(name)).flat_map(move |(node, sid)| {
             self.check_ids(node, sid)
                 .filter_map(move |c| self.checks.get(&key(node, c)))
         })
@@ -317,7 +333,9 @@ impl Data {
         if status == "any" {
             return Box::new(self.checks.values());
         }
-        Box::new(members(&self.checks_by_status, status).filter_map(|k| self.checks.get(k)))
+        Box::new(
+            members(&self.checks_by_status, status.to_owned()).filter_map(|k| self.checks.get(k)),
+        )
     }
 }
 
@@ -358,7 +376,7 @@ impl Write<'_> {
             let sid = c.service_id.as_str();
             if !sid.is_empty()
                 && service.map(service_id) != Some(sid)
-                && self.data().node_service(&req.node, sid).is_none()
+                && self.data().service_of_check(&req.node, sid).is_none()
             {
                 return Err(StateError::UnknownServiceForCheck {
                     service: sid.to_owned(),
@@ -480,7 +498,7 @@ impl Write<'_> {
             .map(|s| s.service.clone())
             .collect();
         for name in names {
-            self.set_entry(IndexKey::Service(name));
+            self.set_entry(IndexKey::service(&name));
         }
         self.set_entry(IndexKey::Node(k.clone()));
         self.set_entry(IndexKey::ServiceKind);
@@ -490,7 +508,8 @@ impl Write<'_> {
 
     /// Writes `service` on `node` under its ID (the service name if the ID
     /// is empty), with `Weights` {1, 1} if it has none, replacing the
-    /// service with that ID. An identical service is not written.
+    /// service with that ID in any spelling (`server.md` §5.6). An identical
+    /// service is not written.
     ///
     /// # Errors
     /// [`StateError::MissingServiceName`],
@@ -531,22 +550,17 @@ impl Write<'_> {
             return Ok(());
         }
         let name = service.service.clone();
-        let new_name = members(&self.data().services_by_name, &name)
-            .next()
-            .is_none();
-        let mut keys = vec![
-            WatchKey::ServiceName(name.clone()),
-            WatchKey::node_services(node),
-        ];
+        let new_name = self.data().service_nodes(&name).next().is_none();
+        let mut keys = vec![WatchKey::service_name(&name), WatchKey::node_services(node)];
         if let Some(old) = &old {
-            keys.push(WatchKey::ServiceName(old.service.clone()));
+            keys.push(WatchKey::service_name(&old.service));
             if old.service != name {
                 // Its checks now belong to the new name's readers.
-                keys.push(WatchKey::ServiceChecks(old.service.clone()));
-                keys.push(WatchKey::ServiceChecks(name.clone()));
+                keys.push(WatchKey::service_checks(&old.service));
+                keys.push(WatchKey::service_checks(&name));
             }
         }
-        self.data_mut().put_service(node, Arc::new(service));
+        self.data_mut().put_service(k, Arc::new(service));
         self.touch(Table::Services, &keys);
         if let Some(old) = old {
             self.move_service_entry(&old.service);
@@ -579,11 +593,7 @@ impl Write<'_> {
             return Err(StateError::MissingNodeRegistration);
         }
         if !check.service_id.is_empty() {
-            let Some(service) = self
-                .data()
-                .services
-                .get(&key(&check.node, &check.service_id))
-            else {
+            let Some(service) = self.data().service_of_check(&check.node, &check.service_id) else {
                 return Err(StateError::UnknownServiceForCheck {
                     service: check.service_id,
                     check: check.check_id,
@@ -606,7 +616,7 @@ impl Write<'_> {
         self.move_check_entries(&check);
         let critical = check.status == CRITICAL;
         let (node, id) = (check.node.clone(), check.check_id.clone());
-        self.data_mut().put_check(Arc::new(check));
+        self.data_mut().put_check(k, Arc::new(check));
         self.touch(Table::Checks, &keys);
         if critical {
             self.invalidate_check_sessions(&node, &id);
@@ -668,11 +678,11 @@ impl Write<'_> {
         }
         let data = self.data_mut();
         data.services.remove(&k);
-        data.services_by_name.remove(&(old.service.clone(), k));
+        data.services_by_name.remove(&(fold(&old.service), k));
         self.touch(
             Table::Services,
             &[
-                WatchKey::ServiceName(old.service.clone()),
+                WatchKey::service_name(&old.service),
                 WatchKey::node_services(node),
             ],
         );
@@ -705,24 +715,21 @@ impl Write<'_> {
         }
         let name = self
             .data()
-            .services
-            .get(&key(&check.node, &check.service_id))
+            .node_service(&check.node, &check.service_id)
             .map_or(&check.service_name, |s| &s.service);
-        Some(WatchKey::ServiceChecks(name.clone()))
+        Some(WatchKey::service_checks(name))
     }
 
     /// Moves the entry of the service `name`, or, if it has no instance
-    /// left, removes it and moves [`IndexKey::ServiceLastExtinction`].
+    /// left in any spelling, removes it and moves
+    /// [`IndexKey::ServiceLastExtinction`].
+    // ruling: M4d-Q111: a spelling beside another is no new name, and its end no extinction.
     fn move_service_entry(&mut self, name: &str) {
-        if members(&self.data().services_by_name, name)
-            .next()
-            .is_some()
-        {
-            self.set_entry(IndexKey::Service(name.to_owned()));
+        let entry = IndexKey::service(name);
+        if self.data().service_nodes(name).next().is_some() {
+            self.set_entry(entry);
         } else {
-            self.data_mut()
-                .index_entries
-                .remove(&IndexKey::Service(name.to_owned()));
+            self.data_mut().index_entries.remove(&entry);
             self.set_entry(IndexKey::ServiceLastExtinction);
             self.set_entry(IndexKey::KindServiceNames);
         }
@@ -741,14 +748,13 @@ impl Write<'_> {
             // The service as it is now: a check's ServiceName can be stale, and a service being
             // deleted moves its own entry.
             self.data()
-                .services
-                .get(&key(&check.node, &check.service_id))
+                .node_service(&check.node, &check.service_id)
                 .map(|s| s.service.clone())
                 .into_iter()
                 .collect()
         };
         for name in names {
-            self.set_entry(IndexKey::Service(name));
+            self.set_entry(IndexKey::service(&name));
         }
         self.set_entry(IndexKey::Node(node_key(&check.node)));
     }
@@ -774,28 +780,33 @@ impl Data {
         self.nodes.insert(k, node);
     }
 
-    /// Stores `service` on `node` under its ID, replacing the one there.
-    pub(crate) fn put_service(&mut self, node: &str, service: Arc<NodeService>) {
-        let k = key(node, &service.id);
-        let name = service.service.clone();
-        if let Some(old) = self.services.insert(k.clone(), service) {
+    /// Stores `service` under its [`key`] `k`, replacing the one there.
+    pub(crate) fn put_service(&mut self, k: Key, service: Arc<NodeService>) {
+        let name = fold(&service.service);
+        // As in `put_node`: an index entry that stays is overwritten.
+        if let Some(old) = self.services.insert(k.clone(), service)
+            && !folds_equal(&old.service, &name)
+        {
             self.services_by_name
-                .remove(&(old.service.clone(), k.clone()));
+                .remove(&(fold(&old.service), k.clone()));
         }
         self.services_by_name.insert((name, k));
     }
 
-    /// Stores `check` on its node under its ID, replacing the one there.
-    pub(crate) fn put_check(&mut self, check: Arc<HealthCheck>) {
-        let k = key(&check.node, &check.check_id);
+    /// Stores `check` under its [`key`] `k`, replacing the one there.
+    pub(crate) fn put_check(&mut self, k: Key, check: Arc<HealthCheck>) {
         let status = check.status.clone();
-        let by_service = (
-            k.0.clone(),
-            check.service_id.clone(),
-            check.check_id.clone(),
-        );
+        let by_service = (k.0.clone(), fold(&check.service_id), k.1.clone());
+        // As in `put_node`: an index entry that stays is overwritten.
         if let Some(old) = self.checks.insert(k.clone(), check) {
-            self.unindex_check(&old);
+            if !folds_equal(&old.service_id, &by_service.1) {
+                self.checks_by_service
+                    .remove(&(k.0.clone(), fold(&old.service_id), k.1.clone()));
+            }
+            if old.status != status {
+                self.checks_by_status
+                    .remove(&(old.status.clone(), k.clone()));
+            }
         }
         self.checks_by_status.insert((status, k));
         self.checks_by_service.insert(by_service);
@@ -804,11 +815,8 @@ impl Data {
     /// Removes `check` from the check indexes.
     pub(crate) fn unindex_check(&mut self, check: &HealthCheck) {
         let k = key(&check.node, &check.check_id);
-        self.checks_by_service.remove(&(
-            k.0.clone(),
-            check.service_id.clone(),
-            check.check_id.clone(),
-        ));
+        self.checks_by_service
+            .remove(&(k.0.clone(), fold(&check.service_id), k.1.clone()));
         self.checks_by_status.remove(&(check.status.clone(), k));
     }
 }
@@ -873,6 +881,9 @@ mod tests {
             .collect();
         // http-api.md §4.4: the service's checks and the node's, here by check ID.
         assert_eq!(ids, ["c-web", "n1"]);
-        assert_eq!(snap.service_names().collect::<Vec<_>>(), ["db", "web"]);
+        assert_eq!(
+            snap.services().into_keys().collect::<Vec<_>>(),
+            ["db", "web"]
+        );
     }
 }

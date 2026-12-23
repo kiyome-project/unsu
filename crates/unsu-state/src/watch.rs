@@ -44,23 +44,24 @@
 //! [`Reader::watch`](kiyome_state::Reader::watch) on the index of the
 //! snapshot it read, never on the client's `?index=`.
 
-use crate::catalog::node_key;
+use crate::catalog::{fold, node_key};
 
-/// Something a read wants to hear about when it changes. The three keys of a node are built only
-/// by [`node`](Self::node), [`node_services`](Self::node_services) and
-/// [`node_checks`](Self::node_checks), so that a read under one spelling of its name hears a
+/// Something a read wants to hear about when it changes. The three keys of a node and the two of a
+/// service are built only by [`node`](Self::node), [`node_services`](Self::node_services),
+/// [`node_checks`](Self::node_checks), [`service_name`](Self::service_name) and
+/// [`service_checks`](Self::service_checks), so that a read under one spelling of a name hears a
 /// write under another.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum WatchKey {
     /// A node, by [`node_key`].
     Node(String),
-    /// The instances of a service, by service name.
+    /// The instances of a service, by folded service name.
     ServiceName(String),
     /// The services of a node, by [`node_key`].
     NodeServices(String),
     /// The checks of a node, by [`node_key`].
     NodeChecks(String),
-    /// The checks of a service, by service name.
+    /// The checks of a service, by folded service name.
     ServiceChecks(String),
     /// A KV key.
     KvKey(String),
@@ -87,5 +88,17 @@ impl WatchKey {
     #[must_use]
     pub fn node_checks(name: &str) -> Self {
         Self::NodeChecks(node_key(name))
+    }
+
+    /// The key of the instances of the service `name`.
+    #[must_use]
+    pub fn service_name(name: &str) -> Self {
+        Self::ServiceName(fold(name))
+    }
+
+    /// The key of the checks of the service `name`.
+    #[must_use]
+    pub fn service_checks(name: &str) -> Self {
+        Self::ServiceChecks(fold(name))
     }
 }
