@@ -541,8 +541,19 @@ async fn catalog_rows(c: &Cluster, raw: &mut Raw) -> Result {
         address: "192.0.2.9".into(),
         ..RegisterRequest::default()
     };
+    let serf_health = |status: &str| {
+        Some(Box::new(HealthCheck {
+            check_id: "serfHealth".into(),
+            status: status.into(),
+            ..HealthCheck::default()
+        }))
+    };
+    let old = RegisterRequest {
+        check: serf_health("passing"),
+        ..id_node(old_id)
+    };
     assert_eq!(
-        rpc(&addr(1), "Catalog.Register", &enc(&id_node(old_id))).await?,
+        rpc(&addr(1), "Catalog.Register", &enc(&old)).await?,
         EMPTY_MAP
     );
     let unknown_service = RegisterRequest {
@@ -566,7 +577,7 @@ async fn catalog_rows(c: &Cluster, raw: &mut Raw) -> Result {
             "Unknown service ID 'no-such-service' for check ID 'c1'".into(),
             0,
         ),
-        // ruling: M4c-Q132: refused by the apply, one Raft entry.
+        // server.md §5.6: refused by the apply while `serfHealth` passes, one Raft entry.
         (
             "Catalog.Register",
             enc(&id_node(new_id)),
@@ -592,6 +603,17 @@ async fn catalog_rows(c: &Cluster, raw: &mut Raw) -> Result {
         let (error, _) = raw.call("Status.Leader", &EMPTY_MAP).await?;
         assert_eq!(error, "");
     }
+    // server.md §5.6: the same request once `serfHealth` is critical.
+    let failed = RegisterRequest {
+        check: serf_health("critical"),
+        ..old
+    };
+    for request in [failed, id_node(new_id)] {
+        let (error, reply) = raw.call("Catalog.Register", &enc(&request)).await?;
+        assert_eq!((error.as_str(), &reply[..]), ("", &EMPTY_MAP[..]));
+    }
+    let snap = c.server(1).unwrap().reader().snapshot();
+    assert_eq!(snap.node("idn").unwrap().id, new_id);
     Ok(())
 }
 

@@ -32,7 +32,8 @@ fn restore(index_records: &[(&str, u64)]) -> Restore {
         create_index: 3,
         modify_index: 4,
         ..RegisterRequest::default()
-    });
+    })
+    .unwrap();
     for (k, v) in index_records {
         r.index(index(k, *v));
     }
@@ -93,7 +94,7 @@ fn restored_objects_join_every_secondary_index() {
         address: "192.0.2.1".into(),
         ..RegisterRequest::default()
     };
-    r.register(node.clone());
+    r.register(node.clone()).unwrap();
     r.register(RegisterRequest {
         service: Some(Box::new(NodeService {
             service: "web".into(),
@@ -110,7 +111,8 @@ fn restored_objects_join_every_secondary_index() {
             ..HealthCheck::default()
         }]),
         ..node
-    });
+    })
+    .unwrap();
     r.session(Session {
         id: SID.into(),
         node: "n1".into(),
@@ -185,9 +187,46 @@ fn a_restored_service_keeps_a_meta_over_the_limits() {
             ..NodeService::default()
         })),
         ..RegisterRequest::default()
-    });
+    })
+    .unwrap();
     let mut store = Store::new();
     let snap = r.install(&mut store, 10).unwrap();
     let kept = snap.node_service("n1", "s1").unwrap();
     assert_eq!(kept.meta, Some(meta));
+}
+
+// req: FSM-3, CAT-001
+#[test]
+fn restored_ids_are_indexed_and_name_one_node() {
+    let node = |name: &str, id: &str| RegisterRequest {
+        node: name.into(),
+        id: id.into(),
+        address: "192.0.2.1".into(),
+        ..RegisterRequest::default()
+    };
+    let mut r = Restore::new();
+    // The last record of a node wins, its ID included; nodes without an ID do not collide.
+    for (name, id) in [
+        ("n1", "i1"),
+        ("n1", "i2"),
+        ("n2", "i1"),
+        ("n3", ""),
+        ("n4", ""),
+    ] {
+        r.register(node(name, id)).unwrap();
+    }
+    // ruling: M4d-Q109.
+    let err = r.clone().register(node("n5", "i2")).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "nodes \"n1\" and \"n5\" of the snapshot both have the ID \"i2\""
+    );
+    let mut store = Store::new();
+    r.install(&mut store, 10).unwrap();
+    // A write finds the restored ID: a rename.
+    let mut w = write(&mut store, 11).unwrap();
+    w.ensure_registration(&node("n5", "i2")).unwrap();
+    let snap = w.commit();
+    let names: Vec<_> = snap.nodes().map(|n| n.node.as_str()).collect();
+    assert_eq!(names, ["n2", "n3", "n4", "n5"]);
 }

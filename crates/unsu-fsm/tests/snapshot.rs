@@ -15,7 +15,9 @@ use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde::Serialize;
 use serde_json::Value as Json;
-use unsu_fsm::{DEFAULT_RESTORE_LIMITS, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError};
+use unsu_fsm::{
+    DEFAULT_RESTORE_LIMITS, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError, prepare_restore,
+};
 use unsu_state::{Data, IndexKey, KvRead, Snapshot, Table};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -634,6 +636,24 @@ fn duplicate_records_last_wins() {
     let mut only_last = Fsm::new();
     only_last.restore(archive_of(5, &last).as_slice()).unwrap();
     assert_eq!(data(&snap), data(&only_last.snapshot()));
+}
+
+// req: FSM-3, CAT-001
+#[test]
+fn an_archive_with_an_id_twice_is_refused() {
+    // ruling: M4d-Q109.
+    let with_id = |node: &str| {
+        enc(&RegisterRequest {
+            id: "i1".into(),
+            ..node_rec(node, "192.0.2.1")
+        })
+    };
+    let twice = archive_of(5, &[(0, with_id("n1")), (0, with_id("n2"))]);
+    let text = "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"";
+    let err = prepare_restore(twice.as_slice(), NO_RESTORE_LIMITS).unwrap_err();
+    assert_eq!(err.to_string(), text);
+    let err = refused(&mut with_one_key(Fsm::new()), &twice);
+    assert_eq!(err.to_string(), text);
 }
 
 // req: FSM-3

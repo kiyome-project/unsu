@@ -42,8 +42,8 @@ use kiyome_raft::openraft::{
 use kiyome_snapshot::{Configuration, EndError, Server, check_archive_end};
 use tokio::sync::watch;
 use unsu_fsm::{
-    Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
-    check_save, prepare_restore, save_snapshot,
+    Applied, Fsm, MessageType, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize,
+    SnapshotError, check_save, prepare_restore, save_snapshot,
 };
 
 use super::{
@@ -578,13 +578,22 @@ impl Machine {
             EntryPayload::Normal(LogEntry::Fsm {
                 now_unix_nanos,
                 entry,
-            }) => match log_id.index.checked_add(inner.base) {
-                Some(index) => inner
+            }) => {
+                let Some(index) = log_id.index.checked_add(inner.base) else {
+                    return Err(format!("log index {} plus base overflows", log_id.index));
+                };
+                let applied = inner
                     .fsm
                     .apply(index, now_unix_nanos, &entry)
-                    .map_err(|e| e.to_string())?,
-                None => return Err(format!("log index {} plus base overflows", log_id.index)),
-            },
+                    .map_err(|e| e.to_string())?;
+                if let Applied::Error(error) = &applied
+                    && entry.first() == Some(&MessageType::Register.id())
+                {
+                    // server.md §5.6: on every server.
+                    tracing::warn!(%error, "node registration refused"); // unsu text
+                }
+                applied
+            }
             EntryPayload::Normal(LogEntry::RestorePart { id, offset, bytes }) => {
                 let path = self.dir.join(STAGING);
                 let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -1384,6 +1393,40 @@ pub(crate) mod tests {
             .await
             .unwrap();
         m
+    }
+
+    // req: RFT-003, CAT-001
+    #[test]
+    fn a_refused_registration_is_logged_at_apply() {
+        // server.md §5.6: every server logs it, as it applies the entry.
+        let entry = |index, kind: MessageType, body: &[u8]| Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Normal(LogEntry::Fsm {
+                now_unix_nanos: 0,
+                entry: [&[kind.id()], body].concat(),
+            }),
+        };
+        // An empty map (`80`) registers no name; `Session.Apply` then has no operation.
+        let entries = vec![
+            entry(1, MessageType::Register, &[0x80]),
+            entry(2, MessageType::Session, &[0x80]),
+        ];
+        let tmp = tempfile::tempdir().unwrap();
+        let logs = capture::Logs::default();
+        let out = tracing::subscriber::with_default(logs.clone(), || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let mut m = applied_to(tmp.path(), 0).await;
+                m.apply(entries).await.unwrap()
+            })
+        });
+        assert!(out.iter().all(|c| matches!(c.applied, Applied::Error(_))));
+        assert_eq!(
+            logs.lines(),
+            [" message=node registration refused error=Must provide node"]
+        );
     }
 
     // req: RFT-003, FSM-3

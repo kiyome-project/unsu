@@ -35,6 +35,9 @@ where
 /// The check status that invalidates the sessions using the check.
 pub(crate) const CRITICAL: &str = "critical";
 
+/// The check that keeps its node's ID while it is not critical (`server.md` §5.6).
+const SERF_HEALTH: &str = "serfHealth";
+
 pub(crate) fn key(node: &str, id: &str) -> Key {
     (node.to_owned(), id.to_owned())
 }
@@ -123,6 +126,12 @@ impl Data {
     #[must_use]
     pub fn node(&self, name: &str) -> Option<&Arc<Node>> {
         self.nodes.get(name)
+    }
+
+    /// The node other than `name` that holds the ID `id`; none for an empty `id`.
+    pub(crate) fn other_holder(&self, id: &str, name: &str) -> Option<&Arc<Node>> {
+        let holder = self.nodes_by_id.get(id).filter(|n| *n != name)?;
+        self.nodes.get(holder)
     }
 
     /// All nodes, by name.
@@ -271,7 +280,8 @@ impl Write<'_> {
     ///
     /// # Errors
     /// [`StateError::MissingNode`], [`StateError::MissingAddress`],
-    /// [`StateError::MissingServiceName`], [`StateError::NodeIdTaken`],
+    /// [`StateError::MissingServiceName`],
+    /// [`StateError::InsertingNode`] for a refused `ID` ([`ensure_node`](Self::ensure_node)),
     /// [`StateError::InsertingService`] for a service `Meta` over its limits, or
     /// [`StateError::UnknownServiceForCheck`] for a check whose `ServiceID`
     /// is neither the request's service nor one on the node.
@@ -318,7 +328,8 @@ impl Write<'_> {
                 locality: req.locality.clone(),
                 peer_name: req.peer_name.clone(),
                 ..Node::default()
-            })?;
+            })
+            .map_err(|e| StateError::InsertingNode(Box::new(e)))?;
         }
         if let Some(s) = service {
             self.ensure_service(&req.node, s.clone())
@@ -361,28 +372,50 @@ impl Write<'_> {
     /// Writes `node` whole, keeping its `CreateIndex` if it exists. An
     /// identical node is not written.
     ///
+    /// If another node holds its `ID`, this is a rename (`server.md` §5.6): that node is removed
+    /// as by [`delete_node`](Self::delete_node), and a new name takes its `CreateIndex`. A name
+    /// that exists keeps what is on it, whatever its new `ID`.
+    ///
     /// # Errors
     /// [`StateError::MissingNode`] for a node without a name, [`StateError::NodeIdTaken`] for
-    /// a node whose stored `ID` differs from the new one, both not empty.
+    /// a node whose stored `ID` differs from the new one, both not empty, while its `serfHealth`
+    /// check is not critical. Nothing is written then.
     pub fn ensure_node(&mut self, mut node: Node) -> Result<(), StateError> {
         if node.node.is_empty() {
             return Err(StateError::MissingNode);
         }
-        let old = self.data().nodes.get(&node.node).cloned();
-        // rpc.md §9.12; ruling: M4c-Q132.
-        if let Some(old) = old.as_deref()
+        let old = self.data().node(&node.node).cloned();
+        let renamed = self.data().other_holder(&node.id, &node.node).cloned();
+        // server.md §5.6: the ID and `serfHealth` stored under the request's name decide alone.
+        // ruling: M4d-Q91: so they do in the cases not recorded: a rename onto a name without an
+        // ID (accepted) or with a `serfHealth` of `warning` (refused), the forms of `Txn`, and a
+        // node that a registration with `SkipNodeUpdate` creates.
+        if let Some(old) = &old
             && !old.id.is_empty()
             && !node.id.is_empty()
             && old.id != node.id
+            && self
+                .data()
+                .checks
+                .get(&key(&node.node, SERF_HEALTH))
+                .is_some_and(|c| c.status != CRITICAL)
         {
             return Err(StateError::NodeIdTaken {
-                name: node.node,
-                new_id: node.id,
-                old_id: old.id.clone(),
-                address: old.address.clone(),
+                name: node.node.into(),
+                new_id: node.id.into(),
+                new_address: renamed.map(|_| node.address),
+                old_id: old.id.as_str().into(),
+                stored_name: old.node.clone(),
+                address: old.address.as_str().into(),
             });
         }
-        if !stamp(&mut node, old.as_deref(), self.index()) {
+        if let Some(renamed) = &renamed {
+            self.delete_node(&renamed.node);
+        }
+        // A new name keeps the `CreateIndex` of the node it renames
+        // (`fixtures/server/m4d3-nodeid/logs/extra-1.txt`, case f).
+        // ruling: M4d-Q91: a taken name keeps its own (not recorded).
+        if !stamp(&mut node, old.or(renamed).as_deref(), self.index()) {
             return Ok(());
         }
         self.touch(Table::Nodes, &[WatchKey::Node(node.node.clone())]);
@@ -399,9 +432,7 @@ impl Write<'_> {
         }
         self.set_entry(IndexKey::Node(node.node.clone()));
         self.set_entry(IndexKey::ServiceKind);
-        self.data_mut()
-            .nodes
-            .insert(node.node.clone(), Arc::new(node));
+        self.data_mut().put_node(Arc::new(node));
         Ok(())
     }
 
@@ -534,9 +565,9 @@ impl Write<'_> {
     /// Removes the node `name` with its services and checks, and
     /// invalidates its sessions.
     pub fn delete_node(&mut self, name: &str) {
-        if self.data().node(name).is_none() {
+        let Some(node) = self.data().node(name).cloned() else {
             return;
-        }
+        };
         let services: Vec<String> = self
             .data()
             .node_services(name)
@@ -564,6 +595,7 @@ impl Write<'_> {
         self.delete_coordinates(name);
         let data = self.data_mut();
         data.nodes.remove(name);
+        data.nodes_by_id.remove(&node.id);
         data.index_entries.remove(&IndexKey::Node(name.to_owned()));
         self.touch(Table::Nodes, &[WatchKey::Node(name.to_owned())]);
     }
@@ -678,10 +710,22 @@ impl Write<'_> {
 /// Storing objects with their secondary indexes, for writes and restores
 /// alike.
 impl Data {
+    /// Stores `node` under its name, replacing the one there. No other node may hold its ID.
+    // Its copies are counted in `restore::node_copy_bytes`, those of `put_service` in
+    // `restore::service_copy_bytes`, those of `put_check` in `restore::check_copy_bytes`;
+    // `unsu-fsm`'s `tests/copy_bytes.rs` compares them. The counts are replicated semantics:
+    // another copy here needs a migration plan before they change.
+    pub(crate) fn put_node(&mut self, node: Arc<Node>) {
+        if let Some(old) = self.nodes.get(&node.node) {
+            self.nodes_by_id.remove(&old.id);
+        }
+        if !node.id.is_empty() {
+            self.nodes_by_id.insert(node.id.clone(), node.node.clone());
+        }
+        self.nodes.insert(node.node.clone(), node);
+    }
+
     /// Stores `service` on `node` under its ID, replacing the one there.
-    // Its copies are counted in `restore::service_copy_bytes`, those of `put_check` in
-    // `restore::check_copy_bytes`; `unsu-fsm`'s `tests/copy_bytes.rs` compares them. The counts
-    // are replicated semantics: another copy here needs a migration plan before they change.
     pub(crate) fn put_service(&mut self, node: &str, service: Arc<NodeService>) {
         let k = key(node, &service.id);
         let name = service.service.clone();
@@ -781,44 +825,5 @@ mod tests {
         // http-api.md §4.4: the service's checks and the node's, here by check ID.
         assert_eq!(ids, ["c-web", "n1"]);
         assert_eq!(snap.service_names().collect::<Vec<_>>(), ["db", "web"]);
-    }
-
-    // req: CAT-001
-    #[test]
-    fn node_id_rename_is_refused() {
-        let node = |id: &str| RegisterRequest {
-            node: "server-1".into(),
-            id: id.into(),
-            address: "10.0.0.1".into(),
-            ..RegisterRequest::default()
-        };
-        let mut store = Store::new();
-        register(&mut store, 1, &node("A")).unwrap();
-        let before = store.reader().snapshot().index();
-        // rpc.md §9.12; ruling: M4c-Q132.
-        let err = register(&mut store, 2, &node("B")).unwrap_err();
-        assert_eq!(
-            err,
-            StateError::NodeIdTaken {
-                name: "server-1".into(),
-                new_id: "B".into(),
-                old_id: "A".into(),
-                address: "10.0.0.1".into(),
-            }
-        );
-        assert_eq!(
-            err.to_string(),
-            "failed inserting node: Error while renaming Node ID: \"B\": Node name server-1 is \
-             reserved by node A with name server-1 (10.0.0.1)"
-        );
-        let snap = store.reader().snapshot();
-        assert_eq!(snap.index(), before);
-        assert_eq!(snap.node("server-1").unwrap().id, "A");
-        drop(snap);
-        // An empty ID on either side is written (http-api.md §4.3).
-        register(&mut store, 3, &node("")).unwrap();
-        assert_eq!(store.reader().snapshot().node("server-1").unwrap().id, "");
-        register(&mut store, 4, &node("A")).unwrap();
-        assert_eq!(store.reader().snapshot().node("server-1").unwrap().id, "A");
     }
 }

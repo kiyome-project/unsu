@@ -1729,3 +1729,43 @@ async fn restore_that_saves_over_the_ceiling_is_refused_at_apply() {
     assert_eq!(**m.reader().snapshot(), **before);
     assert_eq!(m.staged(), None);
 }
+
+// req: RFT-003, CAT-001
+#[tokio::test]
+async fn an_archive_with_an_id_twice_is_refused_at_apply() {
+    // ruling: M4d-Q109: forced past the proposer's check, every server refuses it the same.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let mut bin = Vec::new();
+    kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
+    for node in ["n1", "n2"] {
+        let record = RegisterRequest {
+            node: node.into(),
+            id: "i1".into(),
+            ..RegisterRequest::default()
+        };
+        // `snapshot.md` §5: type 0 is Register.
+        kiyome_snapshot::StateBin::write_record(&mut bin, 0, &enc(&record));
+    }
+    let meta =
+        kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
+    let archive = kiyome_snapshot::write_archive(Vec::new(), &meta, &bin, 0).unwrap();
+    let text = "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"";
+    assert_eq!(m.check_user(&archive).unwrap_err().to_string(), text);
+    m.apply(vec![membership(1), kv_set(2, "old")])
+        .await
+        .unwrap();
+    let before = m.reader().snapshot();
+    let p = thirds(&archive);
+    let out = m
+        .apply(vec![
+            part(3, ID, &p, 0),
+            part(4, ID, &p, 1),
+            part(5, ID, &p, 2),
+            restore(6, ID, archive.len()),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(out[3].applied, Applied::Error(text.into()));
+    assert_eq!(**m.reader().snapshot(), **before);
+}

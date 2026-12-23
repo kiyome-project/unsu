@@ -19,7 +19,7 @@ use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinErro
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use unsu_state::{
-    KvRead, Restore, Snapshot, Store, check_copy_bytes, index_records, node_copy_bytes,
+    KvRead, Restore, Snapshot, StateError, Store, check_copy_bytes, index_records, node_copy_bytes,
     node_record, register_copy_bytes, service_copy_bytes,
 };
 use unsu_structs::{Coordinates, IndexEntry};
@@ -197,6 +197,9 @@ pub enum SnapshotError {
         /// The limit of the bytes, and of the copies.
         max_bytes: u64,
     },
+    /// Records that cannot be one state: two nodes with one ID (ruling M4d-Q109).
+    #[error(transparent)]
+    State(#[from] StateError),
     /// The restored state cannot be installed (index 0).
     #[error(transparent)]
     Install(#[from] kiyome_state::Error),
@@ -233,7 +236,7 @@ fn restore_record(
                     limit: copies.limit,
                 });
             }
-            r.register(req);
+            r.register(req)?;
         }
         Some(M::Kvs) => r.kv(decode(kind, raw)?),
         Some(M::Session) => r.session(decode(kind, raw)?),
@@ -376,8 +379,8 @@ impl Sink for SavedSize {
             let node = encode(&node_record(n))?;
             let node_units = restore_units(kind, &node)?;
             self.raw(kind, &node)?;
-            // Every record carries the node name, so each copies it for the node again.
-            let node_copies = node_copy_bytes(&n.node);
+            // Every record carries the node name and ID, so each copies them for the node again.
+            let node_copies = node_copy_bytes(&n.node, &n.id);
             self.copies = self.copies.saturating_add(node_copies);
             let services = snap
                 .node_services(&n.node)
@@ -565,14 +568,15 @@ impl Fsm {
     /// members within their sizes, and all its records together within the
     /// element budget, which a first pass checks before any record is
     /// decoded. Records are applied in file order through a [`Restore`]: a
-    /// duplicate record replaces the earlier one (last wins), and references
-    /// between records are not checked.
+    /// duplicate record replaces the earlier one (last wins), two nodes with
+    /// one ID are refused, and references between records are not checked.
     ///
     /// # Errors
     /// [`SnapshotError`] for an invalid or too large archive, records over
     /// the element budget ([`SnapshotError::Budget`]), a record type
-    /// that is not persisted (§5.1), a record that does not decode, or
-    /// index 0. The store is then unchanged.
+    /// that is not persisted (§5.1), a record that does not decode, two
+    /// nodes with one ID ([`SnapshotError::State`]), or index 0. The store
+    /// is then unchanged.
     pub fn restore<R: Read>(&mut self, input: R) -> Result<SnapshotMeta, SnapshotError> {
         self.restore_within(input, self.restore_limits)
     }

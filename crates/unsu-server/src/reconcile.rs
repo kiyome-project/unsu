@@ -834,8 +834,11 @@ mod tests {
     #[test]
     fn malformed_server_tags_are_not_servers() {
         let server = |name: &str, tag: (&str, &str)| {
+            // An ID of its own: the catalog has one node for each (server.md §5.6).
             let base = [("role", "consul"), ("port", "8300"), (UNSU_TAG, "0.0.0")];
             let mut m = member(name, MemberStatus::Alive, &base);
+            let id = uuid::Uuid::from_u128(name.bytes().map(u128::from).sum());
+            m.tags.insert("id".into(), id.to_string());
             m.tags.insert(tag.0.into(), tag.1.into());
             m
         };
@@ -1335,8 +1338,9 @@ mod tests {
                     *lan.0.lock().unwrap() = vec![x(alive, old, 7)];
                     r.reconcile_all().await;
                     assert_eq!(registered(&s), Some(old), "{what}");
-                    // The state gives the name to no other node ID before the old node is gone
-                    // (rpc.md §9.12): reaped as no member, which keeps its Raft entry.
+                    // The state gives the name to no other node ID while `serfHealth` passes
+                    // (server.md §5.6), so the old node goes first: reaped as no member, which keeps
+                    // its Raft entry.
                     lan.0.lock().unwrap().clear();
                     r.reconcile_all().await;
                     assert_eq!((registered(&s), addr_of(&s, old).is_some()), (None, true));

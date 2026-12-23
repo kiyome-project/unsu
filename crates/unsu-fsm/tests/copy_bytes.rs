@@ -14,6 +14,7 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 #[derive(Clone, Copy)]
 struct Lens {
     node: usize,
+    node_id: usize,
     service: usize,
     id: usize,
     check: usize,
@@ -30,6 +31,7 @@ fn record(l: Lens) -> RegisterRequest {
     };
     RegisterRequest {
         node: "n".repeat(l.node),
+        id: "d".repeat(l.node_id),
         service: Some(Box::new(NodeService {
             id: "i".repeat(l.id),
             service: "w".repeat(l.service),
@@ -47,7 +49,7 @@ fn measure(l: Lens) -> (u64, u64) {
     let counted = register_copy_bytes(&req);
     let mut restore = Restore::new();
     let before = dhat::HeapStats::get().total_bytes;
-    restore.register(req);
+    restore.register(req).unwrap();
     (dhat::HeapStats::get().total_bytes - before, counted)
 }
 
@@ -57,6 +59,7 @@ fn register_copies_what_the_count_says() {
     let _profiler = dhat::Profiler::builder().testing().build();
     let base = Lens {
         node: 10,
+        node_id: 10,
         service: 10,
         id: 10,
         check: 10,
@@ -64,9 +67,26 @@ fn register_copies_what_the_count_says() {
         status: 10,
     };
     let no_id = Lens { id: 0, ..base };
+    let no_node_id = Lens { node_id: 0, ..base };
     // Lengthening one string changes only its copies: the maps and objects stay the same size.
     for (name, from, to) in [
         ("node", base, Lens { node: 1010, ..base }),
+        (
+            "node without ID",
+            no_node_id,
+            Lens {
+                node: 1010,
+                ..no_node_id
+            },
+        ),
+        (
+            "node ID",
+            base,
+            Lens {
+                node_id: 1010,
+                ..base
+            },
+        ),
         (
             "service",
             base,

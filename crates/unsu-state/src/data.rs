@@ -28,6 +28,8 @@ pub(crate) type Index = OrdSet<(String, Key)>;
 pub struct Data {
     /// Nodes by name.
     pub(crate) nodes: OrdMap<String, Arc<Node>>,
+    /// Node names by node `ID` (nodes with an ID only; no two share one).
+    pub(crate) nodes_by_id: OrdMap<String, String>,
     /// Services by `(node, service ID)`; by node is a range of this map.
     pub(crate) services: OrdMap<Key, Arc<NodeService>>,
     /// Service keys by service name.
@@ -83,6 +85,7 @@ impl PartialEq for Data {
         // Destructured so that a new field cannot be left out by accident.
         let Self {
             nodes,
+            nodes_by_id,
             services,
             services_by_name,
             checks,
@@ -105,6 +108,7 @@ impl PartialEq for Data {
             opaque,
         } = self;
         *nodes == other.nodes
+            && *nodes_by_id == other.nodes_by_id
             && *services == other.services
             && *services_by_name == other.services_by_name
             && *checks == other.checks
@@ -257,8 +261,9 @@ mod tests {
     #[test]
     fn equality_compares_every_field_but_lock_delays() {
         let base = Data::default();
-        let changes: [fn(&mut Data); 20] = [
+        let changes: [fn(&mut Data); 21] = [
             |d| _ = d.nodes.insert(String::new(), Arc::default()),
+            |d| _ = d.nodes_by_id.insert(String::new(), String::new()),
             |d| _ = d.services.insert(Key::default(), Arc::default()),
             |d| _ = d.services_by_name.insert((String::new(), Key::default())),
             |d| _ = d.checks.insert(Key::default(), Arc::default()),

@@ -116,18 +116,23 @@
 //!   empty data directory the frames are meant for it, so it can vote a second time in a term
 //!   and has lost log entries it acknowledged. Remove the server from Raft before it starts
 //!   again.
-//! - **Development clusters from before M4d-2.** Reset the cluster before the upgrade: a log
-//!   entry with a service `Meta` over the limits (M4d-Q78) was accepted then and is refused when
-//!   it is replayed, so the servers' states could differ. All
+//! - **Development clusters from before M4d-3.** Reset the cluster before the upgrade: a log
+//!   entry with a service `Meta` over the limits (M4d-Q78) was accepted before M4d-2 and is
+//!   refused when it is replayed, and one with another node ID does something else (M4d-Q91,
+//!   Q93), so the servers' states could differ. All
 //!   servers upgrade together, as the Raft frames changed (M4d-Q70).
-//! - **A node rebuilt under its old name stays out of the catalog** (ruling M4c-Q132). The
-//!   catalog refuses another node ID under a name while the old node is there (`rpc.md` §9.12),
-//!   and only a handled leave of the old ID takes the old node out. None is handled when a
-//!   server or client agent crashed and is rebuilt with a new node ID: gossip then reports a
-//!   join alone, so this happens every time. The same follows when the leave is dropped at a
-//!   leader change or among more than 256 queued events, and when the old server's removal from
-//!   Raft fails. The rebuilt node stays unregistered until the old one is deregistered by hand
+//! - **A node rebuilt under its old name can stay out of the catalog** (ruling M4d-Q91). The
+//!   catalog refuses another node ID under a name while the old node's `serfHealth` is not
+//!   critical (`server.md` §5.6). A server or client agent that crashed and is back with a new
+//!   node ID before gossip saw it fail is reported as a join alone, so nothing turns the check
+//!   critical. The same follows when the failure or leave is dropped at a leader change or among
+//!   more than 256 queued events, and when the old server's removal from Raft fails. The rebuilt
+//!   node then stays unregistered until it fails, or until the old one is deregistered by hand
 //!   (`/v1/catalog/deregister`).
+//! - **A node ID on two members.** The catalog has one node for each ID: a registration of the
+//!   ID under another name removes the node that had it, with its services, checks and sessions
+//!   (`server.md` §5.6). Two members that both pass the LAN check with one ID, or a client that
+//!   may register nodes, can take each other's node out this way.
 //! - **Coordinate updates acknowledged before they are stored** (rulings M4d-Q51, Q82). A
 //!   leader change drops up to 5 s of updates, and one by a transfer those that came during it
 //!   too, up to 30 s by default. A user restore drops the pending ones as well, a slice whose

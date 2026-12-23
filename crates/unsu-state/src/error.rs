@@ -15,22 +15,47 @@ pub enum StateError {
     /// A service without a name.
     #[error("Must provide service name (Service.Service) when service ID is provided")]
     MissingServiceName,
-    /// A node registered again under its name with another non-empty `ID` (`rpc.md` §9.12,
-    /// ruling M4c-Q132).
+    /// A node name registered with another non-empty `ID` while its node has one and its
+    /// `serfHealth` is not critical (`server.md` §5.6).
     #[error(
-        "failed inserting node: Error while renaming Node ID: {}: Node name {name} is reserved \
-         by node {old_id} with name {name} ({address})",
-        quote(new_id)
+        "Error while renaming Node ID: {}{}: Node name {name} is reserved by node {old_id} with \
+         name {stored_name} ({address})",
+        quote(new_id),
+        new_address.as_ref().map(|a| format!(" ({a})")).unwrap_or_default()
     )]
+    // `Box<str>` keeps every `Result` of the crate under clippy's 128 bytes.
     NodeIdTaken {
-        /// The node name.
-        name: String,
+        /// The request's node name.
+        name: Box<str>,
         /// The request's `ID`.
-        new_id: String,
+        new_id: Box<str>,
+        /// The request's `Address`, if another node holds the request's `ID`.
+        new_address: Option<String>,
         /// The stored node's `ID`.
-        old_id: String,
+        old_id: Box<str>,
+        /// The stored node's name.
+        stored_name: String,
         /// The stored node's `Address`.
-        address: String,
+        address: Box<str>,
+    },
+    /// The node of a registration that the state refuses (`server.md` §5.6).
+    #[error("failed inserting node: {0}")]
+    InsertingNode(Box<StateError>),
+    /// Two nodes of a snapshot with one `ID` (ruling M4d-Q109).
+    // unsu text
+    #[error(
+        "nodes {} and {} of the snapshot both have the ID {}",
+        quote(first),
+        quote(second),
+        quote(id)
+    )]
+    NodeIdTwice {
+        /// The node restored first.
+        first: String,
+        /// The other node.
+        second: String,
+        /// Their `ID`.
+        id: String,
     },
     // ruling: the text recorded for a session on an unknown node (without the RPC layer's
     // "apply failed: " prefix) also rejects a service or check on one — no other text is recorded.

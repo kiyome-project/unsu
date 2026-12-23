@@ -11,6 +11,7 @@ use unsu_structs::{
 };
 
 use crate::data::{Data, Snapshot, Store};
+use crate::error::StateError;
 use crate::table::{IndexKey, Table};
 
 type State = kiyome_state::State<Data, Table>;
@@ -42,9 +43,10 @@ const MIRRORS: [Mirror; 4] = [
 ///
 /// A record for an object an earlier record stored (the same node, service,
 /// check, key, session, query, ...) replaces it: the last one wins. Records
-/// are not checked against each other: a check names its record's node
-/// (which the record itself creates), and a session's node or a lock's
-/// session that no record stores is kept as the snapshot has it.
+/// are not checked against each other, but for two nodes with one ID, which
+/// are refused: a check names its record's node (which the record itself
+/// creates), and a session's node or a lock's session that no record stores
+/// is kept as the snapshot has it.
 // ruling: duplicates are last-wins for every type, nodes included, so one rule holds — the docs
 // record no Go behaviour for duplicate records. References are not validated, as a restore
 // installs a state the leader already accepted; a dangling lock stays held until its key is
@@ -65,9 +67,21 @@ impl Restore {
     /// A Register record (§6): the node, and its `Service`, `Check` and
     /// `Checks` if set. A service without an ID takes its name, as on a
     /// write; a check belongs to the record's node.
+    ///
+    /// # Errors
+    /// [`StateError::NodeIdTwice`] if another node holds the record's ID:
+    /// servers must agree on which node an ID means.
     // ruling: M4d-Q78: stored as the archive has it, so a service `Meta` is not held to the
     // limits of a write (`http-api.md` §4.3.1).
-    pub fn register(&mut self, req: RegisterRequest) {
+    pub fn register(&mut self, req: RegisterRequest) -> Result<(), StateError> {
+        // ruling: M4d-Q109
+        if let Some(other) = self.data.other_holder(&req.id, &req.node) {
+            return Err(StateError::NodeIdTwice {
+                first: other.node.clone(),
+                second: req.node,
+                id: req.id,
+            });
+        }
         let node = Node {
             id: req.id,
             node: req.node.clone(),
@@ -82,7 +96,7 @@ impl Restore {
             ..Node::default()
         };
         // Every record of a node carries the node; like every repeated record, the last wins.
-        self.data.nodes.insert(req.node.clone(), Arc::new(node));
+        self.data.put_node(Arc::new(node));
         if let Some(mut s) = req.service {
             if s.id.is_empty() {
                 s.id.clone_from(&s.service);
@@ -96,6 +110,7 @@ impl Restore {
                 ..c
             }));
         }
+        Ok(())
     }
 
     /// A coordinate record: each coordinate under its node and segment.
@@ -218,14 +233,20 @@ pub fn register_copy_bytes(req: &RegisterRequest) -> u64 {
         .map(|c| check_copy_bytes(&req.node, c));
     services
         .chain(checks)
-        .fold(node_copy_bytes(&req.node), u64::saturating_add)
+        .fold(node_copy_bytes(&req.node, &req.id), u64::saturating_add)
 }
 
-/// The copies of a Register record's node name for the node itself: `Node.node` and its key.
-/// Replicated semantics, as [`register_copy_bytes`].
+/// The copies of a Register record's node name and ID for the node itself: `Node.node` and its
+/// key, and for an ID that is not empty the ID index's ID and name. Replicated semantics, as
+/// [`register_copy_bytes`].
 #[must_use]
-pub fn node_copy_bytes(node: &str) -> u64 {
-    len(node).saturating_mul(2)
+pub fn node_copy_bytes(node: &str, id: &str) -> u64 {
+    let names = len(node).saturating_mul(2);
+    if id.is_empty() {
+        names
+    } else {
+        names.saturating_add(len(node)).saturating_add(len(id))
+    }
 }
 
 /// The copies `put_service` makes: the key twice (one in the name index) and the name; an
