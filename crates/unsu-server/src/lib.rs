@@ -154,6 +154,7 @@ extern crate self as unsu_server;
 
 mod endpoints;
 mod forward;
+mod gossip;
 mod grpc_conn;
 mod listen;
 mod propose;
@@ -165,6 +166,10 @@ mod snapshot_conn;
 #[path = "../tests/support/mod.rs"]
 mod support;
 
+pub use gossip::{
+    EVENT_BUFFER, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG, gossip_options,
+    lan_timings, serf_timings, server_tags, wan_timings,
+};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
 pub use server::{Bootstrap, Server, ServerOptions, StartError};

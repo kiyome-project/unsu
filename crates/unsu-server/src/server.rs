@@ -108,6 +108,13 @@ pub enum StartError {
     /// The config turns ACLs on, which unsu does not have yet (ruling M4c-Q75).
     #[error("{0}")]
     Acl(String),
+    /// A gossip pool did not start, or its options are invalid.
+    // unsu text
+    #[error("gossip: {0}")]
+    Gossip(String),
+    /// The gossip key or a keyring file (config.md §9.8).
+    #[error("Failed to configure keyring: {0}")]
+    Keyring(String),
 }
 
 impl ServerOptions {
@@ -256,7 +263,7 @@ fn node_id(configured: Option<&str>, data_dir: &Path, ids: &dyn IdGen) -> Result
 
 /// Creates `dir` and its missing parents with mode 0700: the Raft log holds user archives, CA
 /// key included, as the snapshot files do (SEC-004, final review M6). An existing one is kept.
-fn private_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

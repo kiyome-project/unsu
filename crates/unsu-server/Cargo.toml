@@ -33,12 +33,15 @@ unsu-rpc.workspace = true
 unsu-state.workspace = true
 unsu-structs.workspace = true
 uuid.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 # Tests repack archives.
 flate2.workspace = true
 jiff.workspace = true
 # The tests run the server on turmoil (M4c-Q32).
+# The gossip tests run the pools on turmoil (M4d-Q9).
+kiyome-gossip = { workspace = true, features = ["turmoil"] }
 kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-testkit.workspace = true
 rcgen = { workspace = true, features = ["pem"] }

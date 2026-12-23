@@ -66,6 +66,50 @@ pub fn sim(secs: u64) -> turmoil::Sim<'static> {
         .build()
 }
 
+/// 2026-01-01T00:00:00Z, the harness's wall time at the start of a simulation.
+pub const EPOCH: i64 = 1_767_225_600;
+
+/// A clock that follows simulated time (ruling M4d-Q29): monotonic time and `sleep` are tokio's,
+/// which turmoil drives, and wall time is [`EPOCH`] plus the host's offset plus the elapsed
+/// monotonic time. Create it inside the host, so its start is the host's.
+#[derive(Debug, Clone)]
+pub struct SimClock {
+    start: tokio::time::Instant,
+    wall: jiff::Timestamp,
+}
+
+impl SimClock {
+    pub fn new(offset_secs: i64) -> Self {
+        Self {
+            start: tokio::time::Instant::now(),
+            wall: jiff::Timestamp::constant(EPOCH + offset_secs, 0),
+        }
+    }
+}
+
+impl kiyome_core::Clock for SimClock {
+    fn now(&self) -> jiff::Timestamp {
+        self.wall + self.monotonic()
+    }
+
+    fn monotonic(&self) -> Duration {
+        self.start.elapsed()
+    }
+
+    fn sleep(&self, d: Duration) -> kiyome_core::Sleep {
+        Box::pin(tokio::time::sleep(d))
+    }
+}
+
+/// Host `i`'s `Env` on a [`SimClock`] without offset, a `SeededRng` of `i` and a `SeqIdGen`.
+pub fn env(i: usize) -> Env {
+    Env::new(
+        Arc::new(SimClock::new(0)),
+        Arc::new(SeededRng::new(i as u64)),
+        Arc::new(SeqIdGen::default()),
+    )
+}
+
 pub fn host(i: usize) -> String {
     format!("s{i}")
 }
@@ -250,7 +294,7 @@ impl Cluster {
         let clocks = (0..n)
             .map(|i| {
                 let off = opts.offsets.get(i).copied().unwrap_or(0);
-                FakeClock::new(jiff::Timestamp::constant(1_767_225_600 + off, 0))
+                FakeClock::new(jiff::Timestamp::constant(EPOCH + off, 0))
             })
             .collect();
         let cluster = Self {
