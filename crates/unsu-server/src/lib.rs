@@ -44,14 +44,15 @@
 //!   answer that it did not complete. The leader's own subsystems do neither meanwhile: session
 //!   expiry, tombstone reaps, coordinate flushes, the reconciler, autopilot and its default
 //!   configuration wait until the transfer ends, so they run up to that bound late, on the new
-//!   leader or, after a failed transfer, on the old one. One transfer runs at a time, and after
-//!   one that ended without another leader (its bound, or a client that reset the call) the
-//!   leader refuses the next for as long as the bound, so failing calls in a loop leave its
-//!   subsystems at least about half of the time; they also keep an operator's own transfer
-//!   refused. A transfer that succeeds sets no such wait: on a cluster without that load, calls
-//!   that follow the leadership around move it again and again, and as each new leader starts
-//!   its work anew (a session gets its whole 2 × TTL again), that work can wait for as long as
-//!   the calls go on. With an `ID`, any other server may win.
+//!   leader or, after a failed transfer, on the old one. Member events past 256 in that time
+//!   wait for the next full reconcile (60 s). One transfer runs at a time, and after one that
+//!   ended without another leader (its bound, or a client that reset the call) the leader
+//!   refuses the next for as long as the bound, so failing calls in a loop leave its subsystems
+//!   at least about half of the time; they also keep an operator's own transfer refused. A
+//!   transfer that succeeds sets no such wait: on a cluster without that load, calls that follow
+//!   the leadership around move it again and again, and as each new leader starts its work anew
+//!   (a session gets its whole 2 × TTL again), that work can wait for as long as the calls go
+//!   on. With an `ID`, any other server may win.
 //! - **`TransferLeader` relays** (ruling M4c-Q147). A follower relays at most 4 calls at once,
 //!   each on its own `0x08` connection to the leader. They count against the follower's per-IP
 //!   cap at the leader (`limits.rpc_max_conns_per_client`), which its Raft and forwarding dials
@@ -89,19 +90,22 @@
 //!   removes a voter that is `failed`, `left` or missing in gossip only while the leader's
 //!   health loop shows it failing too: no answer to the last `Status.RaftStats` poll, or a
 //!   last contact past `LastContactThreshold`. So a failure forged without `encrypt`, or gossip
-//!   cut off while Raft still works, removes no voter that answers; one that misses a poll at
-//!   that moment, as a hung or overloaded one does, is forced out of the pool and removed at
-//!   the 10 s tick. Serf, the health and the membership are read again right before each
-//!   removal, and none is made unless the voters left that answer are a quorum of the voters
-//!   left, so cleanup does not take the quorum away. At most `(voters − 1) / 2` voters go per
-//!   tick, never below `MinQuorum`; the prune after a learner is added removes learners only.
-//!   Learners have no such guard: a forged failure removes one. A live server removed this way
-//!   refutes the forced leave, which sends no member event, so only the next full reconcile
-//!   (60 s) adds it back as a learner; by then it has raised its term in failed elections, so
-//!   it deposes the leader once, and it is promoted after the stabilisation time. A voter
-//!   whose gossip is broken for good but that answers its polls stays until `operator raft
-//!   remove-peer`. Set `min_quorum` to the cluster size to stop voter removals. Only a leader
-//!   that a quorum confirms at that moment removes anything, so an isolated leader does not.
+//!   cut off while Raft still works, removes no voter that answers in time; one that is late
+//!   or misses a poll at that moment, as a hung or overloaded one does, is forced out of the
+//!   pool and removed at the 10 s tick. Serf, the health and the membership are read again
+//!   right before each removal, and none is made unless the voters left that answer in time
+//!   are a quorum of the voters left, so cleanup does not take the quorum away. With a
+//!   `LastContactThreshold` below the time between two contacts (100 ms by default), healthy
+//!   followers are often late too, and a dead voter's removal can be put off for many ticks. At
+//!   most `(voters − 1) / 2` voters go per tick, never below `MinQuorum`; the prune after a
+//!   learner is added removes learners only. Learners have no such guard: a forged failure
+//!   removes one. A live server removed this way refutes the forced leave, which sends no member
+//!   event, so only the next full reconcile (60 s) adds it back as a learner; by then it has
+//!   raised its term in failed elections, so it deposes the leader once, and it is promoted
+//!   after the stabilisation time. A voter whose gossip is broken for good but that answers in
+//!   time stays until `operator raft remove-peer`. Set `min_quorum` to the cluster size to stop
+//!   voter removals. Only a leader that a quorum confirms at that moment removes anything, so an
+//!   isolated leader does not.
 //! - **A new server at a member's Raft address** (rulings M4d-Q57, Q70). A server rebuilt on an
 //!   empty data directory gets a new node ID; started at the old one's `<IP>:<port>`, it is
 //!   reached by the leader's replication and by vote requests meant for the old entry, and
@@ -116,7 +120,8 @@
 //!   leader change drops up to 5 s of updates, and one by a transfer those that came during it
 //!   too, up to 30 s by default. A user restore drops the pending ones as well, a slice whose
 //!   proposal fails is dropped, and so are updates of further nodes once 640 nodes wait for the
-//!   same flush. Agents send theirs again every 15 to 30 s (`server.md` §8.2).
+//!   same flush; a transfer, also one that fails, holds the flush back for up to 30 s, in which
+//!   every node sends at least once. Agents send theirs again every 15 to 30 s (`server.md` §8.2).
 //! - **Session expiry under load** (ruling M4d-Q49). Past 64 expiries at once, the rest wait for
 //!   proposals to commit; a leader without quorum expires nothing (its proposals end at
 //!   `propose_timeout`, M4c-Q30), and a new leader gives every session a full 2 × TTL, as
