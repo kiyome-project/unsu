@@ -886,9 +886,13 @@ mod tests {
             // Added by the reconciler, so bound to `x` this term.
             r.handle(&unsu("x", MemberStatus::Alive, 7), false).await;
             assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
+            let last = s.metrics().borrow().last_log_index.unwrap();
             r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
-            // ruling: M4d-Q44 (c): `SetNodes`, still a learner, never removed.
+            // ruling: M4d-Q44 (c): `SetNodes`, still a learner, never removed: one membership
+            // entry, the next after `last`, where a removal and an add would take two.
             assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.8:8300"));
+            let m = s.metrics().borrow().membership_config.clone();
+            assert_eq!(m.log_id().map(|l| l.index), Some(last + 1));
             assert!(!is_voter(&s, 7));
             // This server's own entry is never moved.
             let local = s.metrics().borrow().id;
@@ -907,7 +911,6 @@ mod tests {
             assert_eq!(addr_of(&s, 9), None);
         });
         assert_eq!(count(&logs, "re-addressed the learner"), 1);
-        assert_eq!(count(&logs, "removed server"), 0);
     }
 
     // req: RFT-004
