@@ -554,8 +554,10 @@ fn idle_raft_connections_hold_no_budget() {
             tls: None,
             timeout: Duration::from_secs(5),
         };
+        // The frame names s1's own id (kiyome-raft v0.10 refuses a frame for another node).
+        let target = s.metrics().borrow().id;
         let mut factory = StreamNetworkFactory::<TypeConfig, _>::new(connector);
-        let mut net = factory.new_client(2, &BasicNode::new(addr(1))).await;
+        let mut net = factory.new_client(target, &BasicNode::new(addr(1))).await;
         let vote = net
             .vote(
                 VoteRequest::new(Vote::new(1, 2), None),
@@ -636,10 +638,10 @@ fn dropping_every_server_stops_it() {
     sim.run().unwrap();
 }
 
-/// A `0x55` vote to `s1` through `connector`.
-async fn vote(connector: RaftConnector<TurmoilNet>) -> bool {
+/// A `0x55` vote to `s1` (node id `target`) through `connector`.
+async fn vote(connector: RaftConnector<TurmoilNet>, target: u128) -> bool {
     let mut factory = StreamNetworkFactory::<TypeConfig, _>::new(connector);
-    let mut net = factory.new_client(2, &BasicNode::new(addr(1))).await;
+    let mut net = factory.new_client(target, &BasicNode::new(addr(1))).await;
     net.vote(
         VoteRequest::new(Vote::new(1, 2), None),
         RPCOption::new(Duration::from_secs(5)),
@@ -661,6 +663,8 @@ fn verify_incoming_server_refuses_plain_raft_and_rpc() {
     sim.client("test", async move {
         c.started().await?;
         c.wait_leader(&[1]).await?;
+        // The frames name s1's own id (kiyome-raft v0.10 refuses a frame for another node).
+        let target = c.server(1).unwrap().metrics().borrow().id;
         // rpc.md §8.1: with verify_incoming a plain `0x55` is refused at once ...
         let mut s = raft_conn(&[]).await;
         assert!(closed_within(&mut s, Duration::from_secs(1)).await);
@@ -669,7 +673,7 @@ fn verify_incoming_server_refuses_plain_raft_and_rpc() {
             tls: None,
             timeout: Duration::from_secs(5),
         };
-        assert!(!vote(plain).await);
+        assert!(!vote(plain, target).await);
         // ... and so is a plain `0x04` session.
         let pool = kiyome_rpc::Pool::new(
             TurmoilNet,
@@ -694,7 +698,7 @@ fn verify_incoming_server_refuses_plain_raft_and_rpc() {
             }),
             timeout: Duration::from_secs(5),
         };
-        assert!(vote(tls).await);
+        assert!(vote(tls, target).await);
         Ok(())
     });
     sim.run().unwrap();
