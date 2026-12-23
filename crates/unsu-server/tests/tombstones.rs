@@ -1,6 +1,7 @@
 //! The leader's tombstone GC (Task 14): a tombstone is reaped when the leader's wall clock
 //! passes its delete, or the leader's establishment, plus 15 min rounded up to the next 30 s
-//! (`server.md` §7; rulings M4d-Q50, Q60).
+//! (`server.md` §7; rulings M4d-Q50, Q60). A delete beside the GC's own reap is checked by the
+//! unit test `tombstone_gc::tests::delete_beside_a_reap_is_hinted`.
 
 #![allow(
     clippy::unwrap_used,
@@ -19,7 +20,6 @@ use unsu_state::{KvRead as _, Table};
 use unsu_structs::{DirEntry, IndexedDirEntries, KVSRequest, KeyRequest};
 
 const S: Duration = Duration::from_secs(1);
-const MS: Duration = Duration::from_millis(1);
 /// The config's datacenter (config.md §4: `datacenter` defaults to `dc1`).
 const DC: &str = "dc1";
 
@@ -137,50 +137,6 @@ fn reap_after_tombstone_gc_keeps_the_prefix_index_rule() -> Result {
         // server.md §7, T1: the prefix index goes down to the highest remaining entry.
         until(e(t0) + S).await;
         assert_eq!(list_index(l, "tb1/").await?, b);
-        Ok(())
-    });
-    sim.run()
-}
-
-// req: KV-001
-#[test]
-fn delete_beside_a_reap_is_hinted() -> Result {
-    // Six bins 30 s apart; `b<k>` is deleted `k` ms before the reap of bin `k` starts. With
-    // three servers a reap is in flight for a few ms, so for some `k` (2 and 3 at this seed)
-    // `b<k>` applies just before the reap entry, in the same wake, and only that wake hints it
-    // (ruling M4d-Q60). A later delete would cover it one bin late, so each is checked at its
-    // own bound.
-    const N: u32 = 6;
-    let mut sim = sim(2100);
-    let c = Cluster::start_nodes(&mut sim, &servers(3));
-    sim.client("test", async move {
-        let l = leader(&c).await?;
-        for k in 0..N {
-            apply(l, "set", &format!("a{k}")).await?;
-            apply(l, "set", &format!("b{k}")).await?;
-        }
-        let mut reaps = Vec::new();
-        for k in 0..N {
-            until(40 * S + k * 30 * S).await;
-            apply(l, "delete", &format!("a{k}")).await?;
-            reaps.push(e(now()));
-        }
-        let deletes: Vec<_> = (0..N)
-            .zip(reaps.clone())
-            .map(|(k, reap)| {
-                tokio::spawn(async move {
-                    until(reap.saturating_sub(k * MS)).await;
-                    let r = apply(l, "delete", &format!("b{k}")).await;
-                    r.map_err(|e| e.to_string())
-                })
-            })
-            .collect();
-        for (k, (reap, delete)) in reaps.into_iter().zip(deletes).enumerate() {
-            delete.await.unwrap()?;
-            until(e(reap) + S).await;
-            assert_eq!(tombstone(&c, l, &format!("a{k}")), None);
-            assert_eq!(tombstone(&c, l, &format!("b{k}")), None, "b{k} not hinted");
-        }
         Ok(())
     });
     sim.run()
