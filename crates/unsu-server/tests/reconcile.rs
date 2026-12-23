@@ -331,6 +331,96 @@ fn isolate_agent(name: &str, n: usize) {
     }
 }
 
+// req: WIRE-001, CAT-001
+#[test]
+fn renamed_agent_joins_while_its_old_name_is_failed() -> Result {
+    let mut sim = sim(400);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
+    // server.md §5.6 (NI-A, case `m`): the same node ID, another name and address.
+    let mut c2 = Agent::start(&mut sim, ("c2", 101), CLIENT_TAGS, 3);
+    sim.client("test", async move {
+        let l = with_c1(&c, &mut c1).await?;
+        // The agent is gone: nothing reaches it, the new one neither.
+        isolate_agent("c1", 3);
+        turmoil::partition("c1", "c2");
+        within(Duration::from_secs(10), "serfHealth critical", || {
+            serf_health(&c, l, "c1").is_some_and(|h| h.status == "critical")
+        })
+        .await?;
+        c2.join().await?;
+        let passing = || {
+            let s = state(&c, l);
+            s.node("c1").is_none()
+                && s.node("c2")
+                    .is_some_and(|n| n.id == node_uuid(101).to_string())
+                && serf_health(&c, l, "c2").is_some_and(|h| h.status == "passing")
+        };
+        within(Duration::from_secs(5), "c2 in place of c1", passing).await?;
+        for _ in 0..5 {
+            next_tick(&c, l).await?;
+            assert!(passing());
+            let members = c.node(l).unwrap().membership().lan().members();
+            let old = members.iter().find(|m| m.name == "c1").unwrap();
+            assert_eq!(old.status, MemberStatus::Failed);
+        }
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: WIRE-001, RFT-004, CAT-001
+#[test]
+fn rebuilt_node_is_in_the_catalog_under_its_new_id() {
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let l = established(&c, &c.all()).await?;
+        let h = c.all().into_iter().find(|i| *i != l).unwrap();
+        let name = host(h);
+        within(Duration::from_secs(5), "the follower is registered", || {
+            serf_health(&c, l, &name).is_some_and(|s| s.status == "passing")
+        })
+        .await?;
+        let new = node_uuid(100 + h);
+        // server.md §5.6 (`quick`): replaced at once, so the member never fails.
+        c.replace_node(h, new);
+        wait_until("the new server starts", || c.starts(h) == 2).await?;
+        // ruling: M4d-Q92
+        within(
+            MINUTE + Duration::from_secs(1),
+            "the new ID in the catalog",
+            || {
+                let members = c.node(l).unwrap().membership().lan().members();
+                let m = members.iter().find(|m| m.name == name).unwrap();
+                assert_eq!(m.status, MemberStatus::Alive);
+                state(&c, l)
+                    .node(&name)
+                    .is_some_and(|n| n.id == new.to_string())
+                    && serf_health(&c, l, &name).is_some_and(|s| s.status == "passing")
+            },
+        )
+        .await?;
+        // The new node's own registration.
+        let sync = enc(&RegisterRequest {
+            node: name.clone(),
+            id: new.to_string(),
+            address: turmoil::lookup(name.as_str()).to_string(),
+            service: Some(Box::new(NodeService {
+                service: "web".into(),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        });
+        rpc(&addr(l), "Catalog.Register", &sync).await?;
+        assert!(state(&c, l).node_service(&name, "web").is_some());
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
 // req: WIRE-001
 #[test]
 fn left_member_is_deregistered() -> Result {
@@ -796,7 +886,7 @@ fn membership_change_without_a_quorum_ends_at_the_propose_timeout() -> Result {
     tracing::subscriber::with_default(logs.clone(), || sim.run())?;
     let failed = logs.lines().into_iter().filter(|l| {
         l.contains("failed to reconcile member")
-            && l.contains("member=x1")
+            && l.contains("member=\"x1\"")
             && l.contains("no commit within the propose timeout")
     });
     assert_eq!(failed.count(), 1, "{:?}", logs.lines());

@@ -186,6 +186,12 @@ impl Data {
         self.nodes.get(&node_key(name))
     }
 
+    /// The node that holds `id`, in any spelling (`server.md` §5.6); none for an empty one.
+    #[must_use]
+    pub fn node_by_id(&self, id: &str) -> Option<&Arc<Node>> {
+        self.nodes.get(self.nodes_by_id.get(&fold(id))?)
+    }
+
     /// The node other than the one with key `node` that holds the ID with key `id`; none for an
     /// empty `id`.
     pub(crate) fn other_holder(&self, id: &str, node: &str) -> Option<&Arc<Node>> {

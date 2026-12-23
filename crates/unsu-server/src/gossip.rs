@@ -183,7 +183,7 @@ pub fn serf_timings(reconnect: Duration) -> SerfTimings {
     }
 }
 
-/// Node ID to node name of the accepted LAN members that have not left, written only by
+/// Node ID to node name of the accepted LAN members that are alive or leaving, written only by
 /// [`Membership`]'s event pump and read by the LAN merge check (rulings M4d-Q33, Q41).
 type Ids = Arc<Mutex<BTreeMap<u128, String>>>;
 
@@ -475,7 +475,8 @@ impl GossipEvent {
 }
 
 /// Keeps `ids` in step with the LAN events (rulings M4d-Q33, Q41): a joined or updated member
-/// holds its node ID; one that left or was reaped holds none. A failed one keeps it.
+/// holds its node ID; one that left, failed or was reaped holds none, so that an agent which
+/// crashed can join under another name (`server.md` §5.6 NI-A; ruling M4d-Q112).
 fn track(ids: &Ids, e: &SerfEvent) {
     let mut held = ids.lock().unwrap_or_else(PoisonError::into_inner);
     match e {
@@ -485,18 +486,19 @@ fn track(ids: &Ids, e: &SerfEvent) {
                 held.insert(id, m.name.clone());
             }
         }
-        SerfEvent::MemberLeave(m) | SerfEvent::MemberReap(m) => held.retain(|_, n| *n != m.name),
+        SerfEvent::MemberLeave(m) | SerfEvent::MemberFailed(m) | SerfEvent::MemberReap(m) => {
+            held.retain(|_, n| *n != m.name);
+        }
         _ => {}
     }
 }
 
-/// Rebuilds `ids` from the pool's `members` that have not left (alive, leaving and failed, as
-/// M4d-Q33 holds them), after the pool dropped events (M4b-Q80) that the pump never saw.
+/// Rebuilds `ids` from the pool's alive and leaving `members` (ruling M4d-Q112), after the pool dropped events (M4b-Q80) that the pump never saw.
 fn rebuild(ids: &Ids, members: &[SerfMember]) {
     let mut held = ids.lock().unwrap_or_else(PoisonError::into_inner);
     held.clear();
     for m in members {
-        if m.status != MemberStatus::Left
+        if matches!(m.status, MemberStatus::Alive | MemberStatus::Leaving)
             && let Some(id) = m.tags.get("id").and_then(|id| canonical_id(id))
         {
             held.insert(id, m.name.clone());
@@ -989,7 +991,6 @@ mod tests {
     fn events_and_a_rebuild_keep_the_ids_of_accepted_members() {
         let (ids, _) = held();
         let s2 = canonical_id(S2).unwrap();
-        track(&ids, &SerfEvent::MemberFailed(dc1("s2", S2)));
         assert!(ids.lock().unwrap().contains_key(&s2));
         track(&ids, &SerfEvent::MemberLeave(dc1("s2", S2)));
         assert!(ids.lock().unwrap().is_empty());
@@ -998,16 +999,40 @@ mod tests {
         left.status = MemberStatus::Left;
         let mut leaving = dc1("s4", "00000000-0000-4000-8000-000000000004");
         leaving.status = MemberStatus::Leaving;
-        let mut failed = dc1("s5", "00000000-0000-4000-8000-000000000005");
-        failed.status = MemberStatus::Failed;
-        rebuild(&ids, &[dc1("s2", S2), left, leaving, failed]);
+        rebuild(&ids, &[dc1("s2", S2), left, leaving]);
         let mut names: Vec<String> = ids.lock().unwrap().values().cloned().collect();
         names.sort();
-        // Everything not left holds its id, a failed member too (M4d-Q33).
-        assert_eq!(
-            names,
-            vec!["s2".to_owned(), "s4".to_owned(), "s5".to_owned()]
-        );
+        assert_eq!(names, vec!["s2".to_owned(), "s4".to_owned()]);
+    }
+
+    // req: WIRE-001
+    #[test]
+    fn a_failed_member_holds_no_id() {
+        // ruling: M4d-Q112; server.md §5.6 (NI-A)
+        let (ids, check) = held();
+        let renamed = dc1("s3", S2);
+        assert!(check(std::slice::from_ref(&renamed)).is_err());
+        let mut failed = dc1("s2", S2);
+        failed.status = MemberStatus::Failed;
+        track(&ids, &SerfEvent::MemberFailed(failed.clone()));
+        assert!(check(std::slice::from_ref(&renamed)).is_ok());
+        // Back under its own name, or renamed: the ID is held again.
+        assert!(check(&[dc1("s2", S2)]).is_ok());
+        track(&ids, &SerfEvent::MemberJoin(renamed.clone()));
+        assert!(check(&[dc1("s2", S2)]).is_err());
+        // The old name's later events leave the new holder.
+        track(&ids, &SerfEvent::MemberFailed(failed.clone()));
+        track(&ids, &SerfEvent::MemberReap(failed.clone()));
+        assert_eq!(names(&ids), ["s3"]);
+        // In either order of the members, and with a leaving one, which holds its ID.
+        let mut leaving = renamed;
+        leaving.status = MemberStatus::Leaving;
+        rebuild(&ids, &[leaving.clone(), failed.clone()]);
+        assert_eq!(names(&ids), ["s3"]);
+        rebuild(&ids, &[failed.clone(), leaving]);
+        assert_eq!(names(&ids), ["s3"]);
+        rebuild(&ids, &[failed]);
+        assert_eq!(names(&ids), Vec::<String>::new());
     }
 
     fn names(ids: &Ids) -> Vec<String> {

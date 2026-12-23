@@ -223,7 +223,7 @@ impl Reconciler {
                 continue;
             }
             if let Err(e) = self.deregister(&node, "reaped").await {
-                error!(member = %node, error = ?logged(&e), "failed to reconcile member");
+                error!(member = ?logged(&node), error = ?logged(&e), "failed to reconcile member");
             }
         }
     }
@@ -233,16 +233,15 @@ impl Reconciler {
     /// any address, or with another one while the node's ID is not `m`'s either. Read right before
     /// the catalog write.
     fn keeps_node(&self, m: &MemberView) -> bool {
-        let id = |m: &MemberView| m.tags.get("id").cloned().unwrap_or_default();
         let members = self.lan.members();
         let snap = self.server.reader().snapshot();
         let node = snap.node(&m.name);
-        let another = node.is_some_and(|n| !folds_equal(&n.id, &id(m)));
+        let another = node.is_some_and(|n| !folds_equal(&n.id, id_tag(m)));
         // Two members whose names differ only in case can both be alive.
         members
             .iter()
             .filter(|now| folds_equal(&now.name, &m.name) && now.status == MemberStatus::Alive)
-            .any(|now| another || folds_equal(&id(now), &id(m)))
+            .any(|now| another || folds_equal(id_tag(now), id_tag(m)))
     }
 
     /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
@@ -262,7 +261,7 @@ impl Reconciler {
             MemberStatus::Leaving | MemberStatus::None => Ok(()),
         };
         if let Err(e) = done {
-            error!(member = %m.name, error = ?logged(&e), "failed to reconcile member"); // server.md §5
+            error!(member = ?m.name, error = ?logged(&e), "failed to reconcile member"); // server.md §5
         }
     }
 
@@ -274,7 +273,7 @@ impl Reconciler {
                 self.warn_once(m, ADD, "go", || {
                     warn!(
                         "not adding Consul (Go) server {}: unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)",
-                        m.name
+                        m.name.escape_debug()
                     );
                 });
                 return Ok(());
@@ -282,7 +281,7 @@ impl Reconciler {
             Some(ServerMember::Malformed(why)) => {
                 // ruling: M4d-Q19. unsu text
                 self.warn_once(m, ADD, "malformed", || {
-                    warn!(member = %m.name, tag = %why, "server member tags do not parse: registered as a plain node");
+                    warn!(member = ?m.name, tag = %why, "server member tags do not parse: registered as a plain node");
                 });
                 None
             }
@@ -314,12 +313,26 @@ impl Reconciler {
             }
             None => None,
         };
+        self.register(m, version).await
+    }
+
+    /// Registers alive member `m`, with the `consul` service of a server of version `version`,
+    /// unless the catalog shows it already (`server.md` §5.1).
+    async fn register(&self, m: &MemberView, version: Option<String>) -> Result<(), String> {
         let ip = m.addr.ip().to_string();
         let service = version.map(|v| consul_service(m, v));
-        let (meta, tagged) = {
+        let id = id_tag(m);
+        // ruling: M4d-Q82: the Raft change took time, and a transfer may have begun since.
+        self.server.unpaused().await;
+        let (meta, tagged, replaced) = {
             let snap = self.server.reader().snapshot();
             let node = snap.node(&m.name);
-            let current = node.is_some_and(|n| n.address == ip)
+            // ruling: M4d-Q92: a member without a node ID replaces none.
+            let other = node.map(|n| n.id.as_str()).filter(|old| {
+                !old.is_empty() && uuid::Uuid::parse_str(id).is_ok() && !same_id(old, id)
+            });
+            let current = other.is_none()
+                && node.is_some_and(|n| n.address == ip)
                 && service.as_ref().is_none_or(|s| {
                     snap.node_service(&m.name, CONSUL_SERVICE)
                         .is_some_and(|c| c.meta == s.meta)
@@ -327,10 +340,19 @@ impl Reconciler {
                 // ruling: M4d-Q111: exact readers such as filters miss another spelling.
                 && serf_check(&snap, &m.name)
                     .is_some_and(|c| c.status == PASSING && c.check_id == SERF_CHECK);
-            if current {
+            if current || self.withheld(m, &snap) {
                 return Ok(());
             }
-            match node {
+            // Two live members of one name (server.md §5.6) must not replace each other in turn:
+            // the state refuses the second.
+            let members = self.lan.members();
+            let held = |old: &&str| {
+                members
+                    .iter()
+                    .any(|o| o.status == MemberStatus::Alive && same_id(id_tag(o), old))
+            };
+            let replaced = other.filter(|old| !held(old)).map(str::to_owned);
+            let (meta, tagged) = match node {
                 Some(n) => (n.meta.clone(), n.tagged_addresses.clone()),
                 None => (
                     Some(IndexMap::from([(
@@ -339,14 +361,22 @@ impl Reconciler {
                     )])),
                     None,
                 ),
-            }
+            };
+            (meta, tagged, replaced)
         };
-        info!(member = %m.name, "member joined, marking health alive"); // server.md §5.1
+        // ruling: M4d-Q92: the state takes another ID once `serfHealth` is critical (server.md
+        // §5.6). If this leader stops in between, the next one's first reconcile goes on here.
+        if let Some(old) = replaced {
+            // unsu text
+            info!(member = ?m.name, old = ?logged(&old), new = ?id, "node has a new ID, replacing its catalog entry");
+            self.mark_critical(m, &old).await?;
+        }
+        info!(member = ?m.name, "member joined, marking health alive"); // server.md §5.1
         self.write(
             MessageType::Register,
             &RegisterRequest {
                 node: m.name.clone(),
-                id: m.tags.get("id").cloned().unwrap_or_default(),
+                id: id.to_owned(),
                 address: ip,
                 datacenter: self.dc().to_owned(),
                 node_meta: meta,
@@ -355,8 +385,36 @@ impl Reconciler {
                 service: service.map(Box::new),
                 ..RegisterRequest::default()
             },
+            |snap| !self.withheld(m, snap),
         )
         .await
+    }
+
+    /// Whether the registration of alive member `m` is left out: the pool shows it otherwise by
+    /// now, so its next event or the next reconcile writes; or another live member has its node
+    /// ID and the catalog entry of that ID. The write would be a rename (`server.md` §5.6), and
+    /// the two would remove each other's node at every reconcile (logged once per term).
+    fn withheld(&self, m: &MemberView, snap: &Data) -> bool {
+        let id = id_tag(m);
+        let members = self.lan.members();
+        let has_id = |o: &MemberView| o.status == MemberStatus::Alive && same_id(id_tag(o), id);
+        if members.iter().any(|o| o.name == m.name && !has_id(o)) {
+            return true;
+        }
+        // The pool's names are exact: `n1` and `N1` are two members and one node.
+        let Some(holder) = snap.node_by_id(id).filter(|n| n.node != m.name) else {
+            return false;
+        };
+        let twin = members
+            .iter()
+            .find(|o| o.name != m.name && has_id(o) && folds_equal(&o.name, &holder.node));
+        if let Some(twin) = twin {
+            self.warn_once(m, ADD, "id", || {
+                // unsu text
+                warn!(member = ?m.name, other = ?twin.name, "two live members have the node ID {}", id.escape_debug());
+            });
+        }
+        twin.is_some()
     }
 
     /// `server.md` §5.2.
@@ -364,31 +422,37 @@ impl Reconciler {
         if self.keeps_node(m) {
             return Ok(());
         }
-        let ip = m.addr.ip().to_string();
         {
             let snap = self.server.reader().snapshot();
-            let Some(node) = snap.node(&m.name) else {
-                info!(member = %m.name, "ignoring failed event"); // server.md §5.2
+            if snap.node(&m.name).is_none() {
+                info!(member = ?m.name, "ignoring failed event"); // server.md §5.2
                 return Ok(());
-            };
-            if node.address == ip
-                && serf_check(&snap, &m.name).is_some_and(|c| c.status == CRITICAL)
-            {
+            }
+            if !markable(&snap, &m.name) {
                 return Ok(());
             }
         }
-        info!(member = %m.name, "member failed, marking health critical"); // unsu text
+        info!(member = ?m.name, "member failed, marking health critical"); // unsu text
+        self.mark_critical(m, id_tag(m)).await
+    }
+
+    /// Turns the `serfHealth` of the node of `m`'s name critical, as the failure of the member
+    /// with node ID `id` does (`server.md` §5.2); a check that is critical already is not written.
+    /// Nor is a node that is gone: a rename may commit first, and under the old name this write
+    /// would be the rename back, which removes the new node (`server.md` §5.6, NI-M).
+    async fn mark_critical(&self, m: &MemberView, id: &str) -> Result<(), String> {
         self.write(
             MessageType::Register,
             &RegisterRequest {
                 node: m.name.clone(),
-                id: m.tags.get("id").cloned().unwrap_or_default(),
-                address: ip,
+                id: id.to_owned(),
+                address: m.addr.ip().to_string(),
                 datacenter: self.dc().to_owned(),
                 check: Some(Box::new(serf_health(m, CRITICAL, FAILED_OUTPUT))),
                 skip_node_update: true,
                 ..RegisterRequest::default()
             },
+            |snap| markable(snap, &m.name),
         )
         .await
     }
@@ -401,7 +465,8 @@ impl Reconciler {
         server: Option<ServerMember>,
         reason: &str,
     ) -> Result<(), String> {
-        if m.name == self.lan.local_name() {
+        let own = self.lan.local_name();
+        if m.name == own {
             info!("deregistering self should be done by follower"); // server.md §5.3
             return Ok(());
         }
@@ -428,7 +493,7 @@ impl Reconciler {
                     removed.map_err(|e| e.to_string())?;
                     if gone {
                         // unsu text
-                        info!(member = %m.name, "removed server from the Raft configuration");
+                        info!(member = ?m.name, "removed server from the Raft configuration");
                     }
                     None
                 }
@@ -436,13 +501,14 @@ impl Reconciler {
             if let Some(why) = why {
                 self.warn_once(m, REMOVE, why, || {
                     // unsu text
-                    warn!(member = %m.name, why, "not removing the server from the Raft configuration");
+                    warn!(member = ?m.name, why, "not removing the server from the Raft configuration");
                 });
             }
         }
         // ruling: M4d-Q82: the removal took time, and a transfer may have begun since.
         self.server.unpaused().await;
-        if self.keeps_node(m) {
+        // server.md §5.6: under another spelling it is still the leader's own node.
+        if node_key(&m.name) == node_key(&own) || self.keeps_node(m) {
             return Ok(());
         }
         self.deregister(&m.name, reason).await
@@ -455,7 +521,7 @@ impl Reconciler {
         if self.address_taken(id, addr) {
             self.warn_once(m, ADD, ADDRESS_TAKEN, || {
                 // unsu text
-                warn!(member = %m.name, %addr, "not adding the server: {ADDRESS_TAKEN}");
+                warn!(member = ?m.name, ?addr, "not adding the server: {ADDRESS_TAKEN}");
             });
             return Ok(());
         }
@@ -465,7 +531,7 @@ impl Reconciler {
             .map_err(|e| e.to_string())?;
         self.bind(m, id, addr, true);
         // unsu text
-        info!(member = %m.name, %addr, "added server to the Raft configuration as a non-voter");
+        info!(member = ?m.name, ?addr, "added server to the Raft configuration as a non-voter");
         // server.md §9.1: cleanup runs at once when a server joins.
         self.server.kick_autopilot();
         Ok(())
@@ -522,7 +588,7 @@ impl Reconciler {
         if let Some(why) = why {
             self.warn_once(m, MOVE, why, || {
                 // unsu text
-                warn!(member = %m.name, %addr, why, "server address changed; the Raft configuration keeps the old one");
+                warn!(member = ?m.name, ?addr, why, "server address changed; the Raft configuration keeps the old one");
             });
             return Ok(());
         }
@@ -532,7 +598,7 @@ impl Reconciler {
             .map_err(|e| e.to_string())?;
         self.bind(m, id, addr, true);
         // unsu text
-        info!(member = %m.name, %addr, "re-addressed the learner in the Raft configuration");
+        info!(member = ?m.name, ?addr, "re-addressed the learner in the Raft configuration");
         Ok(())
     }
 
@@ -553,7 +619,7 @@ impl Reconciler {
         if self.server.reader().snapshot().node(node).is_none() {
             return Ok(());
         }
-        info!(member = %node, reason, "deregistering member"); // server.md §5.3
+        info!(member = ?logged(node), reason, "deregistering member"); // server.md §5.3
         self.write(
             MessageType::Deregister,
             &DeregisterRequest {
@@ -561,24 +627,41 @@ impl Reconciler {
                 datacenter: self.dc().to_owned(),
                 ..DeregisterRequest::default()
             },
+            |_| true,
         )
         .await
     }
 
-    /// Proposes `request`; a refusal by the state is an error too.
-    async fn write<T: Serialize>(&self, kind: MessageType, request: &T) -> Result<(), String> {
+    /// Proposes `request` if `check` holds on the state behind every earlier entry; a refusal by
+    /// the state is an error too.
+    async fn write<T: Serialize>(
+        &self,
+        kind: MessageType,
+        request: &T,
+        check: impl FnOnce(&Data) -> bool + Send,
+    ) -> Result<(), String> {
         let entry = entry(kind, request).map_err(|e| e.text)?;
         #[cfg(test)]
-        self.proposed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(entry.clone());
-        match self.server.propose_own(entry).await {
+        let proposed = entry.clone();
+        // ruling: M4d-Q82
+        self.server.unpaused().await;
+        let checked = Box::pin(self.server.propose_checked(entry, |snap, _| {
+            if !check(snap) {
+                return Err(());
+            }
+            #[cfg(test)]
+            self.proposed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(proposed);
+            Ok(())
+        }));
+        match checked.await.map_err(|e| e.to_string())? {
             Ok(c) => match c.applied {
                 Applied::Error(text) => Err(text),
                 _ => Ok(()),
             },
-            Err(e) => Err(e.to_string()),
+            Err(()) => Ok(()),
         }
     }
 
@@ -651,6 +734,24 @@ fn serf_check<'a>(snap: &'a Data, node: &'a str) -> Option<&'a Arc<HealthCheck>>
         .find(|c| folds_equal(&c.check_id, SERF_CHECK))
 }
 
+/// Whether node `name` exists and its `serfHealth` is not critical yet.
+fn markable(snap: &Data, name: &str) -> bool {
+    snap.node(name).is_some() && serf_check(snap, name).is_none_or(|c| c.status != CRITICAL)
+}
+
+/// The `id` tag of `m`, empty when it has none.
+fn id_tag(m: &MemberView) -> &str {
+    m.tags.get("id").map_or("", String::as_str)
+}
+
+/// Whether two node IDs are one: as UUIDs, else as text without case (`server.md` §5.6).
+fn same_id(a: &str, b: &str) -> bool {
+    match (uuid::Uuid::parse_str(a), uuid::Uuid::parse_str(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => folds_equal(a, b),
+    }
+}
+
 /// The `consul` service of server `m` (`server.md` §5.1).
 fn consul_service(m: &MemberView, version: String) -> NodeService {
     let tag = |k: &str| m.tags.get(k).map(String::as_str);
@@ -693,6 +794,8 @@ mod tests {
     use kiyome_codec::Options;
     use kiyome_gossip::{PoolError, Vsn};
     use kiyome_raft::openraft::ChangeMembers;
+    use unsu_state::KvRead as _;
+    use unsu_structs::{DirEntry, KVSRequest, Session, SessionRequest};
 
     use super::*;
     use crate::server::MembershipError;
@@ -1551,10 +1654,12 @@ mod tests {
     // req: RFT-004, ARC-6
     #[test]
     fn a_refused_member_is_logged_cut_and_escaped() {
-        let logs = with_reconciler(vec![], async move |r, s| {
+        // Another live member holds the name, so the entry is not repaired (ruling M4d-Q92).
+        let holder = client("C1", MemberStatus::Alive, 8);
+        let logs = with_reconciler(vec![holder], async move |r, s| {
             let stored = RegisterRequest {
                 node: "c1".into(),
-                id: "i1".into(),
+                id: uuid_text(8),
                 address: format!("a\nforged{}", "x".repeat(100_000)),
                 check: Some(Box::new(HealthCheck {
                     check_id: SERF_CHECK.into(),
@@ -1576,6 +1681,504 @@ mod tests {
             .collect();
         assert_eq!(refused.len(), 1);
         assert!(refused[0].contains(r"(a\nforgedxxx") && refused[0].len() < 1000);
+    }
+
+    fn uuid_text(id: u128) -> String {
+        uuid::Uuid::from_u128(id).to_string()
+    }
+
+    /// Client `name` with node ID `id` at `192.0.2.7`.
+    fn client(name: &str, status: MemberStatus, id: u128) -> MemberView {
+        member(name, status, &[("id", &uuid_text(id))])
+    }
+
+    /// Applies `request` as a client's write; it must be accepted.
+    async fn put(s: &Server, request: &RegisterRequest) {
+        let entry = entry(MessageType::Register, request).unwrap();
+        let done = s.propose(entry).await.unwrap().applied;
+        assert!(!matches!(done, Applied::Error(_)), "{done:?}");
+    }
+
+    /// The registration of node `name` with ID `id` and a service `web` by its own agent.
+    fn sync(name: &str, id: &str) -> RegisterRequest {
+        RegisterRequest {
+            node: name.into(),
+            id: id.into(),
+            address: "192.0.2.7".into(),
+            service: Some(Box::new(NodeService {
+                id: "web".into(),
+                service: "web".into(),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        }
+    }
+
+    /// Node `name` with ID `id` as the leader registered it, its service `web`, and a session
+    /// bound to its `serfHealth` that holds the key `<name>`.
+    async fn node_with_session(s: &Server, name: &str, id: &str) {
+        let m = member(name, MemberStatus::Alive, &[]);
+        let check = Some(Box::new(serf_health(&m, PASSING, ALIVE_OUTPUT)));
+        put(
+            s,
+            &RegisterRequest {
+                check,
+                ..sync(name, id)
+            },
+        )
+        .await;
+        let session = format!("{name}-session");
+        let create = SessionRequest {
+            op: "create".into(),
+            session: Session {
+                id: session.clone(),
+                node: name.into(),
+                node_checks: Some(vec![SERF_CHECK.into()]),
+                ..Session::default()
+            },
+            ..SessionRequest::default()
+        };
+        let lock = KVSRequest {
+            op: "lock".into(),
+            dir_ent: DirEntry {
+                key: name.into(),
+                session,
+                ..DirEntry::default()
+            },
+            ..KVSRequest::default()
+        };
+        for e in [
+            entry(MessageType::Session, &create),
+            entry(MessageType::Kvs, &lock),
+        ] {
+            let done = s.propose(e.unwrap()).await.unwrap().applied;
+            assert!(!matches!(done, Applied::Error(_)), "{done:?}");
+        }
+        assert_eq!(holder(s, name), format!("{name}-session"));
+    }
+
+    /// The session that holds the key `key`.
+    fn holder(s: &Server, key: &str) -> String {
+        s.reader().snapshot().kv_get(key).0.unwrap().session.clone()
+    }
+
+    /// Node `name` in the catalog: its spelling, ID and `serfHealth` status.
+    fn entry_of(s: &Server, name: &str) -> Option<(String, u128, String)> {
+        let snap = s.reader().snapshot();
+        let node = snap.node(name)?;
+        let status = serf_check(&snap, name).map_or(String::new(), |c| c.status.clone());
+        let id = uuid::Uuid::parse_str(&node.id).map_or(0, |u| u.as_u128());
+        Some((node.node.clone(), id, status))
+    }
+
+    fn passing(name: &str, id: u128) -> (String, u128, String) {
+        (name.into(), id, PASSING.into())
+    }
+
+    const REPLACED: &str = "node has a new ID, replacing its catalog entry";
+    const REFUSED: &str = "failed to reconcile member";
+    const SHARED: &str = "two live members have the node ID";
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn another_id_is_marked_critical_then_registered() {
+        // ruling: M4d-Q92
+        let logs = with_reconciler(
+            vec![client("c1", MemberStatus::Alive, 8)],
+            async move |r, s| {
+                node_with_session(&s, "c1", &uuid_text(7)).await;
+                for _ in 0..5 {
+                    r.reconcile_all().await;
+                    assert_eq!(entry_of(&s, "c1"), Some(passing("c1", 8)));
+                }
+                let written = registers(&r);
+                assert_eq!(written.len(), 2);
+                let [first, second] = [0, 1].map(|i| written[i].clone().unwrap());
+                let status = |r: &RegisterRequest| {
+                    let c = r.check.clone().unwrap();
+                    (c.check_id, c.status)
+                };
+                assert!(first.skip_node_update && !second.skip_node_update);
+                assert_eq!(status(&first), (SERF_CHECK.into(), CRITICAL.into()));
+                assert_eq!(status(&second), (SERF_CHECK.into(), PASSING.into()));
+                assert_eq!(second.id, uuid_text(8));
+            },
+        );
+        assert_eq!(count(&logs, REPLACED), 1);
+        let line = logs.lines().into_iter().find(|l| l.contains(REPLACED));
+        let line = line.unwrap();
+        assert!(line.contains(&uuid_text(7)) && line.contains(&uuid_text(8)));
+        assert_eq!(count(&logs, REFUSED), 0);
+    }
+
+    // req: RFT-004, KV-001
+    #[test]
+    fn repair_ends_sessions_of_the_old_node() {
+        // server.md §5.2, §6.4
+        with_reconciler(
+            vec![client("c1", MemberStatus::Alive, 8)],
+            async move |r, s| {
+                node_with_session(&s, "c1", &uuid_text(7)).await;
+                r.reconcile_all().await;
+                assert_eq!(entry_of(&s, "c1"), Some(passing("c1", 8)));
+                let snap = s.reader().snapshot();
+                assert_eq!(snap.node_sessions("c1").count(), 0);
+                assert_eq!(holder(&s, "c1"), "");
+                // server.md §5.6: an accepted ID change keeps the services, until the agent syncs.
+                assert!(snap.node_service("c1", "web").is_some());
+            },
+        );
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_repair_cut_short_is_finished_by_the_next_reconcile() {
+        for synced in [false, true] {
+            with_reconciler(vec![], async move |first, s| {
+                let c1 = client("c1", MemberStatus::Alive, 8);
+                node_with_session(&s, "c1", &uuid_text(7)).await;
+                first.mark_critical(&c1, &uuid_text(7)).await.unwrap();
+                let critical = Some(("c1".into(), 7, CRITICAL.into()));
+                assert_eq!(entry_of(&s, "c1"), critical);
+                if synced {
+                    // The new agent's own registration comes between the two terms.
+                    put(&s, &sync("c1", &uuid_text(8))).await;
+                }
+                // The next leader.
+                let r = Reconciler::new(s.clone(), Arc::new(Fake(vec![c1].into())));
+                for _ in 0..5 {
+                    r.reconcile_all().await;
+                    assert_eq!(entry_of(&s, "c1"), Some(passing("c1", 8)));
+                }
+                let skips: Vec<_> = registers(&r).into_iter().map(|e| e.unwrap()).collect();
+                assert!(skips.len() == 1 && !skips[0].skip_node_update);
+            });
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn two_live_members_never_fight_over_a_name() {
+        let members = vec![
+            client("N1", MemberStatus::Alive, 8),
+            client("n1", MemberStatus::Alive, 7),
+        ];
+        let logs = with_reconciler(members, async move |r, s| {
+            node_with_session(&s, "n1", &uuid_text(7)).await;
+            for _ in 0..5 {
+                r.reconcile_all().await;
+                assert_eq!(entry_of(&s, "n1"), Some(passing("n1", 7)));
+            }
+            assert_eq!(holder(&s, "n1"), "n1-session");
+        });
+        assert_eq!(count(&logs, REFUSED), 5);
+        assert_eq!(count(&logs, REPLACED), 0);
+    }
+
+    /// Five reconciles of `m` over the node `c1` with ID `id` write nothing.
+    fn writes_nothing(m: MemberView, id: String) {
+        with_reconciler(vec![m], async move |r, s| {
+            node_with_session(&s, "c1", &id).await;
+            let before = s.reader().snapshot().node("c1").cloned();
+            for _ in 0..5 {
+                r.reconcile_all().await;
+            }
+            assert_eq!(registers(&r), []);
+            assert_eq!(s.reader().snapshot().node("c1").cloned(), before);
+            assert_eq!(holder(&s, "c1"), "c1-session");
+        });
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn an_unchanged_member_still_writes_nothing() {
+        let id = "00000000-0000-4000-8000-00000000abcd";
+        let c1 = member("c1", MemberStatus::Alive, &[("id", id)]);
+        // The same UUID in the three spellings a client may register.
+        for stored in [id.to_owned(), id.to_uppercase(), id.replace('-', "")] {
+            writes_nothing(c1.clone(), stored);
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_catalog_node_without_an_id_is_left_alone() {
+        writes_nothing(client("c1", MemberStatus::Alive, 8), String::new());
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_member_without_an_id_is_never_repaired() {
+        let mut none = client("c1", MemberStatus::Alive, 8);
+        none.tags.remove("id");
+        let empty = member("c1", MemberStatus::Alive, &[("id", "")]);
+        let no_uuid = member("c1", MemberStatus::Alive, &[("id", "nope")]);
+        for m in [none, empty, no_uuid] {
+            writes_nothing(m, uuid_text(7));
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_live_member_survives_a_failed_one_spelled_otherwise() {
+        // Both orders of the names in the pool.
+        for (old, new) in [("n1", "N1"), ("N1", "n1")] {
+            with_reconciler(vec![], async move |_, s| {
+                node_with_session(&s, old, &uuid_text(7)).await;
+                let (alive, failed) = (MemberStatus::Alive, MemberStatus::Failed);
+                let mut members = vec![client(old, failed, 7), client(new, alive, 8)];
+                members.sort_by(|a, b| a.name.cmp(&b.name));
+                let r = Reconciler::new(s.clone(), Arc::new(Fake(members.into())));
+                for _ in 0..5 {
+                    r.reconcile_all().await;
+                    assert_eq!(entry_of(&s, "n1"), Some(passing(new, 8)));
+                }
+                // The critical check and the registration, once.
+                assert_eq!(registers(&r).len(), 2);
+                r.handle(&client(old, failed, 7), true).await;
+                assert_eq!(entry_of(&s, "n1"), Some(passing(new, 8)));
+            });
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_rename_ahead_of_the_critical_write_is_kept() {
+        // server.md §5.6 (NI-M): `SkipNodeUpdate` under a name that is gone, with a held ID, is a
+        // rename back. The member failed, or was rebuilt.
+        let (alive, failed) = (MemberStatus::Alive, MemberStatus::Failed);
+        for m in [client("n1", failed, 7), client("n1", alive, 8)] {
+            with_reconciler(vec![m.clone()], async move |r, s| {
+                node_with_session(&s, "n1", &uuid_text(7)).await;
+                let renamed = sync("n2", &uuid_text(7));
+                // The rename is proposed first and commits after the reconciler's checks.
+                tokio::join!(put(&s, &renamed), r.handle(&m, false));
+                let snap = s.reader().snapshot();
+                assert_eq!(entry_of(&s, "n2"), Some(("n2".into(), 7, String::new())));
+                assert!(snap.node_service("n2", "web").is_some());
+                let rebuilt = if m.status == alive {
+                    Some(passing("n1", 8))
+                } else {
+                    None
+                };
+                assert_eq!(entry_of(&s, "n1"), rebuilt);
+            });
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn two_live_members_with_one_id_never_remove_each_other() {
+        // server.md §5.6: the ID under another name is a rename. `N1` is the same name.
+        for other in ["n2", "N1"] {
+            let logs = with_reconciler(vec![], async move |_, s| {
+                node_with_session(&s, "n1", &uuid_text(7)).await;
+                let (alive, failed) = (MemberStatus::Alive, MemberStatus::Failed);
+                let mut twin = client(other, alive, 7);
+                twin.addr = SocketAddr::from(([192, 0, 2, 9], 8301));
+                let lan = Arc::new(Fake(vec![client("n1", alive, 7), twin.clone()].into()));
+                let r = Reconciler::new(s.clone(), lan.clone());
+                for _ in 0..5 {
+                    r.reconcile_all().await;
+                    assert_eq!(entry_of(&s, "n1"), Some(passing("n1", 7)));
+                    assert_eq!(holder(&s, "n1"), "n1-session");
+                }
+                let snap = s.reader().snapshot();
+                assert!(snap.node_service("n1", "web").is_some());
+                assert_eq!(snap.nodes().count(), 1);
+                assert_eq!(registers(&r), []);
+                // The first one fails: the other takes over, and keeps the ID once it is back.
+                for status in [failed, alive] {
+                    *lan.0.lock().unwrap() = vec![client("n1", status, 7), twin.clone()];
+                    for _ in 0..5 {
+                        r.reconcile_all().await;
+                        assert_eq!(entry_of(&s, other), Some(passing(other, 7)));
+                    }
+                }
+                assert!(registers(&r).len() <= 2);
+                assert_eq!(s.reader().snapshot().nodes().count(), 1);
+            });
+            // Once per term for each of the two.
+            assert_eq!(count(&logs, &format!("{SHARED} {}", uuid_text(7))), 2);
+            assert_eq!(count(&logs, REFUSED), 0);
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_registration_behind_a_rename_is_left_out() {
+        // Two live members have ID 7. `n1` moved, and its registration is on its way when `n2`'s
+        // agent takes the node over.
+        let alive = MemberStatus::Alive;
+        let mut n1 = client("n1", alive, 7);
+        n1.addr = SocketAddr::from(([192, 0, 2, 9], 8301));
+        with_reconciler(
+            vec![n1.clone(), client("n2", alive, 7)],
+            async move |r, s| {
+                node_with_session(&s, "n1", &uuid_text(7)).await;
+                let renamed = sync("n2", &uuid_text(7));
+                tokio::join!(put(&s, &renamed), r.handle(&n1, false));
+                let snap = s.reader().snapshot();
+                assert!(snap.node_service("n2", "web").is_some());
+                assert_eq!(entry_of(&s, "n1"), None);
+                assert_eq!(registers(&r), []);
+            },
+        );
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_rebuilt_member_with_the_id_of_a_live_one_is_not_repaired() {
+        let alive = MemberStatus::Alive;
+        let members = vec![client("n1", alive, 8), client("n3", alive, 8)];
+        let logs = with_reconciler(members, async move |r, s| {
+            node_with_session(&s, "n1", &uuid_text(7)).await;
+            node_with_session(&s, "n3", &uuid_text(8)).await;
+            for _ in 0..5 {
+                r.reconcile_all().await;
+                assert_eq!(entry_of(&s, "n1"), Some(passing("n1", 7)));
+                assert_eq!(entry_of(&s, "n3"), Some(passing("n3", 8)));
+            }
+            assert_eq!(registers(&r), []);
+        });
+        assert_eq!(count(&logs, SHARED), 1);
+        assert_eq!(count(&logs, REPLACED), 0);
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_late_join_changes_nothing() {
+        // Events queue while a full reconcile has read the pool and written what it shows.
+        let (alive, failed) = (MemberStatus::Alive, MemberStatus::Failed);
+        for (members, late) in [
+            // Renamed since: the write would take the live node's entry away.
+            (
+                vec![client("n1", failed, 7), client("n2", alive, 7)],
+                client("n1", alive, 7),
+            ),
+            // The same when that one failed too.
+            (
+                vec![client("n1", MemberStatus::Left, 7), client("n2", failed, 7)],
+                client("n1", alive, 7),
+            ),
+            // Rebuilt since.
+            (vec![client("n2", alive, 7)], client("n2", alive, 8)),
+        ] {
+            let logs = with_reconciler(members, async move |r, s| {
+                node_with_session(&s, "n2", &uuid_text(7)).await;
+                r.handle(&late, false).await;
+                assert_eq!(entry_of(&s, "n2"), Some(passing("n2", 7)));
+                assert_eq!(s.reader().snapshot().nodes().count(), 1);
+                assert_eq!(registers(&r), []);
+            });
+            assert_eq!((count(&logs, SHARED), count(&logs, REFUSED)), (0, 0));
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn an_id_that_moved_to_another_live_member_settles() {
+        // `old`'s data directory runs under `new`, and a new agent under the name `old`.
+        for (old, new) in [("n1", "n2"), ("n2", "n1")] {
+            with_reconciler(vec![], async move |_, s| {
+                node_with_session(&s, old, &uuid_text(7)).await;
+                let alive = MemberStatus::Alive;
+                let mut members = vec![client(old, alive, 8), client(new, alive, 7)];
+                members.sort_by(|a, b| a.name.cmp(&b.name));
+                let r = Reconciler::new(s.clone(), Arc::new(Fake(members.into())));
+                r.reconcile_all().await;
+                r.reconcile_all().await;
+                let written = registers(&r).len();
+                for _ in 0..5 {
+                    r.reconcile_all().await;
+                    assert_eq!(entry_of(&s, old), Some(passing(old, 8)));
+                    assert_eq!(entry_of(&s, new), Some(passing(new, 7)));
+                }
+                assert_eq!(registers(&r).len(), written);
+            });
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_member_renamed_onto_a_dead_nodes_name_is_registered() {
+        let (alive, failed) = (MemberStatus::Alive, MemberStatus::Failed);
+        let members = vec![client("n1", alive, 8), client("n3", failed, 8)];
+        with_reconciler(members, async move |r, s| {
+            node_with_session(&s, "n1", &uuid_text(7)).await;
+            node_with_session(&s, "n3", &uuid_text(8)).await;
+            for _ in 0..5 {
+                r.reconcile_all().await;
+                assert_eq!(entry_of(&s, "n1"), Some(passing("n1", 8)));
+                assert_eq!(entry_of(&s, "n3"), None);
+            }
+            assert_eq!(registers(&r).len(), 2);
+        });
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_rebuilt_member_that_flaps_writes_once_per_change() {
+        with_reconciler(vec![], async move |_, s| {
+            node_with_session(&s, "c1", &uuid_text(7)).await;
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let (alive, failed) = (MemberStatus::Alive, MemberStatus::Failed);
+            // Two writes for the repair, then one per change.
+            for (status, writes) in [(alive, 2), (failed, 3), (alive, 4), (failed, 5)] {
+                *lan.0.lock().unwrap() = vec![client("c1", status, 8)];
+                for _ in 0..3 {
+                    r.reconcile_all().await;
+                    // The old member's failure comes late.
+                    if status == alive {
+                        r.handle(&client("c1", failed, 7), false).await;
+                    }
+                }
+                let health = if status == alive { PASSING } else { CRITICAL };
+                assert_eq!(entry_of(&s, "c1"), Some(("c1".into(), 8, health.into())));
+                assert_eq!(registers(&r).len(), writes);
+            }
+            // At another address too, a critical check is not written again.
+            let mut moved = client("c1", failed, 8);
+            moved.addr = SocketAddr::from(([192, 0, 2, 9], 8301));
+            r.handle(&moved, false).await;
+            assert_eq!(registers(&r).len(), 5);
+        });
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_leave_under_the_leaders_name_in_another_case_keeps_the_leaders_node() {
+        with_reconciler(vec![], async move |r, s| {
+            // `S1`, a server of its own, held the node before the leader `s1` registered.
+            let gone = |status| {
+                let mut m = unsu("S1", status, 7);
+                m.tags.insert("id".into(), uuid_text(7));
+                m
+            };
+            r.handle(&gone(MemberStatus::Alive), false).await;
+            assert!(addr_of(&s, 7).is_some());
+            r.handle(&gone(MemberStatus::Left), false).await;
+            assert_eq!(entry_of(&s, "s1"), Some(passing("S1", 7)));
+            // Its Raft entry goes all the same.
+            assert_eq!(addr_of(&s, 7), None);
+        });
+    }
+
+    // req: RFT-004, ARC-6
+    #[test]
+    fn names_from_catalog_writes_are_logged_escaped() {
+        let logs = with_reconciler(vec![], async move |r, s| {
+            node_with_session(&s, "a\nforged", &uuid_text(7)).await;
+            r.reconcile_all().await;
+            assert_eq!(s.reader().snapshot().nodes().count(), 0);
+            let go = member("g\nforged", MemberStatus::Alive, &[("role", "consul")]);
+            r.handle(&go, false).await;
+        });
+        assert_eq!(count(&logs, r"a\nforged"), 1);
+        assert_eq!(count(&logs, r"g\nforged"), 1);
+        let raw = |l: &&String| l.contains("forged") && l.contains('\n');
+        assert_eq!(logs.lines().iter().filter(raw).count(), 0);
     }
 
     // req: RFT-004
