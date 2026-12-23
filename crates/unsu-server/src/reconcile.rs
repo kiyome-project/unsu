@@ -412,7 +412,8 @@ impl Reconciler {
                     let mut gone = false;
                     let still = || {
                         let now = serf_state(&self.lan.members(), self.dc(), id, &addr);
-                        gone = now.0 != SerfState::Alive;
+                        // Another removal may have won: then this one changes nothing.
+                        gone = now.0 != SerfState::Alive && self.raft(id).addr.is_some();
                         gone
                     };
                     let removed = self.server.remove_server_if(id, still).await;
@@ -681,6 +682,7 @@ mod tests {
 
     use kiyome_codec::Options;
     use kiyome_gossip::{PoolError, Vsn};
+    use kiyome_raft::openraft::ChangeMembers;
 
     use super::*;
     use crate::server::MembershipError;
@@ -1222,6 +1224,28 @@ mod tests {
             });
             assert!(addr_of(&s, 7).is_some());
         });
+    }
+
+    // req: RFT-004, RFT-005
+    #[test]
+    fn a_removal_by_another_is_not_logged_as_ones_own() {
+        let logs = with_reconciler(vec![], async move |_, s| {
+            let leave = x(MemberStatus::Left, 7, 7);
+            let lan = Arc::new(Fake(Mutex::new(vec![leave.clone()])));
+            let r = Reconciler::new(s.clone(), lan);
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            // An operator removes the server while the leave waits for the lock.
+            let held = s.membership_lock().lock().await;
+            tokio::join!(r.handle(&leave, false), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let gone = ChangeMembers::RemoveNodes([7].into());
+                s.0.raft.change_membership(gone, false).await.unwrap();
+                drop(held);
+            });
+            assert_eq!(addr_of(&s, 7), None);
+        });
+        let removed = "removed server from the Raft configuration";
+        assert_eq!(count(&logs, removed), 0);
     }
 
     // req: RFT-004
