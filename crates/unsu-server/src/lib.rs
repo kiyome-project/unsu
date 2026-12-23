@@ -116,9 +116,9 @@
 //!   empty data directory the frames are meant for it, so it can vote a second time in a term
 //!   and has lost log entries it acknowledged. Remove the server from Raft before it starts
 //!   again.
-//! - **Development clusters from before M4d-2.** Reset the cluster, or have a snapshot on every
-//!   server, before the upgrade: a log entry with a service `Meta` over the limits (M4d-Q78) was
-//!   accepted then and is refused when it is replayed, so the servers' states could differ. All
+//! - **Development clusters from before M4d-2.** Reset the cluster before the upgrade: a log
+//!   entry with a service `Meta` over the limits (M4d-Q78) was accepted then and is refused when
+//!   it is replayed, so the servers' states could differ. All
 //!   servers upgrade together, as the Raft frames changed (M4d-Q70).
 //! - **A node rebuilt under its old name stays out of the catalog** (ruling M4c-Q132). The
 //!   catalog refuses another node ID under a name while the old node is there (`rpc.md` §9.12),
@@ -291,9 +291,10 @@
 //!   started on an empty data directory with `bootstrap = true` or `bootstrap_expect = 1` elects
 //!   itself (`server.md` §3). While its old cluster lives it does not stay beside it: it adds the
 //!   real servers to its own Raft and can take them over. Acknowledged writes can then be lost,
-//!   or the servers' states can differ for good. Never start a rebuilt server with either key:
-//!   take it out of the config first, also on the server that once bootstrapped the cluster. The
-//!   fix is in M4d-3: a Raft group ID that every frame carries.
+//!   or the servers' states can differ for good. A new server set up from a copy of the first
+//!   server's config does the same. Never start a server that joins a live cluster with either
+//!   key: take it out of the config first, also on the server that once bootstrapped the
+//!   cluster. The fix is in M4d-3: a Raft group ID that every frame carries.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the

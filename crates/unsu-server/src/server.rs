@@ -1211,7 +1211,7 @@ mod tests {
         // of `raft/` itself.
         let mut sim = sim(10);
         sim.client("s1", async move {
-            for name in ["raft.redb", "raft"] {
+            for name in ["raft.redb", "raft", "node-id"] {
                 let tmp = tempfile::tempdir()?;
                 let ids = kiyome_testkit::SeqIdGen::default();
                 let opts = ServerOptions::from_config(config(tmp.path(), "", ""), &ids)?;
