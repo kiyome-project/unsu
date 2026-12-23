@@ -33,10 +33,10 @@
 //!   (`Operator.AutopilotSetConfiguration`) and move the leadership (gRPC `TransferLeader` on
 //!   `0x08`), as in Consul with ACLs off. The autopilot configuration acts: such a host can
 //!   clear `MinQuorum`, turn dead-server cleanup on and set `ServerStabilizationTime` to 0, so
-//!   the `min_quorum` advice below holds only while port 8300 is authenticated. Repeated
-//!   `TransferLeader` calls hold back the leader's own work (the next row). TLS with
+//!   the `min_quorum` advice below holds only while port 8300 is authenticated. Looped
+//!   `TransferLeader` calls delay the leader's own work (the next row). TLS with
 //!   `verify_incoming` is the defence.
-//! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82). openraft 0.9.26 has no
+//! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82, Q87). openraft 0.9.26 has no
 //!   transfer: the leader pauses its heartbeats until another leader shows, for at most 3 ×
 //!   `election_timeout_max` (30 s by default). Client writes still send entries, and
 //!   consistent reads and refused checks confirm the leadership with a quorum; each renews the
@@ -44,8 +44,14 @@
 //!   answer that it did not complete. The leader's own subsystems do neither meanwhile: session
 //!   expiry, tombstone reaps, coordinate flushes, the reconciler, autopilot and its default
 //!   configuration wait until the transfer ends, so they run up to that bound late, on the new
-//!   leader or, after a failed transfer, on the old one. With an `ID`, any other server may
-//!   win.
+//!   leader or, after a failed transfer, on the old one. One transfer runs at a time, and after
+//!   one that ended without another leader (its bound, or a client that reset the call) the
+//!   leader refuses the next for as long as the bound, so failing calls in a loop leave its
+//!   subsystems at least about half of the time; they also keep an operator's own transfer
+//!   refused. A transfer that succeeds sets no such wait: on a cluster without that load, calls
+//!   that follow the leadership around move it again and again, and as each new leader starts
+//!   its work anew (a session gets its whole 2 × TTL again), that work can wait for as long as
+//!   the calls go on. With an `ID`, any other server may win.
 //! - **`TransferLeader` relays** (ruling M4c-Q147). A follower relays at most 4 calls at once,
 //!   each on its own `0x08` connection to the leader. They count against the follower's per-IP
 //!   cap at the leader (`limits.rpc_max_conns_per_client`), which its Raft and forwarding dials

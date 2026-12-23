@@ -33,6 +33,7 @@ use unsu_structs::go::duration::format_go;
 use unsu_structs::go::quote;
 
 use crate::coordinates::Pending;
+use crate::endpoints::Transfers;
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 use crate::health::HealthState;
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
@@ -380,8 +381,9 @@ pub(crate) struct Inner {
     pub(crate) raft_started: tokio::time::Instant,
     /// The servers' health after the health loop's last tick (ruling M4d-Q53).
     pub(crate) health: Mutex<HealthState>,
-    /// The leadership transfers holding heartbeats paused (ruling M4c-Q139).
-    pub(crate) heartbeat_pauses: watch::Sender<usize>,
+    /// The leadership transfer that holds heartbeats paused, if one runs (rulings M4c-Q139,
+    /// M4d-Q87).
+    pub(crate) transfers: watch::Sender<Transfers>,
     /// The `:authority` of the latest gRPC calls served here, for the tests.
     pub(crate) grpc_authorities: Mutex<Vec<String>>,
     /// Permits for `TransferLeader` relays to the leader (ruling M4c-Q147).
@@ -493,7 +495,7 @@ impl Server {
             last_contact: Mutex::new(None),
             raft_started,
             health: Mutex::default(),
-            heartbeat_pauses: watch::Sender::new(0),
+            transfers: watch::Sender::default(),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
             session_timers: SessionTimers::default(),
@@ -629,17 +631,18 @@ impl Server {
     /// M4c-Q139).
     #[must_use]
     pub fn heartbeats_paused(&self) -> bool {
-        *self.0.heartbeat_pauses.borrow() > 0
+        self.0.transfers.borrow().running
     }
 
     /// Waits while a leadership transfer holds heartbeats paused (ruling M4d-Q82): an entry or
     /// a confirmation of the leadership would renew the followers' leases, and no election
     /// would start. The one gate of everything the leader does on its own; client calls do not
-    /// wait. A transfer ends within [`Server::transfer_bound`].
+    /// wait. A transfer ends within [`Server::transfer_bound`], and after one that fails none
+    /// starts for as long (ruling M4d-Q87), so a waiter gets its turn.
     pub(crate) async fn unpaused(&self) {
-        let mut pauses = self.0.heartbeat_pauses.subscribe();
-        // The sender is in `self`, so this ends only at 0.
-        let _ = pauses.wait_for(|held| *held == 0).await;
+        let mut transfers = self.0.transfers.subscribe();
+        // The sender is in `self`, so this ends only when none runs.
+        let _ = transfers.wait_for(|t| !t.running).await;
     }
 
     /// The `:authority` of each gRPC call served here, oldest first; the latest 64 only.

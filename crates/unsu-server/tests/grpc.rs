@@ -19,9 +19,13 @@ use h2::client::SendRequest;
 use http::{HeaderMap, Request, StatusCode};
 use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{ClientTls, EMPTY_MAP, Preamble, TurmoilNet};
-use support::{Cluster, ELECTION_MAX, Opts, Result, TICK, addr, host, node_id, rpc, wait_until};
+use support::{
+    Cluster, ELECTION_MAX, NodeOpts, Opts, Result, TICK, addr, enc, host, kv_set, node_id, rpc,
+    wait_until,
+};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::time::Instant;
+use unsu_structs::{Session, SessionRequest};
 
 /// rpc.md §5.1, §9.14: the method's path.
 const TRANSFER_LEADER: &str = "/hashicorp.consul.internal.operator.OperatorService/TransferLeader";
@@ -391,6 +395,188 @@ fn transfer_leader_restores_heartbeats_on_every_path() {
     cc.run(&mut sim);
 }
 
+/// ruling M4c-Q139: how long a transfer waits, and after a failed one how long the next is
+/// refused (ruling M4d-Q87): 6 s at `raft_multiplier` 1.
+const BOUND: Duration = Duration::from_secs(6);
+/// ruling M4d-Q87, unsu text.
+const IN_PROGRESS: &str = "another leadership transfer is in progress";
+
+/// ruling M4d-Q87, unsu text: `left` is the time to wait.
+fn cooling(left: &str) -> String {
+    format!("the last leadership transfer did not complete; try again in {left}")
+}
+
+// req: RFT-005, ARC-6
+#[test]
+fn one_transfer_runs_at_a_time_and_a_failed_one_starts_a_cooldown() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 2, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        let f = 3 - leader;
+        c.crash(f);
+        wait_until("the crash", || c.server(f).is_none()).await?;
+        let s = c.server(leader).unwrap();
+        let start = Instant::now();
+        let first = tokio::spawn(async move { transfer(leader, None).await.unwrap() });
+        wait_until("the step-down", || s.heartbeats_paused()).await?;
+        // ruling M4d-Q87: refused at once, and the first one's deadline stays.
+        while start.elapsed() + Duration::from_millis(200) < BOUND {
+            let at = Instant::now();
+            transfer(leader, None).await?.refused("2", IN_PROGRESS);
+            assert!(at.elapsed() <= 10 * TICK, "{:?}", at.elapsed());
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        first
+            .await?
+            .refused("2", "leadership transfer did not complete within 6s");
+        let failed = Instant::now();
+        assert!(failed - start <= BOUND + 10 * TICK, "{:?}", failed - start);
+        // Refused for one bound, which a refusal does not extend.
+        transfer(leader, None).await?.refused("2", &cooling("6s"));
+        assert!(!s.heartbeats_paused());
+        // rpc.md §5.1's refusals come first.
+        transfer(leader, Some(&id(leader, 2)))
+            .await?
+            .refused("2", "cannot transfer leadership to itself");
+        c.restart(f);
+        wait_until("the follower to follow the old leader", || {
+            c.server(f).and_then(|s| s.leader_addr()) == Some(addr(leader))
+        })
+        .await?;
+        tokio::time::sleep_until(failed + BOUND - Duration::from_millis(500)).await;
+        transfer(leader, None).await?.refused("2", &cooling("1s"));
+        tokio::time::sleep_until(failed + BOUND).await;
+        transfer(leader, None).await?.succeeded();
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-005, ARC-6
+#[test]
+fn a_reset_transfer_starts_the_cooldown() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let leader = up(&c).await?;
+        let s = c.server(leader).unwrap();
+        let mut send = connect(leader).await?;
+        let (_response, mut stream) =
+            send_call(&mut send, &host(leader), TRANSFER_LEADER, message(None)).await?;
+        wait_until("the step-down", || s.heartbeats_paused()).await?;
+        stream.send_reset(h2::Reason::CANCEL);
+        wait_until("heartbeats again", || !s.heartbeats_paused()).await?;
+        let reset = Instant::now();
+        // ruling M4d-Q87
+        transfer(leader, None).await?.refused("2", &cooling("6s"));
+        tokio::time::sleep_until(reset + BOUND).await;
+        transfer(leader, None).await?.succeeded();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, ARC-6
+#[test]
+fn a_successful_transfer_sets_no_cooldown() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let mut leader = up(&c).await?;
+        // Four transfers over three servers: one of them leads, and transfers, twice.
+        for _ in 0..4 {
+            transfer(leader, None).await?.succeeded();
+            leader = moved_from(&c, leader).await?;
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, RFT-004, ARC-6
+#[test]
+fn looped_transfers_leave_the_leader_time_for_its_own_work() {
+    let mut sim = support::sim(120);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            n: 3,
+            performance: "raft_multiplier = 1".into(),
+            ..NodeOpts::default()
+        },
+    );
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let s = c.server(leader).unwrap();
+        wait_until("the leader's node", || {
+            s.reader().snapshot().node(&host(leader)).is_some()
+        })
+        .await?;
+        let create = enc(&SessionRequest {
+            op: "create".into(),
+            session: Session {
+                node: host(leader),
+                ttl: "10s".into(),
+                ..Session::default()
+            },
+            ..SessionRequest::default()
+        });
+        let session: String =
+            kiyome_codec::from_slice(&rpc(&addr(leader), "Session.Apply", &create).await?)?;
+        // Client writes keep the followers' leases, so no transfer completes.
+        let writer = s.clone();
+        let load = tokio::spawn(async move {
+            loop {
+                let _ = writer.propose(kv_set("k", b"v".to_vec())).await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        });
+        // Three clients that call again at once, half a bound apart, so calls always overlap.
+        let mut loops = tokio::task::JoinSet::new();
+        for i in 0..3 {
+            loops.spawn(async move {
+                tokio::time::sleep(i * BOUND / 2).await;
+                loop {
+                    let a = transfer(leader, None).await.unwrap();
+                    assert_eq!(a.grpc().0, "2", "{a:?}");
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            });
+        }
+        // ruling M4d-Q87: the session's 20 s timer (server.md §6.2), at most one pause, and
+        // the paused share of the time.
+        let start = Instant::now();
+        let (mut paused, mut samples) = (0, 0);
+        let mut expired = None;
+        while start.elapsed() < 8 * BOUND {
+            samples += 1;
+            paused += u32::from(s.heartbeats_paused());
+            if expired.is_none() && s.reader().snapshot().session(&session).is_none() {
+                expired = Some(start.elapsed());
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            expired.is_some_and(|t| t <= Duration::from_secs(21) + BOUND),
+            "{expired:?}"
+        );
+        // Of eight bounds, every second one is paused.
+        assert!(
+            (40..=55).contains(&(paused * 100 / samples)),
+            "{paused} of {samples}"
+        );
+        assert_eq!(c.leader(&c.all()), Some(leader));
+        assert!(loops.try_join_next().is_none() && !load.is_finished());
+        loops.abort_all();
+        load.abort();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 /// An HTTP/2 frame (RFC 9113 §4.1): length, type, flags, stream ID, payload.
 fn frame(kind: u8, flags: u8, stream: u32, payload: &[u8]) -> Vec<u8> {
     let len = u32::try_from(payload.len()).unwrap().to_be_bytes();
@@ -527,9 +713,18 @@ fn follower_relays_at_most_four_transfers() {
             .refused("2", "too many leadership transfers in flight");
         assert!(start.elapsed() <= 10 * TICK, "{:?}", start.elapsed());
         turmoil::release(host(f), host(leader));
+        // ruling M4d-Q87: the leader runs the first and refuses the others.
+        let mut done = 0;
         for r in relays {
-            r.await?.succeeded();
+            let a = r.await?;
+            if a.grpc().0 == "0" {
+                a.succeeded();
+                done += 1;
+            } else {
+                a.refused("2", IN_PROGRESS);
+            }
         }
+        assert_eq!(done, 1);
         assert_eq!(s.grpc_relays(), 0);
         moved_from(&c, leader).await?;
         Ok(())

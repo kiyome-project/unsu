@@ -556,10 +556,10 @@ mod tests {
             let with_ticker = worst(Duration::from_secs(3)).await;
             assert!(with_ticker <= Duration::from_millis(110), "{with_ticker:?}");
             // ruling M4c-Q139: a transfer's pause holds, the ticker included.
-            s.0.heartbeat_pauses.send_modify(|n| *n += 1);
+            s.0.transfers.send_modify(|t| t.running = true);
             s.0.raft.runtime_config().heartbeat(false);
             assert!(worst(Duration::from_secs(1)).await > Duration::from_millis(800));
-            s.0.heartbeat_pauses.send_modify(|n| *n -= 1);
+            s.0.transfers.send_modify(|t| t.running = false);
             s.0.raft.runtime_config().heartbeat(true);
             // A stopped Raft ends it, with one line.
             s.0.raft.shutdown().await?;
@@ -596,7 +596,7 @@ mod tests {
             let last = || s.metrics().borrow().last_log_index;
             let before = last();
             // As a transfer holds it.
-            s.0.heartbeat_pauses.send_modify(|n| *n += 1);
+            s.0.transfers.send_modify(|t| t.running = true);
             // One write of each subsystem, and every membership change but the operator's.
             let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
             let mut tasks = tokio::task::JoinSet::new();
@@ -630,7 +630,7 @@ mod tests {
             assert!(s.membership_lock().try_lock().is_ok());
             // A client's write does not wait.
             s.propose(crate::support::register("n2")).await?;
-            s.0.heartbeat_pauses.send_modify(|n| *n -= 1);
+            s.0.transfers.send_modify(|t| t.running = false);
             within(Duration::from_secs(2), "every subsystem goes on", || {
                 while tasks.try_join_next().is_some() {}
                 tasks.is_empty()

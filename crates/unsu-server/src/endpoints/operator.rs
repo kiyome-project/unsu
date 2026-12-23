@@ -74,29 +74,63 @@ fn gates(index: u64) -> Vec<FeatureGate> {
     ]
 }
 
-/// Heartbeats paused while held (ruling M4c-Q139): dropped on every path, also with a call the
-/// client reset, it resumes them once no other transfer holds one.
-struct HeartbeatPause(Server);
+/// A server's leadership transfers (ruling M4d-Q87).
+#[derive(Debug, Default)]
+pub(crate) struct Transfers {
+    /// One runs, and holds the heartbeats paused (ruling M4c-Q139).
+    pub(crate) running: bool,
+    /// The next is refused until then.
+    refused_until: Option<Instant>,
+}
 
-impl HeartbeatPause {
-    fn new(server: &Server) -> Self {
-        // Inside the closure, so a pause that ends at the same time does not undo it.
-        server.0.heartbeat_pauses.send_modify(|held| {
-            *held += 1;
-            server.0.raft.runtime_config().heartbeat(false);
+/// The one running transfer, heartbeats paused (rulings M4c-Q139, M4d-Q87). Dropped on every
+/// path, also with a call the client reset, it resumes them; if no other server leads by then,
+/// it refuses the next transfer for one [`Server::transfer_bound`], so the leader's own work
+/// has at least as long as the pause held it back.
+struct Transfer(Server);
+
+impl Transfer {
+    /// Refused while one runs or the last failed one is too recent (unsu texts).
+    fn begin(server: &Server) -> Result<Self, String> {
+        let now = Instant::now();
+        let mut refused = None;
+        // Inside the closure, so a transfer that ends at the same time does not undo it.
+        server.0.transfers.send_if_modified(|t| {
+            let left = t
+                .refused_until
+                .map(|until| until.saturating_duration_since(now));
+            if t.running {
+                refused = Some("another leadership transfer is in progress".to_owned());
+            } else if let Some(left) = left.filter(|left| !left.is_zero()) {
+                // Rounded up to a second.
+                let left = left.saturating_sub(Duration::from_nanos(1)).as_secs() + 1;
+                refused = Some(format!(
+                    "the last leadership transfer did not complete; try again in {}",
+                    format_go(Duration::from_secs(left))
+                ));
+            } else {
+                t.running = true;
+                server.0.raft.runtime_config().heartbeat(false);
+            }
+            refused.is_none()
         });
-        Self(server.clone())
+        refused.map_or_else(|| Ok(Self(server.clone())), Err)
     }
 }
 
-impl Drop for HeartbeatPause {
+impl Drop for Transfer {
     fn drop(&mut self) {
+        let moved = {
+            let m = self.0.0.raft.metrics();
+            let m = m.borrow();
+            m.current_leader.is_some_and(|l| l != m.id)
+        };
+        let until = (!moved).then(|| Instant::now() + self.0.transfer_bound());
         let inner = &self.0.0;
-        inner.heartbeat_pauses.send_modify(|held| {
-            *held = held.saturating_sub(1);
-            if *held == 0 {
-                inner.raft.runtime_config().heartbeat(true);
-            }
+        inner.transfers.send_modify(|t| {
+            t.running = false;
+            t.refused_until = until;
+            inner.raft.runtime_config().heartbeat(true);
         });
     }
 }
@@ -109,8 +143,9 @@ impl Server {
     }
 
     /// Steps down from the leadership as `TransferLeader` asks (ruling M4c-Q139): refuses with
-    /// the texts of `rpc.md` §5.1 first, then pauses heartbeats until the metrics show another
-    /// leader, for at most 3 × `election_timeout_max`. With an `id`, any other server may win.
+    /// the texts of `rpc.md` §5.1 first, then while another transfer runs or right after a failed
+    /// one (ruling M4d-Q87); then pauses heartbeats until the metrics show another leader, for at
+    /// most 3 × `election_timeout_max`. With an `id`, any other server may win.
     /// The `Err` is the `grpc-message`.
     pub(crate) async fn transfer_leader(&self, id: Option<&str>) -> Result<(), String> {
         // An empty `ID` is an absent one in protobuf.
@@ -134,7 +169,7 @@ impl Server {
             }
         }
         let bound = self.transfer_bound();
-        let _paused = HeartbeatPause::new(self);
+        let _transfer = Transfer::begin(self)?;
         let moved = self.wait_for(Instant::now() + bound, |m| {
             m.current_leader.filter(|l| *l != m.id)
         });

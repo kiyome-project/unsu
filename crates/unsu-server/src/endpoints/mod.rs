@@ -37,7 +37,7 @@ use crate::forward::Leader;
 use crate::listen::{IpSlot, NoSlot, WriteSlot};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
-pub(crate) use operator::autopilot_defaults;
+pub(crate) use operator::{Transfers, autopilot_defaults};
 use read::{WithMeta, block, longest_wait, query_meta, wait_time};
 
 /// Why an endpoint did not answer:
