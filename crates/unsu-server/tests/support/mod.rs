@@ -727,6 +727,30 @@ impl Cluster {
     }
 }
 
+/// gRPC `TransferLeader` without an ID on host `i`'s `0x08` (`rpc.md` §5.1, §8.2), answered
+/// with `grpc-status` 0.
+pub async fn transfer_leader(i: usize) -> Result {
+    let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
+    io.write_all(&[0x08]).await?; // rpc.md §8.2
+    let (send, conn) = h2::client::handshake(io).await?;
+    tokio::spawn(conn);
+    let path = "/hashicorp.consul.internal.operator.OperatorService/TransferLeader"; // rpc.md §5.1
+    let request = http::Request::post(format!("http://{}{path}", host(i)))
+        .header("content-type", "application/grpc")
+        .header("te", "trailers")
+        .body(())?;
+    let (response, mut stream) = send.ready().await?.send_request(request, false)?;
+    // An empty message: no flag, length 0.
+    stream.send_data(bytes::Bytes::from_static(&[0; 5]), true)?;
+    let mut body = response.await?.into_body();
+    while let Some(chunk) = body.data().await {
+        body.flow_control().release_capacity(chunk?.len())?;
+    }
+    let trailers = body.trailers().await?.ok_or("no trailers")?;
+    assert_eq!(trailers["grpc-status"], "0", "{trailers:?}");
+    Ok(())
+}
+
 /// Cuts `i` off from each of `others`.
 pub fn isolate(i: usize, others: &[usize]) {
     for o in others {

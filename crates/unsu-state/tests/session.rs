@@ -10,6 +10,7 @@
 )] // test-only
 
 use kiyome_state::WatchSet;
+use proptest::prelude::*;
 use unsu_state::{
     KvRead, Snapshot, StateError, Store, Table, TableIndexFor, WatchKey, Write, write,
 };
@@ -382,4 +383,174 @@ fn destroying_a_session_with_many_locks_delays_exactly_those_keys() {
         assert_eq!(holder(&snap, &format!("many/{i}")).as_deref(), Some(""));
     }
     assert!(!snap.kv_lock_delayed("many/3000", 1_000));
+}
+
+/// One write of the property below, over nodes `n1`..`n3`, their checks `c1` and `c2`,
+/// sessions `s1`..`s4` and keys `k1`..`k4`.
+#[derive(Debug, Clone)]
+enum Op {
+    /// A session on a node, using a subset of its checks, `delete` or `release`.
+    Create {
+        id: u8,
+        node: u8,
+        checks: (bool, bool),
+        delete: bool,
+    },
+    Destroy(u8),
+    /// A KV `lock`, `unlock` or `delete` of a key by a session.
+    Kv {
+        op: &'static str,
+        key: u8,
+        id: u8,
+    },
+    /// A check registered with a status (the node with it, when missing).
+    Status {
+        node: u8,
+        check: u8,
+        status: u8,
+    },
+    CheckDelete {
+        node: u8,
+        check: u8,
+    },
+    Deregister(u8),
+}
+
+fn op() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        (1..=4u8, 1..=3u8, any::<(bool, bool)>(), any::<bool>()).prop_map(
+            |(id, node, checks, delete)| Op::Create {
+                id,
+                node,
+                checks,
+                delete
+            }
+        ),
+        (1..=4u8).prop_map(Op::Destroy),
+        (
+            prop::sample::select(&["lock", "unlock", "delete"][..]),
+            1..=4u8,
+            1..=4u8
+        )
+            .prop_map(|(op, key, id)| Op::Kv { op, key, id }),
+        (1..=3u8, 1..=2u8, 0..3u8).prop_map(|(node, check, status)| Op::Status {
+            node,
+            check,
+            status
+        }),
+        (1..=3u8, 1..=2u8).prop_map(|(node, check)| Op::CheckDelete { node, check }),
+        (1..=3u8).prop_map(Op::Deregister),
+    ]
+}
+
+fn run(w: &mut Write<'_>, op: &Op) -> Result<(), StateError> {
+    match op {
+        Op::Create {
+            id,
+            node,
+            checks,
+            delete,
+        } => {
+            let used = [(checks.0, "c1"), (checks.1, "c2")];
+            let used = used
+                .iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, c)| *c)
+                .collect::<Vec<_>>();
+            let behavior = if *delete { "delete" } else { "release" };
+            let s = sess(&format!("s{id}"), &format!("n{node}"), behavior, &used);
+            w.session_apply(&create(s)).map(drop)
+        }
+        Op::Destroy(id) => w
+            .session_apply(&SessionRequest {
+                op: "destroy".into(),
+                session: Session {
+                    id: format!("s{id}"),
+                    ..Session::default()
+                },
+                ..SessionRequest::default()
+            })
+            .map(drop),
+        Op::Kv { op, key, id } => w
+            .kvs_apply(&KVSRequest {
+                op: (*op).into(),
+                dir_ent: DirEntry {
+                    key: format!("k{key}"),
+                    session: format!("s{id}"),
+                    value: Some(Bytes(vec![*id])),
+                    ..DirEntry::default()
+                },
+                ..KVSRequest::default()
+            })
+            .map(drop),
+        Op::Status {
+            node,
+            check: c,
+            status,
+        } => w.ensure_registration(&RegisterRequest {
+            node: format!("n{node}"),
+            address: "192.0.2.51".into(),
+            check: Some(Box::new(check(
+                &format!("c{c}"),
+                "",
+                ["passing", "warning", "critical"][usize::from(*status)],
+            ))),
+            ..RegisterRequest::default()
+        }),
+        Op::CheckDelete { node, check } => w.deregister(&DeregisterRequest {
+            node: format!("n{node}"),
+            check_id: format!("c{check}"),
+            ..DeregisterRequest::default()
+        }),
+        Op::Deregister(node) => w.deregister(&DeregisterRequest {
+            node: format!("n{node}"),
+            ..DeregisterRequest::default()
+        }),
+    }
+}
+
+/// Every lock names a session in the state, and every session's node exists with each check
+/// it lists registered and not `critical`.
+fn no_invalid_holder(snap: &Snapshot) -> Result<(), TestCaseError> {
+    for e in snap.kv_list("").0 {
+        prop_assert!(
+            e.session.is_empty() || snap.session(&e.session).is_some(),
+            "{} held by the gone session {}",
+            e.key,
+            e.session
+        );
+    }
+    for s in snap.sessions() {
+        prop_assert!(snap.node(&s.node).is_some(), "{} on a gone node", s.id);
+        for c in s.node_checks.iter().flatten() {
+            let check = snap.node_checks(&s.node).find(|k| k.check_id == *c);
+            prop_assert!(
+                check.is_some_and(|k| k.status != "critical"),
+                "{} uses {c}: {check:?}",
+                s.id
+            );
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    // req: KV-001
+    // spec 05 §3: no lock outlives the session that holds it, and no session outlives its node
+    // or a check it uses going critical or away.
+    #[test]
+    fn property_no_lock_is_held_by_an_invalid_session(
+        ops in proptest::collection::vec(op(), 1..=40)
+    ) {
+        let mut store = Store::new();
+        for (index, op) in (1..).zip(&ops) {
+            let mut w = write(&mut store, index).unwrap();
+            // A refused write is dropped whole, as the FSM does.
+            if run(&mut w, op).is_ok() {
+                no_invalid_holder(&w.commit())?;
+            }
+        }
+    }
 }

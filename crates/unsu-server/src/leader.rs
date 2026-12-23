@@ -95,7 +95,17 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
             let lan = Arc::clone(&ctx.lan);
             async move { new_leader_event(&*lan) }
         });
-        // M4d-2 inserts its subsystems here.
+        // M4d-2's subsystems, in server.md §4's order (ruling M4d-Q48).
+        spawn(&ctx.state, &l, t, "session-timers", {
+            let s = &ctx.server;
+            crate::session_ttl::run(
+                s.0.session_timers.clone(),
+                Arc::new(s.clone()),
+                s.reader(),
+                Arc::clone(&s.0.clock),
+                t.token.clone(),
+            )
+        });
         spawn(&ctx.state, &l, t, "reconciler", {
             let r = Reconciler::new(ctx.server.clone(), Arc::clone(&ctx.lan));
             let clock = Arc::clone(ctx.env.clock());

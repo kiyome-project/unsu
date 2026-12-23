@@ -7,7 +7,7 @@ use std::io::{self, Write as _};
 use std::net::SocketAddr;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -34,6 +34,7 @@ use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::propose::ProposeError;
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
+use crate::session_ttl::SessionTimers;
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
 /// never initialised again.
@@ -360,6 +361,10 @@ pub(crate) struct Inner {
     pub(crate) grpc_authorities: Mutex<Vec<String>>,
     /// Permits for `TransferLeader` relays to the leader (ruling M4c-Q147).
     pub(crate) grpc_relays: Arc<Semaphore>,
+    /// The session TTL timers, active while the `session-timers` subsystem runs (ruling M4d-Q49).
+    pub(crate) session_timers: SessionTimers,
+    /// The destroys the timers proposed.
+    pub(crate) session_expiries: AtomicU64,
     leadership: watch::Receiver<Option<u64>>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
     pub(crate) stop: CancellationToken,
@@ -466,6 +471,8 @@ impl Server {
             heartbeat_pauses: Mutex::new(0),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
+            session_timers: SessionTimers::default(),
+            session_expiries: AtomicU64::new(0),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
@@ -614,6 +621,20 @@ impl Server {
     #[must_use]
     pub fn grpc_relays(&self) -> usize {
         crate::grpc_conn::RELAYS_MAX - self.0.grpc_relays.available_permits()
+    }
+
+    /// The session TTL timers armed here; 0 on followers (ruling M4d-Q49).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn session_timers(&self) -> usize {
+        self.0.session_timers.len()
+    }
+
+    /// The session destroys this server's TTL timers proposed.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn session_expiries(&self) -> u64 {
+        self.0.session_expiries.load(Ordering::SeqCst)
     }
 
     /// Why the state machine halted, if it did (FSM-2, ruling M4c-Q26).

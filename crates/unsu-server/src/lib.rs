@@ -242,6 +242,7 @@ pub mod raft;
 mod reconcile;
 mod restore;
 mod server;
+mod session_ttl;
 mod snapshot_conn;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]

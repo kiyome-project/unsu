@@ -20,7 +20,7 @@ use kiyome_rpc::CallError;
 use serde_json::Value;
 use support::{
     Cluster, NodeOpts, Result, SERF_LAN, addr, capture, enc, env, heal, host, isolate, node_uuid,
-    rpc, sim, wait_until, within,
+    rpc, sim, transfer_leader, wait_until, within,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
@@ -471,31 +471,6 @@ fn new_leader_reconciles_at_once() -> Result {
         .await
     });
     sim.run()
-}
-
-/// gRPC `TransferLeader` without an ID on host `i`'s `0x08` (`rpc.md` §5.1, §8.2), answered
-/// with `grpc-status` 0.
-async fn transfer_leader(i: usize) -> Result {
-    use tokio::io::AsyncWriteExt as _;
-    let mut io = turmoil::net::TcpStream::connect(addr(i)).await?;
-    io.write_all(&[0x08]).await?; // rpc.md §8.2
-    let (send, conn) = h2::client::handshake(io).await?;
-    tokio::spawn(conn);
-    let path = "/hashicorp.consul.internal.operator.OperatorService/TransferLeader"; // rpc.md §5.1
-    let request = http::Request::post(format!("http://{}{path}", host(i)))
-        .header("content-type", "application/grpc")
-        .header("te", "trailers")
-        .body(())?;
-    let (response, mut stream) = send.ready().await?.send_request(request, false)?;
-    // An empty message: no flag, length 0.
-    stream.send_data(bytes::Bytes::from_static(&[0; 5]), true)?;
-    let mut body = response.await?.into_body();
-    while let Some(chunk) = body.data().await {
-        body.flow_control().release_capacity(chunk?.len())?;
-    }
-    let trailers = body.trailers().await?.ok_or("no trailers")?;
-    assert_eq!(trailers["grpc-status"], "0", "{trailers:?}");
-    Ok(())
 }
 
 // req: WIRE-001, ARC-7
