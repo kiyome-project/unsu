@@ -759,6 +759,39 @@ impl Server {
             .await
     }
 
+    /// Sets learner `id`'s address to `addr` in place with `SetNodes`: no removal, the voters
+    /// unchanged (ruling M4d-Q44 (c)). openraft warns that `SetNodes` on a voter can split the
+    /// cluster, so a voter is refused.
+    ///
+    /// # Errors
+    /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] for a voter.
+    pub(crate) async fn readdress_learner(
+        &self,
+        id: u128,
+        addr: String,
+    ) -> Result<(), MembershipError> {
+        let voter = self
+            .0
+            .raft
+            .metrics()
+            .borrow()
+            .membership_config
+            .membership()
+            .voter_ids()
+            .any(|v| v == id);
+        if voter {
+            // unsu text
+            return Err(MembershipError::Refused("a voter's address is not changed"));
+        }
+        let nodes = BTreeMap::from([(id, BasicNode::new(addr))]);
+        let raft = self.0.raft.clone();
+        self.change(async move {
+            raft.change_membership(ChangeMembers::SetNodes(nodes), true)
+                .await
+        })
+        .await
+    }
+
     /// Runs the membership change `change` in a task of its own, so the uniform step follows
     /// the joint one even when the caller goes away; only `shutdown` stops it (ruling M4c-Q109).
     /// The caller waits for it up to the propose timeout ([`ProposeError::Timeout`]).

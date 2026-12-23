@@ -1,7 +1,7 @@
 //! The member reconciler (`server.md` §5; rulings M4d-Q10, Q19 to Q21, Q34): the leader keeps
 //! the catalog and the Raft membership in step with the LAN pool, one member at a time.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -35,6 +35,8 @@ const PASSING: &str = "passing"; // server.md §5.1
 const CRITICAL: &str = "critical"; // server.md §5.2
 /// The service of every server (`server.md` §5.1).
 const CONSUL_SERVICE: &str = "consul"; // server.md §5.1
+/// Why a learner is not added or moved (ruling M4d-Q44). unsu text
+const ADDRESS_TAKEN: &str = "another Raft member has its address";
 
 /// A `role=consul` member of this datacenter (ruling M4d-Q19).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,8 +106,12 @@ fn build_version(m: &MemberView) -> String {
 pub(crate) struct Reconciler {
     server: Server,
     lan: Arc<dyn Members>,
-    /// The members whose Go or malformed warning was logged this term (rulings M4d-Q10, Q19).
-    warned: Mutex<BTreeSet<String>>,
+    /// The (member, reason) warnings logged this term (rulings M4d-Q10, Q19, Q44).
+    warned: Mutex<BTreeSet<(String, &'static str)>>,
+    /// This term's evidence that a member is a learner: member name → its node ID and Raft
+    /// address, recorded when the learner is added or the member is first seen at its address
+    /// (ruling M4d-Q44 (c)).
+    bindings: Mutex<BTreeMap<String, (u128, String)>>,
     /// Every entry proposed, for the unit tests.
     #[cfg(test)]
     proposed: Mutex<Vec<Vec<u8>>>,
@@ -117,6 +123,7 @@ impl Reconciler {
             server,
             lan,
             warned: Mutex::default(),
+            bindings: Mutex::default(),
             #[cfg(test)]
             proposed: Mutex::default(),
         }
@@ -218,7 +225,7 @@ impl Reconciler {
         let version = match server {
             Some(ServerMember::Go) => {
                 // ruling: M4d-Q10, Q36
-                self.warn_once(m, || {
+                self.warn_once(m, "go", || {
                     warn!(
                         "not adding Consul (Go) server {}: unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)",
                         m.name
@@ -228,7 +235,7 @@ impl Reconciler {
             }
             Some(ServerMember::Malformed(why)) => {
                 // ruling: M4d-Q19. unsu text
-                self.warn_once(m, || {
+                self.warn_once(m, "malformed", || {
                     warn!(member = %m.name, tag = %why, "server member tags do not parse: registered as a plain node");
                 });
                 None
@@ -247,9 +254,12 @@ impl Reconciler {
                     );
                     return Ok(());
                 }
-                match self.raft(id).addr {
+                let raft = self.raft(id);
+                match &raft.addr {
                     None => self.add(m, id, &addr).await?,
-                    Some(old) if old != addr => self.readdress(m, id, &addr).await?,
+                    Some(old) if *old != addr => self.readdress(m, id, &addr, &raft).await?,
+                    // ruling: M4d-Q44 (c): first seen at the learner's address.
+                    Some(_) if !raft.voter => self.bind(m, id, &addr, false),
                     Some(_) => {}
                 }
                 Some(version)
@@ -372,16 +382,10 @@ impl Reconciler {
     /// has that address: the leader would replicate to that member, or to itself, under a second
     /// node ID.
     async fn add(&self, m: &MemberView, id: u128, addr: &str) -> Result<(), String> {
-        let taken = {
-            let metrics = self.server.metrics();
-            let config = metrics.borrow();
-            let mut nodes = config.membership_config.membership().nodes();
-            nodes.any(|(other, n)| *other != id && n.addr == addr)
-        };
-        if taken {
-            self.warn_once(m, || {
+        if self.address_taken(id, addr) {
+            self.warn_once(m, ADDRESS_TAKEN, || {
                 // unsu text
-                warn!(member = %m.name, %addr, "not adding the server: another Raft member has its address");
+                warn!(member = %m.name, %addr, "not adding the server: {ADDRESS_TAKEN}");
             });
             return Ok(());
         }
@@ -389,39 +393,73 @@ impl Reconciler {
             .add_nonvoter(id, addr.to_owned())
             .await
             .map_err(|e| e.to_string())?;
+        self.bind(m, id, addr, true);
         // unsu text
         info!(member = %m.name, %addr, "added server to the Raft configuration as a non-voter");
         Ok(())
     }
 
-    /// Moves the Raft entry of server `m` to its gossip address `addr`: removed, then added
-    /// again as a non-voter, one change after the other (ruling M4d-Q43). Skipped, with a
-    /// warning once per term, for this server, for an ID another member holds, and for a voter
-    /// whose removal would leave the others without a quorum.
-    async fn readdress(&self, m: &MemberView, id: u128, addr: &str) -> Result<(), String> {
-        let raft = self.raft(id);
+    /// Records that member `m` is learner `id` at `addr`: always with `replace`, else only when
+    /// `m` has no binding yet (ruling M4d-Q44 (c)).
+    fn bind(&self, m: &MemberView, id: u128, addr: &str, replace: bool) {
+        let mut bindings = self.bindings.lock().unwrap_or_else(PoisonError::into_inner);
+        if replace || !bindings.contains_key(&m.name) {
+            bindings.insert(m.name.clone(), (id, addr.to_owned()));
+        }
+    }
+
+    /// Whether another Raft member than `id` has address `addr`.
+    fn address_taken(&self, id: u128, addr: &str) -> bool {
+        let metrics = self.server.metrics();
+        let config = metrics.borrow();
+        let mut nodes = config.membership_config.membership().nodes();
+        nodes.any(|(other, n)| *other != id && n.addr == addr)
+    }
+
+    /// Moves learner `m` to its gossip address `addr` in place, with `SetNodes`, when this
+    /// term's binding shows `m` was that learner at its Raft address (ruling M4d-Q44). Every
+    /// refusal is checked first, and logged once per member and reason; a voter is never moved
+    /// or removed: the operator or autopilot removes it, and it is added again as a learner.
+    async fn readdress(
+        &self,
+        m: &MemberView,
+        id: u128,
+        addr: &str,
+        raft: &RaftView,
+    ) -> Result<(), String> {
+        let bound = {
+            let bindings = self.bindings.lock().unwrap_or_else(PoisonError::into_inner);
+            bindings.get(&m.name).cloned()
+        };
         // unsu text
         let why = if id == raft.local {
             Some("its node ID is this server's")
         } else if !self.sole_holder(m, id) {
             Some("another member holds its node ID")
-        } else if raft.voter && !keeps_quorum(raft.voters) {
-            Some("removing the voter would leave the others without a quorum")
+        } else if self.address_taken(id, addr) {
+            Some(ADDRESS_TAKEN)
+        } else if raft.voter {
+            Some("it is a voter: remove it with operator raft remove-peer, or autopilot does")
+        } else if bound != Some((id, raft.addr.clone().unwrap_or_default())) {
+            Some("no binding of this member to the learner's Raft address this term")
         } else {
             None
         };
         if let Some(why) = why {
-            self.warn_once(m, || {
+            self.warn_once(m, why, || {
                 // unsu text
                 warn!(member = %m.name, %addr, why, "server address changed; the Raft configuration keeps the old one");
             });
             return Ok(());
         }
         self.server
-            .remove_server(id)
+            .readdress_learner(id, addr.to_owned())
             .await
             .map_err(|e| e.to_string())?;
-        self.add(m, id, addr).await
+        self.bind(m, id, addr, true);
+        // unsu text
+        info!(member = %m.name, %addr, "re-addressed the learner in the Raft configuration");
+        Ok(())
     }
 
     /// Whether no other member that has not left carries node ID `id` (ruling M4d-Q43).
@@ -489,7 +527,6 @@ impl Reconciler {
         RaftView {
             addr: membership.get_node(&id).map(|n| n.addr.clone()),
             voter: membership.voter_ids().any(|v| v == id),
-            voters: membership.voter_ids().count(),
             local: m.id,
         }
     }
@@ -498,26 +535,20 @@ impl Reconciler {
         &self.server.0.config.datacenter
     }
 
-    /// Runs `log` the first time this term for `m`.
-    fn warn_once(&self, m: &MemberView, log: impl FnOnce()) {
+    /// Runs `log` the first time this term for `m` and `reason`.
+    fn warn_once(&self, m: &MemberView, reason: &'static str, log: impl FnOnce()) {
         let mut warned = self.warned.lock().unwrap_or_else(PoisonError::into_inner);
-        if warned.insert(m.name.clone()) {
+        if warned.insert((m.name.clone(), reason)) {
             log();
         }
     }
 }
 
-/// One node of the Raft configuration, and the configuration's voter count and own ID.
+/// One node of the Raft configuration, and this server's own ID.
 struct RaftView {
     addr: Option<String>,
     voter: bool,
-    voters: usize,
     local: u128,
-}
-
-/// Whether `voters - 1` voters still make a quorum of `voters` (ruling M4d-Q43).
-fn keeps_quorum(voters: usize) -> bool {
-    voters.saturating_sub(1) > voters / 2
 }
 
 /// The `serfHealth` check of `m` (`server.md` §5.1, §5.2): nothing else is set.
@@ -624,16 +655,26 @@ mod tests {
         members: Vec<MemberView>,
         test: impl AsyncFnOnce(Reconciler, Server) + 'static,
     ) -> capture::Logs {
+        with_servers(1, members, test)
+    }
+
+    /// As [`with_reconciler`], over the leader of `n` servers.
+    fn with_servers(
+        n: usize,
+        members: Vec<MemberView>,
+        test: impl AsyncFnOnce(Reconciler, Server) + 'static,
+    ) -> capture::Logs {
         let mut sim = sim(30);
         let ip_addrs = Opts {
             ip_addrs: true,
             ..Opts::default()
         };
-        let c = Cluster::start(&mut sim, 1, &ip_addrs);
+        let c = Cluster::start(&mut sim, n, &ip_addrs);
         sim.client("test", async move {
             c.started().await?;
-            c.wait_leader(&[1]).await?;
-            let s = c.server(1).unwrap();
+            let l = c.wait_leader(&c.all()).await?;
+            c.converged(&c.all()).await?;
+            let s = c.server(l).unwrap();
             test(Reconciler::new(s.clone(), Arc::new(Fake(members))), s).await;
             Ok(())
         });
@@ -814,25 +855,32 @@ mod tests {
         );
     }
 
+    /// Whether `id` is a voter of `s`'s configuration.
+    fn is_voter(s: &Server, id: u128) -> bool {
+        let m = s.metrics();
+        let m = m.borrow();
+        m.membership_config
+            .membership()
+            .voter_ids()
+            .any(|v| v == id)
+    }
+
+    /// The lines of `logs` that contain `text`.
+    fn count(logs: &capture::Logs, text: &str) -> usize {
+        logs.lines().iter().filter(|l| l.contains(text)).count()
+    }
+
     // req: RFT-004
     #[test]
-    fn a_re_addressed_server_moves_in_raft() {
-        for (voters, kept) in [(1, false), (2, false), (3, true), (4, true), (5, true)] {
-            assert_eq!(keeps_quorum(voters), kept, "{voters}");
-        }
-        with_reconciler(vec![], async move |r, s| {
-            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+    fn a_bound_learner_is_re_addressed_in_place() {
+        let logs = with_reconciler(vec![], async move |r, s| {
+            // Added by the reconciler, so bound to `x` this term.
+            r.handle(&unsu("x", MemberStatus::Alive, 7), false).await;
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
             r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
-            // ruling: M4d-Q43: removed, then added again as a non-voter at the new address.
+            // ruling: M4d-Q44 (c): `SetNodes`, still a learner, never removed.
             assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.8:8300"));
-            let voter = s
-                .metrics()
-                .borrow()
-                .membership_config
-                .membership()
-                .voter_ids()
-                .any(|v| v == 7);
-            assert!(!voter);
+            assert!(!is_voter(&s, 7));
             // This server's own entry is never moved.
             let local = s.metrics().borrow().id;
             let raft = addr_of(&s, local);
@@ -848,6 +896,71 @@ mod tests {
             me.addr = raft.unwrap().parse::<SocketAddr>().unwrap();
             r.handle(&me, false).await;
             assert_eq!(addr_of(&s, 9), None);
+        });
+        assert_eq!(count(&logs, "re-addressed the learner"), 1);
+        assert_eq!(count(&logs, "removed server"), 0);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_learner_without_a_binding_or_at_a_taken_address_stays() {
+        let logs = with_reconciler(vec![], async move |r, s| {
+            // Added outside the reconciler: no binding this term.
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
+            // Seen at its Raft address, it is bound; then 8's address is taken.
+            r.handle(&unsu("x", MemberStatus::Alive, 7), false).await;
+            s.add_nonvoter(8, "192.0.2.8:8300".into()).await.unwrap();
+            r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
+            assert_eq!(addr_of(&s, 8).as_deref(), Some("192.0.2.8:8300"));
+            // Bound and free: moved.
+            r.handle(&unsu("x", MemberStatus::Alive, 9), false).await;
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.9:8300"));
+        });
+        // Two reasons for one member: both logged (review Minor 4).
+        assert_eq!(count(&logs, "why=no binding"), 1);
+        assert_eq!(count(&logs, "why=another Raft member has its address"), 1);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_voter_seen_at_a_new_address_keeps_its_entry() {
+        let logs = with_servers(3, vec![], async move |r, s| {
+            let local = s.metrics().borrow().id;
+            let voter = {
+                let m = s.metrics();
+                let m = m.borrow();
+                m.membership_config
+                    .membership()
+                    .voter_ids()
+                    .find(|v| *v != local)
+                    .unwrap()
+            };
+            let raft = addr_of(&s, voter);
+            let mut v = unsu("v", MemberStatus::Alive, 99);
+            v.tags
+                .insert("id".into(), uuid::Uuid::from_u128(voter).to_string());
+            r.handle(&v, false).await;
+            r.handle(&v, false).await;
+            // ruling: M4d-Q44 (b): never moved or removed by gossip.
+            assert_eq!(addr_of(&s, voter), raft);
+            assert!(is_voter(&s, voter));
+        });
+        assert_eq!(count(&logs, "why=it is a voter"), 1);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn warnings_are_once_per_member_and_reason() {
+        with_reconciler(vec![], async move |r, _| {
+            let m = member("c1", MemberStatus::Alive, &[]);
+            let mut n = 0;
+            for reason in ["a", "a", "b", "b"] {
+                r.warn_once(&m, reason, || n += 1);
+            }
+            assert_eq!(n, 2);
         });
     }
 }

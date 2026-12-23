@@ -146,25 +146,31 @@
 //!   loses quorum while a `Restore` entry is pending, and which openraft 0.9 keeps leader
 //!   (M4c-Q30), refuses every save and restore until the entry is applied or truncated or the
 //!   server restarts.
-//! - **Gossip drives Raft membership** (rulings M4d-Q20, Q36, Q43; WIRE-006). The leader adds
-//!   every LAN member that claims to be an unsu server (`role=consul`, the local `dc`, an `unsu`
-//!   tag, a free node ID and a `port`) as a learner, dials the address the member advertises and
-//!   replicates the whole state to it: KV, sessions and the Connect CA private key. Without
-//!   `encrypt`, any host that reaches port 8301 can make that claim. Learners are not capped,
-//!   and a member that leaves and joins again costs two membership changes each time, during
-//!   which an operator's `RaftRemovePeer` may answer that a change is in progress. The WIRE-005
-//!   refusal below trusts the `unsu` tag, which a crafted member sets as it likes. Raft removal
-//!   and re-addressing are bound to the live member that holds the node ID (M4d-Q43), so a
-//!   member cannot remove or move another server's entry. The defence is `encrypt` with
-//!   `encrypt_verify_incoming`, plus TLS with `verify_incoming`, `verify_outgoing` and
-//!   `verify_server_hostname`, so a learner that is not a server cannot take the Raft stream.
+//! - **Gossip drives Raft membership** (rulings M4d-Q20, Q36, Q43, Q44; WIRE-006). The leader
+//!   adds every LAN member that claims to be an unsu server (`role=consul`, the local `dc`, an
+//!   `unsu` tag, a free node ID and a `port`) as a learner, dials the address the member
+//!   advertises and replicates the whole state to it: KV, sessions and the Connect CA private
+//!   key. Without `encrypt`, any host that reaches port 8301 can make that claim. Learners are
+//!   not capped, and a member that leaves and joins again costs two membership changes each
+//!   time, during which an operator's `RaftRemovePeer` may answer that a change is in progress.
+//!   The WIRE-005 refusal below trusts the `unsu` tag, which a crafted member sets as it likes.
+//!   A Raft removal on leave is bound to the live member that holds the node ID at the entry's
+//!   address (M4d-Q43). Gossip moves only a learner, in place, and only for the member this
+//!   leader added it for or first saw at its address this term (M4d-Q44); it never moves or
+//!   removes a voter: a voter at a new address is left to `operator raft remove-peer` or to
+//!   autopilot, then comes back as a learner. Gossip frees a dead server's name after 30 s
+//!   (`gossip.md` §10.6), so without `encrypt` a host that then takes that name and node ID can
+//!   claim the dead server's learner entry, or be added as a learner; never a voter seat. The
+//!   defence is `encrypt` with `encrypt_verify_incoming`, plus TLS with `verify_incoming`,
+//!   `verify_outgoing` and `verify_server_hostname`, so a learner that is not a server cannot
+//!   take the Raft stream.
 //! - **Mixed LAN pools** (rulings M4d-Q10, Q36; WIRE-005). An unsu server never adds a genuine
 //!   Go (Consul) server, a member without the `unsu` tag, to its Raft configuration: it logs the
 //!   WIRE-005 reason once per member and leadership term. A crafted member that sets the tag is
-//!   the risk above, not this one. A Go leader, though, adds a joining unsu server as a non-voter at once;
-//!   its Raft replication to it fails, and the Go cluster's autopilot health answers 429 until
-//!   the unsu server leaves. unsu cannot keep itself out of a Go Raft group: keep unsu and Go
-//!   servers in separate LAN pools.
+//!   the risk above, not this one. A Go leader, though, adds a joining unsu server as a
+//!   non-voter at once; its Raft replication to it fails, and the Go cluster's autopilot health
+//!   answers 429 until the unsu server leaves. unsu cannot keep itself out of a Go Raft group:
+//!   keep unsu and Go servers in separate LAN pools.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
