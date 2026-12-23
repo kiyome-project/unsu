@@ -28,7 +28,7 @@ impl Server {
             .servers
             .iter()
             .map(|s| {
-                let stats = s.stats.unwrap_or_default();
+                let stats = s.last;
                 AutopilotServerHealth {
                     address: s.addr.clone(),
                     healthy: s.healthy,
@@ -80,7 +80,7 @@ impl Server {
                     ("consul-network-segment".to_owned(), String::new()),
                     ("consul-version".to_owned(), VERSION.to_owned()),
                 ]);
-                let stats = s.stats.unwrap_or_default();
+                let stats = s.last;
                 let server = AutopilotStateServer {
                     health: AutopilotStateServerHealth {
                         healthy: s.healthy,

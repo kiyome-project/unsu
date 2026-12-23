@@ -180,11 +180,17 @@ pub(crate) struct ServerHealth {
     pub(crate) voter: bool,
     pub(crate) leader: bool,
     pub(crate) serf: SerfState,
-    /// `None` when its poll failed or its reply did not parse: `LastContact`, `LastIndex` and
-    /// `LastTerm` are then 0 (ruling M4d-Q53).
+    /// This tick's figures, which its health is judged on; `None` when its poll failed or its
+    /// reply did not parse (ruling M4d-Q53).
     pub(crate) stats: Option<Stats>,
+    /// The last figures it answered with, which the replies show: a dead server keeps them; 0
+    /// before any (`fixtures/server/m4d2/logs/bc-1.txt`, `bc-2.txt`).
+    pub(crate) last: Stats,
     pub(crate) healthy: bool,
+    /// When it was first seen at its address or last turned healthy, for the replies.
     pub(crate) stable_since: GoTime,
+    /// The same on the monotonic clock, which promotion counts on.
+    pub(crate) stable_from: Duration,
 }
 
 /// The servers' health after the last tick, in membership order.
@@ -225,8 +231,11 @@ fn healthy(s: &ServerHealth, lead: Option<(u64, u64)>, config: &AutopilotConfig)
 }
 
 /// The health of `servers` against the leader's `lead` figures (`server.md` §9.2, §9.3): each
-/// server's `Healthy`, its `StableSince` kept from `prev` unless its `Healthy` flipped (set to
-/// `now` when first seen, at its address, or flipped, rulings M4d-Q53, Q71), and the overall figures.
+/// server's `Healthy`, its last figures, its `StableSince`, and the overall figures.
+/// `StableSince` is `now` (`mono` on the monotonic clock) when the server is first seen at its
+/// address (rulings M4d-Q53, Q71) and when it turns healthy; it stays when it turns unhealthy
+/// (`fixtures/server/m4d2/logs/bc-1.txt`, `bc-2.txt`), so a healthy server has been healthy
+/// since then.
 /// `OptimisticFailureTolerance` is `FailureTolerance` (`server.md` §9.3, M4d-2 item b).
 pub(crate) fn assess(
     prev: &HealthState,
@@ -234,18 +243,21 @@ pub(crate) fn assess(
     lead: Option<(u64, u64)>,
     config: &AutopilotConfig,
     now: GoTime,
+    mono: Duration,
 ) -> HealthState {
     // ruling: M4d-Q71: by node ID and address, so a move dates it anew.
-    let before: BTreeMap<(u128, &str), (bool, GoTime)> = prev
+    let before: BTreeMap<(u128, &str), &ServerHealth> = prev
         .servers
         .iter()
-        .map(|s| ((s.id, s.addr.as_str()), (s.healthy, s.stable_since)))
+        .map(|s| ((s.id, s.addr.as_str()), s))
         .collect();
     for s in &mut servers {
         s.healthy = healthy(s, lead, config);
-        s.stable_since = match before.get(&(s.id, s.addr.as_str())) {
-            Some((was, since)) if *was == s.healthy => *since,
-            _ => now,
+        let was = before.get(&(s.id, s.addr.as_str()));
+        s.last = s.stats.or(was.map(|w| w.last)).unwrap_or_default();
+        (s.stable_since, s.stable_from) = match was {
+            Some(w) if w.healthy || !s.healthy => (w.stable_since, w.stable_from),
+            _ => (now, mono),
         };
     }
     let voters = servers.iter().filter(|s| s.voter).count();
@@ -436,8 +448,10 @@ async fn tick(
             leader: view.leader == Some(n.id),
             serf,
             stats,
+            last: Stats::default(),
             healthy: false,
             stable_since: GoTime::default(),
+            stable_from: Duration::ZERO,
         });
     }
     // server.md §9.2: the leader's own figures on the leader, its poll's elsewhere.
@@ -469,14 +483,14 @@ pub(crate) async fn health_loop(
             return;
         };
         let config = crate::autopilot::stored_config(&server);
-        let now = go_now(&*clock);
+        let (now, mono) = (go_now(&*clock), clock.monotonic());
         {
             let mut health = server
                 .0
                 .health
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            *health = assess(&health, servers, lead, &config, now);
+            *health = assess(&health, servers, lead, &config, now, mono);
         }
         if stop
             .run_until_cancelled(clock.sleep(interval))
@@ -546,8 +560,10 @@ mod tests {
             leader: false,
             serf: SerfState::Alive,
             stats,
+            last: Stats::default(),
             healthy: false,
             stable_since: GoTime::default(),
+            stable_from: Duration::ZERO,
         }
     }
 
@@ -563,6 +579,7 @@ mod tests {
             Some(lead),
             &autopilot_defaults(),
             at(0),
+            Duration::ZERO,
         );
         state.servers[0].healthy
     }
@@ -716,8 +733,6 @@ mod tests {
         assert!(judge(server(1, Some(stats(0, 750, 2))), lead));
         assert!(!judge(server(1, Some(stats(0, 749, 2))), lead));
         assert!(!judge(server(1, None), lead));
-        // Without stats the figures are 0 (ruling M4d-Q53).
-        assert_eq!(server(1, None).stats.unwrap_or_default(), stats(0, 0, 0));
     }
 
     // req: RFT-005, WIRE-004
@@ -744,6 +759,7 @@ mod tests {
             lead,
             &autopilot_defaults(),
             at(0),
+            Duration::ZERO,
         );
         let s2 = &state.servers[1];
         assert_eq!((s2.id, s2.name.as_str()), (2, "s2"));
@@ -797,6 +813,7 @@ mod tests {
                 lead,
                 &autopilot_defaults(),
                 at(0),
+                Duration::ZERO,
             );
             assert!(state.servers[0].healthy);
             assert_eq!(state.servers[1].stats, None);
@@ -804,38 +821,76 @@ mod tests {
         }
     }
 
+    /// [`assess`] of `s` alone after `prev`, against a leader at `(10, 2)`, at second `sec`.
+    fn assess_at(prev: &HealthState, s: ServerHealth, sec: u32) -> HealthState {
+        let config = autopilot_defaults();
+        let mono = Duration::from_secs(sec.into());
+        assess(prev, vec![s], Some((10, 2)), &config, at(sec.into()), mono)
+    }
+
     // req: RFT-005, ARC-7
     #[test]
-    fn stable_since_moves_only_when_health_flips() {
-        let config = autopilot_defaults();
-        let lead = Some((10, 2));
+    fn stable_since_moves_only_when_a_server_turns_healthy() {
+        let (good, behind) = (stats(0, 10, 2), stats(0, 10, 1));
         let mut state = HealthState::default();
         let mut seen = Vec::new();
+        // The m4d2 runs bc-1 and bc-2: a server that turned unhealthy keeps its time.
         for (sec, st) in [
-            (0, stats(0, 10, 2)),
-            (5, stats(0, 10, 2)),
-            (10, stats(0, 10, 1)),
+            (0, Some(good)),
+            (5, Some(good)),
+            (10, Some(behind)),
+            (15, None),
+            (20, Some(good)),
+            (25, Some(good)),
         ] {
-            state = assess(&state, vec![server(1, Some(st))], lead, &config, at(sec));
-            seen.push((state.servers[0].healthy, state.servers[0].stable_since));
+            state = assess_at(&state, server(1, st), sec);
+            let s = &state.servers[0];
+            seen.push((s.healthy, s.stable_since, s.stable_from.as_secs()));
         }
-        assert_eq!(seen, [(true, at(0)), (true, at(0)), (false, at(10))]);
+        let want = [
+            (true, at(0), 0),
+            (true, at(0), 0),
+            (false, at(0), 0),
+            (false, at(0), 0),
+            (true, at(20), 20),
+            (true, at(20), 20),
+        ];
+        assert_eq!(seen, want);
+        // One first seen unhealthy is dated then, and again when it turns healthy.
+        let new = assess_at(&HealthState::default(), server(1, None), 3);
+        assert_eq!(new.servers[0].stable_since, at(3));
+        let new = assess_at(&new, server(1, Some(good)), 6);
+        assert_eq!(new.servers[0].stable_since, at(6));
         // A server no longer in the membership is dropped, and starts again if it comes back.
-        state = assess(
-            &state,
-            vec![server(2, Some(stats(0, 10, 2)))],
-            lead,
-            &config,
-            at(15),
+        state = assess_at(&state, server(2, Some(good)), 30);
+        state = assess_at(&state, server(1, Some(behind)), 35);
+        assert_eq!(state.servers[0].stable_since, at(35));
+    }
+
+    // req: RFT-005, WIRE-004
+    #[test]
+    fn a_dead_server_keeps_its_last_figures() {
+        // The m4d2 runs bc-1 and bc-2: a killed server's entry keeps the figures of its last
+        // answer, however long it is dead.
+        let good = stats(37 * MS, 10, 2);
+        let mut state = assess_at(&HealthState::default(), server(1, None), 0);
+        assert_eq!(state.servers[0].last, stats(0, 0, 0));
+        state = assess_at(&state, server(1, Some(good)), 5);
+        for sec in [10, 95] {
+            state = assess_at(&state, server(1, None), sec);
+            let s = &state.servers[0];
+            // Judged on this tick's poll, not on the figures kept.
+            assert_eq!((s.stats, s.last, s.healthy), (None, good, false));
+        }
+        // Another server at another address does not inherit them (ruling M4d-Q71).
+        let moved = ServerHealth {
+            addr: "10.0.0.9:8300".into(),
+            ..server(1, None)
+        };
+        assert_eq!(
+            assess_at(&state, moved, 100).servers[0].last,
+            stats(0, 0, 0)
         );
-        state = assess(
-            &state,
-            vec![server(1, Some(stats(0, 10, 1)))],
-            lead,
-            &config,
-            at(20),
-        );
-        assert_eq!(state.servers[0].stable_since, at(20));
     }
 
     // req: RFT-005
@@ -853,6 +908,7 @@ mod tests {
             Some((10, 2)),
             &autopilot_defaults(),
             at(0),
+            Duration::ZERO,
         );
         // server.md §9.2 (AP7): a dead non-voter makes the whole unhealthy (M5: 429), and
         // leaves `FailureTolerance` at 1 (§9.3).
@@ -865,7 +921,8 @@ mod tests {
                 Vec::new(),
                 None,
                 &autopilot_defaults(),
-                at(0)
+                at(0),
+                Duration::ZERO,
             )
             .healthy
         );
@@ -960,6 +1017,7 @@ mod tests {
                 Some((10, 2)),
                 &autopilot_defaults(),
                 at(0),
+                Duration::ZERO,
             );
             assert_eq!(
                 (state.failure_tolerance, state.optimistic),

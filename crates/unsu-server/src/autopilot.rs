@@ -11,12 +11,11 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use unsu_config::Config;
 use unsu_fsm::MessageType;
-use unsu_structs::go::GoTime;
 use unsu_structs::{AutopilotConfig, AutopilotSetConfigRequest};
 
 use crate::Server;
 use crate::endpoints::{autopilot_defaults, entry};
-use crate::health::{HealthState, SerfState, ServerHealth, go_now, serf_state};
+use crate::health::{HealthState, SerfState, ServerHealth, serf_state};
 use crate::leader::Members;
 
 /// How often autopilot promotes and prunes (`server.md` §10, the membership interval).
@@ -44,30 +43,28 @@ pub(crate) fn stored_config(server: &Server) -> AutopilotConfig {
         .map_or_else(autopilot_defaults, |c| (**c).clone())
 }
 
-/// `t` in nanoseconds since Go's epoch.
-fn nanos(t: GoTime) -> i128 {
-    i128::from(t.sec) * 1_000_000_000 + i128::from(t.nsec)
-}
-
 /// The learners to promote now (`server.md` §9.5; ruling M4d-Q56): each one of `learners` that
 /// is healthy, in `caught_up` (the leader's own replication reaches it), and stable for
 /// `ServerStabilizationTime`, which counts as 0 while autopilot, started at `started`, is
-/// younger than that.
+/// younger than that. `now` and `started` are monotonic, so a step of the wall clock changes
+/// nothing.
 pub(crate) fn promotions(
     health: &HealthState,
     learners: &BTreeSet<u128>,
     caught_up: &BTreeSet<u128>,
     config: &AutopilotConfig,
-    now: GoTime,
-    started: GoTime,
+    now: Duration,
+    started: Duration,
 ) -> BTreeSet<u128> {
-    let wait = i128::from(config.server_stabilization_time);
-    let young = nanos(now) - nanos(started) < wait;
+    // Below 0 is no wait.
+    let wait =
+        Duration::from_nanos(u64::try_from(config.server_stabilization_time).unwrap_or_default());
+    let young = now.saturating_sub(started) < wait;
     health
         .servers
         .iter()
         .filter(|s| s.healthy && learners.contains(&s.id) && caught_up.contains(&s.id))
-        .filter(|s| young || nanos(now) - nanos(s.stable_since) >= wait)
+        .filter(|s| young || now.saturating_sub(s.stable_from) >= wait)
         .map(|s| s.id)
         .collect()
 }
@@ -186,7 +183,7 @@ pub(crate) async fn run(
     clock: Arc<dyn Clock>,
     stop: CancellationToken,
 ) {
-    let started = go_now(&*clock);
+    let started = clock.monotonic();
     let ticks = async {
         let mut sleep = clock.sleep(AUTOPILOT_INTERVAL);
         loop {
@@ -198,12 +195,11 @@ pub(crate) async fn run(
                     continue;
                 }
             }
-            let began = clock.now();
+            let began = clock.monotonic();
             promote(&server, &*clock, started).await;
             prune(&server, &*lan, Steps::All).await;
-            // The next tick keeps the phase; a wall clock that jumps moves it by at most one
-            // interval.
-            let spent = Duration::try_from(clock.now().duration_since(began)).unwrap_or_default();
+            // The next tick keeps the phase, whatever the wall clock does.
+            let spent = clock.monotonic().saturating_sub(began);
             sleep = clock.sleep(AUTOPILOT_INTERVAL.saturating_sub(spent));
         }
     };
@@ -212,7 +208,7 @@ pub(crate) async fn run(
 
 /// Promotes, in one change, every learner [`promotions`] gives (`server.md` §9.5), each bound to
 /// the address its health was judged at (ruling M4d-Q71). Caught-up is read at the tick.
-async fn promote(server: &Server, clock: &dyn Clock, started: GoTime) {
+async fn promote(server: &Server, clock: &dyn Clock, started: Duration) {
     // Before the health is read, so a transfer does not make it stale.
     server.unpaused().await;
     let config = stored_config(server);
@@ -226,7 +222,14 @@ async fn promote(server: &Server, clock: &dyn Clock, started: GoTime) {
         let last = m.last_log_index.unwrap_or(0);
         (learners, caught_up(matched, last, config.max_trailing_logs))
     };
-    let ids = promotions(&health, &learners, &caught, &config, go_now(clock), started);
+    let ids = promotions(
+        &health,
+        &learners,
+        &caught,
+        &config,
+        clock.monotonic(),
+        started,
+    );
     if ids.is_empty() {
         return;
     }
@@ -379,6 +382,7 @@ mod tests {
     use std::future::Future;
     use std::pin::Pin;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicI64, Ordering};
 
     use kiyome_gossip::{MemberStatus, PoolError};
     use unsu_fsm::Applied;
@@ -386,18 +390,17 @@ mod tests {
     use super::*;
     use crate::gossip::MemberView;
     use crate::health::{ServerHealth, Stats};
-    use crate::support::{
-        Cluster, EPOCH, Opts, SimClock, addr, config, enc, kv_set, node_id, rpc, sim,
-    };
+    use crate::support::{Cluster, Opts, SimClock, addr, config, enc, kv_set, node_id, rpc, sim};
+    use unsu_structs::go::GoTime;
 
-    /// `sec` seconds after [`EPOCH`].
-    fn at(sec: i64) -> GoTime {
-        GoTime::from_unix(EPOCH + sec, 0)
+    /// `sec` seconds of monotonic time.
+    fn at(sec: u64) -> Duration {
+        Duration::from_secs(sec)
     }
 
     /// Server `id`, a voter or a learner, `healthy` and stable since `at(since)`; it answers its
     /// polls when `healthy`.
-    fn server(id: u128, voter: bool, serf: SerfState, healthy: bool, since: i64) -> ServerHealth {
+    fn server(id: u128, voter: bool, serf: SerfState, healthy: bool, since: u64) -> ServerHealth {
         ServerHealth {
             id,
             name: format!("s{id}"),
@@ -406,8 +409,10 @@ mod tests {
             leader: false,
             serf,
             stats: healthy.then(Stats::default),
+            last: Stats::default(),
             healthy,
-            stable_since: at(since),
+            stable_since: GoTime::default(),
+            stable_from: at(since),
         }
     }
 
@@ -621,24 +626,28 @@ mod tests {
             stats: figures,
             ..server(7, false, SerfState::Alive, false, 0)
         };
-        let lead = Some((10, 1));
         let config = defaults();
-        let before = assess(
-            &state(vec![]),
-            vec![at_addr("a:8300")],
-            lead,
-            &config,
-            at(0),
-        );
-        let stable = assess(&before, vec![at_addr("a:8300")], lead, &config, at(50));
+        let judge = |prev: &HealthState, addr: &str, t: u64| {
+            let servers = vec![at_addr(addr)];
+            assess(
+                prev,
+                servers,
+                Some((10, 1)),
+                &config,
+                GoTime::default(),
+                at(t),
+            )
+        };
+        let before = judge(&state(vec![]), "a:8300", 100);
+        let stable = judge(&before, "a:8300", 150);
         let learners = ids(&[7]);
-        let go = |h: &HealthState, t| promotions(h, &learners, &learners, &config, at(t), at(-100));
-        assert_eq!(go(&stable, 50), learners);
+        let go = |h: &HealthState, t| promotions(h, &learners, &learners, &config, at(t), at(0));
+        assert_eq!(go(&stable, 150), learners);
         // ruling M4d-Q71: the same node ID at another address is dated anew.
-        let moved = assess(&stable, vec![at_addr("b:8300")], lead, &config, at(55));
-        assert_eq!(moved.servers[0].stable_since, at(55));
-        assert_eq!(go(&moved, 60), ids(&[]));
-        assert_eq!(go(&moved, 65), learners);
+        let moved = judge(&stable, "b:8300", 155);
+        assert_eq!(moved.servers[0].stable_from, at(155));
+        assert_eq!(go(&moved, 160), ids(&[]));
+        assert_eq!(go(&moved, 165), learners);
     }
 
     // req: RFT-005
@@ -1028,6 +1037,78 @@ mod tests {
             Ok(())
         });
         sim.run().unwrap();
+    }
+
+    /// A clock whose wall time a test moves; its monotonic time is the simulation's.
+    #[derive(Debug, Clone)]
+    struct Stepped(SimClock, Arc<AtomicI64>);
+
+    impl Clock for Stepped {
+        fn now(&self) -> jiff::Timestamp {
+            self.0.now() + jiff::SignedDuration::from_secs(self.1.load(Ordering::SeqCst))
+        }
+
+        fn monotonic(&self) -> Duration {
+            self.0.monotonic()
+        }
+
+        fn sleep(&self, d: Duration) -> kiyome_core::Sleep {
+            self.0.sleep(d)
+        }
+    }
+
+    /// Two learners, stable from 0 s and from 5 s of autopilot's time. The tick at 10 s waits
+    /// for the membership lock until 16 s. The wall clock jumps by `jump` seconds before that
+    /// tick and again within it. The first is promoted at that tick, the second at the next, at
+    /// 20 s.
+    fn promotions_across_wall_clock_jumps(jump: i64) {
+        use kiyome_raft::openraft::ChangeMembers;
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            c.converged(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let (first, second) = (others(&s)[0], others(&s)[1]);
+            let demote = ChangeMembers::RemoveVoters(BTreeSet::from([first, second]));
+            s.0.raft.change_membership(demote, true).await?;
+            let wall = Arc::new(AtomicI64::new(0));
+            let clock = Stepped(SimClock::new(0), Arc::clone(&wall));
+            let lan = observed(&s, &[], &[], &[]);
+            for e in &mut s.0.health.lock().unwrap().servers {
+                e.stable_since = crate::health::go_now(&clock);
+                e.stable_from = at(if e.id == second { 5 } else { 0 });
+            }
+            let start = tokio::time::Instant::now();
+            let until = |t: u64| tokio::time::sleep_until(start + at(t));
+            let stop = CancellationToken::new();
+            tokio::spawn(run(s.clone(), lan, Arc::new(clock), stop.clone()));
+            until(7).await;
+            wall.store(jump, Ordering::SeqCst);
+            until(9).await;
+            let held = s.membership_lock().lock().await;
+            until(12).await;
+            wall.store(2 * jump, Ordering::SeqCst);
+            until(16).await;
+            assert_eq!(others(&s), [] as [u128; 0]);
+            drop(held);
+            until(19).await;
+            assert_eq!(others(&s), [first]);
+            until(21).await;
+            assert_eq!(others(&s).len(), 2);
+            stop.cancel();
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005, ARC-7
+    #[test]
+    fn a_wall_clock_jump_does_not_move_promotions() {
+        promotions_across_wall_clock_jumps(3600);
+        promotions_across_wall_clock_jumps(-3600);
     }
 
     // req: RFT-005

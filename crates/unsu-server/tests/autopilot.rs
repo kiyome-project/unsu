@@ -425,12 +425,19 @@ fn stale_server_health_on_a_follower_is_its_own() {
         assert_eq!(flags(&forwarded), flags(&on_leader));
         // ruling M4d-Q53: a stale call is answered from the follower's own loop. Cut it off
         // from the other follower only: Raft goes through the leader, so only its polls fail.
+        let (before, _) = health(f, true).await?;
         turmoil::partition(host(f), host(g));
         let (stale, _) = health_until(f, true, 4 * INTERVAL, |r| !r.healthy).await?;
         let (default, _) = health(f, false).await?;
         turmoil::repair(host(f), host(g));
         assert!(!entry_of(&stale, g).healthy, "{stale:?}");
-        assert_eq!(entry_of(&stale, g).last_contact, 0);
+        // It keeps g's last figures and time (the m4d2 runs bc-1 and bc-2).
+        let figures = |r| {
+            let s = entry_of(r, g);
+            (s.last_contact, s.last_index, s.last_term, s.stable_since)
+        };
+        assert!(entry_of(&stale, g).last_contact > 0, "{stale:?}");
+        assert_eq!(figures(&stale).3, figures(&before).3);
         assert!(entry_of(&stale, f).healthy && entry_of(&stale, leader).healthy);
         assert!(entry_of(&stale, leader).leader);
         // The leader polls g as before.
