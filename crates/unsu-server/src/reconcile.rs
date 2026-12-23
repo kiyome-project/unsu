@@ -255,10 +255,12 @@ impl Reconciler {
                 ..
             }) => {
                 if bootstrap && self.another_bootstrap(m) {
-                    // server.md §3
-                    warn!(
-                        "Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer."
-                    );
+                    self.warn_once(m, "bootstrap", || {
+                        // server.md §3
+                        warn!(
+                            "Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer."
+                        );
+                    });
                     return Ok(());
                 }
                 let raft = self.raft(id);
@@ -378,8 +380,10 @@ impl Reconciler {
                 }
             };
             if let Some(why) = why {
-                // unsu text
-                warn!(member = %m.name, why, "not removing the server from the Raft configuration");
+                self.warn_once(m, why, || {
+                    // unsu text
+                    warn!(member = %m.name, why, "not removing the server from the Raft configuration");
+                });
             }
         }
         self.deregister(&m.name, reason).await
@@ -835,8 +839,11 @@ mod tests {
                 .handle(&unsu("x", MemberStatus::Left, 7), false)
                 .await;
             assert!(addr_of(&s, 7).is_some());
-            // (c): the leaving member is at another address than the Raft entry.
-            r.handle(&unsu("x", MemberStatus::Left, 9), false).await;
+            // (c): the leaving member is at another address than the Raft entry; a left member
+            // stays listed, so every reconcile sees it again (review M1).
+            for _ in 0..2 {
+                r.handle(&unsu("x", MemberStatus::Left, 9), false).await;
+            }
             assert!(addr_of(&s, 7).is_some());
             // (a): a leave that carries this server's own node ID.
             let local = s.metrics().borrow().id;
@@ -992,6 +999,21 @@ mod tests {
             assert!(is_voter(&s, voter));
         });
         assert_eq!(count(&logs, "why=it is a voter"), 1);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_second_bootstrap_server_is_logged_once() {
+        let mut b1 = unsu("b1", MemberStatus::Alive, 8);
+        b1.tags.insert("bootstrap".into(), "1".into());
+        let mut b2 = unsu("b2", MemberStatus::Alive, 9);
+        b2.tags.insert("bootstrap".into(), "1".into());
+        let logs = with_reconciler(vec![b1], async move |r, _| {
+            for _ in 0..2 {
+                r.handle(&b2, false).await;
+            }
+        });
+        assert_eq!(count(&logs, "Two nodes are in bootstrap mode"), 1);
     }
 
     // req: RFT-004
