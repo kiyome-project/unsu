@@ -190,6 +190,16 @@ impl<T: Transport> ServerNode<T> {
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// Test hook: how many full reconciles this node ran as leader (`server.md` §5.5).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn reconciles(&self) -> u64 {
+        self.0
+            .state
+            .reconciles
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Test hook: the steps [`ServerNode::shutdown`] finished, in order.
     #[doc(hidden)]
     #[must_use]

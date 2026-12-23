@@ -608,7 +608,7 @@ pub(crate) const RAFT_APPLY_FAILED: &str = "raft apply failed: ";
 pub(crate) const APPLY_FAILED: &str = "apply failed: ";
 
 /// The Raft entry of `request`: the type byte, then its msgpack body.
-fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<u8>, ErrorReply> {
+pub(crate) fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<u8>, ErrorReply> {
     let mut entry = vec![kind.id()];
     let body = kiyome_codec::to_vec_with(request, Options::consul())
         .map_err(|e| ErrorReply::from(e.to_string()))?;

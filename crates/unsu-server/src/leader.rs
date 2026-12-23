@@ -14,6 +14,7 @@ use tokio_util::task::TaskTracker;
 use tracing::warn;
 
 use crate::gossip::{GossipEvent, MemberView};
+use crate::reconcile::Reconciler;
 use crate::server::Server;
 
 /// How long a revoke waits for the subsystems of the term it ends (ruling M4d-Q16, unsu value).
@@ -25,8 +26,6 @@ const NEW_LEADER_EVENT: &str = "consul:new-leader";
 /// The LAN pool as the leader subsystems use it (ruling M4d-Q30); a fake in unit tests.
 pub(crate) trait Members: Send + Sync + 'static {
     /// Every member.
-    // Task 10's reconciler reads it.
-    #[allow(dead_code)]
     fn members(&self) -> Vec<MemberView>;
     /// The local node name.
     fn local_name(&self) -> String;
@@ -55,6 +54,8 @@ pub(crate) struct LeaderState {
     pub(crate) running: Mutex<Vec<&'static str>>,
     /// How often leadership was established.
     pub(crate) establishments: AtomicU64,
+    /// How many full reconciles ran (`server.md` §5.5).
+    pub(crate) reconciles: AtomicU64,
 }
 
 impl LeaderState {
@@ -96,8 +97,14 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
         });
         // M4d-2 inserts its subsystems here.
         spawn(&ctx.state, &l, t, "reconciler", {
-            let (token, events) = (t.token.clone(), ctx.events.resubscribe());
-            reconciler(token, events)
+            let r = Reconciler::new(ctx.server.clone(), Arc::clone(&ctx.lan));
+            let clock = Arc::clone(ctx.env.clock());
+            r.run(
+                t.token.clone(),
+                ctx.events.resubscribe(),
+                clock,
+                Arc::clone(&ctx.state),
+            )
         });
     })
     .await;
@@ -207,11 +214,6 @@ fn new_leader_event(lan: &dyn Members) {
     }
 }
 
-/// The member reconciler; Task 10 fills it. Until then it waits for the revoke.
-async fn reconciler(stop: CancellationToken, _events: broadcast::Receiver<GossipEvent>) {
-    stop.cancelled().await;
-}
-
 #[cfg(test)]
 mod tests {
     use kiyome_testkit::FakeClock;
@@ -255,7 +257,6 @@ mod tests {
             *fake.sent.lock().unwrap(),
             [("consul:new-leader".to_owned(), b"s1".to_vec())] // gossip.md §5
         );
-        assert_eq!(fake.members(), []);
     }
 
     // req: RFT-004

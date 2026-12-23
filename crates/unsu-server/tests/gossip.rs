@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use kiyome_gossip::{MemberStatus, SecretKey, TurmoilTransport};
 use serde_json::Value;
-use support::{Result, env, host, sim};
+use support::{Result, capture, env, host, sim};
 use tokio_util::sync::CancellationToken;
 use unsu_config::Config;
 use unsu_server::{
@@ -746,53 +746,4 @@ fn wan_merge_refuses_a_client() -> Result {
         Ok(())
     });
     sim.run()
-}
-
-/// A `tracing` subscriber that keeps each event as `message key=value ...`.
-mod capture {
-    use std::fmt::Write as _;
-    use std::sync::{Arc, Mutex};
-
-    use tracing::field::{Field, Visit};
-    use tracing::span::{Attributes, Id, Record};
-    use tracing::{Event, Metadata, Subscriber};
-
-    #[derive(Clone, Default)]
-    pub struct Logs(Arc<Mutex<Vec<String>>>);
-
-    impl Logs {
-        pub fn lines(&self) -> Vec<String> {
-            self.0.lock().unwrap().clone()
-        }
-    }
-
-    struct Line(String);
-
-    impl Visit for Line {
-        fn record_debug(&mut self, f: &Field, v: &dyn std::fmt::Debug) {
-            let _ = write!(self.0, " {}={v:?}", f.name());
-        }
-
-        fn record_str(&mut self, f: &Field, v: &str) {
-            let _ = write!(self.0, " {}={v}", f.name());
-        }
-    }
-
-    impl Subscriber for Logs {
-        fn enabled(&self, _: &Metadata<'_>) -> bool {
-            true
-        }
-        fn new_span(&self, _: &Attributes<'_>) -> Id {
-            Id::from_u64(1)
-        }
-        fn record(&self, _: &Id, _: &Record<'_>) {}
-        fn record_follows_from(&self, _: &Id, _: &Id) {}
-        fn event(&self, e: &Event<'_>) {
-            let mut line = Line(String::new());
-            e.record(&mut line);
-            self.0.lock().unwrap().push(line.0);
-        }
-        fn enter(&self, _: &Id) {}
-        fn exit(&self, _: &Id) {}
-    }
 }

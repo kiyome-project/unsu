@@ -146,6 +146,12 @@
 //!   loses quorum while a `Restore` entry is pending, and which openraft 0.9 keeps leader
 //!   (M4c-Q30), refuses every save and restore until the entry is applied or truncated or the
 //!   server restarts.
+//! - **Mixed LAN pools** (rulings M4d-Q10, Q36; WIRE-005). An unsu server never adds a Go
+//!   (Consul) server to its Raft configuration: it logs the WIRE-005 reason once per member and
+//!   leadership term. A Go leader, though, adds a joining unsu server as a non-voter at once;
+//!   its Raft replication to it fails, and the Go cluster's autopilot health answers 429 until
+//!   the unsu server leaves. unsu cannot keep itself out of a Go Raft group: keep unsu and Go
+//!   servers in separate LAN pools.
 //! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
 //!   isolated leader, its default reads answer from its own state, as Consul's default mode
 //!   allows. `RequireConsistent` is the defence.
@@ -163,6 +169,7 @@ mod listen;
 mod node;
 mod propose;
 pub mod raft;
+mod reconcile;
 mod restore;
 mod server;
 mod snapshot_conn;
@@ -177,4 +184,4 @@ pub use gossip::{
 pub use node::{GossipSockets, NodeOptions, ServerNode};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
-pub use server::{Bootstrap, Server, ServerOptions, StartError};
+pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError};

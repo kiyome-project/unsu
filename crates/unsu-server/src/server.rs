@@ -14,8 +14,10 @@ use std::time::Duration;
 use kiyome_core::{Clock, Env, IdGen, Rng};
 use kiyome_raft::log_store::{RedbLogStore, StoreError};
 use kiyome_raft::network::StreamNetworkFactory;
+use kiyome_raft::openraft::error::{ChangeMembershipError, ClientWriteError, RaftError};
+use kiyome_raft::openraft::raft::ClientWriteResponse;
 use kiyome_raft::openraft::{
-    BasicNode, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
+    BasicNode, ChangeMembers, Config as RaftConfig, Raft, RaftMetrics, ServerState, SnapshotPolicy,
 };
 use kiyome_rpc::{Body, ChargedReply, ClientTls, Net};
 use tokio::sync::{Semaphore, watch};
@@ -28,6 +30,7 @@ use unsu_structs::go::{GoTime, quote};
 
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
+use crate::propose::ProposeError;
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 
 /// How a new Raft log is initialised (ruling M4c-Q17). A log that holds entries or a vote is
@@ -703,6 +706,102 @@ pub(crate) fn leading(m: &RaftMetrics<u128, BasicNode>) -> Option<u64> {
     let applied_term = m.last_applied.map(|id| id.leader_id.term);
     (m.state == ServerState::Leader && applied_term == Some(m.current_term))
         .then_some(m.current_term)
+}
+
+/// Why a Raft membership change did not commit.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MembershipError {
+    /// As for a proposal; [`ProposeError::LeaderChanged`] when the leadership was lost or the
+    /// server stopped after the change was sent, so it is not sent again (ruling M4c-Q83).
+    #[error(transparent)]
+    Propose(#[from] ProposeError),
+    /// openraft refused the change; the text `Operator.RaftRemovePeer*` answers.
+    #[error("{0}")]
+    Refused(&'static str),
+}
+
+impl Server {
+    /// Adds `id` at `addr` as a learner, a non-voter (ruling M4d-Q20), and waits for the
+    /// commit, not for the catch-up.
+    ///
+    /// # Errors
+    /// [`MembershipError`]: not the leader, the leadership lost, or a change in progress (F3).
+    pub async fn add_nonvoter(&self, id: u128, addr: String) -> Result<(), MembershipError> {
+        let raft = self.0.raft.clone();
+        self.change(async move { raft.add_learner(id, BasicNode::new(addr), false).await })
+            .await
+    }
+
+    /// Removes `id` from the membership: `RemoveVoters` for a voter, `RemoveNodes` for a
+    /// learner, so it is not kept as a learner (rulings M4c-Q98, M4d-Q21).
+    ///
+    /// # Errors
+    /// As [`Server::add_nonvoter`]; also the last voter.
+    pub async fn remove_server(&self, id: u128) -> Result<(), MembershipError> {
+        let voter = self
+            .0
+            .raft
+            .metrics()
+            .borrow()
+            .membership_config
+            .membership()
+            .voter_ids()
+            .any(|v| v == id);
+        let ids = std::collections::BTreeSet::from([id]);
+        let change = if voter {
+            ChangeMembers::RemoveVoters(ids)
+        } else {
+            ChangeMembers::RemoveNodes(ids)
+        };
+        let raft = self.0.raft.clone();
+        self.change(async move { raft.change_membership(change, false).await })
+            .await
+    }
+
+    /// Runs the membership change `change` in a task of its own, so the uniform step follows
+    /// the joint one even when the caller goes away; only `shutdown` stops it (ruling M4c-Q109).
+    async fn change(
+        &self,
+        change: impl Future<Output = Result<ClientWriteResponse<TypeConfig>, ChangeRaftError>>
+        + Send
+        + 'static,
+    ) -> Result<(), MembershipError> {
+        let stop = self.0.stop.clone();
+        let task = tokio::spawn(async move { stop.run_until_cancelled(change).await });
+        let changed = |leader| MembershipError::Propose(ProposeError::LeaderChanged { leader });
+        match task.await {
+            Ok(Some(Ok(_))) => Ok(()),
+            // ruling: M4c-Q83: it may have been appended, so it is not sent again; at shutdown
+            // too (ruling M4c-Q110).
+            Ok(None) | Err(_) => Err(changed(None)),
+            Ok(Some(Err(RaftError::APIError(ClientWriteError::ForwardToLeader(f))))) => {
+                Err(changed(f.leader_node.map(|n| n.addr)))
+            }
+            Ok(Some(Err(RaftError::APIError(ClientWriteError::ChangeMembershipError(e))))) => {
+                Err(MembershipError::Refused(membership_refusal(&e)))
+            }
+            Ok(Some(Err(e))) => Err(ProposeError::Raft(e.to_string()).into()),
+        }
+    }
+}
+
+/// openraft's answer to a membership change.
+type ChangeRaftError = RaftError<u128, ClientWriteError<u128, BasicNode>>;
+
+/// The text of a membership change openraft refused; `rpc.md` §9.17 p records none.
+fn membership_refusal(e: &ChangeMembershipError<u128>) -> &'static str {
+    match e {
+        // unsu text
+        ChangeMembershipError::InProgress(_) => {
+            "a Raft configuration change is in progress; try again"
+        }
+        // unsu text
+        ChangeMembershipError::EmptyMembership(_) => {
+            "cannot remove the last voter of the Raft configuration"
+        }
+        // unsu text
+        ChangeMembershipError::LearnerNotFound(_) => "the server left the Raft configuration",
+    }
 }
 
 impl Endpoints for Server {

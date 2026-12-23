@@ -557,8 +557,7 @@ pub struct NodeOpts {
     pub host_hcl: Vec<String>,
     /// Each host's clock offset from [`EPOCH`], in seconds; 0 when missing.
     pub offsets: Vec<i64>,
-    /// Host `i` (up to `n`) starts `start_after[i - 1]` into the simulation; at once when
-    /// missing.
+    /// Host `i` starts `start_after[i - 1]` into the simulation; at once when missing.
     pub start_after: Vec<Duration>,
 }
 
@@ -592,8 +591,9 @@ impl Cluster {
     }
 
     /// Adds host `s<k>`, `k` one past the last host, with an empty data directory and `opts`'
-    /// settings. A host past `opts.n` starts at once and never bootstraps: it is in no
-    /// bootstrap map, never `bootstrap = true`, and gets `bootstrap_expect` only from 2 up.
+    /// settings. A host past `opts.n` never bootstraps: it is in no bootstrap map, never
+    /// `bootstrap = true` unless its `host_hcl` says so, and gets `bootstrap_expect` only from 2
+    /// up; it joins through every host before it.
     pub fn add_node(&self, sim: &mut turmoil::Sim<'_>, opts: &NodeOpts) {
         let i = {
             let mut dirs = self.dirs.lock().unwrap();
@@ -604,10 +604,7 @@ impl Cluster {
         sim.host(host(i), move || {
             let (c, o) = (c.clone(), o.clone());
             async move {
-                let delay = match o.start_after.get(i - 1) {
-                    Some(d) if i <= o.n => *d,
-                    _ => Duration::ZERO,
-                };
+                let delay = o.start_after.get(i - 1).copied().unwrap_or_default();
                 // A restarted host does not wait again.
                 let elapsed = turmoil::sim_elapsed().unwrap_or_default();
                 tokio::time::sleep(delay.saturating_sub(elapsed)).await;
@@ -617,16 +614,14 @@ impl Cluster {
                 c.servers.lock().unwrap().insert(i, node.server().clone());
                 c.nodes.lock().unwrap().insert(i, node.clone());
                 *c.starts.lock().unwrap().entry(i).or_default() += 1;
-                let first = format!("{}:{SERF_LAN}", turmoil::lookup(host(1)));
+                // Host 1; an added host every host before it, so any one reachable will do.
+                let last = if i > o.n { i - 1 } else { 1 };
+                let to: Vec<String> = (1..=last)
+                    .map(|j| format!("{}:{SERF_LAN}", turmoil::lookup(host(j))))
+                    .collect();
                 if i > 1 && !o.retry_join_to_first {
-                    // Until host 1 is up; `join.rs` is Task 11's.
-                    while node
-                        .membership()
-                        .lan()
-                        .join(std::slice::from_ref(&first))
-                        .await
-                        .is_err()
-                    {
+                    // Until one is up; `join.rs` is Task 11's.
+                    while node.membership().lan().join(&to).await.is_err() {
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }
                 }
@@ -1122,4 +1117,53 @@ pub async fn snapshot_call(
     let (reply, rest, end) = snapshot_raw(addr, header, archive, half_close).await?;
     end?;
     Ok((reply, rest))
+}
+
+/// A `tracing` subscriber that keeps each event as `message key=value ...`.
+pub mod capture {
+    use std::fmt::Write as _;
+    use std::sync::{Arc, Mutex};
+
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    #[derive(Clone, Default)]
+    pub struct Logs(Arc<Mutex<Vec<String>>>);
+
+    impl Logs {
+        pub fn lines(&self) -> Vec<String> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    struct Line(String);
+
+    impl Visit for Line {
+        fn record_debug(&mut self, f: &Field, v: &dyn std::fmt::Debug) {
+            let _ = write!(self.0, " {}={v:?}", f.name());
+        }
+
+        fn record_str(&mut self, f: &Field, v: &str) {
+            let _ = write!(self.0, " {}={v}", f.name());
+        }
+    }
+
+    impl Subscriber for Logs {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, e: &Event<'_>) {
+            let mut line = Line(String::new());
+            e.record(&mut line);
+            self.0.lock().unwrap().push(line.0);
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
 }

@@ -1,0 +1,655 @@
+//! The member reconciler (`server.md` §5; rulings M4d-Q10, Q19 to Q21, Q34): the leader keeps
+//! the catalog and the Raft membership in step with the LAN pool, one member at a time.
+
+use std::collections::BTreeSet;
+use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use indexmap::IndexMap;
+use kiyome_core::Clock;
+use kiyome_gossip::MemberStatus;
+use serde::Serialize;
+use tokio::sync::broadcast::{self, error::RecvError};
+use tokio_util::sync::CancellationToken;
+use tracing::{error, info, warn};
+use unsu_fsm::{Applied, MessageType};
+use unsu_state::Data;
+use unsu_structs::{DeregisterRequest, HealthCheck, NodeService, RegisterRequest, Weights};
+
+use crate::endpoints::entry;
+use crate::gossip::{GossipEvent, MemberView, UNSU_TAG};
+use crate::leader::{LeaderState, Members};
+use crate::server::Server;
+
+/// How often every member is reconciled; the timer is armed again after each reconcile.
+pub(crate) const RECONCILE_INTERVAL: Duration = Duration::from_secs(60); // server.md §10
+
+/// The node check of every member (`server.md` §10).
+const SERF_CHECK: &str = "serfHealth"; // server.md §10
+const SERF_CHECK_NAME: &str = "Serf Health Status"; // server.md §10
+const ALIVE_OUTPUT: &str = "Agent alive and reachable"; // server.md §10
+const FAILED_OUTPUT: &str = "Agent not live or unreachable"; // server.md §10
+const PASSING: &str = "passing"; // server.md §5.1
+const CRITICAL: &str = "critical"; // server.md §5.2
+/// The service of every server (`server.md` §5.1).
+const CONSUL_SERVICE: &str = "consul"; // server.md §5.1
+
+/// A `role=consul` member of this datacenter (ruling M4d-Q19).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ServerMember {
+    /// A valid unsu server.
+    Unsu {
+        /// The node ID, the `u128` of the `id` tag (M4-Q8).
+        id: u128,
+        /// `<member IP>:<port tag>`, the Raft address (F3).
+        addr: String,
+        /// The `bootstrap` tag is set (`server.md` §3).
+        bootstrap: bool,
+        /// The `expect` tag.
+        // Task 11's `bootstrap_expect` reads it.
+        #[allow(dead_code)]
+        expect: Option<u32>,
+        /// The version of the `build` tag.
+        version: String,
+    },
+    /// No `unsu` tag: a Consul (Go) server (ruling M4d-Q10).
+    Go,
+    /// An unsu server whose tags do not parse, and why.
+    Malformed(String),
+}
+
+/// The server `m` is, if it is a server of datacenter `dc`: `role` `consul`, `dc` the local
+/// datacenter and `segment` empty (`gossip.md` §4, `server.md` §5; ruling M4d-Q19).
+pub(crate) fn server_member(m: &MemberView, dc: &str) -> Option<ServerMember> {
+    let tag = |k: &str| m.tags.get(k).map(String::as_str);
+    if tag("role") != Some("consul")
+        || tag("dc") != Some(dc)
+        || !tag("segment").unwrap_or("").is_empty()
+    {
+        return None;
+    }
+    if tag(UNSU_TAG).is_none() {
+        return Some(ServerMember::Go);
+    }
+    let id = tag("id").and_then(|t| uuid::Uuid::parse_str(t).ok());
+    let port = tag("port")
+        .and_then(|t| t.parse::<u16>().ok())
+        .filter(|p| *p > 0);
+    let expect = tag("expect").map(str::parse::<u32>);
+    // unsu text
+    let bad = |what: &str| Some(ServerMember::Malformed(format!("{what} {:?}", tag(what))));
+    let Some(id) = id else { return bad("id") };
+    let Some(port) = port else { return bad("port") };
+    let Ok(expect) = expect.transpose() else {
+        return bad("expect");
+    };
+    Some(ServerMember::Unsu {
+        id: id.as_u128(),
+        addr: SocketAddr::new(m.addr.ip(), port).to_string(),
+        bootstrap: tag("bootstrap").is_some(),
+        expect,
+        version: build_version(m),
+    })
+}
+
+/// The version part of the `build` tag (`gossip.md` §4).
+fn build_version(m: &MemberView) -> String {
+    let build = m.tags.get("build").map_or("", String::as_str);
+    build.split(':').next().unwrap_or("").to_owned()
+}
+
+/// The leader's member reconciler for one leadership term.
+pub(crate) struct Reconciler {
+    server: Server,
+    lan: Arc<dyn Members>,
+    /// The members whose Go or malformed warning was logged this term (rulings M4d-Q10, Q19).
+    warned: Mutex<BTreeSet<String>>,
+    /// Every entry proposed, for the unit tests.
+    #[cfg(test)]
+    proposed: Mutex<Vec<Vec<u8>>>,
+}
+
+impl Reconciler {
+    pub(crate) fn new(server: Server, lan: Arc<dyn Members>) -> Self {
+        Self {
+            server,
+            lan,
+            warned: Mutex::default(),
+            #[cfg(test)]
+            proposed: Mutex::default(),
+        }
+    }
+
+    /// Reconciles every member now and every [`RECONCILE_INTERVAL`] after, and each LAN event
+    /// as it comes (`server.md` §4 step 5), until `stop`. Each handler is awaited before the
+    /// next, so membership changes are made one at a time (ruling M4d-Q34). Lost events are
+    /// logged; the next reconcile repairs them.
+    pub(crate) async fn run(
+        self,
+        stop: CancellationToken,
+        mut events: broadcast::Receiver<GossipEvent>,
+        clock: Arc<dyn Clock>,
+        state: Arc<LeaderState>,
+    ) {
+        stop.run_until_cancelled(async move {
+            loop {
+                self.reconcile_all().await;
+                state.reconciles.fetch_add(1, Ordering::SeqCst);
+                let mut tick = clock.sleep(RECONCILE_INTERVAL);
+                loop {
+                    let e = tokio::select! {
+                        biased;
+                        () = &mut tick => break,
+                        e = events.recv() => e,
+                    };
+                    match e {
+                        Ok(
+                            GossipEvent::Join(m)
+                            | GossipEvent::Update(m)
+                            | GossipEvent::Leave(m)
+                            | GossipEvent::Failed(m),
+                        ) => self.handle(&m, false).await,
+                        Ok(GossipEvent::Reap(m)) => self.handle(&m, true).await,
+                        Ok(GossipEvent::User { .. }) => {}
+                        Err(RecvError::Lagged(lagged)) => {
+                            // unsu text
+                            warn!(
+                                lagged,
+                                "member events lost: the next reconcile repairs them"
+                            );
+                        }
+                        // Only at shutdown, which cancels `stop`.
+                        Err(RecvError::Closed) => std::future::pending().await,
+                    }
+                }
+            }
+        })
+        .await;
+    }
+
+    /// `server.md` §5.5: every LAN member by its status, then every node with a `serfHealth`
+    /// check that is no member is deregistered as reaped.
+    pub(crate) async fn reconcile_all(&self) {
+        let members = self.lan.members();
+        for m in &members {
+            self.handle(m, false).await;
+        }
+        let names: BTreeSet<&str> = members.iter().map(|m| m.name.as_str()).collect();
+        let gone: BTreeSet<String> = {
+            let snap = self.server.reader().snapshot();
+            snap.checks_in_state("any")
+                .filter(|c| c.check_id == SERF_CHECK && !names.contains(c.node.as_str()))
+                .map(|c| c.node.clone())
+                .collect()
+        };
+        // ruling (Task 10): a synthesised member is reaped as a plain node, never removed from
+        // Raft; a catalog write is unauthenticated, and Raft members unknown to Serf are
+        // autopilot's (server.md §9.6 (2)).
+        for node in gone {
+            if let Err(e) = self.deregister(&node, "reaped").await {
+                error!(member = %node, error = %e, "failed to reconcile member");
+            }
+        }
+    }
+
+    /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
+    pub(crate) async fn handle(&self, m: &MemberView, reaped: bool) {
+        let server = server_member(m, self.dc());
+        // server.md §5: only clients and the servers of this datacenter.
+        if server.is_none() && m.tags.get("role").map(String::as_str) != Some("node") {
+            return;
+        }
+        let done = match m.status {
+            _ if reaped => self.left(m, server, "reaped").await,
+            MemberStatus::Alive => self.alive(m, server).await,
+            MemberStatus::Failed => self.failed(m).await,
+            MemberStatus::Left => self.left(m, server, "left").await,
+            MemberStatus::Leaving | MemberStatus::None => Ok(()),
+        };
+        if let Err(e) = done {
+            error!(member = %m.name, error = %e, "failed to reconcile member"); // server.md §5
+        }
+    }
+
+    /// `server.md` §5.1.
+    async fn alive(&self, m: &MemberView, server: Option<ServerMember>) -> Result<(), String> {
+        let version = match server {
+            Some(ServerMember::Go) => {
+                // ruling: M4d-Q10, Q36
+                self.warn_once(m, || {
+                    warn!(
+                        "not adding Consul (Go) server {}: unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)",
+                        m.name
+                    );
+                });
+                return Ok(());
+            }
+            Some(ServerMember::Malformed(why)) => {
+                // ruling: M4d-Q19. unsu text
+                self.warn_once(m, || {
+                    warn!(member = %m.name, tag = %why, "server member tags do not parse: registered as a plain node");
+                });
+                None
+            }
+            Some(ServerMember::Unsu {
+                id,
+                addr,
+                bootstrap,
+                version,
+                ..
+            }) => {
+                if bootstrap && self.another_bootstrap(m) {
+                    // server.md §3
+                    warn!(
+                        "Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer."
+                    );
+                    return Ok(());
+                }
+                if !self.in_raft(id) {
+                    self.server
+                        .add_nonvoter(id, addr.clone())
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    // unsu text
+                    info!(member = %m.name, %addr, "added server to the Raft configuration as a non-voter");
+                }
+                Some(version)
+            }
+            None => None,
+        };
+        let ip = m.addr.ip().to_string();
+        let service = version.map(|v| consul_service(m, v));
+        let (meta, tagged) = {
+            let snap = self.server.reader().snapshot();
+            let node = snap.node(&m.name);
+            let current = node.is_some_and(|n| n.address == ip)
+                && service.as_ref().is_none_or(|s| {
+                    snap.node_service(&m.name, CONSUL_SERVICE)
+                        .is_some_and(|c| c.meta == s.meta)
+                })
+                && serf_check(&snap, &m.name).is_some_and(|c| c.status == PASSING);
+            if current {
+                return Ok(());
+            }
+            match node {
+                Some(n) => (n.meta.clone(), n.tagged_addresses.clone()),
+                None => (
+                    Some(IndexMap::from([(
+                        "consul-version".to_owned(), // server.md §5.1
+                        build_version(m),
+                    )])),
+                    None,
+                ),
+            }
+        };
+        info!(member = %m.name, "member joined, marking health alive"); // server.md §5.1
+        self.write(
+            MessageType::Register,
+            &RegisterRequest {
+                node: m.name.clone(),
+                id: m.tags.get("id").cloned().unwrap_or_default(),
+                address: ip,
+                datacenter: self.dc().to_owned(),
+                node_meta: meta,
+                tagged_addresses: tagged,
+                check: Some(Box::new(serf_health(m, PASSING, ALIVE_OUTPUT))),
+                service: service.map(Box::new),
+                ..RegisterRequest::default()
+            },
+        )
+        .await
+    }
+
+    /// `server.md` §5.2.
+    async fn failed(&self, m: &MemberView) -> Result<(), String> {
+        let ip = m.addr.ip().to_string();
+        {
+            let snap = self.server.reader().snapshot();
+            let Some(node) = snap.node(&m.name) else {
+                info!(member = %m.name, "ignoring failed event"); // server.md §5.2
+                return Ok(());
+            };
+            if node.address == ip
+                && serf_check(&snap, &m.name).is_some_and(|c| c.status == CRITICAL)
+            {
+                return Ok(());
+            }
+        }
+        info!(member = %m.name, "member failed, marking health critical"); // unsu text
+        self.write(
+            MessageType::Register,
+            &RegisterRequest {
+                node: m.name.clone(),
+                id: m.tags.get("id").cloned().unwrap_or_default(),
+                address: ip,
+                datacenter: self.dc().to_owned(),
+                check: Some(Box::new(serf_health(m, CRITICAL, FAILED_OUTPUT))),
+                skip_node_update: true,
+                ..RegisterRequest::default()
+            },
+        )
+        .await
+    }
+
+    /// `server.md` §5.3: a server leaves the Raft membership first (ruling M4d-Q21), then the
+    /// node is deregistered.
+    async fn left(
+        &self,
+        m: &MemberView,
+        server: Option<ServerMember>,
+        reason: &str,
+    ) -> Result<(), String> {
+        if m.name == self.lan.local_name() {
+            info!("deregistering self should be done by follower"); // server.md §5.3
+            return Ok(());
+        }
+        if let Some(ServerMember::Unsu { id, .. }) = server
+            && self.in_raft(id)
+        {
+            self.server
+                .remove_server(id)
+                .await
+                .map_err(|e| e.to_string())?;
+            // unsu text
+            info!(member = %m.name, "removed server from the Raft configuration");
+        }
+        self.deregister(&m.name, reason).await
+    }
+
+    /// Deregisters `node` with everything on it, if it exists (`server.md` §5.3).
+    async fn deregister(&self, node: &str, reason: &str) -> Result<(), String> {
+        if self.server.reader().snapshot().node(node).is_none() {
+            return Ok(());
+        }
+        info!(member = %node, reason, "deregistering member"); // server.md §5.3
+        self.write(
+            MessageType::Deregister,
+            &DeregisterRequest {
+                node: node.to_owned(),
+                datacenter: self.dc().to_owned(),
+                ..DeregisterRequest::default()
+            },
+        )
+        .await
+    }
+
+    /// Proposes `request`; a refusal by the state is an error too.
+    async fn write<T: Serialize>(&self, kind: MessageType, request: &T) -> Result<(), String> {
+        let entry = entry(kind, request).map_err(|e| e.text)?;
+        #[cfg(test)]
+        self.proposed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(entry.clone());
+        match self.server.propose(entry).await {
+            Ok(c) => match c.applied {
+                Applied::Error(text) => Err(text),
+                _ => Ok(()),
+            },
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Whether another server of this datacenter that has not left has the `bootstrap` tag
+    /// (`server.md` §3).
+    fn another_bootstrap(&self, m: &MemberView) -> bool {
+        self.lan.members().iter().any(|o| {
+            o.name != m.name
+                && o.status != MemberStatus::Left
+                && o.tags.contains_key("bootstrap")
+                && server_member(o, self.dc()).is_some()
+        })
+    }
+
+    fn in_raft(&self, id: u128) -> bool {
+        let metrics = self.server.metrics();
+        let m = metrics.borrow();
+        m.membership_config.membership().get_node(&id).is_some()
+    }
+
+    fn dc(&self) -> &str {
+        &self.server.0.config.datacenter
+    }
+
+    /// Runs `log` the first time this term for `m`.
+    fn warn_once(&self, m: &MemberView, log: impl FnOnce()) {
+        let mut warned = self.warned.lock().unwrap_or_else(PoisonError::into_inner);
+        if warned.insert(m.name.clone()) {
+            log();
+        }
+    }
+}
+
+/// The `serfHealth` check of `m` (`server.md` §5.1, §5.2): nothing else is set.
+fn serf_health(m: &MemberView, status: &str, output: &str) -> HealthCheck {
+    HealthCheck {
+        node: m.name.clone(),
+        check_id: SERF_CHECK.to_owned(),
+        name: SERF_CHECK_NAME.to_owned(),
+        status: status.to_owned(),
+        output: output.to_owned(),
+        ..HealthCheck::default()
+    }
+}
+
+/// The `serfHealth` check of `node`.
+fn serf_check<'a>(snap: &'a Data, node: &'a str) -> Option<&'a Arc<HealthCheck>> {
+    snap.node_checks(node).find(|c| c.check_id == SERF_CHECK)
+}
+
+/// The `consul` service of server `m` (`server.md` §5.1).
+fn consul_service(m: &MemberView, version: String) -> NodeService {
+    let tag = |k: &str| m.tags.get(k).map(String::as_str);
+    let flag = |k: &str| (tag(k) == Some("1")).to_string();
+    let [p_min, p_max, p_cur, ..] = m.vsn.0;
+    let mut meta = std::collections::BTreeMap::from([
+        ("non_voter", flag("nonvoter")),
+        ("read_replica", flag("read_replica")),
+        ("raft_version", tag("raft_vsn").unwrap_or("").to_owned()),
+        ("serf_protocol_current", p_cur.to_string()),
+        ("serf_protocol_min", p_min.to_string()),
+        ("serf_protocol_max", p_max.to_string()),
+        ("version", version),
+    ]);
+    for k in ["grpc_port", "grpc_tls_port"] {
+        if let Some(p) = tag(k)
+            .and_then(|p| p.parse::<i64>().ok())
+            .filter(|p| *p > 0)
+        {
+            meta.insert(k, p.to_string());
+        }
+    }
+    NodeService {
+        id: CONSUL_SERVICE.to_owned(),
+        service: CONSUL_SERVICE.to_owned(),
+        port: tag("port").and_then(|p| p.parse().ok()).unwrap_or(0),
+        weights: Some(Box::new(Weights {
+            passing: 1,
+            warning: 1,
+        })),
+        meta: Some(meta.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()),
+        ..NodeService::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use kiyome_codec::Options;
+    use kiyome_gossip::{PoolError, Vsn};
+
+    use super::*;
+    use crate::support::{Cluster, Opts, capture, sim};
+
+    /// `GET /v1/agent/members` of a 2.1.1 client, LAN pool (`gossip.md` §4).
+    const CLIENT_TAGS: &str =
+        include_str!("../../../fixtures/wire/gossip/consul-2.1.1-lan-client-tags.json");
+
+    /// A LAN pool of `members`, the local node `s1`.
+    struct Fake(Vec<MemberView>);
+
+    impl Members for Fake {
+        fn members(&self) -> Vec<MemberView> {
+            self.0.clone()
+        }
+
+        fn local_name(&self) -> String {
+            "s1".into()
+        }
+
+        fn user_event(&self, _: &str, _: &[u8]) -> Result<(), PoolError> {
+            Ok(())
+        }
+    }
+
+    /// Member `name` in `status` with the client fixture's tags and `tags` over them.
+    fn member(name: &str, status: MemberStatus, tags: &[(&str, &str)]) -> MemberView {
+        let v: serde_json::Value = serde_json::from_str(CLIENT_TAGS).unwrap();
+        let mut t: BTreeMap<String, String> =
+            serde_json::from_value(v["member"]["Tags"].clone()).unwrap();
+        t.insert("id".into(), uuid::Uuid::from_u128(7).to_string());
+        t.extend(tags.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
+        MemberView {
+            name: name.into(),
+            addr: SocketAddr::from(([192, 0, 2, 7], 8301)),
+            tags: t,
+            status,
+            vsn: Vsn::default(),
+        }
+    }
+
+    /// Runs `test` with a reconciler over a single leading server and `members`.
+    fn with_reconciler(
+        members: Vec<MemberView>,
+        test: impl AsyncFnOnce(Reconciler, Server) + 'static,
+    ) -> capture::Logs {
+        let mut sim = sim(30);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            test(Reconciler::new(s.clone(), Arc::new(Fake(members))), s).await;
+            Ok(())
+        });
+        let logs = capture::Logs::default();
+        tracing::subscriber::with_default(logs.clone(), || sim.run()).unwrap();
+        logs
+    }
+
+    /// The `RegisterRequest`s proposed, and `None` for any other entry.
+    fn registers(r: &Reconciler) -> Vec<Option<RegisterRequest>> {
+        let proposed = r.proposed.lock().unwrap();
+        let register = MessageType::Register.id();
+        proposed
+            .iter()
+            .map(|e| {
+                (e[0] == register)
+                    .then(|| kiyome_codec::from_slice_with(&e[1..], Options::consul()).unwrap())
+            })
+            .collect()
+    }
+
+    // req: RFT-004, ARC-7
+    #[test]
+    fn events_are_handled_in_order() {
+        let alive = member("c1", MemberStatus::Alive, &[]);
+        let failed = member("c1", MemberStatus::Failed, &[]);
+        with_reconciler(vec![], async move |r, s| {
+            for m in [&alive, &failed, &alive] {
+                r.handle(m, false).await;
+            }
+            let skips: Vec<Option<bool>> = registers(&r)
+                .into_iter()
+                .map(|e| e.map(|e| e.skip_node_update))
+                .collect();
+            assert_eq!(skips, [Some(false), Some(true), Some(false)]);
+            let snap = s.reader().snapshot();
+            assert_eq!(serf_check(&snap, "c1").unwrap().status, PASSING);
+        });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn leaving_status_writes_nothing() {
+        let alive = member("c1", MemberStatus::Alive, &[]);
+        let leaving = member("c1", MemberStatus::Leaving, &[]);
+        with_reconciler(vec![], async move |r, _| {
+            r.handle(&alive, false).await;
+            r.handle(&leaving, false).await;
+            assert_eq!(r.proposed.lock().unwrap().len(), 1);
+        });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn leader_does_not_deregister_itself() {
+        let alive = member("s1", MemberStatus::Alive, &[]);
+        let left = member("s1", MemberStatus::Left, &[]);
+        let logs = with_reconciler(vec![], async move |r, s| {
+            r.handle(&alive, false).await;
+            r.handle(&left, false).await;
+            r.handle(&left, true).await;
+            assert_eq!(r.proposed.lock().unwrap().len(), 1);
+            assert!(s.reader().snapshot().node("s1").is_some());
+        });
+        let text = "deregistering self should be done by follower"; // server.md §5.3
+        let n = logs.lines().iter().filter(|l| l.contains(text)).count();
+        assert_eq!(n, 2);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn malformed_server_tags_are_not_servers() {
+        let server = |name: &str, tag: (&str, &str)| {
+            let base = [("role", "consul"), ("port", "8300"), (UNSU_TAG, "0.0.0")];
+            let mut m = member(name, MemberStatus::Alive, &base);
+            m.tags.insert(tag.0.into(), tag.1.into());
+            m
+        };
+        let bad = [
+            server("m1", ("id", "nope")),
+            server("m2", ("port", "99999")),
+            server("m3", ("expect", "x")),
+        ];
+        let dc = |m: &MemberView| m.tags["dc"].clone();
+        for m in &bad {
+            assert!(
+                matches!(server_member(m, &dc(m)), Some(ServerMember::Malformed(_))),
+                "{}",
+                m.name
+            );
+        }
+        let good = server("ok", ("expect", "3"));
+        assert!(matches!(
+            server_member(&good, &dc(&good)),
+            Some(ServerMember::Unsu {
+                expect: Some(3),
+                ..
+            })
+        ));
+        let logs = with_reconciler(bad.to_vec(), async move |r, s| {
+            r.reconcile_all().await;
+            r.reconcile_all().await;
+            let snap = s.reader().snapshot();
+            for m in &bad {
+                assert!(snap.node(&m.name).is_some(), "{}", m.name);
+                assert_eq!(snap.node_services(&m.name).count(), 0, "{}", m.name);
+            }
+            let voters = s
+                .metrics()
+                .borrow()
+                .membership_config
+                .membership()
+                .nodes()
+                .count();
+            assert_eq!(voters, 1);
+        });
+        let warned = logs.lines();
+        let warned = warned.iter().filter(|l| l.contains("do not parse"));
+        assert_eq!(warned.count(), 3);
+    }
+}
