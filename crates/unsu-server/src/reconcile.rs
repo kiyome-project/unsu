@@ -479,7 +479,12 @@ impl Reconciler {
             let why = match raft.addr {
                 None => None,
                 Some(_) if id == raft.local => Some("its node ID is this server's"),
-                Some(_) if !self.sole_holder(m, id) => Some("another member holds its node ID"),
+                // ruling: M4d-Q112: a failed holder counts here. The entry is then dead-server
+                // cleanup's, which asks `CleanupDeadServers` and `MinQuorum`; a leave asks neither,
+                // and would remove a renamed server that is down for a moment.
+                Some(_) if !self.sole_holder(m, id, true) => {
+                    Some("another member holds its node ID")
+                }
                 Some(old) if old != addr => Some("its Raft address is another"),
                 Some(_) => {
                     // `m` can be from before a transfer, and the lock takes time: a server
@@ -577,7 +582,9 @@ impl Reconciler {
         // unsu text
         let why = if id == raft.local {
             Some("its node ID is this server's")
-        } else if !self.sole_holder(m, id) {
+        } else if !self.sole_holder(m, id, false) {
+            // ruling: M4d-Q112: a failed holder does not count: it can be `m`'s old name, and a
+            // move takes no member out.
             Some("another member holds its node ID")
         } else if self.address_taken(id, addr) {
             Some(ADDRESS_TAKEN)
@@ -605,12 +612,13 @@ impl Reconciler {
         Ok(())
     }
 
-    /// Whether no other alive or leaving member carries node ID `id` (ruling M4d-Q43). A failed
-    /// one holds none: its server may be back under another name (ruling M4d-Q112).
-    fn sole_holder(&self, m: &MemberView, id: u128) -> bool {
+    /// Whether no other alive or leaving member, nor with `failed` a failed one, carries node ID
+    /// `id` (rulings M4d-Q43, Q112).
+    fn sole_holder(&self, m: &MemberView, id: u128, failed: bool) -> bool {
         !self.lan.members().iter().any(|o| {
             o.name != m.name
-                && matches!(o.status, MemberStatus::Alive | MemberStatus::Leaving)
+                && (matches!(o.status, MemberStatus::Alive | MemberStatus::Leaving)
+                    || failed && o.status == MemberStatus::Failed)
                 && o.tags
                     .get("id")
                     .and_then(|t| uuid::Uuid::parse_str(t).ok())
@@ -1222,26 +1230,32 @@ mod tests {
 
     // req: RFT-004
     #[test]
-    fn a_renamed_server_leaves_raft_while_its_old_name_is_failed() {
-        // ruling: M4d-Q43 as amended by M4d-Q112
+    fn a_failed_holder_keeps_its_raft_entry() {
+        use MemberStatus::{Alive, Failed, Leaving, Left};
+
+        // ruling: M4d-Q112: a server renamed from `n1` to `n2`, with one ID and address. It left,
+        // or its old name did while it is down for a moment.
         with_reconciler(vec![], async move |_, s| {
             s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
             let lan = Arc::new(Fake(Mutex::default()));
             let r = Reconciler::new(s.clone(), lan.clone());
-            let old = unsu("n1", MemberStatus::Failed, 7);
-            let leave = async |ip: u8, others: &[MemberView]| {
-                let n2 = unsu("n2", MemberStatus::Left, ip);
-                *lan.0.lock().unwrap() = [&[old.clone(), n2.clone()], others].concat();
-                r.handle(&n2, false).await;
+            let kept = async |gone: &MemberView, holder: MemberView, reaped: bool| {
+                *lan.0.lock().unwrap() = vec![gone.clone(), holder];
+                r.handle(gone, reaped).await;
                 addr_of(&s, 7).is_some()
             };
-            // Another member that is there holds the ID.
-            for status in [MemberStatus::Alive, MemberStatus::Leaving] {
-                assert!(leave(7, &[member("y", status, &[])]).await, "{status:?}");
+            for (gone, holder) in [("n1", "n2"), ("n2", "n1")] {
+                for status in [Alive, Leaving, Failed] {
+                    for reaped in [false, true] {
+                        let gone = unsu(gone, Left, 7);
+                        let holder = unsu(holder, status, 7);
+                        assert!(kept(&gone, holder, reaped).await, "{status:?}, {reaped}");
+                    }
+                }
             }
-            // The entry has another address.
-            assert!(leave(9, &[]).await);
-            assert!(!leave(7, &[]).await);
+            // Nobody holds the ID any more: only the member at the entry's address takes it out.
+            assert!(kept(&unsu("n2", Left, 9), unsu("n1", Left, 9), false).await);
+            assert!(!kept(&unsu("n2", Left, 7), unsu("n1", Left, 7), false).await);
         });
     }
 

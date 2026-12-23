@@ -944,6 +944,56 @@ mod tests {
 
     // req: RFT-005, RFT-004
     #[test]
+    fn a_renamed_server_that_left_is_cleanups_to_remove() {
+        use crate::reconcile::Reconciler;
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            // The voter left under its new name; its old one is failed.
+            let voter = others(&s)[0];
+            let lan = observed(&s, &[voter], &[], &[]);
+            lan.set(voter, MemberStatus::Left);
+            let left = {
+                let mut members = lan.members.lock().unwrap();
+                let left = members.iter().find(|m| m.name == format!("s{voter}"));
+                let left = left.unwrap().clone();
+                members.push(MemberView {
+                    name: "old".into(),
+                    status: MemberStatus::Failed,
+                    ..left.clone()
+                });
+                left
+            };
+            // ruling: M4d-Q112: the leave does not ask `MinQuorum`, so the entry is cleanup's.
+            Reconciler::new(s.clone(), lan.clone())
+                .handle(&left, false)
+                .await;
+            assert!(is_member(&s, voter));
+            for (min_quorum, kept) in [(3, true), (0, false)] {
+                let request = AutopilotSetConfigRequest {
+                    config: AutopilotConfig {
+                        min_quorum,
+                        ..defaults()
+                    },
+                    ..AutopilotSetConfigRequest::default()
+                };
+                s.propose(entry(MessageType::Autopilot, &request).unwrap())
+                    .await?;
+                prune(&s, &*lan, Steps::All).await;
+                assert_eq!(is_member(&s, voter), kept, "MinQuorum {min_quorum}");
+            }
+            assert_eq!(lan.out(), ["old"]);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005, RFT-004
+    #[test]
     fn cleanup_keeps_a_live_voter_that_serf_calls_failed() {
         use crate::support::wait_until;
 
