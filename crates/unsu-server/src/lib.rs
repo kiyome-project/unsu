@@ -47,12 +47,11 @@
 //!   `?cached`) with HTTP 500, and from about 65 s on with HTTP 200 `[]` after the full wait:
 //!   a wrong "no instances". It never falls back to `Health.ServiceNodes`. Go client agents
 //!   must not use unsu servers until Phase 2 serves `Subscribe`.
-//! - **Approximate health figures** (ruling M4c-Q137). openraft 0.9 has no per-follower
-//!   contact time: on the leader, every follower's `LastContact` in `Operator.ServerHealth`
-//!   and `AutopilotState` is the age of the leader's last quorum ack. So in a quiet 3-server
-//!   cluster a dead follower stays healthy, and `FailureTolerance` stays 1, until it trails by
-//!   `MaxTrailingLogs`. The Serf status is alive for every server until M4d-2 (Task 16): M4d-1
-//!   runs Serf, but the health figures do not read it yet.
+//! - **Health polls** (ruling M4d-Q53). Every server polls every other Raft member with
+//!   `Status.RaftStats` every 2 s, N × (N − 1) calls per interval. A member that never answers
+//!   costs each server one of 16 call slots for up to 2 s per tick until autopilot removes it.
+//!   Any Raft member can answer with figures of its choice; a reply is read only up to 64 KiB
+//!   and 256 elements, and one that does not parse leaves that member unhealthy.
 //! - **Filter cost** (rulings M4c-Q126, Q141). A read's `Filter` is at most 64 KiB, 256 terms,
 //!   64 levels deep and 16 distinct regular expressions. It is evaluated on every instance or
 //!   entry the read lists, again on every wake of a blocking read, so many blocked reads with
@@ -228,12 +227,14 @@
 #[cfg(test)]
 extern crate self as unsu_server;
 
+mod autopilot;
 mod bootstrap;
 mod coordinates;
 mod endpoints;
 mod forward;
 mod gossip;
 mod grpc_conn;
+mod health;
 mod join;
 mod leader;
 mod listen;

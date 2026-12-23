@@ -144,6 +144,18 @@ fields = [
   { name = "LastTerm", wire = "LastTerm", type = "uint64", evidence = "positive fixint 2, the Raft term; width and signedness open" },
 ]
 
+# Status.RaftStats reply (M4d task 1 item a, runs a-1 and a-2 in fixtures/server/m4d/logs/; M4d-2 task 16 item a,
+# runs a-1 and a-2 in fixtures/server/m4d2/logs/; ../rpc.md 9.19). The Go name is not wire-visible and was not read;
+# RaftStats is chosen here. Keys always in this order; LastContact is a string, not nanoseconds.
+
+[types.RaftStats]
+evidence = "Status.RaftStats response: fixmap of 3 keys, always LastContact, LastIndex, LastTerm, no query meta keys"
+fields = [
+  { name = "LastContact", wire = "LastContact", type = "string", evidence = "fixstr \"0\" on the leader; a Go duration on a follower (\"6.747239ms\", \"1.482114936s\"); fixstr \"never\" on a server that has never heard from a leader" },
+  { name = "LastIndex", wire = "LastIndex", type = "uint64", evidence = "positive fixint 26 to 28, 0 on a server that has never heard from a leader; width and signedness open" },
+  { name = "LastTerm", wire = "LastTerm", type = "uint64", evidence = "positive fixint 2, 0 on a server that has never heard from a leader; width and signedness open" },
+]
+
 # Operator.ServerHealth reply (M4c-2b task 20, item w; runs M4c-w-1, M4c-w-2, three servers, decoded with their
 # msgpack formats by rpc-behaviour/m4c_probe.py typedcalls; ../rpc.md 9.17 w). Same names, fields and types as the
 # v1.16.1 base types, redefined here to carry the 2.1.1 evidence. No query meta keys. Integers are in the smallest

@@ -42,6 +42,8 @@ pub enum Request {
     StatusLeader(Box<DCSpecificRequest>),
     /// `Status.Peers`.
     StatusPeers(Box<DCSpecificRequest>),
+    /// `Status.RaftStats`: any body, ignored (`rpc.md` §9.19; ruling M4d-Q52).
+    StatusRaftStats,
     /// `Catalog.Register`.
     CatalogRegister(Box<RegisterRequest>),
     /// `Catalog.Deregister`.
@@ -153,6 +155,7 @@ impl Request {
         match self {
             Self::StatusLeader(_) => Method::StatusLeader,
             Self::StatusPeers(_) => Method::StatusPeers,
+            Self::StatusRaftStats => Method::StatusRaftStats,
             Self::CatalogRegister(_) => Method::CatalogRegister,
             Self::CatalogDeregister(_) => Method::CatalogDeregister,
             Self::CatalogListDatacenters(_) => Method::CatalogListDatacenters,
@@ -211,7 +214,10 @@ impl Request {
             | Self::OperatorAutopilotState(r) => &r.datacenter,
             Self::CatalogRegister(r) => &r.datacenter,
             Self::CatalogDeregister(r) => &r.datacenter,
-            Self::CatalogListDatacenters(_) | Self::CoordinateListDatacenters(_) => "",
+            // ruling: M4d-Q52: `Status.RaftStats` never reads its `Datacenter` (rpc.md §9.19).
+            Self::CatalogListDatacenters(_)
+            | Self::CoordinateListDatacenters(_)
+            | Self::StatusRaftStats => "",
             Self::CatalogServiceNodes(r)
             | Self::HealthServiceChecks(r)
             | Self::HealthServiceNodes(r) => &r.datacenter,
@@ -279,6 +285,7 @@ impl Request {
             }),
             Self::StatusLeader(_)
             | Self::StatusPeers(_)
+            | Self::StatusRaftStats
             | Self::CatalogRegister(_)
             | Self::CatalogDeregister(_)
             | Self::CatalogListDatacenters(_)
@@ -353,6 +360,11 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
         Method::OperatorServerHealth => Request::OperatorServerHealth(decode_body(body)?),
         Method::OperatorAutopilotState => Request::OperatorAutopilotState(decode_body(body)?),
         Method::OperatorFeatureGateGet => Request::OperatorFeatureGateGet(decode_body(body)?),
+        Method::StatusRaftStats => {
+            // rpc.md §9.19: any body is answered; it is still decoded under the body budget.
+            decode_body::<serde::de::IgnoredAny>(body)?;
+            Request::StatusRaftStats
+        }
     })
 }
 

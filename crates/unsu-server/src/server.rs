@@ -28,10 +28,13 @@ use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_rpc::{Endpoints, LISTENER_BUDGET, RaftConnector, Request, dispatch_table};
-use unsu_structs::go::{GoTime, quote};
+use unsu_structs::RaftStats;
+use unsu_structs::go::duration::format_go;
+use unsu_structs::go::quote;
 
 use crate::coordinates::Pending;
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
+use crate::health::HealthState;
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::propose::ProposeError;
 use crate::raft::{HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
@@ -287,6 +290,22 @@ pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
         .create(dir)
 }
 
+/// The dialer of outgoing Raft connections.
+fn raft_connector<N: Net>(net: N, opts: &ServerOptions) -> RaftConnector<N> {
+    RaftConnector {
+        net,
+        // ruling: M4c-Q45: outgoing Raft always uses TLS when it is configured;
+        // `RaftConnector` writes the 0x03 byte.
+        tls: opts.tls.as_ref().map(|t| ClientTls {
+            byte: None,
+            config: Arc::clone(&t.client),
+            server_name: t.server_name.clone(),
+        }),
+        // The peer's listener closes a slower handshake anyway (rpc.md §8.1).
+        timeout: opts.config.limits.rpc_handshake_timeout,
+    }
+}
+
 /// openraft's config from the timings (ruling M4c-Q13, Q29).
 fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
     RaftConfig {
@@ -304,10 +323,6 @@ fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
     .validate()
     .map_err(|e| StartError::Raft(e.to_string()))
 }
-
-/// A leadership term, and by server ID its last health and when that last flipped (ruling
-/// M4c-Q137).
-pub(crate) type Stability = (Option<u64>, BTreeMap<u128, (bool, GoTime)>);
 
 /// A server: the Raft node over the state machine, and the RPC port. Clones share it.
 #[derive(Clone)]
@@ -353,9 +368,10 @@ pub(crate) struct Inner {
     pub(crate) listener_budget: Arc<Semaphore>,
     /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
-    /// The leadership term the map belongs to (`None` while not leading), and each server's
-    /// last health and when it last flipped (ruling M4c-Q137); emptied when the term changes.
-    pub(crate) stable_since: Mutex<Stability>,
+    /// When the Raft server started (ruling M4d-Q62).
+    pub(crate) raft_started: tokio::time::Instant,
+    /// The servers' health after the health loop's last tick (ruling M4d-Q53).
+    pub(crate) health: Mutex<HealthState>,
     /// The leadership transfers holding heartbeats paused (ruling M4c-Q139).
     pub(crate) heartbeat_pauses: Mutex<usize>,
     /// The `:authority` of the latest gRPC calls served here, for the tests.
@@ -428,20 +444,10 @@ impl Server {
         // ruling: M4c-Q53: peers are authenticated servers only with TLS and verify_server_hostname.
         .with_verified_peers(opts.tls.as_ref().is_some_and(|t| t.verify_server_hostname));
         let log = RedbLogStore::<TypeConfig>::open(raft_dir.join("raft.redb"))?;
-        let connector = RaftConnector {
-            net: net.clone(),
-            // ruling: M4c-Q45: outgoing Raft always uses TLS when it is configured;
-            // `RaftConnector` writes the 0x03 byte.
-            tls: opts.tls.as_ref().map(|t| ClientTls {
-                byte: None,
-                config: Arc::clone(&t.client),
-                server_name: t.server_name.clone(),
-            }),
-            // The peer's listener closes a slower handshake anyway (rpc.md §8.1).
-            timeout: cfg.limits.rpc_handshake_timeout,
-        };
+        let raft_started = tokio::time::Instant::now();
         // ruling: M4c-Q29.
-        let network = StreamNetworkFactory::new(connector).with_max_frame(UNSU_RAFT_FRAME);
+        let network = StreamNetworkFactory::new(raft_connector(net.clone(), &opts))
+            .with_max_frame(UNSU_RAFT_FRAME);
         let raft = Raft::new(
             opts.node_id,
             Arc::new(raft_config(&opts.timings)?),
@@ -470,7 +476,8 @@ impl Server {
             forward: Arc::new(forward),
             blocking_reply_budget: replies,
             last_contact: Mutex::new(None),
-            stable_since: Mutex::default(),
+            raft_started,
+            health: Mutex::default(),
             heartbeat_pauses: Mutex::new(0),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
@@ -649,6 +656,41 @@ impl Server {
         crate::coordinates::lock(&self.0.coordinates).len()
     }
 
+    /// The time since the last served `0x55` request; `None` before any (ruling M4c-Q62).
+    fn last_contact_age(&self) -> Option<Duration> {
+        let last = *self
+            .0
+            .last_contact
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        last.map(|t| t.elapsed())
+    }
+
+    /// The time since the last served `0x55` request, or since the Raft server started when
+    /// there was none (ruling M4d-Q62).
+    pub(crate) fn contact_age(&self) -> Duration {
+        self.last_contact_age()
+            .unwrap_or_else(|| self.0.raft_started.elapsed())
+    }
+
+    /// The `Status.RaftStats` reply (`rpc.md` §9.19; ruling M4d-Q52): openraft's
+    /// `last_log_index` (0 when none) and `current_term`, and [`last_contact_text`].
+    pub(crate) fn raft_stats(&self) -> RaftStats {
+        // Before the metrics are borrowed (final review I1).
+        let age = self.last_contact_age();
+        let (leads, last_index, last_term) = {
+            let m = self.0.raft.metrics();
+            let m = m.borrow();
+            let leads = m.state == ServerState::Leader;
+            (leads, m.last_log_index.unwrap_or(0), m.current_term)
+        };
+        RaftStats {
+            last_contact: last_contact_text(leads, age),
+            last_index,
+            last_term,
+        }
+    }
+
     /// Why the state machine halted, if it did (FSM-2, ruling M4c-Q26).
     #[must_use]
     pub fn halted(&self) -> Option<String> {
@@ -778,6 +820,16 @@ fn leadership(
         tx.send_replace(None);
     });
     rx
+}
+
+/// `LastContact` of `Status.RaftStats` (`rpc.md` §9.19): `0` on the leader, `never` before any
+/// contact (ruling M4d-Q62, amended), else the Go duration since the last one.
+pub(crate) fn last_contact_text(leads: bool, age: Option<Duration>) -> String {
+    match (leads, age) {
+        (true, _) => "0".to_owned(),
+        (false, None) => "never".to_owned(),
+        (false, Some(age)) => format_go(age),
+    }
 }
 
 /// ronin's rule: a leader leads once the first entry of its term is applied.

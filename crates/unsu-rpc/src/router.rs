@@ -96,6 +96,8 @@ pub enum Method {
     OperatorAutopilotState,
     /// `Operator.FeatureGateGet` (`rpc.md` §9.13).
     OperatorFeatureGateGet,
+    /// `Status.RaftStats` (`rpc.md` §9.19), the servers' health poll.
+    StatusRaftStats,
 }
 
 /// How a server answers a method (`rpc.md` §9.3, §9.4).
@@ -110,8 +112,8 @@ pub enum Class {
 }
 
 impl Method {
-    /// Every method, in `rpc.md` §5.1 order.
-    pub const ALL: [Self; 41] = [
+    /// Every method, in `rpc.md` §5.1 order, then `Status.RaftStats` (§9.19).
+    pub const ALL: [Self; 42] = [
         Self::StatusLeader,
         Self::StatusPeers,
         Self::CatalogRegister,
@@ -153,6 +155,7 @@ impl Method {
         Self::OperatorServerHealth,
         Self::OperatorAutopilotState,
         Self::OperatorFeatureGateGet,
+        Self::StatusRaftStats,
     ];
 
     /// The `ServiceMethod` name (`rpc.md` §5.1).
@@ -200,6 +203,7 @@ impl Method {
             Self::OperatorServerHealth => "Operator.ServerHealth",
             Self::OperatorAutopilotState => "Operator.AutopilotState",
             Self::OperatorFeatureGateGet => "Operator.FeatureGateGet",
+            Self::StatusRaftStats => "Status.RaftStats",
         }
     }
 
@@ -207,9 +211,10 @@ impl Method {
     #[must_use]
     pub fn class(self) -> Class {
         match self {
-            // ruling: M4c-Q96, Q131: both `ListDatacenters` too.
+            // ruling: M4c-Q96, Q131: both `ListDatacenters` too; M4d-Q52: `Status.RaftStats`.
             Self::StatusLeader
             | Self::StatusPeers
+            | Self::StatusRaftStats
             | Self::CatalogListDatacenters
             | Self::CoordinateListDatacenters => Class::Status,
             Self::CatalogListNodes

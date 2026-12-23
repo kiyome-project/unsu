@@ -18,8 +18,9 @@ use support::{Calls, LEADER, Stub, TICK, peers, reply, session, stub};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_rpc::{
-    Class, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions, Request, RpcRouter, decode_body,
-    encode_reply, parse_method, session_config, status_leader_reply, status_peers_reply,
+    BODY_MAX_ELEMENTS, Class, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions, Request,
+    RpcRouter, decode_body, decode_request, encode_reply, parse_method, session_config,
+    status_leader_reply, status_peers_reply,
 };
 use unsu_structs::{DCSpecificRequest, KeyRequest, PreparedQueryExecuteRequest};
 
@@ -135,11 +136,6 @@ async fn rpc_layer_errors_match_section_9_2() {
             "PreparedQuery.Nope",
             "rpc: can't find method PreparedQuery.Nope",
         ),
-        // rpc.md §8.3: a server-to-server method; ruling M4c-Q20: unsu does not serve it.
-        (
-            "Status.RaftStats",
-            "rpc: can't find method Status.RaftStats",
-        ),
     ];
     for (seq, (sm, text)) in (1..).zip(cases) {
         let (_client, mut s) = stream().await;
@@ -154,6 +150,11 @@ async fn rpc_layer_errors_match_section_9_2() {
     }
     assert_eq!(parse_method("Status.Leader"), Ok(Method::StatusLeader));
     assert_eq!(parse_method("Status.Peers"), Ok(Method::StatusPeers));
+    // rpc.md §9.19, ruling M4d-Q52: served since M4d-2.
+    assert_eq!(
+        parse_method("Status.RaftStats"),
+        Ok(Method::StatusRaftStats)
+    );
 }
 
 // req: WIRE-007
@@ -251,7 +252,8 @@ async fn status_replies_match_section_9_3() {
 }
 
 // req: WIRE-004
-// rpc.md §5.1: the 41 methods unsu serves after Task 31, each parsed back from its name.
+// rpc.md §5.1: the 41 methods unsu serves after Task 31, and `Status.RaftStats` (§9.19, M4d-2),
+// each parsed back from its name.
 #[test]
 fn every_method_name_parses_back() {
     let names = Method::ALL.map(Method::name);
@@ -299,6 +301,7 @@ fn every_method_name_parses_back() {
             "Operator.ServerHealth",
             "Operator.AutopilotState",
             "Operator.FeatureGateGet",
+            "Status.RaftStats",
         ]
     );
     for m in Method::ALL {
@@ -355,6 +358,8 @@ fn method_classes_follow_section_9_4() {
         (OperatorServerHealth, Class::Read),
         (OperatorAutopilotState, Class::Read),
         (OperatorFeatureGateGet, Class::Read),
+        // ruling: M4d-Q52: answered by any server, never forwarded.
+        (StatusRaftStats, Class::Status),
     ];
     assert_eq!(want.map(|(m, _)| m), Method::ALL);
     for (m, class) in want {
@@ -411,6 +416,38 @@ async fn requests_reach_the_endpoint_typed() {
     );
     assert_eq!(request.datacenter(), "");
     assert_eq!(*raw, body);
+}
+
+// req: WIRE-004, RFT-005
+// rpc.md §9.19, ruling M4d-Q52: any body under the budget is accepted and ignored, so the call
+// is never refused for another datacenter, and it carries no read options.
+#[test]
+fn raft_stats_ignores_its_body() {
+    let other = [&[0x81, 0xaa][..], b"Datacenter", &[0xa5], b"other"].concat();
+    for body in [
+        &[0xc0][..],
+        &[0x80],
+        &other,
+        &[0xa3, b'a', b'b', b'c'],
+        &[0x92, 0x01, 0xc3],
+    ] {
+        let request = decode_request(Method::StatusRaftStats, body).unwrap();
+        assert_eq!(request, Request::StatusRaftStats, "{body:x?}");
+        assert_eq!(request.method(), Method::StatusRaftStats);
+        assert_eq!(request.datacenter(), "");
+        assert_eq!(request.read_options(), None);
+    }
+    // rpc.md §9.2: a body that does not decode still ends the stream.
+    let e = decode_request(Method::StatusRaftStats, &[0x81]).unwrap_err();
+    assert!(e.end_stream, "{e:?}");
+    // ruling: M4c-Q21: the body budget holds.
+    let mut wide = vec![0xdd];
+    wide.extend(u32::try_from(BODY_MAX_ELEMENTS + 1).unwrap().to_be_bytes());
+    wide.resize(
+        wide.len() + usize::try_from(BODY_MAX_ELEMENTS).unwrap() + 1,
+        0xc0,
+    );
+    assert!(decode_request(Method::StatusRaftStats, &wide).is_err());
 }
 
 // req: WIRE-004, PQ-001
@@ -545,6 +582,7 @@ async fn nil_body_is_the_default_request() {
         Request::OperatorServerHealth(Box::default()),
         Request::OperatorAutopilotState(Box::default()),
         Request::OperatorFeatureGateGet(Box::default()),
+        Request::StatusRaftStats,
     ];
     let (_client, mut s, stub) = recorded().await;
     for (seq, m) in (1..).zip(Method::ALL) {

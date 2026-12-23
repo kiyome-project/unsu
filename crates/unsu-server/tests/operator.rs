@@ -1,8 +1,7 @@
 //! `Operator.RaftGetConfiguration`, `RaftRemovePeerByID`, `RaftRemovePeerByAddress`,
 //! `AutopilotGetConfiguration`, `AutopilotSetConfiguration` and `FeatureGateGet` on three
-//! servers, and `ServerHealth` and `AutopilotState` (`rpc.md` §5.1, §9.12, §9.13, §9.16 m, n,
-//! §9.17 p, q, w; `http-api.md` §7.3, §7.4; `server.md` §9.2, §9.3; rulings M4c-Q27, Q40, Q97
-//! to Q99, Q108, Q137).
+//! servers (`rpc.md` §5.1, §9.12, §9.13, §9.16 n, §9.17 p, q; `http-api.md` §7.3, §7.4; rulings
+//! M4c-Q27, Q40, Q97 to Q99). `ServerHealth` and `AutopilotState` are in `tests/autopilot.rs`.
 
 #![allow(
     clippy::unwrap_used,
@@ -13,21 +12,16 @@
 
 mod support;
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
-use kiyome_codec::Value;
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::de::DeserializeOwned;
-use support::{Cluster, Opts, Result, TICK, addr, enc, kv_set, node_id, raw, rpc, sim, wait_until};
+use support::{Cluster, Opts, Result, TICK, addr, enc, node_id, raw, rpc, sim, wait_until};
 use tokio::time::Instant;
-use unsu_state::KvRead as _;
-use unsu_structs::go::GoTime;
 use unsu_structs::{
-    AutopilotConfig, AutopilotHealthReply, AutopilotServerHealth, AutopilotSetConfigRequest,
-    AutopilotStateReply, DCSpecificRequest, FeatureGate, FeatureGateGetRequest,
-    FeatureGateGetResponse, RaftConfigurationResponse, RaftRemovePeerRequest, SystemMetadataEntry,
-    SystemMetadataRequest,
+    AutopilotConfig, AutopilotSetConfigRequest, DCSpecificRequest, FeatureGate,
+    FeatureGateGetRequest, FeatureGateGetResponse, RaftConfigurationResponse,
+    RaftRemovePeerRequest, SystemMetadataEntry, SystemMetadataRequest,
 };
 
 /// rpc.md §9.4: the follower's one prefix.
@@ -35,8 +29,6 @@ const PREFIX: &str = "rpc error making call: ";
 /// "At once", through a follower that forwards.
 const AT_ONCE: Duration = Duration::from_millis(50);
 const SECOND: i64 = 1_000_000_000;
-/// openraft's heartbeat at `raft_multiplier` 1 (ruling M4c-Q13).
-const HEARTBEAT: Duration = Duration::from_millis(100);
 
 fn de<T: DeserializeOwned>(body: &[u8]) -> T {
     kiyome_codec::from_slice(body).unwrap()
@@ -607,311 +599,4 @@ fn feature_gate_get_blocks_on_its_index() {
         Ok(())
     });
     sim.run().unwrap();
-}
-
-/// `Operator.ServerHealth` on host `i`: the reply as decoded, and as a generic value for its
-/// keys and formats.
-async fn health(i: usize, stale: bool) -> (AutopilotHealthReply, Value) {
-    let body = rpc(&addr(i), "Operator.ServerHealth", &dc(stale))
-        .await
-        .unwrap();
-    (de(&body), de(&body))
-}
-
-/// The keys of a map value, in wire order.
-fn keys(v: &Value) -> Vec<&str> {
-    match v {
-        Value::Map(pairs) => pairs.iter().map(|(k, _)| k.as_str().unwrap()).collect(),
-        other => panic!("not a map: {other:?}"),
-    }
-}
-
-/// The entry of host `h` in a health reply.
-fn entry_of(reply: &AutopilotHealthReply, h: usize) -> &AutopilotServerHealth {
-    let servers = reply.servers.as_ref().unwrap();
-    servers.iter().find(|s| s.id == id(h)).unwrap()
-}
-
-/// The `StableSince` of each entry, by ID.
-fn stable(reply: &AutopilotHealthReply) -> BTreeMap<String, GoTime> {
-    let servers = reply.servers.as_ref().unwrap();
-    servers
-        .iter()
-        .map(|s| (s.id.clone(), s.stable_since))
-        .collect()
-}
-
-/// rpc.md §9.17 w: the twelve keys of an `Operator.ServerHealth` entry.
-const HEALTH_KEYS: [&str; 12] = [
-    "Address",
-    "Healthy",
-    "ID",
-    "LastContact",
-    "LastIndex",
-    "LastTerm",
-    "Leader",
-    "Name",
-    "SerfStatus",
-    "StableSince",
-    "Version",
-    "Voter",
-];
-
-/// Advances every running host's clock by `d` while `d` passes.
-async fn pass(c: &Cluster, d: Duration) {
-    tokio::time::sleep(d).await;
-    for i in c.all() {
-        c.clock(i).advance(d);
-    }
-}
-
-/// With `MaxTrailingLogs` 0, crashes follower `f` and writes one key; returns once `live`, the
-/// other follower, has it.
-async fn trail(c: &Cluster, leader: usize, f: usize, live: usize) -> Result {
-    let zero = AutopilotConfig {
-        max_trailing_logs: 0,
-        ..defaults()
-    };
-    assert!(!set_autopilot(leader, false, zero).await);
-    c.crash(f);
-    wait_until("the crash", || c.server(f).is_none()).await?;
-    c.propose(&[leader], kv_set("trail", b"x".to_vec())).await?;
-    wait_until("the live follower to apply the write", || {
-        c.server(live)
-            .is_some_and(|s| s.reader().snapshot().kv_get("trail").0.is_some())
-    })
-    .await
-}
-
-// req: WIRE-004, RFT-005
-#[test]
-fn server_health_matches_section_9_17_w() {
-    let mut sim = sim(60);
-    let c = Cluster::start(&mut sim, 3, &named());
-    sim.client("test", async move {
-        let (leader, _) = up(&c).await?;
-        let (reply, raw) = health(leader, false).await;
-        // rpc.md §9.17 w, §5.1: these keys only, no query meta.
-        assert_eq!(keys(&raw), ["FailureTolerance", "Healthy", "Servers"]);
-        assert_eq!((reply.failure_tolerance, reply.healthy), (1, true));
-        let Some(Value::Array(entries)) = raw.get("Servers") else {
-            panic!("{raw:?}")
-        };
-        assert_eq!(entries.len(), 3);
-        for e in entries {
-            assert_eq!(keys(e), HEALTH_KEYS);
-            // rpc.md §9.17 w: the 15-byte binary time with zone bytes `00 00`.
-            let Some(Value::Raw(since)) = e.get("StableSince") else {
-                panic!("{e:?}")
-            };
-            assert_eq!(since.len(), 15);
-            assert_eq!(since[13..], [0, 0]);
-        }
-        for h in c.all() {
-            let s = entry_of(&reply, h);
-            assert!(uuid::Uuid::parse_str(&s.id).is_ok(), "{}", s.id);
-            // rpc.md §9.17 w: SerfStatus 1 for alive; ruling M4c-Q137: OQ-03's version.
-            assert_eq!((s.serf_status, s.version.as_str()), (1, "2.1.1"));
-            assert!(s.voter && s.healthy, "{s:?}");
-            assert_eq!(s.address, addr(h));
-            assert_eq!(s.leader, h == leader);
-            // ruling M4c-Q97: the answering server's own name only.
-            let name = if h == leader {
-                format!("s{h}")
-            } else {
-                String::new()
-            };
-            assert_eq!(s.name, name);
-        }
-        assert_eq!(entry_of(&reply, leader).last_contact, 0);
-        Ok(())
-    });
-    sim.run().unwrap();
-}
-
-// req: WIRE-004, RFT-005
-#[test]
-fn autopilot_state_matches_section_9_16_m() {
-    let mut sim = sim(60);
-    let c = Cluster::start(&mut sim, 3, &named());
-    sim.client("test", async move {
-        let (leader, _) = up(&c).await?;
-        let body = rpc(&addr(leader), "Operator.AutopilotState", &dc(false)).await?;
-        let raw: Value = de(&body);
-        let reply: AutopilotStateReply = de(&body);
-        // rpc.md §9.16 m: six keys, `Ext` nil.
-        assert_eq!(
-            keys(&raw),
-            [
-                "Ext",
-                "FailureTolerance",
-                "Healthy",
-                "Leader",
-                "Servers",
-                "Voters"
-            ]
-        );
-        assert_eq!(raw.get("Ext"), Some(&Value::Nil));
-        assert_eq!((reply.failure_tolerance, reply.healthy), (1, true));
-        assert_eq!(reply.leader, id(leader));
-        // rpc.md §9.17 w: the leader first.
-        let voters = reply.voters.unwrap();
-        assert_eq!(voters.len(), 3);
-        assert_eq!(voters[0], id(leader));
-        let servers = reply.servers.unwrap();
-        assert_eq!(servers.len(), 3);
-        for h in c.all() {
-            let s = &servers[&id(h)];
-            let state = if h == leader { "leader" } else { "voter" };
-            assert_eq!(s.state, state);
-            let info = &s.server;
-            assert_eq!(
-                (info.id.as_str(), info.address.as_str()),
-                (id(h).as_str(), addr(h).as_str())
-            );
-            assert_eq!(info.is_leader, h == leader);
-            let meta = info.meta.as_ref().unwrap();
-            assert_eq!(meta.len(), 2);
-            assert_eq!(meta["consul-network-segment"], "");
-            assert_eq!(meta["consul-version"], "2.1.1");
-            assert_eq!(
-                (
-                    info.node_status.as_str(),
-                    info.node_type.as_str(),
-                    info.raft_version
-                ),
-                ("alive", "voter", 3)
-            );
-            assert_eq!(info.version, "2.1.1");
-            assert!(s.health.healthy);
-        }
-        assert_eq!(servers[&id(leader)].stats.last_contact, 0);
-        Ok(())
-    });
-    sim.run().unwrap();
-}
-
-// req: RFT-005
-#[test]
-fn server_health_counts_failure_tolerance() {
-    let mut sim = sim(60);
-    let c = Cluster::start(&mut sim, 3, &named());
-    let cc = c.clone();
-    sim.client("test", async move {
-        let (leader, followers) = up(&c).await?;
-        // server.md §9.2: a server trailing by more than `MaxTrailingLogs` is unhealthy;
-        // §9.3: 2 healthy voters of 3 leave no tolerance.
-        trail(&c, leader, followers[0], followers[1]).await?;
-        let (reply, _) = health(leader, false).await;
-        assert!(!entry_of(&reply, followers[0]).healthy);
-        assert!(entry_of(&reply, followers[1]).healthy);
-        assert_eq!((reply.healthy, reply.failure_tolerance), (false, 0));
-        Ok(())
-    });
-    cc.run(&mut sim);
-
-    let mut sim = support::sim(60);
-    let c = Cluster::start(&mut sim, 1, &Opts::default());
-    sim.client("test", async move {
-        c.started().await?;
-        c.wait_leader(&[1]).await?;
-        // server.md §9.3: 1 healthy voter of 1, quorum 1. A pool of its own: `rpc`'s outlives
-        // the first simulation.
-        let reply: AutopilotHealthReply = support::call(&addr(1), "Operator.ServerHealth").await;
-        assert_eq!((reply.healthy, reply.failure_tolerance), (true, 0));
-        Ok(())
-    });
-    sim.run().unwrap();
-}
-
-// req: WIRE-004, RFT-005
-#[test]
-fn stale_server_health_on_a_follower_is_its_own() {
-    let mut sim = sim(60);
-    let c = Cluster::start(&mut sim, 3, &named());
-    sim.client("test", async move {
-        let (leader, followers) = up(&c).await?;
-        let f = followers[0];
-        let flags = |r: &AutopilotHealthReply| {
-            let leads: Vec<bool> = c.all().iter().map(|h| entry_of(r, *h).leader).collect();
-            (r.failure_tolerance, leads)
-        };
-        // rpc.md §9.17 w: a default call on a follower is the leader's reply.
-        let (on_leader, _) = health(leader, false).await;
-        let (forwarded, _) = health(f, false).await;
-        assert_eq!(flags(&forwarded), flags(&on_leader));
-        assert_eq!(entry_of(&forwarded, leader).name, format!("s{leader}"));
-        // ruling M4c-Q108: a stale call is answered by the follower, from its own view.
-        turmoil::hold(support::host(leader), support::host(f));
-        tokio::time::sleep(3 * HEARTBEAT).await;
-        let (stale, _) = health(f, true).await;
-        turmoil::release(support::host(leader), support::host(f));
-        assert_eq!(entry_of(&stale, f).name, format!("s{f}"));
-        assert_eq!(entry_of(&stale, leader).name, "");
-        assert!(entry_of(&stale, leader).leader);
-        // ruling M4c-Q62: the time since this follower last heard from the leader.
-        let contact = entry_of(&stale, leader).last_contact;
-        assert!(
-            contact >= 3 * i64::try_from(HEARTBEAT.as_nanos())?,
-            "{contact}"
-        );
-        Ok(())
-    });
-    sim.run().unwrap();
-}
-
-// req: RFT-005, ARC-7
-#[test]
-fn stable_since_moves_only_when_health_flips() {
-    let mut sim = sim(60);
-    let c = Cluster::start(&mut sim, 3, &named());
-    let cc = c.clone();
-    sim.client("test", async move {
-        let (leader, followers) = up(&c).await?;
-        // ruling M4c-Q137: set when first seen, kept while the health holds.
-        let first = stable(&health(leader, false).await.0);
-        pass(&c, Duration::from_secs(5)).await;
-        let second = stable(&health(leader, false).await.0);
-        assert_eq!(first, second);
-        pass(&c, Duration::from_secs(5)).await;
-        trail(&c, leader, followers[0], followers[1]).await?;
-        let third = stable(&health(leader, false).await.0);
-        assert!(
-            third[&id(followers[0])].sec > second[&id(followers[0])].sec,
-            "{third:?}"
-        );
-        for h in [leader, followers[1]] {
-            assert_eq!(third[&id(h)], second[&id(h)]);
-        }
-        Ok(())
-    });
-    cc.run(&mut sim);
-}
-
-// req: RFT-005, ARC-7
-#[test]
-fn new_leader_starts_stable_since_afresh() {
-    let mut sim = sim(60);
-    let c = Cluster::start(&mut sim, 3, &named());
-    let cc = c.clone();
-    sim.client("test", async move {
-        let (leader, followers) = up(&c).await?;
-        // ruling M4c-Q108: each follower keeps times of its own view first.
-        let mut before = BTreeMap::new();
-        for f in &followers {
-            before.insert(*f, stable(&health(*f, true).await.0));
-        }
-        pass(&c, Duration::from_secs(5)).await;
-        c.crash(leader);
-        let new = c.wait_leader(&followers).await?;
-        // ruling M4c-Q137: a new leader starts from an empty state (server.md §9.2), so even
-        // its own entry, healthy throughout, is stable from now.
-        let after = stable(&health(new, false).await.0);
-        for h in &followers {
-            let (was, now) = (before[&new][&id(*h)], after[&id(*h)]);
-            assert_eq!(now.sec, was.sec + 5, "s{h}");
-        }
-        Ok(())
-    });
-    cc.run(&mut sim);
 }

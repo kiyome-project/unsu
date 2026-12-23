@@ -115,6 +115,10 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
                 t.token.clone(),
             )
         });
+        spawn(&ctx.state, &l, t, "autopilot-config", {
+            let s = &ctx.server;
+            crate::autopilot::run_config(s.clone(), Arc::clone(&s.0.clock), t.token.clone())
+        });
         spawn(&ctx.state, &l, t, "coordinates", {
             let s = &ctx.server;
             crate::coordinates::run(

@@ -14,6 +14,7 @@ use unsu_config::Config;
 
 use crate::bootstrap::{ExpectCtx, expect};
 use crate::gossip::{GossipOptions, Membership, gossip_options};
+use crate::health;
 use crate::join::retry_join;
 use crate::leader::{LeaderCtx, LeaderState, Members, leader_loop};
 use crate::server::{Bootstrap, Server, ServerOptions, StartError};
@@ -162,6 +163,18 @@ impl<T: Transport> ServerNode<T> {
         };
         let l = leader.clone();
         drop(leader.spawn(|_| leader_loop(ctx, l)));
+        // ruling: M4d-Q53: on every server, under the `leader` child but in no term; it drops
+        // its pool clone when it ends (ruling M4d-Q31).
+        let (s, lan) = (
+            server.clone(),
+            Arc::clone(membership.lan()) as Arc<dyn Members>,
+        );
+        let (clock, interval) = (Arc::clone(env.clock()), health::interval(s.0.config.dev));
+        drop(
+            leader.spawn(|stop| {
+                health::health_loop(s.clone(), Arc::new(s), lan, clock, interval, stop)
+            }),
+        );
         let bootstrap = root.child("bootstrap");
         if opts.expect >= 2 {
             let ctx = ExpectCtx {
