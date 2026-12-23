@@ -106,10 +106,18 @@
 //!   ceiling (16 GiB of `state.bin`, 2^28 elements, and a staging of at most 4 GiB), not to the
 //!   node's own `limits.restore_*`, and its receive buffer to the archive's bound plus one
 //!   staging, about 20 GiB. A cluster without verified TLS whose state grows
-//!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26). A
-//!   restore accepted at or near the ceiling can re-encode above `APPLY_RESTORE_LIMITS` in the
-//!   leader's own snapshot, so such a follower halts at its next install; keep
-//!   `limits.restore_*` below the ceiling.
+//!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26).
+//!   `limits.restore_*` are bounded by `RESTORE_USER_MAX_BYTES` (8 GiB) and
+//!   `RESTORE_USER_MAX_ELEMENTS` (2^23) (ruling M4d-Q58). Measured per restore unit, a
+//!   restored record saved again grows to at most 20.6 units and by at most 204 bytes
+//!   (`REENCODE_UNIT_GROWTH` 32, `REENCODE_EXTRA_BYTES_PER_UNIT` 256), so a restore within the
+//!   user bounds whose records each grow so re-encodes within `APPLY_RESTORE_LIMITS`. Two
+//!   growths are not per unit: each service and check record of a node repeats the node's
+//!   fields (its name, `NodeMeta`, `TaggedAddresses`), so a node with large fields and many
+//!   checks grows with their product, and a service restored without an `ID` takes its name,
+//!   doubling that string. Such a restore can still re-encode far above
+//!   `APPLY_RESTORE_LIMITS`: every server builds its next snapshot's `state.bin` in memory,
+//!   and a follower halts at its next install.
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to

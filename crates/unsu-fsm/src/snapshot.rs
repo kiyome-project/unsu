@@ -189,6 +189,35 @@ fn restore_record(r: &mut Restore, kind: u8, raw: &[u8]) -> Result<(), SnapshotE
     Ok(())
 }
 
+/// Charges the record `raw` of type `kind` to `budget`, a part of `limit`: 1, plus its
+/// elements under the rules of `kiyome_codec::Options::max_elements`. Allocates nothing.
+fn charge(kind: u8, raw: &[u8], budget: &mut Budget, limit: u64) -> Result<(), SnapshotError> {
+    // ruling: M4c-Q9 (amended): each record costs one unit besides its elements, so records of
+    // scalars (an opaque `nil`) are counted too.
+    let Some(left) = budget.remaining().checked_sub(1) else {
+        return Err(SnapshotError::Budget { limit });
+    };
+    *budget = Budget::new(left);
+    kiyome_codec::from_slice_partial_budget::<IgnoredAny>(raw, budget).map_err(|source| {
+        match source {
+            kiyome_codec::Error::Budget { .. } => SnapshotError::Budget { limit },
+            source => SnapshotError::Decode { kind, source },
+        }
+    })?;
+    Ok(())
+}
+
+/// One record's cost under the restore element budget ([`RestoreLimits::max_elements`]): 1,
+/// plus its elements (ruling M4c-Q9). `kind` is the record type, `raw` its msgpack value.
+///
+/// # Errors
+/// [`SnapshotError::Decode`] if `raw` is not a msgpack value.
+pub fn restore_units(kind: u8, raw: &[u8]) -> Result<u64, SnapshotError> {
+    let mut budget = Budget::new(u64::MAX);
+    charge(kind, raw, &mut budget, u64::MAX)?;
+    Ok(u64::MAX - budget.remaining())
+}
+
 /// Appends one record of `kind` holding `value`.
 fn put<T: Serialize>(bin: &mut Vec<u8>, kind: MessageType, value: &T) -> Result<(), SnapshotError> {
     let raw = kiyome_codec::to_vec_with(value, Options::consul()).map_err(SnapshotError::Encode)?;
@@ -387,25 +416,10 @@ pub fn prepare_restore<R: Read>(
     }
     // ruling: M4c-Q9; this pass allocates nothing, so a state too large to decode is refused
     // before any record is.
-    let limit = limits.max_elements;
-    let mut budget = Budget::new(limit);
+    let mut budget = Budget::new(limits.max_elements);
     for rec in records.clone() {
         let rec = rec?;
-        // ruling: M4c-Q9 (amended): each record costs one unit besides its elements, so
-        // records of scalars (an opaque `nil`) are counted too.
-        let Some(left) = budget.remaining().checked_sub(1) else {
-            return Err(SnapshotError::Budget { limit });
-        };
-        budget = Budget::new(left);
-        kiyome_codec::from_slice_partial_budget::<IgnoredAny>(rec.raw, &mut budget).map_err(
-            |source| match source {
-                kiyome_codec::Error::Budget { .. } => SnapshotError::Budget { limit },
-                source => SnapshotError::Decode {
-                    kind: rec.kind,
-                    source,
-                },
-            },
-        )?;
+        charge(rec.kind, rec.raw, &mut budget, limits.max_elements)?;
     }
     let mut restore = Restore::new();
     for rec in records {

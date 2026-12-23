@@ -145,6 +145,35 @@ pub const RESTORE_MAX_BYTES_CEILING: u64 = 16 << 30;
 /// (ruling M4c-Q115).
 pub const RESTORE_MAX_ELEMENTS_CEILING: u64 = 1 << 28;
 
+/// The most restore units a restored record re-encodes to per unit it costs, when the state
+/// is saved again: the maximum `unsu-fsm`'s `tests/reencode.rs` measures (20.6, a Register
+/// record's `Checks`, each saved as a record of its own), rounded up to the next power of two
+/// (ruling M4d-Q58).
+pub const REENCODE_UNIT_GROWTH: u64 = 32;
+
+/// The most bytes a restored record grows by per restore unit it costs, when the state is
+/// saved again: measured as [`REENCODE_UNIT_GROWTH`] (203.4, the same probe) and rounded up
+/// (ruling M4d-Q58).
+pub const REENCODE_EXTRA_BYTES_PER_UNIT: u64 = 256;
+
+/// The largest `limits.restore_max_bytes`, 8 GiB (ruling M4d-Q58).
+pub const RESTORE_USER_MAX_BYTES: u64 = 8 << 30;
+
+/// The largest `limits.restore_max_elements`: the largest power of two `n` for which a restore
+/// of `n` units and [`RESTORE_USER_MAX_BYTES`] re-encodes within [`RESTORE_MAX_ELEMENTS_CEILING`]
+/// and [`RESTORE_MAX_BYTES_CEILING`] (ruling M4d-Q58).
+pub const RESTORE_USER_MAX_ELEMENTS: u64 = {
+    let by_units = RESTORE_MAX_ELEMENTS_CEILING / REENCODE_UNIT_GROWTH;
+    let by_bytes =
+        (RESTORE_MAX_BYTES_CEILING - RESTORE_USER_MAX_BYTES) / REENCODE_EXTRA_BYTES_PER_UNIT;
+    let n = if by_units < by_bytes {
+        by_units
+    } else {
+        by_bytes
+    };
+    1 << n.ilog2()
+};
+
 /// `limits` (config.md §5.7; the restore keys are ruling M4c-Q10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -160,7 +189,8 @@ pub struct Limits {
     pub txn_max_req_len: u64,
     /// `restore_max_bytes`, `1 << 30` (unsu only).
     pub restore_max_bytes: u64,
-    /// `restore_max_elements`, `1 << 22` (unsu only).
+    /// `restore_max_elements`, the smaller of `1 << 22` and [`RESTORE_USER_MAX_ELEMENTS`] (unsu
+    /// only).
     pub restore_max_elements: u64,
 }
 
@@ -283,7 +313,7 @@ impl Tree {
         self.int(path).map_or(Ok(default), |v| narrow(path, v))
     }
 
-    /// As `num`, but a value above `max` fails (ruling M4c-Q115).
+    /// As `num`, but a value above `max` fails (rulings M4c-Q115, M4d-Q58).
     fn num_at_most(&self, path: &str, default: u64, max: u64) -> Result<u64, ConfigError> {
         let n: u64 = self.num(path, default)?;
         if n > max {
@@ -713,12 +743,12 @@ pub(crate) fn build(
             restore_max_bytes: t.num_at_most(
                 "limits.restore_max_bytes",
                 1 << 30,
-                RESTORE_MAX_BYTES_CEILING,
+                RESTORE_USER_MAX_BYTES,
             )?,
             restore_max_elements: t.num_at_most(
                 "limits.restore_max_elements",
-                1 << 22,
-                RESTORE_MAX_ELEMENTS_CEILING,
+                RESTORE_USER_MAX_ELEMENTS.min(1 << 22),
+                RESTORE_USER_MAX_ELEMENTS,
             )?,
         },
         session_ttl_min: t.dur("session_ttl_min")?,

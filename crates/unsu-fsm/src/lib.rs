@@ -20,5 +20,5 @@ mod snapshot;
 pub use apply::{Applied, ApplyError, Fsm, IGNORE_UNKNOWN_FLAG, MessageType};
 pub use snapshot::{
     DEFAULT_RESTORE_LIMITS, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SnapshotError,
-    prepare_restore, save_snapshot,
+    prepare_restore, restore_units, save_snapshot,
 };
