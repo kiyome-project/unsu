@@ -14,17 +14,18 @@ Configuration: conf/common.hcl; run.sh adds -node, -node-id, -bind and -bootstra
 run.sh ITEM RUN   ITEM limits | pernode; writes logs/ITEM-RUN.txt
   limits   node Meta (NodeMeta) and service Meta: number of pairs, key length, value length (doubled from 1 until a refusal,
            then bisected), key characters, reserved prefix, and values with two faults (the order of the checks); node
-           TaggedAddresses, Node and Address the same way. Paths: PUT /v1/catalog/register, PUT /v1/txn, Catalog.Register
+           TaggedAddresses (values too), Node and Address the same way, and the empty value. Paths: PUT /v1/catalog/register, PUT /v1/txn, Catalog.Register
            over 0x04; PUT /v1/agent/service/register for service Meta only, as a control
   pernode  1000 services and 1000 checks on one node; a txn whose second operation is refused; txns of 64, 65, 128 and 129
-           operations; HTTP bodies of 524288 and 524289 bytes
-m4d2_meta_probe.py  the probe; imports fixtures/wire/rpc-port/rpc_probe.py unchanged. Every write is read back, so "accepted" means
-                    stored as sent. <c*N> in a log stands for N equal characters; answers are cut at 400 characters
-teardown.sh         removes the containers m4d2m-* and the network unsu_m4d2m, and nothing else
+           operations (Node, KV set, and both alternating); HTTP bodies of 524288 and 524289 bytes
+m4d2_meta_probe.py  the probe; imports fixtures/wire/rpc-port/rpc_probe.py unchanged. In limits every write is read back, so "accepted"
+                    means stored as sent; pernode compares the 524288-byte bodies and otherwise counts the entries. <c*N> in a log stands for N equal characters; answers are cut at 400 characters
+teardown.sh         removes the containers m4d2m-* with their anonymous volumes, and the network unsu_m4d2m, and nothing else
 
 Runs: two of each item (limits-1, -2, pernode-1, -2), each on a fresh server; teardown.sh runs at the start and the end of every run.
-The two runs of an item are equal apart from times, ports and Raft indexes. Earlier trial takes, made while the probe was being
-written, are not kept.
+The two runs of an item are equal apart from times, ports and Raft indexes. All four were recorded again with the final probe
+after the fact review (it added the characters and empty values of Node, Address and TaggedAddresses, and the KV operations); what
+the first takes had shown came out the same. Earlier takes are not kept.
 
 Known limits:
 - Largest values tried: 32768 pairs, and 1 MiB strings over 0x04. "No refusal" means none up to there.

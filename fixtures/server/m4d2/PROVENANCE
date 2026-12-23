@@ -27,7 +27,7 @@ m4d2_probe.py     `raw` (m4d_probe.py's), `at` (raw calls at given times), `http
                   state, autopilot health and raft configuration over HTTP, and Operator.ServerHealth over 0x04, all on s1,
                   about every 0.3 s; a line set per change, then the last full answers); imports fixtures/server/m4d/m4d_probe.py,
                   fixtures/wire/rpc-port/rpc_probe.py and .../rpc-behaviour/m4c_probe.py, unchanged
-teardown.sh       removes the containers m4d2-* and the network unsu_m4d2, and nothing else
+teardown.sh       removes the containers m4d2-* (with their anonymous volumes) and the network unsu_m4d2, and nothing else
 
 Runs: two of each item (a-1, a-2, bc-1, bc-2), each on fresh containers; teardown.sh runs at the start and the end of every run.
 bc-1 was recorded again with the final script, whose c2 watch starts 3 s before the force-leave (the first take started it after

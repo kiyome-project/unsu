@@ -6,7 +6,8 @@ usage: m4d2_meta_probe.py HOST limits | pernode
 
 Write paths:  catalog  PUT /v1/catalog/register      txn   PUT /v1/txn, a Node or a Service operation (verb set)
               rpc      Catalog.Register over 0x04    agent PUT /v1/agent/service/register (service fields only, control)
-Every accepted write is read back and compared, so "accepted" means "stored as sent". A run of 20 or more equal
+In `limits` every write is read back and compared, so "accepted" means "stored as sent"; `pernode` reads back which entries
+are there. A run of 20 or more equal
 characters in an answer is printed as <c*N>.
 """
 from http.client import HTTPConnection
@@ -131,17 +132,17 @@ def pairs(n):
     return {f"k{i}": "v" for i in range(n)}
 
 
-def chars(path, field, val):
-    """Every printable ASCII character, some control and non-ASCII ones, in the middle of a key."""
+def chars(path, field, make, what="key characters"):
+    """Every printable ASCII character, some control and non-ASCII ones, in the middle of a key or value."""
     good, bad = "", {}
     for c in [chr(i) for i in range(32, 127)] + ["\t", "\n", "\x00", "\x7f", "é", "日"]:
-        ok, st, tx, _ = attempt(path, field, {f"a{c}b": val})
+        ok, st, tx, _ = attempt(path, field, make(f"a{c}b"))
         if ok:
             good += c
         else:
             bad[c] = f"{st}: {tx}"
-    print(f"== {path} {field} key characters a?b: accepted {good!r}\n   refused {''.join(bad)!r}")
-    for c in [c for c in ". é\n" if c in bad]:
+    print(f"== {path} {field} {what} a?b: accepted {good!r}\n   refused {''.join(bad)!r}")
+    for c in [c for c in " ./é\n" if c in bad]:
         print(f"   {c!r}: {bad[c]}")
     sys.stdout.flush()
 
@@ -170,15 +171,20 @@ def limits():
             bisect(p, field, "pairs", pairs, MAXPAIRS)
             bisect(p, field, "key length", lambda n: {"k" * n: "v"}, MAX)
             bisect(p, field, "value length", lambda n: {"k": "v" * n}, MAX)
-            chars(p, field, "v")
+            chars(p, field, lambda k: {k: "v"})
             cases(p, field, SINGLE)
     for p in ("catalog", "txn", "rpc"):
         bisect(p, "TaggedAddresses", "pairs", pairs, MAXPAIRS)
         bisect(p, "TaggedAddresses", "key length", lambda n: {"k" * n: ADDR}, MAX)
         bisect(p, "TaggedAddresses", "value length", lambda n: {"lan": "v" * n}, MAX)
-        chars(p, "TaggedAddresses", ADDR)
+        chars(p, "TaggedAddresses", lambda k: {k: ADDR})
+        chars(p, "TaggedAddresses", lambda v: {"lan": v}, "value characters")
+        cases(p, "TaggedAddresses", SINGLE)
         bisect(p, "Node", "length", lambda n: "n" * n, MAX)
         bisect(p, "Address", "length", lambda n: "h" * n, MAX)
+        for field in ("Node", "Address"):
+            chars(p, field, lambda v: v, "characters")
+            cases(p, field, [("empty", ""), ("one space", " "), ("quoted", '"a"')])
 
 
 def pernode():
@@ -199,16 +205,23 @@ def pernode():
         {"Node": "many", "CheckID": f"c{i}", "Name": f"c{i}", "Status": "passing"} for i in range(n)]})
     print(f"one catalog register with {n} Checks: HTTP {st}: {tx.strip()}; checks on the node: "
           f"{len(json.loads(http('GET', '/v1/health/node/many')[1]))}", flush=True)
-    for k in (64, 65, 128, 129):
-        st, tx = http("PUT", "/v1/txn", [{"Node": {"Verb": "set", "Node": {"Node": f"t{i}", "Address": ADDR}}} for i in range(k)])
-        print(f"txn of {k} Node operations: HTTP {st}: {tx.strip()[:200]}", flush=True)
+    node = lambda k, i: {"Node": {"Verb": "set", "Node": {"Node": f"t{k}-{i}", "Address": ADDR}}}  # noqa: E731
+    kv = lambda k, i: {"KV": {"Verb": "set", "Key": f"t{k}-{i}", "Value": "dg=="}}  # noqa: E731
+    for label, ops in (("Node", [node]), ("KV", [kv]), ("Node and KV", [node, kv])):  # the last: alternating
+        for k in (64, 65, 128, 129):
+            st, tx = http("PUT", "/v1/txn", [ops[i % len(ops)](f"{len(label)}-{k}", i) for i in range(k)])
+            pre = f"t{len(label)}-{k}-"
+            got = [n["Node"] for n in json.loads(http("GET", "/v1/catalog/nodes")[1]) if n["Node"].startswith(pre)]
+            got += json.loads(http("GET", f"/v1/kv/{pre}?keys")[1] or "[]")
+            print(f"txn of {k} {label} operations: HTTP {st}, stored {len(got)}: {tx.strip()[:200]}", flush=True)
     for size in (524288, 524289):  # the same body size on both HTTP paths
         for path, body in (("/v1/catalog/register", {"Node": "", "Address": ADDR}),
                            ("/v1/txn", [{"Node": {"Verb": "set", "Node": {"Node": "", "Address": ADDR}}}])):
             node = body if isinstance(body, dict) else body[0]["Node"]["Node"]
             node["Node"] = "n" * (size - len(json.dumps(body)))
             st, tx = http("PUT", path, body)
-            print(f"{path} with a body of {len(json.dumps(body))} bytes: HTTP {st}: {short(tx)[:300]}", flush=True)
+            print(f"{path} with a body of {len(json.dumps(body))} bytes: HTTP {st}, stored "
+                  f"{stored(path, node, None)}: {short(tx)[:300]}", flush=True)
 
 
 {"limits": limits, "pernode": pernode}[sys.argv[2]]()

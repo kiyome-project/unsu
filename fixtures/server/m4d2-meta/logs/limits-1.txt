@@ -1,4 +1,4 @@
-# 2026-12-23T14:02:24 item limits run 1, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+# 2026-12-23T14:11:54 item limits run 1, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
 == catalog Meta pairs: accepted up to 32768, no refusal (largest tried); tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]
    32768: HTTP 200, stored as sent: true
 == catalog Meta key length: accepted up to 524227, refused from 524228; tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 393216, 458752, 491520, 507904, 516096, 520192, 522240, 523264, 523776, 524032, 524160, 524224, 524226, 524227, 524228, 524232, 524240, 524256, 524288]
@@ -152,8 +152,9 @@
    513: HTTP 500, stored absent: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('k', '<v*513>'): Value is too long (limit: 512 characters)
 == catalog ServiceMeta key characters a?b: accepted '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz'
    refused ' !"#$%&\'()*+,./:;<=>?@[\\]^`{|}~\t\n\x00\x7fé日'
-   '.': HTTP 500: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters
    ' ': HTTP 500: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a b', 'v'): Key contains invalid characters
+   '.': HTTP 500: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters
+   '/': HTTP 500: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a/b', 'v'): Key contains invalid characters
    'é': HTTP 500: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('aéb', 'v'): Key contains invalid characters
    '\n': HTTP 500: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a
 b', 'v'): Key contains invalid characters
@@ -199,15 +200,16 @@ b', 'v'): Key contains invalid characters
    64: HTTP 200, stored as sent: {"Results":[{"Service":{"ID":"s1","Service":"s1","Tags":null,"Address":"","Meta":{"k0":"v","k1":"v","k10":"v","k11":"v","k12":"v","k13":"v","k14":"v","k15":"v","k16":"v","k17":"v","k18":"v","k19":"v","k2":"v","k20":"v","k21":"v","k22":"v","k23":"v","k24":"v","k25":"v","k26":"v","k27":"v","k28":"v","k29":"v","k3":"v","k30":"v","k31":"v","k32":"v","k33":"v","k34":"v","k35":"v","k36":"v","k37":"v","k
    65: HTTP 409, stored service absent, node present: {"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"}]}
 == txn ServiceMeta key length: accepted up to 128, refused from 129; tried [1, 2, 4, 8, 16, 32, 64, 128, 129, 130, 132, 136, 144, 160, 192, 256]
-   128: HTTP 200, stored as sent: {"Results":[{"Service":{"ID":"s1","Service":"s1","Tags":null,"Address":"","Meta":{"<k*128>":"v"},"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":1606,"ModifyIndex":1606}}],"Errors":null}
+   128: HTTP 200, stored as sent: {"Results":[{"Service":{"ID":"s1","Service":"s1","Tags":null,"Address":"","Meta":{"<k*128>":"v"},"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":1607,"ModifyIndex":1607}}],"Errors":null}
    129: HTTP 409, stored service absent, node present: {"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('<k*129>', 'v'): Key is too long (limit: 128 characters)"}]}
 == txn ServiceMeta value length: accepted up to 512, refused from 513; tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 513, 514, 516, 520, 528, 544, 576, 640, 768, 1024]
-   512: HTTP 200, stored as sent: {"Results":[{"Service":{"ID":"s1","Service":"s1","Tags":null,"Address":"","Meta":{"k":"<v*512>"},"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":1660,"ModifyIndex":1660}}],"Errors":null}
+   512: HTTP 200, stored as sent: {"Results":[{"Service":{"ID":"s1","Service":"s1","Tags":null,"Address":"","Meta":{"k":"<v*512>"},"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":1661,"ModifyIndex":1661}}],"Errors":null}
    513: HTTP 409, stored service absent, node present: {"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('k', '<v*513>'): Value is too long (limit: 512 characters)"}]}
 == txn ServiceMeta key characters a?b: accepted '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz'
    refused ' !"#$%&\'()*+,./:;<=>?@[\\]^`{|}~\t\n\x00\x7fé日'
-   '.': HTTP 409: {"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters"}]}
    ' ': HTTP 409: {"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a b', 'v'): Key contains invalid characters"}]}
+   '.': HTTP 409: {"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters"}]}
+   '/': HTTP 409: {"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a/b', 'v'): Key contains invalid characters"}]}
    'é': HTTP 409: {"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('aéb', 'v'): Key contains invalid characters"}]}
    '\n': HTTP 409: {"Results":null,"Errors":[{"OpIndex":0,"What":"Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a\nb', 'v'): Key contains invalid characters"}]}
 == txn ServiceMeta empty key
@@ -259,8 +261,9 @@ b', 'v'): Key contains invalid characters
    513: RPC Error, stored absent: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('k', '<v*513>'): Value is too long (limit: 512 characters)
 == rpc ServiceMeta key characters a?b: accepted '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz'
    refused ' !"#$%&\'()*+,./:;<=>?@[\\]^`{|}~\t\n\x00\x7fé日'
-   '.': RPC Error: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters
    ' ': RPC Error: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a b', 'v'): Key contains invalid characters
+   '.': RPC Error: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters
+   '/': RPC Error: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a/b', 'v'): Key contains invalid characters
    'é': RPC Error: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('aéb', 'v'): Key contains invalid characters
    '\n': RPC Error: failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('a
 b', 'v'): Key contains invalid characters
@@ -313,8 +316,9 @@ b', 'v'): Key contains invalid characters
    513: HTTP 400, stored absent: Invalid Service Meta: Couldn't load metadata pair ('k', '<v*513>'): Value is too long (limit: 512 characters)
 == agent ServiceMeta key characters a?b: accepted '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz'
    refused ' !"#$%&\'()*+,./:;<=>?@[\\]^`{|}~\t\n\x00\x7fé日'
-   '.': HTTP 400: Invalid Service Meta: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters
    ' ': HTTP 400: Invalid Service Meta: Couldn't load metadata pair ('a b', 'v'): Key contains invalid characters
+   '.': HTTP 400: Invalid Service Meta: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters
+   '/': HTTP 400: Invalid Service Meta: Couldn't load metadata pair ('a/b', 'v'): Key contains invalid characters
    'é': HTTP 400: Invalid Service Meta: Couldn't load metadata pair ('aéb', 'v'): Key contains invalid characters
    '\n': HTTP 400: Invalid Service Meta: Couldn't load metadata pair ('a
 b', 'v'): Key contains invalid characters
@@ -366,28 +370,140 @@ b', 'v'): Key contains invalid characters
    524219: HTTP 413, stored absent: Request body too large, max size: 524288 bytes
 == catalog TaggedAddresses key characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
    refused ''
+== catalog TaggedAddresses value characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
+   refused ''
+== catalog TaggedAddresses empty key
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses empty value
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses key consul-x
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses key consul-
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses key consul-version
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses key consul
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses key consul_x
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses key Consul-x
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses key rfc1035-x
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses value of 512 e-acute (1024 bytes)
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses value of 256 e-acute (512 bytes)
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses value of 257 e-acute (514 bytes)
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses value with newline and NUL
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses 65 pairs, one with a bad key
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses bad key of 129 characters
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses bad key, value of 513
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses reserved key of 129 characters
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses reserved key with a bad character
+   HTTP 200, stored as sent: true
+== catalog TaggedAddresses reserved key, value of 513
+   HTTP 200, stored as sent: true
 == catalog Node length: accepted up to 524252, refused from 524253; tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 393216, 458752, 491520, 507904, 516096, 520192, 522240, 523264, 523776, 524032, 524160, 524224, 524240, 524248, 524252, 524253, 524254, 524256, 524288]
    524252: HTTP 200, stored as sent: true
    524253: HTTP 413, stored absent: Request body too large, max size: 524288 bytes
 == catalog Address length: accepted up to 524259, refused from 524260; tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 393216, 458752, 491520, 507904, 516096, 520192, 522240, 523264, 523776, 524032, 524160, 524224, 524256, 524258, 524259, 524260, 524264, 524272, 524288]
    524259: HTTP 200, stored as sent: true
    524260: HTTP 413, stored absent: Request body too large, max size: 524288 bytes
+== catalog Node characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
+   refused ''
+== catalog Node empty
+   HTTP 500, stored absent: Must provide node
+== catalog Node one space
+   HTTP 200, stored as sent: true
+== catalog Node quoted
+   HTTP 200, stored as sent: true
+== catalog Address characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
+   refused ''
+== catalog Address empty
+   HTTP 500, stored absent: Must provide address if SkipNodeUpdate is not set
+== catalog Address one space
+   HTTP 200, stored as sent: true
+== catalog Address quoted
+   HTTP 200, stored as sent: true
 == txn TaggedAddresses pairs: accepted up to 32768, no refusal (largest tried); tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]
    32768: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"k0":"v","k1":"v","k10":"v","k100":"v","k1000":"v","k10000":"v","k10001":"v","k10002":"v","k10003":"v","k10004":"v","k10005":"v","k10006":"v","k10007":"v","k10008":"v","k10009":"v","k1001":"v","k10010":"v","k10011":"v","k10012":"v","k10013":"v","k10014":"v","k10015":"v","k10016":"v","k10017":"
 == txn TaggedAddresses key length: accepted up to 524175, refused from 524176; tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 393216, 458752, 491520, 507904, 516096, 520192, 522240, 523264, 523776, 524032, 524160, 524168, 524172, 524174, 524175, 524176, 524192, 524224, 524288]
-   524175: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"<k*524175>":"192.0.2.1"},"Meta":null,"CreateIndex":3208,"ModifyIndex":3208}}],"Errors":null}
+   524175: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"<k*524175>":"192.0.2.1"},"Meta":null,"CreateIndex":3861,"ModifyIndex":3861}}],"Errors":null}
    524176: HTTP 413, stored absent: Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.
 == txn TaggedAddresses value length: accepted up to 524181, refused from 524182; tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 393216, 458752, 491520, 507904, 516096, 520192, 522240, 523264, 523776, 524032, 524160, 524176, 524180, 524181, 524182, 524184, 524192, 524224, 524288]
-   524181: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"lan":"<v*524181>"},"Meta":null,"CreateIndex":3279,"ModifyIndex":3279}}],"Errors":null}
+   524181: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"lan":"<v*524181>"},"Meta":null,"CreateIndex":3932,"ModifyIndex":3932}}],"Errors":null}
    524182: HTTP 413, stored absent: Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.
 == txn TaggedAddresses key characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
    refused ''
+== txn TaggedAddresses value characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
+   refused ''
+== txn TaggedAddresses empty key
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"":"v"},"Meta":null,"CreateIndex":4338,"ModifyIndex":4338}}],"Errors":null}
+== txn TaggedAddresses empty value
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"a":""},"Meta":null,"CreateIndex":4340,"ModifyIndex":4340}}],"Errors":null}
+== txn TaggedAddresses key consul-x
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"consul-x":"v"},"Meta":null,"CreateIndex":4342,"ModifyIndex":4342}}],"Errors":null}
+== txn TaggedAddresses key consul-
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"consul-":"v"},"Meta":null,"CreateIndex":4344,"ModifyIndex":4344}}],"Errors":null}
+== txn TaggedAddresses key consul-version
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"consul-version":"v"},"Meta":null,"CreateIndex":4346,"ModifyIndex":4346}}],"Errors":null}
+== txn TaggedAddresses key consul
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"consul":"v"},"Meta":null,"CreateIndex":4348,"ModifyIndex":4348}}],"Errors":null}
+== txn TaggedAddresses key consul_x
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"consul_x":"v"},"Meta":null,"CreateIndex":4350,"ModifyIndex":4350}}],"Errors":null}
+== txn TaggedAddresses key Consul-x
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"Consul-x":"v"},"Meta":null,"CreateIndex":4352,"ModifyIndex":4352}}],"Errors":null}
+== txn TaggedAddresses key rfc1035-x
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"rfc1035-x":"v"},"Meta":null,"CreateIndex":4354,"ModifyIndex":4354}}],"Errors":null}
+== txn TaggedAddresses value of 512 e-acute (1024 bytes)
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"a":"<é*512>"},"Meta":null,"CreateIndex":4356,"ModifyIndex":4356}}],"Errors":null}
+== txn TaggedAddresses value of 256 e-acute (512 bytes)
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"a":"<é*256>"},"Meta":null,"CreateIndex":4358,"ModifyIndex":4358}}],"Errors":null}
+== txn TaggedAddresses value of 257 e-acute (514 bytes)
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"a":"<é*257>"},"Meta":null,"CreateIndex":4360,"ModifyIndex":4360}}],"Errors":null}
+== txn TaggedAddresses value with newline and NUL
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"a":"x\n\u0000y"},"Meta":null,"CreateIndex":4362,"ModifyIndex":4362}}],"Errors":null}
+== txn TaggedAddresses 65 pairs, one with a bad key
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"a.b":"v","k0":"v","k1":"v","k10":"v","k11":"v","k12":"v","k13":"v","k14":"v","k15":"v","k16":"v","k17":"v","k18":"v","k19":"v","k2":"v","k20":"v","k21":"v","k22":"v","k23":"v","k24":"v","k25":"v","k26":"v","k27":"v","k28":"v","k29":"v","k3":"v","k30":"v","k31":"v","k32":"v","k33":"v","k34":"v
+== txn TaggedAddresses bad key of 129 characters
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"a.<k*127>":"v"},"Meta":null,"CreateIndex":4366,"ModifyIndex":4366}}],"Errors":null}
+== txn TaggedAddresses bad key, value of 513
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"a.b":"<v*513>"},"Meta":null,"CreateIndex":4368,"ModifyIndex":4368}}],"Errors":null}
+== txn TaggedAddresses reserved key of 129 characters
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"consul-<k*122>":"v"},"Meta":null,"CreateIndex":4370,"ModifyIndex":4370}}],"Errors":null}
+== txn TaggedAddresses reserved key with a bad character
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"consul-a.b":"v"},"Meta":null,"CreateIndex":4372,"ModifyIndex":4372}}],"Errors":null}
+== txn TaggedAddresses reserved key, value of 513
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{"consul-x":"<v*513>"},"Meta":null,"CreateIndex":4374,"ModifyIndex":4374}}],"Errors":null}
 == txn Node length: accepted up to 524215, refused from 524216; tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 393216, 458752, 491520, 507904, 516096, 520192, 522240, 523264, 523776, 524032, 524160, 524192, 524208, 524212, 524214, 524215, 524216, 524224, 524288]
-   524215: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"<n*524215>","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":3554,"ModifyIndex":3554}}],"Errors":null}
+   524215: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"<n*524215>","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":4447,"ModifyIndex":4447}}],"Errors":null}
    524216: HTTP 413, stored absent: Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.
 == txn Address length: accepted up to 524222, refused from 524223; tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 393216, 458752, 491520, 507904, 516096, 520192, 522240, 523264, 523776, 524032, 524160, 524192, 524208, 524216, 524220, 524222, 524223, 524224, 524288]
-   524222: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"<h*524222>","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":3626,"ModifyIndex":3626}}],"Errors":null}
+   524222: HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"<h*524222>","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":4519,"ModifyIndex":4519}}],"Errors":null}
    524223: HTTP 413, stored absent: Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.
+== txn Node characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
+   refused ''
+== txn Node empty
+   HTTP 409, stored absent: {"Results":null,"Errors":[{"OpIndex":0,"What":"Must provide node"}]}
+== txn Node one space
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":" ","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":4725,"ModifyIndex":4725}}],"Errors":null}
+== txn Node quoted
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"\"a\"","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":4727,"ModifyIndex":4727}}],"Errors":null}
+== txn Address characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
+   refused ''
+== txn Address empty
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":4931,"ModifyIndex":4931}}],"Errors":null}
+== txn Address one space
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":" ","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":4933,"ModifyIndex":4933}}],"Errors":null}
+== txn Address quoted
+   HTTP 200, stored as sent: {"Results":[{"Node":{"ID":"","Node":"n1","Address":"\"a\"","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":4935,"ModifyIndex":4935}}],"Errors":null}
 == rpc TaggedAddresses pairs: accepted up to 32768, no refusal (largest tried); tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]
    32768: RPC ok, stored as sent: {}
 == rpc TaggedAddresses key length: accepted up to 1048576, no refusal (largest tried); tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576]
@@ -396,48 +512,104 @@ b', 'v'): Key contains invalid characters
    1048576: RPC ok, stored as sent: {}
 == rpc TaggedAddresses key characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
    refused ''
+== rpc TaggedAddresses value characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
+   refused ''
+== rpc TaggedAddresses empty key
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses empty value
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses key consul-x
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses key consul-
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses key consul-version
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses key consul
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses key consul_x
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses key Consul-x
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses key rfc1035-x
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses value of 512 e-acute (1024 bytes)
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses value of 256 e-acute (512 bytes)
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses value of 257 e-acute (514 bytes)
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses value with newline and NUL
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses 65 pairs, one with a bad key
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses bad key of 129 characters
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses bad key, value of 513
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses reserved key of 129 characters
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses reserved key with a bad character
+   RPC ok, stored as sent: {}
+== rpc TaggedAddresses reserved key, value of 513
+   RPC ok, stored as sent: {}
 == rpc Node length: accepted up to 1048576, no refusal (largest tried); tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576]
    1048576: RPC ok, stored as sent: {}
 == rpc Address length: accepted up to 1048576, no refusal (largest tried); tried [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576]
    1048576: RPC ok, stored as sent: {}
+== rpc Node characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
+   refused ''
+== rpc Node empty
+   RPC Error, stored absent: Must provide node
+== rpc Node one space
+   RPC ok, stored as sent: {}
+== rpc Node quoted
+   RPC ok, stored as sent: {}
+== rpc Address characters a?b: accepted ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t\n\x00\x7fé日'
+   refused ''
+== rpc Address empty
+   RPC Error, stored absent: Must provide address if SkipNodeUpdate is not set
+== rpc Address one space
+   RPC ok, stored as sent: {}
+== rpc Address quoted
+   RPC ok, stored as sent: {}
 # WARN and ERROR lines of solo, long lines cut at 300 characters, first 40
-2026-12-23T14:02:24.970Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
-2026-12-23T14:02:24.970Z [WARN]  agent: bootstrap = true: do not enable unless necessary
-2026-12-23T14:02:24.976Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
-2026-12-23T14:02:24.976Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
-2026-12-23T14:02:31.577Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
-2026-12-23T14:02:42.538Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:34268 error="Request body(524382 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:43.084Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:34488 error="Request body(524318 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:43.164Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:34504 error="Request body(524302 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:43.171Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:34522 error="Request body(524294 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:43.178Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:34540 error="Request body(524290 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:43.258Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:34580 error="Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:43.484Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:34948 error="Request body(524382 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:44.034Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:35174 error="Request body(524318 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:44.098Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:35218 error="Request body(524302 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:44.107Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:35224 error="Request body(524294 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:44.114Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:35242 error="Request body(524290 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:44.170Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:35274 error="Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
-2026-12-23T14:02:45.950Z [WARN]  agent.server.rpc: Attempting to apply large raft entry: size_in_bytes=1048755
-2026-12-23T14:02:46.274Z [WARN]  agent.server.rpc: Attempting to apply large raft entry: size_in_bytes=1048755
-2026-12-23T14:02:47.165Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.165Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39242 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.172Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.172Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39260 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.180Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.180Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39286 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.188Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.188Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39302 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.193Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.193Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39320 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.201Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.201Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39342 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.210Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.210Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39360 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
-2026-12-23T14:02:47.292Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
-2026-12-23T14:02:47.292Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39606 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
-2026-12-23T14:02:47.300Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
-2026-12-23T14:02:47.300Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39630 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
-2026-12-23T14:02:47.309Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
-2026-12-23T14:02:47.309Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:39660 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
-2026-12-23T14:02:47.317Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+2026-12-23T14:11:54.899Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-23T14:11:54.899Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+2026-12-23T14:11:54.910Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+2026-12-23T14:11:54.910Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+2026-12-23T14:12:03.868Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="No cluster leader" index=1
+2026-12-23T14:12:03.868Z [ERROR] agent.server.cert-manager: failed to handle cache update event: error="leaf cert watch returned an error: No cluster leader"
+2026-12-23T14:12:04.103Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-23T14:12:04.985Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+2026-12-23T14:12:18.545Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:40362 error="Request body(524382 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:19.149Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:40602 error="Request body(524318 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:19.222Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:40620 error="Request body(524302 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:19.230Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:40640 error="Request body(524294 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:19.235Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:40654 error="Request body(524290 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:19.313Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:40684 error="Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:19.529Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:41040 error="Request body(524382 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:20.088Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:41192 error="Request body(524318 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:20.159Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:41236 error="Request body(524302 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:20.169Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:41250 error="Request body(524294 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:20.178Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:41272 error="Request body(524290 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:20.246Z [ERROR] agent.http: Request error: method=PUT url=/v1/txn from=10.89.249.50:41322 error="Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len."
+2026-12-23T14:12:22.050Z [WARN]  agent.server.rpc: Attempting to apply large raft entry: size_in_bytes=1048755
+2026-12-23T14:12:22.327Z [WARN]  agent.server.rpc: Attempting to apply large raft entry: size_in_bytes=1048755
+2026-12-23T14:12:23.256Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.256Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:52690 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.264Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.264Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:52702 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.269Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.270Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:52730 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.278Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.278Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:52758 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.285Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.285Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:52784 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.293Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.293Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:52800 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.301Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.301Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:52804 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Node metadata cannot contain more than 64 key/value pairs"
+2026-12-23T14:12:23.388Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+2026-12-23T14:12:23.388Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:53034 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+2026-12-23T14:12:23.397Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+2026-12-23T14:12:23.397Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.249.50:53060 error="failed inserting service: Invalid Service Meta for node n1 and serviceID s1: Couldn't load metadata pair ('kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk

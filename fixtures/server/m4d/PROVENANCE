@@ -26,7 +26,7 @@ m4d_probe.py      `raw` (msgpack-RPC with exact body bytes) and `listen` (the re
                   fixtures/wire/rpc-port/rpc_probe.py and .../rpc-behaviour/m4c_probe.py
 mimic/            the mimic member: a kiyome-gossip pool with the tags of a fixtures/wire/gossip/*-tags.json file, minus `bootstrap`,
                   plus KEY=VALUE pairs; it leaves gracefully after LIVE seconds
-teardown.sh       removes the containers m4d1-* and the networks unsu_m4d1, unsu_m4d1b, unsu_m4d1c, and nothing else
+teardown.sh       removes the containers m4d1-* (with their anonymous volumes) and the networks unsu_m4d1, unsu_m4d1b, unsu_m4d1c, and nothing else
 
 Runs: two of each item (a-1, a-2, b-1, b-2, c-1, c-2, d-1, d-2), each on fresh containers. b-1 and c-1 were recorded again with the
 final script after its last change, which made the item b sample times absolute and the item c poll finer. The earlier takes are

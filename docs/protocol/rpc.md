@@ -836,7 +836,7 @@ For the nine methods that filter, `Nope == 1` gets `Error` `Failed to create boo
 | `Catalog.Register` with a `Service` that has neither `ID` nor `Service` | `service name (Service.Service) is required; both Service ID (Service.ID) and Service Name cannot be empty` |
 | `Catalog.Deregister` without `Node` (body `{}` apart from the query options) | `Must provide node` |
 
-`Catalog.Register` puts no limit on `NodeMeta`, `TaggedAddresses`, `Node` or `Address`, but refuses a service's `Meta` over 64 pairs, 128-byte keys or 512-byte values, with invalid key characters or with the key prefix `consul-`: the limits, the exact `Error` texts and the other write paths are in `http-api.md` 4.3.1 (`fixtures/server/m4d2-meta/`).
+`Catalog.Register` refuses an empty `Node` or `Address` (table above); no limit on the length or characters of `Node`, `Address`, `NodeMeta` and `TaggedAddresses`, or on the number of pairs, was found (tried up to 1 MiB and 32 768 pairs). It refuses a service's `Meta` over 64 pairs, 128-byte keys or 512-byte values, with invalid key characters or with the key prefix `consul-`: the limits, the exact `Error` texts and the other write paths are in `http-api.md` 4.3.1 (`fixtures/server/m4d2-meta/`).
 
 Controls in the same runs: a complete `Catalog.Register` and a `Catalog.Deregister` of its node answered `Error` `""` with the body `{}` after 0.007 to 0.021 s.
 
