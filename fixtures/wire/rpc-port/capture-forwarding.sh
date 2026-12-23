@@ -21,7 +21,7 @@ DC=unsu-ref
 storm=${STORM:-"60 60 150"}
 cleanup() {
     # shellcheck disable=SC2046 # one name per line
-    podman rm -f -t 0 $(podman ps -a --format '{{.Names}}' | grep "^$PFX-" || true) >/dev/null 2>&1 || true
+    podman rm -f -v -t 0 $(podman ps -a --format '{{.Names}}' | grep "^$PFX-" || true) >/dev/null 2>&1 || true
     podman network rm -f "$NET" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT

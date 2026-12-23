@@ -74,7 +74,7 @@ item_a() {
     raft_info solo
     note "a1. solo's log lines (no DEBUG)"
     podman logs m4d2-solo 2>&1 | grep -v '\[DEBUG\]' || true
-    podman rm -f -t 0 m4d2-solo >/dev/null
+    podman rm -f -v -t 0 m4d2-solo >/dev/null
 
     note "a2. three servers s1 to s3, bootstrap_expect 3"
     servers3

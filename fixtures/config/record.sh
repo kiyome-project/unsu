@@ -15,7 +15,7 @@ OUT=${1:-$HERE/golden}
 IMAGE=$(sed -n 's/^ *image: \(docker.io\/hashicorp\/consul:[^ ]*\).*$/\1/p' "$ROOT/devenv/compose.yaml" | head -n 1)
 NET=unsu_cfgrec
 TMP=$(mktemp -d)
-cleanup() { podman rm -f -t 0 cfgrec >/dev/null 2>&1; podman network rm -f $NET >/dev/null 2>&1; rm -rf "$TMP"; }
+cleanup() { podman rm -f -v -t 0 cfgrec >/dev/null 2>&1; podman network rm -f $NET >/dev/null 2>&1; rm -rf "$TMP"; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 mkdir -p "$OUT"
@@ -31,7 +31,7 @@ logfilter() { sed -n -E 's/^[0-9T:.Z-]+ (\[[A-Z]+\] +agent(\.[a-z_.]+)?: .*)$/\1
 agent() {
     local name=$1 net=$2 fields=$3
     shift 3
-    podman rm -f -t 0 cfgrec >/dev/null 2>&1
+    podman rm -f -v -t 0 cfgrec >/dev/null 2>&1
     printf 'consul agent' >"$OUT/$name.cmd"
     printf ' %q' "$@" >>"$OUT/$name.cmd"
     echo >>"$OUT/$name.cmd"
@@ -49,7 +49,7 @@ if sys.argv[2] == "*":
 else:
     open(sys.argv[3] + ".fields", "w").write("".join(f"{k} = {json.dumps(d[k])}\n" for k in sys.argv[2].split(",")))
 P
-            podman rm -f -t 0 cfgrec >/dev/null 2>&1
+            podman rm -f -v -t 0 cfgrec >/dev/null 2>&1
             return 0
         fi
         [ "$(podman inspect -f '{{.State.Status}}' cfgrec)" = running ] || break
@@ -58,7 +58,7 @@ P
     sleep 0.5
     podman inspect -f '{{.State.ExitCode}}' cfgrec >"$OUT/$name.code"
     podman logs cfgrec 2>&1 | logfilter >"$OUT/$name.log"
-    podman rm -f -t 0 cfgrec >/dev/null 2>&1
+    podman rm -f -v -t 0 cfgrec >/dev/null 2>&1
 }
 NONE="--network none"
 B="-server -bootstrap -bind=127.0.0.1 -data-dir=/tmp/d -node=n1 -node-id=00000000-0000-4000-8000-0000000000a1"
@@ -131,7 +131,7 @@ mkdir -p "$D"
 kr() { # kr LABEL args... : start with the shared data dir, wait for the listener, describe the data dir, stop
     local label=$1
     shift
-    podman rm -f -t 0 cfgrec >/dev/null 2>&1
+    podman rm -f -v -t 0 cfgrec >/dev/null 2>&1
     podman run -d --name cfgrec --network none -v "$D:/d:Z" --entrypoint consul "$IMAGE" agent -server -bootstrap -bind=127.0.0.1 -data-dir=/d \
         -node=n1 -node-id=00000000-0000-4000-8000-0000000000a1 "$@" >/dev/null
     for _ in $(seq 1 60); do podman exec cfgrec wget -qO- http://127.0.0.1:8500/v1/agent/self >/dev/null 2>&1 && break; sleep 0.5; done
@@ -141,7 +141,7 @@ kr() { # kr LABEL args... : start with the shared data dir, wait for the listene
         podman logs cfgrec 2>&1 | sed -n -E 's/^[0-9T:.Z-]+ (\[WARN\].*keyring.*)$/\1/p; s/^ +(Gossip Encryption: .*)$/\1/p'
         podman exec cfgrec consul keyring -list 2>&1 | sed -n '/^[A-Za-z0-9+\/=]\{20,\}\|^ *[A-Za-z0-9+\/=]\{20,\} /p; /^WAN\|LAN)/p'
     } >>"$OUT/keyring.txt"
-    podman rm -f -t 0 cfgrec >/dev/null 2>&1
+    podman rm -f -v -t 0 cfgrec >/dev/null 2>&1
 }
 : >"$OUT/keyring.txt"
 kr "first start with -encrypt K1 (K1=$K1)" "-encrypt=$K1"

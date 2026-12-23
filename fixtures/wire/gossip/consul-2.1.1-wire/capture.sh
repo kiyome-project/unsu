@@ -10,7 +10,7 @@ PY=docker.io/library/python:3.15-slim@sha256:82b100fe5a2c095d1a0fa420414f8a0aff2
 NET=unsu-gossip-cap4b; P=10.89.246
 KEY=$(python3 -I -c "import base64;print(base64.b64encode(b'unsu-test-key-not-a-secret-00001').decode())")
 NODES="server1 client1 client2 client3 client4 esrv probe oneshot"
-cleanup() { for n in $NODES; do podman rm -f "$n" >/dev/null 2>&1 || true; done; podman network rm "$NET" >/dev/null 2>&1 || true; }
+cleanup() { for n in $NODES; do podman rm -f -v "$n" >/dev/null 2>&1 || true; done; podman network rm "$NET" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -47,7 +47,7 @@ sleep 8; ev mute; podman exec probe touch /tmp/ctl-mute
 sleep 30; ev unmute; podman exec probe rm -f /tmp/ctl-mute
 podman wait probe >/dev/null
 for n in server1 client1 client3; do podman logs "$n" 2>&1 | grep -E 'memberlist|serf' | sed 's/^\([^ ]* [^ ]*\) /\1 /' > "$OUT/log-$n.txt" || true; done
-for n in server1 client1 client2 client3 client4 probe; do podman rm -f "$n" >/dev/null 2>&1 || true; done
+for n in server1 client1 client2 client3 client4 probe; do podman rm -f -v "$n" >/dev/null 2>&1 || true; done
 
 # --- Phase B: encrypted pool
 agent esrv $P.30 -server -bootstrap-expect=1 -encrypt="$KEY"

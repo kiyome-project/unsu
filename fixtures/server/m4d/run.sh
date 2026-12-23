@@ -211,7 +211,7 @@ item_c() {
 item_d_one() { # LABEL NETWORK...: one server with bind_addr 0.0.0.0, the networks in the order given
     local label=$1 first=$2 n
     shift 2
-    podman rm -f -t 0 m4d1-d >/dev/null 2>&1 || true
+    podman rm -f -v -t 0 m4d1-d >/dev/null 2>&1 || true
     # the entrypoint prints the interfaces and routes before the agent starts, so they are seen even if it exits
     podman create --name m4d1-d --network "$first:ip=$(net_ip "$first")" --entrypoint sh "$CONSUL_IMAGE" \
         -c 'echo "-- ip -o addr"; ip -o addr; echo "-- ip route"; ip route; exec docker-entrypoint.sh "$@"' sh \

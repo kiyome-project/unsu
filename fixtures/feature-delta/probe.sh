@@ -12,7 +12,7 @@ NAMES="unsu-delta-plain unsu-delta-acl unsu-delta-exp unsu-delta-nonvoting unsu-
 TOKEN=00000000-0000-4000-8000-00000000abcd
 # shellcheck disable=SC2086 # list of names
 cleanup() {
-    podman rm -f -t 0 $NAMES >/dev/null 2>&1 || true
+    podman rm -f -v -t 0 $NAMES >/dev/null 2>&1 || true
     rm -f "$OUT.tmp"
 }
 trap cleanup EXIT

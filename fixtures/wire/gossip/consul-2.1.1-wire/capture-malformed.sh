@@ -5,7 +5,7 @@ set -euo pipefail
 OUT=$(realpath "$1"); HERE=$(cd "$(dirname "$0")" && pwd)
 CONSUL=docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
 PY=docker.io/library/python:3.15-slim@sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20; NET=unsu-gossip-cap4b-mal; P=10.89.246
-cleanup() { podman rm -f server1 oneshot >/dev/null 2>&1 || true; podman network rm "$NET" >/dev/null 2>&1 || true; }
+cleanup() { podman rm -f -v server1 oneshot >/dev/null 2>&1 || true; podman network rm "$NET" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
