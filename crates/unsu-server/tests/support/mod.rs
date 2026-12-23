@@ -508,6 +508,18 @@ impl Cluster {
         Ok(data.unwrap())
     }
 
+    /// Waits until each of `ids` has purged its log past the last entry of host `behind`, so
+    /// whichever leads can only send it a snapshot.
+    pub async fn purged_past(&self, ids: &[usize], behind: usize) -> Result {
+        let last = |i| self.server(i).unwrap().metrics().borrow().last_log_index;
+        let purged = |i| self.server(i).unwrap().metrics().borrow().purged;
+        wait_until("a purge past the log of the server behind", || {
+            let last = last(behind);
+            ids.iter().all(|i| purged(*i).map(|p| p.index) > last)
+        })
+        .await
+    }
+
     pub fn crash(&self, i: usize) {
         self.requests.lock().unwrap().push(Request::Crash(i));
     }

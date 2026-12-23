@@ -140,8 +140,7 @@ fn lagging_follower_catches_up_from_a_consul_format_snapshot() {
             c.propose(&rest, kv_set(&format!("k{i}"), b"v".to_vec()))
                 .await?;
         }
-        let l = c.server(c.leader(&rest).unwrap()).unwrap();
-        wait_until("log purge", || l.metrics().borrow().purged.is_some()).await?;
+        c.purged_past(&rest, lag).await?;
         heal(lag, &rest);
         let data = c.converged(&c.all()).await?;
         assert!(data.kv_get("k49").0.is_some());
@@ -193,12 +192,7 @@ fn a_failed_install_leaves_a_server_that_starts_again() {
             c.propose(&rest, kv_set(&format!("k{i}"), b"v".to_vec()))
                 .await?;
         }
-        let behind = c.server(lag).unwrap().metrics().borrow().last_log_index;
-        wait_until("a purge past the follower's log", || {
-            let leader = c.leader(&rest).and_then(|l| c.server(l));
-            leader.is_some_and(|l| l.metrics().borrow().purged.map(|p| p.index) > behind)
-        })
-        .await?;
+        c.purged_past(&rest, lag).await?;
         // No pair can be written, as on a full disk.
         let (dir, away) = (c.snapshots(lag), c.dir(lag).join("away"));
         std::fs::rename(&dir, &away)?;

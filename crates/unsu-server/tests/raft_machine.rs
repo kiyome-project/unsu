@@ -6,7 +6,8 @@
     clippy::panic,
     clippy::indexing_slicing,
     clippy::case_sensitive_file_extension_comparisons,
-    clippy::result_large_err
+    clippy::result_large_err,
+    clippy::unused_async_trait_impl
 )] // test-only
 
 mod support;
@@ -15,17 +16,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, SeekFrom};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kiyome_codec::Options;
 use kiyome_core::{Clock, Sleep};
-use kiyome_raft::openraft::raft::ClientWriteResponse;
+use kiyome_raft::durable;
+use kiyome_raft::log_store::RedbLogStore;
+use kiyome_raft::openraft::error::{Infallible, InstallSnapshotError, RPCError, RaftError};
+use kiyome_raft::openraft::network::{RPCOption, RaftNetwork, RaftNetworkFactory};
+use kiyome_raft::openraft::raft::{
+    AppendEntriesRequest, AppendEntriesResponse, ClientWriteResponse, InstallSnapshotRequest,
+    InstallSnapshotResponse, VoteRequest, VoteResponse,
+};
 use kiyome_raft::openraft::storage::RaftStateMachine as _;
 use kiyome_raft::openraft::{
-    BasicNode, CommittedLeaderId, Entry, EntryPayload, LogId, Membership, RaftSnapshotBuilder as _,
-    Snapshot, StorageError,
+    BasicNode, CommittedLeaderId, Config, Entry, EntryPayload, LogId, Membership, Raft,
+    RaftMetrics, RaftSnapshotBuilder as _, Snapshot, SnapshotPolicy, StorageError,
 };
 use kiyome_snapshot::Limits;
 use kiyome_testkit::FakeClock;
@@ -1375,6 +1383,123 @@ async fn oversize_build_without_a_pair_before_is_an_error() {
     let err = m.build_snapshot().await.unwrap_err();
     assert!(err.to_string().contains("over the save limit"), "{err}");
     assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+}
+
+/// No peer: a network for one voter.
+struct NoPeers;
+
+type RpcResult<T, E = Infallible> = Result<T, RPCError<u128, BasicNode, RaftError<u128, E>>>;
+
+impl RaftNetworkFactory<TypeConfig> for NoPeers {
+    type Network = Self;
+
+    async fn new_client(&mut self, _: u128, _: &BasicNode) -> Self {
+        Self
+    }
+}
+
+impl RaftNetwork<TypeConfig> for NoPeers {
+    async fn append_entries(
+        &mut self,
+        _: AppendEntriesRequest<TypeConfig>,
+        _: RPCOption,
+    ) -> RpcResult<AppendEntriesResponse<u128>> {
+        std::future::pending().await
+    }
+
+    async fn install_snapshot(
+        &mut self,
+        _: InstallSnapshotRequest<TypeConfig>,
+        _: RPCOption,
+    ) -> RpcResult<InstallSnapshotResponse<u128>, InstallSnapshotError> {
+        std::future::pending().await
+    }
+
+    async fn vote(&mut self, _: VoteRequest<u128>, _: RPCOption) -> RpcResult<VoteResponse<u128>> {
+        std::future::pending().await
+    }
+}
+
+/// [`FullDisk`] while `full`, counting its writes; else [`ConsulArchive`].
+#[derive(Default)]
+struct SometimesFull {
+    full: AtomicBool,
+    failed: AtomicUsize,
+}
+
+impl SnapshotWriter for SometimesFull {
+    fn write(
+        &self,
+        snap: &unsu_state::Snapshot,
+        meta: &kiyome_snapshot::SnapshotMeta,
+        out: &mut std::fs::File,
+    ) -> Result<(), SnapshotError> {
+        if self.full.load(Ordering::SeqCst) {
+            self.failed.fetch_add(1, Ordering::SeqCst);
+            return FullDisk.write(snap, meta, out);
+        }
+        ConsulArchive.write(snap, meta, out)
+    }
+}
+
+// req: RFT-003, FSM-2
+#[tokio::test]
+async fn raft_goes_on_after_a_failed_build() {
+    // Final review M6, through a live Raft: openraft takes the older pair as nothing new.
+    let tmp = tempfile::tempdir().unwrap();
+    let writer = Arc::new(SometimesFull::default());
+    let m = open(&tmp.path().join("snapshots"), clock()).with_writer(writer.clone());
+    let log = RedbLogStore::<TypeConfig>::open(tmp.path().join("raft.redb")).unwrap();
+    let (log, wrapped) = durable::pair(log, m).await.unwrap();
+    let config = Config {
+        snapshot_policy: SnapshotPolicy::Never,
+        max_in_snapshot_log_to_keep: 0,
+        purge_batch_size: 1,
+        ..Config::default()
+    };
+    let raft = Raft::new(NODE_1, Arc::new(config), NoPeers, log, wrapped)
+        .await
+        .unwrap();
+    let one = BTreeMap::from([(NODE_1, BasicNode::new("10.89.231.10:8300"))]);
+    raft.initialize(one).await.unwrap();
+    let wait = || raft.wait(Some(Duration::from_secs(10)));
+    wait().current_leader(NODE_1, "one voter").await.unwrap();
+    let write = async |key: &str| {
+        let EntryPayload::Normal(entry) = kv_set(0, key).payload else {
+            unreachable!()
+        };
+        raft.client_write(entry).await.unwrap().log_id
+    };
+    let first = write("a").await;
+    raft.trigger().snapshot().await.unwrap();
+    wait().snapshot(first, "first").await.unwrap();
+    wait().purged(Some(first), "first").await.unwrap();
+
+    writer.full.store(true, Ordering::SeqCst);
+    write("b").await;
+    // The second failure starts only once openraft has taken the answer of the first.
+    for n in 1..=2 {
+        while writer.failed.load(Ordering::SeqCst) < n {
+            raft.trigger().snapshot().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+    let last = write("c").await;
+    let m = raft.metrics().borrow().clone();
+    assert_eq!((m.snapshot, m.purged), (Some(first), Some(first)));
+
+    writer.full.store(false, Ordering::SeqCst);
+    let moved = |m: &RaftMetrics<u128, BasicNode>| m.snapshot == Some(last);
+    for _ in 0..10_000 {
+        if moved(&raft.metrics().borrow()) {
+            break;
+        }
+        raft.trigger().snapshot().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    wait().snapshot(last, "the next build").await.unwrap();
+    wait().purged(Some(last), "the next build").await.unwrap();
+    raft.shutdown().await.unwrap();
 }
 
 /// Fails every write, after some bytes, as a full disk does.
