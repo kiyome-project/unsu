@@ -17,7 +17,7 @@ new container (the old one removed with its anonymous volume) given another -nod
 run.sh ITEM RUN   writes logs/ITEM-RUN.txt; two runs of each
   register       catalog only, one server: same name with another ID, and same ID with another name, over
                  PUT /v1/catalog/register and Catalog.Register (m4d3_probe.py register)
-  extra          catalog only, one server: further cases a to h over PUT /v1/catalog/register and /v1/txn, with sessions and
+  extra          catalog only, one server: further cases X-a to X-h (printed a to h in the logs) over PUT /v1/catalog/register and /v1/txn, with sessions and
                  coordinates (m4d3_probe.py extra); the cases start just after a reconcile removed a canary node, so that none
                  is reaped while they run
   client         c1 killed and replaced at once, same address; c2 the same after 20 s; c3 at once, new address; c4 after
