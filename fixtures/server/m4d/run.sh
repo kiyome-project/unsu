@@ -18,13 +18,21 @@ NETC=unsu_m4d1c PC=10.89.252
 DC=unsu-ref
 ITEM=$1
 RUN=${2:-1}
-WORK=${WORK:-/tmp/m4d1-work}
-mkdir -p "$WORK"
+# WORK keeps the mimic build between `run.sh build` and item b: a per-user directory, never a shared /tmp path.
+# A WORK given by the caller must be a real directory (not a symlink) owned by the user and not group- or world-writable.
+WORK=${WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/unsu-m4d1}
+if [ ! -e "$WORK" ] && [ ! -L "$WORK" ]; then mkdir -p "$(dirname "$WORK")" && mkdir -m 700 "$WORK"; fi
+if [ -L "$WORK" ] || [ ! -d "$WORK" ] || [ ! -O "$WORK" ] || [ $((8#$(stat -c %a "$WORK") & 8#022)) -ne 0 ]; then
+    echo "run.sh: WORK=$WORK must be a directory owned by you, not a symlink, not group- or world-writable" >&2
+    exit 2
+fi
 
-if [ "$ITEM" = build ]; then # the mimic, in the dev image (default network: crates come from the shared cache)
+if [ "$ITEM" = build ]; then # the mimic, in the dev image
     rm -rf "$WORK/mimic" && cp -r "$HERE/mimic" "$WORK/mimic" && cp "$ROOT/Cargo.lock" "$WORK/mimic/"
-    podman run --rm --init --userns=keep-id -v "$WORK:/w:Z" -w /w/mimic -v kiyome-cargo-registry:/opt/cargo/registry \
-        -v kiyome-cargo-git:/opt/cargo/git -e CARGO_TARGET_DIR=/w/target "$DEV_IMAGE" cargo build --release --offline
+    # no network: the crates come from the shared cache, mounted read-only
+    podman run --rm --init --network none --userns=keep-id -v "$WORK:/w:Z" -w /w/mimic \
+        -v kiyome-cargo-registry:/opt/cargo/registry:ro -v kiyome-cargo-git:/opt/cargo/git:ro \
+        -e CARGO_TARGET_DIR=/w/target "$DEV_IMAGE" cargo build --release --offline
     exit 0
 fi
 
