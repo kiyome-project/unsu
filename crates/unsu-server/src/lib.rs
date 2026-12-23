@@ -116,10 +116,13 @@
 //!   frames name no target until Task 17b (kiyome-raft v0.10.0, M4d-Q70). Keep the node ID
 //!   when rebuilding a server, or remove the old entry (`operator raft remove-peer`) before it
 //!   starts.
-//! - **A lost leave keeps a rebuilt server out of the catalog** (ruling M4c-Q132). The catalog
-//!   refuses another node ID under a name while the old node is there (`rpc.md` §9.12). When the
-//!   old server's leave was lost among more than 256 queued events, a server rebuilt under its
-//!   name stays unregistered until the old node is deregistered by hand
+//! - **A node rebuilt under its old name stays out of the catalog** (ruling M4c-Q132). The
+//!   catalog refuses another node ID under a name while the old node is there (`rpc.md` §9.12),
+//!   and only a handled leave of the old ID takes the old node out. None is handled when a
+//!   server or client agent crashed and is rebuilt with a new node ID: gossip then reports a
+//!   join alone, so this happens every time. The same follows when the leave is dropped at a
+//!   leader change or among more than 256 queued events, and when the old server's removal from
+//!   Raft fails. The rebuilt node stays unregistered until the old one is deregistered by hand
 //!   (`/v1/catalog/deregister`).
 //! - **Coordinate updates acknowledged before they are stored** (rulings M4d-Q51, Q82). A
 //!   leader change drops up to 5 s of updates, and one by a transfer those that came during it
