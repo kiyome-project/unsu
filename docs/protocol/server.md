@@ -172,7 +172,7 @@ This is an agent or server that lost its data directory. Runs NI-R, NI-X, NI-C, 
 | no check, or only another check (passing or critical) | accepted |
 | no ID (with no check, or `serfHealth` passing or critical) | accepted |
 
-An ID that another node holds makes the registration a rename, with its own rule: a node without an ID and with a passing or warning `serfHealth` refuses it ("Further renames" below).
+An ID that another node holds makes the registration a rename, with its own rule: an existing node of the requested name refuses it while its `serfHealth` is passing or warning, whether or not it has an ID ("Further renames" below).
 
 Accepted means the node takes the new ID and address and **keeps its services and checks** with their statuses, a critical `serfHealth` included; a service and checks sent in the same request are added to them (`X-c1`). A registration with **no** ID on a node with an ID and a passing `serfHealth` is also accepted: the address changes and the node is left **without an ID**.
 
@@ -269,7 +269,7 @@ The leader's `WARN` and `ERROR` lines in `quick` are the refusals, `failed to ap
 | the same, restarted **after** autopilot's dead-server removal had dropped the old Raft entry (`follower_removed-{1,2}.txt`) | `B` | the old node was deregistered with that removal (`reason=left`); `B` joins as non-voter and is promoted; the **catalog shows `B`**, no refusal |
 | client, restarted after a graceful stop | `B` | joins; members and catalog show `B` |
 
-What decides between the two follower rows is whether the old member was declared `failed`, and so removed and deregistered, before the new one joined. `nodeid3-{1,2}.txt` restarted the follower after a 5 s pause, which is near that limit, and fell one each way (run 1 removed first, run 2 not).
+What decides between the two follower rows is whether the old Raft entry had been removed, and the old member deregistered, before the new one joined. (A member that is `failed` and not yet removed was not run.) `nodeid3-{1,2}.txt` restarted the follower after a 5 s pause, which is near that limit, and fell one each way (run 1 removed first, run 2 not).
 
 (`nodeid3-{1,2}.txt` end with a client that offers `B` while server `s2` holds `B`: it did not join. Inference: a member with a held ID is not let in; the cause was not checked.)
 
