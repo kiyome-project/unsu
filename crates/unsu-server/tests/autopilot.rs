@@ -593,3 +593,37 @@ fn bootstrap_writes_the_default_autopilot_config() {
     });
     sim.run().unwrap();
 }
+
+// req: RFT-005, RFT-006
+#[test]
+fn quiet_cluster_stays_healthy_at_the_default_multiplier() {
+    let mut sim = sim(180);
+    // config.md §9.7: 5 is the default; the heartbeat is 100 ms there (ruling M4d-Q68), so a
+    // quiet follower's last contact stays under the 200 ms threshold.
+    let opts = NodeOpts {
+        performance: "raft_multiplier = 5".into(),
+        ..three("")
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        let (first, _) = health_until(leader, false, 4 * INTERVAL, all_healthy(3)).await?;
+        let since = stable(&first);
+        let end = Instant::now() + Duration::from_secs(30);
+        let mut reads = 0;
+        while Instant::now() < end {
+            let (reply, _) = health(leader, false).await?;
+            assert_eq!(
+                (reply.healthy, reply.failure_tolerance),
+                (true, 1),
+                "{reply:?}"
+            );
+            assert_eq!(stable(&reply), since);
+            reads += 1;
+            tokio::time::sleep(INTERVAL / 8).await;
+        }
+        assert!(reads >= 100, "{reads}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}

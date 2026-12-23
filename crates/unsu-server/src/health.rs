@@ -2,6 +2,15 @@
 //! server, followers included, asks each other node of the Raft membership for
 //! `Status.RaftStats` every interval and keeps the health of each, which `Operator.ServerHealth`
 //! and `Operator.AutopilotState` answer from.
+//!
+//! Cadence: a tick lasts until its slowest poll ends, at most [`poll_timeout`] per batch of
+//! [`POLLS_IN_FLIGHT`], and the next tick starts one interval after it ends. So each member is
+//! polled at most once per interval, and with one member that never answers every server's
+//! figures refresh about every two intervals (4 s) instead of two seconds; with more than 16,
+//! one poll timeout more per further batch of 16.
+//!
+//! The replies hold the last tick: for up to one tick after a leader change, the new leader's
+//! replies may still name the old leader as `Leader` (and order `Voters` by it).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -42,6 +51,16 @@ pub(crate) const POLLS_IN_FLIGHT: usize = 16;
 /// Raft member answers it, and it holds three keys.
 // ruling: M4d-Q53
 const STATS_MAX_ELEMENTS: u64 = 256;
+
+/// The shortest time a poll is given (unsu value), so the 10 ms `-dev` interval does not time
+/// out every poll over a real link.
+// ruling: M4d-Q53
+const POLL_TIMEOUT_MIN: Duration = Duration::from_secs(1);
+
+/// How long one poll may take: the interval, at least [`POLL_TIMEOUT_MIN`].
+pub(crate) fn poll_timeout(interval: Duration) -> Duration {
+    interval.max(POLL_TIMEOUT_MIN)
+}
 
 /// The interval for `Config::dev`.
 pub(crate) fn interval(dev: bool) -> Duration {
@@ -110,13 +129,21 @@ impl SerfState {
 /// from the LAN members of `dc` whose `id` tag is `id` and whose `<IP>:<port tag>` is `addr`;
 /// alive or leaving is [`SerfState::Alive`] (`server.md` §9.1), failed [`SerfState::Failed`];
 /// only a left one there is [`SerfState::Left`]; none is [`SerfState::Unknown`] with no name.
+/// Several there (a renamed node before the old name is reaped): alive before failed before
+/// left, whatever their order.
 pub(crate) fn serf_state(
     members: &[MemberView],
     dc: &str,
     id: u128,
     addr: &str,
 ) -> (SerfState, String) {
-    let mut left = None;
+    let mut best: Option<(SerfState, &str)> = None;
+    let rank = |s: SerfState| match s {
+        SerfState::Alive => 3,
+        SerfState::Failed => 2,
+        SerfState::Left => 1,
+        SerfState::Unknown => 0,
+    };
     for m in members {
         let Some(ServerMember::Unsu {
             id: mid,
@@ -129,17 +156,18 @@ pub(crate) fn serf_state(
         if mid != id || maddr != addr {
             continue;
         }
-        match m.status {
-            MemberStatus::Alive | MemberStatus::Leaving => {
-                return (SerfState::Alive, m.name.clone());
-            }
-            MemberStatus::Failed => return (SerfState::Failed, m.name.clone()),
-            MemberStatus::Left => left = Some(m.name.clone()),
-            MemberStatus::None => {}
+        let state = match m.status {
+            MemberStatus::Alive | MemberStatus::Leaving => SerfState::Alive,
+            MemberStatus::Failed => SerfState::Failed,
+            MemberStatus::Left => SerfState::Left,
+            MemberStatus::None => continue,
+        };
+        if best.is_none_or(|(b, _)| rank(state) > rank(b)) {
+            best = Some((state, &m.name));
         }
     }
-    left.map_or((SerfState::Unknown, String::new()), |name| {
-        (SerfState::Left, name)
+    best.map_or((SerfState::Unknown, String::new()), |(s, name)| {
+        (s, name.to_owned())
     })
 }
 
@@ -332,7 +360,7 @@ pub(crate) fn go_now(clock: &dyn Clock) -> GoTime {
 }
 
 /// One tick (ruling M4d-Q53): polls every node of `view` but this server, at most
-/// [`POLLS_IN_FLIGHT`] at once, each ended at `interval`; logs a failing server once until it
+/// [`POLLS_IN_FLIGHT`] at once, each ended at [`poll_timeout`]; logs a failing server once until it
 /// answers again, in `failing`, which holds only membership nodes; gives each node's entry,
 /// not yet assessed, and the leader's `(LastIndex, LastTerm)` if known.
 async fn tick(
@@ -345,6 +373,7 @@ async fn tick(
     failing: &mut BTreeSet<u128>,
 ) -> (Vec<ServerHealth>, Option<(u64, u64)>) {
     failing.retain(|id| view.nodes.iter().any(|n| n.id == *id));
+    let timeout = poll_timeout(interval);
     let mut queue = view.nodes.iter().filter(|n| n.id != view.me);
     let mut polls = JoinSet::new();
     let mut replies: BTreeMap<u128, Result<Vec<u8>, CallError>> = BTreeMap::new();
@@ -355,8 +384,8 @@ async fn tick(
             let (poll, clock) = (Arc::clone(poll), Arc::clone(clock));
             polls.spawn(async move {
                 let reply = tokio::select! {
-                    r = poll.raft_stats(&addr, interval) => r,
-                    () = clock.sleep(interval) => Err(CallError::Timeout),
+                    r = poll.raft_stats(&addr, timeout) => r,
+                    () = clock.sleep(timeout) => Err(CallError::Timeout),
                 };
                 (id, reply)
             });
@@ -868,6 +897,23 @@ mod tests {
             member("s2", 2, "10.0.0.2", MemberStatus::Alive),
         ];
         assert_eq!(serf_state(&both, DC, 2, addr), alive);
+        // A stale failed member beside a live one (a renamed node): the live one, in either
+        // order.
+        let mut renamed = [
+            member("old", 2, "10.0.0.2", MemberStatus::Failed),
+            member("s2", 2, "10.0.0.2", MemberStatus::Alive),
+        ];
+        assert_eq!(serf_state(&renamed, DC, 2, addr), alive);
+        renamed.reverse();
+        assert_eq!(serf_state(&renamed, DC, 2, addr), alive);
+        let mut gone = [
+            member("old", 2, "10.0.0.2", MemberStatus::Left),
+            member("s2", 2, "10.0.0.2", MemberStatus::Failed),
+        ];
+        let failed = (SerfState::Failed, "s2".to_owned());
+        assert_eq!(serf_state(&gone, DC, 2, addr), failed);
+        gone.reverse();
+        assert_eq!(serf_state(&gone, DC, 2, addr), failed);
         // ruling M4d-Q44: a server that moved is unknown at its old address; another ID too.
         let unknown = (SerfState::Unknown, String::new());
         assert_eq!(
@@ -1030,6 +1076,45 @@ mod tests {
         assert!(servers.iter().skip(1).all(|s| s.stats.is_none()));
         assert_eq!(lead, Some((10, 2)));
         assert_eq!(failing, (2..=40).collect());
+    }
+
+    // req: RFT-005, ARC-6
+    #[tokio::test]
+    async fn dev_interval_polls_get_at_least_a_second() {
+        // config.md §9.5: 10 ms with `-dev`; a poll still gets 1 s (ruling M4d-Q53).
+        assert_eq!(poll_timeout(DEV_HEALTH_INTERVAL), Duration::from_secs(1));
+        assert_eq!(poll_timeout(HEALTH_INTERVAL), HEALTH_INTERVAL);
+        let poll = Arc::new(Scripted::default());
+        let clock = FakeClock::default();
+        let v = view(2, 1, Some(1), stats(0, 10, 2));
+        let task = tokio::spawn({
+            let (poll, clock) = (
+                Arc::clone(&poll) as Arc<dyn Poll>,
+                Arc::new(clock.clone()) as Arc<dyn Clock>,
+            );
+            async move {
+                let mut failing = BTreeSet::new();
+                tick(
+                    &v,
+                    &[],
+                    DC,
+                    &poll,
+                    &clock,
+                    DEV_HEALTH_INTERVAL,
+                    &mut failing,
+                )
+                .await
+            }
+        });
+        until(|| clock.pending_sleepers() == 1).await;
+        clock.advance(DEV_HEALTH_INTERVAL);
+        until(|| true).await;
+        assert!(!task.is_finished());
+        assert_eq!(poll.called().len(), 1);
+        clock.advance(Duration::from_millis(990));
+        let (servers, _) = task.await.unwrap();
+        assert_eq!(servers[1].stats, None);
+        assert_eq!(poll.called().len(), 1);
     }
 
     // req: RFT-005

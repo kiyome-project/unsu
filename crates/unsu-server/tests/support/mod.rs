@@ -553,6 +553,8 @@ pub struct NodeOpts {
     pub retry_join_to_first: bool,
     /// Further top-level HCL.
     pub hcl: String,
+    /// Lines inside the `performance` block; `raft_multiplier` 1 unless they set it.
+    pub performance: String,
     /// Further top-level HCL of host `i` at `i - 1`; a `bootstrap_expect` here replaces `expect`.
     pub host_hcl: Vec<String>,
     /// Each host's clock offset from [`EPOCH`], in seconds; 0 when missing.
@@ -655,7 +657,11 @@ impl Cluster {
         if o.retry_join_to_first && i > 1 {
             writeln!(extra, "retry_join = [\"{}\"]", turmoil::lookup(host(1)))?;
         }
-        let cfg = config(&self.dir(i), "", &format!("{extra}{}\n{hcl}", o.hcl));
+        let cfg = config(
+            &self.dir(i),
+            &o.performance,
+            &format!("{extra}{}\n{hcl}", o.hcl),
+        );
         let mut opts = NodeOptions::from_config(cfg, &SeqIdGen::default())?;
         if o.expect == 0 && o.n > 1 && i <= o.n {
             let voters = (1..=o.n).map(|j| {

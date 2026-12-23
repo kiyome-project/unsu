@@ -1,6 +1,7 @@
 //! `Operator.ServerHealth` and `Operator.AutopilotState` (`rpc.md` §5.1, §9.16 m, §9.17 w;
 //! `server.md` §9.2 to §9.4; ruling M4d-Q53): answered from the health loop's last tick on the
-//! server that answers, the leader for a default call, this server for a stale one.
+//! server that answers, the leader for a default call, this server for a stale one. For up to
+//! one tick after a leader change, the new leader may still name the old one as `Leader`.
 
 use indexmap::IndexMap;
 use unsu_structs::{
