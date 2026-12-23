@@ -2,7 +2,7 @@
 # M4d task 1 runs of Consul 2.1.1 servers (docs/protocol/rpc.md 8.7 and 9.19, gossip.md 4, config.md 9.9 and 9.10).
 # Black box, as fixtures/wire/rpc-port/consul-2.1.1/rpc-behaviour/m4c-probes.sh: podman `--internal` networks, static
 # addresses, joins by address, nothing published, no container on a network with egress.
-#   run.sh ITEM RUN     ITEM a | b | c | d; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
+#   run.sh ITEM RUN     ITEM a | b | c | d | e; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
 # Item b needs the mimic binary in $WORK/target/release/m4d-mimic (built by `run.sh build`, see PROVENANCE).
 # Every container is named m4d1-*; the networks are unsu_m4d1, unsu_m4d1b and unsu_m4d1c (teardown.sh).
 set -euo pipefail
@@ -242,6 +242,70 @@ item_d() {
     item_d_one d3 "$NETC" "$NET" "$NETB"
     note "d4 (control): only unsu_m4d1"
     item_d_one d4 "$NET"
+}
+
+# ---- item e (Task 25 item 7): which address a server with an unspecified bind advertises, one address kind per network
+ENETS="cg:100.64.7 cg2:100.64.8 pub:203.0.113 pub2:198.51.100 u6:fd5c:1b1e:7: u6b:fd5c:1b1e:8: doc6:2001:db8:7: g6:2a10:1234:7: g6b:2a10:1234:8:"
+e_net() { [ "$1" = priv ] && echo "$NET" || echo "unsu_m4d1e-$1"; }
+e_addr() { # NET-KEY: the server's address there
+    local kv
+    [ "$1" = priv ] && { echo "ip=$P.60"; return; }
+    for kv in $ENETS; do
+        [ "${kv%%:*}" = "$1" ] || continue
+        case $1 in *6*) echo "ip6=${kv#*:}:60" ;; *) echo "ip=${kv#*:}.60" ;; esac
+    done
+}
+e_one() { # LABEL BIND NET-KEY...
+    local label=$1 bind=$2 first=$3 k a
+    shift 3
+    podman rm -f -v -t 0 m4d1-e >/dev/null 2>&1 || true
+    podman create --name m4d1-e --network "$(e_net "$first"):$(e_addr "$first")" --entrypoint sh "$CONSUL_IMAGE" \
+        -c 'echo "-- ip -o addr"; ip -o addr; echo "-- ip route"; ip route; ip -6 route; exec docker-entrypoint.sh "$@"' sh \
+        agent -datacenter=$DC -server -bootstrap-expect=1 -node=e -node-id=00000000-0000-4000-8000-000000000060 \
+        -log-level=info -hcl "bind_addr = \"$bind\"" >/dev/null
+    for k in "$@"; do a=$(e_addr "$k"); podman network connect "--${a%%=*}" "${a#*=}" "$(e_net "$k")" m4d1-e; done
+    podman start m4d1-e >/dev/null
+    sleep 10
+    note "e ($label): bind_addr $bind, networks $first $*"
+    note "state $(podman inspect m4d1-e --format '{{.State.Status}} exit {{.State.ExitCode}}')"
+    if [ "$(podman inspect m4d1-e --format '{{.State.Running}}')" = true ]; then
+        podman exec m4d1-e curl -s http://127.0.0.1:8500/v1/agent/self |
+            jq -c '{AdvertiseAddrLAN: .DebugConfig.AdvertiseAddrLAN, AdvertiseAddrWAN: .DebugConfig.AdvertiseAddrWAN,
+                    BindAddr: .DebugConfig.BindAddr, RPCAdvertiseAddr: .DebugConfig.RPCAdvertiseAddr, MemberAddr: .Member.Addr,
+                    TaggedAddresses: .DebugConfig.TaggedAddresses}'
+        podman exec m4d1-e consul operator raft list-peers || true
+        podman logs m4d1-e 2>&1 | grep -E 'ip -o|^[0-9]+:|scope|Cluster Addr|==>|\[(WARN|ERROR)\]' | grep -vE 'BootstrapExpect|bootstrap = true' | head -n 30 || true
+    else
+        podman logs m4d1-e 2>&1 | head -n 30
+    fi
+}
+item_e() {
+    local kv k sub
+    for kv in $ENETS; do
+        k=${kv%%:*}
+        case $k in *6*) sub="${kv#*:}:/64" ;; *) sub="${kv#*:}.0/24" ;; esac
+        podman network create --internal --subnet "$sub" "unsu_m4d1e-$k" >/dev/null
+        note "network unsu_m4d1e-$k $sub internal=$(podman network inspect "unsu_m4d1e-$k" --format '{{.Internal}} ipv6={{.IPv6Enabled}} {{range .Subnets}}{{.Subnet}} {{end}}')"
+    done
+    e_one "e1 one 100.64/10" 0.0.0.0 cg
+    e_one "e2 100.64/10 and RFC 1918" 0.0.0.0 cg priv
+    e_one "e3 two 100.64/10" 0.0.0.0 cg cg2
+    e_one "e4 RFC 1918 and public" 0.0.0.0 priv pub
+    e_one "e5 public and RFC 1918, the other order" 0.0.0.0 pub priv
+    e_one "e6 public only" 0.0.0.0 pub
+    e_one "e7 two public" 0.0.0.0 pub pub2
+    e_one "e8 100.64/10 and public" 0.0.0.0 cg pub
+    e_one "e9 IPv6 ULA only, IPv4 wildcard" 0.0.0.0 u6
+    e_one "e10 IPv6 ULA only" :: u6
+    e_one "e11 IPv6 documentation range only" :: doc6
+    e_one "e12 two IPv6 ULA" :: u6 u6b
+    e_one "e13 IPv6 ULA and documentation range" :: u6 doc6
+    e_one "e14 RFC 1918 and IPv6 ULA, IPv4 wildcard" 0.0.0.0 priv u6
+    e_one "e15 RFC 1918 and IPv6 ULA, IPv6 wildcard" :: priv u6
+    # a global unicast range outside the documentation ones; the network is --internal, so nothing leaves it
+    e_one "e16 one global IPv6" :: g6
+    e_one "e17 global IPv6 and ULA" :: u6 g6
+    e_one "e18 two global IPv6" :: g6 g6b
 }
 
 "item_$ITEM" 2>&1 | tee "$HERE/logs/$ITEM-$RUN.txt"

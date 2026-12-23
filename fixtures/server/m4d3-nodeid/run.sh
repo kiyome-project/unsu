@@ -2,7 +2,7 @@
 # M4d-3 runs of Consul 2.1.1 (docs/protocol/server.md 5.6, rpc.md 9.12): a node name that comes back with a new node ID.
 # Black box, as fixtures/server/m4d2/run.sh: one podman `--internal` network, static addresses, joins by address, nothing
 # published, no container on a network with egress, every container named m4d3n-* (teardown.sh). Nothing is built.
-#   run.sh ITEM RUN     ITEM names | more | fold | config | nodeid | nodeid3 | client_id | loglevel | rename | register | extra | client | server-quick | server-failed; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
+#   run.sh ITEM RUN     ITEM names | more | index | fold | config | nodeid | nodeid3 | client_id | loglevel | rename | register | extra | client | server-quick | server-failed; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
@@ -62,6 +62,7 @@ SERVER_LINES='\[(WARN|ERROR)\]|EventMember|member joined|marking health|deregist
 
 item_names() { solo names; }
 item_more() { solo more; }
+item_index() { solo index; }
 item_fold() { solo fold; }
 item_register() { solo register; }
 item_extra() { solo extra; }
@@ -333,7 +334,8 @@ item_rename() {
     local t0 pids=()
     t0=$(date +%s)
     for i in f m q l; do
-        start "$i-new" "$i-new" "${N[$i]}" "$i" -config-file=/m4d3/client.hcl -config-file=/m4d3/svc-new.hcl
+        # the ID is given again: a configured node_id is not written to the data directory (item 8)
+        start "$i-new" "$i-new" "${N[$i]}" "$i" -config-file=/m4d3/client.hcl -node-id="00000000-0000-4000-8000-0000000001${O[$i]}" -config-file=/m4d3/svc-new.hcl
     done
     for i in f m q l; do
         probe "w-$i" "$P.11" pair "$i" 240 >"$HERE/logs/.pair-$i" 2>&1 &

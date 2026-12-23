@@ -179,13 +179,50 @@ Accepted means the node takes the new ID and address and **keeps its services an
 | passing | refused, with the new address in the text: `...Error while renaming Node ID: "<A>" (<new address>): Node name M is reserved by node <B> with name M (<M's address>)` |
 | critical, or no check of that name | accepted: `N` is gone with its services and checks; `M` has ID `A`, the new address and `M`'s own services and checks |
 
-**Names differing only in case** (`X-e`) are one node: a catalog lookup finds it under either spelling, and there is one entry in `/v1/catalog/nodes`. A registration under the other spelling follows the rules above: with the same ID it is accepted, with another ID it is refused while `serfHealth` passes (the text is `Node name <request spelling> is reserved by node <old id> with name <stored spelling>`) and accepted when it is critical. When accepted, the node takes **the new spelling** and the new address and keeps its services and checks.
+**Names differing only in case** (`X-e`) are one node: a catalog lookup finds it under either spelling, and there is one entry in `/v1/catalog/nodes`. A registration under the other spelling follows the rules above: with the same ID it is accepted, with another ID it is refused while `serfHealth` passes (the text is `Node name <request spelling> is reserved by node <old id> with name <stored spelling>`) and accepted when it is critical. When accepted, the node takes **the new spelling** and the new address and keeps its services and checks. The services and checks themselves keep the old spelling (below, NI-M).
 
 **`PUT /v1/txn`, node `set`** (`X-f`) behaved the same for an ID change (`serfHealth` passing: status 409, `Errors[0].What` is the text without `failed inserting node: `; critical: accepted, services and checks kept) and for a rename (accepted with passing and critical; the old name is gone with its services and checks).
 
 **Sessions and coordinates** (`X-g`; each node had a session holding a KV key and a coordinate). After an accepted **ID change** (`serfHealth` absent or critical, session created with `NodeChecks: []`) the session, its hold on the key and the coordinate are still there 8 s later. After a **rename** (`serfHealth` passing with a default session, or absent with `NodeChecks: []`) the session is gone, the key stays with no `Session`, and neither the old nor the new name has a coordinate.
 
 **`SkipNodeUpdate` (NI-M, `fixtures/server/m4d3-nodeid/logs/more-{1,2}.txt`, both runs agree).** A `SkipNodeUpdate: true` registration of a **new** node name `M` with the ID of node `N` is accepted and is a rename: with `N`'s `serfHealth` passing, critical or absent, `N` is gone with everything, and `M` has the request's ID and address (and the request's service and check, when it carries them). On an **existing** node with another ID, a service and check in the request are written and the node's ID and address stay (`serfHealth` passing and critical).
+
+**`CreateIndex` of a renamed node, and an ID in upper case (`index-{1,2}.txt`, both runs agree).** After an accepted rename, change of case or ID change, over `PUT /v1/catalog/register` and `PUT /v1/txn` alike, the node **keeps its `CreateIndex`** and gets a new `ModifyIndex`. After a rename onto a taken name the one entry left has the `CreateIndex` of the node that was **renamed** (the holder of the ID, not the earlier holder of the name), the request's name, ID and address. (The `txn` results of `extra-{1,2}.txt` case `f` agree but do not show the old node's index.)
+
+An `ID` that differs from the stored one only in the case of its hex digits is **the same ID**: with `serfHealth` passing it is accepted under the same name, and under another name it is a rename (the old name is gone); `register` and `txn` alike. The catalog then shows the ID as the last request spelled it.
+
+**What keeps the old spelling after a change of case (NI-M, `more-{1,2}.txt`; NI-N, `names-{1,2}.txt`).** Nodes with a service, checks, a session and a coordinate, registered again in other case.
+
+| Object | After the accepted change of case |
+|---|---|
+| node (`/v1/catalog/node`, `/v1/catalog/nodes`, the per-node index record) | new spelling |
+| a check **written by that request** (re-sent or new) | the request's spelling in `Node` |
+| other checks | **old** spelling in `Node`, also after a save and restore of the archive |
+| services (`Node` of `/v1/catalog/service/<name>`) | old spelling while the server runs; **new** spelling after a restore |
+| sessions, coordinates | old spelling, also after a restore |
+
+A session or coordinate written later under a third spelling stores that one, and the coordinate replaces the node's earlier one. A `SkipNodeUpdate` registration under another spelling leaves the node's spelling, and the check it adds carries the request's.
+
+**Which names are one (NI-M, NI-F `fold-{1,2}.txt`).** Node names, service IDs, service names (in lookups) and check IDs are compared without case, **not only for ASCII**:
+
+| Pair | One node? |
+|---|---|
+| `É1`/`é1`, `Σ2`/`σ2`, `Ü-6`/`ü-6`, U+212A `4`/`k4`, `İ5`/`i5` | yes |
+| `Σ3`/`ς3` | **no** |
+
+This fits a lower-casing of each character by itself (inference: full case folding would join `ς` and `σ`). Service IDs `svc`/`SVC` and `é`/`É` on one node are one service, and check IDs `chk`/`CHK` and `é`/`É` one check; the later registration's spelling is stored, and a deregistration with another spelling removes it, as a node deregistration does. `/v1/catalog/service/<name>` answers under any spelling with all of them, while `/v1/catalog/services` lists both spellings of a name that instances spell differently (`web` and `Web`, `é` and `É`). A session's `NodeChecks` finds a check in another spelling. **One exception:** a check registration naming an existing service in another spelling (`ServiceID` `svc` or `Svc` for `SVC`), without a service in the same request, is refused with `Unknown service ID '<id>' for check ID '<check>'`.
+
+**Further renames (NI-M).** `M` is the taken name, `N` (ID `A`, `serfHealth` passing) the node renamed onto it; `PUT /v1/catalog/register` and `PUT /v1/txn` behaved alike.
+
+| `M` | Result |
+|---|---|
+| no ID, `serfHealth` passing or warning | **refused** (the text has an empty ID: `...is reserved by node  with name M (<address>)`) |
+| no ID, `serfHealth` critical or absent | accepted |
+| with an ID, `serfHealth` warning | refused (passing: refused; critical or absent: accepted, as `X-a`) |
+
+So the rule does not depend on whether `M` has an ID. Over `PUT /v1/txn` also: a change of case with the same ID is accepted (`serfHealth` passing, warning, critical); with another ID it is refused while passing or warning (the text has no ` (<address>)`) and accepted when critical. Setting an ID on a node without one is accepted with `serfHealth` passing, warning, critical or absent. On a node with no `serfHealth`, another ID, a rename and a `set` without an ID are accepted (the last leaves the node without an ID).
+
+**Sessions with `Behavior` `delete`, lock delay and prepared queries across a rename (NI-M).** A node held a `delete` and a `release` session (`LockDelay` 20 s) with one key each, and a third session with a prepared query bound to it. A rename and, as control, `PUT /v1/catalog/deregister` of the node gave the same result: all sessions gone; the `delete` session's key deleted, with a tombstone; the `release` session's key kept without a `Session`; both keys refused to a new session 0, 10 and 18 s after and granted 22 s after; the prepared query gone (`GET /v1/query/<id>`: 404 `Query not found`).
 
 **Client agent (NI-C; `client-{1,2}.txt`).** In `c1` (and in the server's `quick` case below) the new member is alive, `serfHealth` passes, the ID differs from the catalog's, and the leader writes nothing (compare the skip test of 5.1). The other outcomes agree with the rules above applied to the leader's writes and the agent's anti-entropy (inference).
 
@@ -208,7 +245,21 @@ The leader's lines: in `c1` and before `serfHealth` turns critical in `c3`, `[WA
 
 The leader's `WARN` and `ERROR` lines in `quick` are the refusals, `failed to appendEntries`, `appendEntries rejected, sending older logs` and `error getting server health from server`; `failed` has no refusal, and has the Raft heartbeat and contact errors and `unable to get address for server, using fallback address`.
 
-**Not observed:** a rename by a real agent (the same ID under a new `-node`, where the old member can still be in Serf: every rename here is catalog-only); a leader (not a follower) replaced; a server at a new address, after a graceful leave, or replaced while still `failed` and not yet removed (that lasted some seconds); `cleanup_dead_servers = false`; whether the stuck cases (`c1`, `quick`) ever resolve after the watch, or after a restart of the new agent or a leader change; the cases of NI-X over RPC; `SkipNodeUpdate` with a service, or with a rename; a rename onto a name whose node has no ID or a warning `serfHealth`; over `PUT /v1/txn`, a rename onto a taken name, names differing in case, and a node with no ID or no `serfHealth`; sessions and coordinates after a rename onto a taken name or a change of case; sessions with `Behavior` `delete` or a lock delay, and prepared queries, across an ID change or rename; ACLs. IDs were given with `-node-id` or in the request, not generated.
+**A configured `node_id` that differs from the stored one (NI-I; `nodeid-{1,2}.txt`, `nodeid3-{1,2}.txt`, `client_id-{1,2}.txt`; `-node-id` on the command line, the data directory kept).** No start in these runs was refused. A configured ID is **not written** to `<data_dir>/node-id`: an agent started only with `-node-id` has no such file, and a file from an earlier generated ID stays as it is. A start without `-node-id` uses the file, or generates and writes a new ID when there is none.
+
+| Server or client | Next start with ID `B` | Result |
+|---|---|---|
+| single server with Raft data (first ID `A` configured, or generated) | `B` | runs, **no leader** (`not part of a stable configuration or a non-voter, not triggering a leader election`); every catalog and KV read answers `No cluster leader` for as long as watched (about 45 s) |
+| the same, then started without `-node-id` | the file's | first ID generated (still in the file): leader again, KV intact. First ID `A` configured (no file): a new random ID, still no leader |
+| single server, `raft/` removed | `B` | runs and leads as `B`, KV empty |
+| follower of three, Raft data kept | `B` | the leader removes the old Raft entry (`removed server with duplicate address`), adds `B` as non-voter and promotes it. The **catalog keeps the old ID** for the 45 s watched and the leader logs `EnsureRegistration failed` (as `quick` below) |
+| client, restarted after a graceful stop | `B` | joins; members and catalog show `B` |
+
+(`nodeid3-{1,2}.txt` end with a client that offers `B` while server `s2` holds `B`: it did not join. Inference: a member with a held ID is not let in; the cause was not checked.)
+
+**A real agent restarted on its data under a new `-node` (NI-A; `rename-{1,2}.txt`).** Three servers; a client with a service was restarted on its data directory with the same `-node-id` under another `-node`. Cases: `f` killed and restarted after 20 s (old member `failed`), same address; `m` the same at another address; `q` killed and restarted a few seconds later (the old member was marked `failed` within a second of the new one's join), same address; `l` stopped with SIGTERM (old member `left`). All four ended alike: the new member is `alive` at once, the catalog has no entry for the old name from the first poll (about 1 s after the join), and the new name has a passing `serfHealth` and then, within 4 s, the new service. It stayed so for the 4 minutes watched: the old member stayed listed as `failed` (`left` in `l`) and the leader did not register it again. No refusal and no `agent.fsm` line.
+
+**Not observed:** a new `-node` while the old member is still `alive` throughout; a leader (not a follower) replaced; a server at a new address, after a graceful leave, or replaced while still `failed` and not yet removed (that lasted some seconds); `cleanup_dead_servers = false`; whether the stuck cases (`c1`, `quick`, the follower with a new `node_id`) ever resolve later; the cases of NI-X and NI-M over RPC; sessions and coordinates after a rename onto a taken name; case comparison beyond the characters listed, and Unicode normalisation; whether a follower of three with a new `node_id` can be started back without `-node-id`; `node_id` given in a config file instead of the flag; ACLs.
 
 ## 6. Sessions
 

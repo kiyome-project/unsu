@@ -1,0 +1,96 @@
+# 2026-12-23T18:54:05 item nodeid3 run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+# 18:54:05.924 === 8d three servers: follower restarted with another -node-id on its Raft data; then a client without Raft data
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  leader    true   3             27            -
+s2    00000000-0000-4000-8000-000000000012  10.89.253.12:8300  follower  true   3             27            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  follower  true   3             27            0 commits
+# 18:54:27.306 podman stop s2 (SIGTERM)
+# 18:54:32.672 start s2 again with -node-id B on the same data
+  state: running exit 0
+  node-id file: (absent)
+  [data dir: raft serf server_metadata.json ]
+  Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+  s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  leader    true   3             40            -
+  s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  follower  true   3             40            0 commits
+  s2    00000000-0000-4000-8000-0000000000bb  10.89.253.12:8300  follower  true   3             40            0 commits
+  Node  ID                                    Address       DC        TaggedAddresses                                                         
+  s1    00000000-0000-4000-8000-000000000011  10.89.253.11  unsu-ref  lan=10.89.253.11, lan_ipv4=10.89.253.11, wan=10.89.253.11, wan_ipv4=10.8
+  s2    00000000-0000-4000-8000-000000000012  10.89.253.12  unsu-ref  lan=10.89.253.12, lan_ipv4=10.89.253.12, wan=10.89.253.12, wan_ipv4=10.8
+  s3    00000000-0000-4000-8000-000000000013  10.89.253.13  unsu-ref  lan=10.89.253.13, lan_ipv4=10.89.253.13, wan=10.89.253.13, wan_ipv4=10.8
+  s2 |                Node ID: '00000000-0000-4000-8000-0000000000bb'
+  s2 | 2026-12-23T18:54:33.021Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.253.12:8300 [Follower]" leader-address= leader-id=
+  s2 | 2026-12-23T18:54:33.022Z [INFO]  agent.server: Adding LAN server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+  s2 | 2026-12-23T18:54:33.023Z [WARN]  agent.server.memberlist.wan: memberlist: Refuting an alive message for 's2.unsu-ref' (10.89.253.12:8302) meta:([255 143 167 118 115 110 95 109 105 110 161 50 168 114 97 102 116 95 118 115 110 161 51 163 118 115 110 161 50 167 118 115 110 95 109 97 120 161 51 167 115 
+  s2 | 2026-12-23T18:54:33.023Z [WARN]  agent.server.memberlist.lan: memberlist: Refuting a suspect message (from: s2)
+  s2 | 2026-12-23T18:54:33.023Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.253.13:8300) (DC: unsu-ref)"
+  s2 | 2026-12-23T18:54:33.023Z [INFO]  agent.server: Adding LAN server: server="s1 (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  s2 | 2026-12-23T18:54:33.043Z [WARN]  agent.server.raft: failed to get previous log: previous-index=30 last-index=27 error="log not found"
+  s2 | 2026-12-23T18:54:33.242Z [WARN]  agent: Syncing node info failed.: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+  s2 | 2026-12-23T18:54:33.242Z [ERROR] agent.anti_entropy: failed to sync remote state: error="rpc error making call: failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253
+  s2 | 2026-12-23T18:54:33.321Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+# 18:55:18.650 on s1, 45 s after
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  leader    true   3             40            -
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  follower  true   3             40            0 commits
+s2    00000000-0000-4000-8000-0000000000bb  10.89.253.12:8300  follower  true   3             40            0 commits
+s1 | 2026-12-23T18:54:06.354Z [INFO]  agent.server: Adding LAN server: server="s1 (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T18:54:06.701Z [INFO]  agent.server: Adding LAN server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T18:54:07.024Z [INFO]  agent.server: Adding LAN server: server="s3 (Addr: tcp/10.89.253.13:8300) (DC: unsu-ref)"
+s1 | 2026-12-23T18:54:33.025Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000012 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.253.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000
+s1 | 2026-12-23T18:54:33.031Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000012 last-index=29
+s1 | 2026-12-23T18:54:33.040Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000012
+s1 | 2026-12-23T18:54:33.040Z [INFO]  agent.server.autopilot: removed server with duplicate address: address=10.89.253.12:8300
+s1 | 2026-12-23T18:54:33.040Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-0000000000bb server-addr=10.89.253.12:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.253.11:8300} {Suffrage:Voter ID:00000000-0000-4
+s1 | 2026-12-23T18:54:33.042Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000bb
+s1 | 2026-12-23T18:54:33.043Z [WARN]  agent.server.raft: appendEntries rejected, sending older logs: peer="{Nonvoter 00000000-0000-4000-8000-0000000000bb 10.89.253.12:8300}" next=28
+s1 | 2026-12-23T18:54:33.054Z [INFO]  agent.server.raft: pipelining replication: peer="{Nonvoter 00000000-0000-4000-8000-0000000000bb 10.89.253.12:8300}"
+s1 | 2026-12-23T18:54:33.242Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+s1 | 2026-12-23T18:54:46.355Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-0000000000bb address=10.89.253.12:8300 name=s2
+s1 | 2026-12-23T18:54:46.355Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-0000000000bb server-addr=10.89.253.12:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.253.11:8300} {Suffrage:Voter ID:00000000-0000-4000
+s1 | 2026-12-23T18:54:50.775Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+s1 | 2026-12-23T18:55:16.342Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+# 18:55:18.929 client, no Raft data: -node-id A
+  state: running exit 0
+  node-id file: (absent)
+  [data dir: serf ]
+  Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+  s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  leader    true   3             44            -
+  s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  follower  true   3             44            0 commits
+  s2    00000000-0000-4000-8000-0000000000bb  10.89.253.12:8300  follower  true   3             44            0 commits
+  Node  ID                                    Address       DC        TaggedAddresses                                                         
+  cl    00000000-0000-4000-8000-0000000000aa  10.89.253.21  unsu-ref  lan=10.89.253.21, lan_ipv4=10.89.253.21, wan=10.89.253.21, wan_ipv4=10.8
+  s1    00000000-0000-4000-8000-000000000011  10.89.253.11  unsu-ref  lan=10.89.253.11, lan_ipv4=10.89.253.11, wan=10.89.253.11, wan_ipv4=10.8
+  s2    00000000-0000-4000-8000-000000000012  10.89.253.12  unsu-ref  lan=10.89.253.12, lan_ipv4=10.89.253.12, wan=10.89.253.12, wan_ipv4=10.8
+  s3    00000000-0000-4000-8000-000000000013  10.89.253.13  unsu-ref  lan=10.89.253.13, lan_ipv4=10.89.253.13, wan=10.89.253.13, wan_ipv4=10.8
+  k1 |                Node ID: '00000000-0000-4000-8000-0000000000aa'
+  k1 | 2026-12-23T18:55:19.314Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  k1 | 2026-12-23T18:55:19.315Z [INFO]  agent.client: adding server: server="s1 (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  k1 | 2026-12-23T18:55:19.315Z [INFO]  agent.client: adding server: server="s2 (Addr: tcp/10.89.253.12:8300) (DC: unsu-ref)"
+  k1 | 2026-12-23T18:55:19.315Z [INFO]  agent.client: adding server: server="s3 (Addr: tcp/10.89.253.13:8300) (DC: unsu-ref)"
+# 18:55:31.918 podman stop k1 (SIGTERM)
+# 18:55:35.766 start the client with -node-id B on the same data
+  state: running exit 0
+  node-id file: (absent)
+  [data dir: serf ]
+  Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (No known Consul servers)
+  Error listing nodes: Unexpected response code: 500 (No known Consul servers)
+  k2 |                Node ID: '00000000-0000-4000-8000-0000000000bb'
+  k2 | 2026-12-23T18:55:36.059Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  k2 | 2026-12-23T18:55:36.061Z [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+  k2 | 2026-12-23T18:55:36.061Z [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=1s
+  k2 | 2026-12-23T18:55:51.451Z [ERROR] agent.http: Request error: method=GET url=/v1/operator/raft/configuration from=[::1]:46906 error="No known Consul servers"
+  k2 | 2026-12-23T18:55:51.589Z [ERROR] agent.http: Request error: method=GET url=/v1/catalog/nodes from=[::1]:46910 error="No known Consul servers"
+# 18:55:51.752 on s1: members and catalog
+Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+s1    10.89.253.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s2    10.89.253.12:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s3    10.89.253.13:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+cl    10.89.253.21:8301  left    client  2.1.1  2         unsu-ref  default    <default>
+Node  ID                                    Address       DC        TaggedAddresses                                                         
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11  unsu-ref  lan=10.89.253.11, lan_ipv4=10.89.253.11, wan=10.89.253.11, wan_ipv4=10.8
+s2    00000000-0000-4000-8000-000000000012  10.89.253.12  unsu-ref  lan=10.89.253.12, lan_ipv4=10.89.253.12, wan=10.89.253.12, wan_ipv4=10.8
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13  unsu-ref  lan=10.89.253.13, lan_ipv4=10.89.253.13, wan=10.89.253.13, wan_ipv4=10.8
+s1 | 2026-12-23T18:55:19.315Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: cl 10.89.253.21
+s1 | 2026-12-23T18:55:19.315Z [INFO]  agent.server: member joined, marking health alive: member=cl partition=default
+s1 | 2026-12-23T18:55:32.355Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave: cl 10.89.253.21
+s1 | 2026-12-23T18:55:32.355Z [INFO]  agent.server: deregistering member: member=cl partition=default reason=left

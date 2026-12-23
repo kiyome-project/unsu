@@ -172,6 +172,7 @@ Runs `names-1` and `names-2` in `fixtures/server/m4d3-nodeid/logs/` (`run.sh nam
 - The order is that of the names without regard to case. This was seen for ASCII letters only.
 - A per-node index record is named with the node's current spelling. After the change of spelling no record under the old one remains.
 - The type 0 records of a respelled node have the new spelling in their top-level `Node`; the check object inside `Check` keeps the old one in `Check.Node` (`server.md` 5.6).
+- After this archive is restored into the same server, `/v1/health/node/BB` shows the checks' `Node` as `Bb`, and `/v1/catalog/service/web` shows the entries' `Node` as `AA`, `BB` (before the restore: `aa`, `Bb`). A restore therefore keeps `Check.Node` and gives a service its node record's name.
 
 ## 7. *Open*
 

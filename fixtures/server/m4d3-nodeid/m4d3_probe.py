@@ -684,6 +684,66 @@ def fold():
     print("  " + one("É9"))
 
 
+# ---- index: CreateIndex of a renamed node, and an ID in upper case -----------------------------
+def index():
+    def entry(node):
+        c = qget(f"/v1/catalog/node/{node}")
+        if not isinstance(c, dict):
+            return f"{node}: absent"
+        n = c["Node"]
+        return (f"{node}: Node {n['Node']} ID {n['ID']} addr {n['Address']} CreateIndex {n['CreateIndex']} "
+                f"ModifyIndex {n['ModifyIndex']}")
+
+    def write(path, node, n, addr):
+        if path == "register":
+            return reg(node, n, addr)
+        return put("/v1/txn", [{"Node": {"Verb": "set", "Node": {"Node": node, "ID": uid(n), "Address": addr}}}])[:8]
+
+    def gap():
+        put("/v1/kv/gap", "x")
+
+    k = 400
+    for path in ("register", "txn"):
+        for label, to, step, taken in (("rename to a free name", "-new", 0, False), ("rename onto a taken name", "-m", 0, True),
+                                       ("change of case", "", 0, False), ("ID change", "", 1, False)):
+            k += 2
+            node = f"{path}-{k}"
+            new = node.upper() if label == "change of case" else node + to
+            case(f"index: {path}: {label}")
+            gap()
+            reg(node, k, "192.0.2.1")
+            print("  " + entry(node))
+            gap()
+            if taken:
+                reg(new, k + 1, "192.0.2.2")
+                print("  " + entry(new))
+                gap()
+            print(f"  {path} {new} with ID {short(uid(k + step))}, address 192.0.2.3: {write(path, new, k + step, '192.0.2.3')}")
+            print("  " + entry(node))
+            if new != node:
+                print("  " + entry(new))
+
+    low, up = "00000000-0000-4000-8000-0000000abcde", "00000000-0000-4000-8000-0000000ABCDE"
+    for path in ("register", "txn"):
+        for label, name in (("the same name", ""), ("another name", "-new")):
+            node = f"up-{path}{name and '-r'}"
+            ident = low[:-6] + ("1" if path == "txn" else "0") + ("1" if name else "0") + "abcd"
+            case(f"index: ID in upper case, {path}, {label}; old serfHealth passing")
+            print("  old: " + put("/v1/catalog/register", {"Node": node, "ID": ident, "Address": "192.0.2.1",
+                                                           "Checks": [chk("serfHealth")]}))
+            body = {"Node": node + name, "ID": ident.upper(), "Address": "192.0.2.3"}
+            if path == "register":
+                print(f"  ID {ident.upper()} as {node + name}: " + put("/v1/catalog/register", body))
+            else:
+                print(f"  ID {ident.upper()} as {node + name}: " + put("/v1/txn", [{"Node": {"Verb": "set", "Node": body}}]))
+            print("  " + entry(node))
+            if name:
+                print("  " + entry(node + name))
+    case("index: a new node registered with an ID in upper case")
+    print("  " + put("/v1/catalog/register", {"Node": "up-new", "ID": up, "Address": "192.0.2.1"}))
+    print("  " + entry("up-new"))
+
+
 # ---- watch ----------------------------------------------------------------------------------
 STATUS = {0: "none", 1: "alive", 2: "leaving", 3: "left", 4: "failed"}
 
@@ -732,6 +792,8 @@ if sys.argv[2] == "pair":
     pair(*sys.argv[3:])
 elif sys.argv[2] == "fold":
     fold()
+elif sys.argv[2] == "index":
+    index()
 elif sys.argv[2] == "more":
     more()
 elif sys.argv[2] == "names":

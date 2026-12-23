@@ -1,5 +1,5 @@
 M4d-3 observations of the Consul 2.1.1 reference binary, recorded for docs/protocol/server.md (5.6) and rpc.md (9.12) on
-2026-12-23 by the protocol team. Black-box runs only: no Consul source, release notes or changelogs were read.
+2026-12-23 by the protocol team (runs of Task 25 included). Black-box runs only: no Consul source, release notes or changelogs were read.
 
 Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (as devenv/compose.yaml)
 Probe image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d (3.15-slim; python -I,
@@ -16,6 +16,18 @@ new container (the old one removed with its anonymous volume) given another -nod
 
 run.sh ITEM RUN   writes logs/ITEM-RUN.txt; two runs of each
   names          Task 25 items 1 and 2 (snapshot.md 6.1, server.md 5.6): mixed-case node names, one server (m4d3_probe.py names)
+  more           Task 25 items 2 to 6 (server.md 5.6): change of case, folding, renames, txn, SkipNodeUpdate, sessions (NI-M)
+  fold           controls for item 3 (NI-F)
+  index          CreateIndex of a renamed node, and an ID in upper case (server.md 5.6)
+  config         item 9 (config.md 9.8): config files that do not load, conf/broken/
+  loglevel       item 11 (config.md 9.8)
+  nodeid         item 8, one server (NI-I): a named volume kept across containers
+  nodeid3        item 8, three servers; its last part restarts a client with the ID that server s2 took just before, and that
+                 client did not join: client_id is the clean client case
+  client_id      item 8, a client (NI-I)
+  rename         item 10 (NI-A)
+Volumes m4d3n-* (items 8 and 10) and the idle container m4d3n-keep, which keeps the rootless network namespace up, are removed
+by teardown.sh. NI-N is the run name in the documents for names.
   register       catalog only, one server: same name with another ID, and same ID with another name, over
                  PUT /v1/catalog/register and Catalog.Register (m4d3_probe.py register)
   extra          catalog only, one server: further cases X-a to X-h (printed a to h in the logs) over PUT /v1/catalog/register and /v1/txn, with sessions and

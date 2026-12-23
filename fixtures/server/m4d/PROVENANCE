@@ -26,6 +26,10 @@ m4d_probe.py      `raw` (msgpack-RPC with exact body bytes) and `listen` (the re
                   fixtures/wire/rpc-port/rpc_probe.py and .../rpc-behaviour/m4c_probe.py
 mimic/            the mimic member: a kiyome-gossip pool with the tags of a fixtures/wire/gossip/*-tags.json file, minus `bootstrap`,
                   plus KEY=VALUE pairs; it leaves gracefully after LIVE seconds
+Item e (Task 25 item 7, config.md 9.10): run.sh e RUN, runs e-1 and e-2, without the mimic. Further --internal networks
+  unsu_m4d1e-{cg,cg2} 100.64.7.0/24, 100.64.8.0/24; -{pub,pub2} 203.0.113.0/24, 198.51.100.0/24; -{u6,u6b}
+  fd5c:1b1e:7::/64, :8::/64; -doc6 2001:db8:7::/64; -{g6,g6b} 2a10:1234:7::/64, :8::/64. The server is .60 or ::60.
+  The update check was not disabled; its lookup fails on an internal network.
 teardown.sh       removes the containers m4d1-* (with their anonymous volumes) and the networks unsu_m4d1, unsu_m4d1b, unsu_m4d1c, and nothing else
 
 Runs: two of each item (a-1, a-2, b-1, b-2, c-1, c-2, d-1, d-2), each on fresh containers. b-1 and c-1 were recorded again with the

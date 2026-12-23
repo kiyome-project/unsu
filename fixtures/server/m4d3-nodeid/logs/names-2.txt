@@ -1,22 +1,22 @@
-# 2026-12-23T18:26:32 item names run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+# 2026-12-23T18:43:39 item names run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
 ## registrations, in this order: Bb, aa, Cc (no serfHealth, so no reconcile removes them)
   PUT /v1/catalog/register: HTTP 200 true
   PUT /v1/coordinate/update: HTTP 200 
-  PUT /v1/session/create: HTTP 200 {"ID":"cea12ce8-3a2a-164a-1178-25ce591651d9"}
+  PUT /v1/session/create: HTTP 200 {"ID":"29a4bf0a-b026-bf00-539b-9f997a5416ca"}
   PUT /v1/catalog/register: HTTP 200 true
   PUT /v1/coordinate/update: HTTP 200 
-  PUT /v1/session/create: HTTP 200 {"ID":"0d3829a9-12c0-a9b8-cec3-174ae35ab556"}
+  PUT /v1/session/create: HTTP 200 {"ID":"c4c294fd-e48e-06df-e0c2-82f667c619ad"}
   PUT /v1/catalog/register: HTTP 200 true
   PUT /v1/coordinate/update: HTTP 200 
-  PUT /v1/session/create: HTTP 200 {"ID":"864abac9-05fa-5c80-f95b-08c7c472cf95"}
+  PUT /v1/session/create: HTTP 200 {"ID":"f7b2dd34-1cb8-18fe-30bc-b935c5080b5d"}
 
-## 18:26:56.092 three nodes
+## 18:44:04.193 three nodes
   /v1/catalog/nodes: aa, Bb, Cc, solo
   /v1/catalog/service/web: aa/web/web-aa, Bb/web/web-Bb, Cc/web/web-Cc
   /v1/catalog/service/Web: aa/web/web-aa, Bb/web/web-Bb, Cc/web/web-Cc
   /v1/health/state/any: aa/n-aa, aa/s-aa, Bb/n-Bb, Bb/s-Bb, Cc/n-Cc, Cc/s-Cc, solo/serfHealth
   /v1/coordinate/nodes: aa, Bb, Cc
-  /v1/session/list: on-aa on aa, on-Cc on Cc, on-Bb on Bb
+  /v1/session/list: on-Bb on Bb, on-aa on aa, on-Cc on Cc
   /v1/catalog/services: consul, web
   archive, records in file order:
     0 Register: Node aa
@@ -37,26 +37,26 @@
     6 Coordinate: aa
     6 Coordinate: Bb
     6 Coordinate: Cc
+    3 Session: on-Bb Node Bb
     3 Session: on-aa Node aa
     3 Session: on-Cc Node Cc
-    3 Session: on-Bb Node Bb
    16 Index: checks = 24
    16 Index: config-entries = 12
    16 Index: connect-ca-builtin = 10
-   16 Index: connect-ca-builtin-serial = 10
+   16 Index: connect-ca-builtin-serial = 9
    16 Index: connect-ca-roots = 11
    16 Index: connect-intentions = 12
    16 Index: coordinates = 26
-   16 Index: federation-states = 16
-   16 Index: kind_service_names.typical = 20
+   16 Index: federation-states = 17
+   16 Index: kind_service_names.typical = 19
    16 Index: nodes = 24
    16 Index: peer.~:checks = 24
-   16 Index: peer.~:node.aa = 22
-   16 Index: peer.~:node.Bb = 20
+   16 Index: peer.~:node.aa = 21
+   16 Index: peer.~:node.Bb = 19
    16 Index: peer.~:node.Cc = 24
-   16 Index: peer.~:node.solo = 19
+   16 Index: peer.~:node.solo = 22
    16 Index: peer.~:nodes = 24
-   16 Index: peer.~:service.consul = 19
+   16 Index: peer.~:service.consul = 22
    16 Index: peer.~:service.web = 24
    16 Index: peer.~:service_kind.typical = 24
    16 Index: peer.~:services = 24
@@ -69,13 +69,13 @@
   PUT /v1/catalog/register: HTTP 200 true
   PUT /v1/catalog/register: HTTP 200 true
 
-## 18:26:58.176 after the change of case
+## 18:44:06.240 after the change of case
   /v1/catalog/nodes: AA, BB, Cc, solo
   /v1/catalog/service/web: aa/web/web-aa, Bb/web/web-Bb, Cc/web/web-Cc
   /v1/catalog/service/Web: aa/web/web-aa, Bb/web/web-Bb, Cc/web/web-Cc
   /v1/health/state/any: aa/n-aa, aa/s-aa, Bb/n-Bb, Bb/s-Bb, Cc/n-Cc, Cc/s-Cc, solo/serfHealth
-  /v1/coordinate/nodes: aa, Bb, Cc
-  /v1/session/list: on-aa on aa, on-Cc on Cc, on-Bb on Bb
+  /v1/coordinate/nodes: aa, Bb, Cc, solo
+  /v1/session/list: on-Bb on Bb, on-aa on aa, on-Cc on Cc
   /v1/catalog/services: consul, web
   archive, records in file order:
     0 Register: Node AA
@@ -96,26 +96,27 @@
     6 Coordinate: aa
     6 Coordinate: Bb
     6 Coordinate: Cc
+    6 Coordinate: solo
+    3 Session: on-Bb Node Bb
     3 Session: on-aa Node aa
     3 Session: on-Cc Node Cc
-    3 Session: on-Bb Node Bb
    16 Index: checks = 24
    16 Index: config-entries = 12
    16 Index: connect-ca-builtin = 10
-   16 Index: connect-ca-builtin-serial = 10
+   16 Index: connect-ca-builtin-serial = 9
    16 Index: connect-ca-roots = 11
    16 Index: connect-intentions = 12
-   16 Index: coordinates = 26
-   16 Index: federation-states = 16
-   16 Index: kind_service_names.typical = 20
+   16 Index: coordinates = 29
+   16 Index: federation-states = 17
+   16 Index: kind_service_names.typical = 19
    16 Index: nodes = 28
    16 Index: peer.~:checks = 24
    16 Index: peer.~:node.AA = 28
    16 Index: peer.~:node.BB = 27
    16 Index: peer.~:node.Cc = 24
-   16 Index: peer.~:node.solo = 19
+   16 Index: peer.~:node.solo = 22
    16 Index: peer.~:nodes = 28
-   16 Index: peer.~:service.consul = 19
+   16 Index: peer.~:service.consul = 22
    16 Index: peer.~:service.web = 28
    16 Index: peer.~:service_kind.typical = 28
    16 Index: peer.~:services = 24
@@ -125,9 +126,80 @@
    16 Index: system-metadata = 14
   lookup Bb: health Node fields ['Bb']; coordinate ['Bb']; sessions ['Bb']
   lookup BB: health Node fields ['Bb']; coordinate ['BB']; sessions ['Bb']
-# 18:26:58.399 WARN and ERROR lines of solo (the leader), and its deregistrations
-solo | 2026-12-23T18:26:33.263Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
-solo | 2026-12-23T18:26:33.263Z [WARN]  agent: bootstrap = true: do not enable unless necessary
-solo | 2026-12-23T18:26:33.274Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
-solo | 2026-12-23T18:26:33.274Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
-solo | 2026-12-23T18:26:40.010Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+
+## the archive of this state saved and restored into the same server
+  save HTTP 200, restore HTTP 200 
+
+## 18:44:09.337 after the restore
+  /v1/catalog/nodes: AA, BB, Cc, solo
+  /v1/catalog/service/web: AA/web/web-aa, BB/web/web-Bb, Cc/web/web-Cc
+  /v1/catalog/service/Web: AA/web/web-aa, BB/web/web-Bb, Cc/web/web-Cc
+  /v1/health/state/any: aa/n-aa, aa/s-aa, Bb/n-Bb, Bb/s-Bb, Cc/n-Cc, Cc/s-Cc, solo/serfHealth
+  /v1/coordinate/nodes: aa, Bb, Cc, solo
+  /v1/session/list: on-Bb on Bb, on-aa on aa, on-Cc on Cc
+  /v1/catalog/services: consul, web
+  archive, records in file order:
+    0 Register: Node AA
+    0 Register: Node AA Service ID web-aa name web
+    0 Register: Node AA Check n-aa (Check.Node aa, ServiceID '')
+    0 Register: Node AA Check s-aa (Check.Node aa, ServiceID 'web-aa')
+    0 Register: Node BB
+    0 Register: Node BB Service ID web-Bb name web
+    0 Register: Node BB Check n-Bb (Check.Node Bb, ServiceID '')
+    0 Register: Node BB Check s-Bb (Check.Node Bb, ServiceID 'web-Bb')
+    0 Register: Node Cc
+    0 Register: Node Cc Service ID web-Cc name web
+    0 Register: Node Cc Check n-Cc (Check.Node Cc, ServiceID '')
+    0 Register: Node Cc Check s-Cc (Check.Node Cc, ServiceID 'web-Cc')
+    0 Register: Node solo
+    0 Register: Node solo Service ID consul name consul
+    0 Register: Node solo Check serfHealth (Check.Node solo, ServiceID '')
+    6 Coordinate: aa
+    6 Coordinate: Bb
+    6 Coordinate: Cc
+    6 Coordinate: solo
+    3 Session: on-Bb Node Bb
+    3 Session: on-aa Node aa
+    3 Session: on-Cc Node Cc
+   16 Index: checks = 24
+   16 Index: config-entries = 12
+   16 Index: connect-ca-builtin = 10
+   16 Index: connect-ca-builtin-serial = 9
+   16 Index: connect-ca-roots = 11
+   16 Index: connect-intentions = 12
+   16 Index: coordinates = 29
+   16 Index: federation-states = 17
+   16 Index: kind_service_names.typical = 19
+   16 Index: nodes = 28
+   16 Index: peer.~:checks = 24
+   16 Index: peer.~:node.AA = 28
+   16 Index: peer.~:node.BB = 27
+   16 Index: peer.~:node.Cc = 24
+   16 Index: peer.~:node.solo = 22
+   16 Index: peer.~:nodes = 28
+   16 Index: peer.~:service.consul = 22
+   16 Index: peer.~:service.web = 28
+   16 Index: peer.~:service_kind.typical = 28
+   16 Index: peer.~:services = 24
+   16 Index: service_kind.typical = 28
+   16 Index: services = 24
+   16 Index: sessions = 25
+   16 Index: system-metadata = 14
+  /v1/health/node/BB, check: Node: n-Bb: Bb, s-Bb: Bb
+  /v1/catalog/service/web, entry: Node: AA, BB, Cc
+# 18:44:09.520 WARN and ERROR lines of solo (the leader), and its deregistrations
+solo | 2026-12-23T18:43:39.739Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T18:43:39.739Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T18:43:39.745Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T18:43:39.745Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T18:43:48.594Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="No cluster leader" index=1
+solo | 2026-12-23T18:43:48.594Z [ERROR] agent.server.cert-manager: failed to handle cache update event: error="leaf cert watch returned an error: No cluster leader"
+solo | 2026-12-23T18:43:49.283Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+solo | 2026-12-23T18:43:49.779Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+solo | 2026-12-23T18:44:06.321Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot re
+solo | 2026-12-23T18:44:06.321Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot re
+solo | 2026-12-23T18:44:06.321Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot re
+solo | 2026-12-23T18:44:06.321Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/reaper-controller managed_type=internal.v1.Tombstone error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+solo | 2026-12-23T18:44:06.321Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot re
+solo | 2026-12-23T18:44:06.321Z [WARN]  agent.server.v2_exports_shim: encountered an error while streaming exported services: error="subscription closed by server, client must reset state and resubscribe"
+solo | 2026-12-23T18:44:06.336Z [ERROR] agent.server: error performing anti-entropy sync of federation state: error="context canceled"
