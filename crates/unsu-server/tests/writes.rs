@@ -1052,24 +1052,28 @@ fn txn_apply_round_trips_through_the_fsm() {
 
 // req: TXN-001
 #[test]
-fn txn_over_64_ops_is_refused_before_propose() {
+fn txn_over_128_ops_is_refused_before_propose() {
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     sim.client("test", async move {
         up(&c).await?;
-        let ops = |n: usize| -> Vec<TxnOp> {
-            (0..n)
-                .map(|i| kv_op("set", &format!("x/{i}"), "", 0))
-                .collect()
-        };
-        let (before, log) = (index(&c), last_log(&c));
-        // ruling: M4c-Q76.
-        let error = refused("Txn.Apply", &txn(ops(65))).await;
-        assert!(error.contains("65"), "{error}");
-        assert_eq!((index(&c), last_log(&c)), (before, log));
-        let reply = txn_apply(&txn(ops(64))).await;
-        assert_eq!(reply.errors, None);
-        assert_eq!(reply.results.unwrap().len(), 64);
+        let node = |i: usize| node_op(&format!("t{i}"), "192.0.2.1");
+        let kv = |i: usize| kv_op("set", &format!("x/{i}"), "", 0);
+        let both = |i: usize| if i.is_multiple_of(2) { node(i) } else { kv(i) };
+        let kinds: [(&str, &dyn Fn(usize) -> TxnOp); 3] =
+            [("Node", &node), ("KV", &kv), ("Node and KV", &both)];
+        for (kind, op) in kinds {
+            let ops = |n: usize| (0..n).map(op).collect::<Vec<_>>();
+            let (before, log) = (index(&c), last_log(&c));
+            // http-api.md §4.7; ruling: M4d-Q78.
+            let start = format!("txn of 129 {kind} operations: HTTP 413, stored 0: ");
+            let text = recorded("pernode-1.txt", &start);
+            assert_eq!(refused("Txn.Apply", &txn(ops(129))).await, text);
+            assert_eq!((index(&c), last_log(&c)), (before, log));
+            let reply = txn_apply(&txn(ops(128))).await;
+            assert_eq!(reply.errors, None);
+            assert_eq!(reply.results.unwrap().len(), 128);
+        }
         Ok(())
     });
     sim.run().unwrap();

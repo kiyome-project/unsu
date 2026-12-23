@@ -75,7 +75,7 @@ impl Write<'_> {
     /// (the `rollback` recording lists two). On any error the caller must
     /// drop the `Write`: nothing is applied and no index or watch moves.
     ///
-    /// The 64-op limit of the public docs, the request size limit and a
+    /// The limit of 128 ops (`http-api.md` §4.7), the request size limit and a
     /// `lock` verb's lock-delay check ([`Data::kv_lock_delayed`], before the
     /// proposal) belong to the HTTP layer and the leader (M4).
     ///

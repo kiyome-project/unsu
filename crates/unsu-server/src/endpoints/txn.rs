@@ -10,8 +10,9 @@ use super::{Served, entry, refused, unexpected};
 use crate::Server;
 
 /// The most operations one transaction holds.
-// ruling: M4c-Q76 (http-api.md §4.7: the public limit of 64 for HTTP; RPC unprobed).
-const MAX_OPS: usize = 64;
+// ruling: M4c-Q76, amended by M4d-Q78: 2.1.1's limit over HTTP (http-api.md §4.7). Whether it
+// holds over RPC is not recorded; here it is unsu's own bound, with the HTTP text.
+const MAX_OPS: usize = 128;
 
 impl Server {
     /// Applies a transaction and answers its `TxnResponse`: state refusals are in `Errors`,
@@ -20,9 +21,8 @@ impl Server {
     pub(super) async fn txn_apply(&self, r: &TxnRequest) -> Served {
         let ops = r.ops.as_deref().unwrap_or_default();
         if ops.len() > MAX_OPS {
-            // ruling: M4c-Q76. unsu text
             return Err(ErrorReply::from(format!(
-                "transaction has {} operations, the limit is {MAX_OPS}",
+                "Transaction contains too many operations ({} > {MAX_OPS})",
                 ops.len()
             ))
             .into());
