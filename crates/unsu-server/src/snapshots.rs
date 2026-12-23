@@ -3,9 +3,11 @@
 //! openraft's own policy is off ([`SnapshotPolicy::Never`](kiyome_raft::openraft::SnapshotPolicy)):
 //! openraft treats a failed build as a storage error and stops Raft, so a state that cannot be
 //! saved within the apply ceiling must never reach a build. Once the applied log is
-//! `raft_snapshot_threshold` entries past the last snapshot, this task computes the state's
-//! saved size ([`unsu_fsm::check_save`]) and triggers a build only if it fits. A refused build
-//! logs one ERROR and waits for another threshold of entries; the log keeps growing meanwhile.
+//! `raft_snapshot_threshold` entries past the last snapshot, this task captures the state,
+//! computes its saved size ([`Machine::check_build`](crate::raft::Machine::check_build)) and
+//! triggers a build of that capture only if it fits, so no later write can fail it (ruling
+//! M4d-Q80). A refused build logs one ERROR and waits for another threshold of entries; the
+//! log keeps growing meanwhile.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -14,12 +16,13 @@ use kiyome_raft::openraft::error::Fatal;
 use kiyome_raft::openraft::{BasicNode, LogId, RaftMetrics};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-use unsu_fsm::{SavedSize, SnapshotError, check_save};
+use unsu_fsm::SavedSize;
 
+use crate::raft::MachineError;
 use crate::server::{Server, ServerOptions};
 
-/// The size check before a build: [`unsu_fsm::check_save`] of the latest state.
-pub(crate) type Fits = Arc<dyn Fn() -> Result<SavedSize, SnapshotError> + Send + Sync>;
+/// The capture and size check before a build: `Machine::check_build`.
+pub(crate) type Fits = Arc<dyn Fn() -> Result<SavedSize, MachineError> + Send + Sync>;
 
 /// When the next build is due, in openraft's next-index form (`index + 1`, 0 for none).
 #[derive(Debug)]
@@ -60,11 +63,11 @@ impl Pacer {
     }
 }
 
-/// Starts [`run`] for `server`: the size check of its latest state against
-/// `opts.snapshot_limits` every `raft_snapshot_threshold` entries, and openraft's trigger.
+/// Starts [`run`] for `server`: the machine's check every `raft_snapshot_threshold` entries,
+/// and openraft's trigger.
 pub(crate) fn spawn(server: &Server, opts: &ServerOptions) {
-    let (reader, limits) = (server.0.machine.reader(), opts.snapshot_limits);
-    let fits: Fits = Arc::new(move || check_save(&reader.snapshot(), u64::MAX, limits));
+    let machine = server.0.machine.clone();
+    let fits: Fits = Arc::new(move || machine.check_build());
     let raft = server.0.raft.clone();
     let metrics = raft.metrics();
     let trigger = move || {
@@ -130,6 +133,7 @@ mod tests {
     use std::time::Duration;
 
     use kiyome_raft::openraft::CommittedLeaderId;
+    use unsu_fsm::SnapshotError;
 
     use super::*;
     use crate::support::capture;
@@ -177,12 +181,13 @@ mod tests {
                 if ok.load(Ordering::SeqCst) {
                     Ok(SavedSize::default())
                 } else {
-                    Err(SnapshotError::SaveTooLarge {
+                    Err(MachineError::Snapshot(SnapshotError::SaveTooLarge {
                         units: 2,
                         bytes: 2,
+                        copies: 0,
                         max_elements: 1,
                         max_bytes: 1,
-                    })
+                    }))
                 }
             })
         };

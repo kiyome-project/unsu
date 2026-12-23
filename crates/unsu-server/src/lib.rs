@@ -120,20 +120,20 @@
 //!   M4d-Q75); the same state gives the same answer on every server. The decode charges the
 //!   names it copies into each check and service (and their indexes) to the same byte budget
 //!   as `state.bin`, so a long node name with many checks is refused before it is copied
-//!   (M4d-Q76): decode memory stays within a small multiple of the budget.
-//! - **Snapshots past the ceiling** (rulings M4d-Q75, Q77). Normal writes amplify the same
-//!   way: `Catalog.Register` takes a node with large `NodeMeta` and many checks, and unsu's docs
-//!   record no Consul limit on node meta for it, so none is enforced (M4d-Q78 records it
-//!   later). unsu triggers snapshots itself (openraft's policy is off): every
-//!   `raft_snapshot_threshold` entries each server computes the size its state saves as and
-//!   builds only if it fits the apply ceiling (16 GiB of `state.bin`, 2^28 elements). A state
-//!   over it is not built: each server logs one ERROR (`snapshot not built`) per threshold of
+//!   (M4d-Q76). What the decode as a whole can take is under "Restore memory" below.
+//! - **Snapshots past the ceiling** (rulings M4d-Q75, Q77, Q80). Normal writes amplify the
+//!   same way: `Catalog.Register` takes a node with large `NodeMeta` and many checks, and
+//!   unsu's docs record no Consul limit on node meta for it, so none is enforced (M4d-Q78
+//!   records it later). unsu triggers snapshots itself (openraft's policy is off): every
+//!   `raft_snapshot_threshold` entries each server captures its state, computes the size it
+//!   saves as, and builds that capture only if it fits the apply ceiling (16 GiB of
+//!   `state.bin`, 16 GiB of name copies when restored, 2^28 elements), so a write after the
+//!   check cannot fail the build, and an install takes what was built. A state over the
+//!   ceiling is not built: each server logs one ERROR (`snapshot not built`) per threshold of
 //!   entries and keeps running, and the **log keeps growing** (nothing is purged) until writes
-//!   shrink the state; ACLs are the later defence, monitoring that ERROR the present one.
-//!   `save_snapshot` refuses the same bounds as a last backstop; a state that grows past them
-//!   between the check and the build fails that build, which openraft treats as a storage
-//!   error and stops Raft on that server. A user save (`0x05`) of such a state fails with the
-//!   same error.
+//!   shrink the state. Meanwhile the log takes disk without a bound, and every restart replays
+//!   all of it. The fix is M4d-Q79 (M4d-3): refuse the write that would cross the ceiling;
+//!   until then, monitor that ERROR. A user save (`0x05`) of such a state fails.
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
@@ -190,11 +190,14 @@
 //!   only. openraft 0.9.26 purges only entries at least `max_in_snapshot_log_to_keep` behind
 //!   the last snapshot, which unsu sets to `raft_trailing_logs` plus `raft_snapshot_threshold`
 //!   (26 624 by default, M4c-Q49), and a snapshot follows every `raft_snapshot_threshold`
-//!   entries (16 384) when the state fits the apply ceiling (M4d-Q77). So the parts stay until that many later entries are in a snapshot, on a
-//!   quiet cluster indefinitely, and until a snapshot covers the `Restore` entry every restart
-//!   stages and decodes the restore again.
+//!   entries (16 384) when the state fits the apply ceiling (M4d-Q77). So the parts stay until
+//!   that many later entries are in a snapshot, on a quiet cluster indefinitely, and until a
+//!   snapshot covers the `Restore` entry every restart stages and decodes the restore again.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
-//!   GiB) and decodes up to 16 GiB of `state.bin` on every server, and snapshot builds and sends
+//!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
+//!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
+//!   struct's size, whatever their encoded length: a one-byte `{}` can become a few hundred
+//!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. Snapshot builds and sends
 //!   hold a pair's archive and staging in memory. The leader also holds the user's archive until
 //!   its last part is proposed, and a relaying follower until it has sent it on. A server with less
 //!   memory than the archive needs is killed by the OOM killer and crash-loops replaying the entry;

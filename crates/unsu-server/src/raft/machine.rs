@@ -7,8 +7,9 @@
 //! - **Halts (FSM-2, M4c-Q26).** An entry `Fsm::apply` cannot apply, or a
 //!   snapshot install that fails, sets the [`HaltCell`] and returns a
 //!   `StorageError`, so openraft stops; a halted machine applies nothing.
-//! - **Snapshots (M4c-Q14, Q28, Q31).** A build takes the state on the apply
-//!   path and writes the Consul archive off it, in `spawn_blocking`. The
+//! - **Snapshots (M4c-Q14, Q28, Q31, M4d-Q80).** The state is captured under
+//!   the lock, checked against the apply ceiling, and that capture written as
+//!   a Consul archive off the apply path, in `spawn_blocking`. The
 //!   directory holds `<n>.snap` (the archive, mode 0600) and `<n>.json`
 //!   (openraft's metadata, written last); `n` counts up and the two newest
 //!   pairs are kept. Opening removes leftovers of an interrupted write and
@@ -41,8 +42,8 @@ use kiyome_raft::openraft::{
 use kiyome_snapshot::{Configuration, EndError, Server, check_archive_end};
 use tokio::sync::watch;
 use unsu_fsm::{
-    Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SnapshotError,
-    prepare_restore, save_snapshot,
+    Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
+    check_save, prepare_restore, save_snapshot,
 };
 
 use super::{
@@ -216,6 +217,22 @@ impl Inner {
     }
 }
 
+/// What one snapshot holds, taken under one lock.
+struct Captured {
+    /// The pair number.
+    n: u64,
+    snap: unsu_state::Snapshot,
+    meta: Meta,
+    /// The open staging's file and length.
+    stage: Option<(File, u64)>,
+}
+
+impl Captured {
+    fn check(&self, limits: RestoreLimits) -> Result<SavedSize, SnapshotError> {
+        check_save(&self.snap, self.snap.index(), limits)
+    }
+}
+
 /// The replicated state machine over [`Fsm`]. Clones share it; see the
 /// module docs.
 #[derive(Clone)]
@@ -234,6 +251,10 @@ pub struct Machine {
     restores: Arc<watch::Sender<u64>>,
     clock: Arc<dyn Clock>,
     writer: Arc<dyn SnapshotWriter>,
+    /// What a state must save within to be built: the apply ceiling, or a test's.
+    snapshot_limits: RestoreLimits,
+    /// The checked capture the next build writes (ruling M4d-Q80).
+    pending: Arc<Mutex<Option<Captured>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -286,6 +307,8 @@ impl Machine {
             restores: Arc::new(watch::Sender::new(0)),
             clock,
             writer: Arc::new(ConsulArchive),
+            snapshot_limits: APPLY_RESTORE_LIMITS,
+            pending: Arc::default(),
         };
         let mut loaded = Ok(());
         let mut unreadable = Vec::new();
@@ -314,6 +337,15 @@ impl Machine {
     #[must_use]
     pub fn with_writer(mut self, writer: Arc<dyn SnapshotWriter>) -> Self {
         self.writer = writer;
+        self
+    }
+
+    /// This machine with `limits` for the state a build may save, instead of the apply
+    /// ceiling; for tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_snapshot_limits(mut self, limits: RestoreLimits) -> Self {
+        self.snapshot_limits = limits;
         self
     }
 
@@ -643,6 +675,78 @@ impl Machine {
         Ok(commit(&mut inner, log_id, applied))
     }
 
+    /// Takes what a snapshot of now holds, under the lock.
+    fn capture(&self) -> Result<Captured, MachineError> {
+        let mut inner = lock(&self.inner);
+        let n = inner.draw()?;
+        let (term, index) = inner
+            .applied
+            .map_or((0, 0), |id| (id.leader_id.term, id.index));
+        let staged = inner.staging.as_ref().map(|s| (s.id, s.len));
+        // ruling: M4c-Q104: opened under the lock that captures `(id, len)`; later
+        // appends and drops do not reach the copy.
+        let stage = staged
+            .map(|(_, len)| File::open(self.dir.join(STAGING)).map(|f| (f, len)))
+            .transpose()?;
+        let suffix = staged.map_or_else(String::new, |(id, len)| format!("-{id:032x}-{len}"));
+        let meta = Meta {
+            last_log_id: inner.applied,
+            last_membership: inner.membership.clone(),
+            snapshot_id: format!("{}-{term}-{index}-{n}{suffix}", inner.base),
+        };
+        Ok(Captured {
+            n,
+            snap: inner.fsm.snapshot(),
+            meta,
+            stage,
+        })
+    }
+
+    /// Captures the state and checks that it saves within the snapshot limits; the next
+    /// build writes exactly that capture (ruling M4d-Q80). Encodes the whole state: call it
+    /// off the async workers.
+    ///
+    /// # Errors
+    /// [`MachineError::Snapshot`] with `SaveTooLarge` for a state over the limits, and
+    /// [`MachineError`] when it cannot be captured. An earlier capture that no build took yet
+    /// stays: it was within the limits.
+    pub fn check_build(&self) -> Result<SavedSize, MachineError> {
+        let captured = self.capture()?;
+        let size = captured.check(self.snapshot_limits)?;
+        *lock(&self.pending) = Some(captured);
+        Ok(size)
+    }
+
+    /// Writes and publishes `captured` as its pair; returns its metadata and its data, the
+    /// archive and then any staged bytes.
+    fn write_pair(&self, captured: Captured) -> Result<(Meta, Vec<u8>), MachineError> {
+        let Captured {
+            n,
+            snap,
+            meta,
+            stage,
+        } = captured;
+        let millis = u64::try_from(self.clock.now().as_millisecond()).unwrap_or(0);
+        let archive = archive_meta(&meta, snap.index(), millis);
+        let file = tmp(&path(&self.dir, n, "snap"));
+        write_synced(&file, |f| Ok(self.writer.write(&snap, &archive, f)?))?;
+        let mut data = fs::read(&file)?;
+        if let Some((staging, len)) = stage {
+            let start = data.len();
+            data.reserve_exact(usize::try_from(len).unwrap_or(0));
+            staging.take(len).read_to_end(&mut data)?;
+            let staged = data.get(start..).unwrap_or_default();
+            if u64::try_from(staged.len()).ok() != Some(len) {
+                return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+            }
+            write_synced(&tmp(&path(&self.dir, n, "stage")), |f| {
+                Ok(f.write_all(staged)?)
+            })?;
+        }
+        self.publish(n, &meta)?;
+        Ok((meta, data))
+    }
+
     /// Publishes snapshot pair `n`, whose archive (and staging, if `meta`
     /// names one) is written to its temporary file already, with `meta`;
     /// then removes all but the newest pairs.
@@ -941,50 +1045,34 @@ fn read_error(e: &MachineError) -> StorageError<u128> {
 }
 
 impl RaftSnapshotBuilder<TypeConfig> for Machine {
+    /// Writes the state [`Machine::check_build`] captured and checked, so a write since then
+    /// cannot fail the build (ruling M4d-Q80). openraft 0.9.26 takes a snapshot below its
+    /// applied log ID and purges by the snapshot's own; it ignores one that is not newer than
+    /// the current one.
+    ///
+    /// Without a capture it takes the current state and checks it here. When that is too
+    /// large it answers the newest published pair, which openraft ignores: an error would
+    /// stop Raft.
     async fn build_snapshot(&mut self) -> Result<Snapshot<TypeConfig>, StorageError<u128>> {
-        let (n, snap, meta, stage) = {
-            let mut inner = lock(&self.inner);
-            let n = inner.draw().map_err(|e| write_error(&e))?;
-            let (term, index) = inner
-                .applied
-                .map_or((0, 0), |id| (id.leader_id.term, id.index));
-            let staged = inner.staging.as_ref().map(|s| (s.id, s.len));
-            // ruling: M4c-Q104: opened under the lock that captures `(id, len)`; later
-            // appends and drops do not reach the copy.
-            let stage = staged
-                .map(|(_, len)| File::open(self.dir.join(STAGING)).map(|f| (f, len)))
-                .transpose()
-                .map_err(|e| write_error(&MachineError::Io(e)))?;
-            let suffix = staged.map_or_else(String::new, |(id, len)| format!("-{id:032x}-{len}"));
-            let snapshot_id = format!("{}-{term}-{index}-{n}{suffix}", inner.base);
-            let meta = Meta {
-                last_log_id: inner.applied,
-                last_membership: inner.membership.clone(),
-                snapshot_id,
-            };
-            (n, inner.fsm.snapshot(), meta, stage)
-        };
-        let millis = u64::try_from(self.clock.now().as_millisecond()).unwrap_or(0);
-        let archive = archive_meta(&meta, snap.index(), millis);
-        let (this, built) = (self.clone(), meta.clone());
+        let pending = lock(&self.pending).take();
+        let checked = pending.is_some();
+        let captured = pending
+            .map_or_else(|| self.capture(), Ok)
+            .map_err(|e| write_error(&e))?;
+        let this = self.clone();
         // Off the apply path, outside every lock until the pair is published.
-        let data = tokio::task::spawn_blocking(move || {
-            let file = tmp(&path(&this.dir, n, "snap"));
-            write_synced(&file, |f| Ok(this.writer.write(&snap, &archive, f)?))?;
-            let mut data = fs::read(&file)?;
-            if let Some((staging, len)) = stage {
-                let start = data.len();
-                data.reserve_exact(usize::try_from(len).unwrap_or(0));
-                staging.take(len).read_to_end(&mut data)?;
-                let staged = data.get(start..).unwrap_or_default();
-                if u64::try_from(staged.len()).ok() != Some(len) {
-                    return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+        let (meta, data) = tokio::task::spawn_blocking(move || {
+            if !checked && let Err(e) = captured.check(this.snapshot_limits) {
+                if matches!(e, SnapshotError::SaveTooLarge { .. })
+                    && let Some(newest) = this.newest()?
+                {
+                    // unsu text
+                    tracing::error!("snapshot not built: {e}; keeping the one before");
+                    return Ok(newest);
                 }
-                write_synced(&tmp(&path(&this.dir, n, "stage")), |f| {
-                    Ok(f.write_all(staged)?)
-                })?;
+                return Err(e.into());
             }
-            this.publish(n, &built).map(|()| data)
+            this.write_pair(captured)
         })
         .await
         .map_err(|e| MachineError::Io(io::Error::other(e)))

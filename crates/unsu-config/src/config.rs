@@ -161,7 +161,9 @@ pub const RESTORE_USER_MAX_BYTES: u64 = 8 << 30;
 
 /// The largest `limits.restore_max_elements`: the largest power of two `n` for which a restore
 /// of `n` units and [`RESTORE_USER_MAX_BYTES`] re-encodes within [`RESTORE_MAX_ELEMENTS_CEILING`]
-/// and [`RESTORE_MAX_BYTES_CEILING`] (ruling M4d-Q58).
+/// and [`RESTORE_MAX_BYTES_CEILING`] at the measured growth per unit (ruling M4d-Q58). A node
+/// with large fields and many checks grows faster: the exact size is checked per restore
+/// (ruling M4d-Q75).
 pub const RESTORE_USER_MAX_ELEMENTS: u64 = {
     let by_units = RESTORE_MAX_ELEMENTS_CEILING / REENCODE_UNIT_GROWTH;
     let by_bytes =

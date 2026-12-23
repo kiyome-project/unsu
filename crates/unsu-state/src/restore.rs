@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use unsu_structs::{
-    AutopilotConfig, Coordinate, DirEntry, HealthCheck, IndexEntry, Node, PreparedQuery,
-    RegisterRequest, Session, SystemMetadataEntry,
+    AutopilotConfig, Coordinate, DirEntry, HealthCheck, IndexEntry, Node, NodeService,
+    PreparedQuery, RegisterRequest, Session, SystemMetadataEntry,
 };
 
 use crate::data::{Data, Snapshot, Store};
@@ -194,48 +194,58 @@ impl Data {
     }
 }
 
-/// The bytes of strings [`Restore::register`] copies for `req` beyond the record's own: the
-/// node's name into the node and its key; into each service's key and name index (an empty
-/// service ID takes the name); and into each check, its key, its status index and its service
-/// index. A record's checks all copy its node name, so a long name with many checks costs
-/// their product (ruling M4d-Q76). Saturating: past `u64` it is over every budget.
+fn len(s: &str) -> u64 {
+    u64::try_from(s.len()).unwrap_or(u64::MAX)
+}
+
+/// The bytes of strings [`Restore::register`] copies for `req` beyond the record's own
+/// ([`node_copy_bytes`], [`service_copy_bytes`], [`check_copy_bytes`]). A record's checks all
+/// copy its node name, so a long name with many checks costs their product (ruling M4d-Q76).
+/// Saturating: past `u64` it is over every budget.
 #[must_use]
 pub fn register_copy_bytes(req: &RegisterRequest) -> u64 {
-    let n = |s: &str| u64::try_from(s.len()).unwrap_or(u64::MAX);
-    let node = n(&req.node);
-    // `Node.node` and the `nodes` key.
-    let mut bytes = node.saturating_mul(2);
-    if let Some(s) = &req.service {
-        let id = if s.id.is_empty() {
-            n(&s.service)
-        } else {
-            n(&s.id)
-        };
-        let filled = if s.id.is_empty() { n(&s.service) } else { 0 };
-        // `put_service`: the key and its copy in `services_by_name`, and the name.
-        let copies = node
-            .saturating_add(id)
-            .saturating_mul(2)
-            .saturating_add(n(&s.service))
-            .saturating_add(filled);
-        bytes = bytes.saturating_add(copies);
-    }
-    for c in req
-        .check
-        .iter()
-        .map(|c| &**c)
+    let services = req.service.iter().map(|s| service_copy_bytes(&req.node, s));
+    let checks = req.check.iter().map(|c| &**c);
+    let checks = checks
         .chain(req.checks.iter().flatten())
-    {
-        // `HealthCheck.node`, then in `put_check` the key, its copy, the service index and the
-        // status.
-        let copies = node
-            .saturating_mul(4)
-            .saturating_add(n(&c.check_id).saturating_mul(3))
-            .saturating_add(n(&c.service_id))
-            .saturating_add(n(&c.status));
-        bytes = bytes.saturating_add(copies);
-    }
-    bytes
+        .map(|c| check_copy_bytes(&req.node, c));
+    services
+        .chain(checks)
+        .fold(node_copy_bytes(&req.node), u64::saturating_add)
+}
+
+/// The copies of a Register record's node name for the node itself: `Node.node` and its key.
+#[must_use]
+pub fn node_copy_bytes(node: &str) -> u64 {
+    len(node).saturating_mul(2)
+}
+
+/// The copies `put_service` makes: the key twice (one in the name index) and the name; an
+/// empty service ID takes the name first.
+#[must_use]
+pub fn service_copy_bytes(node: &str, s: &NodeService) -> u64 {
+    let name = len(&s.service);
+    let (id, filled) = if s.id.is_empty() {
+        (name, name)
+    } else {
+        (len(&s.id), 0)
+    };
+    len(node)
+        .saturating_add(id)
+        .saturating_mul(2)
+        .saturating_add(name)
+        .saturating_add(filled)
+}
+
+/// The copies of a check: `HealthCheck.node`, then in `put_check` the key twice (one in the
+/// status index), the status, and the service index's node, service ID and check ID.
+#[must_use]
+pub fn check_copy_bytes(node: &str, c: &HealthCheck) -> u64 {
+    len(node)
+        .saturating_mul(4)
+        .saturating_add(len(&c.check_id).saturating_mul(3))
+        .saturating_add(len(&c.service_id))
+        .saturating_add(len(&c.status))
 }
 
 /// The node-only Register record of `n` (§6): its node fields, with no `Service` or `Check`.

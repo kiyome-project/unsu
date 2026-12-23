@@ -1304,6 +1304,79 @@ async fn restore_index_follows_ruling_q36() {
     assert_eq!(m.reader().snapshot().table_index(Table::Kvs), 5);
 }
 
+/// A `Register` entry at `index` of a node with a 4 KiB name.
+fn long_node(index: u64) -> Entry<TypeConfig> {
+    let body = enc(&RegisterRequest {
+        node: "x".repeat(4096),
+        address: "10.0.0.9".into(),
+        ..RegisterRequest::default()
+    });
+    // `snapshot.md` §5: type 0 is Register.
+    fsm(index, T, raw(0, &body))
+}
+
+// req: RFT-003, ARC-6
+#[tokio::test]
+async fn build_writes_the_checked_state_and_not_a_later_write() {
+    // ruling: M4d-Q80.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let size = m.check_build().unwrap();
+    // Room for exactly this state.
+    let mut m = m.with_snapshot_limits(RestoreLimits {
+        archive: Limits {
+            state_bin: size.bytes.max(size.copies),
+            small_member: 1 << 20,
+        },
+        max_elements: size.units,
+    });
+    m.check_build().unwrap();
+    let checked = m.reader().snapshot();
+    // Between the check and the build, a write takes the state over the limits.
+    m.apply(vec![long_node(3)]).await.unwrap();
+    let first = m.build_snapshot().await.unwrap();
+    assert_eq!(first.meta.last_log_id, Some(log_id(2)));
+    let archive = first.snapshot.into_inner();
+    assert_eq!(**restored(&archive).snapshot(), **checked);
+
+    // The trigger's check refuses the state now, and a build without a capture answers the
+    // pair before instead of an error, which would stop Raft.
+    let err = m.check_build().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            MachineError::Snapshot(SnapshotError::SaveTooLarge { .. })
+        ),
+        "{err}"
+    );
+    let again = m.build_snapshot().await.unwrap();
+    assert_eq!(again.meta, first.meta);
+    assert_eq!(again.snapshot.into_inner(), archive);
+    // Under limits it fits, the next build moves on.
+    let mut m = m.with_snapshot_limits(APPLY_RESTORE_LIMITS);
+    let newer = m.build_snapshot().await.unwrap();
+    assert_eq!(newer.meta.last_log_id, Some(log_id(3)));
+}
+
+// req: RFT-003, ARC-6
+#[tokio::test]
+async fn oversize_build_without_a_pair_before_is_an_error() {
+    // ruling: M4d-Q80: there is nothing to answer instead.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock()).with_snapshot_limits(RestoreLimits {
+        archive: Limits {
+            state_bin: 1,
+            small_member: 1,
+        },
+        max_elements: 1,
+    });
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let err = m.build_snapshot().await.unwrap_err();
+    assert!(err.to_string().contains("over the save limit"), "{err}");
+    assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+}
+
 /// A Register record (`snapshot.md` §6) of node `n` with `meta` entries of `NodeMeta` and
 /// `checks` checks; each check record of a save repeats the node's fields. The node is stored
 /// once, so the restore holds about the archive's size: only the save would repeat it.

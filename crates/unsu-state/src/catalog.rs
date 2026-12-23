@@ -643,6 +643,8 @@ impl Write<'_> {
 /// alike.
 impl Data {
     /// Stores `service` on `node` under its ID, replacing the one there.
+    // Its copies are counted in `restore::service_copy_bytes`, those of `put_check` in
+    // `restore::check_copy_bytes`; `unsu-fsm`'s `tests/copy_bytes.rs` compares them.
     pub(crate) fn put_service(&mut self, node: &str, service: Arc<NodeService>) {
         let k = key(node, &service.id);
         let name = service.service.clone();

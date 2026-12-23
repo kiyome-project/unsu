@@ -19,7 +19,8 @@ use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinErro
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use unsu_state::{
-    KvRead, Restore, Snapshot, Store, index_records, node_record, register_copy_bytes,
+    KvRead, Restore, Snapshot, Store, check_copy_bytes, index_records, node_copy_bytes,
+    node_record, register_copy_bytes, service_copy_bytes,
 };
 use unsu_structs::{Coordinates, IndexEntry};
 
@@ -160,34 +161,40 @@ pub enum SnapshotError {
     /// A state whose `state.bin` would be over a save's limits (ruling M4d-Q75).
     // unsu text
     #[error(
-        "snapshot state.bin would be {bytes} bytes and {units} elements, over the save limit of \
-         {max_bytes} bytes and {max_elements} elements"
+        "snapshot state.bin would be {bytes} bytes and {units} elements, copying {copies} bytes \
+         of names when restored, over the save limit of {max_bytes} bytes and {max_elements} \
+         elements"
     )]
     SaveTooLarge {
         /// The saved records' restore units.
         units: u64,
         /// The `state.bin` length.
         bytes: u64,
+        /// The bytes of names a restore of it copies ([`SavedSize::copies`]).
+        copies: u64,
         /// The units limit.
         max_elements: u64,
-        /// The bytes limit.
+        /// The limit of the bytes, and of the copies.
         max_bytes: u64,
     },
     /// A restore whose state would save as more units or bytes than the limits
     /// [`PreparedRestore::check_saved`] was given (ruling M4d-Q75).
     // unsu text
     #[error(
-        "restored state would save as {units} elements and {bytes} bytes of state.bin, over the \
-         restore ceiling of {max_elements} elements and {max_bytes} bytes"
+        "restored state would save as {units} elements and {bytes} bytes of state.bin, copying \
+         {copies} bytes of names when restored, over the restore ceiling of {max_elements} \
+         elements and {max_bytes} bytes"
     )]
     SavesTooLarge {
         /// The saved records' restore units.
         units: u64,
         /// The saved `state.bin` length.
         bytes: u64,
+        /// The bytes of names a restore of it copies ([`SavedSize::copies`]).
+        copies: u64,
         /// The units limit.
         max_elements: u64,
-        /// The bytes limit.
+        /// The limit of the bytes, and of the copies.
         max_bytes: u64,
     },
     /// The restored state cannot be installed (index 0).
@@ -328,6 +335,10 @@ pub struct SavedSize {
     pub units: u64,
     /// The length of `state.bin`.
     pub bytes: u64,
+    /// The bytes of strings a restore of it copies beyond the records' own, which
+    /// [`prepare_restore`] holds to the byte limit too (`unsu_state::register_copy_bytes`;
+    /// rulings M4d-Q76, Q80).
+    pub copies: u64,
 }
 
 fn len(raw: &[u8]) -> u64 {
@@ -339,6 +350,11 @@ impl SavedSize {
     fn add(&mut self, units: u64, bytes: u64) {
         self.units = self.units.saturating_add(units);
         self.bytes = self.bytes.saturating_add(bytes);
+    }
+
+    /// Whether [`prepare_restore`] under `limits` would refuse the saved state.
+    fn over(&self, limits: RestoreLimits) -> bool {
+        self.units > limits.max_elements || self.bytes.max(self.copies) > limits.archive.state_bin
     }
 }
 
@@ -360,10 +376,21 @@ impl Sink for SavedSize {
             let node = encode(&node_record(n))?;
             let node_units = restore_units(kind, &node)?;
             self.raw(kind, &node)?;
-            let services = snap.node_services(&n.node).map(|s| encode(&**s));
-            let checks = snap.node_checks(&n.node).map(|c| encode(&**c));
-            for object in services.chain(checks) {
+            // Every record carries the node name, so each copies it for the node again.
+            let node_copies = node_copy_bytes(&n.node);
+            self.copies = self.copies.saturating_add(node_copies);
+            let services = snap
+                .node_services(&n.node)
+                .map(|s| (service_copy_bytes(&n.node, s), encode(&**s)));
+            let checks = snap
+                .node_checks(&n.node)
+                .map(|c| (check_copy_bytes(&n.node, c), encode(&**c)));
+            for (copies, object) in services.chain(checks) {
                 let object = object?;
+                self.copies = self
+                    .copies
+                    .saturating_add(node_copies)
+                    .saturating_add(copies);
                 let elements = restore_units(kind, &object)?.saturating_sub(1);
                 let units = node_units
                     .saturating_sub(nil_elements)
@@ -440,16 +467,16 @@ pub fn saved_size(snap: &Snapshot, last_index: u64) -> Result<SavedSize, Snapsho
     let mut header = Vec::new();
     StateBin::write_header(&mut header, last_index).map_err(SnapshotError::Encode)?;
     let mut size = SavedSize {
-        units: 0,
         bytes: len(&header),
+        ..SavedSize::default()
     };
     records(snap, &mut size)?;
     Ok(size)
 }
 
 /// [`saved_size`] of `snap` with `LastIndex` `last_index`, refused when it is over `limits`:
-/// more units than `max_elements` or more bytes than `archive.state_bin`, the bounds an
-/// install of the snapshot is held to (rulings M4d-Q75, Q77).
+/// more units than `max_elements`, or more bytes or name copies than `archive.state_bin`. An
+/// accepted state also passes [`prepare_restore`] under `limits` (rulings M4d-Q75, Q77, Q80).
 ///
 /// # Errors
 /// [`SnapshotError::SaveTooLarge`] over `limits`; [`SnapshotError::Encode`] if an object does
@@ -460,10 +487,11 @@ pub fn check_save(
     limits: RestoreLimits,
 ) -> Result<SavedSize, SnapshotError> {
     let size = saved_size(snap, last_index)?;
-    if size.units > limits.max_elements || size.bytes > limits.archive.state_bin {
+    if size.over(limits) {
         return Err(SnapshotError::SaveTooLarge {
             units: size.units,
             bytes: size.bytes,
+            copies: size.copies,
             max_elements: limits.max_elements,
             max_bytes: limits.archive.state_bin,
         });
@@ -594,7 +622,7 @@ impl PreparedRestore {
     }
 
     /// The size the restored state saves as ([`saved_size`], with the longest header), which
-    /// must stay within `limits`: `max_elements` units and `archive.state_bin` bytes. A node's
+    /// must stay within `limits` as in [`check_save`]. A node's
     /// fields are repeated in each of its service and check records, so the saved state can
     /// be many times the archive (ruling M4d-Q75). The same state gives the same answer on
     /// every server.
@@ -609,10 +637,11 @@ impl PreparedRestore {
             .clone()
             .install(&mut Store::new(), self.meta.index.max(1))?;
         let size = saved_size(&snap, u64::MAX)?;
-        if size.units > limits.max_elements || size.bytes > limits.archive.state_bin {
+        if size.over(limits) {
             return Err(SnapshotError::SavesTooLarge {
                 units: size.units,
                 bytes: size.bytes,
+                copies: size.copies,
                 max_elements: limits.max_elements,
                 max_bytes: limits.archive.state_bin,
             });

@@ -455,7 +455,8 @@ impl Server {
             Arc::clone(env.clock()),
         )?
         // ruling: M4c-Q53: peers are authenticated servers only with TLS and verify_server_hostname.
-        .with_verified_peers(opts.tls.as_ref().is_some_and(|t| t.verify_server_hostname));
+        .with_verified_peers(opts.tls.as_ref().is_some_and(|t| t.verify_server_hostname))
+        .with_snapshot_limits(opts.snapshot_limits);
         let log = RedbLogStore::<TypeConfig>::open(raft_dir.join("raft.redb"))?;
         let raft_started = tokio::time::Instant::now();
         // ruling: M4c-Q29.
