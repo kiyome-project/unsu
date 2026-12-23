@@ -344,12 +344,15 @@ impl Reconciler {
                 return Ok(());
             }
             // Two live members of one name (server.md §5.6) must not replace each other in turn:
-            // the state refuses the second.
+            // the state refuses the second. An ID that lives under another name left a stale
+            // entry here.
             let members = self.lan.members();
             let held = |old: &&str| {
-                members
-                    .iter()
-                    .any(|o| o.status == MemberStatus::Alive && same_id(id_tag(o), old))
+                members.iter().any(|o| {
+                    o.status == MemberStatus::Alive
+                        && same_id(id_tag(o), old)
+                        && folds_equal(&o.name, &m.name)
+                })
             };
             let replaced = other.filter(|old| !held(old)).map(str::to_owned);
             let (meta, tagged) = match node {
@@ -602,11 +605,12 @@ impl Reconciler {
         Ok(())
     }
 
-    /// Whether no other member that has not left carries node ID `id` (ruling M4d-Q43).
+    /// Whether no other alive or leaving member carries node ID `id` (ruling M4d-Q43). A failed
+    /// one holds none: its server may be back under another name (ruling M4d-Q112).
     fn sole_holder(&self, m: &MemberView, id: u128) -> bool {
         !self.lan.members().iter().any(|o| {
             o.name != m.name
-                && o.status != MemberStatus::Left
+                && matches!(o.status, MemberStatus::Alive | MemberStatus::Leaving)
                 && o.tags
                     .get("id")
                     .and_then(|t| uuid::Uuid::parse_str(t).ok())
@@ -745,6 +749,9 @@ fn id_tag(m: &MemberView) -> &str {
 }
 
 /// Whether two node IDs are one: as UUIDs, else as text without case (`server.md` §5.6).
+// shortcut: the state compares text alone, so a member whose UUID a client registered in another
+// form (without hyphens) is not repaired, and a new address is refused while `serfHealth` passes;
+// upgrade if clients are seen to register such IDs.
 fn same_id(a: &str, b: &str) -> bool {
     match (uuid::Uuid::parse_str(a), uuid::Uuid::parse_str(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -1211,6 +1218,54 @@ mod tests {
         };
         assert_eq!(logged("server address changed"), 1);
         assert_eq!(logged("not removing the server"), 1);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_renamed_server_leaves_raft_while_its_old_name_is_failed() {
+        // ruling: M4d-Q43 as amended by M4d-Q112
+        with_reconciler(vec![], async move |_, s| {
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let old = unsu("n1", MemberStatus::Failed, 7);
+            let leave = async |ip: u8, others: &[MemberView]| {
+                let n2 = unsu("n2", MemberStatus::Left, ip);
+                *lan.0.lock().unwrap() = [&[old.clone(), n2.clone()], others].concat();
+                r.handle(&n2, false).await;
+                addr_of(&s, 7).is_some()
+            };
+            // Another member that is there holds the ID.
+            for status in [MemberStatus::Alive, MemberStatus::Leaving] {
+                assert!(leave(7, &[member("y", status, &[])]).await, "{status:?}");
+            }
+            // The entry has another address.
+            assert!(leave(9, &[]).await);
+            assert!(!leave(7, &[]).await);
+        });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_renamed_learner_is_re_addressed_while_its_old_name_is_failed() {
+        // ruling: M4d-Q43 as amended by M4d-Q112
+        with_reconciler(vec![], async move |_, s| {
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            let lan = Arc::new(Fake(Mutex::default()));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let see = async |ip: u8, others: &[MemberView]| {
+                let old = unsu("n1", MemberStatus::Failed, 7);
+                let n2 = unsu("n2", MemberStatus::Alive, ip);
+                *lan.0.lock().unwrap() = [&[old, n2.clone()], others].concat();
+                r.handle(&n2, false).await;
+                addr_of(&s, 7).unwrap()
+            };
+            // First seen at the learner's address, which binds it (ruling M4d-Q44 (c)).
+            assert_eq!(see(7, &[]).await, "192.0.2.7:8300");
+            let holder = member("y", MemberStatus::Alive, &[]);
+            assert_eq!(see(8, &[holder]).await, "192.0.2.7:8300");
+            assert_eq!(see(8, &[]).await, "192.0.2.8:8300");
+        });
     }
 
     // req: RFT-004
@@ -2078,24 +2133,31 @@ mod tests {
     // req: RFT-004, CAT-001
     #[test]
     fn an_id_that_moved_to_another_live_member_settles() {
-        // `old`'s data directory runs under `new`, and a new agent under the name `old`.
-        for (old, new) in [("n1", "n2"), ("n2", "n1")] {
-            with_reconciler(vec![], async move |_, s| {
-                node_with_session(&s, old, &uuid_text(7)).await;
-                let alive = MemberStatus::Alive;
-                let mut members = vec![client(old, alive, 8), client(new, alive, 7)];
-                members.sort_by(|a, b| a.name.cmp(&b.name));
-                let r = Reconciler::new(s.clone(), Arc::new(Fake(members.into())));
-                r.reconcile_all().await;
+        // ruling: M4d-Q92: the ID's member lives under another name, so the entry is stale.
+        for (catalog, members) in [
+            // `n1`'s data directory runs under `n2`, and a new agent under `n1`; then the same
+            // with the reconciler meeting them the other way round.
+            (vec![("n1", 7)], [("n1", 8), ("n2", 7)]),
+            (vec![("n2", 7)], [("n1", 7), ("n2", 8)]),
+            // Two agents swapped their names.
+            (vec![("n1", 7), ("n2", 8)], [("n1", 8), ("n2", 7)]),
+        ] {
+            let pool = members.map(|(name, id)| client(name, MemberStatus::Alive, id));
+            let logs = with_reconciler(pool.to_vec(), async move |r, s| {
+                for (name, id) in catalog {
+                    node_with_session(&s, name, &uuid_text(id)).await;
+                }
                 r.reconcile_all().await;
                 let written = registers(&r).len();
                 for _ in 0..5 {
+                    for (name, id) in members {
+                        assert_eq!(entry_of(&s, name), Some(passing(name, id)));
+                    }
                     r.reconcile_all().await;
-                    assert_eq!(entry_of(&s, old), Some(passing(old, 8)));
-                    assert_eq!(entry_of(&s, new), Some(passing(new, 7)));
                 }
                 assert_eq!(registers(&r).len(), written);
             });
+            assert_eq!((count(&logs, REFUSED), count(&logs, SHARED)), (0, 0));
         }
     }
 
