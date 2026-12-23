@@ -744,6 +744,55 @@ def index():
     print("  " + entry("up-new"))
 
 
+# ---- held: SkipNodeUpdate with an ID another node holds; delete sessions and lock delay across an ID change ----
+def held():
+    case("delete and release sessions with a lock delay, and a prepared query, across an ID change (no serfHealth)")
+    print("  " + reg("other", 501))
+    print("  " + reg("q-id", 502))
+    s = {"del": session("q-id", "q-id-del", Behavior="delete", LockDelay="20s"),
+         "rel": session("q-id", "q-id-rel", LockDelay="20s"), "q": session("q-id", "q-id-q")}
+    for key in ("del", "rel"):
+        print(f"  acquire q-id/{key}: " + put(f"/v1/kv/q-id/{key}?acquire={s[key]}", "v"))
+    st, tx = call("POST", "/v1/query", {"Name": "q-id-query", "Session": s["q"], "Service": {"Service": "web"}})
+    query = json.loads(tx)["ID"]
+    print(f"  prepared query bound to q-id-q: HTTP {st}")
+    other = session("other", "taker")
+
+    def look():
+        print(f"    sessions of q-id: {sorted(x['Name'] for x in qget('/v1/session/node/q-id'))}")
+        for key in ("del", "rel"):
+            v = qget(f"/v1/kv/q-id/{key}")
+            print(f"    key {key}: " + (v if isinstance(v, str) else f"Session {v[0].get('Session')!r}"))
+        print(f"    query: HTTP {call('GET', f'/v1/query/{query}')[0]}")
+        print("    " + ", ".join(f"acquire {k} by another: " + put(f"/v1/kv/q-id/{k}?acquire={other}", "w")
+                                 for k in ("del", "rel")))
+
+    print(f"  {now()} ID change to ~503: " + reg("q-id", 503, "192.0.2.2"))
+    print(f"  {one('q-id')}")
+    look()
+    time.sleep(22)
+    print(f"  {now()} 22 s later")
+    look()
+
+    reg("canary", 999, Checks=[chk("serfHealth")])
+    while qget("/v1/catalog/node/canary") is not None:
+        time.sleep(0.2)
+    print(f"{now()} the canary node was removed by the reconcile: the cases start")
+    k = 510
+    for holder in ("passing", "critical"):
+        for target in ("passing", "critical"):
+            k += 2
+            n, m = f"h-{holder}-{target}-n", f"h-{holder}-{target}-m"
+            case(f"SkipNodeUpdate on {m} (serfHealth {target}) with the ID ~{k} that {n} (serfHealth {holder}) holds, "
+                 "a service and a check")
+            for node, ident, status in ((n, k, holder), (m, k + 1, target)):
+                print("  old: " + reg(node, ident, Service={"ID": "o-" + node, "Service": "o"},
+                                      Checks=[chk("serfHealth", status), chk("c-" + node)]))
+            print(f"  {now()} " + reg(m, k, "192.0.2.9", SkipNodeUpdate=True,
+                                      Service={"ID": "s5", "Service": "five"}, Checks=[chk("c5", svc="s5")]))
+            print(f"  {one(n)}\n  {one(m)}")
+
+
 # ---- watch ----------------------------------------------------------------------------------
 STATUS = {0: "none", 1: "alive", 2: "leaving", 3: "left", 4: "failed"}
 
@@ -792,6 +841,8 @@ if sys.argv[2] == "pair":
     pair(*sys.argv[3:])
 elif sys.argv[2] == "fold":
     fold()
+elif sys.argv[2] == "held":
+    held()
 elif sys.argv[2] == "index":
     index()
 elif sys.argv[2] == "more":

@@ -2,7 +2,7 @@
 # M4d-3 runs of Consul 2.1.1 (docs/protocol/server.md 5.6, rpc.md 9.12): a node name that comes back with a new node ID.
 # Black box, as fixtures/server/m4d2/run.sh: one podman `--internal` network, static addresses, joins by address, nothing
 # published, no container on a network with egress, every container named m4d3n-* (teardown.sh). Nothing is built.
-#   run.sh ITEM RUN     ITEM names | more | index | fold | config | nodeid | nodeid3 | client_id | loglevel | rename | register | extra | client | server-quick | server-failed; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
+#   run.sh ITEM RUN     ITEM names | more | index | held | follower_quick | follower_removed | fold | config | nodeid | nodeid3 | client_id | loglevel | rename | register | extra | client | server-quick | server-failed; RUN a name (1, 2); writes logs/ITEM-RUN.txt beside this file
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
@@ -63,6 +63,7 @@ SERVER_LINES='\[(WARN|ERROR)\]|EventMember|member joined|marking health|deregist
 item_names() { solo names; }
 item_more() { solo more; }
 item_index() { solo index; }
+item_held() { solo held; }
 item_fold() { solo fold; }
 item_register() { solo register; }
 item_extra() { solo extra; }
@@ -311,6 +312,41 @@ item_client_id() { # 8e: a client (no Raft data) restarted on its data directory
         sleep 3
     done
 }
+
+# 8d with a fixed order: a follower restarted with another -node-id before (quick) or after (removed) its old Raft entry is gone
+follower() { # quick | removed
+    local i v old
+    for i in 1 2 3; do start "s$i" "s$i" "1$i" "s$i" -config-file=/m4d3/server.hcl -bootstrap-expect=3 -node-id="00000000-0000-4000-8000-00000000001$i"; done
+    leader_wait
+    sleep 15
+    peers
+    v=$(peers | awk '$4=="follower" && $1!="s1"{print $1; exit}')
+    old="00000000-0000-4000-8000-00000000001${v#s}"
+    stop "$v"
+    if [ "$1" = removed ]; then
+        for i in $(seq 1 60); do
+            peers | grep -q "$old" || break
+            sleep 1
+        done
+        sleep 3
+        note "old Raft entry gone; raft list and catalog before the restart"
+        peers
+        podman exec m4d3n-s1 consul catalog nodes -detailed | cut -c1-70
+    fi
+    note "start $v again with -node-id B on the same data"
+    start "$v" "$v" "1${v#s}" "$v" -config-file=/m4d3/server.hcl -bootstrap-expect=3 -node-id=$B
+    sleep 90
+    note "90 s after: raft list, catalog, members"
+    peers
+    podman exec m4d3n-s1 consul catalog nodes -detailed | cut -c1-70
+    podman exec m4d3n-s1 consul members
+    note "servers' lines"
+    for i in s1 s2 s3; do
+        [ "$i" = "$v" ] || logs "$i" 0 "(agent\\.fsm|autopilot|raft: (updating|removed|added)|member (failed|joined|left)|deregist|serf: EventMember(Failed|Join|Leave))"
+    done
+}
+item_follower_quick() { follower quick; }
+item_follower_removed() { follower removed; }
 
 # Item 10: a client restarted on its data directory under a new -node; four cases side by side in one cluster
 item_rename() {

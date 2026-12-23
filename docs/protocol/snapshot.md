@@ -160,7 +160,7 @@ Facts from the capture (key order as stored: alphabetical).
 
 ### 6.1 Node names in mixed case (2.1.1)
 
-Runs `names-1` and `names-2` in `fixtures/server/m4d3-nodeid/logs/` (`run.sh names RUN`): one server `solo`, three catalog nodes registered in the order `Bb`, `aa`, `Cc`, each with a service `web`, a node check, a service check, a coordinate and a session; then `Bb` and `aa` registered again with the same ID as `BB` and `AA`; the archive of `GET /v1/snapshot` read before and after. Both runs agree in every name and order; only session IDs, and with them the order of the session records, differ. Uppercase letters sort before lowercase ones byte by byte, so `Bb`, `Cc`, `aa` would be the byte order.
+Runs `names-1` and `names-2` in `fixtures/server/m4d3-nodeid/logs/` (`run.sh names RUN`): one server `solo`, three catalog nodes registered in the order `Bb`, `aa`, `Cc`, each with a service `web`, a node check, a service check, a coordinate and a session; then `Bb` and `aa` registered again with the same ID as `BB` and `AA`; the archive of `GET /v1/snapshot` read before and after. Both runs agree in every name and order; session IDs, and with them the order of the session records, and Raft index values differ. Uppercase letters sort before lowercase ones byte by byte, so `Bb`, `Cc`, `aa` would be the byte order.
 
 | Where | Three nodes | After `Bb` to `BB` and `aa` to `AA` |
 |---|---|---|

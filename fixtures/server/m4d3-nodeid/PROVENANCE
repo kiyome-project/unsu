@@ -19,6 +19,9 @@ run.sh ITEM RUN   writes logs/ITEM-RUN.txt; two runs of each
   more           Task 25 items 2 to 6 (server.md 5.6): change of case, folding, renames, txn, SkipNodeUpdate, sessions (NI-M)
   fold           controls for item 3 (NI-F)
   index          CreateIndex of a renamed node, and an ID in upper case (server.md 5.6)
+  held           SkipNodeUpdate with a held ID, sessions across an ID change (NI-H)
+  follower_quick, follower_removed
+                 item 8, a follower of three with another -node-id, restarted before or after its old Raft entry was removed
   config         item 9 (config.md 9.8): config files that do not load, conf/broken/
   loglevel       item 11 (config.md 9.8)
   nodeid         item 8, one server (NI-I): a named volume kept across containers

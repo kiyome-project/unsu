@@ -1,0 +1,57 @@
+# 2026-12-23T19:30:30 item follower_quick run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s2    00000000-0000-4000-8000-000000000012  10.89.253.12:8300  follower  true   3             29            0 commits
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             29            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  leader    true   3             29            -
+# 19:31:03.627 podman stop s2 (SIGTERM)
+# 19:31:06.052 start s2 again with -node-id B on the same data
+# 19:32:36.532 90 s after: raft list, catalog, members
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             51            0 commits
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  leader    true   3             51            -
+s2    00000000-0000-4000-8000-0000000000bb  10.89.253.12:8300  follower  true   3             51            0 commits
+Node  ID                                    Address       DC        Ta
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11  unsu-ref  la
+s2    00000000-0000-4000-8000-000000000012  10.89.253.12  unsu-ref  la
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13  unsu-ref  la
+Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+s1    10.89.253.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s2    10.89.253.12:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s3    10.89.253.13:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+# 19:32:37.699 servers' lines
+s1 | 2026-12-23T19:30:31.126Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.unsu-ref 10.89.253.11
+s1 | 2026-12-23T19:30:31.126Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.253.11
+s1 | 2026-12-23T19:30:31.127Z [INFO]  agent.server.autopilot: reconciliation now disabled
+s1 | 2026-12-23T19:30:31.743Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.253.12
+s1 | 2026-12-23T19:30:31.744Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.unsu-ref 10.89.253.12
+s1 | 2026-12-23T19:30:32.306Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.253.13
+s1 | 2026-12-23T19:30:32.335Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.unsu-ref 10.89.253.13
+s1 | 2026-12-23T19:31:06.842Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+s1 | 2026-12-23T19:31:33.006Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+s1 | 2026-12-23T19:32:02.661Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+s1 | 2026-12-23T19:32:29.389Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+s3 | 2026-12-23T19:30:32.284Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.unsu-ref 10.89.253.13
+s3 | 2026-12-23T19:30:32.284Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.253.13
+s3 | 2026-12-23T19:30:32.285Z [INFO]  agent.server.autopilot: reconciliation now disabled
+s3 | 2026-12-23T19:30:32.309Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.253.12
+s3 | 2026-12-23T19:30:32.314Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.253.11
+s3 | 2026-12-23T19:30:32.320Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.unsu-ref 10.89.253.11
+s3 | 2026-12-23T19:30:32.322Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.unsu-ref 10.89.253.12
+s3 | 2026-12-23T19:30:37.729Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000012
+s3 | 2026-12-23T19:30:37.729Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000011
+s3 | 2026-12-23T19:30:37.750Z [INFO]  agent.server.autopilot: reconciliation now enabled
+s3 | 2026-12-23T19:30:37.819Z [INFO]  agent.server: member joined, marking health alive: member=s3 partition=default
+s3 | 2026-12-23T19:30:37.828Z [INFO]  agent.server: member joined, marking health alive: member=s2 partition=default
+s3 | 2026-12-23T19:30:37.838Z [INFO]  agent.server: member joined, marking health alive: member=s1 partition=default
+s3 | 2026-12-23T19:31:06.634Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000012 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.253.11:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000
+s3 | 2026-12-23T19:31:06.644Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000012 last-index=31
+s3 | 2026-12-23T19:31:06.650Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000012
+s3 | 2026-12-23T19:31:06.650Z [INFO]  agent.server.autopilot: removed server with duplicate address: address=10.89.253.12:8300
+s3 | 2026-12-23T19:31:06.650Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-0000000000bb server-addr=10.89.253.12:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.253.11:8300} {Suffrage:Voter ID:00000000-0000-4
+s3 | 2026-12-23T19:31:06.662Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000bb
+s3 | 2026-12-23T19:31:06.792Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+s3 | 2026-12-23T19:31:22.296Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-0000000000bb address=10.89.253.12:8300 name=s2
+s3 | 2026-12-23T19:31:22.297Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-0000000000bb server-addr=10.89.253.12:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000011 Address:10.89.253.11:8300} {Suffrage:Voter ID:00000000-0000-4000
+s3 | 2026-12-23T19:31:32.950Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+s3 | 2026-12-23T19:32:02.601Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"
+s3 | 2026-12-23T19:32:29.321Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-0000000000bb\": Node name s2 is reserved by node 00000000-0000-4000-8000-000000000012 with name s2 (10.89.253.12)"

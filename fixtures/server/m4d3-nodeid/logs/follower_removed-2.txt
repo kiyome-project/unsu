@@ -1,0 +1,65 @@
+# 2026-12-23T19:32:45 item follower_removed run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  leader    true   3             28            -
+s2    00000000-0000-4000-8000-000000000012  10.89.253.12:8300  follower  true   3             28            0 commits
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             28            0 commits
+# 19:33:13.393 podman stop s2 (SIGTERM)
+# 19:33:31.020 old Raft entry gone; raft list and catalog before the restart
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  leader    true   3             32            -
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             32            0 commits
+Node  ID                                    Address       DC        Ta
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11  unsu-ref  la
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13  unsu-ref  la
+# 19:33:31.379 start s2 again with -node-id B on the same data
+# 19:35:01.659 90 s after: raft list, catalog, members
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  leader    true   3             52            -
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             52            0 commits
+s2    00000000-0000-4000-8000-0000000000bb  10.89.253.12:8300  follower  true   3             52            0 commits
+Node  ID                                    Address       DC        Ta
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11  unsu-ref  la
+s2    00000000-0000-4000-8000-0000000000bb  10.89.253.12  unsu-ref  la
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13  unsu-ref  la
+Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+s1    10.89.253.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s2    10.89.253.12:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s3    10.89.253.13:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+# 19:35:02.059 servers' lines
+s1 | 2026-12-23T19:32:45.893Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.unsu-ref 10.89.253.11
+s1 | 2026-12-23T19:32:45.893Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.253.11
+s1 | 2026-12-23T19:32:45.894Z [INFO]  agent.server.autopilot: reconciliation now disabled
+s1 | 2026-12-23T19:32:46.410Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.253.12
+s1 | 2026-12-23T19:32:46.413Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.unsu-ref 10.89.253.12
+s1 | 2026-12-23T19:32:46.815Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.253.13
+s1 | 2026-12-23T19:32:46.858Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.unsu-ref 10.89.253.13
+s1 | 2026-12-23T19:33:18.894Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.89.253.12
+s1 | 2026-12-23T19:33:27.008Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s2 10.89.253.12
+s1 | 2026-12-23T19:33:31.710Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.253.12
+s3 | 2026-12-23T19:32:46.806Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s3.unsu-ref 10.89.253.13
+s3 | 2026-12-23T19:32:46.807Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s3 10.89.253.13
+s3 | 2026-12-23T19:32:46.808Z [INFO]  agent.server.autopilot: reconciliation now disabled
+s3 | 2026-12-23T19:32:46.816Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.253.12
+s3 | 2026-12-23T19:32:46.816Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s1 10.89.253.11
+s3 | 2026-12-23T19:32:46.854Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s2.unsu-ref 10.89.253.12
+s3 | 2026-12-23T19:32:46.857Z [INFO]  agent.server.serf.wan: serf: EventMemberJoin: s1.unsu-ref 10.89.253.11
+s3 | 2026-12-23T19:32:54.252Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000012
+s3 | 2026-12-23T19:32:54.252Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-000000000011
+s3 | 2026-12-23T19:32:54.287Z [INFO]  agent.server.autopilot: reconciliation now enabled
+s3 | 2026-12-23T19:32:54.384Z [INFO]  agent.server: member joined, marking health alive: member=s3 partition=default
+s3 | 2026-12-23T19:32:54.410Z [INFO]  agent.server: member joined, marking health alive: member=s2 partition=default
+s3 | 2026-12-23T19:32:54.424Z [INFO]  agent.server: member joined, marking health alive: member=s1 partition=default
+s3 | 2026-12-23T19:33:18.895Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: s2 10.89.253.12
+s3 | 2026-12-23T19:33:18.895Z [INFO]  agent.server: member failed, marking health critical: member=s2 partition=default
+s3 | 2026-12-23T19:33:26.811Z [INFO]  agent.server.autopilot: Attempting removal of failed server node: id=00000000-0000-4000-8000-000000000012 name=s2 address=10.89.253.12:8300
+s3 | 2026-12-23T19:33:26.811Z [INFO]  agent.server.serf.lan: serf: EventMemberLeave (forced): s2 10.89.253.12
+s3 | 2026-12-23T19:33:26.812Z [INFO]  agent.server.raft: updating configuration: command=RemoveServer server-id=00000000-0000-4000-8000-000000000012 server-addr= servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.253.13:8300} {Suffrage:Voter ID:00000000-0000-4000-8000-0000000
+s3 | 2026-12-23T19:33:26.815Z [INFO]  agent.server.raft: removed peer, stopping replication: peer=00000000-0000-4000-8000-000000000012 last-index=31
+s3 | 2026-12-23T19:33:26.819Z [INFO]  agent.server.autopilot: removed server: id=00000000-0000-4000-8000-000000000012
+s3 | 2026-12-23T19:33:26.819Z [INFO]  agent.server: deregistering member: member=s2 partition=default reason=left
+s3 | 2026-12-23T19:33:31.712Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: s2 10.89.253.12
+s3 | 2026-12-23T19:33:31.712Z [INFO]  agent.server.raft: updating configuration: command=AddNonvoter server-id=00000000-0000-4000-8000-0000000000bb server-addr=10.89.253.12:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.253.13:8300} {Suffrage:Voter ID:00000000-0000-4
+s3 | 2026-12-23T19:33:31.715Z [INFO]  agent.server.raft: added peer, starting replication: peer=00000000-0000-4000-8000-0000000000bb
+s3 | 2026-12-23T19:33:31.718Z [INFO]  agent.server: member joined, marking health alive: member=s2 partition=default
+s3 | 2026-12-23T19:33:46.812Z [INFO]  agent.server.autopilot: Promoting server: id=00000000-0000-4000-8000-0000000000bb address=10.89.253.12:8300 name=s2
+s3 | 2026-12-23T19:33:46.812Z [INFO]  agent.server.raft: updating configuration: command=AddVoter server-id=00000000-0000-4000-8000-0000000000bb server-addr=10.89.253.12:8300 servers="[{Suffrage:Voter ID:00000000-0000-4000-8000-000000000013 Address:10.89.253.13:8300} {Suffrage:Voter ID:00000000-0000-4000

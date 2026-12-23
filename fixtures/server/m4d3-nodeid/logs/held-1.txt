@@ -1,0 +1,64 @@
+# 2026-12-23T19:23:21 item held run 1, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+
+## 19:23:35.593 delete and release sessions with a lock delay, and a prepared query, across an ID change (no serfHealth)
+  HTTP 200 true
+  HTTP 200 true
+  session q-id-del on q-id: HTTP 200 {"ID":"75008d2f-34d8-1925-0132-b76692820468"}
+  session q-id-rel on q-id: HTTP 200 {"ID":"8177e68e-7b80-335a-f161-15b3ac1e4193"}
+  session q-id-q on q-id: HTTP 200 {"ID":"4013285f-d3fd-9cf1-f77b-eb35df6a66e8"}
+  acquire q-id/del: HTTP 200 true
+  acquire q-id/rel: HTTP 200 true
+  prepared query bound to q-id-q: HTTP 200
+  session taker on other: HTTP 200 {"ID":"827947ac-4066-e57f-3902-3348ffa7e796"}
+  19:23:35.649 ID change to ~503: HTTP 200 true
+  q-id: Node q-id ID ~503 addr 192.0.2.2 services [] checks []
+    sessions of q-id: ['q-id-del', 'q-id-q', 'q-id-rel']
+    key del: Session '75008d2f-34d8-1925-0132-b76692820468'
+    key rel: Session '8177e68e-7b80-335a-f161-15b3ac1e4193'
+    query: HTTP 200
+    acquire del by another: HTTP 200 false, acquire rel by another: HTTP 200 false
+  19:23:57.664 22 s later
+    sessions of q-id: ['q-id-del', 'q-id-q', 'q-id-rel']
+    key del: Session '75008d2f-34d8-1925-0132-b76692820468'
+    key rel: Session '8177e68e-7b80-335a-f161-15b3ac1e4193'
+    query: HTTP 200
+    acquire del by another: HTTP 200 false, acquire rel by another: HTTP 200 false
+19:24:31.418 the canary node was removed by the reconcile: the cases start
+
+## 19:24:31.418 SkipNodeUpdate on h-passing-passing-m (serfHealth passing) with the ID ~512 that h-passing-passing-n (serfHealth passing) holds, a service and a check
+  old: HTTP 200 true
+  old: HTTP 200 true
+  19:24:31.433 HTTP 200 true
+  h-passing-passing-n: Node h-passing-passing-n ID ~512 addr 192.0.2.1 services [o-h-passing-passing-n] checks [c-h-passing-passing-n=passing on h-passing-passing-n, serfHealth=passing on h-passing-passing-n]
+  h-passing-passing-m: Node h-passing-passing-m ID ~513 addr 192.0.2.1 services [o-h-passing-passing-m, s5] checks [c-h-passing-passing-m=passing on h-passing-passing-m, c5=passing on h-passing-passing-m, serfHealth=passing on h-passing-passing-m]
+
+## 19:24:31.443 SkipNodeUpdate on h-passing-critical-m (serfHealth critical) with the ID ~514 that h-passing-critical-n (serfHealth passing) holds, a service and a check
+  old: HTTP 200 true
+  old: HTTP 200 true
+  19:24:31.456 HTTP 200 true
+  h-passing-critical-n: Node h-passing-critical-n ID ~514 addr 192.0.2.1 services [o-h-passing-critical-n] checks [c-h-passing-critical-n=passing on h-passing-critical-n, serfHealth=passing on h-passing-critical-n]
+  h-passing-critical-m: Node h-passing-critical-m ID ~515 addr 192.0.2.1 services [o-h-passing-critical-m, s5] checks [c-h-passing-critical-m=passing on h-passing-critical-m, c5=passing on h-passing-critical-m, serfHealth=critical on h-passing-critical-m]
+
+## 19:24:31.466 SkipNodeUpdate on h-critical-passing-m (serfHealth passing) with the ID ~516 that h-critical-passing-n (serfHealth critical) holds, a service and a check
+  old: HTTP 200 true
+  old: HTTP 200 true
+  19:24:31.476 HTTP 200 true
+  h-critical-passing-n: Node h-critical-passing-n ID ~516 addr 192.0.2.1 services [o-h-critical-passing-n] checks [c-h-critical-passing-n=passing on h-critical-passing-n, serfHealth=critical on h-critical-passing-n]
+  h-critical-passing-m: Node h-critical-passing-m ID ~517 addr 192.0.2.1 services [o-h-critical-passing-m, s5] checks [c-h-critical-passing-m=passing on h-critical-passing-m, c5=passing on h-critical-passing-m, serfHealth=passing on h-critical-passing-m]
+
+## 19:24:31.485 SkipNodeUpdate on h-critical-critical-m (serfHealth critical) with the ID ~518 that h-critical-critical-n (serfHealth critical) holds, a service and a check
+  old: HTTP 200 true
+  old: HTTP 200 true
+  19:24:31.495 HTTP 200 true
+  h-critical-critical-n: Node h-critical-critical-n ID ~518 addr 192.0.2.1 services [o-h-critical-critical-n] checks [c-h-critical-critical-n=passing on h-critical-critical-n, serfHealth=critical on h-critical-critical-n]
+  h-critical-critical-m: Node h-critical-critical-m ID ~519 addr 192.0.2.1 services [o-h-critical-critical-m, s5] checks [c-h-critical-critical-m=passing on h-critical-critical-m, c5=passing on h-critical-critical-m, serfHealth=critical on h-critical-critical-m]
+# 19:24:31.674 WARN and ERROR lines of solo (the leader), and its deregistrations
+solo | 2026-12-23T19:23:21.411Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T19:23:21.411Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T19:23:21.415Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T19:23:21.415Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T19:23:30.981Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="No cluster leader" index=1
+solo | 2026-12-23T19:23:30.981Z [ERROR] agent.server.cert-manager: failed to handle cache update event: error="leaf cert watch returned an error: No cluster leader"
+solo | 2026-12-23T19:23:31.324Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+solo | 2026-12-23T19:23:31.446Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+solo | 2026-12-23T19:24:31.356Z [INFO]  agent.server: deregistering member: member=canary partition=default reason=reaped
