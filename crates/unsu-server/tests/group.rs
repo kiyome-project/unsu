@@ -2994,9 +2994,8 @@ fn a_group_that_forms_beside_a_stray_waits_for_its_end() {
 // req: RFT-004, RFT-005
 #[test]
 fn a_voter_rebuilt_empty_beside_a_stray_waits_for_its_end() {
-    // ruling: M4d-Q119 (amended): under its old node ID, and the other voter is the stray. All three
-    // went down together: openraft panics in a debug build when a follower lost what its leader has
-    // seen there.
+    // ruling: M4d-Q119 (amended): under its old node ID, and the other voter is the stray. The
+    // leader runs on.
     let mut sim = sim(400);
     let join = ["s2", "s3"].map(|h| format!("\"{}\"", sim.lookup(h)));
     let opts = NodeOpts {
@@ -3018,9 +3017,12 @@ fn a_voter_rebuilt_empty_beside_a_stray_waits_for_its_end() {
         let voter = 5 - l;
         c.replace_node_bootstrapping(1, STRAY);
         c.replace_node(voter, node_uuid(voter));
-        c.restart_node(l);
-        wait_until("the new starts", || (1..=3).all(|i| c.starts(i) == 2)).await?;
+        wait_until("the new starts", || {
+            [1, voter].iter().all(|i| c.starts(*i) == 2)
+        })
+        .await?;
         waits_for_the_end_of_a_stray(&c, l, voter).await?;
+        assert_eq!(c.starts(l), 1);
         assert_eq!(group_of(&c, voter), Some(id));
         let state = c.converged(&[l, voter]).await?;
         let mut keys = (0..100).map(|i| format!("key{i}"));
@@ -3029,4 +3031,70 @@ fn a_voter_rebuilt_empty_beside_a_stray_waits_for_its_end() {
     });
     tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
     held_once(&logs);
+}
+
+// req: RFT-004, RFT-002
+#[test]
+fn a_voter_rebuilt_empty_under_its_node_id_is_refilled_by_its_leader() {
+    // ruling: M4d-Q120: the leader runs on, and has purged its log, but not past what it knew the
+    // voter to hold.
+    let mut sim = sim(300);
+    let opts = NodeOpts {
+        n: 3,
+        // The purge stays this many entries behind.
+        hcl: "raft_snapshot_threshold = 60\nraft_trailing_logs = 0".into(),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    let logs = Logs::default();
+    sim.client("test", async move {
+        let l = c.wait_leader(&c.all()).await?;
+        // Host 1 is the one the others join: any other joins by itself.
+        let voter = if l == 3 { 2 } else { 3 };
+        let id = one_group(&c, &c.all()).await?;
+        let leader = c.server(l).unwrap();
+        let purged = || leader.metrics().borrow().purged.map(|p| p.index);
+        while purged().is_none() {
+            write_keys(&c, &c.all()).await?;
+        }
+        let vote = vote_of(&leader);
+        let node = node_uuid(voter);
+        let known = || {
+            let m = leader.metrics();
+            let known = m.borrow().replication.as_ref().map(|r| r[&node.as_u128()]);
+            known.flatten().map(|id| id.index)
+        };
+        let held = known();
+        c.replace_node(voter, node);
+        for starts in 2..=3 {
+            wait_until("the new start", || c.starts(voter) == starts).await?;
+            let key = format!("after{starts}");
+            c.propose(&[l], kv_set(&key, b"v".to_vec())).await?;
+            let state = c.converged(&c.all()).await?;
+            assert!(
+                ["key0", "key99", &key]
+                    .iter()
+                    .all(|k| state.kv_get(k).0.is_some())
+            );
+            assert_eq!(one_group(&c, &c.all()).await?, id);
+            // Its own answer, not the leader's.
+            let read = enc(&KeyRequest {
+                key: key.clone(),
+                allow_stale: true,
+                ..KeyRequest::default()
+            });
+            let found = rpc(&addr(voter), "KVS.Get", &read).await?;
+            assert!(found.windows(key.len()).any(|w| w == key.as_bytes()));
+            assert!(purged() < held, "{:?} {held:?}", purged());
+            if starts == 2 {
+                c.restart_node(voter);
+            }
+        }
+        assert_eq!((c.starts(l), vote_of(&leader)), (1, vote));
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    // All that tells of the loss.
+    assert_eq!(count(&logs, "follower log is reverted;"), 1);
 }
