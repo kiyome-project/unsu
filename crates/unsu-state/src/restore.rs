@@ -1,5 +1,5 @@
 //! The state as snapshot records (FSM-3; `snapshot.md` §5, §6): a
-//! [`Restore`] rebuilds it from records, and [`Data::register_records`] and
+//! [`Restore`] rebuilds it from records, and [`register_record`] and
 //! [`index_records`] give the records a save writes that are not stored
 //! objects as they are. The record types and their order are `unsu-fsm`'s.
 
@@ -418,6 +418,8 @@ pub fn index_records(state: &State) -> Vec<IndexEntry> {
 /// The records of [`index_records`] that differ between two states whose objects differ by
 /// `changes`, as they were before and as they are after, in no order: the few of the tables and
 /// mirrors whole, and the named entries that moved or that can be spelled otherwise.
+// The cost grows with the services on the node: an update of the node or of a node check moves the
+// entry of each, as the write itself does (ruling M4d-Q99).
 #[must_use]
 pub fn index_changes(
     before: &State,

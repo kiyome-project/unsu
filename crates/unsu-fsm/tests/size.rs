@@ -325,7 +325,7 @@ fn op() -> impl Strategy<Value = Op> {
             },
         )
     });
-    let reap = (0..80_u64).prop_map(|reap_index| {
+    let reap = prop_oneof![0..80_u64, 0..1_000_000_u64].prop_map(|reap_index| {
         entry(
             M::Tombstone,
             &TombstoneRequest {
@@ -354,13 +354,19 @@ fn op() -> impl Strategy<Value = Op> {
     ]
 }
 
-/// Applies `op` after the store's index; `None` for an entry that cannot be applied at all.
-fn step(fsm: &mut Fsm, op: &Op, now: u64) -> Option<Applied> {
+/// An [`Op`] and how far after the store's index it is applied: far enough to take the index over
+/// the borders of its msgpack lengths.
+fn step_op() -> impl Strategy<Value = (Op, u64)> {
+    (op(), select([1, 1, 1, 130, 40_000].as_slice()))
+}
+
+/// Applies `op` at `gap` after the store's index; `None` for an entry that cannot be applied at all.
+fn step(fsm: &mut Fsm, (op, gap): &(Op, u64), now: u64) -> Option<Applied> {
     let index = fsm.snapshot().index();
     match op {
-        Op::Entry(_, raw) => fsm.apply(index + 1, now, raw).ok(),
+        Op::Entry(_, raw) => fsm.apply(index + gap, now, raw).ok(),
         Op::Unknown => fsm
-            .apply(index + 1, now, &[IGNORE_UNKNOWN_FLAG | 0x7f])
+            .apply(index + gap, now, &[IGNORE_UNKNOWN_FLAG | 0x7f])
             .ok(),
         Op::Restore if index == 0 => None,
         Op::Restore => {
@@ -417,6 +423,17 @@ impl Seen {
             return;
         };
         self.count("Txn that is applied", kind == M::Txn);
+        // A named entry that moves has a longer record from each of these on.
+        for (what, border) in [
+            ("index entry past 2^7", 1 << 7),
+            ("index entry past 2^8", 1 << 8),
+            ("index entry past 2^16", 1 << 16),
+        ] {
+            let grew = before
+                .index_entries()
+                .any(|(k, old)| (1..border).contains(&old) && after.index_entry(k) >= border);
+            self.count(what, grew);
+        }
         // Whether a child of `n` came in another spelling of its ID, and whether one stayed.
         for n in before.nodes() {
             let renamed = after
@@ -497,7 +514,7 @@ fn tracked_size_equals_the_full_count() {
         ..ProptestConfig::with_cases(256)
     };
     TestRunner::new(config)
-        .run(&vec(op(), 20..=60), |ops| {
+        .run(&vec(step_op(), 20..=60), |ops| {
             let mut fsm = Fsm::new();
             prop_assert_eq!(fsm.saved_size(), counted(&fsm), "a new state machine");
             for (i, op) in ops.iter().enumerate() {
@@ -509,8 +526,8 @@ fn tracked_size_equals_the_full_count() {
                     prop_assert_eq!(fsm.saved_size(), before.1, "entry {}: {:?}", i, answer);
                 }
                 let mut seen = seen.borrow_mut();
-                seen.step(op, answer.as_ref(), &before.0, &after);
-                if let Op::Entry(M::Register, raw) = op
+                seen.step(&op.0, answer.as_ref(), &before.0, &after);
+                if let Op::Entry(M::Register, raw) = &op.0
                     && answer == Some(Applied::None)
                 {
                     let req: RegisterRequest = kiyome_codec::from_slice(&raw[1..]).unwrap();
@@ -561,7 +578,7 @@ fn a_respelled_name_counts_when_its_index_entry_does_not_move() {
     let mut fsm = Fsm::new();
     fsm.restore(archive.as_slice()).unwrap();
     let respelled = entry(M::Register, &register("\u{212a}2", "\u{212a}v"));
-    assert_eq!(step(&mut fsm, &respelled, 0), Some(Applied::None));
+    assert_eq!(step(&mut fsm, &(respelled, 1), 0), Some(Applied::None));
     let names: Vec<_> = (index_records(&fsm.snapshot()).into_iter())
         .filter(|e| e.key.contains('\u{212a}'))
         .map(|e| e.value)
@@ -576,8 +593,8 @@ proptest! {
     // req: SNAP-001, RFT-003, ARC-6
     #[test]
     fn installed_state_has_the_same_size(
-        ops in vec(op(), 20..=60),
-        next in vec(op(), 20),
+        ops in vec(step_op(), 20..=60),
+        next in vec(step_op(), 20),
     ) {
         // ruling: M4d-Q99: else a follower that installed would refuse other writes than its
         // leader (Q79).

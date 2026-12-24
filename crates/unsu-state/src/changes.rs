@@ -182,6 +182,8 @@ pub fn changes<'a>(before: &'a Data, after: &'a Data) -> Changes<'a> {
             new: (_, new),
         } = item
         {
+            // The cost grows with the services and checks on the node, which are walked and not
+            // encoded.
             let here =
                 after.node_services(&new.node).count() + after.node_checks(&new.node).count();
             let written = c.added.iter().filter(|o| match o {
