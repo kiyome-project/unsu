@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
@@ -13,13 +14,16 @@ use kiyome_raft::network::{
 use kiyome_raft::openraft::raft::AppendEntriesResponse;
 use kiyome_raft::openraft::{BasicNode, Raft, SnapshotMeta};
 use kiyome_rpc::rustls::pki_types::ServerName;
-use kiyome_rpc::{Body, ChargedReply, Conn, ErrorReply, Handler, ListenerConfig, serve_session};
+use kiyome_rpc::{
+    Body, ChargedReply, Closed, Conn, ErrorReply, Handler, ListenerConfig, Report, serve_session,
+};
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{
-    Endpoints, GROUP_LEN, Request, Route, RpcRouter, Target, authorize_server_conn, group_hex,
-    session_config,
+    Endpoints, GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
+    GO_RAFT_REASON_ALPN_RAFT, GROUP_LEN, Request, Route, RpcRouter, Target, authorize_server_conn,
+    group_hex, session_config,
 };
 
 use crate::Server;
@@ -54,6 +58,27 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
         max_conns: None,
         // ruling: M4c-Q5.
         drain: c.performance.leave_drain_time,
+    }
+}
+
+/// Logs the connections of one listener. The first Go Raft connection it refuses is a WARN; the
+/// others are DEBUG lines, as a Go leader comes back every 2.5 s, and any host can open one.
+pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
+    const GO_RAFT: [&str; 4] = [
+        GO_RAFT_REASON_0X01,
+        GO_RAFT_REASON_0X09,
+        GO_RAFT_REASON_ALPN_RAFT,
+        GO_RAFT_REASON_ALPN_FORWARDING,
+    ];
+    let warned = AtomicBool::new(false);
+    move |report| match (&report.closed, report.peer) {
+        (Some(Closed::Refused(reason)), Some(peer))
+            if GO_RAFT.contains(reason) && !warned.swap(true, Ordering::Relaxed) =>
+        {
+            // unsu text
+            tracing::warn!(%peer, "connection refused (further ones are logged at debug): {reason}");
+        }
+        _ => tracing::debug!(?report, "RPC connection"),
     }
 }
 

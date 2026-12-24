@@ -297,11 +297,18 @@ fn unsu_server_cannot_enter_a_go_raft_group() {
     assert_eq!(lone.stop(), Some(1)); // config.md §9.9: without a leave
 
     let join = format!("-retry-join={}", GO[0]);
-    // The reason of a refused connection is a DEBUG line.
-    let args = ["-hcl=leave_on_terminate = true", "-log-level=debug", &join];
-    let lone = Lone::start(dir, &args);
+    let lone = Lone::start(dir, &["-hcl=leave_on_terminate = true", &join]);
+    let warned = |text: &str| {
+        let log = log(dir);
+        let warned = log
+            .lines()
+            .filter(|l| l.contains(" WARN ") && l.contains(text));
+        warned.map(str::to_owned).collect::<Vec<_>>()
+    };
     until("the reason in its log", || {
-        log(dir).contains(GO_RAFT_REASON_0X01).then_some(())
+        warned(GO_RAFT_REASON_0X01)
+            .pop()
+            .filter(|l| GO.iter().any(|host| l.contains(&format!(" peer={host}:"))))
     });
     // ruling: M4d-Q36. rpc.md §8.7: a non-voter at once, and never promoted.
     let mut theirs = voters((1..=3).map(go_id));
@@ -318,6 +325,9 @@ fn unsu_server_cannot_enter_a_go_raft_group() {
         assert_eq!(unsu_leader(LOCAL), Some(format!("{LOCAL}:8300")));
     });
     assert_eq!(group(dir), before);
+    // The Go leader tried all the time.
+    let refused = warned("Raft from a Consul (Go) server");
+    assert_eq!(refused.len(), 1, "{refused:?}");
 
     assert_eq!(lone.stop(), Some(0), "{}", log(dir));
     until("only Go servers in the Go cluster", || {

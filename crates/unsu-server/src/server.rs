@@ -47,7 +47,7 @@ use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 use crate::gossip::keyring_file;
 use crate::group::{GroupFile, Joining, UNSET, is_voter};
 use crate::health::HealthState;
-use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
+use crate::listen::{IpSlots, Serving, WriteSlots, listener_config, log_reports};
 use crate::propose::ProposeError;
 use crate::raft::{
     APPLY_RESTORE_LIMITS, HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig,
@@ -527,6 +527,19 @@ pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// What to say of `dir`, a directory of the user ID `owner`, when this process runs as `me`. No
+/// refusal: root can read both, so a server that moved to another service user would not start.
+fn of_another(dir: &Path, owner: u32, me: u32) -> Option<String> {
+    // unsu text
+    (owner != me).then(|| {
+        format!(
+            "{} belongs to user {owner}, and this server runs as user {me}: user {owner} can read \
+             the server's data there; change its owner",
+            dir.display()
+        )
+    })
+}
+
 /// The dialer of outgoing Raft connections.
 fn raft_connector<N: Net>(net: N, opts: &ServerOptions, group: &GroupFile) -> RaftConnector<N> {
     RaftConnector {
@@ -784,7 +797,7 @@ impl Server {
             Arc::new(dispatch_table()),
             listener_config(&cfg, opts.tls.as_ref()),
             serving,
-            |report| tracing::debug!(?report, "RPC connection"),
+            log_reports(),
             server.0.stop.clone(),
         );
         *server.listener() = Some(tokio::spawn(listening));
@@ -1444,19 +1457,6 @@ impl Server {
         .unwrap_or(false)
     }
 
-    /// The membership lock (ruling M4d-Q61), for the tests.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn membership_lock(&self) -> &tokio::sync::Mutex<()> {
-        &self.0.membership_lock
-    }
-
-    /// Asks the `autopilot` subsystem to prune the dead learners at once (`server.md` §9.1);
-    /// dead voters wait for its tick (ruling M4d-Q72 (b)).
-    pub(crate) fn kick_autopilot(&self) {
-        self.0.autopilot_kick.notify_one();
-    }
-
     /// Says what the operator has to know when [`Server::removed`] was false: a leader stops
     /// sending to a server that it has removed, but the entry often does not reach that server.
     pub(crate) fn log_unseen_removal(&self) {
@@ -1482,6 +1482,19 @@ impl Server {
                  server (operator raft list-peers) before its data is deleted"
             );
         }
+    }
+
+    /// The membership lock (ruling M4d-Q61), for the tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn membership_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.0.membership_lock
+    }
+
+    /// Asks the `autopilot` subsystem to prune the dead learners at once (`server.md` §9.1);
+    /// dead voters wait for its tick (ruling M4d-Q72 (b)).
+    pub(crate) fn kick_autopilot(&self) {
+        self.0.autopilot_kick.notify_one();
     }
 
     /// Waits for the end of a leadership transfer (ruling M4d-Q82) and for the membership lock,
@@ -1638,6 +1651,18 @@ mod tests {
 
     // req: SEC-004
     #[test]
+    fn a_directory_of_another_user_is_warned_about() {
+        let dir = Path::new("/d/raft");
+        for (owner, me, warned) in [(0, 0, false), (7, 7, false), (7, 0, true), (0, 7, true)] {
+            let text = of_another(dir, owner, me);
+            assert_eq!(text.is_some(), warned, "{owner} {me}");
+            let want = format!("/d/raft belongs to user {owner}, ");
+            assert!(text.is_none_or(|t| t.starts_with(&want)));
+        }
+    }
+
+    // req: SEC-004
+    #[test]
     fn an_existing_raft_directory_is_tightened() {
         let tmp = tempfile::tempdir().unwrap();
         let [raft, target, link] = ["raft", "target", "link"].map(|n| tmp.path().join(n));
@@ -1676,18 +1701,6 @@ mod tests {
             Ok(())
         });
         sim.run().unwrap();
-    // req: SEC-004
-    #[test]
-    fn a_directory_of_another_user_is_warned_about() {
-        let dir = Path::new("/d/raft");
-        for (owner, me, warned) in [(0, 0, false), (7, 7, false), (7, 0, true), (0, 7, true)] {
-            let text = of_another(dir, owner, me);
-            assert_eq!(text.is_some(), warned, "{owner} {me}");
-            let want = format!("/d/raft belongs to user {owner}, ");
-            assert!(text.is_none_or(|t| t.starts_with(&want)));
-        }
-    }
-
     }
 
     // req: RFT-003, FSM-3

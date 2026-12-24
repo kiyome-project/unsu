@@ -638,6 +638,63 @@ fn unauthorized_raft_connection_takes_no_permits() {
     sim.run().unwrap();
 }
 
+// req: WIRE-005
+#[test]
+fn the_first_go_raft_connection_is_refused_with_a_warning() {
+    use unsu_rpc::{
+        GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
+        GO_RAFT_REASON_ALPN_RAFT,
+    };
+    // rpc.md §1, §8.4: a type byte, or an ALPN name of native TLS.
+    for (byte, alpn, reason) in [
+        (0x01, "", GO_RAFT_REASON_0X01),
+        (0x09, "", GO_RAFT_REASON_0X09),
+        (0, "consul/raft", GO_RAFT_REASON_ALPN_RAFT),
+        (0, "consul/raft-forwarding", GO_RAFT_REASON_ALPN_FORWARDING),
+    ] {
+        let pki = Pki::new();
+        let opts = Opts {
+            hcl: pki.hcl(""),
+            ..Opts::default()
+        };
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &opts);
+        let logs = support::capture::Logs::default();
+        let seen = logs.clone();
+        let warned = move |text: &str| seen.count(tracing::Level::WARN, text);
+        sim.client("test", async move {
+            c.started().await?;
+            let refused = async |byte: u8, alpn: &str| -> support::Result {
+                let mut config = (*pki.client("server.dc1.consul")).clone();
+                config.alpn_protocols = vec![alpn.into()];
+                let tls = (!alpn.is_empty()).then(|| ClientTls {
+                    byte: None,
+                    config: Arc::new(config),
+                    server_name: ServerName::try_from("server.dc1.consul").unwrap(),
+                });
+                let preamble = Preamble { tls, byte };
+                let wait = Duration::from_secs(5);
+                let mut io = kiyome_rpc::dial(&TurmoilNet, &addr(1), &preamble, wait).await?;
+                let read = tokio::time::timeout(wait, io.read(&mut [0; 1])).await?;
+                assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+                Ok(())
+            };
+            // Refused for another reason: 0x07.
+            refused(0x07, "").await?;
+            assert_eq!(warned("connection"), 0);
+            refused(byte, alpn).await?;
+            assert_eq!(warned(reason), 1, "{reason}");
+            assert_eq!(warned(" peer=192.168.0."), 1);
+            // Not again, whichever it is.
+            refused(byte, alpn).await?;
+            refused(0x01, "").await?;
+            assert_eq!(warned("(WIRE-005)"), 1);
+            Ok(())
+        });
+        tracing::subscriber::with_default(logs, || sim.run()).unwrap();
+    }
+}
+
 // req: ARC-7
 #[test]
 fn dropping_every_server_stops_it() {
