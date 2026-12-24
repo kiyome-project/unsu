@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write as _};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -42,6 +42,7 @@ use unsu_structs::go::quote;
 use crate::coordinates::Pending;
 use crate::endpoints::Transfers;
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
+use crate::gossip::keyring_file;
 use crate::group::{GroupFile, Joining, UNSET, is_voter};
 use crate::health::HealthState;
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
@@ -301,19 +302,53 @@ fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
     )))
 }
 
-/// What the operator of a server with `cfg` should know at its start: that any host can use its
-/// RPC port (WIRE-006; the accepted risks in the crate docs).
+/// What the operator of a server with `cfg` should know at its start: which of its RPC and gossip
+/// ports any host can use (WIRE-006, SEC-002; the accepted risks in the crate docs).
 #[must_use]
 pub fn start_warnings(cfg: &Config) -> Vec<String> {
-    let loopback = cfg.bind_addr.to_canonical().is_loopback();
-    let open = cfg.server && !cfg.tls.internal_rpc.verify_incoming && !loopback;
-    // unsu text
-    let text = format!(
-        "the RPC port listens on {} without tls.internal_rpc.verify_incoming: any host that \
-         reaches it can read and change all data",
-        cfg.bind_addr
-    );
-    open.then_some(text).into_iter().collect()
+    let mut all = Vec::new();
+    if !cfg.server {
+        return all;
+    }
+    let open = |ip: IpAddr| !ip.to_canonical().is_loopback();
+    let rpc = &cfg.tls.internal_rpc;
+    if open(cfg.bind_addr) && !(rpc.verify_incoming && rpc.verify_server_hostname) {
+        let who = if rpc.verify_incoming {
+            "any host with a certificate of the CA, a client agent's too, can act as a server"
+        } else {
+            "any host that reaches it can read and change all data"
+        };
+        // unsu text
+        all.push(format!(
+            "the RPC port listens on {} without tls.internal_rpc.verify_incoming and \
+             tls.internal_rpc.verify_server_hostname both set: {who}",
+            cfg.bind_addr
+        ));
+    }
+    let wan = (cfg.ports.serf_wan > 0).then_some(("WAN", cfg.serf_wan, "remote"));
+    for (pool, ip, stem) in [Some(("LAN", cfg.serf_lan, "local")), wan]
+        .into_iter()
+        .flatten()
+    {
+        let ip = ip.unwrap_or(cfg.bind_addr);
+        // A file that cannot be looked for refuses the start, so it needs no warning.
+        let file = || keyring_file(cfg, stem).is_some_and(|f| f.try_exists().unwrap_or(true));
+        let why = if cfg.encrypt.is_none() && !file() {
+            "without a gossip key (encrypt)"
+        } else if !cfg.encrypt_verify_incoming {
+            "with encrypt_verify_incoming = false, so it takes plaintext"
+        } else {
+            continue;
+        };
+        if open(ip) {
+            // unsu text
+            all.push(format!(
+                "the {pool} gossip port listens on {ip} {why}: any host that reaches it can join \
+                 the pool, as a server too"
+            ));
+        }
+    }
+    all
 }
 
 /// Refuses options the server must not run with, whoever built them.

@@ -1319,29 +1319,101 @@ fn another_node_id_without_raft_data_wins() {
 
 // req: WIRE-006
 #[test]
-fn rpc_without_verify_incoming_warns_on_a_public_bind() {
+fn rpc_open_to_others_warns_on_a_public_bind() {
     let tmp = tempfile::tempdir().unwrap();
-    for (bind, verify, server, warns) in [
-        ("0.0.0.0", false, true, true),
-        ("10.0.0.1", false, true, true),
-        ("::", false, true, true),
-        ("127.0.0.1", false, true, false),
-        ("::1", false, true, false),
-        ("::ffff:127.0.0.1", false, true, false),
-        ("0.0.0.0", true, true, false),
-        ("10.0.0.1", true, true, false),
+    // The address, verify_incoming, verify_server_hostname, server, and who can use the port.
+    let (any, ca) = (Some("any host that reaches it"), Some("of the CA"));
+    for (bind, incoming, hostname, server, who) in [
+        ("0.0.0.0", false, false, true, any),
+        ("10.0.0.1", false, false, true, any),
+        ("::", false, false, true, any),
+        ("0.0.0.0", false, true, true, any),
+        ("0.0.0.0", true, false, true, ca),
+        ("127.0.0.1", false, false, true, None),
+        ("::1", false, false, true, None),
+        ("::ffff:127.0.0.1", false, false, true, None),
+        ("0.0.0.0", true, true, true, None),
+        ("10.0.0.1", true, true, true, None),
         // A client serves no RPC port.
-        ("0.0.0.0", false, false, false),
+        ("0.0.0.0", false, false, false, None),
     ] {
         let hcl = format!(
-            "bind_addr = \"{bind}\"\ntls {{\n  internal_rpc {{\n    verify_incoming = {verify}\n  }}\n}}"
+            "bind_addr = \"{bind}\"\ntls {{\n  internal_rpc {{\n    verify_incoming = {incoming}\n    \
+             verify_server_hostname = {hostname}\n  }}\n}}"
         );
         let mut cfg = (*config(tmp.path(), "", &hcl)).clone();
         cfg.server = server;
-        let got = start_warnings(&cfg);
-        assert_eq!(got.len(), usize::from(warns), "{bind}: {got:?}");
-        let names_both = |w: &String| w.contains(bind) && w.contains("verify_incoming");
-        assert!(got.iter().all(names_both), "{got:?}");
+        let mut got = start_warnings(&cfg);
+        got.retain(|w| w.contains("the RPC port"));
+        assert_eq!(got.len(), usize::from(who.is_some()), "{hcl}: {got:?}");
+        if let Some(who) = who {
+            for text in [bind, "verify_incoming", "verify_server_hostname", who] {
+                assert!(got[0].contains(text), "{text}: {got:?}");
+            }
+        }
+    }
+}
+
+// req: SEC-002
+#[test]
+fn an_open_gossip_pool_warns_on_a_public_bind() {
+    const KEY: &str = "encrypt = \"dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=\"";
+    const TLS: &str = "tls {\n  internal_rpc {\n    verify_incoming = true\n    verify_server_hostname = true\n  }\n}";
+    let open = "bind_addr = \"0.0.0.0\"";
+    let own = "bind_addr = \"127.0.0.1\"";
+    let (lan, wan) = ("the LAN gossip port", "the WAN gossip port");
+    // The config, the keyring files of an earlier start, and the pools that are open.
+    let rows: &[(&[&str], &[&str], &[&str])] = &[
+        (&[open], &[], &[lan, wan]),
+        (&["bind_addr = \"::\""], &[], &[lan, wan]),
+        (&[open, TLS], &[], &[lan, wan]),
+        (&[own], &[], &[]),
+        (&["bind_addr = \"::ffff:127.0.0.1\""], &[], &[]),
+        // Each pool by its own address.
+        (&[own, "serf_lan = \"0.0.0.0\""], &[], &[lan]),
+        (&[own, "serf_wan = \"192.0.2.7\""], &[], &[wan]),
+        (
+            &[open, "serf_lan = \"127.0.0.1\"\nserf_wan = \"::1\""],
+            &[],
+            &[],
+        ),
+        (&[open, "ports {\n  serf_wan = -1\n}"], &[], &[lan]),
+        (&[open, KEY], &[], &[]),
+        (
+            &[open, KEY, "encrypt_verify_incoming = false"],
+            &[],
+            &[lan, wan],
+        ),
+        // A keyring file counts, unless it is not read.
+        (&[open], &["local"], &[wan]),
+        (&[open], &["local", "remote"], &[]),
+        (
+            &[open, "encrypt_verify_incoming = false"],
+            &["local", "remote"],
+            &[lan, wan],
+        ),
+        (
+            &[open, "disable_keyring_file = true"],
+            &["local", "remote"],
+            &[lan, wan],
+        ),
+    ];
+    for (hcl, files, pools) in rows {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("serf")).unwrap();
+        for stem in *files {
+            let file = tmp.path().join(format!("serf/{stem}.keyring"));
+            std::fs::write(file, "[]").unwrap();
+        }
+        let mut cfg = (*config(tmp.path(), "", &hcl.join("\n"))).clone();
+        let mut got = start_warnings(&cfg);
+        got.retain(|w| w.contains("gossip"));
+        assert_eq!(got.len(), pools.len(), "{hcl:?} {files:?}: {got:?}");
+        for (line, pool) in got.iter().zip(*pools) {
+            assert!(line.contains(pool) && !line.contains("dW5z"), "{line}");
+        }
+        cfg.server = false;
+        assert_eq!(start_warnings(&cfg), [""; 0]);
     }
 }
 

@@ -7,7 +7,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -341,12 +341,19 @@ fn pool_config(
     let mut p = PoolConfig::new(ml, serf);
     // gossip.md §5: `serf/{local,remote}.{snapshot,keyring}`; rulings M4d-Q12, Q13
     let dir = cfg.data_dir.as_ref().map(|d| d.join("serf"));
-    p.snapshot_path = dir.as_ref().map(|d| d.join(format!("{stem}.snapshot")));
-    if !cfg.disable_keyring_file {
-        p.keyring_path = dir.map(|d| d.join(format!("{stem}.keyring")));
-    }
+    p.snapshot_path = dir.map(|d| d.join(format!("{stem}.snapshot")));
+    p.keyring_path = keyring_file(cfg, stem);
     p.merge_check = Some(check);
     Ok(p)
+}
+
+/// The keyring file of the pool `stem` (gossip.md §5), unless `cfg` keeps the keys in memory only.
+pub(crate) fn keyring_file(cfg: &Config, stem: &str) -> Option<PathBuf> {
+    let dir = cfg
+        .data_dir
+        .as_deref()
+        .filter(|_| !cfg.disable_keyring_file);
+    dir.map(|d| d.join("serf").join(format!("{stem}.keyring")))
 }
 
 fn gossip(e: impl fmt::Display) -> StartError {
