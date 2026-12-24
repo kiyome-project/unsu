@@ -119,6 +119,13 @@ async fn get(i: usize, f: impl FnOnce(&mut KeyRequest)) -> std::result::Result<V
     rpc(&addr(i), "KVS.Get", &enc(&r)).await
 }
 
+fn text(e: CallError) -> String {
+    match e {
+        CallError::Remote(text) => text,
+        e => e.to_string(),
+    }
+}
+
 /// Sets `<prefix>0`..`<prefix>19` on host `i` over RPC, all at once; the keys it acknowledged.
 fn burst(i: usize, prefix: &'static str) -> tokio::task::JoinHandle<Vec<String>> {
     tokio::spawn(async move {
@@ -143,6 +150,8 @@ struct Load {
     clients: Vec<tokio::task::JoinHandle<()>>,
     /// The host and the key of each acknowledged write.
     acknowledged: Arc<Mutex<Vec<(usize, String)>>>,
+    /// The host and the text of each request that failed.
+    errors: Arc<Mutex<Vec<(usize, String)>>>,
     /// The longest a request took.
     longest: Arc<Mutex<Duration>>,
 }
@@ -153,31 +162,37 @@ impl Load {
             stop: Arc::default(),
             clients: Vec::new(),
             acknowledged: Arc::default(),
+            errors: Arc::default(),
             longest: Arc::default(),
         };
         for (i, kind) in hosts.iter().flat_map(|i| (0..3).map(|k| (*i, k))) {
             let (stop, acknowledged) = (Arc::clone(&load.stop), Arc::clone(&load.acknowledged));
-            let longest = Arc::clone(&load.longest);
+            let (errors, longest) = (Arc::clone(&load.errors), Arc::clone(&load.longest));
             load.clients.push(tokio::spawn(async move {
                 for n in 0.. {
                     if stop.load(Ordering::SeqCst) {
                         break;
                     }
                     let start = Instant::now();
-                    if kind == 0 {
+                    let done = if kind == 0 {
                         let key = format!("s{i}/{n}");
-                        if set(i, &key).await.is_ok() {
+                        let done = set(i, &key).await;
+                        if done.is_ok() {
                             acknowledged.lock().unwrap().push((i, key));
                         }
+                        done
                     } else {
-                        let _ = get(i, |r| {
+                        get(i, |r| {
                             r.require_consistent = true;
                             if kind == 2 {
                                 r.min_query_index = 1 << 40;
                                 r.max_query_time = 100_000_000;
                             }
                         })
-                        .await;
+                        .await
+                    };
+                    if let Err(e) = done {
+                        errors.lock().unwrap().push((i, text(e)));
                     }
                     let took = start.elapsed();
                     {
@@ -195,6 +210,12 @@ impl Load {
     fn acknowledged(&self, i: usize) -> usize {
         let writes = self.acknowledged.lock().unwrap();
         writes.iter().filter(|(at, _)| *at == i).count()
+    }
+
+    /// Whether host `i` failed requests only as a server without a leader does.
+    fn only_held(&self, i: usize) -> bool {
+        let errors = self.errors.lock().unwrap();
+        errors.iter().all(|(at, e)| *at != i || e == NO_LEADER)
     }
 
     /// Stops it; the acknowledged keys and the longest request.
@@ -355,11 +376,13 @@ fn hands_over_under_load(n: usize) -> Result {
             load.acknowledged(l) > before[0] && load.acknowledged(others[0]) > before[1]
         })
         .await?;
+        assert!(load.only_held(l), "{:?}", load.errors);
         let took = ended.await?;
         // The bound, the gossip leave, and the two waits of a drain time.
         assert!(took <= BOUND + 4 * S + 2 * DRAIN, "{took:?}");
         wait_until("the rest to drop the server", || gone(&c, &others, l)).await?;
         assert_eq!(c.leader(&others), Some(new));
+        assert!(load.only_held(others[0]), "{:?}", load.errors);
         let (acknowledged, longest) = load.end().await?;
         assert!(longest <= HELD, "{longest:?}");
         let snap = c.converged(&others).await?;
@@ -369,6 +392,142 @@ fn hands_over_under_load(n: usize) -> Result {
         Ok(())
     });
     sim.run()
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn followers_hold_what_a_leaving_leader_refuses() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &nodes(3));
+    sim.client("test", async move {
+        let (l, others) = up(&c).await?;
+        let (steps, ended) = stop(&c, l, true);
+        let mut calls = Vec::new();
+        for (round, i) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+            tokio::time::sleep(S / 5).await;
+            assert!(steps.lock().unwrap().is_empty(), "{steps:?}");
+            for n in 0..20 {
+                let f = others[i];
+                calls.push(tokio::spawn(async move {
+                    set(f, &format!("s{f}/{round}/{n}")).await?;
+                    get(f, |r| r.require_consistent = true).await
+                }));
+            }
+        }
+        let mut served = 0;
+        for call in calls {
+            match call.await? {
+                Ok(_) => served += 1,
+                // An election that takes longer than the hold.
+                Err(e) => assert_eq!(text(e), NO_LEADER),
+            }
+        }
+        assert!(served > 0);
+        ended.await?;
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn two_of_three_that_leave_together_do_not_lead() -> Result {
+    two_leave(3)
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn two_of_five_that_leave_together_do_not_lead() -> Result {
+    two_leave(5)
+}
+
+/// The leader and a follower leave within a second. openraft draws the election timeouts from an
+/// unseeded source, so the runs differ also in who could win.
+fn two_leave(servers: usize) -> Result {
+    for apart in [0, 200, 400, 600, 800, 990] {
+        let mut sim = sim(120);
+        let c = Cluster::start_nodes(&mut sim, &nodes(servers));
+        sim.client("test", async move {
+            let (l, followers) = up(&c).await?;
+            let (f, stay) = (followers[0], &followers[1..]);
+            let mut metrics = c.server(f).unwrap().metrics();
+            let (_, first) = stop(&c, l, true);
+            tokio::time::sleep(Duration::from_millis(apart)).await;
+            let (_, second) = stop(&c, f, true);
+            let led = tokio::spawn(async move {
+                let led = metrics.wait_for(|m| m.current_leader == Some(m.id));
+                led.await.is_ok()
+            });
+            wait_until("a leader that stays", || c.leader(stay).is_some()).await?;
+            assert!(stay.contains(&c.leader(stay).unwrap()), "{apart} ms");
+            c.propose(stay, kv_set("during", b"v".to_vec())).await?;
+            first.await?;
+            second.await?;
+            assert!(!led.await?, "{apart} ms: the leaving follower led");
+            wait_until("both to be out", || gone(&c, stay, l) && gone(&c, stay, f)).await?;
+            c.propose(stay, kv_set("after", b"v".to_vec())).await?;
+            Ok(())
+        });
+        sim.run()?;
+    }
+    Ok(())
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_server_that_left_comes_back_without_an_election() {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &nodes(3));
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (l, followers) = up(&c).await?;
+        // Not the first host: the others join through it, and it joins nobody.
+        let f = *followers.iter().max().unwrap();
+        let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != f).collect();
+        let before = c.server(l).unwrap().metrics().borrow().current_term;
+        c.shutdown_node(f, true).await?;
+        wait_until("the rest to drop the server", || gone(&c, &rest, f)).await?;
+        c.restart_node(f);
+        wait_until("the server to start", || c.starts(f) == 2).await?;
+        within(10 * S, "it to be back", || {
+            !gone(&c, &rest, f) && c.leader(&c.all()).is_some()
+        })
+        .await?;
+        tokio::time::sleep(5 * S).await;
+        assert_eq!(c.leader(&c.all()), Some(l));
+        let term = c.server(f).unwrap().metrics().borrow().current_term;
+        assert_eq!(term, before);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn an_abandoned_leave_hands_over_all_the_same() {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &nodes(3));
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (l, others) = up(&c).await?;
+        let s = c.server(l).unwrap();
+        let leave = tokio::spawn(c.node(l).unwrap().shutdown(true));
+        wait_until("the hand-over", || s.heartbeats_paused()).await?;
+        leave.abort();
+        assert!(leave.await.unwrap_err().is_cancelled());
+        // It sends no heartbeats, though the transfer has ended (ruling M4d-Q107).
+        assert!(!s.heartbeats_paused());
+        within(BOUND, "another leader", || c.leader(&others).is_some()).await?;
+        // The process then exits; it comes back as it was.
+        drop(s);
+        c.crash(l);
+        c.restart_node(l);
+        wait_until("the server to start", || c.starts(l) == 2).await?;
+        c.propose(&c.all(), kv_set("after", b"v".to_vec())).await?;
+        c.converged(&c.all()).await?;
+        Ok(())
+    });
+    cc.run(&mut sim);
 }
 
 // req: RFT-004, WIRE-004

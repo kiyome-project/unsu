@@ -19,6 +19,11 @@ use crate::router::Method;
 pub const NO_PATH: &str = "No path to datacenter";
 /// `rpc.md` §9.3: the endpoint error after the hold without a leader.
 pub const NO_LEADER: &str = "No cluster leader";
+/// What a leaving leader answers a call that a follower forwarded: not taken, nothing applied.
+/// The follower holds the call and does not pass the text on (ruling M4d-Q107). [`NO_LEADER`]
+/// does not say that: a write whose hold ended on the leader may still apply.
+// unsu text
+pub const LEAVING: &str = "No cluster leader: the server asked is leaving";
 /// `rpc.md` §9.4: the prefix a follower puts on the leader's error, once.
 pub const FORWARDED: &str = "rpc error making call: ";
 /// The largest `0x05` request header read: Consul answered headers up to exactly 4 MiB

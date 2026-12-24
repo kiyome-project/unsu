@@ -19,8 +19,8 @@ pub mod target;
 pub use decode::{BODY_MAX_ELEMENTS, decode_body};
 pub use raft::{GROUP_LEN, Group, RaftConnector, authorize_server_conn, group_hex, group_id};
 pub use request::{
-    EmptyRequest, FORWARDED, NO_LEADER, NO_PATH, ReadOptions, Request, SNAPSHOT_HEADER_MAX,
-    SNAPSHOT_READ_FAILED, STALE_RESTORE, decode_request, encode_reply,
+    EmptyRequest, FORWARDED, LEAVING, NO_LEADER, NO_PATH, ReadOptions, Request,
+    SNAPSHOT_HEADER_MAX, SNAPSHOT_READ_FAILED, STALE_RESTORE, decode_request, encode_reply,
 };
 pub use router::{
     Class, Endpoints, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, RpcRouter, parse_method,

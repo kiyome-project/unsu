@@ -418,6 +418,10 @@ impl Expire for Server {
             let timers = &self.0.session_timers;
             // ruling: M4d-Q82
             self.unpaused().await;
+            // ruling: M4d-Q107: it refuses the renewals, so only the next leader can judge.
+            if self.defers(true) {
+                return Ok(());
+            }
             let checked = self.propose_checked(entry, |snap, _| {
                 // ruling: M4d-Q63: a renew acknowledged before this check wins.
                 let live = snap.session(id).is_some() && timers.current(id, generation);
@@ -936,6 +940,31 @@ mod tests {
             Expire::destroy(&s, &id, fired).await?;
             assert!(!held());
             assert_eq!(s.session_expiries(), 1);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: KV-001, RFT-004
+    #[test]
+    fn a_leaving_leader_ends_no_session() {
+        // ruling: M4d-Q107: it refuses the renewals.
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            c.propose(&[1], register("n1")).await?;
+            c.propose(&[1], session_create("s1", "n1")).await?;
+            let s = c.server(1).unwrap();
+            let timers = &s.0.session_timers;
+            timers.activate(&s.reader(), Duration::ZERO);
+            timers.arm("s1", "10s", Duration::ZERO);
+            let [(id, _, fired)] = timers.expired(20 * S).try_into().unwrap();
+            s.hand_over().await?;
+            Expire::destroy(&s, &id, fired).await?;
+            assert!(s.reader().snapshot().session("s1").is_some());
+            assert_eq!(s.session_expiries(), 0);
             Ok(())
         });
         sim.run().unwrap();

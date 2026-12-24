@@ -597,6 +597,7 @@ impl unsu_rpc::Endpoints for Stub {
         request: unsu_rpc::Request,
         body: kiyome_rpc::Body,
         _peer: SocketAddr,
+        _forwarded: bool,
     ) -> impl std::future::Future<Output = kiyome_rpc::ChargedReply> + Send {
         let reply = match request.method() {
             unsu_rpc::Method::StatusLeader => unsu_rpc::status_leader_reply(Some(LEADER)),

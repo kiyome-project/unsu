@@ -57,20 +57,25 @@
 //!   ([`ServerNode::shutdown`]) hands over as above first; for it alone the wait after a failed
 //!   transfer does not hold. The server then leaves gossip, and serves Raft until it is out of the
 //!   membership, for at most `performance.leave_drain_time`. As a rule it waits all of that, since
-//!   the entry that removes it does not reach it. From the start of its hand-over it takes no new
-//!   writes, user restores or consistent reads: it holds them as a server without a leader does,
-//!   and passes them on once another one leads, so the load of the row above does not keep the
-//!   others from winning. What is left:
+//!   the entry that removes it does not reach it. From the start of a leave a server starts no
+//!   election and sends no heartbeats, but it still votes and takes entries. A leader takes no new
+//!   writes, user restores or consistent reads, so the load of the row above does not keep the
+//!   others from winning: it holds them as a server without a leader does, and passes them on once
+//!   another one leads. One that a follower forwards it refuses at once, and the follower holds it.
+//!   It ends no session, since it refuses the renewals. What is left:
 //!   - Until another server leads, writes and consistent reads fail with `No cluster leader` after
 //!     their hold, which is shorter than an election at the default timings.
 //!   - A user restore that runs when the leave begins is finished first. If it takes longer than
 //!     the bound, no other server takes over, and the leader leaves all the same.
-//!   - The servers left can be without a quorum, and so without a leader until one is back, when
-//!     two of three leave at once; so they are when the only voter leaves before autopilot has
-//!     promoted the others.
-//!   - A server that is out calls elections once it has heard no leader for long enough, which at a
-//!     low `performance.raft_multiplier` is within that wait. It wins none, but its term rises, so
-//!     when it comes back with its data directory it deposes the leader once.
+//!   - When every voter leaves at once nobody can take over, so the leader waits its whole bound.
+//!     When the only voter leaves before autopilot has promoted the others, they have no leader
+//!     until it is back. When half of the voters or more leave at once, the servers left can end so
+//!     too: the removals need the votes of leaving servers, which may have stopped by then.
+//!   - A leader that is removed from the membership as it leaves does not step down: it answers
+//!     default reads from its own state until it stops, which the bounds of the leave limit.
+//!   - A server that comes back with its data directory is a voter in its own log. If it is not
+//!     taken back within an election timeout it calls elections. It wins none, but its term rises,
+//!     and once it is back it deposes the leader once.
 //! - **A slow link between servers** (rulings M4c-Q29, M4d-Q69). One `AppendEntries` has
 //!   `performance.raft_multiplier` × 100 ms for a frame of up to 4 MiB, so at the default of 5
 //!   (500 ms) the link needs about 70 Mbit/s (calculated). Below that a large entry, such as a

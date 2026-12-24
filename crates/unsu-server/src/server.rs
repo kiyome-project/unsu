@@ -16,7 +16,7 @@ use kiyome_raft::durable;
 use kiyome_raft::log_store::{RedbLogStore, StoreError};
 use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::error::{
-    ChangeMembershipError, ClientWriteError, InitializeError, RaftError,
+    ChangeMembershipError, ClientWriteError, Fatal, InitializeError, RaftError,
 };
 use kiyome_raft::openraft::raft::ClientWriteResponse;
 use kiyome_raft::openraft::storage::RaftLogStorage as _;
@@ -1448,14 +1448,25 @@ fn membership_refusal(e: &ChangeMembershipError<u128>) -> &'static str {
     }
 }
 
+/// Why the Raft of `metrics` stopped, or `None` while it runs.
+pub(crate) fn stopped(
+    metrics: &watch::Receiver<RaftMetrics<u128, BasicNode>>,
+) -> Option<Fatal<u128>> {
+    // A core that panics says nothing, but its sender is gone.
+    let gone = metrics.has_changed().is_err();
+    let ended = metrics.borrow().running_state.clone().err();
+    ended.or_else(|| gone.then_some(Fatal::Panicked))
+}
+
 impl Endpoints for Server {
     fn call(
         &self,
         request: Request,
         body: Body,
         peer: SocketAddr,
+        forwarded: bool,
     ) -> impl Future<Output = ChargedReply> + Send {
-        self.handle(request, body, peer)
+        self.handle(request, body, peer, forwarded)
     }
 
     fn takes(&self, to: &Target) -> bool {

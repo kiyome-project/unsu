@@ -552,11 +552,12 @@ impl Endpoints for Endpoint {
         request: Request,
         body: Body,
         peer: SocketAddr,
+        forwarded: bool,
     ) -> impl Future<Output = ChargedReply> + Send {
         let server = self.0.upgrade();
         async move {
             match server {
-                Some(inner) => Server(inner).handle(request, body, peer).await,
+                Some(inner) => Server(inner).handle(request, body, peer, forwarded).await,
                 // unsu text
                 None => Err(ErrorReply::from("server stopped")),
             }

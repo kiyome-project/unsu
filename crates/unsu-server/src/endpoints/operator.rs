@@ -21,6 +21,7 @@ use unsu_structs::{
 };
 
 use super::{Refusal, Served, WithMeta as _, entry, refused, unexpected};
+use crate::server::stopped;
 use crate::{MembershipError, ProposeError, Server};
 
 /// The system-metadata key whose `ModifyIndex` the feature gates report (`snapshot.md` §5;
@@ -184,7 +185,10 @@ impl Server {
     }
 
     fn not_transferred(&self) -> String {
-        // unsu text
+        // unsu texts
+        if stopped(&self.0.raft.metrics()).is_some() {
+            return "leadership transfer did not complete: Raft stopped".to_owned();
+        }
         format!(
             "leadership transfer did not complete within {}",
             format_go(self.transfer_bound())
@@ -196,12 +200,16 @@ impl Server {
     /// ignores the cooldown after a failed one. One [`Server::transfer_bound`] covers that wait
     /// too: heartbeats are paused during it as well. `Ok` without a transfer when this server does
     /// not lead or is the only voter. From the start of it, and for good, this server takes no
-    /// calls as the leader that would renew the followers' leases ([`Server::defers`]).
+    /// calls as the leader that would renew the followers' leases ([`Server::defers`]), sends no
+    /// heartbeats and starts no election; it still votes and takes entries.
     ///
     /// # Errors
     /// No other server leads within the bound.
     pub(crate) async fn hand_over(&self) -> Result<(), String> {
         self.0.leaving.store(true, Ordering::SeqCst);
+        // Not `elect(false)`: that switch is `kiyome_raft::respond`'s, which sets it back after an
+        // install. The tick drives elections, heartbeats and the step-down of a removed leader.
+        self.0.raft.runtime_config().tick(false);
         let deadline = Instant::now() + self.transfer_bound();
         let _transfer = loop {
             {

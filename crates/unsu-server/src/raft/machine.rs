@@ -104,7 +104,7 @@ impl HaltCell {
     }
 
     /// Records `reason` unless a reason is recorded already.
-    fn set(&self, reason: String) {
+    pub(crate) fn set(&self, reason: String) {
         // The first reason stays.
         if self.0.0.set(reason).is_ok() {
             self.0.1.send_replace(true);

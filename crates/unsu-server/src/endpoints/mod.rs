@@ -27,8 +27,8 @@ use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{
-    Class, FORWARDED, Method, NO_LEADER, NO_PATH, Request, encode_reply, status_leader_reply,
-    status_peers_reply,
+    Class, FORWARDED, LEAVING, Method, NO_LEADER, NO_PATH, Request, encode_reply,
+    status_leader_reply, status_peers_reply,
 };
 use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
@@ -159,6 +159,7 @@ impl Server {
         request: Request,
         mut body: Body,
         peer: SocketAddr,
+        forwarded: bool,
     ) -> ChargedReply {
         // ruling: M4c-Q56: before anything else; empty or missing is local (rpc.md §9.16 h).
         let dc = request.datacenter();
@@ -184,7 +185,14 @@ impl Server {
         }
         let consistent = options.is_some_and(|o| o.require_consistent);
         let blocking = options.filter(|o| o.min_query_index > 0);
+        // Each renews the followers' leases (ruling M4d-Q107).
+        let renews = consistent || class == Class::Write;
         loop {
+            // ruling: M4d-Q107: the follower holds it. Were it held here, the follower would drop
+            // it once the leadership moves, and could not know that nothing applied.
+            if forwarded && self.defers(renews) {
+                return Err(ErrorReply::from(LEAVING));
+            }
             let seen = self.0.raft.metrics().borrow().clone();
             let here = local
                 || match self
@@ -193,23 +201,8 @@ impl Server {
                 {
                     None => return no_leader(),
                     Some(Leader::Other(leader)) => {
-                        // ruling: M4c-Q84: the detached task keeps a copy of the body.
-                        if blocking.is_some() && body.len() > DETACHED_BODY_MAX {
-                            // unsu text
-                            return Err(ErrorReply::from(format!(
-                                "a forwarded blocking query body is limited to {DETACHED_BODY_MAX} bytes"
-                            )));
-                        }
-                        // ruling: M4c-Q81, Q85: refused, not queued.
-                        let slot = blocking.map(|_| {
-                            IpSlot::take(&self.0.blocking_ips, peer.ip(), BLOCKING_PER_IP)
-                        });
-                        if matches!(slot, Some(None)) {
-                            // unsu text
-                            return Err(ErrorReply::from(format!(
-                                "more than {BLOCKING_PER_IP} blocking queries forwarded for this address"
-                            )));
-                        }
+                        let slot = blocking.map(|_| self.blocking_slot(body.len(), peer.ip()));
+                        let slot = slot.transpose()?;
                         // ruling: M4c-Q82: the call's own deadline.
                         let extra = blocking
                             .map_or(self.0.propose_timeout, |o| longest_wait(o.max_query_time));
@@ -231,14 +224,23 @@ impl Server {
                         if write_slot.is_some() && now != Some(Leader::Other(leader.clone())) {
                             continue;
                         }
-                        let forwarded = match slot.flatten() {
+                        let answer = match slot {
                             // ruling: M4c-Q81 (amended), Q89: a blocking read runs detached,
                             // holding its slot and its stream to the leader until the leader
                             // answers, `until` passes or the client's call is dropped.
                             Some(slot) => self.detached(slot, &leader, method, &body, until)?.await,
                             None => self.forward(&leader, method, &body, false, until).await,
                         };
-                        match forwarded {
+                        match answer {
+                            // ruling: M4d-Q107: not taken, so held here, without its slot, as a
+                            // call without a leader.
+                            Some(Err(e)) if e.text.strip_prefix(FORWARDED) == Some(LEAVING) => {
+                                drop(write_slot);
+                                if !self.led_by_other(&leader, deadline).await {
+                                    return no_leader();
+                                }
+                                continue;
+                            }
                             // ruling: M4d-Q7, Q40: with its write slot until written.
                             Some(reply) => return reply.map(|r| holding(r, write_slot)),
                             // ruling: M4c-Q83: a write may have applied on the old leader, so
@@ -252,7 +254,7 @@ impl Server {
                         }
                     }
                     // Tried again as below, until another server leads or the hold ends.
-                    Some(Leader::Me) if self.defers(consistent || class == Class::Write) => false,
+                    Some(Leader::Me) if self.defers(renews) => false,
                     // ruling: M4c-Q59: a consistent read after a confirmed leadership.
                     Some(Leader::Me) => !consistent || self.linearizable(deadline).await,
                 };
@@ -281,6 +283,8 @@ impl Server {
                     // ruling: M4c-Q83: proposed, so not routed again.
                     Err(Refusal::Changed) => return leader_changed(),
                     Err(Refusal::Timeout(e) | Refusal::Reply(e)) => return Err(e),
+                    // The leave began while it waited for its slots.
+                    Err(Refusal::NotLeader) if forwarded && self.defers(renews) => continue,
                     Err(Refusal::NotLeader) => {}
                 }
             }
@@ -351,6 +355,24 @@ impl Server {
         write
             .await
             .unwrap_or_else(|_| (Err(Refusal::Changed), Body::new(Vec::new())))
+    }
+
+    /// A slot of client IP `ip` to forward a blocking read with a body of `len` bytes.
+    fn blocking_slot(&self, len: usize, ip: IpAddr) -> Result<IpSlot, ErrorReply> {
+        // ruling: M4c-Q84: the detached task keeps a copy of the body.
+        if len > DETACHED_BODY_MAX {
+            // unsu text
+            return Err(ErrorReply::from(format!(
+                "a forwarded blocking query body is limited to {DETACHED_BODY_MAX} bytes"
+            )));
+        }
+        // ruling: M4c-Q81, Q85: refused, not queued.
+        IpSlot::take(&self.0.blocking_ips, ip, BLOCKING_PER_IP).ok_or_else(|| {
+            // unsu text
+            ErrorReply::from(format!(
+                "more than {BLOCKING_PER_IP} blocking queries forwarded for this address"
+            ))
+        })
     }
 
     /// Waits until `until` for a write slot of client IP `ip` (rulings M4c-Q110 (amended),
@@ -479,8 +501,6 @@ impl Server {
         // ruling: M4d-Q118: named by each call, as the server at `addr` may be a new one.
         let method = format!("{}@{}", method.name(), self.target(leader));
         let call = self.0.forward.call(addr, &method, body, blocking);
-        let same = Some(Leader::Other(leader.clone()));
-        let changed = self.wait_for(until, |m| (self.leader_of(m) != same).then_some(()));
         let called: Result<HeldReply, CallError> = tokio::select! {
             called = tokio::time::timeout_at(until, call) => {
                 // ruling: M4c-Q82: the session may have gone silent, which the pool, without a
@@ -490,7 +510,7 @@ impl Server {
                 }
                 called.unwrap_or(Err(CallError::Timeout))
             }
-            Some(()) = changed => {
+            true = self.led_by_other(leader, until) => {
                 self.0.forward.forget(addr);
                 return None;
             }
@@ -759,7 +779,7 @@ mod tests {
             let s = c.server(1).unwrap();
             let all = u32::try_from(WRITES_MAX)?;
             let permits = Arc::clone(&s.0.writes).acquire_many_owned(all).await?;
-            let write = tokio::spawn(async {
+            let set = |method: String| {
                 let body = enc(&KVSRequest {
                     op: "set".into(),
                     dir_ent: DirEntry {
@@ -768,19 +788,54 @@ mod tests {
                     },
                     ..KVSRequest::default()
                 });
-                rpc(&addr(1), "KVS.Apply", &body).await
-            });
-            wait_until("the write to wait", || s.client_writes() == 1).await?;
+                tokio::spawn(async move { rpc(&addr(1), &method, &body).await })
+            };
+            let write = set("KVS.Apply".into());
+            let me = Peer {
+                id: s.metrics().borrow().id,
+                addr: addr(1),
+            };
+            let forwarded = set(format!("KVS.Apply@{}", s.target(&me)));
+            wait_until("the writes to wait", || s.client_writes() == 2).await?;
             // The only voter: `Ok` at once, and it goes on leading.
             s.hand_over().await?;
             drop(permits);
             tokio::time::sleep(Duration::from_secs(1)).await;
+            // The follower holds its own.
+            assert!(forwarded.is_finished());
+            let Err(CallError::Remote(e)) = forwarded.await? else {
+                panic!("the forwarded write was served");
+            };
+            assert_eq!(e, LEAVING);
             assert!(!write.is_finished());
             let Err(CallError::Remote(e)) = write.await? else {
                 panic!("the write was served");
             };
             assert_eq!(e, NO_LEADER);
             assert!(s.reader().snapshot().kv_get("k").0.is_none());
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_hand_over_that_raft_ends_says_so() {
+        use crate::support::{Cluster, Opts, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let s = c.server(c.wait_leader(&c.all()).await?).unwrap();
+            let leaving = s.clone();
+            let over = tokio::spawn(async move { leaving.hand_over().await });
+            wait_until("the hand-over", || s.heartbeats_paused()).await?;
+            s.0.raft.shutdown().await?;
+            assert_eq!(
+                over.await?.unwrap_err(),
+                "leadership transfer did not complete: Raft stopped"
+            );
             Ok(())
         });
         sim.run().unwrap();
