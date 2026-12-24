@@ -28,7 +28,7 @@ use unsu_rpc::{GROUP_LEN, Group, group_hex, group_id};
 
 use crate::gossip::{GROUP_TAG, MemberView};
 use crate::leader::Members;
-use crate::raft::sync_dir;
+use crate::raft::{logged, sync_dir};
 use crate::reconcile::{ServerMember, server_member};
 use crate::server::write_aside;
 use crate::{Server, StartError};
@@ -545,7 +545,7 @@ pub(crate) async fn run_naming(
                         Ok(_) => refused = false,
                         // Once: a leader without a quorum fails every time.
                         Err(e) if !std::mem::replace(&mut refused, true) => {
-                            warn!(error = %e, "Raft group ID not proposed"); // unsu text
+                            warn!(error = ?logged(&e.to_string()), "Raft group ID not proposed"); // unsu text
                         }
                         Err(_) => {}
                     }

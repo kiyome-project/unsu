@@ -383,7 +383,7 @@ pub(crate) async fn run(
                     let now = clock.monotonic();
                     if !timers.retry(id.clone(), attempt, generation, now) && timers.give_up(&id) {
                         // unsu text
-                        error!(session = %id, error = %e, "session invalidation failed, giving up");
+                        error!(session = %id, error = ?crate::raft::logged(&e), "session invalidation failed, giving up");
                     }
                 }
                 Err(_) => {}

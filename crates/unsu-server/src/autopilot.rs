@@ -403,7 +403,7 @@ pub(crate) async fn run_config(server: Server, clock: Arc<dyn Clock>, stop: Canc
             Some(Ok(_)) => {}
             // unsu text
             Some(Err(e)) => {
-                warn!(error = %e, "failed to write the default autopilot configuration");
+                warn!(error = ?logged(&e), "failed to write the default autopilot configuration");
             }
         }
         if stored() {

@@ -378,7 +378,7 @@ impl<T: Transport> ServerNode<T> {
                 Ok(()) => "hand-over".into(),
                 Err(e) => {
                     // unsu text
-                    warn!(error = %e, "leaving without another leader");
+                    warn!(error = ?logged(&e), "leaving without another leader");
                     format!("hand-over: {e}")
                 }
             });
