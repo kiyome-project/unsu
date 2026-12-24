@@ -12,25 +12,24 @@ use std::time::Duration;
 use kiyome_codec::Options;
 use kiyome_rpc::{BoxIo, Conn, ValueReader};
 use kiyome_snapshot::ArchiveError;
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
+use tokio::fs::File;
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, BufReader, ReadBuf};
 use tokio::time::timeout;
 use unsu_fsm::SnapshotError;
 use unsu_rpc::{
-    FORWARDED, NO_LEADER, NO_PATH, Route, SNAPSHOT_HEADER_MAX, SNAPSHOT_READ_FAILED, STALE_RESTORE,
-    decode_body,
+    FORWARDED, FORWARDED_SNAPSHOT_BYTE, NO_LEADER, NO_PATH, Route, SNAPSHOT_HEADER_MAX,
+    SNAPSHOT_READ_FAILED, STALE_RESTORE, TARGET_LEN, Target, decode_body,
 };
 use unsu_structs::go::quote;
 use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
-use crate::forward::Leader;
+use crate::forward::{Leader, Peer};
 use crate::raft::{MachineError, RESTORE_PART};
 use crate::{RestoreError, Server};
 
 // rpc.md §6: `Op` 0 saves, 1 restores.
 const SAVE: i64 = 0;
 const RESTORE: i64 = 1;
-// rpc.md §1: the snapshot type byte.
-const RPC_SNAPSHOT: u8 = 0x05;
 
 /// A save while another snapshot operation runs here (ruling M4c-Q102).
 // unsu text
@@ -42,6 +41,9 @@ const GZIP_HEADER: usize = 10;
 /// The most bytes one read takes from the client or the leader.
 const CHUNK: usize = 8 << 10;
 
+/// The most bytes of a save's archive that are read from its file at once.
+const FILE_CHUNK: usize = 64 << 10;
+
 /// The most bytes one read takes while the header is read.
 // ruling: M4c-Q119
 const HEADER_CHUNK: usize = 1 << 10;
@@ -49,13 +51,25 @@ const HEADER_CHUNK: usize = 1 << 10;
 /// The connection's stream after the header: the bytes read past it first.
 type Io = Pushback<BoxIo>;
 
-/// Serves one `0x05` connection.
+/// Serves one `0x05` connection, or one that another server relays: behind the [`Target`] it is
+/// for, which is checked before the header is decoded (ruling M4d-Q118).
 pub(crate) async fn serve_snapshot(server: Server, conn: Conn<Route>) {
     let mut io = conn.io;
     let idle = server.0.config.limits.rpc_client_timeout;
     let budget = Arc::clone(&server.0.listener_budget);
-    let outcome = match timeout(idle, read_header(&mut io, budget)).await {
-        Ok(Ok((raw, left))) => serve(&server, &mut Pushback::new(io, left), &raw).await,
+    let read = async {
+        let mut taken = true;
+        if conn.route == Route::ForwardedSnapshot {
+            let mut to = [0; TARGET_LEN];
+            io.read_exact(&mut to).await.map_err(|e| e.to_string())?;
+            taken = server.takes(&Target::from_bytes(to));
+        }
+        let (raw, left) = read_header(&mut io, budget).await?;
+        Ok((taken, raw, left))
+    };
+    let outcome = match timeout(idle, read).await {
+        Ok(Ok((true, raw, left))) => serve(&server, &mut Pushback::new(io, left), &raw).await,
+        Ok(Ok((false, _, left))) => refuse(&mut Pushback::new(io, left), NO_LEADER).await,
         Ok(Err(e)) => Err(e),
         // unsu text
         Err(_) => Err("no header within the client timeout".to_owned()),
@@ -102,7 +116,7 @@ impl<R: AsyncRead + Unpin> AsyncRead for Chunks<'_, R> {
 /// one per byte; up to 1 KiB of the archive may be read with the header, so a refused archive
 /// that fits in the header's last chunk closes with a FIN, not a reset. The left-over is the
 /// tail of the last chunk because the header is the stream's first value and `ValueReader`
-/// scans what it holds before every read (kiyome-rpc v0.8.1, still in v0.9.0): its value ends
+/// scans what it holds before every read (kiyome-rpc v0.8.1, still in v0.11.0): its value ends
 /// inside the last chunk. A kiyome-rpc upgrade must re-check this.
 async fn read_header<R: AsyncRead + Unpin>(
     io: &mut R,
@@ -222,7 +236,7 @@ async fn serve(server: &Server, io: &mut Io, raw: &[u8]) -> Result<(), String> {
     if !restore {
         return match leader {
             Leader::Me => save(server, io, slot, idle).await,
-            Leader::Other(addr) => relay_save(server, io, &addr, raw, idle).await,
+            Leader::Other(leader) => relay_save(server, io, &leader, raw, idle).await,
         };
     }
     // ruling: M4c-Q93: up to the half-close, under the bound of Q15.
@@ -250,9 +264,9 @@ async fn serve(server: &Server, io: &mut Io, raw: &[u8]) -> Result<(), String> {
             };
             answer(io, &reply, idle).await
         }
-        Leader::Other(addr) => {
+        Leader::Other(leader) => {
             let wait = first_byte_wait(server, u64::try_from(archive.len()).unwrap_or(u64::MAX));
-            relay_restore(server, io, &addr, raw, archive, wait).await
+            relay_restore(server, io, &leader, raw, archive, wait).await
         }
     }
 }
@@ -282,7 +296,17 @@ async fn answer(io: &mut Io, bytes: &[u8], idle: Duration) -> Result<(), String>
     for chunk in bytes.chunks(CHUNK) {
         write(io, chunk, idle).await?;
     }
-    io.shutdown().await.map_err(|e| e.to_string())
+    close(io, idle).await
+}
+
+/// Closes the write side within `idle`: TLS first writes what it still holds, which a client
+/// that reads nothing keeps waiting.
+async fn close(io: &mut (impl AsyncWrite + Unpin), idle: Duration) -> Result<(), String> {
+    timeout(idle, io.shutdown())
+        .await
+        // unsu text
+        .map_err(|_| "the peer read nothing within the timeout".to_owned())?
+        .map_err(|e| e.to_string())
 }
 
 async fn write(
@@ -349,7 +373,9 @@ async fn read_archive(
     }
 }
 
-/// Saves this server's state: the reply, then the archive (ruling M4c-Q93).
+/// Saves this server's state: the reply, then the archive (ruling M4c-Q93) from its file, each
+/// chunk within `idle`, so a client that stops reading holds neither slot nor file for longer
+/// (ruling M4d-Q101).
 async fn save(
     server: &Server,
     io: &mut Io,
@@ -375,27 +401,25 @@ async fn save(
         last_contact,
         ..SnapshotResponse::default()
     })?;
-    // Review M9: the archive is sent as it is, not copied behind the reply.
     write(io, &reply, idle).await?;
-    answer(io, &archive, idle).await
+    let mut archive = BufReader::with_capacity(FILE_CHUNK, File::from_std(archive));
+    relay(io, &mut archive, idle, idle, &AtomicBool::new(true)).await?;
+    close(io, idle).await
 }
 
-/// Opens a `0x05` connection to the leader and sends it the client's header unchanged
-/// (ruling M4c-Q38).
+/// Opens a snapshot connection to `leader` for it alone (ruling M4d-Q118) and sends it the
+/// client's header unchanged (ruling M4c-Q38).
 async fn dial_leader(
     server: &Server,
-    addr: &str,
+    leader: &Peer,
     header: &[u8],
     idle: Duration,
 ) -> Result<BoxIo, String> {
-    let mut leader = server
-        .0
-        .forward
-        .dial(addr, RPC_SNAPSHOT)
-        .await
-        .map_err(|e| e.to_string())?;
-    write(&mut leader, header, idle).await?;
-    Ok(leader)
+    let dialled = server.0.forward.dial(&leader.addr, FORWARDED_SNAPSHOT_BYTE);
+    let mut io = dialled.await.map_err(|e| e.to_string())?;
+    write(&mut io, &server.target(leader).to_bytes(), idle).await?;
+    write(&mut io, header, idle).await?;
+    Ok(io)
 }
 
 /// Copies `from` to the client until `from` ends or fails, the first read within `wait`, the
@@ -448,7 +472,7 @@ async fn finish(
         // unsu text, after Consul's prefix
         Err(e) if !copied => answer(io, &failure(format!("{FORWARDED}{e}"))?, idle).await,
         end => {
-            let closed = io.shutdown().await.map_err(|e| e.to_string());
+            let closed = close(io, idle).await;
             end.and(closed)
         }
     }
@@ -459,7 +483,7 @@ async fn finish(
 async fn relay_save(
     server: &Server,
     io: &mut Io,
-    addr: &str,
+    leader: &Peer,
     header: &[u8],
     idle: Duration,
 ) -> Result<(), String> {
@@ -479,7 +503,7 @@ async fn relay_save(
         }
     }
     let sent = async {
-        let mut leader = dial_leader(server, addr, header, idle).await?;
+        let mut leader = dial_leader(server, leader, header, idle).await?;
         leader.shutdown().await.map_err(|e| e.to_string())?;
         Ok::<_, String>(leader)
     };
@@ -500,13 +524,13 @@ async fn relay_save(
 async fn relay_restore(
     server: &Server,
     io: &mut Io,
-    addr: &str,
+    leader: &Peer,
     header: &[u8],
     archive: Vec<u8>,
     wait: Duration,
 ) -> Result<(), String> {
     let idle = server.0.config.limits.rpc_client_timeout;
-    let leader = match dial_leader(server, addr, header, idle).await {
+    let leader = match dial_leader(server, leader, header, idle).await {
         Ok(leader) => leader,
         Err(e) => return finish(io, false, Err(e), idle).await,
     };
@@ -622,6 +646,38 @@ mod tests {
             this.data = rest;
             Poll::Ready(Ok(()))
         }
+    }
+
+    /// A stream that never closes, as TLS to a client that reads nothing.
+    struct Stuck;
+
+    impl AsyncWrite for Stuck {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    // req: WIRE-004, SNAP-001, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_close_that_the_client_holds_up_ends_after_the_client_timeout() {
+        // ruling: M4d-Q101: it holds the snapshot slot and the file of a save.
+        let mut stuck = Stuck;
+        let closed = close(&mut stuck, Duration::from_secs(5));
+        let closed = timeout(Duration::from_secs(60), closed).await.unwrap();
+        assert_eq!(
+            closed.unwrap_err(),
+            "the peer read nothing within the timeout"
+        );
     }
 
     /// A save header of exactly `len` bytes, its `Token` padded.

@@ -10,13 +10,14 @@
 use MessageType as M;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use unsu_state::{Reader, Snapshot, Store, Write, write};
+use unsu_state::{Reader, Snapshot, Store, Write, changes, write};
 
-use crate::snapshot::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
+use crate::size::{SavedSize, saved_size, size_after};
+use crate::snapshot::{DEFAULT_RESTORE_LIMITS, RestoreLimits, STATE_CEILING, relief, write_limit};
 use unsu_structs::{
-    AutopilotSetConfigRequest, Coordinates, DeregisterRequest, KVSRequest, PreparedQueryRequest,
-    RegisterRequest, SessionRequest, SystemMetadataRequest, TombstoneRequest, TxnRequest,
-    TxnResponse,
+    AutopilotSetConfigRequest, Coordinates, DeregisterRequest, HealthCheck, KVSRequest,
+    NodeService, PreparedQueryRequest, RegisterRequest, SessionRequest, SystemMetadataRequest,
+    TombstoneRequest, TxnOp, TxnRequest, TxnResponse,
 };
 
 /// The bit a Raft entry's first byte carries to say "skip me if the type is unknown".
@@ -179,6 +180,11 @@ impl MessageType {
     }
 }
 
+/// The refusal of a write that would take the state over its size limit (ruling M4d-Q100).
+// unsu text
+pub const STATE_FULL: &str =
+    "the cluster state has reached its size limit: delete data before writing more";
+
 /// What an applied entry answers the submitter with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Applied {
@@ -226,13 +232,79 @@ pub struct Fsm {
     pub(crate) store: Store,
     /// Limits a restored archive must stay within.
     pub(crate) restore_limits: RestoreLimits,
+    /// See [`Fsm::saved_size`].
+    pub(crate) size: SavedSize,
+    /// See [`Fsm::with_state_limits`].
+    ceiling: RestoreLimits,
+    /// Whether a write was refused by the size and the state is still near the limit; for the log
+    /// lines alone, no decision reads it.
+    full: bool,
+}
+
+/// How an entry is judged that leaves the state above the write limit (ruling M4d-Q100): by what
+/// its request carries, not by what the state makes of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    /// It frees: it always applies.
+    Frees,
+    /// It keeps up what is there: it applies up to the ceiling.
+    Upkeep,
+    /// A registration that is upkeep if it adds no node, service or check and changes no node.
+    Registers,
+    /// Anything else: it applies up to the ceiling if the state does not grow.
+    Writes,
+}
+
+/// Whether `req` is what the leader writes for a member (`server.md` §5.1, §5.2): the node, its
+/// `serfHealth` and at most the `consul` service.
+fn is_member(req: &RegisterRequest) -> bool {
+    let health = |c: &HealthCheck| c.check_id == "serfHealth" && c.service_id.is_empty();
+    let consul = |s: &NodeService| s.id == "consul" && s.service == "consul";
+    req.check.as_deref().is_some_and(health)
+        && req.checks.as_ref().is_none_or(Vec::is_empty)
+        && req.service.as_deref().is_none_or(consul)
+}
+
+/// Whether the KV operation `op` stores nothing of its request but the key of a tombstone. An
+/// `unlock` stores its value (`http-api.md` §4.5).
+fn kv_frees(op: &str) -> bool {
+    matches!(op, "delete" | "delete-cas" | "delete-tree")
+}
+
+/// Whether `op` only frees, reads or checks.
+fn op_frees(op: &TxnOp) -> bool {
+    let verb = |v: &str| matches!(v, "get" | "delete");
+    let kv = |v: &str| {
+        kv_frees(v)
+            || matches!(v, "get" | "get-tree" | "get-or-empty")
+            || matches!(v, "check-index" | "check-session" | "check-not-exists")
+    };
+    op.kv.as_ref().is_none_or(|o| kv(&o.verb))
+        && op.node.as_ref().is_none_or(|o| verb(&o.verb))
+        && op.service.as_ref().is_none_or(|o| verb(&o.verb))
+        && op.check.as_ref().is_none_or(|o| verb(&o.verb))
+        && op.session.as_ref().is_none_or(|o| verb(&o.verb))
+}
+
+/// Whether an entry of `class` that takes the size of the state from `before` to `after` applies
+/// (ruling M4d-Q100). A function of the state, the entry and constants alone, as every server
+/// must answer alike.
+fn fits(class: Class, before: SavedSize, after: SavedSize, ceiling: RestoreLimits) -> bool {
+    class == Class::Frees
+        || !after.over(write_limit(ceiling))
+        || !after.over(ceiling) && (class == Class::Upkeep || !after.exceeds(before))
 }
 
 impl Default for Fsm {
     fn default() -> Self {
+        let store = Store::default();
         Self {
-            store: Store::default(),
+            // The two small records of an empty state always encode.
+            size: saved_size(&store.snapshot(), u64::MAX).unwrap_or_default(),
+            store,
             restore_limits: DEFAULT_RESTORE_LIMITS,
+            ceiling: STATE_CEILING,
+            full: false,
         }
     }
 }
@@ -257,10 +329,29 @@ impl Fsm {
         self
     }
 
+    /// This state machine with `ceiling` for the size of its state, instead of [`STATE_CEILING`];
+    /// for tests. Replicated semantics: servers that differ in it answer the same entry
+    /// differently.
+    #[must_use]
+    pub fn with_state_limits(mut self, ceiling: RestoreLimits) -> Self {
+        self.ceiling = ceiling;
+        self
+    }
+
     /// The latest committed state.
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
         self.store.snapshot()
+    }
+
+    /// The size of the state as [`saved_size`] counts it with the longest header, tracked entry
+    /// by entry (ruling M4d-Q99).
+    ///
+    /// Replicated semantics, as [`saved_size`]: never corrected at run time, as servers would do
+    /// it at different moments.
+    #[must_use]
+    pub fn saved_size(&self) -> SavedSize {
+        self.size
     }
 
     /// A read handle that sees every later commit.
@@ -303,73 +394,124 @@ impl Fsm {
             M::RaftLogVerifierCheckpoint => return Ok(Applied::None),
             _ => return Err(ApplyError::Unsupported(kind)),
         }
+        let before = self.store.snapshot();
         let mut w = write(&mut self.store, index)?;
         w.set_now(now_unix_nanos);
-        match run(kind, &mut w, body)? {
+        let (applied, class) = run(kind, &mut w, body)?;
+        match applied {
             // Dropping `w` discards the entry and consumes no store index.
             applied @ (Applied::Error(_)
             | Applied::Txn(TxnResponse {
                 errors: Some(_), ..
             })) => Ok(applied),
             applied => {
+                let changes = changes(&before, w.state());
+                let class = match class {
+                    Class::Registers if !changes.creates && changes.nodes.is_empty() => {
+                        Class::Upkeep
+                    }
+                    class => class,
+                };
+                let size = match size_after(self.size, &before, w.state(), &changes) {
+                    Ok(size) => size,
+                    // No entry that decodes is known to do this. An object that does not encode
+                    // cannot be saved, so its write is refused, alike on every server.
+                    Err(e) => return Ok(Applied::Error(e.to_string())),
+                };
+                if !fits(class, self.size, size, self.ceiling) {
+                    if !std::mem::replace(&mut self.full, true) {
+                        // unsu text
+                        tracing::error!(size = ?self.size, "state size limit reached, refusing writes");
+                    }
+                    return Ok(Applied::Error(STATE_FULL.to_owned()));
+                }
                 w.commit();
+                self.size = size;
+                if self.full && !size.over(relief(self.ceiling)) {
+                    self.full = false;
+                    // unsu text
+                    tracing::info!(
+                        ?size,
+                        "state size is below its limit, accepting writes again"
+                    );
+                }
                 Ok(applied)
             }
         }
     }
 }
 
-fn run(kind: MessageType, w: &mut Write<'_>, body: &[u8]) -> Result<Applied, ApplyError> {
+/// Runs the entry on `w`; also how it is judged by the size of the state.
+fn run(kind: MessageType, w: &mut Write<'_>, body: &[u8]) -> Result<(Applied, Class), ApplyError> {
     fn done<T>(r: Result<T, unsu_state::StateError>, ok: impl FnOnce(T) -> Applied) -> Applied {
         r.map_or_else(|e| Applied::Error(e.to_string()), ok)
     }
+    fn frees_if(frees: bool) -> Class {
+        if frees { Class::Frees } else { Class::Writes }
+    }
     Ok(match kind {
-        M::Register => done(
-            w.ensure_registration(&decode::<RegisterRequest>(kind, body)?),
-            |()| Applied::None,
-        ),
-        M::Deregister => done(
-            w.deregister(&decode::<DeregisterRequest>(kind, body)?),
-            |()| Applied::None,
-        ),
-        M::Kvs => done(
-            w.kvs_apply(&decode::<KVSRequest>(kind, body)?),
-            Applied::Bool,
-        ),
-        M::Session => done(
-            w.session_apply(&decode::<SessionRequest>(kind, body)?),
-            Applied::Id,
-        ),
+        M::Register => {
+            let req = decode::<RegisterRequest>(kind, body)?;
+            let class = if is_member(&req) {
+                Class::Upkeep
+            } else {
+                Class::Registers
+            };
+            let applied = done(w.ensure_registration(&req), |()| Applied::None);
+            (applied, class)
+        }
+        M::Deregister => {
+            let req = decode::<DeregisterRequest>(kind, body)?;
+            (done(w.deregister(&req), |()| Applied::None), Class::Frees)
+        }
+        M::Kvs => {
+            let req = decode::<KVSRequest>(kind, body)?;
+            let applied = done(w.kvs_apply(&req), Applied::Bool);
+            (applied, frees_if(kv_frees(&req.op)))
+        }
+        M::Session => {
+            let req = decode::<SessionRequest>(kind, body)?;
+            let applied = done(w.session_apply(&req), Applied::Id);
+            (applied, frees_if(req.op == "destroy"))
+        }
         M::Tombstone => {
             w.tombstone_reap(&decode::<TombstoneRequest>(kind, body)?);
-            Applied::None
+            (Applied::None, Class::Frees)
         }
         M::CoordinateBatchUpdate => {
             w.coordinate_batch_update(&decode::<Coordinates>(kind, body)?.unwrap_or_default());
-            Applied::None
+            (Applied::None, Class::Upkeep)
         }
-        M::PreparedQuery => done(
-            w.prepared_query_apply(&decode::<PreparedQueryRequest>(kind, body)?),
-            Applied::Id,
-        ),
-        M::Txn => match w.txn(&decode::<TxnRequest>(kind, body)?) {
-            Ok(results) => Applied::Txn(TxnResponse {
-                results,
-                ..TxnResponse::default()
-            }),
-            Err(errors) => Applied::Txn(TxnResponse {
-                errors,
-                ..TxnResponse::default()
-            }),
-        },
-        M::Autopilot => done(
-            w.autopilot_set_config(&decode::<AutopilotSetConfigRequest>(kind, body)?),
-            Applied::Bool,
-        ),
-        M::SystemMetadata => done(
-            w.system_metadata_apply(&decode::<SystemMetadataRequest>(kind, body)?),
-            |()| Applied::None,
-        ),
+        M::PreparedQuery => {
+            let req = decode::<PreparedQueryRequest>(kind, body)?;
+            let applied = done(w.prepared_query_apply(&req), Applied::Id);
+            (applied, frees_if(req.op == "delete"))
+        }
+        M::Txn => {
+            let req = decode::<TxnRequest>(kind, body)?;
+            let answer = match w.txn(&req) {
+                Ok(results) => TxnResponse {
+                    results,
+                    ..TxnResponse::default()
+                },
+                Err(errors) => TxnResponse {
+                    errors,
+                    ..TxnResponse::default()
+                },
+            };
+            let frees = req.ops.iter().flatten().all(op_frees);
+            (Applied::Txn(answer), frees_if(frees))
+        }
+        M::Autopilot => {
+            let req = decode::<AutopilotSetConfigRequest>(kind, body)?;
+            let applied = done(w.autopilot_set_config(&req), Applied::Bool);
+            (applied, Class::Upkeep)
+        }
+        M::SystemMetadata => {
+            let req = decode::<SystemMetadataRequest>(kind, body)?;
+            let applied = done(w.system_metadata_apply(&req), |()| Applied::None);
+            (applied, Class::Writes)
+        }
         _ => return Err(ApplyError::Unsupported(kind)),
     })
 }

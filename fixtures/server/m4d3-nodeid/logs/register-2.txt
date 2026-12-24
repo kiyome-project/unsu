@@ -1,0 +1,245 @@
+# 2026-12-23T16:18:18 item register run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+
+## 16:18:33.162 [http] a  serfHealth passing: node http-a
+old registered: HTTP 200 true
+  catalog http-a: ID ~101 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+16:18:33.175 new ID ~501, address 192.0.2.2: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000501": Node name http-a is reserved by node 00000000-0000-4000-8000-000000000101 with name http-a (192.0.2.1)
+  catalog http-a: ID ~101 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+
+## 16:18:33.183 [http] a2 serfHealth passing, other checks critical: node http-a2
+old registered: HTTP 200 true
+  catalog http-a2: ID ~102 addr 192.0.2.1 services [osvc]; checks [other=critical, serfHealth=passing]
+16:18:33.190 new ID ~502, address 192.0.2.2: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000502": Node name http-a2 is reserved by node 00000000-0000-4000-8000-000000000102 with name http-a2 (192.0.2.1)
+  catalog http-a2: ID ~102 addr 192.0.2.1 services [osvc]; checks [other=critical, serfHealth=passing]
+
+## 16:18:33.196 [http] a3 serfHealth passing, the new request carries serfHealth passing: node http-a3
+old registered: HTTP 200 true
+  catalog http-a3: ID ~103 addr 192.0.2.1 services [osvc]; checks [serfHealth=passing]
+16:18:33.202 new ID ~503, address 192.0.2.2: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000503": Node name http-a3 is reserved by node 00000000-0000-4000-8000-000000000103 with name http-a3 (192.0.2.1)
+  catalog http-a3: ID ~103 addr 192.0.2.1 services [osvc]; checks [serfHealth=passing]
+
+## 16:18:33.209 [http] a4 serfHealth warning: node http-a4
+old registered: HTTP 200 true
+  catalog http-a4: ID ~104 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=warning]
+16:18:33.215 new ID ~504, address 192.0.2.2: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000504": Node name http-a4 is reserved by node 00000000-0000-4000-8000-000000000104 with name http-a4 (192.0.2.1)
+  catalog http-a4: ID ~104 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=warning]
+
+## 16:18:33.221 [http] b  serfHealth critical: node http-b
+old registered: HTTP 200 true
+  catalog http-b: ID ~105 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+16:18:33.228 new ID ~505, address 192.0.2.2: HTTP 200 true
+  catalog http-b: ID ~505 addr 192.0.2.2 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+
+## 16:18:33.235 [http] b2 serfHealth critical, other check critical: node http-b2
+old registered: HTTP 200 true
+  catalog http-b2: ID ~106 addr 192.0.2.1 services [osvc]; checks [other=critical, serfHealth=critical, service:osvc=passing]
+16:18:33.243 new ID ~506, address 192.0.2.2: HTTP 200 true
+  catalog http-b2: ID ~506 addr 192.0.2.2 services [osvc]; checks [other=critical, serfHealth=critical, service:osvc=passing]
+
+## 16:18:33.249 [http] c  no check at all: node http-c
+old registered: HTTP 200 true
+  catalog http-c: ID ~107 addr 192.0.2.1 services [osvc]; checks []
+16:18:33.255 new ID ~507, address 192.0.2.2: HTTP 200 true
+  catalog http-c: ID ~507 addr 192.0.2.2 services [osvc]; checks []
+
+## 16:18:33.261 [http] d1 another check only, passing: node http-d1
+old registered: HTTP 200 true
+  catalog http-d1: ID ~108 addr 192.0.2.1 services [osvc]; checks [other=passing, service:osvc=passing]
+16:18:33.268 new ID ~508, address 192.0.2.2: HTTP 200 true
+  catalog http-d1: ID ~508 addr 192.0.2.2 services [osvc]; checks [other=passing, service:osvc=passing]
+
+## 16:18:33.274 [http] d2 another check only, critical: node http-d2
+old registered: HTTP 200 true
+  catalog http-d2: ID ~109 addr 192.0.2.1 services [osvc]; checks [other=critical, service:osvc=passing]
+16:18:33.282 new ID ~509, address 192.0.2.2: HTTP 200 true
+  catalog http-d2: ID ~509 addr 192.0.2.2 services [osvc]; checks [other=critical, service:osvc=passing]
+
+## 16:18:33.288 [http] e1 old node without ID, no check: node http-e1
+old registered: HTTP 200 true
+  catalog http-e1: ID (none) addr 192.0.2.1 services [osvc]; checks []
+16:18:33.298 new ID ~510, address 192.0.2.2: HTTP 200 true
+  catalog http-e1: ID ~510 addr 192.0.2.2 services [osvc]; checks []
+
+## 16:18:33.304 [http] e2 old node without ID, serfHealth passing: node http-e2
+old registered: HTTP 200 true
+  catalog http-e2: ID (none) addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+16:18:33.310 new ID ~511, address 192.0.2.2: HTTP 200 true
+  catalog http-e2: ID ~511 addr 192.0.2.2 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+
+## 16:18:33.316 [http] e3 old node without ID, serfHealth critical: node http-e3
+old registered: HTTP 200 true
+  catalog http-e3: ID (none) addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+16:18:33.322 new ID ~512, address 192.0.2.2: HTTP 200 true
+  catalog http-e3: ID ~512 addr 192.0.2.2 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+
+## 16:18:33.328 [http] f  the new registration has no ID, old serfHealth passing: node http-f
+old registered: HTTP 200 true
+16:18:33.332 no ID, address 192.0.2.2: HTTP 200 true
+  catalog http-f: ID (none) addr 192.0.2.2 services []; checks [serfHealth=passing]
+
+## 16:18:33.337 [http] r1 rename, serfHealth passing: ID ~114, http-r1-old -> http-r1-new
+old registered: HTTP 200 true
+  catalog http-r1-old: ID ~114 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+16:18:33.344 same ID, new name, address 192.0.2.1: HTTP 200 true
+  catalog http-r1-old: absent; checks []
+  catalog http-r1-new: ID ~114 addr 192.0.2.1 services []; checks []
+
+## 16:18:33.352 [http] r2 rename, serfHealth critical: ID ~115, http-r2-old -> http-r2-new
+old registered: HTTP 200 true
+  catalog http-r2-old: ID ~115 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+16:18:33.358 same ID, new name, address 192.0.2.1: HTTP 200 true
+  catalog http-r2-old: absent; checks []
+  catalog http-r2-new: ID ~115 addr 192.0.2.1 services []; checks []
+
+## 16:18:33.366 [http] r3 rename, no check: ID ~116, http-r3-old -> http-r3-new
+old registered: HTTP 200 true
+  catalog http-r3-old: ID ~116 addr 192.0.2.1 services [osvc]; checks []
+16:18:33.371 same ID, new name, address 192.0.2.1: HTTP 200 true
+  catalog http-r3-old: absent; checks []
+  catalog http-r3-new: ID ~116 addr 192.0.2.1 services []; checks []
+
+## 16:18:33.378 [http] r4 rename, another check only, passing: ID ~117, http-r4-old -> http-r4-new
+old registered: HTTP 200 true
+  catalog http-r4-old: ID ~117 addr 192.0.2.1 services [osvc]; checks [other=passing, service:osvc=passing]
+16:18:33.384 same ID, new name, address 192.0.2.1: HTTP 200 true
+  catalog http-r4-old: absent; checks []
+  catalog http-r4-new: ID ~117 addr 192.0.2.1 services []; checks []
+
+## 16:18:33.392 [http] r5 rename to a new address, serfHealth critical: ID ~118, http-r5-old -> http-r5-new
+old registered: HTTP 200 true
+  catalog http-r5-old: ID ~118 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=critical]
+16:18:33.398 same ID, new name, address 192.0.2.2: HTTP 200 true
+  catalog http-r5-old: absent; checks []
+  catalog http-r5-new: ID ~118 addr 192.0.2.2 services []; checks []
+
+## 16:18:33.405 [rpc] a  serfHealth passing: node rpc-a
+old registered: RPC ok {}
+  catalog rpc-a: ID ~119 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+16:18:33.411 new ID ~519, address 192.0.2.2: RPC Error 'failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000519": Node name rpc-a is reserved by node 00000000-0000-4000-8000-000000000119 with name rpc-a (192.0.2.1)'
+  catalog rpc-a: ID ~119 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+
+## 16:18:33.416 [rpc] a2 serfHealth passing, other checks critical: node rpc-a2
+old registered: RPC ok {}
+  catalog rpc-a2: ID ~120 addr 192.0.2.1 services [osvc]; checks [other=critical, serfHealth=passing]
+16:18:33.423 new ID ~520, address 192.0.2.2: RPC Error 'failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000520": Node name rpc-a2 is reserved by node 00000000-0000-4000-8000-000000000120 with name rpc-a2 (192.0.2.1)'
+  catalog rpc-a2: ID ~120 addr 192.0.2.1 services [osvc]; checks [other=critical, serfHealth=passing]
+
+## 16:18:33.428 [rpc] a3 serfHealth passing, the new request carries serfHealth passing: node rpc-a3
+old registered: RPC ok {}
+  catalog rpc-a3: ID ~121 addr 192.0.2.1 services [osvc]; checks [serfHealth=passing]
+16:18:33.434 new ID ~521, address 192.0.2.2: RPC Error 'failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000521": Node name rpc-a3 is reserved by node 00000000-0000-4000-8000-000000000121 with name rpc-a3 (192.0.2.1)'
+  catalog rpc-a3: ID ~121 addr 192.0.2.1 services [osvc]; checks [serfHealth=passing]
+
+## 16:18:33.439 [rpc] a4 serfHealth warning: node rpc-a4
+old registered: RPC ok {}
+  catalog rpc-a4: ID ~122 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=warning]
+16:18:33.444 new ID ~522, address 192.0.2.2: RPC Error 'failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000522": Node name rpc-a4 is reserved by node 00000000-0000-4000-8000-000000000122 with name rpc-a4 (192.0.2.1)'
+  catalog rpc-a4: ID ~122 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=warning]
+
+## 16:18:33.449 [rpc] b  serfHealth critical: node rpc-b
+old registered: RPC ok {}
+  catalog rpc-b: ID ~123 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+16:18:33.454 new ID ~523, address 192.0.2.2: RPC ok {}
+  catalog rpc-b: ID ~523 addr 192.0.2.2 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+
+## 16:18:33.460 [rpc] b2 serfHealth critical, other check critical: node rpc-b2
+old registered: RPC ok {}
+  catalog rpc-b2: ID ~124 addr 192.0.2.1 services [osvc]; checks [other=critical, serfHealth=critical, service:osvc=passing]
+16:18:33.466 new ID ~524, address 192.0.2.2: RPC ok {}
+  catalog rpc-b2: ID ~524 addr 192.0.2.2 services [osvc]; checks [other=critical, serfHealth=critical, service:osvc=passing]
+
+## 16:18:33.470 [rpc] c  no check at all: node rpc-c
+old registered: RPC ok {}
+  catalog rpc-c: ID ~125 addr 192.0.2.1 services [osvc]; checks []
+16:18:33.475 new ID ~525, address 192.0.2.2: RPC ok {}
+  catalog rpc-c: ID ~525 addr 192.0.2.2 services [osvc]; checks []
+
+## 16:18:33.480 [rpc] d1 another check only, passing: node rpc-d1
+old registered: RPC ok {}
+  catalog rpc-d1: ID ~126 addr 192.0.2.1 services [osvc]; checks [other=passing, service:osvc=passing]
+16:18:33.485 new ID ~526, address 192.0.2.2: RPC ok {}
+  catalog rpc-d1: ID ~526 addr 192.0.2.2 services [osvc]; checks [other=passing, service:osvc=passing]
+
+## 16:18:33.490 [rpc] d2 another check only, critical: node rpc-d2
+old registered: RPC ok {}
+  catalog rpc-d2: ID ~127 addr 192.0.2.1 services [osvc]; checks [other=critical, service:osvc=passing]
+16:18:33.497 new ID ~527, address 192.0.2.2: RPC ok {}
+  catalog rpc-d2: ID ~527 addr 192.0.2.2 services [osvc]; checks [other=critical, service:osvc=passing]
+
+## 16:18:33.502 [rpc] e1 old node without ID, no check: node rpc-e1
+old registered: RPC ok {}
+  catalog rpc-e1: ID (none) addr 192.0.2.1 services [osvc]; checks []
+16:18:33.506 new ID ~528, address 192.0.2.2: RPC ok {}
+  catalog rpc-e1: ID ~528 addr 192.0.2.2 services [osvc]; checks []
+
+## 16:18:33.511 [rpc] e2 old node without ID, serfHealth passing: node rpc-e2
+old registered: RPC ok {}
+  catalog rpc-e2: ID (none) addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+16:18:33.516 new ID ~529, address 192.0.2.2: RPC ok {}
+  catalog rpc-e2: ID ~529 addr 192.0.2.2 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+
+## 16:18:33.521 [rpc] e3 old node without ID, serfHealth critical: node rpc-e3
+old registered: RPC ok {}
+  catalog rpc-e3: ID (none) addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+16:18:33.528 new ID ~530, address 192.0.2.2: RPC ok {}
+  catalog rpc-e3: ID ~530 addr 192.0.2.2 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+
+## 16:18:33.533 [rpc] f  the new registration has no ID, old serfHealth passing: node rpc-f
+old registered: RPC ok {}
+16:18:33.536 no ID, address 192.0.2.2: RPC ok {}
+  catalog rpc-f: ID (none) addr 192.0.2.2 services []; checks [serfHealth=passing]
+
+## 16:18:33.539 [rpc] r1 rename, serfHealth passing: ID ~132, rpc-r1-old -> rpc-r1-new
+old registered: RPC ok {}
+  catalog rpc-r1-old: ID ~132 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=passing, service:osvc=passing]
+16:18:33.545 same ID, new name, address 192.0.2.1: RPC ok {}
+  catalog rpc-r1-old: absent; checks []
+  catalog rpc-r1-new: ID ~132 addr 192.0.2.1 services []; checks []
+
+## 16:18:33.552 [rpc] r2 rename, serfHealth critical: ID ~133, rpc-r2-old -> rpc-r2-new
+old registered: RPC ok {}
+  catalog rpc-r2-old: ID ~133 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=critical, service:osvc=passing]
+16:18:33.558 same ID, new name, address 192.0.2.1: RPC ok {}
+  catalog rpc-r2-old: absent; checks []
+  catalog rpc-r2-new: ID ~133 addr 192.0.2.1 services []; checks []
+
+## 16:18:33.565 [rpc] r3 rename, no check: ID ~134, rpc-r3-old -> rpc-r3-new
+old registered: RPC ok {}
+  catalog rpc-r3-old: ID ~134 addr 192.0.2.1 services [osvc]; checks []
+16:18:33.570 same ID, new name, address 192.0.2.1: RPC ok {}
+  catalog rpc-r3-old: absent; checks []
+  catalog rpc-r3-new: ID ~134 addr 192.0.2.1 services []; checks []
+
+## 16:18:33.579 [rpc] r4 rename, another check only, passing: ID ~135, rpc-r4-old -> rpc-r4-new
+old registered: RPC ok {}
+  catalog rpc-r4-old: ID ~135 addr 192.0.2.1 services [osvc]; checks [other=passing, service:osvc=passing]
+16:18:33.586 same ID, new name, address 192.0.2.1: RPC ok {}
+  catalog rpc-r4-old: absent; checks []
+  catalog rpc-r4-new: ID ~135 addr 192.0.2.1 services []; checks []
+
+## 16:18:33.592 [rpc] r5 rename to a new address, serfHealth critical: ID ~136, rpc-r5-old -> rpc-r5-new
+old registered: RPC ok {}
+  catalog rpc-r5-old: ID ~136 addr 192.0.2.1 services [osvc]; checks [other=passing, serfHealth=critical]
+16:18:33.597 same ID, new name, address 192.0.2.2: RPC ok {}
+  catalog rpc-r5-old: absent; checks []
+  catalog rpc-r5-new: ID ~136 addr 192.0.2.2 services []; checks []
+# 16:18:33.738 WARN and ERROR lines of solo (the leader), and its deregistrations
+solo | 2026-12-23T16:18:18.346Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T16:18:18.346Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T16:18:18.351Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T16:18:18.351Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T16:18:26.776Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No cluster leader"
+solo | 2026-12-23T16:18:27.072Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+solo | 2026-12-23T16:18:28.388Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+solo | 2026-12-23T16:18:33.180Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000501\": Node name http-a is reserved by node 00000000-0000-4000-8000-000000000101 with name http-a (192.0.2.1)"
+solo | 2026-12-23T16:18:33.180Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:53756 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000501\": Node name http-a is reserved by node 00000000-0000-4000-8000-000000000101 with
+solo | 2026-12-23T16:18:33.193Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000502\": Node name http-a2 is reserved by node 00000000-0000-4000-8000-000000000102 with name http-a2 (192.0.2.1)"
+solo | 2026-12-23T16:18:33.193Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:53798 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000502\": Node name http-a2 is reserved by node 00000000-0000-4000-8000-000000000102 wit
+solo | 2026-12-23T16:18:33.206Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000503\": Node name http-a3 is reserved by node 00000000-0000-4000-8000-000000000103 with name http-a3 (192.0.2.1)"
+solo | 2026-12-23T16:18:33.206Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:53850 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000503\": Node name http-a3 is reserved by node 00000000-0000-4000-8000-000000000103 wit
+solo | 2026-12-23T16:18:33.219Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000504\": Node name http-a4 is reserved by node 00000000-0000-4000-8000-000000000104 with name http-a4 (192.0.2.1)"
+solo | 2026-12-23T16:18:33.219Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:53900 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000504\": Node name http-a4 is reserved by node 00000000-0000-4000-8000-000000000104 wit
+solo | 2026-12-23T16:18:33.414Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000519\": Node name rpc-a is reserved by node 00000000-0000-4000-8000-000000000119 with name rpc-a (192.0.2.1)"
+solo | 2026-12-23T16:18:33.426Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000520\": Node name rpc-a2 is reserved by node 00000000-0000-4000-8000-000000000120 with name rpc-a2 (192.0.2.1)"
+solo | 2026-12-23T16:18:33.437Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000521\": Node name rpc-a3 is reserved by node 00000000-0000-4000-8000-000000000121 with name rpc-a3 (192.0.2.1)"
+solo | 2026-12-23T16:18:33.447Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000522\": Node name rpc-a4 is reserved by node 00000000-0000-4000-8000-000000000122 with name rpc-a4 (192.0.2.1)"

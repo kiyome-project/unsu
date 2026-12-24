@@ -1,0 +1,115 @@
+# 2026-12-23T19:15:05 item rename run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+Node  ID                                    Address            State     Voter  RaftProtocol  Commit Index  Trails Leader By
+s3    00000000-0000-4000-8000-000000000013  10.89.253.13:8300  leader    true   3             22            -
+s2    00000000-0000-4000-8000-000000000012  10.89.253.12:8300  follower  true   3             22            0 commits
+s1    00000000-0000-4000-8000-000000000011  10.89.253.11:8300  follower  true   3             22            0 commits
+# 19:15:31.688 members before
+Node   Address            Status  Type    Build  Protocol  DC        Partition  Segment
+s1     10.89.253.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s2     10.89.253.12:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s3     10.89.253.13:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+f-old  10.89.253.21:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+l-old  10.89.253.24:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+m-old  10.89.253.22:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+q-old  10.89.253.23:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+# 19:15:32.266 f, m: killed; 20 s wait until both are failed
+Node   Address            Status  Type    Build  Protocol  DC        Partition  Segment
+s1     10.89.253.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s2     10.89.253.12:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+s3     10.89.253.13:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+f-old  10.89.253.21:8301  failed  client  2.1.1  2         unsu-ref  default    <default>
+l-old  10.89.253.24:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+m-old  10.89.253.22:8301  failed  client  2.1.1  2         unsu-ref  default    <default>
+q-old  10.89.253.23:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+# 19:15:52.471 q: kill and start q-new at once (same address); l: stop with SIGTERM (leave), then start l-new
+# 19:19:59.256 === case f: f-old at 10.89.253.21, f-new at 10.89.253.21 (ID ~121)
+19:15:58.782 members f-old: 10.89.253.21 failed id ~121
+19:15:58.782 catalog f-old: absent; checks []
+19:15:58.787 members f-new: 10.89.253.21 alive id ~121
+19:15:58.787 catalog f-new: ID ~121 addr 10.89.253.21 services []; checks [serfHealth=passing]
+19:16:26.345 catalog f-new: ID ~121 addr 10.89.253.21 services [svc-new]; checks [serfHealth=passing, service:svc-new=passing]
+19:19:58.809 watch ends
+# 19:19:59.670 f-new: node-id file (absent)
+  [data dir: serf ]; WARN and ERROR lines
+f-new | 2026-12-23T19:15:57.281Z [WARN]  agent.router.manager: No servers available
+f-new | 2026-12-23T19:15:57.281Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+f-new | 2026-12-23T19:15:57.281Z [WARN]  agent.router.manager: No servers available
+f-new | 2026-12-23T19:15:57.281Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+f-new | 2026-12-23T19:15:57.282Z [WARN]  agent.router.manager: No servers available
+f-new | 2026-12-23T19:15:57.282Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+f-new | 2026-12-23T19:15:57.286Z [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+f-new | 2026-12-23T19:15:57.287Z [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=1s
+# 19:19:59.806 f: servers' lines
+s1 | 2026-12-23T19:15:57.284Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f-new 10.89.253.21
+s2 | 2026-12-23T19:15:57.285Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f-new 10.89.253.21
+s3 | 2026-12-23T19:15:57.286Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: f-new 10.89.253.21
+s3 | 2026-12-23T19:15:57.287Z [INFO]  agent.server: member joined, marking health alive: member=f-new partition=default
+# 19:20:00.072 === case m: m-old at 10.89.253.22, m-new at 10.89.253.32 (ID ~122)
+19:15:58.747 members m-old: 10.89.253.22 failed id ~122
+19:15:58.747 catalog m-old: absent; checks []
+19:15:58.753 members m-new: 10.89.253.32 alive id ~122
+19:15:58.753 catalog m-new: ID ~122 addr 10.89.253.32 services []; checks [serfHealth=passing]
+19:16:26.084 catalog m-new: ID ~122 addr 10.89.253.32 services [svc-new]; checks [serfHealth=passing, service:svc-new=passing]
+19:19:58.808 watch ends
+# 19:20:00.386 m-new: node-id file (absent)
+  [data dir: serf ]; WARN and ERROR lines
+m-new | 2026-12-23T19:15:57.603Z [WARN]  agent.router.manager: No servers available
+m-new | 2026-12-23T19:15:57.603Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+m-new | 2026-12-23T19:15:57.603Z [WARN]  agent.router.manager: No servers available
+m-new | 2026-12-23T19:15:57.603Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+m-new | 2026-12-23T19:15:57.604Z [WARN]  agent.router.manager: No servers available
+m-new | 2026-12-23T19:15:57.604Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+m-new | 2026-12-23T19:15:57.607Z [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+m-new | 2026-12-23T19:15:57.607Z [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=1s
+# 19:20:00.526 m: servers' lines
+s1 | 2026-12-23T19:15:57.604Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m-new 10.89.253.32
+s2 | 2026-12-23T19:15:57.603Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m-new 10.89.253.32
+s3 | 2026-12-23T19:15:57.605Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: m-new 10.89.253.32
+s3 | 2026-12-23T19:15:57.605Z [INFO]  agent.server: member joined, marking health alive: member=m-new partition=default
+# 19:20:00.753 === case q: q-old at 10.89.253.23, q-new at 10.89.253.23 (ID ~123)
+19:15:58.643 members q-old: 10.89.253.23 failed id ~123
+19:15:58.643 catalog q-old: absent; checks []
+19:15:58.650 members q-new: 10.89.253.23 alive id ~123
+19:15:58.650 catalog q-new: ID ~123 addr 10.89.253.23 services []; checks [serfHealth=passing]
+19:16:24.256 catalog q-new: ID ~123 addr 10.89.253.23 services [svc-new]; checks [serfHealth=passing, service:svc-new=passing]
+19:19:58.807 watch ends
+# 19:20:00.992 q-new: node-id file (absent)
+  [data dir: serf ]; WARN and ERROR lines
+q-new | 2026-12-23T19:15:57.903Z [WARN]  agent.router.manager: No servers available
+q-new | 2026-12-23T19:15:57.903Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+q-new | 2026-12-23T19:15:57.903Z [WARN]  agent.router.manager: No servers available
+q-new | 2026-12-23T19:15:57.903Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+q-new | 2026-12-23T19:15:57.904Z [WARN]  agent.router.manager: No servers available
+q-new | 2026-12-23T19:15:57.904Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+q-new | 2026-12-23T19:15:57.907Z [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+q-new | 2026-12-23T19:15:57.907Z [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=1s
+# 19:20:01.124 q: servers' lines
+s1 | 2026-12-23T19:15:57.904Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: q-new 10.89.253.23
+s1 | 2026-12-23T19:15:58.358Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: q-old 10.89.253.23
+s2 | 2026-12-23T19:15:57.906Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: q-new 10.89.253.23
+s2 | 2026-12-23T19:15:58.557Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: q-old 10.89.253.23
+s3 | 2026-12-23T19:15:57.905Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: q-new 10.89.253.23
+s3 | 2026-12-23T19:15:57.905Z [INFO]  agent.server: member joined, marking health alive: member=q-new partition=default
+s3 | 2026-12-23T19:15:58.357Z [INFO]  agent.server.serf.lan: serf: EventMemberFailed: q-old 10.89.253.23
+# 19:20:01.334 === case l: l-old at 10.89.253.24, l-new at 10.89.253.24 (ID ~124)
+19:15:58.712 members l-old: 10.89.253.24 left id ~124
+19:15:58.712 catalog l-old: absent; checks []
+19:15:58.718 members l-new: 10.89.253.24 alive id ~124
+19:15:58.718 catalog l-new: ID ~124 addr 10.89.253.24 services []; checks [serfHealth=passing]
+19:16:26.084 catalog l-new: ID ~124 addr 10.89.253.24 services [svc-new]; checks [serfHealth=passing, service:svc-new=passing]
+19:19:58.807 watch ends
+# 19:20:01.579 l-new: node-id file (absent)
+  [data dir: serf ]; WARN and ERROR lines
+l-new | 2026-12-23T19:15:58.224Z [WARN]  agent.router.manager: No servers available
+l-new | 2026-12-23T19:15:58.224Z [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+l-new | 2026-12-23T19:15:58.224Z [WARN]  agent.router.manager: No servers available
+l-new | 2026-12-23T19:15:58.224Z [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+l-new | 2026-12-23T19:15:58.225Z [WARN]  agent.router.manager: No servers available
+l-new | 2026-12-23T19:15:58.225Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+l-new | 2026-12-23T19:15:58.229Z [WARN]  agent: (LAN) couldn't join: number_of_nodes=0
+l-new | 2026-12-23T19:15:58.229Z [WARN]  agent: Join cluster failed, will retry: cluster=LAN retry_interval=1s
+# 19:20:01.688 l: servers' lines
+s1 | 2026-12-23T19:15:58.226Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: l-new 10.89.253.24
+s2 | 2026-12-23T19:15:58.227Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: l-new 10.89.253.24
+s3 | 2026-12-23T19:15:58.228Z [INFO]  agent.server.serf.lan: serf: EventMemberJoin: l-new 10.89.253.24
+s3 | 2026-12-23T19:15:58.229Z [INFO]  agent.server: member joined, marking health alive: member=l-new partition=default

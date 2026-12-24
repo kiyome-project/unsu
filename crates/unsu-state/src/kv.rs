@@ -91,6 +91,11 @@ fn prefix_index(state: &kiyome_state::State<Data, Table>, prefix: &str) -> u64 {
 }
 
 impl Data {
+    /// All KV entries, by key.
+    pub fn kv_entries(&self) -> impl Iterator<Item = &Arc<DirEntry>> {
+        self.kvs.values()
+    }
+
     /// The KV tombstones, by key.
     pub fn tombstones(&self) -> impl Iterator<Item = &Arc<DirEntry>> {
         self.tombstones.values()

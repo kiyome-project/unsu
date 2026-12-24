@@ -1,6 +1,7 @@
 //! The Raft log entry (ruling M4c-Q11).
 
 use serde::{Deserialize, Serialize};
+use unsu_rpc::GROUP_LEN;
 
 /// What unsu's Raft log carries. The log store encodes it with postcard, so
 /// new variants are only appended.
@@ -31,5 +32,10 @@ pub enum LogEntry {
         id: u128,
         /// The archive's length.
         len: u64,
+    },
+    /// Names the Raft group: the first one applied counts (ruling M4d-Q95).
+    Group {
+        /// The group ID.
+        id: [u8; GROUP_LEN],
     },
 }

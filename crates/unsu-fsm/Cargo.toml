@@ -14,6 +14,7 @@ kiyome-snapshot.workspace = true
 kiyome-state.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 unsu-state.workspace = true
 unsu-structs.workspace = true
 

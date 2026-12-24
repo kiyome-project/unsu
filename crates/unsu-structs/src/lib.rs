@@ -25,3 +25,14 @@ pub use kiyome_gotypes as go;
 pub mod generated;
 
 pub use generated::*;
+
+// The types whose tables `unsu-state` compares by `Arc`: `Arc<T>` looks at the pointer first only
+// for `T: Eq`. Only an `Opaque` in a `NodeService` can hold a float, so a value differs from itself
+// only by a NaN there, and the same `Arc` counts as equal then too (ruling M4d-Q99).
+impl Eq for Node {}
+impl Eq for NodeService {}
+impl Eq for HealthCheck {}
+impl Eq for DirEntry {}
+impl Eq for Session {}
+impl Eq for PreparedQuery {}
+impl Eq for SystemMetadataEntry {}

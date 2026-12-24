@@ -9,7 +9,8 @@ use std::time::Duration;
 use kiyome_rpc::{Body, BodyDeadline, ChargedReply, ErrorReply, Reply, Router, SessionConfig};
 use tokio::sync::Semaphore;
 
-use crate::request::{Request, decode_request};
+use crate::request::{NO_LEADER, Request, decode_request};
+use crate::target::Target;
 
 /// A method unsu serves (`rpc.md` §5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -296,6 +297,17 @@ pub trait Endpoints: Clone + Send + Sync + 'static {
         body: Body,
         peer: SocketAddr,
     ) -> impl Future<Output = ChargedReply> + Send;
+
+    /// Whether this server takes a call that another one forwarded to `to` (ruling M4d-Q118).
+    fn takes(&self, to: &Target) -> bool;
+}
+
+/// The method of `sm` and, for a call that a server forwarded, whom it is for: the name of a
+/// method unsu serves, `@` and a [`Target`] (ruling M4d-Q118). Any other `sm` is
+/// [`parse_method`]'s, so its error texts stay.
+fn forwarded(sm: &str) -> Option<(Method, Target)> {
+    let (name, to) = sm.rsplit_once('@')?;
+    Some((parse_method(name).ok()?, Target::parse(to)?))
 }
 
 /// The `kiyome_rpc::Router` of port 8300: parses the method and decodes the body, answering the
@@ -320,7 +332,15 @@ impl<E: Endpoints> Router for RpcRouter<E> {
 
     // ruling: M4d-Q4
     async fn call_charged(&self, method: String, mut body: Body, peer: SocketAddr) -> ChargedReply {
-        let request = decode_request(parse_method(&method)?, &body)?;
+        let method = match forwarded(&method) {
+            // Before the body is decoded: this server may be one that took the leader's address.
+            Some((_, to)) if !self.0.takes(&to) => {
+                return Err(ErrorReply::from(NO_LEADER.to_owned()));
+            }
+            Some((method, _)) => method,
+            None => parse_method(&method)?,
+        };
+        let request = decode_request(method, &body)?;
         // ruling: M4c-Q88, Q111: a small body holds no listener budget while its call waits.
         if body.len() <= RELEASE_BODY_MAX {
             body.release();

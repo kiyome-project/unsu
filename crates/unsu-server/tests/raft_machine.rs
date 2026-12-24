@@ -38,7 +38,7 @@ use kiyome_raft::openraft::{
 use kiyome_snapshot::Limits;
 use kiyome_testkit::FakeClock;
 use serde::Serialize;
-use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, oneshot};
 use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, Fsm, RestoreLimits, SnapshotError};
 use unsu_server::raft::{
@@ -48,7 +48,9 @@ use unsu_server::raft::{
 };
 use unsu_state::KvRead as _;
 use unsu_state::Table;
-use unsu_structs::{DirEntry, KVSRequest, RegisterRequest, Session, SessionRequest, TxnResponse};
+use unsu_structs::{
+    DirEntry, KVSRequest, NodeService, RegisterRequest, Session, SessionRequest, TxnResponse,
+};
 
 /// The stamped time of the session entries, in Unix nanoseconds.
 const T: u64 = 1_800_000_000_000_000_000;
@@ -203,7 +205,7 @@ fn pairs(dir: &Path) -> Vec<String> {
 }
 
 fn snapshot_bytes(snap: Snapshot<TypeConfig>) -> Vec<u8> {
-    snap.snapshot.into_inner()
+    snap.snapshot.into_inner().unwrap()
 }
 
 // req: RFT-003
@@ -528,7 +530,7 @@ async fn snapshot_receive_over_the_limit_fails() {
     let err = buf.write_all(&[4; 2]).await.unwrap_err();
     assert_eq!(err.kind(), ErrorKind::FileTooLarge);
     buf.shutdown().await.unwrap();
-    let data = buf.into_inner();
+    let data = buf.into_inner().unwrap();
     assert_eq!(data.len(), 1024);
     assert!(data[1000..].iter().all(|&b| b == 3));
 }
@@ -757,7 +759,7 @@ async fn snapshot_buf_bounds_relative_seeks() {
     invalid(buf.seek(SeekFrom::Current(91)).await.unwrap_err());
     invalid(buf.seek(SeekFrom::Current(-11)).await.unwrap_err());
     assert_eq!(buf.seek(SeekFrom::Current(90)).await.unwrap(), 100);
-    assert_eq!(buf.into_inner().len(), 100);
+    assert_eq!(buf.into_inner().unwrap().len(), 100);
 }
 
 // req: RFT-003
@@ -946,7 +948,7 @@ async fn snapshot_buf_refuses_gaps() {
     assert_eq!(buf.seek(SeekFrom::Start(3)).await.unwrap(), 3);
     buf.write_all(&[3; 2]).await.unwrap();
     assert_eq!(
-        buf.into_inner(),
+        buf.into_inner().unwrap(),
         [1, 1, 1, 3, 3, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
     );
 }
@@ -981,7 +983,7 @@ async fn one_frame_with_a_huge_offset_is_refused() {
     let err = buf
         .write_all(&[0; 100])
         .await
-        .map(|()| buf.into_inner().capacity());
+        .map(|()| buf.into_inner().unwrap().capacity());
     assert!(matches!(err, Ok(c) if c < 1 << 20), "{err:?}");
     assert!(start.elapsed() < Duration::from_secs(1));
 }
@@ -1184,6 +1186,103 @@ async fn snapshot_during_staging_carries_the_parts() {
     assert_eq!(**a.reader().snapshot(), **restored(&archive).snapshot());
 }
 
+/// What openraft 0.9.26 sends of `snap` from `offset` on, `size` bytes at most.
+async fn chunk(snap: &mut Snapshot<TypeConfig>, offset: usize, size: usize) -> Vec<u8> {
+    let file = &mut snap.snapshot;
+    file.seek(SeekFrom::Start(offset as u64)).await.unwrap();
+    let mut chunk = Vec::with_capacity(size);
+    while chunk.len() < chunk.capacity() && file.read_buf(&mut chunk).await.unwrap() > 0 {}
+    chunk
+}
+
+// req: RFT-003, SNAP-001
+#[tokio::test]
+async fn follower_installs_from_a_streamed_pair() {
+    // ruling: M4d-Q101: with a staging, so that both files are sent.
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    let (_, p) = big_parts();
+    a.apply(vec![
+        membership(1),
+        kv_set(2, "a"),
+        part(3, ID, &p, 0),
+        part(4, ID, &p, 1),
+    ])
+    .await
+    .unwrap();
+    a.build_snapshot().await.unwrap();
+    let mut snap = a.get_current_snapshot().await.unwrap().unwrap();
+    let mut b = open(b_dir.path(), clock());
+    let mut buf = b.begin_receiving_snapshot().await.unwrap();
+    let end = snap.snapshot.seek(SeekFrom::End(0)).await.unwrap();
+    // The archive ends inside a chunk.
+    let mut sent = 0;
+    while sent < end {
+        let chunk = chunk(&mut snap, usize::try_from(sent).unwrap(), 100_000).await;
+        buf.seek(SeekFrom::Start(sent)).await.unwrap();
+        buf.write_all(&chunk).await.unwrap();
+        sent += chunk.len() as u64;
+    }
+    b.install_snapshot(&snap.meta, buf).await.unwrap();
+    assert_eq!(**b.reader().snapshot(), **a.reader().snapshot());
+    assert_eq!(b.staged(), Some((ID, 2 * RESTORE_PART as u64)));
+    for ext in [".snap", ".stage"] {
+        let file = |dir: &Path| std::fs::read(dir.join(&ends(dir, ext)[0])).unwrap();
+        assert!(file(a_dir.path()) == file(b_dir.path()), "{ext}");
+    }
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn a_pair_removed_while_it_is_sent_is_sent_whole() {
+    // ruling: M4d-Q101.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let p = thirds(&small_archive());
+    m.apply(vec![membership(1), kv_set(2, "a"), part(3, ID, &p, 0)])
+        .await
+        .unwrap();
+    let mut built = m.build_snapshot().await.unwrap();
+    let mut current = m.get_current_snapshot().await.unwrap().unwrap();
+    let read = |ext| std::fs::read(tmp.path().join(&ends(tmp.path(), ext)[0])).unwrap();
+    let first = [".snap", ".stage"]
+        .map(|ext| ends(tmp.path(), ext))
+        .concat();
+    let whole = [read(".snap"), read(".stage")].concat();
+    let half = whole.len() / 2;
+    let halves = [
+        chunk(&mut built, 0, half).await,
+        chunk(&mut current, 0, half).await,
+    ];
+    for i in 4..6 {
+        m.apply(vec![kv_set(i, "b")]).await.unwrap();
+        m.build_snapshot().await.unwrap();
+    }
+    assert!(first.iter().all(|file| !tmp.path().join(file).exists()));
+    for (mut snap, half) in [built, current].into_iter().zip(halves) {
+        let rest = chunk(&mut snap, half.len(), whole.len()).await;
+        assert_eq!([half, rest].concat(), whole);
+    }
+}
+
+// req: SNAP-001, ARC-6
+#[tokio::test]
+async fn a_user_save_is_a_file_of_mode_0600_open_at_its_start() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let (mut file, index) = m.save_user().unwrap();
+    assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    let mut archive = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut archive).unwrap();
+    assert_eq!(
+        (archive.len() as u64, index),
+        (file.metadata().unwrap().len(), 2)
+    );
+    assert_eq!(**restored(&archive).snapshot(), **m.reader().snapshot());
+}
+
 // req: RFT-003
 #[tokio::test]
 async fn pair_with_staging_reopens_with_it() {
@@ -1312,17 +1411,6 @@ async fn restore_index_follows_ruling_q36() {
     assert_eq!(m.reader().snapshot().table_index(Table::Kvs), 5);
 }
 
-/// A `Register` entry at `index` of a node with a 4 KiB name.
-fn long_node(index: u64) -> Entry<TypeConfig> {
-    let body = enc(&RegisterRequest {
-        node: "x".repeat(4096),
-        address: "10.0.0.9".into(),
-        ..RegisterRequest::default()
-    });
-    // `snapshot.md` §5: type 0 is Register.
-    fsm(index, T, raw(0, &body))
-}
-
 // req: RFT-003, ARC-6
 #[tokio::test]
 async fn build_writes_the_checked_state_and_not_a_later_write() {
@@ -1341,11 +1429,15 @@ async fn build_writes_the_checked_state_and_not_a_later_write() {
     });
     m.check_build().unwrap();
     let checked = m.reader().snapshot();
-    // Between the check and the build, a write takes the state over the limits.
-    m.apply(vec![long_node(3)]).await.unwrap();
+    // Between the check and the build, a user restore, which has the apply ceiling, takes the
+    // state over the limits; a write would be refused (ruling M4d-Q100).
+    let big = support::archive_with(5, &[("k".into(), vec![b'x'; 8192])]);
+    m.apply(vec![part_at(1, 3, ID, 0, &big), restore(4, ID, big.len())])
+        .await
+        .unwrap();
     let first = m.build_snapshot().await.unwrap();
     assert_eq!(first.meta.last_log_id, Some(log_id(2)));
-    let archive = first.snapshot.into_inner();
+    let archive = first.snapshot.into_inner().unwrap();
     assert_eq!(**restored(&archive).snapshot(), **checked);
 
     // The trigger's check refuses the state now, and a build without a capture answers the
@@ -1360,17 +1452,17 @@ async fn build_writes_the_checked_state_and_not_a_later_write() {
     );
     let again = m.build_snapshot().await.unwrap();
     assert_eq!(again.meta, first.meta);
-    assert_eq!(again.snapshot.into_inner(), archive);
+    assert_eq!(again.snapshot.into_inner().unwrap(), archive);
     // Under limits it fits, the next build moves on.
     let mut m = m.with_snapshot_limits(APPLY_RESTORE_LIMITS);
     let newer = m.build_snapshot().await.unwrap();
-    assert_eq!(newer.meta.last_log_id, Some(log_id(3)));
+    assert_eq!(newer.meta.last_log_id, Some(log_id(4)));
 }
 
 // req: RFT-003, ARC-6
 #[tokio::test]
-async fn oversize_build_without_a_pair_before_is_an_error() {
-    // ruling: M4d-Q80: there is nothing to answer instead.
+async fn oversize_build_without_a_pair_before_answers_nothing_newer() {
+    // ruling: M4d-Q80 (amended)
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock()).with_snapshot_limits(RestoreLimits {
         archive: Limits {
@@ -1380,9 +1472,17 @@ async fn oversize_build_without_a_pair_before_is_an_error() {
         max_elements: 1,
     });
     m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
-    let err = m.build_snapshot().await.unwrap_err();
-    assert!(err.to_string().contains("over the save limit"), "{err}");
+    answers_nothing_newer(&mut m).await;
     assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+}
+
+/// A failed build of `m` answers a snapshot that openraft ignores: it is not newer than none.
+async fn answers_nothing_newer(m: &mut Machine) {
+    let snap = m.build_snapshot().await.unwrap();
+    assert_eq!(
+        (snap.meta.last_log_id, snapshot_bytes(snap)),
+        (None, vec![])
+    );
 }
 
 /// No peer: a network for one voter.
@@ -1548,13 +1648,63 @@ async fn a_build_that_cannot_write_answers_the_pair_before() {
 
 // req: RFT-003, FSM-2
 #[tokio::test]
-async fn a_build_that_cannot_write_without_a_pair_before_is_an_error() {
+async fn a_build_that_cannot_write_without_a_pair_before_answers_nothing_newer() {
+    // ruling: M4d-Q80 (amended): an error would stop Raft.
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock()).with_writer(Arc::new(FullDisk));
     m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
-    let err = m.build_snapshot().await.unwrap_err();
-    assert!(err.to_string().contains("no storage space"), "{err}");
+    answers_nothing_newer(&mut m).await;
     assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+}
+
+// req: RFT-003, FSM-2
+#[tokio::test]
+async fn a_failed_build_that_cannot_be_discarded_is_an_error() {
+    // What is left of it could be served as a pair.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    // The archive cannot take the name of a directory, which is not removed as a file.
+    std::fs::create_dir(tmp.path().join(format!("{:020}.snap", 1))).unwrap();
+    m.build_snapshot().await.unwrap_err();
+}
+
+// req: RFT-003, FSM-3
+#[tokio::test]
+async fn a_pair_with_a_state_this_version_refuses_is_kept_and_refuses_the_start() {
+    // ruling: M4d-Q93: its archive is whole, so it is no corrupt pair: an older version wrote it.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    for i in 1..=2 {
+        m.apply(vec![kv_set(i, "a")]).await.unwrap();
+        m.build_snapshot().await.unwrap();
+    }
+    drop(m);
+    let node = |name: &str, id: &str| RegisterRequest {
+        node: name.into(),
+        id: id.into(),
+        ..RegisterRequest::default()
+    };
+    let names = pairs(tmp.path());
+    let newest = names.iter().rfind(|n| n.ends_with(".snap")).unwrap();
+    let archive = archive_of(&[node("n1", "i1"), node("N1", "i2")]);
+    std::fs::write(tmp.path().join(newest), &archive).unwrap();
+    let limits = DEFAULT_RESTORE_LIMITS;
+    let refused = Machine::open(tmp.path(), limits, HaltCell::default(), clock());
+    let text = refused.map(drop).unwrap_err().to_string();
+    for part in [
+        newest
+            .strip_suffix(".snap")
+            .unwrap()
+            .trim_start_matches('0'),
+        "have names that differ only in case",
+        "an older version of unsu",
+        "reset the data directory",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    assert_eq!(pairs(tmp.path()), names);
+    assert_eq!(std::fs::read(tmp.path().join(newest)).unwrap(), archive);
 }
 
 /// Builds `m`'s kept capture and returns the snapshot's log index.
@@ -1728,4 +1878,80 @@ async fn restore_that_saves_over_the_ceiling_is_refused_at_apply() {
     assert!(text.starts_with("restored state would save as "), "{text}");
     assert_eq!(**m.reader().snapshot(), **before);
     assert_eq!(m.staged(), None);
+}
+
+// req: RFT-003, CAT-001
+#[tokio::test]
+async fn an_archive_with_an_id_twice_or_folded_names_is_refused_at_apply() {
+    let node = |name: &str, id: &str| RegisterRequest {
+        node: name.into(),
+        id: id.into(),
+        ..RegisterRequest::default()
+    };
+    let service = |id: &str| RegisterRequest {
+        service: Some(Box::new(NodeService {
+            id: id.into(),
+            service: "web".into(),
+            ..NodeService::default()
+        })),
+        ..node("n1", "i1")
+    };
+    for (first, second, text) in [
+        (
+            service("s1"),
+            service("S1"),
+            "services \"s1\" and \"S1\" on node \"n1\" of the snapshot have IDs that differ only in \
+             case",
+        ),
+        (
+            node("n1", "i1"),
+            node("n2", "i1"),
+            "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"",
+        ),
+        (
+            node("n1", "i1"),
+            node("N1", "i2"),
+            "nodes \"n1\" and \"N1\" of the snapshot have names that differ only in case",
+        ),
+    ] {
+        refused_at_apply([first, second], text).await;
+    }
+}
+
+/// A Consul archive of `records` with `Index` 30.
+fn archive_of(records: &[RegisterRequest]) -> Vec<u8> {
+    let mut bin = Vec::new();
+    kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
+    for record in records {
+        // `snapshot.md` §5: type 0 is Register.
+        kiyome_snapshot::StateBin::write_record(&mut bin, 0, &enc(record));
+    }
+    let meta =
+        kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
+    kiyome_snapshot::write_archive(Vec::new(), &meta, &bin, 0).unwrap()
+}
+
+/// An archive of `records` is refused with `text`.
+async fn refused_at_apply(records: [RegisterRequest; 2], text: &str) {
+    // rulings: M4d-Q109, Q111: forced past the proposer's check, every server refuses it the same.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let archive = archive_of(&records);
+    assert_eq!(m.check_user(&archive).unwrap_err().to_string(), text);
+    m.apply(vec![membership(1), kv_set(2, "old")])
+        .await
+        .unwrap();
+    let before = m.reader().snapshot();
+    let p = thirds(&archive);
+    let out = m
+        .apply(vec![
+            part(3, ID, &p, 0),
+            part(4, ID, &p, 1),
+            part(5, ID, &p, 2),
+            restore(6, ID, archive.len()),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(out[3].applied, Applied::Error(text.into()));
+    assert_eq!(**m.reader().snapshot(), **before);
 }

@@ -1,0 +1,156 @@
+# 2026-12-23T18:50:02 item nodeid run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+# 18:50:02.697 === 8a one server with Raft data: -node-id A, then B, then none
+  state: running exit 0
+  node-id file: (absent)
+  [data dir: raft serf server_metadata.json ]
+  Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By
+  solo  00000000-0000-4000-8000-0000000000aa  10.89.253.11:8300  leader  true   3             18            -
+  Node  ID                                    Address       DC        TaggedAddresses                                                         
+  solo  00000000-0000-4000-8000-0000000000aa  10.89.253.11  unsu-ref  lan=10.89.253.11, lan_ipv4=10.89.253.11, wan=10.89.253.11, wan_ipv4=10.8
+  a1 |                Node ID: '00000000-0000-4000-8000-0000000000aa'
+  a1 | 2026-12-23T18:50:03.057Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+  a1 | 2026-12-23T18:50:03.083Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.253.11:8300 [Follower]" leader-address= leader-id=
+  a1 | 2026-12-23T18:50:03.085Z [INFO]  agent.server: Adding LAN server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  a1 | 2026-12-23T18:50:10.231Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+  a1 | 2026-12-23T18:50:10.231Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.253.11:8300 [Candidate]" term=2
+  a1 | 2026-12-23T18:50:10.232Z [INFO]  agent.server.raft: pre-vote successful, starting election: term=2 tally=1 refused=0 votesNeeded=1
+  a1 | 2026-12-23T18:50:10.241Z [INFO]  agent.server.raft: election won: term=2 tally=1
+  a1 | 2026-12-23T18:50:10.241Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.253.11:8300 [Leader]"
+Success! Data written to: k
+# 18:50:18.842 podman stop a1 (SIGTERM)
+# 18:50:19.146 start with -node-id B on the same data
+  state: running exit 0
+  node-id file: (absent)
+  [data dir: raft serf server_metadata.json ]
+  Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (No cluster leader)
+  Error listing nodes: Unexpected response code: 500 (No cluster leader)
+  a2 |                Node ID: '00000000-0000-4000-8000-0000000000bb'
+  a2 | 2026-12-23T18:50:19.410Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+  a2 | 2026-12-23T18:50:19.421Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.253.11:8300 [Follower]" leader-address= leader-id=
+  a2 | 2026-12-23T18:50:19.422Z [WARN]  agent.server.serf.wan: serf: Failed to re-join any previously known node
+  a2 | 2026-12-23T18:50:19.422Z [WARN]  agent.server.serf.lan: serf: Failed to re-join any previously known node
+  a2 | 2026-12-23T18:50:19.423Z [INFO]  agent.server: Adding LAN server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  a2 | 2026-12-23T18:50:27.993Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No cluster leader"
+  a2 | 2026-12-23T18:50:29.170Z [WARN]  agent.server.raft: heartbeat timeout reached, not part of a stable configuration or a non-voter, not triggering a leader election
+  a2 | 2026-12-23T18:50:44.658Z [ERROR] agent.http: Request error: method=GET url=/v1/operator/raft/configuration from=[::1]:53212 error="No cluster leader"
+  a2 | 2026-12-23T18:50:54.472Z [ERROR] agent.http: Request error: method=GET url=/v1/catalog/nodes from=[::1]:55470 error="No cluster leader"
+# 18:51:02.866   kv: Error querying Consul agent: Unexpected response code: 500 (No cluster leader)
+# 18:51:02.868 podman stop a2 (SIGTERM)
+# 18:51:03.229 start with no -node-id
+  state: running exit 0
+  node-id file: 5628543a-c45f-424d-e02e-7a56d1a522aa  [data dir: node-id raft serf server_metadata.json ]
+  Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (No cluster leader)
+  Error listing nodes: Unexpected response code: 500 (No cluster leader)
+  a3 |                Node ID: '5628543a-c45f-424d-e02e-7a56d1a522aa'
+  a3 | 2026-12-23T18:51:03.550Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+  a3 | 2026-12-23T18:51:03.568Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.253.11:8300 [Follower]" leader-address= leader-id=
+  a3 | 2026-12-23T18:51:03.568Z [WARN]  agent.server.serf.wan: serf: Failed to re-join any previously known node
+  a3 | 2026-12-23T18:51:03.569Z [WARN]  agent.server.serf.lan: serf: Failed to re-join any previously known node
+  a3 | 2026-12-23T18:51:03.569Z [INFO]  agent.server: Adding LAN server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  a3 | 2026-12-23T18:51:10.290Z [WARN]  agent.server.raft: heartbeat timeout reached, not part of a stable configuration or a non-voter, not triggering a leader election
+  a3 | 2026-12-23T18:51:15.259Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No cluster leader"
+  a3 | 2026-12-23T18:51:30.817Z [ERROR] agent.http: Request error: method=GET url=/v1/operator/raft/configuration from=[::1]:40250 error="No cluster leader"
+  a3 | 2026-12-23T18:51:35.445Z [ERROR] agent: Coordinate update error: error="No cluster leader"
+  a3 | 2026-12-23T18:51:48.804Z [ERROR] agent.http: Request error: method=GET url=/v1/catalog/nodes from=[::1]:51748 error="No cluster leader"
+# 18:51:48.968 podman stop a3 (SIGTERM)
+# 18:51:49.326 === 8b one server with Raft data: generated ID, then -node-id B
+  state: running exit 0
+  node-id file: 5329c9e2-898f-235f-673a-020259a1c8ad  [data dir: node-id raft serf server_metadata.json ]
+  Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By
+  solo  5329c9e2-898f-235f-673a-020259a1c8ad  10.89.253.11:8300  leader  true   3             19            -
+  Node  ID                                    Address       DC        TaggedAddresses                                                         
+  solo  5329c9e2-898f-235f-673a-020259a1c8ad  10.89.253.11  unsu-ref  lan=10.89.253.11, lan_ipv4=10.89.253.11, wan=10.89.253.11, wan_ipv4=10.8
+  b1 |                Node ID: '5329c9e2-898f-235f-673a-020259a1c8ad'
+  b1 | 2026-12-23T18:51:49.725Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+  b1 | 2026-12-23T18:51:49.780Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.253.11:8300 [Follower]" leader-address= leader-id=
+  b1 | 2026-12-23T18:51:49.782Z [INFO]  agent.server: Adding LAN server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  b1 | 2026-12-23T18:51:55.834Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+  b1 | 2026-12-23T18:51:55.834Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.253.11:8300 [Candidate]" term=2
+  b1 | 2026-12-23T18:51:55.834Z [INFO]  agent.server.raft: pre-vote successful, starting election: term=2 tally=1 refused=0 votesNeeded=1
+  b1 | 2026-12-23T18:51:55.842Z [INFO]  agent.server.raft: election won: term=2 tally=1
+  b1 | 2026-12-23T18:51:55.842Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.253.11:8300 [Leader]"
+Success! Data written to: k
+# 18:52:05.705 podman stop b1 (SIGTERM)
+  state: running exit 0
+  node-id file: 5329c9e2-898f-235f-673a-020259a1c8ad  [data dir: node-id raft serf server_metadata.json ]
+  Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (No cluster leader)
+  Error listing nodes: Unexpected response code: 500 (No cluster leader)
+  b2 |                Node ID: '00000000-0000-4000-8000-0000000000bb'
+  b2 | 2026-12-23T18:52:06.480Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+  b2 | 2026-12-23T18:52:06.490Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.253.11:8300 [Follower]" leader-address= leader-id=
+  b2 | 2026-12-23T18:52:06.490Z [WARN]  agent.server.serf.wan: serf: Failed to re-join any previously known node
+  b2 | 2026-12-23T18:52:06.490Z [WARN]  agent.server.serf.lan: serf: Failed to re-join any previously known node
+  b2 | 2026-12-23T18:52:06.491Z [INFO]  agent.server: Adding LAN server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  b2 | 2026-12-23T18:52:15.029Z [WARN]  agent.server.raft: heartbeat timeout reached, not part of a stable configuration or a non-voter, not triggering a leader election
+  b2 | 2026-12-23T18:52:16.817Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No cluster leader"
+  b2 | 2026-12-23T18:52:32.466Z [ERROR] agent.http: Request error: method=GET url=/v1/operator/raft/configuration from=[::1]:58036 error="No cluster leader"
+  b2 | 2026-12-23T18:52:42.770Z [ERROR] agent.http: Request error: method=GET url=/v1/catalog/nodes from=[::1]:55540 error="No cluster leader"
+# 18:52:51.820   kv: Error querying Consul agent: Unexpected response code: 500 (No cluster leader)
+# 18:52:51.823 podman stop b2 (SIGTERM)
+# 18:52:57.220 start with no -node-id again
+  state: running exit 0
+  node-id file: 5329c9e2-898f-235f-673a-020259a1c8ad  [data dir: node-id raft serf server_metadata.json ]
+  Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By
+  solo  5329c9e2-898f-235f-673a-020259a1c8ad  10.89.253.11:8300  leader  true   3             25            -
+  Node  ID                                    Address       DC        TaggedAddresses                                                         
+  solo  5329c9e2-898f-235f-673a-020259a1c8ad  10.89.253.11  unsu-ref  lan=10.89.253.11, lan_ipv4=10.89.253.11, wan=10.89.253.11, wan_ipv4=10.8
+  b3 |                Node ID: '5329c9e2-898f-235f-673a-020259a1c8ad'
+  b3 | 2026-12-23T18:52:57.843Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+  b3 | 2026-12-23T18:52:57.864Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.253.11:8300 [Follower]" leader-address= leader-id=
+  b3 | 2026-12-23T18:52:57.866Z [WARN]  agent.server.serf.wan: serf: Failed to re-join any previously known node
+  b3 | 2026-12-23T18:52:57.866Z [WARN]  agent.server.serf.lan: serf: Failed to re-join any previously known node
+  b3 | 2026-12-23T18:52:57.866Z [INFO]  agent.server: Adding LAN server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  b3 | 2026-12-23T18:53:04.040Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+  b3 | 2026-12-23T18:53:04.040Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.253.11:8300 [Candidate]" term=3
+  b3 | 2026-12-23T18:53:04.040Z [INFO]  agent.server.raft: pre-vote successful, starting election: term=3 tally=1 refused=0 votesNeeded=1
+  b3 | 2026-12-23T18:53:04.046Z [INFO]  agent.server.raft: election won: term=3 tally=1
+  b3 | 2026-12-23T18:53:04.046Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.253.11:8300 [Leader]"
+# 18:53:16.237   kv: v1
+# 18:53:16.238 podman stop b3 (SIGTERM)
+# 18:53:16.997 === 8c one server whose raft/ directory is removed, node-id kept: -node-id A, then B
+  state: running exit 0
+  node-id file: (absent)
+  [data dir: raft serf server_metadata.json ]
+  Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By
+  solo  00000000-0000-4000-8000-0000000000aa  10.89.253.11:8300  leader  true   3             19            -
+  Node  ID                                    Address       DC        TaggedAddresses                                                         
+  solo  00000000-0000-4000-8000-0000000000aa  10.89.253.11  unsu-ref  lan=10.89.253.11, lan_ipv4=10.89.253.11, wan=10.89.253.11, wan_ipv4=10.8
+  c1 |                Node ID: '00000000-0000-4000-8000-0000000000aa'
+  c1 | 2026-12-23T18:53:17.339Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+  c1 | 2026-12-23T18:53:17.398Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.253.11:8300 [Follower]" leader-address= leader-id=
+  c1 | 2026-12-23T18:53:17.399Z [INFO]  agent.server: Adding LAN server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  c1 | 2026-12-23T18:53:25.084Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No cluster leader"
+  c1 | 2026-12-23T18:53:27.326Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+  c1 | 2026-12-23T18:53:27.327Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.253.11:8300 [Candidate]" term=2
+  c1 | 2026-12-23T18:53:27.327Z [INFO]  agent.server.raft: pre-vote successful, starting election: term=2 tally=1 refused=0 votesNeeded=1
+  c1 | 2026-12-23T18:53:27.348Z [INFO]  agent.server.raft: election won: term=2 tally=1
+  c1 | 2026-12-23T18:53:27.348Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.253.11:8300 [Leader]"
+  c1 | 2026-12-23T18:53:27.401Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+Success! Data written to: k
+# 18:53:33.560 podman stop c1 (SIGTERM)
+raft
+serf
+server_metadata.json
+after rm:
+serf
+server_metadata.json
+  state: running exit 0
+  node-id file: (absent)
+  [data dir: raft serf server_metadata.json ]
+  Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By
+  solo  00000000-0000-4000-8000-0000000000bb  10.89.253.11:8300  leader  true   3             19            -
+  Node  ID                                    Address       DC        TaggedAddresses                                                         
+  solo  00000000-0000-4000-8000-0000000000bb  10.89.253.11  unsu-ref  lan=10.89.253.11, lan_ipv4=10.89.253.11, wan=10.89.253.11, wan_ipv4=10.8
+  c2 |                Node ID: '00000000-0000-4000-8000-0000000000bb'
+  c2 | 2026-12-23T18:53:34.598Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+  c2 | 2026-12-23T18:53:34.681Z [INFO]  agent.server.raft: entering follower state: follower="Node at 10.89.253.11:8300 [Follower]" leader-address= leader-id=
+  c2 | 2026-12-23T18:53:34.681Z [WARN]  agent.server.serf.wan: serf: Failed to re-join any previously known node
+  c2 | 2026-12-23T18:53:34.681Z [WARN]  agent.server.serf.lan: serf: Failed to re-join any previously known node
+  c2 | 2026-12-23T18:53:34.682Z [INFO]  agent.server: Adding LAN server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  c2 | 2026-12-23T18:53:41.438Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+  c2 | 2026-12-23T18:53:41.438Z [INFO]  agent.server.raft: entering candidate state: node="Node at 10.89.253.11:8300 [Candidate]" term=2
+  c2 | 2026-12-23T18:53:41.438Z [INFO]  agent.server.raft: pre-vote successful, starting election: term=2 tally=1 refused=0 votesNeeded=1
+  c2 | 2026-12-23T18:53:41.445Z [INFO]  agent.server.raft: election won: term=2 tally=1
+  c2 | 2026-12-23T18:53:41.445Z [INFO]  agent.server.raft: entering leader state: leader="Node at 10.89.253.11:8300 [Leader]"
+# 18:53:54.245   kv: Error! No key exists at: k
+# 18:53:54.246 podman stop c2 (SIGTERM)

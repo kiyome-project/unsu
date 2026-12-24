@@ -14,8 +14,8 @@ use std::cell::Cell;
 use unsu_state::{Data, KvRead, Snapshot, Store, Table, WatchKey, write};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, HealthCheck, KVSRequest, Node, NodeService, Session, TxnCheckOp, TxnError, TxnKVOp,
-    TxnNodeOp, TxnOp, TxnRequest, TxnResult, TxnServiceOp, TxnSessionOp,
+    DirEntry, HealthCheck, KVSRequest, Node, NodeService, RegisterRequest, Session, TxnCheckOp,
+    TxnError, TxnKVOp, TxnNodeOp, TxnOp, TxnRequest, TxnResult, TxnServiceOp, TxnSessionOp,
 };
 
 fn kv(verb: &str, key: &str, value: Option<&str>, index: u64) -> TxnOp {
@@ -721,4 +721,32 @@ fn a_node_set_needs_a_name_and_no_address() {
     set.node.as_mut().unwrap().node.address = String::new();
     let (_, snap) = run(&mut store, 2, vec![set]).unwrap();
     assert_eq!(snap.node("bare").unwrap().address, "");
+}
+
+// req: TXN-001, CAT-001
+#[test]
+fn txn_text_has_no_prefix() {
+    // server.md §5.6, `X-f`; `Catalog.Register` puts `failed inserting node: ` before the text.
+    let set = |id: &str| {
+        let mut op = node("set", "n1");
+        op.node.as_mut().unwrap().node.id = id.into();
+        op
+    };
+    let mut store = Store::new();
+    let serf_health = check("set", "n1", "serfHealth", "");
+    run(&mut store, 1, vec![set("i-old"), serf_health]).unwrap();
+    let text = "Error while renaming Node ID: \"i-new\": Node name n1 is reserved by node i-old \
+                with name n1 (192.0.2.70)";
+    let err = run(&mut store, 2, vec![set("i-new")]).unwrap_err();
+    assert_eq!(what(&err), [(0, text)]);
+    let err = write(&mut store, 2)
+        .unwrap()
+        .ensure_registration(&RegisterRequest {
+            node: "n1".into(),
+            id: "i-new".into(),
+            address: "192.0.2.71".into(),
+            ..RegisterRequest::default()
+        })
+        .unwrap_err();
+    assert_eq!(err.to_string(), format!("failed inserting node: {text}"));
 }

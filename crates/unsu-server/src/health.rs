@@ -33,6 +33,7 @@ use unsu_structs::{AutopilotConfig, RaftStats};
 
 use crate::Server;
 use crate::gossip::MemberView;
+use crate::group::Groups;
 use crate::leader::Members;
 use crate::reconcile::{ServerMember, server_member};
 
@@ -79,14 +80,25 @@ pub(crate) struct Stats {
     pub(crate) last_term: u64,
 }
 
-/// A `Status.RaftStats` reply decoded within [`STATS_MAX_ELEMENTS`]; `None` when it does not
-/// decode or its `LastContact` is not a Go duration (ruling M4d-Q53): `"never"` is none.
-pub(crate) fn parse_stats(body: &[u8]) -> Option<Stats> {
+// unsu texts: why a reply gives no figures.
+const UNPARSABLE: &str = "unparsable Status.RaftStats reply";
+const UNHEARD: &str = "it has not heard from a leader yet";
+
+/// A `Status.RaftStats` reply decoded within [`STATS_MAX_ELEMENTS`]: its figures (ruling
+/// M4d-Q53).
+///
+/// # Errors
+/// [`UNHEARD`] when its `LastContact` is `never` (`rpc.md` §9.19), as before a server's first frame
+/// from a leader; [`UNPARSABLE`] when it is no Go duration, or the reply does not decode.
+pub(crate) fn parse_stats(body: &[u8]) -> Result<Stats, &'static str> {
     let mut opts = Options::consul();
     opts.max_elements = Some(STATS_MAX_ELEMENTS);
-    let r: RaftStats = kiyome_codec::from_slice_with(body, opts).ok()?;
-    Some(Stats {
-        last_contact_ns: parse_go_signed(&r.last_contact).ok()?,
+    let r: RaftStats = kiyome_codec::from_slice_with(body, opts).map_err(|_| UNPARSABLE)?;
+    if r.last_contact == "never" {
+        return Err(UNHEARD);
+    }
+    Ok(Stats {
+        last_contact_ns: parse_go_signed(&r.last_contact).map_err(|_| UNPARSABLE)?,
         last_index: r.last_index,
         last_term: r.last_term,
     })
@@ -129,10 +141,11 @@ impl SerfState {
 /// alive or leaving is [`SerfState::Alive`] (`server.md` §9.1), failed [`SerfState::Failed`];
 /// only a left one there is [`SerfState::Left`]; none is [`SerfState::Unknown`] with no name.
 /// Several there (a renamed node before the old name is reaped): alive before failed before
-/// left, whatever their order.
+/// left, whatever their order. A server of another group is not there (ruling M4d-Q97).
 pub(crate) fn serf_state(
     members: &[MemberView],
     dc: &str,
+    groups: &Groups,
     id: u128,
     addr: &str,
 ) -> (SerfState, String) {
@@ -152,7 +165,7 @@ pub(crate) fn serf_state(
         else {
             continue;
         };
-        if mid != id || maddr != addr {
+        if mid != id || maddr != addr || groups.stranger(m) {
             continue;
         }
         let state = match m.status {
@@ -170,8 +183,40 @@ pub(crate) fn serf_state(
     })
 }
 
+/// Whether another server than node `id` of this group answers at `addr`: `members` show a live one
+/// there, with another node ID or of another group, and not node `id` itself (ruling M4d-Q97).
+fn answered_by_another(
+    members: &[MemberView],
+    dc: &str,
+    groups: &Groups,
+    id: u128,
+    addr: &str,
+) -> bool {
+    let mut another = false;
+    for m in members {
+        let Some(ServerMember::Unsu {
+            id: mid,
+            addr: maddr,
+            ..
+        }) = server_member(m, dc)
+        else {
+            continue;
+        };
+        let alive = matches!(m.status, MemberStatus::Alive | MemberStatus::Leaving);
+        if !alive || maddr != addr {
+            continue;
+        }
+        if mid == id && !groups.stranger(m) {
+            return false;
+        }
+        another = true;
+    }
+    another
+}
+
 /// One server's health (`rpc.md` §9.17 w).
 #[derive(Debug, Clone)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts")]
 pub(crate) struct ServerHealth {
     pub(crate) id: u128,
     /// Its LAN member name; empty when there is none (ruling M4d-Q53).
@@ -183,6 +228,8 @@ pub(crate) struct ServerHealth {
     /// This tick's figures, which its health is judged on; `None` when its poll failed or its
     /// reply did not parse (ruling M4d-Q53).
     pub(crate) stats: Option<Stats>,
+    /// It answered this tick's poll, but has not heard from a leader yet, so it has no `stats`.
+    pub(crate) unheard: bool,
     /// The last figures it answered with, which the replies show: a dead server keeps them; 0
     /// before any (`fixtures/server/m4d2/logs/bc-1.txt`, `bc-2.txt`).
     pub(crate) last: Stats,
@@ -377,7 +424,7 @@ pub(crate) fn go_now(clock: &dyn Clock) -> GoTime {
 /// not yet assessed, and the leader's `(LastIndex, LastTerm)` if known.
 async fn tick(
     view: &View,
-    members: &[MemberView],
+    (members, groups): (&[MemberView], &Groups),
     dc: &str,
     poll: &Arc<dyn Poll>,
     clock: &Arc<dyn Clock>,
@@ -413,15 +460,20 @@ async fn tick(
     }
     let mut servers = Vec::with_capacity(view.nodes.len());
     for n in &view.nodes {
-        let (serf, name) = serf_state(members, dc, n.id, &n.addr);
+        let (serf, name) = serf_state(members, dc, groups, n.id, &n.addr);
+        let mut unheard = false;
         let stats = if n.id == view.me {
             Some(view.own)
         } else {
             let got = match replies.remove(&n.id) {
-                Some(Ok(body)) => {
+                Some(Ok(_)) if answered_by_another(members, dc, groups, n.id, &n.addr) => {
                     // unsu text
-                    parse_stats(&body).ok_or_else(|| "unparsable Status.RaftStats reply".into())
+                    Err("another server answers at its address".into())
                 }
+                Some(Ok(body)) => parse_stats(&body).map_err(|e| {
+                    unheard = e == UNHEARD;
+                    e.to_owned()
+                }),
                 Some(Err(e)) => Err(e.to_string()),
                 // Its task did not finish (it does not panic).
                 None => Err(CallError::Timeout.to_string()),
@@ -448,6 +500,7 @@ async fn tick(
             leader: view.leader == Some(n.id),
             serf,
             stats,
+            unheard,
             last: Stats::default(),
             healthy: false,
             stable_since: GoTime::default(),
@@ -478,7 +531,16 @@ pub(crate) async fn health_loop(
     loop {
         let view = server.view();
         let members = lan.members();
-        let ticked = tick(&view, &members, &dc, &poll, &clock, interval, &mut failing);
+        let groups = server.groups(&members);
+        let ticked = tick(
+            &view,
+            (&members, &groups),
+            &dc,
+            &poll,
+            &clock,
+            interval,
+            &mut failing,
+        );
         let Some((servers, lead)) = stop.run_until_cancelled(ticked).await else {
             return;
         };
@@ -512,6 +574,7 @@ mod tests {
     use unsu_structs::go::duration::parse_go;
 
     use super::*;
+    use crate::autopilot::{Steps, removals};
     use crate::endpoints::autopilot_defaults;
     use crate::server::last_contact_text;
     use crate::support::capture;
@@ -560,6 +623,7 @@ mod tests {
             leader: false,
             serf: SerfState::Alive,
             stats,
+            unheard: false,
             last: Stats::default(),
             healthy: false,
             stable_since: GoTime::default(),
@@ -689,9 +753,18 @@ mod tests {
         poll: &Arc<Scripted>,
         failing: &mut BTreeSet<u128>,
     ) -> (Vec<ServerHealth>, Option<(u64, u64)>) {
+        tick_with(view, (members, &Groups::default()), poll, failing).await
+    }
+
+    async fn tick_with(
+        view: &View,
+        lan: (&[MemberView], &Groups),
+        poll: &Arc<Scripted>,
+        failing: &mut BTreeSet<u128>,
+    ) -> (Vec<ServerHealth>, Option<(u64, u64)>) {
         let clock: Arc<dyn Clock> = Arc::new(FakeClock::default());
         let poll = Arc::clone(poll) as Arc<dyn Poll>;
-        tick(view, members, DC, &poll, &clock, HEALTH_INTERVAL, failing).await
+        tick(view, lan, DC, &poll, &clock, HEALTH_INTERVAL, failing).await
     }
 
     // req: RFT-005
@@ -741,9 +814,9 @@ mod tests {
         // rpc.md §9.19: the last reply of run a-2 is the follower's, `6.747239ms`.
         let replies = recorded("m4d/logs/a-2.txt");
         let follower = replies.last().unwrap().clone();
-        assert_eq!(parse_stats(&follower), Some(stats(6_747_239, 26, 2)));
+        assert_eq!(parse_stats(&follower), Ok(stats(6_747_239, 26, 2)));
         // Every recorded reply parses.
-        assert!(replies.iter().all(|r| parse_stats(r).is_some()));
+        assert!(replies.iter().all(|r| parse_stats(r).is_ok()));
         let poll = Arc::new(Scripted::default());
         poll.answer("10.0.0.2:8300", vec![Ok(follower)]);
         let members = [
@@ -798,7 +871,7 @@ mod tests {
         let unbounded: RaftStats = kiyome_codec::from_slice_with(&wide, Options::consul()).unwrap();
         assert_eq!(unbounded.last_contact, "0");
         for reply in [soon, integer, wide] {
-            assert_eq!(parse_stats(&reply), None, "{reply:x?}");
+            assert_eq!(parse_stats(&reply), Err(UNPARSABLE), "{reply:x?}");
             let poll = Arc::new(Scripted::default());
             poll.answer("10.0.0.2:8300", vec![Ok(reply)]);
             let members = [
@@ -933,16 +1006,23 @@ mod tests {
     fn serf_state_matches_id_and_address() {
         let at = |status| [member("s2", 2, "10.0.0.2", status)];
         let addr = "10.0.0.2:8300";
+        let ours = Groups::default();
         let alive = (SerfState::Alive, "s2".to_owned());
-        assert_eq!(serf_state(&at(MemberStatus::Alive), DC, 2, addr), alive);
-        // server.md §9.1: leaving counts as alive.
-        assert_eq!(serf_state(&at(MemberStatus::Leaving), DC, 2, addr), alive);
         assert_eq!(
-            serf_state(&at(MemberStatus::Failed), DC, 2, addr),
+            serf_state(&at(MemberStatus::Alive), DC, &ours, 2, addr),
+            alive
+        );
+        // server.md §9.1: leaving counts as alive.
+        assert_eq!(
+            serf_state(&at(MemberStatus::Leaving), DC, &ours, 2, addr),
+            alive
+        );
+        assert_eq!(
+            serf_state(&at(MemberStatus::Failed), DC, &ours, 2, addr),
             (SerfState::Failed, "s2".to_owned())
         );
         assert_eq!(
-            serf_state(&at(MemberStatus::Left), DC, 2, addr),
+            serf_state(&at(MemberStatus::Left), DC, &ours, 2, addr),
             (SerfState::Left, "s2".to_owned())
         );
         // A left member beside a live one with the same ID and address: the live one.
@@ -950,33 +1030,36 @@ mod tests {
             member("old", 2, "10.0.0.2", MemberStatus::Left),
             member("s2", 2, "10.0.0.2", MemberStatus::Alive),
         ];
-        assert_eq!(serf_state(&both, DC, 2, addr), alive);
+        assert_eq!(serf_state(&both, DC, &ours, 2, addr), alive);
         // A stale failed member beside a live one (a renamed node): the live one, in either
         // order.
         let mut renamed = [
             member("old", 2, "10.0.0.2", MemberStatus::Failed),
             member("s2", 2, "10.0.0.2", MemberStatus::Alive),
         ];
-        assert_eq!(serf_state(&renamed, DC, 2, addr), alive);
+        assert_eq!(serf_state(&renamed, DC, &ours, 2, addr), alive);
         renamed.reverse();
-        assert_eq!(serf_state(&renamed, DC, 2, addr), alive);
+        assert_eq!(serf_state(&renamed, DC, &ours, 2, addr), alive);
         let mut gone = [
             member("old", 2, "10.0.0.2", MemberStatus::Left),
             member("s2", 2, "10.0.0.2", MemberStatus::Failed),
         ];
         let failed = (SerfState::Failed, "s2".to_owned());
-        assert_eq!(serf_state(&gone, DC, 2, addr), failed);
+        assert_eq!(serf_state(&gone, DC, &ours, 2, addr), failed);
         gone.reverse();
-        assert_eq!(serf_state(&gone, DC, 2, addr), failed);
+        assert_eq!(serf_state(&gone, DC, &ours, 2, addr), failed);
         // ruling M4d-Q44: a server that moved is unknown at its old address; another ID too.
         let unknown = (SerfState::Unknown, String::new());
         assert_eq!(
-            serf_state(&at(MemberStatus::Alive), DC, 2, "10.0.0.9:8300"),
+            serf_state(&at(MemberStatus::Alive), DC, &ours, 2, "10.0.0.9:8300"),
             unknown
         );
-        assert_eq!(serf_state(&at(MemberStatus::Alive), DC, 3, addr), unknown);
         assert_eq!(
-            serf_state(&at(MemberStatus::Alive), "dc2", 2, addr),
+            serf_state(&at(MemberStatus::Alive), DC, &ours, 3, addr),
+            unknown
+        );
+        assert_eq!(
+            serf_state(&at(MemberStatus::Alive), "dc2", &ours, 2, addr),
             unknown
         );
         // gossip.md §13.1; http-api.md §7.4.
@@ -991,6 +1074,113 @@ mod tests {
             codes.map(SerfState::node_status),
             ["alive", "failed", "left", "unknown"]
         );
+    }
+
+    /// Member `name` as [`member`], with the group tag `tag`.
+    fn grouped(name: &str, id: u128, ip: &str, status: MemberStatus, tag: &str) -> MemberView {
+        let mut m = member(name, id, ip, status);
+        m.tags.insert(crate::gossip::GROUP_TAG.into(), tag.into());
+        m
+    }
+
+    /// The groups as a server of `6161..` sees them, `strangers` counted as members of another.
+    fn groups(own: bool, strangers: &[&str]) -> Groups {
+        Groups {
+            own: own.then_some([0x61; 16]),
+            strangers: strangers.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    // req: RFT-005
+    #[tokio::test]
+    async fn foreign_member_does_not_count_for_the_entry_at_its_address() {
+        // ruling: M4d-Q97.
+        let (alive, failed) = (MemberStatus::Alive, MemberStatus::Failed);
+        let (ours, theirs) = ("61".repeat(16), "72".repeat(16));
+        let (at, elsewhere) = ("10.0.0.2", "10.0.0.9");
+        let follower = recorded("m4d/logs/a-2.txt").pop().unwrap();
+        let s2 = |status| grouped("s2", 2, at, status, &ours);
+        let x = |id, ip, status| grouped("x", id, ip, status, &theirs);
+        let up = SerfState::Alive;
+        let (down, unknown) = (SerfState::Failed, SerfState::Unknown);
+        for (what, members, strangers, serf, counts) in [
+            ("itself", vec![s2(alive)], vec![], up, true),
+            (
+                "failed, but it answers",
+                vec![s2(failed)],
+                vec![],
+                down,
+                true,
+            ),
+            ("nobody", vec![], vec![], unknown, true),
+            (
+                "rebuilt, old ID",
+                vec![x(2, at, alive)],
+                vec!["x"],
+                unknown,
+                false,
+            ),
+            // A tag that does not last changes nothing.
+            ("for a moment", vec![x(2, at, alive)], vec![], up, true),
+            (
+                "rebuilt, new ID",
+                vec![x(7, at, alive)],
+                vec!["x"],
+                unknown,
+                false,
+            ),
+            // A new server of this group has another node ID too.
+            (
+                "new ID",
+                vec![member("s2", 7, at, alive)],
+                vec![],
+                unknown,
+                false,
+            ),
+            (
+                "new ID, old name failed",
+                vec![member("n", 7, at, alive), s2(failed)],
+                vec![],
+                down,
+                false,
+            ),
+            // What claims the address of a live server does not take its answer.
+            (
+                "a claim",
+                vec![x(7, at, alive), s2(alive)],
+                vec!["x"],
+                up,
+                true,
+            ),
+            (
+                "its ID elsewhere",
+                vec![x(2, elsewhere, alive), s2(alive)],
+                vec!["x"],
+                up,
+                true,
+            ),
+            (
+                "a dead stranger",
+                vec![x(2, at, failed)],
+                vec!["x"],
+                unknown,
+                true,
+            ),
+        ] {
+            for reversed in [false, true] {
+                let mut members = members.clone();
+                if reversed {
+                    members.reverse();
+                }
+                let poll = Arc::new(Scripted::default());
+                poll.answer("10.0.0.2:8300", vec![Ok(follower.clone())]);
+                let view = view(2, 1, Some(1), stats(0, 10, 2));
+                let lan = (&*members, &groups(true, &strangers));
+                let (servers, _) = tick_with(&view, lan, &poll, &mut BTreeSet::new()).await;
+                let got = (servers[1].serf, servers[1].stats.is_some());
+                assert_eq!(got, (serf, counts), "{what}");
+            }
+        }
     }
 
     // req: RFT-005
@@ -1100,7 +1290,7 @@ mod tests {
                 let mut failing = BTreeSet::from([41, 99]);
                 let ticked = tick(
                     &v,
-                    &members,
+                    (&members, &Groups::default()),
                     DC,
                     &poll,
                     &clock,
@@ -1151,7 +1341,7 @@ mod tests {
                 let mut failing = BTreeSet::new();
                 tick(
                     &v,
-                    &[],
+                    (&[], &Groups::default()),
                     DC,
                     &poll,
                     &clock,
@@ -1170,6 +1360,65 @@ mod tests {
         let (servers, _) = task.await.unwrap();
         assert_eq!(servers[1].stats, None);
         assert_eq!(poll.called().len(), 1);
+    }
+
+    // req: RFT-005, RFT-004
+    #[tokio::test]
+    async fn a_server_that_heard_from_no_leader_answers_and_is_unhealthy() {
+        // A voter that just restarted, before the leader's first frame and before gossip shows it
+        // alive again: rulings M4d-Q72, Q83 keep a voter that answers.
+        let nodes = (1..=3).map(|id| {
+            let status = if id == 3 {
+                MemberStatus::Failed
+            } else {
+                MemberStatus::Alive
+            };
+            member(&format!("s{id}"), id, &format!("10.0.0.{id}"), status)
+        });
+        let members: Vec<_> = nodes.collect();
+        let own = stats(0, 26, 2);
+        let v = view(3, 1, Some(1), own);
+        let ok = recorded("m4d/logs/a-2.txt").pop().unwrap();
+        // rpc.md §9.19: the reply of a server that has never heard from a leader.
+        let mut never = b"\x83\xabLastContact\xa5never\xa9LastIndex\x00\xa8LastTerm\x00".to_vec();
+        for (kept, reply) in [
+            (true, never.clone()),
+            (false, {
+                never[13] = 0xa4;
+                never.remove(14);
+                never
+            }),
+        ] {
+            let poll = Arc::new(Scripted::default());
+            poll.answer("10.0.0.2:8300", vec![Ok(ok.clone())]);
+            poll.answer("10.0.0.3:8300", vec![Ok(reply)]);
+            let logs = capture::Logs::default();
+            let guard = tracing::subscriber::set_default(logs.clone());
+            let (servers, lead) = tick_once(&v, &members, &poll, &mut BTreeSet::new()).await;
+            drop(guard);
+            let config = autopilot_defaults();
+            let state = assess(
+                &HealthState::default(),
+                servers,
+                lead,
+                &config,
+                at(0),
+                Duration::ZERO,
+            );
+            let healthy: Vec<_> = state.servers.iter().map(|s| s.healthy).collect();
+            assert_eq!(healthy, [true, true, false]);
+            let voters = BTreeSet::from([1, 2, 3]);
+            let gone = removals(&state, 1, &voters, &config, Steps::All).remove;
+            assert_eq!(gone.is_empty(), kept, "{gone:?}");
+            let lines = logs.lines();
+            let said = |text: &str| lines.iter().any(|l| l.contains(text));
+            assert_eq!(
+                said("it has not heard from a leader yet"),
+                kept,
+                "{lines:?}"
+            );
+            assert_eq!(said("unparsable"), !kept, "{lines:?}");
+        }
     }
 
     // req: RFT-005

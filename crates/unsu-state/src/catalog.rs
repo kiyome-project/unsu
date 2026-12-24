@@ -15,28 +15,89 @@ use crate::table::{IndexKey, Table};
 use crate::watch::WatchKey;
 
 /// Primary keys filed under `group` in `index`, in key order.
-fn members<'a>(index: &'a Index, group: &'a str) -> impl Iterator<Item = &'a Key> + 'a {
+fn members(index: &Index, group: String) -> impl Iterator<Item = &Key> {
     index
-        .range((group.to_owned(), Key::default())..)
-        .take_while(move |(g, _)| g == group)
+        .range((group.clone(), Key::default())..)
+        .take_while(move |(g, _)| *g == group)
         .map(|(_, k)| k)
 }
 
 /// Values of a `(node, ID)` map for one node, by ID.
-fn of_node<'a, V>(map: &'a imbl::OrdMap<Key, V>, node: &'a str) -> impl Iterator<Item = &'a V> + 'a
+fn of_node<'a, V>(
+    map: &'a imbl::OrdMap<Key, V>,
+    node: &str,
+) -> impl Iterator<Item = &'a V> + use<'a, V>
 where
     V: Clone,
 {
-    map.range((node.to_owned(), String::new())..)
-        .take_while(move |((n, _), _)| n == node)
+    let node = node_key(node);
+    map.range((node.clone(), String::new())..)
+        .take_while(move |((n, _), _)| *n == node)
         .map(|(_, v)| v)
 }
 
 /// The check status that invalidates the sessions using the check.
 pub(crate) const CRITICAL: &str = "critical";
 
+/// The check that keeps its node's ID while it is not critical (`server.md` §5.6).
+const SERF_HEALTH: &str = "serfHealth";
+
+/// Each character of `text` in lower case, alone and as one character: only `İ` has more.
+fn lower(text: &str) -> impl Iterator<Item = char> {
+    text.chars().map(|c| c.to_lowercase().next().unwrap_or(c))
+}
+
+/// The bytes of [`fold`]'s result, which can be more or fewer than those of `text`.
+pub(crate) fn fold_len(text: &str) -> usize {
+    if text.is_ascii() {
+        text.len()
+    } else {
+        lower(text).map(char::len_utf8).sum()
+    }
+}
+
+/// `text` as a key that is the same for every spelling of it.
+///
+/// Consul compares node names, node IDs, service IDs, service names (in lookups) and check IDs
+/// character by character in lower case (`server.md` §5.6, NI-M, NI-F, `index-{1,2}.txt`;
+/// rulings M4d-Q90, Q111): `É` is `é`, `Σ` is `σ` but not `ς`.
+///
+/// The table of cases comes with the Rust toolchain. Replicated semantics: servers whose tables
+/// differ hold different states, so a toolchain with another Unicode version
+/// (`char::UNICODE_VERSION`) needs a migration plan, as a log-format change does (M4c-Q11).
+#[must_use]
+pub fn fold(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    // Exactly as long as `restore.rs` counts it.
+    let mut key = String::with_capacity(fold_len(text));
+    key.extend(lower(text));
+    key
+}
+
+/// Whether [`fold`] makes one key of `a` and `b`; allocates nothing.
+#[must_use]
+pub fn folds_equal(a: &str, b: &str) -> bool {
+    a == b || lower(a).eq(lower(b))
+}
+
+/// The key of the node `name`: names that differ only in case are one node (`server.md` §5.6;
+/// ruling M4d-Q90). The lower case is that of each character alone, from the table of the Rust
+/// toolchain: a toolchain with another Unicode version changes replicated semantics.
+#[must_use]
+pub fn node_key(name: &str) -> String {
+    fold(name)
+}
+
+/// The key of the service or check `id` of `node`.
 pub(crate) fn key(node: &str, id: &str) -> Key {
-    (node.to_owned(), id.to_owned())
+    (node_key(node), fold(id))
+}
+
+/// The key of a node's session or coordinate: a session ID and a segment are compared as they are.
+pub(crate) fn exact_key(node: &str, rest: &str) -> Key {
+    (node_key(node), rest.to_owned())
 }
 
 /// The ID a service is stored under.
@@ -119,10 +180,23 @@ pub(crate) fn stamp<T: Indexed>(new: &mut T, old: Option<&T>, index: u64) -> boo
 }
 
 impl Data {
-    /// The node with this name.
+    /// The node with this name, in any spelling, as in every read by node ([`node_key`]).
     #[must_use]
     pub fn node(&self, name: &str) -> Option<&Arc<Node>> {
-        self.nodes.get(name)
+        self.nodes.get(&node_key(name))
+    }
+
+    /// The node that holds `id`, in any spelling (`server.md` §5.6); none for an empty one.
+    #[must_use]
+    pub fn node_by_id(&self, id: &str) -> Option<&Arc<Node>> {
+        self.nodes.get(self.nodes_by_id.get(&fold(id))?)
+    }
+
+    /// The node other than the one with key `node` that holds the ID with key `id`; none for an
+    /// empty `id`.
+    pub(crate) fn other_holder(&self, id: &str, node: &str) -> Option<&Arc<Node>> {
+        let holder = self.nodes_by_id.get(id).filter(|n| *n != node)?;
+        self.nodes.get(holder)
     }
 
     /// All nodes, by name.
@@ -130,8 +204,9 @@ impl Data {
         self.nodes.values()
     }
 
-    /// Every service name with the union of its instances' tags, each once
-    /// in first-seen order over the instances by node then ID (as
+    /// Every service name, in each spelling that instances use (`server.md`
+    /// §5.6), with the union of those instances' tags, each once in
+    /// first-seen order over the instances by node then ID (as
     /// `catalog.json` step `services` records).
     #[must_use]
     pub fn services(&self) -> BTreeMap<&str, Vec<&str>> {
@@ -146,23 +221,21 @@ impl Data {
             .collect()
     }
 
-    /// Every service name that has an instance, in name order.
-    pub fn service_names(&self) -> impl Iterator<Item = &str> {
-        let mut last: Option<&str> = None;
-        self.services_by_name.iter().filter_map(move |(name, _)| {
-            let new = last != Some(name.as_str());
-            last = Some(name);
-            new.then_some(name.as_str())
-        })
+    /// Every service instance with its node, by node then service ID.
+    pub fn instances(&self) -> impl Iterator<Item = (&Arc<Node>, &Arc<NodeService>)> {
+        self.services
+            .iter()
+            .filter_map(|(k, s)| Some((self.nodes.get(&k.0)?, s)))
     }
 
-    /// The instances of the service `name`, each with its node, by node then
+    /// The instances of the service `name`, in any spelling, as in every read
+    /// by service name (`server.md` §5.6), each with its node, by node then
     /// service ID.
     pub fn service_nodes<'a>(
         &'a self,
-        name: &'a str,
-    ) -> impl Iterator<Item = (&'a Arc<Node>, &'a Arc<NodeService>)> + 'a {
-        members(&self.services_by_name, name)
+        name: &str,
+    ) -> impl Iterator<Item = (&'a Arc<Node>, &'a Arc<NodeService>)> + use<'a> {
+        members(&self.services_by_name, fold(name))
             .filter_map(|k| Some((self.nodes.get(&k.0)?, self.services.get(k)?)))
     }
 
@@ -177,7 +250,7 @@ impl Data {
     #[must_use]
     pub fn service_index(&self, name: &str) -> u64 {
         self.index_entries
-            .get(&IndexKey::Service(name.to_owned()))
+            .get(&IndexKey::service(name))
             .copied()
             .unwrap_or_else(|| {
                 self.index_entry(&IndexKey::ServiceKind)
@@ -199,16 +272,17 @@ impl Data {
         of_node(&self.checks, node)
     }
 
-    /// The IDs of the checks of `node` bound to `service_id` (`""` for its node checks), by
-    /// check ID.
+    /// The folded IDs of the checks of `node` bound to `service_id` (`""` for its node checks), in
+    /// order.
     fn check_ids<'a>(
         &'a self,
-        node: &'a str,
-        service_id: &'a str,
-    ) -> impl Iterator<Item = &'a String> + 'a {
+        node: &str,
+        service_id: &str,
+    ) -> impl Iterator<Item = &'a String> + use<'a> {
+        let (node, service) = key(node, service_id);
         self.checks_by_service
-            .range((node.to_owned(), service_id.to_owned(), String::new())..)
-            .take_while(move |(n, s, _)| n == node && s == service_id)
+            .range((node.clone(), service.clone(), String::new())..)
+            .take_while(move |(n, s, _)| *n == node && *s == service)
             .map(|(_, _, c)| c)
     }
 
@@ -229,10 +303,19 @@ impl Data {
             .filter_map(move |c| self.checks.get(&key(node, c)))
     }
 
-    /// The service of `node` with this ID.
+    /// The service of `node` with this ID, in any spelling (`server.md` §5.6).
     #[must_use]
     pub fn node_service(&self, node: &str, id: &str) -> Option<&Arc<NodeService>> {
         self.services.get(&key(node, id))
+    }
+
+    /// The service of `node` that a check written with the `ServiceID` `id` is bound to: only its
+    /// stored spelling names it, the one exception of `server.md` §5.6.
+    // ruling: M4d-Q111: so it is over `Txn` (recorded for `/v1/catalog/register` alone), and for a
+    // check sent with a service in another spelling than the check's `ServiceID`.
+    #[must_use]
+    pub fn service_of_check(&self, node: &str, id: &str) -> Option<&Arc<NodeService>> {
+        self.node_service(node, id).filter(|s| s.id == id)
     }
 
     /// The checks of the instances of the service `name`, by node, service
@@ -241,7 +324,7 @@ impl Data {
         &'a self,
         name: &'a str,
     ) -> impl Iterator<Item = &'a Arc<HealthCheck>> + 'a {
-        members(&self.services_by_name, name).flat_map(move |(node, sid)| {
+        members(&self.services_by_name, fold(name)).flat_map(move |(node, sid)| {
             self.check_ids(node, sid)
                 .filter_map(move |c| self.checks.get(&key(node, c)))
         })
@@ -256,7 +339,9 @@ impl Data {
         if status == "any" {
             return Box::new(self.checks.values());
         }
-        Box::new(members(&self.checks_by_status, status).filter_map(|k| self.checks.get(k)))
+        Box::new(
+            members(&self.checks_by_status, status.to_owned()).filter_map(|k| self.checks.get(k)),
+        )
     }
 }
 
@@ -271,10 +356,13 @@ impl Write<'_> {
     ///
     /// # Errors
     /// [`StateError::MissingNode`], [`StateError::MissingAddress`],
-    /// [`StateError::MissingServiceName`], [`StateError::NodeIdTaken`],
+    /// [`StateError::MissingServiceName`],
+    /// [`StateError::InsertingNode`] for a refused `ID` ([`ensure_node`](Self::ensure_node)),
     /// [`StateError::InsertingService`] for a service `Meta` over its limits, or
     /// [`StateError::UnknownServiceForCheck`] for a check whose `ServiceID`
-    /// is neither the request's service nor one on the node.
+    /// is neither the request's service nor one on the node, as each is spelled: a request whose
+    /// service is `WEB` and whose check names the stored `web` is refused too, since the service
+    /// is `WEB` by the time the check is written.
     pub fn ensure_registration(&mut self, req: &RegisterRequest) -> Result<(), StateError> {
         if req.node.is_empty() {
             return Err(StateError::MissingNode);
@@ -296,7 +384,7 @@ impl Write<'_> {
             let sid = c.service_id.as_str();
             if !sid.is_empty()
                 && service.map(service_id) != Some(sid)
-                && self.data().node_service(&req.node, sid).is_none()
+                && self.data().service_of_check(&req.node, sid).is_none()
             {
                 return Err(StateError::UnknownServiceForCheck {
                     service: sid.to_owned(),
@@ -318,7 +406,8 @@ impl Write<'_> {
                 locality: req.locality.clone(),
                 peer_name: req.peer_name.clone(),
                 ..Node::default()
-            })?;
+            })
+            .map_err(|e| StateError::InsertingNode(Box::new(e)))?;
         }
         if let Some(s) = service {
             self.ensure_service(&req.node, s.clone())
@@ -361,31 +450,54 @@ impl Write<'_> {
     /// Writes `node` whole, keeping its `CreateIndex` if it exists. An
     /// identical node is not written.
     ///
+    /// If another node holds its `ID`, this is a rename (`server.md` §5.6): that node is removed
+    /// as by [`delete_node`](Self::delete_node), and the name takes its `CreateIndex`. A name
+    /// that exists keeps what is on it, whatever its new `ID`, and takes the new spelling; its
+    /// checks, sessions and coordinates keep theirs.
+    ///
     /// # Errors
-    /// [`StateError::MissingNode`] for a node without a name, [`StateError::NodeIdTaken`] for
-    /// a node whose stored `ID` differs from the new one, both not empty.
+    /// [`StateError::MissingNode`] for a node without a name. [`StateError::NodeIdTaken`] while
+    /// the `serfHealth` check stored under the name is not critical, for a rename onto that name,
+    /// or for an `ID` other than the stored one, both not empty. Nothing is written then.
     pub fn ensure_node(&mut self, mut node: Node) -> Result<(), StateError> {
         if node.node.is_empty() {
             return Err(StateError::MissingNode);
         }
-        let old = self.data().nodes.get(&node.node).cloned();
-        // rpc.md §9.12; ruling: M4c-Q132.
-        if let Some(old) = old.as_deref()
-            && !old.id.is_empty()
-            && !node.id.is_empty()
-            && old.id != node.id
+        let (k, id) = (node_key(&node.node), fold(&node.id));
+        let old = self.data().nodes.get(&k).cloned();
+        let renamed = self.data().other_holder(&id, &k).cloned();
+        // server.md §5.6: the `serfHealth` stored under the request's name keeps it from a node
+        // renamed onto it, whether it has an ID or not ("Further renames", NI-M), and else its ID
+        // from another one; an ID in another case is the same (`index-{1,2}.txt`). `Txn` and a node
+        // that a registration with `SkipNodeUpdate` creates (NI-M) follow the same rules.
+        // ruling: M4d-Q111: a `serfHealth` in any spelling counts.
+        if let Some(old) = &old
+            && (renamed.is_some()
+                || !(id.is_empty() || old.id.is_empty() || folds_equal(&old.id, &node.id)))
+            && self
+                .data()
+                .checks
+                .get(&key(&node.node, SERF_HEALTH))
+                .is_some_and(|c| c.status != CRITICAL)
         {
             return Err(StateError::NodeIdTaken {
-                name: node.node,
-                new_id: node.id,
-                old_id: old.id.clone(),
-                address: old.address.clone(),
+                name: node.node.into(),
+                new_id: node.id.into(),
+                new_address: renamed.map(|_| node.address),
+                old_id: old.id.as_str().into(),
+                stored_name: old.node.clone(),
+                address: old.address.as_str().into(),
             });
         }
-        if !stamp(&mut node, old.as_deref(), self.index()) {
+        if let Some(renamed) = &renamed {
+            self.delete_node(&renamed.node);
+        }
+        // server.md §5.6 (`index-{1,2}.txt`): the `CreateIndex` is that of the renamed node, also
+        // when the name was taken.
+        if !stamp(&mut node, renamed.or(old).as_deref(), self.index()) {
             return Ok(());
         }
-        self.touch(Table::Nodes, &[WatchKey::Node(node.node.clone())]);
+        self.touch(Table::Nodes, &[WatchKey::node(&node.node)]);
         // ruling: a node update moves the entries of the services on it — the Phase 1 snapshot has
         // `peer.~:service.web` at 22 and `.consul` at 54, the ModifyIndex of a node hosting them
         // and of no instance.
@@ -395,19 +507,18 @@ impl Write<'_> {
             .map(|s| s.service.clone())
             .collect();
         for name in names {
-            self.set_entry(IndexKey::Service(name));
+            self.set_entry(IndexKey::service(&name));
         }
-        self.set_entry(IndexKey::Node(node.node.clone()));
+        self.set_entry(IndexKey::Node(k.clone()));
         self.set_entry(IndexKey::ServiceKind);
-        self.data_mut()
-            .nodes
-            .insert(node.node.clone(), Arc::new(node));
+        self.data_mut().put_node(k, id, Arc::new(node));
         Ok(())
     }
 
     /// Writes `service` on `node` under its ID (the service name if the ID
     /// is empty), with `Weights` {1, 1} if it has none, replacing the
-    /// service with that ID. An identical service is not written.
+    /// service with that ID in any spelling (`server.md` §5.6). An identical
+    /// service is not written.
     ///
     /// # Errors
     /// [`StateError::MissingServiceName`],
@@ -448,22 +559,17 @@ impl Write<'_> {
             return Ok(());
         }
         let name = service.service.clone();
-        let new_name = members(&self.data().services_by_name, &name)
-            .next()
-            .is_none();
-        let mut keys = vec![
-            WatchKey::ServiceName(name.clone()),
-            WatchKey::NodeServices(node.to_owned()),
-        ];
+        let new_name = self.data().service_nodes(&name).next().is_none();
+        let mut keys = vec![WatchKey::service_name(&name), WatchKey::node_services(node)];
         if let Some(old) = &old {
-            keys.push(WatchKey::ServiceName(old.service.clone()));
+            keys.push(WatchKey::service_name(&old.service));
             if old.service != name {
                 // Its checks now belong to the new name's readers.
-                keys.push(WatchKey::ServiceChecks(old.service.clone()));
-                keys.push(WatchKey::ServiceChecks(name.clone()));
+                keys.push(WatchKey::service_checks(&old.service));
+                keys.push(WatchKey::service_checks(&name));
             }
         }
-        self.data_mut().put_service(node, Arc::new(service));
+        self.data_mut().put_service(k, Arc::new(service));
         self.touch(Table::Services, &keys);
         if let Some(old) = old {
             self.move_service_entry(&old.service);
@@ -472,7 +578,7 @@ impl Write<'_> {
         if new_name {
             self.set_entry(IndexKey::KindServiceNames);
         }
-        self.set_entry(IndexKey::Node(node.to_owned()));
+        self.set_entry(IndexKey::Node(node_key(node)));
         self.set_entry(IndexKey::ServiceKind);
         Ok(())
     }
@@ -496,11 +602,7 @@ impl Write<'_> {
             return Err(StateError::MissingNodeRegistration);
         }
         if !check.service_id.is_empty() {
-            let Some(service) = self
-                .data()
-                .services
-                .get(&key(&check.node, &check.service_id))
-            else {
+            let Some(service) = self.data().service_of_check(&check.node, &check.service_id) else {
                 return Err(StateError::UnknownServiceForCheck {
                     service: check.service_id,
                     check: check.check_id,
@@ -514,7 +616,7 @@ impl Write<'_> {
         if !stamp(&mut check, old.as_deref(), self.index()) {
             return Ok(());
         }
-        let mut keys = vec![WatchKey::NodeChecks(check.node.clone())];
+        let mut keys = vec![WatchKey::node_checks(&check.node)];
         keys.extend(self.service_checks_key(&check));
         if let Some(old) = old {
             keys.extend(self.service_checks_key(&old));
@@ -523,7 +625,7 @@ impl Write<'_> {
         self.move_check_entries(&check);
         let critical = check.status == CRITICAL;
         let (node, id) = (check.node.clone(), check.check_id.clone());
-        self.data_mut().put_check(Arc::new(check));
+        self.data_mut().put_check(k, Arc::new(check));
         self.touch(Table::Checks, &keys);
         if critical {
             self.invalidate_check_sessions(&node, &id);
@@ -534,9 +636,9 @@ impl Write<'_> {
     /// Removes the node `name` with its services and checks, and
     /// invalidates its sessions.
     pub fn delete_node(&mut self, name: &str) {
-        if self.data().node(name).is_none() {
+        let Some(node) = self.data().node(name).cloned() else {
             return;
-        }
+        };
         let services: Vec<String> = self
             .data()
             .node_services(name)
@@ -562,10 +664,12 @@ impl Write<'_> {
             self.invalidate_session(&id);
         }
         self.delete_coordinates(name);
+        let k = node_key(name);
         let data = self.data_mut();
-        data.nodes.remove(name);
-        data.index_entries.remove(&IndexKey::Node(name.to_owned()));
-        self.touch(Table::Nodes, &[WatchKey::Node(name.to_owned())]);
+        data.nodes.remove(&k);
+        data.nodes_by_id.remove(&fold(&node.id));
+        data.index_entries.remove(&IndexKey::Node(k));
+        self.touch(Table::Nodes, &[WatchKey::node(name)]);
     }
 
     /// Removes the service `id` of `node` with its checks.
@@ -577,29 +681,23 @@ impl Write<'_> {
             return;
         };
         // Its checks first, while they still find the service.
-        let checks: Vec<String> = self
-            .data()
-            .checks_by_service
-            .range((node.to_owned(), id.to_owned(), String::new())..)
-            .take_while(|(n, s, _)| n == node && s == id)
-            .map(|(_, _, c)| c.clone())
-            .collect();
+        let checks: Vec<String> = self.data().check_ids(node, id).cloned().collect();
         for c in checks {
             self.delete_check(node, &c);
         }
         let data = self.data_mut();
         data.services.remove(&k);
-        data.services_by_name.remove(&(old.service.clone(), k));
+        data.services_by_name.remove(&(fold(&old.service), k));
         self.touch(
             Table::Services,
             &[
-                WatchKey::ServiceName(old.service.clone()),
-                WatchKey::NodeServices(node.to_owned()),
+                WatchKey::service_name(&old.service),
+                WatchKey::node_services(node),
             ],
         );
         self.touch(Table::Checks, &[]);
         self.move_service_entry(&old.service);
-        self.set_entry(IndexKey::Node(node.to_owned()));
+        self.set_entry(IndexKey::Node(node_key(node)));
         self.set_entry(IndexKey::ServiceKind);
     }
 
@@ -611,7 +709,7 @@ impl Write<'_> {
         };
         self.data_mut().unindex_check(&old);
         self.move_check_entries(&old);
-        let mut keys = vec![WatchKey::NodeChecks(node.to_owned())];
+        let mut keys = vec![WatchKey::node_checks(node)];
         keys.extend(self.service_checks_key(&old));
         self.touch(Table::Checks, &keys);
         self.invalidate_check_sessions(node, id);
@@ -626,24 +724,21 @@ impl Write<'_> {
         }
         let name = self
             .data()
-            .services
-            .get(&key(&check.node, &check.service_id))
+            .node_service(&check.node, &check.service_id)
             .map_or(&check.service_name, |s| &s.service);
-        Some(WatchKey::ServiceChecks(name.clone()))
+        Some(WatchKey::service_checks(name))
     }
 
     /// Moves the entry of the service `name`, or, if it has no instance
-    /// left, removes it and moves [`IndexKey::ServiceLastExtinction`].
+    /// left in any spelling, removes it and moves
+    /// [`IndexKey::ServiceLastExtinction`].
+    // ruling: M4d-Q111: a spelling beside another is no new name, and its end no extinction.
     fn move_service_entry(&mut self, name: &str) {
-        if members(&self.data().services_by_name, name)
-            .next()
-            .is_some()
-        {
-            self.set_entry(IndexKey::Service(name.to_owned()));
+        let entry = IndexKey::service(name);
+        if self.data().service_nodes(name).next().is_some() {
+            self.set_entry(entry);
         } else {
-            self.data_mut()
-                .index_entries
-                .remove(&IndexKey::Service(name.to_owned()));
+            self.data_mut().index_entries.remove(&entry);
             self.set_entry(IndexKey::ServiceLastExtinction);
             self.set_entry(IndexKey::KindServiceNames);
         }
@@ -662,47 +757,65 @@ impl Write<'_> {
             // The service as it is now: a check's ServiceName can be stale, and a service being
             // deleted moves its own entry.
             self.data()
-                .services
-                .get(&key(&check.node, &check.service_id))
+                .node_service(&check.node, &check.service_id)
                 .map(|s| s.service.clone())
                 .into_iter()
                 .collect()
         };
         for name in names {
-            self.set_entry(IndexKey::Service(name));
+            self.set_entry(IndexKey::service(&name));
         }
-        self.set_entry(IndexKey::Node(check.node.clone()));
+        self.set_entry(IndexKey::Node(node_key(&check.node)));
     }
 }
 
 /// Storing objects with their secondary indexes, for writes and restores
 /// alike.
 impl Data {
-    /// Stores `service` on `node` under its ID, replacing the one there.
-    // Its copies are counted in `restore::service_copy_bytes`, those of `put_check` in
-    // `restore::check_copy_bytes`; `unsu-fsm`'s `tests/copy_bytes.rs` compares them. The counts
-    // are replicated semantics: another copy here needs a migration plan before they change.
-    pub(crate) fn put_service(&mut self, node: &str, service: Arc<NodeService>) {
-        let k = key(node, &service.id);
-        let name = service.service.clone();
-        if let Some(old) = self.services.insert(k.clone(), service) {
+    /// Stores `node` under its [`node_key`] `k`, replacing the one there. `id` is its [`fold`]ed
+    /// ID, which no other node may hold.
+    // Its copies are counted in `restore::node_copy_bytes`, those of `put_service` in
+    // `restore::service_copy_bytes`, those of `put_check` in `restore::check_copy_bytes`;
+    // `unsu-fsm`'s `tests/copy_bytes.rs` compares them. The counts are replicated semantics:
+    // another copy here needs a migration plan before they change.
+    pub(crate) fn put_node(&mut self, k: String, id: String, node: Arc<Node>) {
+        // The same ID is overwritten below, without a copy that `node_copy_bytes` does not count.
+        if let Some(old) = self.nodes.get(&k).filter(|n| !folds_equal(&n.id, &id)) {
+            self.nodes_by_id.remove(&fold(&old.id));
+        }
+        if !id.is_empty() {
+            self.nodes_by_id.insert(id, k.clone());
+        }
+        self.nodes.insert(k, node);
+    }
+
+    /// Stores `service` under its [`key`] `k`, replacing the one there.
+    pub(crate) fn put_service(&mut self, k: Key, service: Arc<NodeService>) {
+        let name = fold(&service.service);
+        // As in `put_node`: an index entry that stays is overwritten.
+        if let Some(old) = self.services.insert(k.clone(), service)
+            && !folds_equal(&old.service, &name)
+        {
             self.services_by_name
-                .remove(&(old.service.clone(), k.clone()));
+                .remove(&(fold(&old.service), k.clone()));
         }
         self.services_by_name.insert((name, k));
     }
 
-    /// Stores `check` on its node under its ID, replacing the one there.
-    pub(crate) fn put_check(&mut self, check: Arc<HealthCheck>) {
-        let k = key(&check.node, &check.check_id);
+    /// Stores `check` under its [`key`] `k`, replacing the one there.
+    pub(crate) fn put_check(&mut self, k: Key, check: Arc<HealthCheck>) {
         let status = check.status.clone();
-        let by_service = (
-            check.node.clone(),
-            check.service_id.clone(),
-            check.check_id.clone(),
-        );
+        let by_service = (k.0.clone(), fold(&check.service_id), k.1.clone());
+        // As in `put_node`: an index entry that stays is overwritten.
         if let Some(old) = self.checks.insert(k.clone(), check) {
-            self.unindex_check(&old);
+            if !folds_equal(&old.service_id, &by_service.1) {
+                self.checks_by_service
+                    .remove(&(k.0.clone(), fold(&old.service_id), k.1.clone()));
+            }
+            if old.status != status {
+                self.checks_by_status
+                    .remove(&(old.status.clone(), k.clone()));
+            }
         }
         self.checks_by_status.insert((status, k));
         self.checks_by_service.insert(by_service);
@@ -710,13 +823,10 @@ impl Data {
 
     /// Removes `check` from the check indexes.
     pub(crate) fn unindex_check(&mut self, check: &HealthCheck) {
-        self.checks_by_status
-            .remove(&(check.status.clone(), key(&check.node, &check.check_id)));
-        self.checks_by_service.remove(&(
-            check.node.clone(),
-            check.service_id.clone(),
-            check.check_id.clone(),
-        ));
+        let k = key(&check.node, &check.check_id);
+        self.checks_by_service
+            .remove(&(k.0.clone(), fold(&check.service_id), k.1.clone()));
+        self.checks_by_status.remove(&(check.status.clone(), k));
     }
 }
 
@@ -780,45 +890,9 @@ mod tests {
             .collect();
         // http-api.md §4.4: the service's checks and the node's, here by check ID.
         assert_eq!(ids, ["c-web", "n1"]);
-        assert_eq!(snap.service_names().collect::<Vec<_>>(), ["db", "web"]);
-    }
-
-    // req: CAT-001
-    #[test]
-    fn node_id_rename_is_refused() {
-        let node = |id: &str| RegisterRequest {
-            node: "server-1".into(),
-            id: id.into(),
-            address: "10.0.0.1".into(),
-            ..RegisterRequest::default()
-        };
-        let mut store = Store::new();
-        register(&mut store, 1, &node("A")).unwrap();
-        let before = store.reader().snapshot().index();
-        // rpc.md §9.12; ruling: M4c-Q132.
-        let err = register(&mut store, 2, &node("B")).unwrap_err();
         assert_eq!(
-            err,
-            StateError::NodeIdTaken {
-                name: "server-1".into(),
-                new_id: "B".into(),
-                old_id: "A".into(),
-                address: "10.0.0.1".into(),
-            }
+            snap.services().into_keys().collect::<Vec<_>>(),
+            ["db", "web"]
         );
-        assert_eq!(
-            err.to_string(),
-            "failed inserting node: Error while renaming Node ID: \"B\": Node name server-1 is \
-             reserved by node A with name server-1 (10.0.0.1)"
-        );
-        let snap = store.reader().snapshot();
-        assert_eq!(snap.index(), before);
-        assert_eq!(snap.node("server-1").unwrap().id, "A");
-        drop(snap);
-        // An empty ID on either side is written (http-api.md §4.3).
-        register(&mut store, 3, &node("")).unwrap();
-        assert_eq!(store.reader().snapshot().node("server-1").unwrap().id, "");
-        register(&mut store, 4, &node("A")).unwrap();
-        assert_eq!(store.reader().snapshot().node("server-1").unwrap().id, "A");
     }
 }

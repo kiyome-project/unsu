@@ -8,8 +8,8 @@ mod machine;
 mod snapshot_buf;
 
 pub use entry::LogEntry;
-pub(crate) use machine::sync_dir;
 pub use machine::{ConsulArchive, HaltCell, Machine, MachineError, SnapshotWriter};
+pub(crate) use machine::{has_pair, logged, sync_dir};
 pub use snapshot_buf::SnapshotBuf;
 
 #[cfg(test)]
@@ -19,7 +19,7 @@ use kiyome_raft::openraft::BasicNode;
 use kiyome_snapshot::Limits;
 use serde::{Deserialize, Serialize};
 use unsu_config::{RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING};
-use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, RestoreLimits};
+use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, RestoreLimits, STATE_CEILING};
 
 /// What a committed entry answers: the apply's answer and the store index it applied at
 /// (ruling M4c-Q64). An entry that takes no store index (an [`Applied::Error`], a blank or
@@ -71,6 +71,12 @@ pub const APPLY_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
     },
     max_elements: RESTORE_MAX_ELEMENTS_CEILING,
 };
+
+// ruling: M4d-Q100: the state machine refuses what would outgrow a restore.
+const _: () = assert!(
+    STATE_CEILING.archive.state_bin == APPLY_RESTORE_LIMITS.archive.state_bin
+        && STATE_CEILING.max_elements == APPLY_RESTORE_LIMITS.max_elements
+);
 
 /// The bytes all incoming Raft frames of one listener may hold together: 16 frames of
 /// [`UNSU_RAFT_FRAME`], apart from the `0x04` sessions' budget. The memory peak is up to

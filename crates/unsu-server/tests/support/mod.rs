@@ -12,7 +12,7 @@
     clippy::indexing_slicing
 )] // each test crate uses a different part
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::future::poll_fn;
 use std::io;
@@ -26,6 +26,10 @@ use std::time::Duration;
 use kiyome_codec::Options;
 use kiyome_core::{Env, IdGen, Rng as _};
 use kiyome_gossip::TurmoilTransport;
+use kiyome_raft::openraft::raft::InstallSnapshotRequest;
+use kiyome_raft::openraft::{
+    BasicNode, CommittedLeaderId, LogId, Membership, SnapshotMeta, StoredMembership, Vote,
+};
 use kiyome_rpc::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use kiyome_rpc::rustls::{ClientConfig, RootCertStore};
 use kiyome_rpc::{
@@ -38,7 +42,7 @@ use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt as _};
 use unsu_config::{Config, Source, Sources, load};
-use unsu_server::raft::Committed;
+use unsu_server::raft::{Committed, TypeConfig};
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, Server, ServerNode, ServerOptions};
 use unsu_structs::{
     Coordinate, CoordinateCoordinate, DirEntry, KVSRequest, RegisterRequest, Session,
@@ -54,6 +58,8 @@ pub const ELECTION_MIN: Duration = Duration::from_secs(1);
 pub const ELECTION_MAX: Duration = Duration::from_secs(2);
 /// `unsu_rpc::RAFT_BYTE`.
 const RAFT_BYTE: u8 = 0x55;
+/// The type byte, the group ID and the frame length of a `0x55` connection (ruling M4d-Q94).
+const HEAD: usize = 1 + unsu_rpc::GROUP_LEN + 4;
 
 pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -163,7 +169,8 @@ pub type Frames = Arc<Mutex<Vec<u32>>>;
 pub type Accepted = Arc<Mutex<Vec<(IpAddr, u8)>>>;
 
 /// [`TurmoilNet`] whose accepted connections record the length of a `0x55` request frame
-/// (`kiyome_raft::network`: one big-endian `u32` length, then the frame; one per connection),
+/// (the 16 bytes of the group ID, then `kiyome_raft::network`: one big-endian `u32` length and
+/// the frame; one per connection),
 /// and their peer IP and first byte.
 #[derive(Clone, Default)]
 pub struct TapNet(Option<(Frames, Accepted)>);
@@ -207,17 +214,17 @@ impl AsyncRead for Tap {
     ) -> Poll<io::Result<()>> {
         let before = buf.filled().len();
         let r = Pin::new(&mut self.io).poll_read(cx, buf);
-        if self.taps.is_some() && self.head.len() < 5 {
+        if self.taps.is_some() && self.head.len() < HEAD {
             let new = &buf.filled()[before..];
-            let take = new.len().min(5 - self.head.len());
+            let take = new.len().min(HEAD - self.head.len());
             let first = self.head.is_empty() && take > 0;
             self.head.extend_from_slice(&new[..take]);
             let (frames, accepted, ip) = self.taps.as_ref().unwrap();
             if first {
                 accepted.lock().unwrap().push((*ip, self.head[0]));
             }
-            if self.head.len() == 5 && self.head[0] == RAFT_BYTE {
-                let len = u32::from_be_bytes(self.head[1..5].try_into().unwrap());
+            if self.head.len() == HEAD && self.head[0] == RAFT_BYTE {
+                let len = u32::from_be_bytes(self.head[HEAD - 4..].try_into().unwrap());
                 frames.lock().unwrap().push(len);
             }
         }
@@ -262,6 +269,8 @@ pub struct Opts {
     pub blocking_reply_budget: Option<usize>,
     /// Overrides `ServerOptions::snapshot_limits`.
     pub snapshot_limits: Option<unsu_fsm::RestoreLimits>,
+    /// Overrides `RaftTimings::chunk_bytes`, for a snapshot of many chunks that is small.
+    pub chunk_bytes: Option<u64>,
     /// Servers advertise [`ip_addr`] rather than [`addr`], so a peer's address names its IP.
     pub ip_addrs: bool,
     /// Further `performance` lines of host `i` at `i - 1`.
@@ -293,8 +302,8 @@ pub struct Cluster {
     starts: Arc<Mutex<BTreeMap<usize, u64>>>,
     /// Each node host's shutdown requests (turmoil drops a socket only on its own host).
     stops: Arc<Mutex<BTreeMap<usize, Stops>>>,
-    /// The node ID of each host [`Cluster::replace_node`] replaced.
-    replaced: Arc<Mutex<BTreeMap<usize, uuid::Uuid>>>,
+    /// The node ID of each host [`Cluster::replace_node`] replaced, and whether it bootstraps.
+    replaced: Arc<Mutex<BTreeMap<usize, (uuid::Uuid, bool)>>>,
     requests: Arc<Mutex<Vec<Request>>>,
     /// The Raft frames each host received.
     frames: Vec<Frames>,
@@ -350,7 +359,7 @@ impl Cluster {
             let cfg = config(&cluster.dir(i), &performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
             let reply_budget = opts.blocking_reply_budget;
-            let snapshot_limits = opts.snapshot_limits;
+            let (snapshot_limits, chunk_bytes) = (opts.snapshot_limits, opts.chunk_bytes);
             let ip_addrs = opts.ip_addrs;
             let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
             let tap = Some((
@@ -378,6 +387,9 @@ impl Cluster {
                     }
                     if let Some(l) = snapshot_limits {
                         opts.snapshot_limits = l;
+                    }
+                    if let Some(b) = chunk_bytes {
+                        opts.timings.chunk_bytes = b;
                     }
                     let env = Env::new(
                         Arc::new(c.clocks[i - 1].clone()),
@@ -520,6 +532,23 @@ impl Cluster {
         .await
     }
 
+    /// Writes until each of `among` has purged all that its log holds now, so that no log proves
+    /// whether the group was named; quick with a `raft_snapshot_threshold` of 10 and no trailing
+    /// logs.
+    pub async fn purge(&self, among: &[usize]) -> Result {
+        let index = |i: &usize| self.server(*i).unwrap().metrics().borrow().last_log_index;
+        let last = among.iter().map(index).max().flatten();
+        let purged = |i: &usize| self.server(*i).unwrap().metrics().borrow().purged;
+        for n in 0.. {
+            if among.iter().all(|i| purged(i).map(|p| p.index) >= last) {
+                break;
+            }
+            self.propose(among, kv_set(&format!("purge{n}"), b"v".to_vec()))
+                .await?;
+        }
+        Ok(())
+    }
+
     pub fn crash(&self, i: usize) {
         self.requests.lock().unwrap().push(Request::Crash(i));
     }
@@ -535,9 +564,10 @@ impl Cluster {
             for r in requests {
                 match r {
                     Request::Crash(i) => {
-                        sim.crash(host(i));
+                        // First, so that the node's sockets are dropped on its own host.
                         self.servers.lock().unwrap().remove(&i);
                         self.nodes.lock().unwrap().remove(&i);
+                        sim.crash(host(i));
                     }
                     Request::Restart(i) => sim.bounce(host(i)),
                     Request::RestartNode(i) => {
@@ -592,6 +622,10 @@ pub struct NodeOpts {
     pub offsets: Vec<i64>,
     /// Host `i` starts `start_after[i - 1]` into the simulation; at once when missing.
     pub start_after: Vec<Duration>,
+    /// Overrides `ServerOptions::snapshot_limits`.
+    pub snapshot_limits: Option<unsu_fsm::RestoreLimits>,
+    /// Overrides `RaftTimings::chunk_bytes`, for a snapshot of many chunks that is small.
+    pub chunk_bytes: Option<u64>,
 }
 
 /// The node ID of `ServerNode` host `i`.
@@ -643,6 +677,10 @@ impl Cluster {
                 let elapsed = turmoil::sim_elapsed().unwrap_or_default();
                 tokio::time::sleep(delay.saturating_sub(elapsed)).await;
                 let node = Box::pin(c.run_node(i, &o)).await?;
+                // ruling: M4d-Q97: from the first moment of the pool.
+                let tags = node.membership().lan().local_member().tags;
+                let named = node.server().group().is_some();
+                assert!(!named || tags.contains_key(unsu_server::GROUP_TAG));
                 let (tx, mut stops) = tokio::sync::mpsc::unbounded_channel();
                 c.stops.lock().unwrap().insert(i, tx);
                 c.servers.lock().unwrap().insert(i, node.server().clone());
@@ -673,14 +711,17 @@ impl Cluster {
     async fn run_node(&self, i: usize, o: &NodeOpts) -> Result<Node> {
         let ip = turmoil::lookup(host(i));
         let replaced = self.replaced.lock().unwrap().get(&i).copied();
+        let bootstraps = replaced.is_some_and(|(_, b)| b);
         let mut extra = format!(
             "node_name = \"{}\"\nnode_id = \"{}\"\nbind_addr = \"{ip}\"\nadvertise_addr = \"{ip}\"\n",
             host(i),
-            replaced.unwrap_or_else(|| node_uuid(i))
+            replaced.map_or_else(|| node_uuid(i), |(id, _)| id)
         );
         let added = i > o.n;
         let hcl = o.host_hcl.get(i - 1).map_or("", String::as_str);
-        if hcl.contains("bootstrap_expect") {
+        if bootstraps {
+            extra.push_str("bootstrap = true\n");
+        } else if hcl.contains("bootstrap_expect") {
             // The host's own value; HCL refuses a duplicate attribute.
         } else if o.expect > 1 || (o.expect == 1 && !added) {
             writeln!(extra, "bootstrap_expect = {}", o.expect)?;
@@ -696,6 +737,12 @@ impl Cluster {
             &format!("{extra}{}\n{hcl}", o.hcl),
         );
         let mut opts = NodeOptions::from_config(cfg, &SeqIdGen::default())?;
+        if let Some(l) = o.snapshot_limits {
+            opts.server.snapshot_limits = l;
+        }
+        if let Some(b) = o.chunk_bytes {
+            opts.server.timings.chunk_bytes = b;
+        }
         if o.expect == 0 && o.n > 1 && i <= o.n && replaced.is_none() {
             let voters = (1..=o.n).map(|j| {
                 let addr = format!("{}:{PORT}", turmoil::lookup(host(j)));
@@ -706,7 +753,8 @@ impl Cluster {
         let off = o.offsets.get(i - 1).copied().unwrap_or(0);
         let env = Env::new(
             Arc::new(SimClock::new(off)),
-            Arc::new(SeededRng::new(i as u64)),
+            // Another seed for each start: a replaced server must not draw its old group ID.
+            Arc::new(SeededRng::new(i as u64 + 1000 * self.starts(i))),
             Arc::new(SeqIdGen::default()),
         );
         let bind = |port: u16| async move {
@@ -737,7 +785,13 @@ impl Cluster {
     /// same address and under the same name but on a new empty data directory with node ID
     /// `new_id`: a new server that never bootstraps.
     pub fn replace_node(&self, i: usize, new_id: uuid::Uuid) {
-        self.replaced.lock().unwrap().insert(i, new_id);
+        self.replaced.lock().unwrap().insert(i, (new_id, false));
+        self.requests.lock().unwrap().push(Request::ReplaceNode(i));
+    }
+
+    /// As [`Cluster::replace_node`], with `bootstrap = true`: it founds a group of its own.
+    pub fn replace_node_bootstrapping(&self, i: usize, new_id: uuid::Uuid) {
+        self.replaced.lock().unwrap().insert(i, (new_id, true));
         self.requests.lock().unwrap().push(Request::ReplaceNode(i));
     }
 
@@ -892,6 +946,35 @@ pub fn archive_with(index: u64, kv: &[(String, Vec<u8>)]) -> Vec<u8> {
         0,
     );
     fsm.save(Vec::new(), &meta, 0).unwrap()
+}
+
+/// A snapshot of `index` in one chunk, as `leader` sends it in term `term`, whose membership is
+/// `voters`; it holds the key `installed`.
+pub fn install(
+    leader: u128,
+    term: u64,
+    index: u64,
+    voters: &[u128],
+) -> InstallSnapshotRequest<TypeConfig> {
+    let nodes = voters
+        .iter()
+        .map(|id| (*id, BasicNode::new(format!("s{id}:8300"))));
+    let membership = Membership::new(
+        vec![voters.iter().copied().collect::<BTreeSet<_>>()],
+        nodes.collect::<BTreeMap<_, _>>(),
+    );
+    let last = LogId::new(CommittedLeaderId::new(term, leader), index);
+    InstallSnapshotRequest {
+        vote: Vote::new_committed(term, leader),
+        meta: SnapshotMeta {
+            last_log_id: Some(last),
+            last_membership: StoredMembership::new(Some(last), membership),
+            snapshot_id: format!("0-{term}-{index}-1"),
+        },
+        offset: 0,
+        data: archive_with(index, &[("installed".into(), b"v".to_vec())]),
+        done: true,
+    }
 }
 
 /// `len` incompressible bytes from a `SeededRng` seeded with `seed`.
@@ -1235,14 +1318,15 @@ pub async fn snapshot_call(
     Ok((reply, rest))
 }
 
-/// A `tracing` subscriber that keeps each event as `message key=value ...`.
+/// A `tracing` subscriber that keeps each event from INFO up (openraft and turmoil write GiB
+/// below it) as `message key=value ...`.
 pub mod capture {
     use std::fmt::Write as _;
     use std::sync::{Arc, Mutex};
 
     use tracing::field::{Field, Visit};
     use tracing::span::{Attributes, Id, Record};
-    use tracing::{Event, Metadata, Subscriber};
+    use tracing::{Event, Level, Metadata, Subscriber};
 
     #[derive(Clone, Default)]
     pub struct Logs(Arc<Mutex<Vec<String>>>);
@@ -1266,8 +1350,8 @@ pub mod capture {
     }
 
     impl Subscriber for Logs {
-        fn enabled(&self, _: &Metadata<'_>) -> bool {
-            true
+        fn enabled(&self, m: &Metadata<'_>) -> bool {
+            *m.level() <= Level::INFO
         }
         fn new_span(&self, _: &Attributes<'_>) -> Id {
             Id::from_u64(1)

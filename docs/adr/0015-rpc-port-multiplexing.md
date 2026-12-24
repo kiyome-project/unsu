@@ -31,6 +31,7 @@ connection to its handler. A connection that is not served is closed at once and
 | `0x03` | TLS (`rustls`, aws-lc-rs, DEP-5), then dispatch again on the inner byte; inner `0x03`, `0x07` or `0x16` is closed (TLS-in-TLS) |
 | `0x16` | native TLS: the byte is not consumed; dispatch on the negotiated ALPN name (`consul/rpc-multi` = `0x04`, `consul/rpc-snapshot` = `0x05`, `consul/rpc-grpc` = `0x08`); no ALPN closes; an unknown name fails the handshake with alert 120 (as Consul, rpc.md §8.4) |
 | **`0x55`** | **unsu openraft stream** (ADR-0002); inside `0x03` when TLS is on |
+| **`0x56`** | **unsu: a snapshot save or restore that a server relays to its leader** (M4d-Q118, below); inside `0x03` when TLS is on |
 | `0x01`, `0x09`; ALPN `consul/raft`, `consul/raft-forwarding` | closed: "Raft from a Consul (Go) server (...): unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)". The two ALPN names are negotiated only so that the close carries this reason |
 | `0x07` | TLS without client verification, then msgpack-RPC with no inner byte, for `AutoEncrypt.Sign` and `AutoConfig.InitialConfiguration` only (rpc.md §8.4); built with auto-encrypt, closed until then |
 | `0x00`, `0x02`, `0x06`, every other byte, EOF before the byte | closed, the byte in the log (`0x00` was never observed; `0x02` muxado is gone; `0x06` is a stream type) |
@@ -64,6 +65,33 @@ native TLS (rpc.md §8.4).
     way, by the §1/§8.4 map, `0x55` cannot reach the Raft handler. What an Enterprise hook does with `0x55`
     is unknown.
   - Go client agents only dial servers and never see the byte.
+
+### Calls that a server forwards: `0x56` and a suffix on `0x04` (added with M4d-3a)
+
+A follower forwards to the *address* of its leader. A server that was rebuilt there with `bootstrap = true`
+founds a Raft group of its own and leads it, and it would acknowledge writes that the cluster never sees. So
+an unsu server names on each `0x04` call and each snapshot it forwards whom it is for (ruling M4d-Q118): its own Raft group ID, zeros
+while it knows none, and the node ID of the leader, 16 bytes each, big-endian.
+
+| Type byte | Where the two IDs are |
+|---|---|
+| `0x04` | behind the method name of each call: `KVS.Apply@` and 64 lower-case hex digits, the group first |
+| `0x56` | the first 32 bytes; what follows is a `0x05` connection (rpc.md §6) |
+
+- The receiver checks them before it decodes the request. It answers `No cluster leader` and does nothing when
+  the node ID is not its own, when both group IDs are known and differ, and when only the sender knows one. A
+  sender without a group ID is served by the node it names: a joining server forwards before it learns the ID.
+- A call without them is a client's and is served as in Consul. A `ServiceMethod` with an `@` that is not the
+  suffix of a method unsu serves gets the texts of rpc.md §9.2, unchanged.
+- They are no authentication.
+- `Status.*` calls between servers ask one server, whichever it is, and carry none. Nor does a relayed
+  `TransferLeader` (`0x08`): it changes no data, and a leader that lost its group ID, which would have to
+  refuse it, is helped by just that call (ruling M4d-Q95).
+- `0x56` has the properties of `0x55` above: outside Consul's range, no TLS record type, closed by a Go server
+  the same way. It is a byte of its own, as a `0x05` connection starts with a msgpack map that Go agents send
+  and has no room for an ID in front.
+- A server of an unsu version before this does not know the suffix or the byte: all servers upgrade together,
+  as for the group ID on `0x55`.
 
 ### Difference to Consul
 

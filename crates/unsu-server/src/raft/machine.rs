@@ -13,7 +13,10 @@
 //!   directory holds `<n>.snap` (the archive, mode 0600) and `<n>.json`
 //!   (openraft's metadata, written last); `n` counts up and the two newest
 //!   pairs are kept. Opening removes leftovers of an interrupted write and
-//!   loads the newest pair that reads, falling back to the older one.
+//!   loads the newest pair that reads, falling back to the older one, but
+//!   refuses a whole archive with a state this version refuses. An archive
+//!   is written while the state is encoded, and openraft reads a pair from
+//!   its files, so neither is held in memory (ruling M4d-Q101).
 //! - **User restores (M4c-Q91, Q104).** `RestorePart` entries stage an
 //!   archive in the file `staging`, up to a cluster-wide ceiling; a `Restore`
 //!   entry decodes it under the cluster-wide apply limits (M4c-Q115), not the
@@ -28,7 +31,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _, Seek as _, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -43,8 +46,12 @@ use kiyome_snapshot::{Configuration, EndError, Server, check_archive_end};
 use tokio::sync::watch;
 use unsu_fsm::{
     Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
-    check_save, prepare_restore, save_snapshot,
+    check_counted, check_save, prepare_restore, save_snapshot, saved_size,
 };
+use unsu_rpc::{GROUP_LEN, group_hex};
+use unsu_state::INSERTING_NODE;
+
+use crate::group::GroupFile;
 
 use super::{
     APPLY_RESTORE_LIMITS, Committed, LogEntry, RESTORE_ARCHIVE_CEILING, SnapshotBuf, TypeConfig,
@@ -58,6 +65,19 @@ const KEEP: usize = 2;
 
 /// The file of the open staging, in the snapshot directory (ruling M4c-Q104).
 const STAGING: &str = "staging";
+
+/// The name a user save's file has for a moment; [`tidy`] removes it after a crash in between.
+const USER_SAVE: &str = "user-save.tmp";
+
+/// The characters of a refused registration's text that are logged: more than two IDs, names and
+/// addresses of usual length.
+const REFUSAL_LOGGED: usize = 512; // unsu value
+
+/// `text`, which can hold a catalog write's name, ID and address whole, as it is logged: cut at
+/// [`REFUSAL_LOGGED`]. Log it with `?`: a name may hold control characters.
+pub(crate) fn logged(text: &str) -> String {
+    format!("{text:.REFUSAL_LOGGED$}")
+}
 
 /// The first reason the machine halted (FSM-2). Clones share it.
 #[derive(Debug, Clone)]
@@ -168,6 +188,14 @@ pub enum MachineError {
     /// A snapshot shorter than the staged length its ID names.
     #[error("snapshot {0:?} is shorter than its staged length")]
     ShortStage(String),
+    /// The state in one of this server's own pairs, whose archive is whole: not corrupt, so the
+    /// older pair is no way out (ruling M4d-Q93).
+    // unsu text
+    #[error(
+        "snapshot pair {0} is whole, but this version refuses the state in it: {1}. If an older \
+         version of unsu wrote it, reset the data directory of every server of the cluster"
+    )]
+    RefusedState(u64, SnapshotError),
     /// No snapshot pair number is left: a pair is numbered `u64::MAX`.
     #[error("snapshot pair numbers are exhausted")]
     PairsExhausted,
@@ -182,6 +210,8 @@ struct Inner {
     next: u64,
     /// The open staging of a user restore; its bytes are in [`STAGING`].
     staging: Option<Staging>,
+    /// See [`Machine::group_entry_seen`].
+    group_entry_seen: bool,
 }
 
 /// A user restore being staged (rulings M4c-Q91, Q104).
@@ -220,6 +250,8 @@ struct Captured {
     /// The pair number.
     n: u64,
     snap: unsu_state::Snapshot,
+    /// The size of `snap` as the state machine tracked it.
+    tracked: SavedSize,
     meta: Meta,
     /// The open staging's file and length.
     stage: Option<(File, u64)>,
@@ -228,6 +260,26 @@ struct Captured {
 impl Captured {
     fn check(&self, limits: RestoreLimits) -> Result<SavedSize, SnapshotError> {
         check_save(&self.snap, self.snap.index(), limits)
+    }
+
+    /// The size of the state as a full count gives it, with the longest header. Another tracked
+    /// size is a bug, which is reported and left: servers that corrected it would do so at
+    /// different moments and then answer differently (ruling M4d-Q99).
+    fn count(&self) -> Result<SavedSize, SnapshotError> {
+        let (tracked, counted) = (self.tracked, saved_size(&self.snap, u64::MAX)?);
+        if tracked != counted {
+            // unsu text
+            tracing::error!(
+                ?tracked,
+                ?counted,
+                "tracked state size differs from the count"
+            );
+        }
+        debug_assert_eq!(
+            tracked, counted,
+            "tracked state size differs from the count"
+        );
+        Ok(counted)
     }
 }
 
@@ -249,6 +301,8 @@ pub struct Machine {
     restores: Arc<watch::Sender<u64>>,
     clock: Arc<dyn Clock>,
     writer: Arc<dyn SnapshotWriter>,
+    /// Takes the ID of the first `Group` entry; `None` on a machine without a server.
+    group: Option<GroupFile>,
     /// What a state must save within to be built: the apply ceiling, or a test's.
     snapshot_limits: RestoreLimits,
     /// The checked capture the next build writes (ruling M4d-Q80).
@@ -275,8 +329,9 @@ impl Machine {
     /// caller syncs the directory that holds `dir`.
     ///
     /// # Errors
-    /// [`MachineError`] when the directory cannot be read or synced, or no
-    /// pair in it loads.
+    /// [`MachineError`] when the directory cannot be read or synced, no pair
+    /// in it loads, or the newest whose archive reads holds a state that this
+    /// version refuses.
     pub fn open(
         dir: &Path,
         limits: RestoreLimits,
@@ -305,6 +360,7 @@ impl Machine {
                     None => 1,
                 },
                 staging: None,
+                group_entry_seen: false,
             })),
             dir: Arc::from(dir),
             files: Arc::default(),
@@ -314,6 +370,7 @@ impl Machine {
             restores: Arc::new(watch::Sender::new(0)),
             clock,
             writer: Arc::new(ConsulArchive),
+            group: None,
             snapshot_limits: APPLY_RESTORE_LIMITS,
             pending: Arc::default(),
             skipped: Arc::default(),
@@ -325,6 +382,10 @@ impl Machine {
             loaded = read_pair(dir, n)
                 .and_then(|(meta, data)| machine.load(&meta, &data, NO_RESTORE_LIMITS).map(drop));
             let Err(e) = &loaded else { break };
+            // Its checksums hold, so this version would lose what the older pair lacks.
+            if let Err(MachineError::Snapshot(e @ SnapshotError::State(_))) = loaded {
+                return Err(MachineError::RefusedState(n, e));
+            }
             tracing::error!("snapshot pair {n} not loaded: {e}"); // unsu text
             skipped.push((n, is_corrupt(e)));
         }
@@ -352,12 +413,16 @@ impl Machine {
         self
     }
 
-    /// This machine with `limits` for the state a build may save, instead of the apply
-    /// ceiling; for tests.
+    /// This machine with `limits` for the state a build may save and for the writes that are
+    /// refused (ruling M4d-Q100), instead of the apply ceiling; for tests.
     #[doc(hidden)]
     #[must_use]
     pub fn with_snapshot_limits(mut self, limits: RestoreLimits) -> Self {
         self.snapshot_limits = limits;
+        {
+            let fsm = &mut lock(&self.inner).fsm;
+            *fsm = std::mem::take(fsm).with_state_limits(limits);
+        }
         self
     }
 
@@ -369,6 +434,21 @@ impl Machine {
     pub fn with_verified_peers(mut self, verified: bool) -> Self {
         self.verified_peers = verified;
         self
+    }
+
+    /// This machine with `group` taking the first `Group` entry applied (ruling M4d-Q95).
+    #[must_use]
+    pub(crate) fn with_group(mut self, group: GroupFile) -> Self {
+        self.group = Some(group);
+        self
+    }
+
+    /// Whether a `Group` entry was applied since the open, a replay of the log included: with
+    /// nothing purged and no snapshot, `false` proves that the log never named the group (ruling
+    /// M4d-Q95). A user restore does not reset it.
+    #[must_use]
+    pub fn group_entry_seen(&self) -> bool {
+        lock(&self.inner).group_entry_seen
     }
 
     /// The limits of an install from the leader (ruling M4c-Q53): the apply ceiling, not this
@@ -463,13 +543,15 @@ impl Machine {
         raw_bound(self.limits).min(raw_ceiling())
     }
 
-    /// A Consul archive of the latest state and its store index, which is the archive's
-    /// `Index` (ruling M4c-Q93, `rpc.md` §6). The state is taken under the lock and written
-    /// outside it; call it off the async workers. It builds no Raft snapshot.
+    /// A Consul archive of the latest state and its store index, which is the archive's `Index`
+    /// (ruling M4c-Q93, `rpc.md` §6). The archive is in a file without a name in the snapshot
+    /// directory, open at its start, which is gone once it is closed (ruling M4d-Q101). The state
+    /// is taken under the lock and written outside it; call it off the async workers. It builds no
+    /// Raft snapshot.
     ///
     /// # Errors
-    /// [`MachineError::Snapshot`] when the archive cannot be written.
-    pub fn save_user(&self) -> Result<(Vec<u8>, u64), MachineError> {
+    /// [`MachineError::Io`] and [`MachineError::Snapshot`] when the archive cannot be written.
+    pub fn save_user(&self) -> Result<(File, u64), MachineError> {
         let (snap, meta) = {
             let inner = lock(&self.inner);
             let meta = Meta {
@@ -483,16 +565,26 @@ impl Machine {
         let millis = u64::try_from(self.clock.now().as_millisecond()).unwrap_or(0);
         let archive = archive_meta(&meta, index, millis);
         // The tar mtime is the ID's time, as for the node's own snapshots (M4c-Q31).
-        Ok((
-            save_snapshot(
-                &snap,
-                Vec::new(),
-                &archive,
-                millis / 1000,
-                APPLY_RESTORE_LIMITS,
-            )?,
-            index,
-        ))
+        let (file, mtime) = (self.unnamed_file()?, millis / 1000);
+        let mut file = save_snapshot(&snap, file, &archive, mtime, APPLY_RESTORE_LIMITS)?;
+        file.rewind()?;
+        Ok((file, index))
+    }
+
+    /// A new file in the snapshot directory (mode 0600) whose name is removed at once.
+    fn unnamed_file(&self) -> io::Result<File> {
+        let path = self.dir.join(USER_SAVE);
+        // Two saves share the name.
+        let _files = lock(&self.files);
+        remove_if_exists(&path)?;
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        fs::remove_file(&path)?;
+        Ok(file)
     }
 
     /// Counts the user `Restore` entries installed since the open, a replay of the log
@@ -578,13 +670,22 @@ impl Machine {
             EntryPayload::Normal(LogEntry::Fsm {
                 now_unix_nanos,
                 entry,
-            }) => match log_id.index.checked_add(inner.base) {
-                Some(index) => inner
+            }) => {
+                let Some(index) = log_id.index.checked_add(inner.base) else {
+                    return Err(format!("log index {} plus base overflows", log_id.index));
+                };
+                let applied = inner
                     .fsm
                     .apply(index, now_unix_nanos, &entry)
-                    .map_err(|e| e.to_string())?,
-                None => return Err(format!("log index {} plus base overflows", log_id.index)),
-            },
+                    .map_err(|e| e.to_string())?;
+                if let Applied::Error(error) = &applied
+                    && error.starts_with(INSERTING_NODE)
+                {
+                    // server.md §5.6: on every server.
+                    tracing::warn!(error = ?logged(error), "node registration refused"); // unsu text
+                }
+                applied
+            }
             EntryPayload::Normal(LogEntry::RestorePart { id, offset, bytes }) => {
                 let path = self.dir.join(STAGING);
                 let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -636,6 +737,13 @@ impl Machine {
                 self.drop_staging(inner).map_err(io)?;
                 // unsu text, ruling M4c-Q91
                 Applied::Error(format!("restore {id:032x} is not staged"))
+            }
+            EntryPayload::Normal(LogEntry::Group { id }) => {
+                inner.group_entry_seen = true;
+                if let Some(group) = &self.group {
+                    take_group(group, id);
+                }
+                Applied::None
             }
             EntryPayload::Membership(m) => {
                 inner.membership = StoredMembership::new(Some(log_id), m);
@@ -709,13 +817,15 @@ impl Machine {
         Ok(Captured {
             n,
             snap: inner.fsm.snapshot(),
+            tracked: inner.fsm.saved_size(),
             meta,
             stage,
         })
     }
 
     /// Captures the state and checks that it saves within the snapshot limits; the next
-    /// build writes exactly that capture (ruling M4d-Q80). Encodes the whole state: call it
+    /// build writes exactly that capture (ruling M4d-Q80). Logs a tracked size that the count
+    /// does not confirm (ruling M4d-Q99). Encodes the whole state: call it
     /// off the async workers.
     ///
     /// # Errors
@@ -724,15 +834,17 @@ impl Machine {
     /// stays: it was within the limits.
     pub fn check_build(&self) -> Result<SavedSize, MachineError> {
         let captured = self.capture()?;
-        let size = captured.check(self.snapshot_limits)?;
+        let index = captured.snap.index();
+        let size = check_counted(captured.count()?, index, self.snapshot_limits)?;
         *lock(&self.pending) = Some(captured);
         Ok(size)
     }
 
     /// Writes `pending`, or the current state if it fits the limits, as the next pair; see
-    /// [`write_pair`](Self::write_pair). A build that fails answers the newest pair before it,
-    /// if there is one, and leaves no files.
-    fn build(&self, pending: Option<Captured>) -> Result<(Meta, Vec<u8>), MachineError> {
+    /// [`write_pair`](Self::write_pair). A build that fails leaves no files and answers the newest
+    /// pair before it, or else an empty snapshot (ruling M4d-Q80 (amended)): openraft ignores
+    /// both, as neither is newer than what it has, while an error would stop it.
+    fn build(&self, pending: Option<Captured>) -> Result<(Meta, SnapshotBuf), MachineError> {
         let mut n = None;
         let built = pending
             .map_or_else(
@@ -759,6 +871,9 @@ impl Machine {
             return Ok(newest);
         }
         tracing::error!("snapshot not built: {e}"); // unsu text
+        if discarded {
+            return Ok((Meta::default(), SnapshotBuf::new(0)));
+        }
         Err(e)
     }
 
@@ -769,11 +884,13 @@ impl Machine {
     }
 
     /// Writes and publishes `captured` as its pair; returns its metadata and its data, the
-    /// archive and then any staged bytes.
-    fn write_pair(&self, captured: Captured) -> Result<(Meta, Vec<u8>), MachineError> {
+    /// archive and then any staged bytes. The files are opened before they get their names, so
+    /// the data stays readable when newer pairs replace this one.
+    fn write_pair(&self, captured: Captured) -> Result<(Meta, SnapshotBuf), MachineError> {
         let Captured {
             n,
             snap,
+            tracked: _,
             meta,
             stage,
         } = captured;
@@ -781,19 +898,19 @@ impl Machine {
         let archive = archive_meta(&meta, snap.index(), millis);
         let file = tmp(&path(&self.dir, n, "snap"));
         write_synced(&file, |f| Ok(self.writer.write(&snap, &archive, f)?))?;
-        let mut data = fs::read(&file)?;
+        let archive = File::open(&file)?;
+        let mut staged = None;
         if let Some((staging, len)) = stage {
-            let start = data.len();
-            data.reserve_exact(usize::try_from(len).unwrap_or(0));
-            staging.take(len).read_to_end(&mut data)?;
-            let staged = data.get(start..).unwrap_or_default();
-            if u64::try_from(staged.len()).ok() != Some(len) {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
-            }
-            write_synced(&tmp(&path(&self.dir, n, "stage")), |f| {
-                Ok(f.write_all(staged)?)
+            let file = tmp(&path(&self.dir, n, "stage"));
+            write_synced(&file, |f| {
+                if io::copy(&mut staging.take(len), f)? != len {
+                    return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+                }
+                Ok(())
             })?;
+            staged = Some(File::open(&file)?);
         }
+        let data = SnapshotBuf::from_files(archive, staged)?;
         self.publish(n, &meta)?;
         Ok((meta, data))
     }
@@ -834,12 +951,13 @@ impl Machine {
         Ok(())
     }
 
-    /// The newest snapshot pair on disk, but for those the open skipped.
-    fn newest(&self) -> Result<Option<(Meta, Vec<u8>)>, MachineError> {
+    /// The newest snapshot pair on disk, but for those the open skipped. Its files are opened
+    /// under the files lock, so it stays readable when newer pairs replace it.
+    fn newest(&self) -> Result<Option<(Meta, SnapshotBuf)>, MachineError> {
         let _files = lock(&self.files);
         let mut pairs = pairs(&self.dir)?;
         pairs.retain(|n| self.skipped.iter().all(|(skipped, _)| skipped != n));
-        pairs.pop().map(|n| read_pair(&self.dir, n)).transpose()
+        pairs.pop().map(|n| open_pair(&self.dir, n)).transpose()
     }
 }
 
@@ -936,6 +1054,17 @@ fn split<'a>(meta: &Meta, data: &'a [u8]) -> Result<Split<'a>, MachineError> {
     Ok((base, staged, archive, stage))
 }
 
+/// Takes the `id` of an applied `Group` entry if no ID is known (ruling M4d-Q95 (b)).
+fn take_group(group: &GroupFile, id: [u8; GROUP_LEN]) {
+    let entry = group_hex(&id);
+    if group.keep(id) {
+        tracing::info!(group = %entry, source = "log entry", "Raft group ID taken"); // unsu text
+    } else if let Some(own) = group.group().get().filter(|own| *own != id) {
+        // unsu text
+        tracing::error!(own = %group_hex(&own), %entry, "Raft group entry differs, ignored");
+    }
+}
+
 /// Records `applied` as the answer at `log_id`, with the store index after it.
 fn commit(inner: &mut Inner, log_id: LogId<u128>, applied: Applied) -> Committed {
     inner.applied = Some(log_id);
@@ -961,14 +1090,30 @@ fn install(inner: &mut Inner, r: u64, prepared: PreparedRestore) -> Result<Appli
 }
 
 /// The snapshot pair `n` in `dir`: its metadata, and its archive followed by
-/// its staging if it has one.
-fn read_pair(dir: &Path, n: u64) -> Result<(Meta, Vec<u8>), MachineError> {
+/// its staging if it has one, to read from the files.
+fn open_pair(dir: &Path, n: u64) -> Result<(Meta, SnapshotBuf), MachineError> {
     let meta: Meta = serde_json::from_slice(&fs::read(path(dir, n, "json"))?)?;
-    let mut data = fs::read(path(dir, n, "snap"))?;
-    if parse_id(&meta.snapshot_id).is_some_and(|(_, s)| s.is_some()) {
-        data.extend(fs::read(path(dir, n, "stage"))?);
-    }
-    Ok((meta, data))
+    let archive = File::open(path(dir, n, "snap"))?;
+    let staged = parse_id(&meta.snapshot_id).is_some_and(|(_, s)| s.is_some());
+    let stage = staged
+        .then(|| File::open(path(dir, n, "stage")))
+        .transpose()?;
+    Ok((meta, SnapshotBuf::from_files(archive, stage)?))
+}
+
+/// [`open_pair`] with its data in memory.
+fn read_pair(dir: &Path, n: u64) -> Result<(Meta, Vec<u8>), MachineError> {
+    let (meta, data) = open_pair(dir, n)?;
+    Ok((meta, data.into_inner()?))
+}
+
+/// Runs `f` off the async workers.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, MachineError> + Send + 'static,
+) -> Result<T, MachineError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| MachineError::Io(io::Error::other(e)))?
 }
 
 /// The longest raw archive under `limits`: `state.bin`, both small members and 1 MiB (ruling
@@ -1092,6 +1237,23 @@ fn pairs(dir: &Path) -> io::Result<Vec<u64>> {
     Ok(pairs)
 }
 
+/// Whether `dir` holds a complete snapshot pair, readable or not, of anything applied; changes
+/// nothing.
+pub(crate) fn has_pair(dir: &Path) -> io::Result<bool> {
+    if !dir.try_exists()? {
+        return Ok(false);
+    }
+    let nothing = |json: &[u8]| {
+        serde_json::from_slice::<Meta>(json).is_ok_and(|meta| meta.last_log_id.is_none())
+    };
+    for n in pairs(dir)? {
+        if path(dir, n, "snap").try_exists()? && !nothing(&fs::read(path(dir, n, "json"))?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Removes what an interrupted write or removal left in `dir`: temporary
 /// files, either file of a pair without the other, and a `.stage` without
 /// its pair (ruling M4c-Q104).
@@ -1134,14 +1296,12 @@ impl RaftSnapshotBuilder<TypeConfig> for Machine {
         let pending = lock(&self.pending).take();
         let this = self.clone();
         // Off the apply path, outside every lock until the pair is published.
-        let (meta, data) = tokio::task::spawn_blocking(move || this.build(pending))
+        let (meta, data) = blocking(move || this.build(pending))
             .await
-            .map_err(|e| MachineError::Io(io::Error::other(e)))
-            .and_then(|r| r)
             .map_err(|e| write_error(&e))?;
         Ok(Snapshot {
             meta,
-            snapshot: Box::new(SnapshotBuf::from_vec(data)),
+            snapshot: Box::new(data),
         })
     }
 }
@@ -1201,12 +1361,14 @@ impl RaftStateMachine<TypeConfig> for Machine {
         meta: &Meta,
         snapshot: Box<SnapshotBuf>,
     ) -> Result<(), StorageError<u128>> {
-        let data = snapshot.into_inner();
         // ruling: M4c-Q26; openraft stops on either error, so both halt.
         let halt = |what: &str, e: MachineError| {
             self.halt.set(format!("snapshot install {what}: {e}"));
             write_error(&e)
         };
+        let data = blocking(move || Ok(snapshot.into_inner()?))
+            .await
+            .map_err(|e| halt("failed", e))?;
         let n = self
             .load(meta, &data, self.install_limits())
             .map_err(|e| halt("refused", e))?;
@@ -1230,11 +1392,14 @@ impl RaftStateMachine<TypeConfig> for Machine {
     async fn get_current_snapshot(
         &mut self,
     ) -> Result<Option<Snapshot<TypeConfig>>, StorageError<u128>> {
-        let newest = self.newest().map_err(|e| read_error(&e))?;
-        Ok(newest.map(|(meta, data)| Snapshot {
-            meta,
-            snapshot: Box::new(SnapshotBuf::from_vec(data)),
-        }))
+        let this = self.clone();
+        let newest = blocking(move || this.newest()).await;
+        Ok(newest
+            .map_err(|e| read_error(&e))?
+            .map(|(meta, data)| Snapshot {
+                meta,
+                snapshot: Box::new(data),
+            }))
     }
 }
 
@@ -1248,7 +1413,8 @@ pub(crate) mod tests {
 
     use kiyome_raft::openraft::CommittedLeaderId;
     use kiyome_testkit::FakeClock;
-    use unsu_fsm::DEFAULT_RESTORE_LIMITS;
+    use unsu_fsm::{DEFAULT_RESTORE_LIMITS, MessageType};
+    use unsu_structs::{HealthCheck, NodeService, RegisterRequest};
 
     use super::*;
     use crate::support::capture;
@@ -1386,6 +1552,182 @@ pub(crate) mod tests {
         m
     }
 
+    // req: SNAP-001, ARC-6
+    #[tokio::test]
+    async fn a_tracked_size_that_differs_is_reported_and_not_corrected() {
+        // ruling: M4d-Q99.
+        let tmp = tempfile::tempdir().unwrap();
+        let m = applied_to(tmp.path(), 1).await;
+        let logs = capture::Logs::default();
+        tracing::subscriber::with_default(logs.clone(), || {
+            let mut captured = m.capture().unwrap();
+            let counted = captured.count().unwrap();
+            assert_eq!(counted, captured.tracked);
+            assert_eq!(logs.lines(), Vec::<String>::new());
+            captured.tracked.bytes += 1;
+            // The debug assertion, after the log line.
+            let count = std::panic::AssertUnwindSafe(|| captured.count());
+            assert!(std::panic::catch_unwind(count).is_err());
+            assert_eq!(captured.tracked.bytes, counted.bytes + 1);
+        });
+        let lines = logs.lines();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        for part in [
+            "tracked state size differs from the count",
+            "tracked=",
+            "counted=",
+        ] {
+            assert!(lines[0].contains(part), "{lines:?}");
+        }
+    }
+
+    // req: RFT-004, RFT-003
+    #[tokio::test]
+    async fn a_pair_counts_when_it_holds_anything_applied() {
+        // ruling: M4d-Q113.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        assert!(!has_pair(&dir.join("missing")).unwrap());
+        // Half a pair, and one of a server that applied nothing.
+        fs::write(path(dir, 9, "snap"), b"x").unwrap();
+        applied_to(dir, 0).await.build_snapshot().await.unwrap();
+        assert_eq!(pairs(dir).unwrap().len(), 1);
+        fs::write(path(dir, 8, "json"), b"x").unwrap();
+        assert!(!has_pair(dir).unwrap());
+        // One that does not read may hold anything.
+        fs::write(path(dir, 8, "snap"), b"x").unwrap();
+        assert!(has_pair(dir).unwrap());
+        remove_pair(dir, 8).unwrap();
+        applied_to(dir, 2).await.build_snapshot().await.unwrap();
+        assert!(has_pair(dir).unwrap());
+    }
+
+    // req: RFT-004, RFT-003
+    #[tokio::test]
+    async fn a_group_entry_is_met_once_and_a_restore_does_not_reset_it() {
+        // ruling: M4d-Q95.
+        let tmp = tempfile::tempdir().unwrap();
+        let raft_dir = tempfile::tempdir().unwrap();
+        let group = GroupFile::open(raft_dir.path()).unwrap();
+        let mut m = applied_to(tmp.path(), 2).await.with_group(group.clone());
+        assert!(!m.group_entry_seen());
+        let entry = |index, entry| Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Normal(entry),
+        };
+        let at = m.store_index();
+        let first = entry(3, LogEntry::Group { id: [1; 16] });
+        let answer = m.apply(vec![first]).await.unwrap();
+        // It takes no store index.
+        let none = |index| Committed {
+            applied: Applied::None,
+            index,
+        };
+        assert_eq!(answer, [none(at)]);
+        assert!(m.group_entry_seen());
+        assert_eq!((group.group().get(), group.stored()), (Some([1; 16]), true));
+
+        // The archive of another machine.
+        let other = tempfile::tempdir().unwrap();
+        let (mut file, ..) = applied_to(other.path(), 1).await.save_user().unwrap();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        let len = u64::try_from(bytes.len()).unwrap();
+        let part = LogEntry::RestorePart {
+            id: 7,
+            offset: 0,
+            bytes,
+        };
+        let restore = entry(5, LogEntry::Restore { id: 7, len });
+        let answers = m.apply(vec![entry(4, part), restore]).await.unwrap();
+        assert!(matches!(answers[1].applied, Applied::None), "{answers:?}");
+        assert!(m.group_entry_seen());
+        let second = entry(6, LogEntry::Group { id: [2; 16] });
+        m.apply(vec![second]).await.unwrap();
+        assert_eq!(group.group().get(), Some([1; 16]));
+    }
+
+    // req: RFT-003, CAT-001
+    #[test]
+    fn only_a_refused_node_id_is_logged_at_apply() {
+        // server.md §5.6: every server logs it, as it applies the entry.
+        let node = |name: &str, id: &str| RegisterRequest {
+            node: name.into(),
+            id: id.into(),
+            address: "192.0.2.1".into(),
+            check: Some(Box::new(HealthCheck {
+                check_id: "serfHealth".into(),
+                status: "passing".into(),
+                ..HealthCheck::default()
+            })),
+            ..RegisterRequest::default()
+        };
+        // http-api.md §4.3.1: a key with a dot is refused, and the text shows the pair.
+        let bad_meta = RegisterRequest {
+            service: Some(Box::new(NodeService {
+                service: "web".into(),
+                meta: Some([("a.b".to_owned(), "hunter2".to_owned())].into()),
+                ..NodeService::default()
+            })),
+            ..node("n2", "")
+        };
+        let requests = [
+            node("n1\nforged", "i1"),
+            node("n1\nforged", "i2"),
+            bad_meta,
+            node("", ""),
+            node(&"x".repeat(100_000), "i1"),
+            // A rename onto the long name: refused, with that name in the text twice.
+            node("n3", "i3"),
+            node(&"x".repeat(100_000), "i3"),
+        ];
+        let entries: Vec<_> = (1..)
+            .zip(&requests)
+            .map(|(index, request)| {
+                let body = kiyome_codec::to_vec(request).unwrap();
+                Entry {
+                    log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+                    payload: EntryPayload::Normal(LogEntry::Fsm {
+                        now_unix_nanos: 0,
+                        entry: [&[MessageType::Register.id()], &body[..]].concat(),
+                    }),
+                }
+            })
+            .collect();
+        let tmp = tempfile::tempdir().unwrap();
+        let logs = capture::Logs::default();
+        let out = tracing::subscriber::with_default(logs.clone(), || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let mut m = applied_to(tmp.path(), 0).await;
+                m.apply(entries).await.unwrap()
+            })
+        });
+        let texts: Vec<&str> = out
+            .iter()
+            .filter_map(|c| match &c.applied {
+                Applied::Error(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(matches!(&texts[..], [_, meta, "Must provide node", long]
+            if meta.contains("hunter2") && long.len() > 200_000));
+        let lines = logs.lines();
+        let [first, second] = &lines[..] else {
+            panic!("{} lines", lines.len());
+        };
+        // The whole of a long text would be in every server's log.
+        assert!(second.contains("node registration refused") && second.len() < 1000);
+        assert_eq!(
+            [first],
+            [
+                r#" message=node registration refused error="failed inserting node: Error while renaming Node ID: \"i2\": Node name n1\nforged is reserved by node i1 with name n1\nforged (192.0.2.1)""#
+            ]
+        );
+    }
+
     // req: RFT-003, FSM-3
     #[tokio::test]
     async fn open_syncs_the_directory_before_it_trusts_a_pair() {
@@ -1416,20 +1758,31 @@ pub(crate) mod tests {
         // The failed pair's rename may not be on disk, so the log must not be purged up to it.
         let tmp = tempfile::tempdir().unwrap();
         let mut m = applied_to(tmp.path(), 2).await;
+        let failed = |m: &Machine| {
+            set_sync_dir_fails(Some(""));
+            let logs = capture::Logs::default();
+            let answered = tracing::subscriber::with_default(logs.clone(), || m.build(None));
+            set_sync_dir_fails(None);
+            let [line] = &logs.lines()[..] else {
+                panic!("one line: {:?}", logs.lines())
+            };
+            (answered.unwrap().0, line.clone())
+        };
+        let text = "snapshot not built: snapshot directory: sync refused";
+        // ruling: M4d-Q80 (amended): the first one.
+        let (none, line) = failed(&m);
+        assert!(none == Meta::default() && line.ends_with(text), "{line}");
+        assert!(m.newest().unwrap().is_none());
         let (first, _) = m.build(None).unwrap();
         let next = Entry {
             log_id: LogId::new(CommittedLeaderId::new(1, 1), 3),
             payload: EntryPayload::Blank,
         };
         m.apply(vec![next]).await.unwrap();
-        set_sync_dir_fails(Some(""));
-        let logs = capture::Logs::default();
-        let answered = tracing::subscriber::with_default(logs.clone(), || m.build(None));
-        set_sync_dir_fails(None);
-        assert_eq!(answered.unwrap().0, first);
-        let text = "snapshot not built: snapshot directory: sync refused; keeping the one before";
-        let lines = logs.lines();
-        assert!(matches!(&lines[..], [l] if l.contains(text)), "{lines:?}");
+        let (kept, line) = failed(&m);
+        assert_eq!(kept, first);
+        let text = format!("{text}; keeping the one before");
+        assert!(line.ends_with(&text), "{line}");
         assert_eq!(m.newest().unwrap().unwrap().0, first);
         assert_eq!(m.build(None).unwrap().0.last_log_id.unwrap().index, 3);
     }

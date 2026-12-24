@@ -1,0 +1,46 @@
+M4d-3 observations of the Consul 2.1.1 reference binary, recorded for docs/protocol/server.md (5.6) and rpc.md (9.12) on
+2026-12-23 by the protocol team (runs of Task 25 included). Black-box runs only: no Consul source, release notes or changelogs were read.
+
+Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (as devenv/compose.yaml)
+Probe image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d (3.15-slim; python -I,
+  standard library only)
+Build: none.
+Network: podman --internal, static addresses, nothing published, no container on a network with egress:
+  unsu_m4d3n  10.89.253.0/24  servers s1 to s3 at .11 to .13 (register and extra: one server solo at .11), clients at .21 to .25
+  (replaced c3 and c4 at .33 and .34), the probe at .50
+  run.sh stops before creating it if another podman network holds 10.89.253.0/24.
+Containers: m4d3n-* (run.sh); teardown.sh removes them with their anonymous volumes, and the network, and nothing else.
+Configuration: conf/; run.sh adds -node, -node-id and -bind. No ACLs, no gossip or TLS encryption, Autopilot defaults.
+A node ID is 00000000-0000-4000-8000-000000000NNN, printed as ~NNN by the probe. An agent "with an empty data directory" is a
+new container (the old one removed with its anonymous volume) given another -node-id.
+
+run.sh ITEM RUN   writes logs/ITEM-RUN.txt; two runs of each
+  names          Task 25 items 1 and 2 (snapshot.md 6.1, server.md 5.6): mixed-case node names, one server (m4d3_probe.py names)
+  more           Task 25 items 2 to 6 (server.md 5.6): change of case, folding, renames, txn, SkipNodeUpdate, sessions (NI-M)
+  fold           controls for item 3 (NI-F)
+  index          CreateIndex of a renamed node, and an ID in upper case (server.md 5.6)
+  held           SkipNodeUpdate with a held ID, sessions across an ID change (NI-H)
+  follower_quick, follower_removed
+                 item 8, a follower of three with another -node-id, restarted before or after its old Raft entry was removed
+  config         item 9 (config.md 9.8): config files that do not load, conf/broken/
+  loglevel       item 11 (config.md 9.8)
+  nodeid         item 8, one server (NI-I): a named volume kept across containers
+  nodeid3        item 8, three servers; its last part restarts a client with the ID that server s2 took just before, and that
+                 client did not join: client_id is the clean client case
+  client_id      item 8, a client (NI-I)
+  rename         item 10 (NI-A)
+Volumes m4d3n-* (items 8 and 10) and the idle container m4d3n-keep, which keeps the rootless network namespace up, are removed
+by teardown.sh. NI-N is the run name in the documents for names.
+  register       catalog only, one server: same name with another ID, and same ID with another name, over
+                 PUT /v1/catalog/register and Catalog.Register (m4d3_probe.py register)
+  extra          catalog only, one server: further cases X-a to X-h (printed a to h in the logs) over PUT /v1/catalog/register and /v1/txn, with sessions and
+                 coordinates (m4d3_probe.py extra); the cases start just after a reconcile removed a canary node, so that none
+                 is reaped while they run
+  client         c1 killed and replaced at once, same address; c2 the same after 20 s; c3 at once, new address; c4 after
+                 20 s, new address; c5 after consul leave. One cluster, the cases one after another, so the leader's
+                 lines about c3 go on in the logs of c4 and c5
+  server-quick   a follower killed and replaced at once, same name and address
+  server-failed  the same after 20 s
+m4d3_probe.py watch polls /v1/agent/members, /v1/catalog/node/<N>, /v1/health/node/<N> and /v1/operator/raft/configuration on s1
+every 0.25 s and prints a line when one changes; no line means no change. Times are UTC. Log lines are cut at 300 characters,
+at most 60 per agent and case: a list of 60 lines is incomplete (the new agent's and the servers' repeated refusals).

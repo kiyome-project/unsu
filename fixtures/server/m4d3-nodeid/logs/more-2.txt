@@ -1,0 +1,428 @@
+# 2026-12-23T18:31:44 item more run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+
+## 18:32:07.406 item 2 setup cs-bare
+  HTTP 200 true
+  session on-cs-bare on cs-bare: HTTP 200 {"ID":"7d7bf48d-ce5f-8c2c-e64b-4bc12ad1c71a"}
+  coordinate update for cs-bare: HTTP 200 
+
+## 18:32:07.432 item 2 setup cs-req
+  HTTP 200 true
+  session on-cs-req on cs-req: HTTP 200 {"ID":"d336745f-eea4-f6ac-98ae-3fb03c3b245d"}
+  coordinate update for cs-req: HTTP 200 
+
+## 18:32:07.441 item 2 setup cs-skip
+  HTTP 200 true
+  session on-cs-skip on cs-skip: HTTP 200 {"ID":"6b45463e-de55-7c20-588b-6811408ca981"}
+  coordinate update for cs-skip: HTTP 200 
+
+## 18:32:07.449 item 2 setup cs-id
+  HTTP 200 true
+  session on-cs-id on cs-id: HTTP 200 {"ID":"8ea91c33-fbdd-e519-f95b-ca62096dcc4c"}
+  coordinate update for cs-id: HTTP 200 
+  -- before
+    cs-bare: Node cs-bare ID ~110 addr 192.0.2.1 services [w] checks [nc=passing on cs-bare, sc=passing on cs-bare]
+    cs-req: Node cs-req ID ~111 addr 192.0.2.1 services [w] checks [nc=passing on cs-req, sc=passing on cs-req]
+    cs-skip: Node cs-skip ID ~112 addr 192.0.2.1 services [w] checks [nc=passing on cs-skip, sc=passing on cs-skip]
+    cs-id: Node cs-id ID ~113 addr 192.0.2.1 services [w] checks [nc=passing on cs-id, sc=passing on cs-id, serfHealth=critical on cs-id]
+    /v1/catalog/service/web Node: cs-bare, cs-id, cs-req, cs-skip
+    sessions: on-cs-bare Node cs-bare, on-cs-id Node cs-id, on-cs-req Node cs-req, on-cs-skip Node cs-skip
+    /v1/coordinate/nodes: cs-bare 0.001, cs-id 0.001, cs-req 0.001, cs-skip 0.001, solo 0.000
+
+## 18:32:15.471 item 2: CS-BARE, same ID, nothing else
+  HTTP 200 true
+
+## 18:32:15.477 item 2: CS-REQ, same ID, the request re-sends service w and check nc (warning) and adds check new
+  HTTP 200 true
+
+## 18:32:15.481 item 2: CS-SKIP, SkipNodeUpdate, same ID, one new check
+  HTTP 200 true
+
+## 18:32:15.485 item 2: CS-ID, another ID, old serfHealth critical
+  HTTP 200 true
+  -- after the change of case
+    cs-bare: Node CS-BARE ID ~110 addr 192.0.2.2 services [w] checks [nc=passing on cs-bare, sc=passing on cs-bare]
+    cs-req: Node CS-REQ ID ~111 addr 192.0.2.2 services [w] checks [nc=warning on CS-REQ, new=passing on CS-REQ, sc=passing on cs-req]
+    cs-skip: Node cs-skip ID ~112 addr 192.0.2.1 services [w] checks [nc=passing on cs-skip, new=passing on CS-SKIP, sc=passing on cs-skip]
+    cs-id: Node CS-ID ID ~119 addr 192.0.2.2 services [w] checks [nc=passing on cs-id, sc=passing on cs-id, serfHealth=critical on cs-id]
+    /v1/catalog/service/web Node: cs-bare, cs-id, cs-req, cs-skip
+    sessions: on-cs-bare Node cs-bare, on-cs-id Node cs-id, on-cs-req Node cs-req, on-cs-skip Node cs-skip
+    /v1/coordinate/nodes: cs-bare 0.001, cs-id 0.001, cs-req 0.001, cs-skip 0.001, solo 0.000
+
+## 18:32:17.502 item 2: a session and a coordinate update written under a third spelling, Cs-Bare
+  session third on Cs-Bare: HTTP 200 {"ID":"7c480fa1-da22-aa16-77d5-a3eb0e5d3d2b"}
+  coordinate update for Cs-Bare: HTTP 200 
+  -- after them
+    cs-bare: Node CS-BARE ID ~110 addr 192.0.2.2 services [w] checks [nc=passing on cs-bare, sc=passing on cs-bare]
+    /v1/catalog/service/web Node: cs-bare, cs-id, cs-req, cs-skip
+    sessions: on-cs-bare Node cs-bare, on-cs-id Node cs-id, on-cs-req Node cs-req, on-cs-skip Node cs-skip, third Node Cs-Bare
+    /v1/coordinate/nodes: Cs-Bare 0.005, cs-id 0.001, cs-req 0.001, cs-skip 0.001, solo 0.000
+
+## 18:32:25.516 item 2: the archive saved and restored into the same server
+  save HTTP 200, restore HTTP 200 
+  -- after the restore
+    cs-bare: Node CS-BARE ID ~110 addr 192.0.2.2 services [w] checks [nc=passing on cs-bare, sc=passing on cs-bare]
+    cs-req: Node CS-REQ ID ~111 addr 192.0.2.2 services [w] checks [nc=warning on CS-REQ, new=passing on CS-REQ, sc=passing on cs-req]
+    cs-skip: Node cs-skip ID ~112 addr 192.0.2.1 services [w] checks [nc=passing on cs-skip, new=passing on CS-SKIP, sc=passing on cs-skip]
+    cs-id: Node CS-ID ID ~119 addr 192.0.2.2 services [w] checks [nc=passing on cs-id, sc=passing on cs-id, serfHealth=critical on cs-id]
+    /v1/catalog/service/web Node: CS-BARE, CS-ID, CS-REQ, cs-skip
+    sessions: on-cs-bare Node cs-bare, on-cs-id Node cs-id, on-cs-req Node cs-req, on-cs-skip Node cs-skip, third Node Cs-Bare
+    /v1/coordinate/nodes: Cs-Bare 0.005, cs-id 0.001, cs-req 0.001, cs-skip 0.001, solo 0.000
+
+## 18:32:28.603 item 3: node 'É1' then 'é1', other ID, other address
+  HTTP 200 true
+  HTTP 200 true
+  nodes with these IDs: 'é1' ~131
+  É1: Node é1 ID ~131 addr 192.0.2.2 services [] checks [first=passing on É1]
+  é1: Node é1 ID ~131 addr 192.0.2.2 services [] checks [first=passing on É1]
+
+## 18:32:28.627 item 3: node 'Σ2' then 'σ2', other ID, other address
+  HTTP 200 true
+  HTTP 200 true
+  nodes with these IDs: 'σ2' ~133
+  Σ2: Node σ2 ID ~133 addr 192.0.2.2 services [] checks [first=passing on Σ2]
+  σ2: Node σ2 ID ~133 addr 192.0.2.2 services [] checks [first=passing on Σ2]
+
+## 18:32:28.639 item 3: node 'Σ3' then 'ς3', other ID, other address
+  HTTP 200 true
+  HTTP 200 true
+  nodes with these IDs: 'ς3' ~135, 'Σ3' ~134
+  Σ3: Node Σ3 ID ~134 addr 192.0.2.1 services [] checks [first=passing on Σ3]
+  ς3: Node ς3 ID ~135 addr 192.0.2.2 services [] checks []
+
+## 18:32:28.651 item 3: node 'K4' then 'k4', other ID, other address
+  HTTP 200 true
+  HTTP 200 true
+  nodes with these IDs: 'k4' ~137
+  K4: Node k4 ID ~137 addr 192.0.2.2 services [] checks [first=passing on K4]
+  k4: Node k4 ID ~137 addr 192.0.2.2 services [] checks [first=passing on K4]
+
+## 18:32:28.663 item 3: node 'İ5' then 'i5', other ID, other address
+  HTTP 200 true
+  HTTP 200 true
+  nodes with these IDs: 'i5' ~139
+  İ5: Node i5 ID ~139 addr 192.0.2.2 services [] checks [first=passing on İ5]
+  i5: Node i5 ID ~139 addr 192.0.2.2 services [] checks [first=passing on İ5]
+
+## 18:32:28.674 item 3: node 'Ü-6' then 'ü-6', other ID, other address
+  HTTP 200 true
+  HTTP 200 true
+  nodes with these IDs: 'ü-6' ~141
+  Ü-6: Node ü-6 ID ~141 addr 192.0.2.2 services [] checks [first=passing on Ü-6]
+  ü-6: Node ü-6 ID ~141 addr 192.0.2.2 services [] checks [first=passing on Ü-6]
+
+## 18:32:28.686 item 3: services web/Web and é/É by ID on one node, checks chk/CHK and é/É
+  HTTP 200 true
+  HTTP 200 true
+  HTTP 200 true
+  HTTP 200 true
+  services: ID 'SVC' name 'Web' port 2, ID 'É' name 'É' port 4
+  checks: 'CHK'=warning ServiceID '' ServiceName '', 'É'=warning ServiceID '' ServiceName ''
+  /v1/catalog/services: Web, consul, web, É
+  /v1/catalog/service/web: ID w name web, ID w name web, ID w name web, ID w name web, ID SVC name Web
+  /v1/catalog/service/Web: ID w name web, ID w name web, ID w name web, ID w name web, ID SVC name Web
+  /v1/catalog/service/WEB: ID w name web, ID w name web, ID w name web, ID w name web, ID SVC name Web
+  /v1/catalog/service/é: ID É name É
+  /v1/catalog/service/É: ID É name É
+  check svcchk with ServiceID Svc: HTTP 500 Unknown service ID 'Svc' for check ID 'svcchk'
+  services: ID 'SVC' name 'Web' port 2, ID 'É' name 'É' port 4
+  checks: 'CHK'=warning ServiceID '' ServiceName '', 'É'=warning ServiceID '' ServiceName ''
+  deregister CheckID Chk: HTTP 200 true
+  deregister ServiceID Svc: HTTP 200 true
+  services: ID 'É' name 'É' port 4
+  checks: 'É'=warning ServiceID '' ServiceName ''
+
+## 18:32:28.725 item 3: service names api and API on two nodes
+  HTTP 200 true
+  HTTP 200 true
+  /v1/catalog/services: API, api, consul, web, É
+  /v1/catalog/service/Api: n3a name api, n3b name API
+  HTTP 200 true
+
+## 18:32:28.739 item 6 setup for rename: q-ren-old
+  HTTP 200 true
+  session q-ren-old-del on q-ren-old: HTTP 200 {"ID":"4ea15880-6055-a29a-ba78-72d2586e0376"}
+  session q-ren-old-rel on q-ren-old: HTTP 200 {"ID":"65f4ea89-70b6-238c-bedc-d96dfe420825"}
+  session q-ren-old-q on q-ren-old: HTTP 200 {"ID":"f8c15092-5401-a044-da03-1bfb1ab70615"}
+  acquire q-ren-old/del: HTTP 200 true
+  acquire q-ren-old/rel: HTTP 200 true
+  prepared query bound to q-ren-old-q: HTTP 200 {"ID":"33c039de-95d7-8958-f819-df2fc6b7701f"}
+
+## 18:32:28.765 item 6 setup for deregister the node (control): q-dereg
+  HTTP 200 true
+  session q-dereg-del on q-dereg: HTTP 200 {"ID":"0cd8f294-d58f-9507-b698-0b6684b84864"}
+  session q-dereg-rel on q-dereg: HTTP 200 {"ID":"2325e03a-0846-e125-3a51-5d10278c80ae"}
+  session q-dereg-q on q-dereg: HTTP 200 {"ID":"339f32fc-fca2-980e-e5f1-5227595914ca"}
+  acquire q-dereg/del: HTTP 200 true
+  acquire q-dereg/rel: HTTP 200 true
+  prepared query bound to q-dereg-q: HTTP 200 {"ID":"630eafe6-b1df-dcb1-ea06-5e75c88d0659"}
+  session taker on other: HTTP 200 {"ID":"dc01cf34-6aca-5a42-daea-310cae491bef"}
+
+## 18:32:28.790 item 6: rename to q-ren-new
+    sessions of the node: ['q-ren-old-del', 'q-ren-old-rel', 'q-ren-old-q']
+    keys: {'del': "LockIndex 1 Session '4ea15880-6055-a29a-ba78-72d2586e0376'", 'rel': "LockIndex 1 Session '65f4ea89-70b6-238c-bedc-d96dfe420825'"}
+    query: HTTP 200 [{"ID":"33c039de-95d7-8958-f819-df2fc6b7701f","Name":"q-ren-old-query","Session"
+  18:32:28.792 HTTP 200 true
+    sessions of the node: []
+    keys: {'del': 'HTTP 404 ', 'rel': 'LockIndex 1 Session None'}
+    query: HTTP 404 Query not found
+    18:32:28.798 0 s after: acquire del: HTTP 200 false, acquire rel: HTTP 200 false
+    18:32:38.792 10 s after: acquire del: HTTP 200 false, acquire rel: HTTP 200 false
+    18:32:46.792 18 s after: acquire del: HTTP 200 false, acquire rel: HTTP 200 false
+    18:32:50.792 22 s after: acquire del: HTTP 200 true, acquire rel: HTTP 200 true
+    archive tombstones: q-ren-old/del
+
+## 18:32:50.896 item 6: PUT /v1/catalog/deregister
+    sessions of the node: ['q-dereg-del', 'q-dereg-rel', 'q-dereg-q']
+    keys: {'del': "LockIndex 1 Session '0cd8f294-d58f-9507-b698-0b6684b84864'", 'rel': "LockIndex 1 Session '2325e03a-0846-e125-3a51-5d10278c80ae'"}
+    query: HTTP 200 [{"ID":"630eafe6-b1df-dcb1-ea06-5e75c88d0659","Name":"q-dereg-query","Session":"
+  18:32:50.902 HTTP 200 true
+    sessions of the node: []
+    keys: {'del': 'HTTP 404 ', 'rel': 'LockIndex 1 Session None'}
+    query: HTTP 404 Query not found
+    18:32:50.912 0 s after: acquire del: HTTP 200 false, acquire rel: HTTP 200 false
+    18:33:00.902 10 s after: acquire del: HTTP 200 false, acquire rel: HTTP 200 false
+    18:33:08.902 18 s after: acquire del: HTTP 200 false, acquire rel: HTTP 200 false
+    18:33:12.902 22 s after: acquire del: HTTP 200 true, acquire rel: HTTP 200 true
+    archive tombstones: q-dereg/del, q-ren-old/del
+18:33:55.031 the canary node was removed by the reconcile: the cases start
+
+## 18:33:55.031 item 4: register: rename register-noid-passing-n (ID, serfHealth passing) onto register-noid-passing-m, without ID, serfHealth passing
+  old register-noid-passing-n: HTTP 200 true
+  old register-noid-passing-m: HTTP 200 true
+  18:33:55.047 register register-noid-passing-m with ID ~202: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000202" (192.0.2.9): Node name register-noid-passing-m is reserved by node  with name register-noid-passing-m (192.0.2.1)
+  register-noid-passing-n: Node register-noid-passing-n ID ~202 addr 192.0.2.1 services [o-register-noid-passing-n] checks [c-register-noid-passing-n=passing on register-noid-passing-n, serfHealth=passing on register-noid-passing-n]
+  register-noid-passing-m: Node register-noid-passing-m ID (none) addr 192.0.2.1 services [o-register-noid-passing-m] checks [c-register-noid-passing-m=passing on register-noid-passing-m, serfHealth=passing on register-noid-passing-m]
+
+## 18:33:55.054 item 4: register: rename register-noid-critical-n (ID, serfHealth passing) onto register-noid-critical-m, without ID, serfHealth critical
+  old register-noid-critical-n: HTTP 200 true
+  old register-noid-critical-m: HTTP 200 true
+  18:33:55.067 register register-noid-critical-m with ID ~204: HTTP 200 true
+  register-noid-critical-n: absent
+  register-noid-critical-m: Node register-noid-critical-m ID ~204 addr 192.0.2.9 services [o-register-noid-critical-m] checks [c-register-noid-critical-m=passing on register-noid-critical-m, serfHealth=critical on register-noid-critical-m]
+
+## 18:33:55.079 item 4: register: rename register-noid-warning-n (ID, serfHealth passing) onto register-noid-warning-m, without ID, serfHealth warning
+  old register-noid-warning-n: HTTP 200 true
+  old register-noid-warning-m: HTTP 200 true
+  18:33:55.091 register register-noid-warning-m with ID ~206: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000206" (192.0.2.9): Node name register-noid-warning-m is reserved by node  with name register-noid-warning-m (192.0.2.1)
+  register-noid-warning-n: Node register-noid-warning-n ID ~206 addr 192.0.2.1 services [o-register-noid-warning-n] checks [c-register-noid-warning-n=passing on register-noid-warning-n, serfHealth=passing on register-noid-warning-n]
+  register-noid-warning-m: Node register-noid-warning-m ID (none) addr 192.0.2.1 services [o-register-noid-warning-m] checks [c-register-noid-warning-m=passing on register-noid-warning-m, serfHealth=warning on register-noid-warning-m]
+
+## 18:33:55.098 item 4: register: rename register-noid-None-n (ID, serfHealth passing) onto register-noid-None-m, without ID, serfHealth None
+  old register-noid-None-n: HTTP 200 true
+  old register-noid-None-m: HTTP 200 true
+  18:33:55.110 register register-noid-None-m with ID ~208: HTTP 200 true
+  register-noid-None-n: absent
+  register-noid-None-m: Node register-noid-None-m ID ~208 addr 192.0.2.9 services [o-register-noid-None-m] checks [c-register-noid-None-m=passing on register-noid-None-m]
+
+## 18:33:55.119 item 4: register: rename register-id-warning-n (ID, serfHealth passing) onto register-id-warning-m, with ID, serfHealth warning
+  old register-id-warning-n: HTTP 200 true
+  old register-id-warning-m: HTTP 200 true
+  18:33:55.129 register register-id-warning-m with ID ~210: HTTP 500 failed inserting node: Error while renaming Node ID: "00000000-0000-4000-8000-000000000210" (192.0.2.9): Node name register-id-warning-m is reserved by node 00000000-0000-4000-8000-000000000211 with name register-id-warning-m (192.0.2.1)
+  register-id-warning-n: Node register-id-warning-n ID ~210 addr 192.0.2.1 services [o-register-id-warning-n] checks [c-register-id-warning-n=passing on register-id-warning-n, serfHealth=passing on register-id-warning-n]
+  register-id-warning-m: Node register-id-warning-m ID ~211 addr 192.0.2.1 services [o-register-id-warning-m] checks [c-register-id-warning-m=passing on register-id-warning-m, serfHealth=warning on register-id-warning-m]
+
+## 18:33:55.137 item 4: txn: rename txn-noid-passing-n (ID, serfHealth passing) onto txn-noid-passing-m, without ID, serfHealth passing
+  old txn-noid-passing-n: HTTP 200 true
+  old txn-noid-passing-m: HTTP 200 true
+  18:33:55.147 txn set txn-noid-passing-m ID ~212: HTTP 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"Error while renaming Node ID: \"00000000-0000-4000-8000-000000000212\" (192.0.2.9): Node name txn-noid-passing-m is reserved by node  with name txn-noid-passing-m (192.0.2.1)"}]}
+  txn-noid-passing-n: Node txn-noid-passing-n ID ~212 addr 192.0.2.1 services [o-txn-noid-passing-n] checks [c-txn-noid-passing-n=passing on txn-noid-passing-n, serfHealth=passing on txn-noid-passing-n]
+  txn-noid-passing-m: Node txn-noid-passing-m ID (none) addr 192.0.2.1 services [o-txn-noid-passing-m] checks [c-txn-noid-passing-m=passing on txn-noid-passing-m, serfHealth=passing on txn-noid-passing-m]
+
+## 18:33:55.158 item 4: txn: rename txn-noid-critical-n (ID, serfHealth passing) onto txn-noid-critical-m, without ID, serfHealth critical
+  old txn-noid-critical-n: HTTP 200 true
+  old txn-noid-critical-m: HTTP 200 true
+  18:33:55.170 txn set txn-noid-critical-m ID ~214: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000214","Node":"txn-noid-critical-m","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":110,"ModifyIndex":112}}],"Errors":null}
+  txn-noid-critical-n: absent
+  txn-noid-critical-m: Node txn-noid-critical-m ID ~214 addr 192.0.2.9 services [o-txn-noid-critical-m] checks [c-txn-noid-critical-m=passing on txn-noid-critical-m, serfHealth=critical on txn-noid-critical-m]
+
+## 18:33:55.177 item 4: txn: rename txn-noid-warning-n (ID, serfHealth passing) onto txn-noid-warning-m, without ID, serfHealth warning
+  old txn-noid-warning-n: HTTP 200 true
+  old txn-noid-warning-m: HTTP 200 true
+  18:33:55.191 txn set txn-noid-warning-m ID ~216: HTTP 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"Error while renaming Node ID: \"00000000-0000-4000-8000-000000000216\" (192.0.2.9): Node name txn-noid-warning-m is reserved by node  with name txn-noid-warning-m (192.0.2.1)"}]}
+  txn-noid-warning-n: Node txn-noid-warning-n ID ~216 addr 192.0.2.1 services [o-txn-noid-warning-n] checks [c-txn-noid-warning-n=passing on txn-noid-warning-n, serfHealth=passing on txn-noid-warning-n]
+  txn-noid-warning-m: Node txn-noid-warning-m ID (none) addr 192.0.2.1 services [o-txn-noid-warning-m] checks [c-txn-noid-warning-m=passing on txn-noid-warning-m, serfHealth=warning on txn-noid-warning-m]
+
+## 18:33:55.199 item 4: txn: rename txn-noid-None-n (ID, serfHealth passing) onto txn-noid-None-m, without ID, serfHealth None
+  old txn-noid-None-n: HTTP 200 true
+  old txn-noid-None-m: HTTP 200 true
+  18:33:55.210 txn set txn-noid-None-m ID ~218: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000218","Node":"txn-noid-None-m","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":116,"ModifyIndex":118}}],"Errors":null}
+  txn-noid-None-n: absent
+  txn-noid-None-m: Node txn-noid-None-m ID ~218 addr 192.0.2.9 services [o-txn-noid-None-m] checks [c-txn-noid-None-m=passing on txn-noid-None-m]
+
+## 18:33:55.215 item 4: txn: rename txn-id-warning-n (ID, serfHealth passing) onto txn-id-warning-m, with ID, serfHealth warning
+  old txn-id-warning-n: HTTP 200 true
+  old txn-id-warning-m: HTTP 200 true
+  18:33:55.226 txn set txn-id-warning-m ID ~220: HTTP 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"Error while renaming Node ID: \"00000000-0000-4000-8000-000000000220\" (192.0.2.9): Node name txn-id-warning-m is reserved by node 00000000-0000-4000-8000-000000000221 with name txn-id-warning-m (192.0.2.1)"}]}
+  txn-id-warning-n: Node txn-id-warning-n ID ~220 addr 192.0.2.1 services [o-txn-id-warning-n] checks [c-txn-id-warning-n=passing on txn-id-warning-n, serfHealth=passing on txn-id-warning-n]
+  txn-id-warning-m: Node txn-id-warning-m ID ~221 addr 192.0.2.1 services [o-txn-id-warning-m] checks [c-txn-id-warning-m=passing on txn-id-warning-m, serfHealth=warning on txn-id-warning-m]
+
+## 18:33:55.235 item 4: txn: rename txn-id-passing-n (ID, serfHealth passing) onto txn-id-passing-m, with ID, serfHealth passing
+  old txn-id-passing-n: HTTP 200 true
+  old txn-id-passing-m: HTTP 200 true
+  18:33:55.246 txn set txn-id-passing-m ID ~222: HTTP 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"Error while renaming Node ID: \"00000000-0000-4000-8000-000000000222\" (192.0.2.9): Node name txn-id-passing-m is reserved by node 00000000-0000-4000-8000-000000000223 with name txn-id-passing-m (192.0.2.1)"}]}
+  txn-id-passing-n: Node txn-id-passing-n ID ~222 addr 192.0.2.1 services [o-txn-id-passing-n] checks [c-txn-id-passing-n=passing on txn-id-passing-n, serfHealth=passing on txn-id-passing-n]
+  txn-id-passing-m: Node txn-id-passing-m ID ~223 addr 192.0.2.1 services [o-txn-id-passing-m] checks [c-txn-id-passing-m=passing on txn-id-passing-m, serfHealth=passing on txn-id-passing-m]
+
+## 18:33:55.253 item 4: txn: rename txn-id-critical-n (ID, serfHealth passing) onto txn-id-critical-m, with ID, serfHealth critical
+  old txn-id-critical-n: HTTP 200 true
+  old txn-id-critical-m: HTTP 200 true
+  18:33:55.266 txn set txn-id-critical-m ID ~224: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000224","Node":"txn-id-critical-m","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":125,"ModifyIndex":127}}],"Errors":null}
+  txn-id-critical-n: absent
+  txn-id-critical-m: Node txn-id-critical-m ID ~224 addr 192.0.2.9 services [o-txn-id-critical-m] checks [c-txn-id-critical-m=passing on txn-id-critical-m, serfHealth=critical on txn-id-critical-m]
+
+## 18:33:55.275 item 4: txn: rename txn-id-None-n (ID, serfHealth passing) onto txn-id-None-m, with ID, serfHealth None
+  old txn-id-None-n: HTTP 200 true
+  old txn-id-None-m: HTTP 200 true
+  18:33:55.285 txn set txn-id-None-m ID ~226: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000226","Node":"txn-id-None-m","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":128,"ModifyIndex":130}}],"Errors":null}
+  txn-id-None-n: absent
+  txn-id-None-m: Node txn-id-None-m ID ~226 addr 192.0.2.9 services [o-txn-id-None-m] checks [c-txn-id-None-m=passing on txn-id-None-m]
+
+## 18:33:55.292 item 4: txn: change of case, same ID, serfHealth passing
+  old tc-passing-0: HTTP 200 true
+  18:33:55.299 txn set TC-PASSING-0 ID ~228: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000228","Node":"TC-PASSING-0","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":131,"ModifyIndex":132}}],"Errors":null}
+  tc-passing-0: Node TC-PASSING-0 ID ~228 addr 192.0.2.9 services [o-tc-passing-0] checks [c-tc-passing-0=passing on tc-passing-0, serfHealth=passing on tc-passing-0]
+
+## 18:33:55.305 item 4: txn: change of case, another ID, serfHealth passing
+  old tc-passing-1: HTTP 200 true
+  18:33:55.311 txn set TC-PASSING-1 ID ~231: HTTP 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"Error while renaming Node ID: \"00000000-0000-4000-8000-000000000231\": Node name TC-PASSING-1 is reserved by node 00000000-0000-4000-8000-000000000230 with name tc-passing-1 (192.0.2.1)"}]}
+  tc-passing-1: Node tc-passing-1 ID ~230 addr 192.0.2.1 services [o-tc-passing-1] checks [c-tc-passing-1=passing on tc-passing-1, serfHealth=passing on tc-passing-1]
+
+## 18:33:55.315 item 4: txn: change of case, same ID, serfHealth critical
+  old tc-critical-0: HTTP 200 true
+  18:33:55.320 txn set TC-CRITICAL-0 ID ~232: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000232","Node":"TC-CRITICAL-0","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":135,"ModifyIndex":136}}],"Errors":null}
+  tc-critical-0: Node TC-CRITICAL-0 ID ~232 addr 192.0.2.9 services [o-tc-critical-0] checks [c-tc-critical-0=passing on tc-critical-0, serfHealth=critical on tc-critical-0]
+
+## 18:33:55.324 item 4: txn: change of case, another ID, serfHealth critical
+  old tc-critical-1: HTTP 200 true
+  18:33:55.330 txn set TC-CRITICAL-1 ID ~235: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000235","Node":"TC-CRITICAL-1","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":137,"ModifyIndex":138}}],"Errors":null}
+  tc-critical-1: Node TC-CRITICAL-1 ID ~235 addr 192.0.2.9 services [o-tc-critical-1] checks [c-tc-critical-1=passing on tc-critical-1, serfHealth=critical on tc-critical-1]
+
+## 18:33:55.336 item 4: txn: change of case, same ID, serfHealth warning
+  old tc-warning-0: HTTP 200 true
+  18:33:55.343 txn set TC-WARNING-0 ID ~236: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000236","Node":"TC-WARNING-0","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":139,"ModifyIndex":140}}],"Errors":null}
+  tc-warning-0: Node TC-WARNING-0 ID ~236 addr 192.0.2.9 services [o-tc-warning-0] checks [c-tc-warning-0=passing on tc-warning-0, serfHealth=warning on tc-warning-0]
+
+## 18:33:55.348 item 4: txn: change of case, another ID, serfHealth warning
+  old tc-warning-1: HTTP 200 true
+  18:33:55.353 txn set TC-WARNING-1 ID ~239: HTTP 409 {"Results":null,"Errors":[{"OpIndex":0,"What":"Error while renaming Node ID: \"00000000-0000-4000-8000-000000000239\": Node name TC-WARNING-1 is reserved by node 00000000-0000-4000-8000-000000000238 with name tc-warning-1 (192.0.2.1)"}]}
+  tc-warning-1: Node tc-warning-1 ID ~238 addr 192.0.2.1 services [o-tc-warning-1] checks [c-tc-warning-1=passing on tc-warning-1, serfHealth=warning on tc-warning-1]
+
+## 18:33:55.358 item 4: txn: set with an ID on a node without one, serfHealth passing
+  old tn-passing: HTTP 200 true
+  18:33:55.364 txn set tn-passing ID ~240: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000240","Node":"tn-passing","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":143,"ModifyIndex":144}}],"Errors":null}
+  tn-passing: Node tn-passing ID ~240 addr 192.0.2.9 services [o-tn-passing] checks [c-tn-passing=passing on tn-passing, serfHealth=passing on tn-passing]
+
+## 18:33:55.369 item 4: txn: set with an ID on a node without one, serfHealth critical
+  old tn-critical: HTTP 200 true
+  18:33:55.375 txn set tn-critical ID ~242: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000242","Node":"tn-critical","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":145,"ModifyIndex":146}}],"Errors":null}
+  tn-critical: Node tn-critical ID ~242 addr 192.0.2.9 services [o-tn-critical] checks [c-tn-critical=passing on tn-critical, serfHealth=critical on tn-critical]
+
+## 18:33:55.380 item 4: txn: set with an ID on a node without one, serfHealth warning
+  old tn-warning: HTTP 200 true
+  18:33:55.384 txn set tn-warning ID ~244: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000244","Node":"tn-warning","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":147,"ModifyIndex":148}}],"Errors":null}
+  tn-warning: Node tn-warning ID ~244 addr 192.0.2.9 services [o-tn-warning] checks [c-tn-warning=passing on tn-warning, serfHealth=warning on tn-warning]
+
+## 18:33:55.389 item 4: txn: set with an ID on a node without one, serfHealth None
+  old tn-None: HTTP 200 true
+  18:33:55.396 txn set tn-None ID ~246: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000246","Node":"tn-None","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":149,"ModifyIndex":150}}],"Errors":null}
+  tn-None: Node tn-None ID ~246 addr 192.0.2.9 services [o-tn-None] checks [c-tn-None=passing on tn-None]
+
+## 18:33:55.402 item 4: txn: another ID, old node without serfHealth
+  old ts-1: HTTP 200 true
+  18:33:55.407 txn set ts-1 ID ~249: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000249","Node":"ts-1","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":151,"ModifyIndex":152}}],"Errors":null}
+  ts-1: Node ts-1 ID ~249 addr 192.0.2.9 services [o-ts-1] checks [c-ts-1=passing on ts-1]
+
+## 18:33:55.413 item 4: txn: rename, old node without serfHealth
+  old ts-0: HTTP 200 true
+  18:33:55.420 txn set ts-0-new ID ~250: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-000000000250","Node":"ts-0-new","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":153,"ModifyIndex":154}}],"Errors":null}
+  ts-0: absent
+  ts-0-new: Node ts-0-new ID ~250 addr 192.0.2.9 services [] checks []
+
+## 18:33:55.426 item 4: txn: no ID in the request, old node without serfHealth
+  old ts-None: HTTP 200 true
+  18:33:55.432 txn set ts-None ID (none): HTTP 200 {"Results":[{"Node":{"ID":"","Node":"ts-None","Address":"192.0.2.9","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":155,"ModifyIndex":156}}],"Errors":null}
+  ts-None: Node ts-None ID (none) addr 192.0.2.9 services [o-ts-None] checks [c-ts-None=passing on ts-None]
+
+## 18:33:55.437 item 5: SkipNodeUpdate creates sk-passing-bare-m with the ID of sk-passing-bare-n (serfHealth passing), bare
+  old sk-passing-bare-n: HTTP 200 true
+  18:33:55.442 HTTP 200 true
+  sk-passing-bare-n: absent
+  sk-passing-bare-m: Node sk-passing-bare-m ID ~254 addr 192.0.2.9 services [] checks []
+
+## 18:33:55.448 item 5: SkipNodeUpdate creates sk-passing-svc-m with the ID of sk-passing-svc-n (serfHealth passing), with a service and a check
+  old sk-passing-svc-n: HTTP 200 true
+  18:33:55.455 HTTP 200 true
+  sk-passing-svc-n: absent
+  sk-passing-svc-m: Node sk-passing-svc-m ID ~256 addr 192.0.2.9 services [s5] checks [c5=passing on sk-passing-svc-m]
+
+## 18:33:55.461 item 5: SkipNodeUpdate creates sk-critical-bare-m with the ID of sk-critical-bare-n (serfHealth critical), bare
+  old sk-critical-bare-n: HTTP 200 true
+  18:33:55.469 HTTP 200 true
+  sk-critical-bare-n: absent
+  sk-critical-bare-m: Node sk-critical-bare-m ID ~258 addr 192.0.2.9 services [] checks []
+
+## 18:33:55.476 item 5: SkipNodeUpdate creates sk-critical-svc-m with the ID of sk-critical-svc-n (serfHealth critical), with a service and a check
+  old sk-critical-svc-n: HTTP 200 true
+  18:33:55.485 HTTP 200 true
+  sk-critical-svc-n: absent
+  sk-critical-svc-m: Node sk-critical-svc-m ID ~260 addr 192.0.2.9 services [s5] checks [c5=passing on sk-critical-svc-m]
+
+## 18:33:55.492 item 5: SkipNodeUpdate creates sk-None-bare-m with the ID of sk-None-bare-n (serfHealth None), bare
+  old sk-None-bare-n: HTTP 200 true
+  18:33:55.500 HTTP 200 true
+  sk-None-bare-n: absent
+  sk-None-bare-m: Node sk-None-bare-m ID ~262 addr 192.0.2.9 services [] checks []
+
+## 18:33:55.505 item 5: SkipNodeUpdate creates sk-None-svc-m with the ID of sk-None-svc-n (serfHealth None), with a service and a check
+  old sk-None-svc-n: HTTP 200 true
+  18:33:55.516 HTTP 200 true
+  sk-None-svc-n: absent
+  sk-None-svc-m: Node sk-None-svc-m ID ~264 addr 192.0.2.9 services [s5] checks [c5=passing on sk-None-svc-m]
+
+## 18:33:55.524 item 5: SkipNodeUpdate on sk2-passing with another ID and a service, serfHealth passing
+  old sk2-passing: HTTP 200 true
+  18:33:55.534 HTTP 200 true
+  sk2-passing: Node sk2-passing ID ~266 addr 192.0.2.1 services [o-sk2-passing, s5] checks [c-sk2-passing=passing on sk2-passing, c5=passing on sk2-passing, serfHealth=passing on sk2-passing]
+
+## 18:33:55.541 item 5: SkipNodeUpdate on sk2-critical with another ID and a service, serfHealth critical
+  old sk2-critical: HTTP 200 true
+  18:33:55.551 HTTP 200 true
+  sk2-critical: Node sk2-critical ID ~268 addr 192.0.2.1 services [o-sk2-critical, s5] checks [c-sk2-critical=passing on sk2-critical, c5=passing on sk2-critical, serfHealth=critical on sk2-critical]
+# 18:33:55.738 WARN and ERROR lines of solo (the leader), and its deregistrations
+solo | 2026-12-23T18:31:45.088Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T18:31:45.088Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T18:31:45.091Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T18:31:45.091Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T18:31:54.859Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+solo | 2026-12-23T18:31:55.131Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+solo | 2026-12-23T18:32:25.575Z [WARN]  agent.server.v2_exports_shim: encountered an error while streaming exported services: error="subscription closed by server, client must reset state and resubscribe"
+solo | 2026-12-23T18:32:25.575Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot re
+solo | 2026-12-23T18:32:25.575Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Canceled desc = context canceled"
+solo | 2026-12-23T18:32:25.575Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Canceled desc = context canceled"
+solo | 2026-12-23T18:32:25.575Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/exported-services-v1-compat managed_type=multicluster.v2.ComputedExportedServices error="rpc error: code = Canceled desc = context canceled"
+solo | 2026-12-23T18:32:25.575Z [WARN]  agent.server.controller-runtime: error received from watch: controller=consul.io/reaper-controller managed_type=internal.v1.Tombstone error="rpc error: code = Aborted desc = watch closed by the storage backend (possibly due to snapshot restoration)"
+solo | 2026-12-23T18:32:25.589Z [ERROR] agent.server: error performing anti-entropy sync of federation state: error="context canceled"
+solo | 2026-12-23T18:32:28.714Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:56902 error="Unknown service ID 'Svc' for check ID 'svcchk'"
+solo | 2026-12-23T18:32:28.797Z [ERROR] agent.http: Request error: method=GET url=/v1/query/33c039de-95d7-8958-f819-df2fc6b7701f from=10.89.253.50:57210 error="Query not found"
+solo | 2026-12-23T18:32:28.798Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-ren-old/del expire_time="2026-12-23 18:32:48.795474988 +0000 UTC m=+63.751024042"
+solo | 2026-12-23T18:32:28.799Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-ren-old/rel expire_time="2026-12-23 18:32:48.795581041 +0000 UTC m=+63.751130094"
+solo | 2026-12-23T18:32:38.794Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-ren-old/del expire_time="2026-12-23 18:32:48.795474988 +0000 UTC m=+63.751024042"
+solo | 2026-12-23T18:32:38.795Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-ren-old/rel expire_time="2026-12-23 18:32:48.795581041 +0000 UTC m=+63.751130094"
+solo | 2026-12-23T18:32:46.793Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-ren-old/del expire_time="2026-12-23 18:32:48.795474988 +0000 UTC m=+63.751024042"
+solo | 2026-12-23T18:32:46.795Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-ren-old/rel expire_time="2026-12-23 18:32:48.795581041 +0000 UTC m=+63.751130094"
+solo | 2026-12-23T18:32:50.910Z [ERROR] agent.http: Request error: method=GET url=/v1/query/630eafe6-b1df-dcb1-ea06-5e75c88d0659 from=10.89.253.50:36778 error="Query not found"
+solo | 2026-12-23T18:32:50.913Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-dereg/del expire_time="2026-12-23 18:33:10.906609945 +0000 UTC m=+85.862159028"
+solo | 2026-12-23T18:32:50.913Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-dereg/rel expire_time="2026-12-23 18:33:10.906730314 +0000 UTC m=+85.862279390"
+solo | 2026-12-23T18:32:54.875Z [INFO]  agent.server: deregistering member: member=cs-id partition=default reason=reaped
+solo | 2026-12-23T18:33:00.904Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-dereg/del expire_time="2026-12-23 18:33:10.906609945 +0000 UTC m=+85.862159028"
+solo | 2026-12-23T18:33:00.905Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-dereg/rel expire_time="2026-12-23 18:33:10.906730314 +0000 UTC m=+85.862279390"
+solo | 2026-12-23T18:33:08.903Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-dereg/del expire_time="2026-12-23 18:33:10.906609945 +0000 UTC m=+85.862159028"
+solo | 2026-12-23T18:33:08.905Z [WARN]  agent.server.kvs: Rejecting lock of key due to lock-delay: key=q-dereg/rel expire_time="2026-12-23 18:33:10.906730314 +0000 UTC m=+85.862279390"
+solo | 2026-12-23T18:33:25.599Z [WARN]  agent.server.raft.logstore.verifier: verification checksum skipped as we don't have all logs in range: elapsed="33.507µs" leaderChecksum=77648380c8948a63 rangeEnd=87 rangeStart=1
+solo | 2026-12-23T18:33:54.885Z [INFO]  agent.server: deregistering member: member=canary partition=default reason=reaped
+solo | 2026-12-23T18:33:55.051Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000202\" (192.0.2.9): Node name register-noid-passing-m is reserved by node  with name register-noid-passing-m (192.0.2.1)"
+solo | 2026-12-23T18:33:55.051Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:43820 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000202\" (192.0.2.9): Node name register-noid-passing-m is reserved by node  with name r
+solo | 2026-12-23T18:33:55.094Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000206\" (192.0.2.9): Node name register-noid-warning-m is reserved by node  with name register-noid-warning-m (192.0.2.1)"
+solo | 2026-12-23T18:33:55.094Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:43944 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000206\" (192.0.2.9): Node name register-noid-warning-m is reserved by node  with name r
+solo | 2026-12-23T18:33:55.133Z [WARN]  agent.fsm: EnsureRegistration failed: error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000210\" (192.0.2.9): Node name register-id-warning-m is reserved by node 00000000-0000-4000-8000-000000000211 with name register-id-warn
+solo | 2026-12-23T18:33:55.133Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:44052 error="failed inserting node: Error while renaming Node ID: \"00000000-0000-4000-8000-000000000210\" (192.0.2.9): Node name register-id-warning-m is reserved by node 00000000-0000-

@@ -1,0 +1,294 @@
+# 18:47:46.552 network unsu_m4d1e-cg 100.64.7.0/24 internal=true ipv6=false 100.64.7.0/24 
+# 18:47:46.710 network unsu_m4d1e-cg2 100.64.8.0/24 internal=true ipv6=false 100.64.8.0/24 
+# 18:47:46.866 network unsu_m4d1e-pub 203.0.113.0/24 internal=true ipv6=false 203.0.113.0/24 
+# 18:47:47.035 network unsu_m4d1e-pub2 198.51.100.0/24 internal=true ipv6=false 198.51.100.0/24 
+# 18:47:47.292 network unsu_m4d1e-u6 fd5c:1b1e:7::/64 internal=true ipv6=true fd5c:1b1e:7::/64 
+# 18:47:47.421 network unsu_m4d1e-u6b fd5c:1b1e:8::/64 internal=true ipv6=true fd5c:1b1e:8::/64 
+# 18:47:47.576 network unsu_m4d1e-doc6 2001:db8:7::/64 internal=true ipv6=true 2001:db8:7::/64 
+# 18:47:47.722 network unsu_m4d1e-g6 2a10:1234:7::/64 internal=true ipv6=true 2a10:1234:7::/64 
+# 18:47:47.843 network unsu_m4d1e-g6b 2a10:1234:8::/64 internal=true ipv6=true 2a10:1234:8::/64 
+# 18:47:58.131 e (e1 one 100.64/10): bind_addr 0.0.0.0, networks cg 
+# 18:47:58.958 state running exit 0
+{"AdvertiseAddrLAN":"100.64.7.60","AdvertiseAddrWAN":"100.64.7.60","BindAddr":"0.0.0.0","RPCAdvertiseAddr":"tcp://100.64.7.60:8300","MemberAddr":"100.64.7.60","TaggedAddresses":{"lan":"100.64.7.60","lan_ipv4":"100.64.7.60","wan":"100.64.7.60","wan_ipv4":"100.64.7.60"}}
+Node  ID                                    Address           State   Voter  RaftProtocol  Commit Index  Trails Leader By
+e     00000000-0000-4000-8000-000000000060  100.64.7.60:8300  leader  true   3             16            -
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 100.64.7.60/24 brd 100.64.7.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::f467:d4ff:fe1e:587b/64 scope link tentative \       valid_lft forever preferred_lft forever
+100.64.7.0/24 dev eth0 scope link  src 100.64.7.60 
+==> Starting Consul agent...
+          Cluster Addr: 100.64.7.60 (LAN: 8301, WAN: 8302)
+==> Log data will now stream in as it occurs:
+2026-12-23T18:47:54.290Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-23T18:47:55.988Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA is uninitialized and unable to sign certificates yet: no root certificate" total_failures=1 suggested_action="Check CA availability, network connectivity, and ACL permissions. Certificate may expire if renewal continues to fail."
+2026-12-23T18:47:55.988Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="CA is uninitialized and unable to sign certificates yet: no root certificate" index=1
+2026-12-23T18:47:55.988Z [ERROR] agent.server.cert-manager: failed to handle cache update event: error="leaf cert watch returned an error: CA is uninitialized and unable to sign certificates yet: no root certificate"
+2026-12-23T18:47:55.989Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA is uninitialized and unable to sign certificates yet: no root certificate" total_failures=2 suggested_action="Check CA availability, network connectivity, and ACL permissions. Certificate may expire if renewal continues to fail."
+2026-12-23T18:47:55.989Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="CA is uninitialized and unable to sign certificates yet: no root certificate" index=1
+2026-12-23T18:47:55.990Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA is uninitialized and unable to sign certificates yet: no root certificate" total_failures=3 suggested_action="Check CA availability, network connectivity, and ACL permissions. Certificate may expire if renewal continues to fail."
+2026-12-23T18:47:55.990Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="CA is uninitialized and unable to sign certificates yet: no root certificate" index=1
+2026-12-23T18:47:55.990Z [ERROR] agent.leaf-certs: leaf certificate renewal failed: service="" kind= error="CA is uninitialized and unable to sign certificates yet: no root certificate" total_failures=4 suggested_action="Check CA availability, network connectivity, and ACL permissions. Certificate may expire if renewal continues to fail."
+2026-12-23T18:47:55.990Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="CA is uninitialized and unable to sign certificates yet: no root certificate" index=1
+2026-12-23T18:47:56.582Z [ERROR] agent: Failed to check for updates: error="Get \"https://checkpoint-api.hashicorp.com/v1/check/consul?arch=amd64&os=linux&signature=214a4e82-b45f-31cc-b127-9273f9495d5f&version=2.1.1\": dial tcp: lookup checkpoint-api.hashicorp.com on 100.64.7.1:53: no such host"
+# 18:48:12.671 e (e2 100.64/10 and RFC 1918): bind_addr 0.0.0.0, networks cg priv
+# 18:48:12.762 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 100.64.7.60/24 brd 100.64.7.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::2cc6:ceff:fe9d:1106/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth1    inet 10.89.250.60/24 brd 10.89.250.255 scope global eth1\       valid_lft forever preferred_lft forever
+3: eth1    inet6 fe80::8009:6bff:fe8c:7e93/64 scope link tentative \       valid_lft forever preferred_lft forever
+-- ip route
+10.89.250.0/24 dev eth1 scope link  src 10.89.250.60 
+100.64.7.0/24 dev eth0 scope link  src 100.64.7.60 
+fe80::/64 dev eth0  metric 256 
+fe80::/64 dev eth1  metric 256 
+==> Multiple private IPv4 addresses found. Please configure one with 'bind' and/or 'advertise'.
+# 18:48:23.531 e (e3 two 100.64/10): bind_addr 0.0.0.0, networks cg cg2
+# 18:48:23.623 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 100.64.7.60/24 brd 100.64.7.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::49b:fbff:fe67:3fb1/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth1    inet 100.64.8.60/24 brd 100.64.8.255 scope global eth1\       valid_lft forever preferred_lft forever
+3: eth1    inet6 fe80::5c50:21ff:fe79:5b27/64 scope link tentative \       valid_lft forever preferred_lft forever
+-- ip route
+100.64.7.0/24 dev eth0 scope link  src 100.64.7.60 
+100.64.8.0/24 dev eth1 scope link  src 100.64.8.60 
+fe80::/64 dev eth0  metric 256 
+fe80::/64 dev eth1  metric 256 
+==> Multiple private IPv4 addresses found. Please configure one with 'bind' and/or 'advertise'.
+# 18:48:34.626 e (e4 RFC 1918 and public): bind_addr 0.0.0.0, networks priv pub
+# 18:48:34.741 state running exit 0
+{"AdvertiseAddrLAN":"10.89.250.60","AdvertiseAddrWAN":"10.89.250.60","BindAddr":"0.0.0.0","RPCAdvertiseAddr":"tcp://10.89.250.60:8300","MemberAddr":"10.89.250.60","TaggedAddresses":{"lan":"10.89.250.60","lan_ipv4":"10.89.250.60","wan":"10.89.250.60","wan_ipv4":"10.89.250.60"}}
+Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By
+e     00000000-0000-4000-8000-000000000060  10.89.250.60:8300  leader  true   3             19            -
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 10.89.250.60/24 brd 10.89.250.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::fc7f:28ff:fe04:e6f4/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth1    inet 203.0.113.60/24 brd 203.0.113.255 scope global eth1\       valid_lft forever preferred_lft forever
+3: eth1    inet6 fe80::7c75:82ff:fe9f:b789/64 scope link tentative \       valid_lft forever preferred_lft forever
+10.89.250.0/24 dev eth0 scope link  src 10.89.250.60 
+203.0.113.0/24 dev eth1 scope link  src 203.0.113.60 
+==> Starting Consul agent...
+          Cluster Addr: 10.89.250.60 (LAN: 8301, WAN: 8302)
+==> Log data will now stream in as it occurs:
+2026-12-23T18:48:31.075Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-23T18:48:32.479Z [WARN]  agent.leaf-certs: handling error in Manager.Notify: error="No cluster leader" index=1
+2026-12-23T18:48:32.479Z [ERROR] agent.server.cert-manager: failed to handle cache update event: error="leaf cert watch returned an error: No cluster leader"
+2026-12-23T18:48:34.813Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+# 18:48:49.959 e (e5 public and RFC 1918, the other order): bind_addr 0.0.0.0, networks pub priv
+# 18:48:50.102 state running exit 0
+{"AdvertiseAddrLAN":"10.89.250.60","AdvertiseAddrWAN":"10.89.250.60","BindAddr":"0.0.0.0","RPCAdvertiseAddr":"tcp://10.89.250.60:8300","MemberAddr":"10.89.250.60","TaggedAddresses":{"lan":"10.89.250.60","lan_ipv4":"10.89.250.60","wan":"10.89.250.60","wan_ipv4":"10.89.250.60"}}
+Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By
+e     00000000-0000-4000-8000-000000000060  10.89.250.60:8300  leader  true   3             19            -
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth1    inet 10.89.250.60/24 brd 10.89.250.255 scope global eth1\       valid_lft forever preferred_lft forever
+2: eth1    inet6 fe80::2cf3:9bff:fedb:7a74/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth0    inet 203.0.113.60/24 brd 203.0.113.255 scope global eth0\       valid_lft forever preferred_lft forever
+3: eth0    inet6 fe80::89:faff:fe45:3b50/64 scope link tentative \       valid_lft forever preferred_lft forever
+10.89.250.0/24 dev eth1 scope link  src 10.89.250.60 
+203.0.113.0/24 dev eth0 scope link  src 203.0.113.60 
+==> Starting Consul agent...
+          Cluster Addr: 10.89.250.60 (LAN: 8301, WAN: 8302)
+==> Log data will now stream in as it occurs:
+2026-12-23T18:48:47.250Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+# 18:49:05.659 e (e6 public only): bind_addr 0.0.0.0, networks pub 
+# 18:49:05.802 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 203.0.113.60/24 brd 203.0.113.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::bca0:ddff:fe5f:fdda/64 scope link tentative \       valid_lft forever preferred_lft forever
+-- ip route
+203.0.113.0/24 dev eth0 scope link  src 203.0.113.60 
+fe80::/64 dev eth0  metric 256 
+==> No private IPv4 address found
+# 18:49:16.729 e (e7 two public): bind_addr 0.0.0.0, networks pub pub2
+# 18:49:16.781 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 203.0.113.60/24 brd 203.0.113.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::a0f7:14ff:fe5a:30a5/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth1    inet 198.51.100.60/24 brd 198.51.100.255 scope global eth1\       valid_lft forever preferred_lft forever
+3: eth1    inet6 fe80::ec4e:40ff:fe59:73a1/64 scope link tentative \       valid_lft forever preferred_lft forever
+-- ip route
+198.51.100.0/24 dev eth1 scope link  src 198.51.100.60 
+203.0.113.0/24 dev eth0 scope link  src 203.0.113.60 
+fe80::/64 dev eth0  metric 256 
+fe80::/64 dev eth1  metric 256 
+==> No private IPv4 address found
+# 18:49:27.392 e (e8 100.64/10 and public): bind_addr 0.0.0.0, networks cg pub
+# 18:49:27.447 state running exit 0
+{"AdvertiseAddrLAN":"100.64.7.60","AdvertiseAddrWAN":"100.64.7.60","BindAddr":"0.0.0.0","RPCAdvertiseAddr":"tcp://100.64.7.60:8300","MemberAddr":"100.64.7.60","TaggedAddresses":{"lan":"100.64.7.60","lan_ipv4":"100.64.7.60","wan":"100.64.7.60","wan_ipv4":"100.64.7.60"}}
+Node  ID                                    Address           State   Voter  RaftProtocol  Commit Index  Trails Leader By
+e     00000000-0000-4000-8000-000000000060  100.64.7.60:8300  leader  true   3             16            -
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth1    inet 203.0.113.60/24 brd 203.0.113.255 scope global eth1\       valid_lft forever preferred_lft forever
+2: eth1    inet6 fe80::c425:bff:feda:91a9/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth0    inet 100.64.7.60/24 brd 100.64.7.255 scope global eth0\       valid_lft forever preferred_lft forever
+3: eth0    inet6 fe80::88d8:f5ff:fea9:7c4b/64 scope link tentative \       valid_lft forever preferred_lft forever
+100.64.7.0/24 dev eth0 scope link  src 100.64.7.60 
+203.0.113.0/24 dev eth1 scope link  src 203.0.113.60 
+==> Starting Consul agent...
+          Cluster Addr: 100.64.7.60 (LAN: 8301, WAN: 8302)
+==> Log data will now stream in as it occurs:
+2026-12-23T18:49:26.242Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No cluster leader"
+2026-12-23T18:49:26.740Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-23T18:49:27.469Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+# 18:49:38.686 e (e9 IPv6 ULA only, IPv4 wildcard): bind_addr 0.0.0.0, networks u6 
+# 18:49:38.749 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fd5c:1b1e:7::60/64 scope global \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::2c89:c5ff:feee:4422/64 scope link \       valid_lft forever preferred_lft forever
+-- ip route
+fd5c:1b1e:7::/64 dev eth0  metric 256 
+fe80::/64 dev eth0  metric 256 
+==> No private IPv4 address found
+# 18:49:49.286 e (e10 IPv6 ULA only): bind_addr ::, networks u6 
+# 18:49:49.337 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fd5c:1b1e:7::60/64 scope global \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::20e9:3ff:fe5e:7da7/64 scope link \       valid_lft forever preferred_lft forever
+-- ip route
+fd5c:1b1e:7::/64 dev eth0  metric 256 
+fe80::/64 dev eth0  metric 256 
+==> No public IPv6 address found
+# 18:49:59.885 e (e11 IPv6 documentation range only): bind_addr ::, networks doc6 
+# 18:50:00.006 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet6 2001:db8:7::60/64 scope global \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::3451:48ff:fef2:4d85/64 scope link \       valid_lft forever preferred_lft forever
+-- ip route
+2001:db8:7::/64 dev eth0  metric 256 
+fe80::/64 dev eth0  metric 256 
+==> No public IPv6 address found
+# 18:50:10.624 e (e12 two IPv6 ULA): bind_addr ::, networks u6 u6b
+# 18:50:10.679 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fd5c:1b1e:7::60/64 scope global \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::74ae:30ff:fe93:fc18/64 scope link \       valid_lft forever preferred_lft forever
+3: eth1    inet6 fd5c:1b1e:8::60/64 scope global \       valid_lft forever preferred_lft forever
+3: eth1    inet6 fe80::3851:17ff:fe38:6055/64 scope link \       valid_lft forever preferred_lft forever
+-- ip route
+fd5c:1b1e:7::/64 dev eth0  metric 256 
+fd5c:1b1e:8::/64 dev eth1  metric 256 
+fe80::/64 dev eth0  metric 256 
+fe80::/64 dev eth1  metric 256 
+==> No public IPv6 address found
+# 18:50:21.290 e (e13 IPv6 ULA and documentation range): bind_addr ::, networks u6 doc6
+# 18:50:21.339 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fd5c:1b1e:7::60/64 scope global \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::1c39:12ff:feb5:a48d/64 scope link \       valid_lft forever preferred_lft forever
+3: eth1    inet6 2001:db8:7::60/64 scope global \       valid_lft forever preferred_lft forever
+3: eth1    inet6 fe80::6cb1:a4ff:fed0:6b96/64 scope link \       valid_lft forever preferred_lft forever
+-- ip route
+2001:db8:7::/64 dev eth1  metric 256 
+fd5c:1b1e:7::/64 dev eth0  metric 256 
+fe80::/64 dev eth0  metric 256 
+fe80::/64 dev eth1  metric 256 
+==> No public IPv6 address found
+# 18:50:32.032 e (e14 RFC 1918 and IPv6 ULA, IPv4 wildcard): bind_addr 0.0.0.0, networks priv u6
+# 18:50:32.087 state running exit 0
+{"AdvertiseAddrLAN":"10.89.250.60","AdvertiseAddrWAN":"10.89.250.60","BindAddr":"0.0.0.0","RPCAdvertiseAddr":"tcp://10.89.250.60:8300","MemberAddr":"10.89.250.60","TaggedAddresses":{"lan":"10.89.250.60","lan_ipv4":"10.89.250.60","wan":"10.89.250.60","wan_ipv4":"10.89.250.60"}}
+Node  ID                                    Address            State   Voter  RaftProtocol  Commit Index  Trails Leader By
+e     00000000-0000-4000-8000-000000000060  10.89.250.60:8300  leader  true   3             19            -
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet 10.89.250.60/24 brd 10.89.250.255 scope global eth0\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::201d:94ff:fe8e:4b39/64 scope link tentative \       valid_lft forever preferred_lft forever
+3: eth1    inet6 fd5c:1b1e:7::60/64 scope global \       valid_lft forever preferred_lft forever
+3: eth1    inet6 fe80::c06a:c5ff:fe4e:b010/64 scope link \       valid_lft forever preferred_lft forever
+10.89.250.0/24 dev eth0 scope link  src 10.89.250.60 
+==> Starting Consul agent...
+          Cluster Addr: 10.89.250.60 (LAN: 8301, WAN: 8302)
+==> Log data will now stream in as it occurs:
+2026-12-23T18:50:27.694Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+# 18:50:47.400 e (e15 RFC 1918 and IPv6 ULA, IPv6 wildcard): bind_addr ::, networks priv u6
+# 18:50:47.461 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth1    inet6 fd5c:1b1e:7::60/64 scope global \       valid_lft forever preferred_lft forever
+2: eth1    inet6 fe80::c4c:ff:fe0b:d4b9/64 scope link \       valid_lft forever preferred_lft forever
+3: eth0    inet 10.89.250.60/24 brd 10.89.250.255 scope global eth0\       valid_lft forever preferred_lft forever
+3: eth0    inet6 fe80::e0ef:41ff:fe6f:85a6/64 scope link tentative \       valid_lft forever preferred_lft forever
+-- ip route
+10.89.250.0/24 dev eth0 scope link  src 10.89.250.60 
+fd5c:1b1e:7::/64 dev eth1  metric 256 
+fe80::/64 dev eth1  metric 256 
+fe80::/64 dev eth0  metric 256 
+==> No public IPv6 address found
+# 18:50:58.044 e (e16 one global IPv6): bind_addr ::, networks g6 
+# 18:50:58.099 state running exit 0
+{"AdvertiseAddrLAN":"2a10:1234:7::60","AdvertiseAddrWAN":"2a10:1234:7::60","BindAddr":"::","RPCAdvertiseAddr":"tcp://[2a10:1234:7::60]:8300","MemberAddr":"2a10:1234:7::60","TaggedAddresses":{"lan":"2a10:1234:7::60","lan_ipv6":"2a10:1234:7::60","wan":"2a10:1234:7::60","wan_ipv6":"2a10:1234:7::60"}}
+Node  ID                                    Address                 State   Voter  RaftProtocol  Commit Index  Trails Leader By
+e     00000000-0000-4000-8000-000000000060  [2a10:1234:7::60]:8300  leader  true   3             19            -
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth0    inet6 2a10:1234:7::60/64 scope global \       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::d0e1:30ff:fe46:3035/64 scope link \       valid_lft forever preferred_lft forever
+==> Starting Consul agent...
+          Cluster Addr: 2a10:1234:7::60 (LAN: 8301, WAN: 8302)
+==> Log data will now stream in as it occurs:
+2026-12-23T18:50:48.119Z [WARN]  agent.server.memberlist.wan: memberlist: Binding to public address without encryption!
+2026-12-23T18:50:48.120Z [WARN]  agent.server.memberlist.lan: memberlist: Binding to public address without encryption!
+2026-12-23T18:50:54.307Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+# 18:51:09.378 e (e17 global IPv6 and ULA): bind_addr ::, networks u6 g6
+# 18:51:09.447 state running exit 0
+{"AdvertiseAddrLAN":"2a10:1234:7::60","AdvertiseAddrWAN":"2a10:1234:7::60","BindAddr":"::","RPCAdvertiseAddr":"tcp://[2a10:1234:7::60]:8300","MemberAddr":"2a10:1234:7::60","TaggedAddresses":{"lan":"2a10:1234:7::60","lan_ipv6":"2a10:1234:7::60","wan":"2a10:1234:7::60","wan_ipv6":"2a10:1234:7::60"}}
+Node  ID                                    Address                 State   Voter  RaftProtocol  Commit Index  Trails Leader By
+e     00000000-0000-4000-8000-000000000060  [2a10:1234:7::60]:8300  leader  true   3             17            -
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth1    inet6 2a10:1234:7::60/64 scope global \       valid_lft forever preferred_lft forever
+2: eth1    inet6 fe80::745d:1fff:fe25:e4/64 scope link \       valid_lft forever preferred_lft forever
+3: eth0    inet6 fd5c:1b1e:7::60/64 scope global \       valid_lft forever preferred_lft forever
+3: eth0    inet6 fe80::d4f0:2ff:fea1:1759/64 scope link \       valid_lft forever preferred_lft forever
+==> Starting Consul agent...
+          Cluster Addr: 2a10:1234:7::60 (LAN: 8301, WAN: 8302)
+==> Log data will now stream in as it occurs:
+2026-12-23T18:50:59.474Z [WARN]  agent.server.memberlist.wan: memberlist: Binding to public address without encryption!
+2026-12-23T18:50:59.475Z [WARN]  agent.server.memberlist.lan: memberlist: Binding to public address without encryption!
+2026-12-23T18:51:08.136Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+2026-12-23T18:51:09.477Z [ERROR] agent.server.autopilot: Failed to reconcile current state with the desired state
+# 18:51:20.712 e (e18 two global IPv6): bind_addr ::, networks g6 g6b
+# 18:51:20.785 state exited exit 1
+-- ip -o addr
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+1: lo    inet6 ::1/128 scope host \       valid_lft forever preferred_lft forever
+2: eth1    inet6 2a10:1234:8::60/64 scope global \       valid_lft forever preferred_lft forever
+2: eth1    inet6 fe80::c0ad:72ff:fe30:6f1e/64 scope link \       valid_lft forever preferred_lft forever
+3: eth0    inet6 2a10:1234:7::60/64 scope global \       valid_lft forever preferred_lft forever
+3: eth0    inet6 fe80::5071:2bff:fe4c:c891/64 scope link \       valid_lft forever preferred_lft forever
+-- ip route
+2a10:1234:7::/64 dev eth0  metric 256 
+2a10:1234:8::/64 dev eth1  metric 256 
+fe80::/64 dev eth1  metric 256 
+fe80::/64 dev eth0  metric 256 
+==> Multiple public IPv6 addresses found. Please configure one with 'bind' and/or 'advertise'.

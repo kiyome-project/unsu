@@ -15,7 +15,9 @@ use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde::Serialize;
 use serde_json::Value as Json;
-use unsu_fsm::{DEFAULT_RESTORE_LIMITS, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError};
+use unsu_fsm::{
+    DEFAULT_RESTORE_LIMITS, Fsm, NO_RESTORE_LIMITS, RestoreLimits, SnapshotError, prepare_restore,
+};
 use unsu_state::{Data, IndexKey, KvRead, Snapshot, Table};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -406,6 +408,46 @@ fn opaque_records_keep_their_place_in_the_persist_order() {
     );
 }
 
+/// `fsm` saved at `index`, which must be the bytes of `tests/saved/<name>.snap`: written before the
+/// save streamed (ruling M4d-Q101), when it held the whole `state.bin` in memory.
+fn saves_as(fsm: &Fsm, index: u64, name: &str) -> Vec<u8> {
+    let saved = fsm.save(Vec::new(), &meta(index), 7).unwrap();
+    let kept = root().join(format!("crates/unsu-fsm/tests/saved/{name}.snap"));
+    let kept = std::fs::read(kept).unwrap();
+    assert!(state_bin(&saved) == state_bin(&kept), "{name}: state.bin");
+    assert!(saved == kept, "{name}: the archive");
+    saved
+}
+
+// req: FSM-3, SNAP-001, SNAP-002
+#[test]
+fn streamed_save_is_byte_identical() {
+    saves_as(&restored(PHASE1), 55, "phase1");
+
+    // Every kind of record: the modelled ones of Phase 1, and two of each other type that a
+    // snapshot keeps (`snapshot.md` §5).
+    let mut recs = records(&state_bin(&archive(PHASE1)));
+    recs.retain(|(kind, _)| *kind != 29);
+    for i in 0..2 {
+        for kind in [
+            32, 33, 17, 19, 23, 25, 27, 12, 13, 14, 15, 22, 30, 35, 38, 40, 42, 29,
+        ] {
+            recs.push((kind, enc(&format!("opaque {kind} {i}"))));
+        }
+    }
+    let mut fsm = Fsm::new();
+    fsm.restore(archive_of(55, &recs).as_slice()).unwrap();
+    let saved = saves_as(&fsm, 55, "every-kind");
+    let mut kinds: Vec<u8> = records(&state_bin(&saved)).iter().map(|r| r.0).collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    let kept = [
+        0, 2, 3, 5, 6, 7, 9, 12, 13, 14, 15, 16, 17, 19, 22, 23, 25, 27, 29, 30, 31, 32, 33, 35,
+        38, 40, 42,
+    ];
+    assert_eq!(kinds, kept);
+}
+
 /// An archive at `index` holding `records`.
 fn archive_of(index: u64, records: &[(u8, Vec<u8>)]) -> Vec<u8> {
     let mut bin = Vec::new();
@@ -634,6 +676,52 @@ fn duplicate_records_last_wins() {
     let mut only_last = Fsm::new();
     only_last.restore(archive_of(5, &last).as_slice()).unwrap();
     assert_eq!(data(&snap), data(&only_last.snapshot()));
+}
+
+// req: FSM-3, CAT-001
+#[test]
+fn an_archive_with_an_id_twice_or_folded_names_is_refused() {
+    // ruling: M4d-Q111
+    let with_check = |id: &str| {
+        enc(&RegisterRequest {
+            check: Some(Box::new(HealthCheck {
+                check_id: id.into(),
+                ..HealthCheck::default()
+            })),
+            ..node_rec("n1", "192.0.2.1")
+        })
+    };
+    let first = with_check("c1");
+    // ruling: M4d-Q109.
+    let with_id = |node: &str, id: &str| {
+        enc(&RegisterRequest {
+            id: id.into(),
+            ..node_rec(node, "192.0.2.1")
+        })
+    };
+    for (first, second, text) in [
+        (
+            first,
+            with_check("C1"),
+            "checks \"c1\" and \"C1\" on node \"n1\" of the snapshot have IDs that differ only in case",
+        ),
+        (
+            with_id("n1", "i1"),
+            with_id("n2", "i1"),
+            "nodes \"n1\" and \"n2\" of the snapshot both have the ID \"i1\"",
+        ),
+        (
+            with_id("n1", "i1"),
+            with_id("N1", "i2"),
+            "nodes \"n1\" and \"N1\" of the snapshot have names that differ only in case",
+        ),
+    ] {
+        let twice = archive_of(5, &[(0, first), (0, second)]);
+        let err = prepare_restore(twice.as_slice(), NO_RESTORE_LIMITS).unwrap_err();
+        assert_eq!(err.to_string(), text);
+        let err = refused(&mut with_one_key(Fsm::new()), &twice);
+        assert_eq!(err.to_string(), text);
+    }
 }
 
 // req: FSM-3

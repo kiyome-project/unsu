@@ -60,7 +60,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `bind_addr` | address or go-sockaddr template | `0.0.0.0` | not stated | Internal cluster traffic, TCP and UDP. Template must resolve to a single address. |
 | `client_addr` | address or template | `127.0.0.1` | not stated | HTTP and DNS (and gRPC) interfaces. Used: `0.0.0.0`. |
 | `retry_join` | list of string | none | not stated | IPv4, IPv6 or DNS names, or go-discover strings. Tried in order until one succeeds. |
-| `log_level` | string | `info` | yes (docs, general page: reloadable by a config reload; paraphrase) | `trace`, `debug`, `info`, `warn`, `error`. Used: `"INFO"` upper case. Observed: `consul validate` accepts `"INFO"` and also `"bogus"`, so validate does not check the value; case handling at agent start is *open* (the configs are used by the reference cluster, not verified here). |
+| `log_level` | string | `info` | yes (docs, general page: reloadable by a config reload; paraphrase) | `trace`, `debug`, `info`, `warn`, `error`. Used: `"INFO"` upper case. Observed: `consul validate` accepts `"INFO"` and also `"bogus"`, so validate does not check the value. At agent start the value is compared without case (`DEBUG`, `Warn`) and an unknown word refuses the start (section 9.8; that message also lists `ERR`, which was not tried as input). |
 | `enable_script_checks` | bool | `false` | not stated | Remote-execution risk. Used: `false`. |
 | `enable_local_script_checks` | bool | not stated | not stated | Allows script checks only from config files. Used: `false`. |
 | `ports.grpc` | int | `-1` (disabled); 8502 in `-dev` | not stated | Used: 8502 in `reference/client.hcl`. |
@@ -392,6 +392,19 @@ Exit code 1 in every row (`golden/fail-*.{code,log}`, timestamps removed).
 | `-bind=999.1.1.1` | `bind_addr: invalid ip address: 999.1.1.1` |
 | `-raft-protocol=2` | `==> raft_protocol version 2 is not supported by this version of Consul` |
 
+**Config files that do not load** (`fixtures/server/m4d3-nodeid/logs/config-{1,2}.txt`; `consul agent` with `-config-file`). Exit code 1, **nothing on stdout**, all on stderr, no timestamp, level or banner:
+
+| File | stderr |
+|---|---|
+| HCL syntax error (`log_level = [` at the end) | `==> failed to parse /c/syntax.hcl: At 3:1: unexpected token while parsing list: EOF` |
+| JSON syntax error (trailing comma) | `==> failed to parse /c/syntax.json: invalid character '}' looking for beginning of object key string` |
+| unknown key, HCL or JSON | `==> failed to parse /c/unknown.hcl: 1 error occurred:` (the file's name), then a tab and `* invalid config key foo_bar`, then two empty lines |
+| unknown key in a block | the same, with `* invalid config key ports.nope` |
+
+With a good file before the bad one the message names the bad file alone. Several errors in one file were not tried.
+
+**`log_level`** (`loglevel-{1,2}.txt`). `-log-level=DEBUG`, `-log-level=Warn` and `log_level = "DEBUG"` in a file start and filter by that level. `-log-level=nonsense` and `log_level = "nonsense"` exit with code 1, nothing on stdout, and on stderr the one line `==> Invalid log level: nonsense. Valid log levels are: [TRACE DEBUG INFO WARN ERR ERROR]`.
+
 Operator-facing lines seen in the logs of the reference servers (`[WARN]`, `[INFO]`; text only, timing and addresses vary): `agent: bootstrap_expect > 0: expecting 3 servers` (WARN, also `bootstrap = true: do not enable unless necessary`); `agent: Joining cluster...: cluster=LAN`; `agent: (LAN) joining: lan_addresses=[...]`; `agent: Join cluster completed. Synced with initial agents: cluster=LAN num_agents=N`; `agent.server: Found expected number of peers, attempting bootstrap: peers="a:8300,b:8300,c:8300"`; `agent.server.raft: entering leader state`; `agent.server: cluster leadership acquired`; `agent.server: New leader elected: payload=<node>`; `agent: Consul agent running!`; and the start banner block (`Version`, `Node ID`, `Node name`, `Datacenter`, `Server: true (Bootstrap: false)`, `Client Addr`, `Cluster Addr: <ip> (LAN: 8301, WAN: 8302)`, `Gossip Encryption`, `ACL Enabled`, TLS lines). Not required for compatibility; unsu writes its own (CLI-004).
 
 ### 9.9 `leave_on_terminate` and `skip_leave_on_interrupt` on SIGTERM and SIGINT (M4d task 1, item c)
@@ -423,10 +436,31 @@ Runs `d-1` and `d-2` in `fixtures/server/m4d/logs/` (`fixtures/server/m4d/run.sh
 
 What this means (obs, both runs):
 
-- With an unspecified bind and no advertise address and one private IPv4 address, 2.1.1 takes that address. With two or three it refuses (below). Hosts with no private address, or with a private and a public one, were not tried.
+- With an unspecified bind and no advertise address and one private IPv4 address, 2.1.1 takes that address. With two or three it refuses (below). Other sets of addresses are in the table below.
 - With two or three private IPv4 addresses it never chooses one. The order of the interfaces and the order of attachment do not matter. The agent refuses to start: the line above goes to its output, no log line follows, and it exits with code 1 before the banner.
 - The refusal names `bind` and `advertise`, not `bind_addr` and `advertise_addr` (reading, not observed: these are the flag names).
-- *Open:* which ranges count as private, in particular `100.64.0.0/10`, the range the brief named. After the network correction no run here used a range outside RFC 1918, so the committed runs do not show it. Also open: what is chosen when there is one private address together with a public one, and the IPv6 case. Method: the same driver with one `--internal` network in `100.64.0.0/24`, or in a public documentation range, attached first, beside one RFC 1918 network.
+- Which ranges count as private, a private beside a public address, and IPv6: below.
+
+**One address kind per network** (`fixtures/server/m4d/run.sh e RUN`, `logs/e-{1,2}.txt`; the same server, each address on its own `--internal` network, both runs agree). "Public" IPv4 is a documentation range; `2a10:1234:7::/64` and `2a10:1234:8::/64` are global unicast ranges outside the documentation ones, on internal networks.
+
+| Case | `bind_addr` | Addresses besides loopback and link-local | Result |
+|---|---|---|---|
+| e1 | `0.0.0.0` | `100.64.7.60` | advertises it |
+| e2 | `0.0.0.0` | `100.64.7.60`, `10.89.250.60` | `==> Multiple private IPv4 addresses found. ...` |
+| e3 | `0.0.0.0` | `100.64.7.60`, `100.64.8.60` | the same refusal |
+| e4, e5 | `0.0.0.0` | `10.89.250.60`, `203.0.113.60`, either order | advertises `10.89.250.60` |
+| e6 | `0.0.0.0` | `203.0.113.60` | `==> No private IPv4 address found` |
+| e7 | `0.0.0.0` | `203.0.113.60`, `198.51.100.60` | the same |
+| e8 | `0.0.0.0` | `100.64.7.60`, `203.0.113.60` | advertises `100.64.7.60` |
+| e9 | `0.0.0.0` | a ULA (`fd5c:1b1e:7::60`) only | `==> No private IPv4 address found` |
+| e10, e11 | `::` | a ULA only; `2001:db8:7::60` only | `==> No public IPv6 address found` |
+| e12, e13 | `::` | two ULA; ULA and `2001:db8` | the same |
+| e14 | `0.0.0.0` | `10.89.250.60`, a ULA | advertises `10.89.250.60` |
+| e15 | `::` | `10.89.250.60`, a ULA | `==> No public IPv6 address found` |
+| e16, e17 | `::` | one `2a10` address, alone or with a ULA | advertises it (LAN and WAN) |
+| e18 | `::` | two `2a10` addresses | `==> Multiple public IPv6 addresses found. Please configure one with 'bind' and/or 'advertise'.` |
+
+Every refusal exits with code 1. So `100.64.0.0/10` counts as private; with `0.0.0.0` only private IPv4 addresses count and a public one is ignored; with `::` only public IPv6 addresses count (ULA and `2001:db8::/32` do not), and IPv4 addresses do not stand in. Public IPv4 addresses outside the documentation ranges, and a public IPv6 address beside a private IPv4 one, were not tried.
 
 ## 10. How to reproduce section 9
 
@@ -434,7 +468,9 @@ What this means (obs, both runs):
 
 `cfg/validate/` holds one file per case; the `-hcl` fragments are in the `.cmd` files.
 
-Sections 9.9 and 9.10: `fixtures/server/m4d/run.sh c RUN` and `run.sh d RUN` write `logs/c-RUN.txt` and `logs/d-RUN.txt` (networks and teardown in `fixtures/server/m4d/PROVENANCE`).
+Section 9.8, config files and `log_level`: `fixtures/server/m4d3-nodeid/run.sh config RUN` and `run.sh loglevel RUN`.
+
+Sections 9.9 and 9.10: `fixtures/server/m4d/run.sh c RUN`, `d RUN` and `e RUN` write `logs/c-RUN.txt`, `d-RUN.txt` and `e-RUN.txt` (networks and teardown in `fixtures/server/m4d/PROVENANCE`).
 
 ## 11. Open items (server subset)
 
@@ -442,7 +478,7 @@ Sections 9.9 and 9.10: `fixtures/server/m4d/run.sh c RUN` and `run.sh d RUN` wri
 - Effects not exercised: `reconnect_timeout` on a failed member, `leave_on_terminate` and `skip_leave_on_interrupt` on SIGTERM and SIGINT, `session_ttl_min` on the accepted TTL range. *`reconnect_timeout` and `session_ttl_min` are observed in `server.md` sections 5.3 and 6.1 (runs RP, SM); `leave_on_terminate` and `skip_leave_on_interrupt` are observed in section 9.9 (runs `c-1`, `c-2`).*
 - Whether the gossip keyring loaded without `-encrypt` encrypts traffic (section 9.6).
 - The reference cluster logs `raft log verifier` lines (routine started on the leader, `verification checksum OK` on all servers) although `RaftLogStoreConfig.Verification.Enabled` is `false`.
-- Which interface `advertise_addr` takes when `bind_addr` is `0.0.0.0` and the host has several; `addresses.*` and `client_addr` templates. *Section 9.10: with two or three private IPv4 addresses, 2.1.1 takes none and refuses to start. Still open: which ranges count as private (`100.64.0.0/10` among them), one private address beside a public one, IPv6, and the templates.*
+- Which interface `advertise_addr` takes when `bind_addr` is `0.0.0.0` and the host has several; `addresses.*` and `client_addr` templates. *Section 9.10: with two or three private IPv4 addresses, 2.1.1 takes none and refuses to start. `100.64.0.0/10`, a public beside a private address and IPv6 are recorded there too. Still open: the templates.*
 - Reloadability beyond the docs list for every key in section 9.2 marked "not stated".
 - `-segment`, `-read-replica`, `-non-voting-server` are Enterprise-only per the help text and were not run.
 - Unrecorded observations (ad hoc runs, no golden file):

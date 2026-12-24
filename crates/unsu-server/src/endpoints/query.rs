@@ -2,6 +2,7 @@
 //! and u; `http-api.md` §7.2; rulings M4c-Q133 to Q136). `List` and `Get` watch table
 //! `PreparedQueries` and report its index; `Execute` and `Explain` answer `Index` 1.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use indexmap::IndexSet;
@@ -9,7 +10,7 @@ use kiyome_core::Rng;
 use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
-use unsu_state::{Data, Snapshot, StateError, Table, TableIndexFor as _};
+use unsu_state::{Data, Snapshot, StateError, Table, TableIndexFor as _, fold};
 use unsu_structs::{
     CheckServiceNode, DCSpecificRequest, HealthCheck, IndexedPreparedQueries, NodeService,
     PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse,
@@ -91,12 +92,20 @@ fn tags_match(tags: &IndexSet<&str>, service: &NodeService) -> bool {
     })
 }
 
+/// The checks `q` ignores (`IgnoreCheckIDs`), folded.
+// ruling: M4d-Q111: these name a check in any spelling, as a session's `NodeChecks` do
+// (`server.md` §5.6).
+fn ignored(q: &ServiceQuery) -> HashSet<String> {
+    let ids = q.ignore_check_i_ds.iter().flatten();
+    ids.map(|id| fold(id)).collect()
+}
+
 /// Whether an instance with `checks` is kept (ruling M4c-Q136): no critical check, nor a
-/// warning one with `OnlyPassing`, among those not `ignored` (`IgnoreCheckIDs`).
-fn healthy(q: &ServiceQuery, ignored: &IndexSet<&str>, checks: &[HealthCheck]) -> bool {
+/// warning one with `OnlyPassing`, among those not [`ignored`].
+fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, checks: &[HealthCheck]) -> bool {
     !checks
         .iter()
-        .filter(|c| !ignored.contains(c.check_id.as_str()))
+        .filter(|c| !ignored.contains(&fold(&c.check_id)))
         .any(|c| c.status == "critical" || (q.only_passing && c.status == "warning"))
 }
 
@@ -121,10 +130,8 @@ fn instances(
     if q.connect || r.connect || !q.peer.is_empty() || !q.sameness_group.is_empty() {
         return Vec::new();
     }
-    let (tags, ignored) = (
-        distinct(q.tags.iter().flatten()),
-        distinct(q.ignore_check_i_ds.iter().flatten()),
-    );
+    let tags = distinct(q.tags.iter().flatten());
+    let ignored = ignored(q);
     let mut nodes: Vec<CheckServiceNode> = s
         .service_nodes(&q.service)
         .filter(|(node, svc)| {
@@ -320,14 +327,15 @@ mod tests {
         assert!(tags_match(&IndexSet::new(), &svc(&[])));
 
         let mut q = ServiceQuery::default();
-        let none = IndexSet::new();
-        let (warn, crit) = (checks(&[("w", "warning")]), checks(&[("c", "critical")]));
+        let none = HashSet::new();
+        let (warn, crit) = (checks(&[("W", "warning")]), checks(&[("c", "critical")]));
         assert!(healthy(&q, &none, &warn) && !healthy(&q, &none, &crit));
         q.only_passing = true;
         assert!(!healthy(&q, &none, &warn));
         assert!(healthy(&q, &none, &checks(&[("p", "passing")])));
-        let ignored = want(&["w", "c"]);
-        let ignored = distinct(&ignored);
+        // server.md §5.6: `w` is the check `W`, and `C` is `c`.
+        q.ignore_check_i_ds = Some(want(&["w", "C"]));
+        let ignored = ignored(&q);
         assert!(healthy(&q, &ignored, &warn) && healthy(&q, &ignored, &crit));
     }
 
@@ -337,16 +345,18 @@ mod tests {
         // Final review A-M1: 65 536 copies of one string answer like one.
         let many = |t: &str| vec![t.to_owned(); 1 << 16];
         let (a, not_b, w) = (many("a"), many("!b"), many("w"));
-        for (list, one) in [(&a, ["a"]), (&not_b, ["!b"]), (&w, ["w"])] {
+        for (list, one) in [(&a, ["a"]), (&not_b, ["!b"])] {
             assert_eq!(distinct(list), IndexSet::from(one));
         }
         let q = ServiceQuery {
             only_passing: true,
+            ignore_check_i_ds: Some(w),
             ..ServiceQuery::default()
         };
+        assert_eq!(ignored(&q).len(), 1);
         assert!(tags_match(&distinct(&a), &svc(&["a"])));
         assert!(!tags_match(&distinct(&not_b), &svc(&["b"])));
-        assert!(healthy(&q, &distinct(&w), &checks(&[("w", "warning")])));
+        assert!(healthy(&q, &ignored(&q), &checks(&[("w", "warning")])));
 
         // Security review F13: many distinct wanted and absent tags against many service tags.
         let mut want: Vec<String> = (0..4096).map(|i| format!("t{i}")).collect();

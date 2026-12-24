@@ -158,6 +158,22 @@ Facts from the capture (key order as stored: alphabetical).
 
 - Binary time (`time.Time`, observed): a msgpack raw string of 15 bytes (`af`), laid out as one version byte `01`, int64 big-endian seconds since 0001-01-01 UTC, int32 big-endian nanoseconds, int16 big-endian zone offset in minutes where `ffff` (-1) is the UTC marker. The zero time is `af 01 00 00 00 00 00 00 00 00 00 00 00 00 ff ff` (seen in `RotatedOutAt`); `NotBefore` had seconds 63933391079 (hex ending `20 e7`), nanoseconds 0, offset `ff ff` (2026-12-20 19:17:59 UTC). Decoded from `fixtures/wire/rpc/consul-2.1.1/snapshot.snap` (`state.bin`, 4 occurrences of the 15-byte form).
 
+### 6.1 Node names in mixed case (2.1.1)
+
+Runs `names-1` and `names-2` in `fixtures/server/m4d3-nodeid/logs/` (`run.sh names RUN`): one server `solo`, three catalog nodes registered in the order `Bb`, `aa`, `Cc`, each with a service `web`, a node check, a service check, a coordinate and a session; then `Bb` and `aa` registered again with the same ID as `BB` and `AA`; the archive of `GET /v1/snapshot` read before and after. Both runs agree in every name and order; session IDs, and with them the order of the session records, and Raft index values differ. Uppercase letters sort before lowercase ones byte by byte, so `Bb`, `Cc`, `aa` would be the byte order.
+
+| Where | Three nodes | After `Bb` to `BB` and `aa` to `AA` |
+|---|---|---|
+| `/v1/catalog/nodes` | `aa`, `Bb`, `Cc`, `solo` | `AA`, `BB`, `Cc`, `solo` |
+| Type 0 records, by node (node-only, service, checks) | `aa`, `Bb`, `Cc`, `solo` | `AA`, `BB`, `Cc`, `solo` |
+| Type 16 per-node records | `peer.~:node.aa`, `peer.~:node.Bb`, `peer.~:node.Cc`, `peer.~:node.solo` | `peer.~:node.AA`, `peer.~:node.BB`, `peer.~:node.Cc`, `peer.~:node.solo` |
+| Type 6 records | `aa`, `Bb`, `Cc` | unchanged, old spelling |
+
+- The order is that of the names without regard to case. This was seen for ASCII letters only.
+- A per-node index record is named with the node's current spelling. After the change of spelling no record under the old one remains.
+- The type 0 records of a respelled node have the new spelling in their top-level `Node`; the check object inside `Check` keeps the old one in `Check.Node` (`server.md` 5.6).
+- After this archive is restored into the same server, `/v1/health/node/BB` shows the checks' `Node` as `Bb`, and `/v1/catalog/service/web` shows the entries' `Node` as `AA`, `BB` (before the restore: `aa`, `Bb`). A restore therefore keeps `Check.Node` and gives a service its node record's name.
+
 ## 7. *Open*
 
 - Record shapes of types absent from both captures are not observed: ACL tokens/policies/roles, config entries, intentions, and IDs 32, 33, 35, 38, 40, 42 (virtual IPs, peerings, trust bundles, peering secrets, resource operations); need a richer capture. Sessions, prepared queries and coordinates are observed in section 8.

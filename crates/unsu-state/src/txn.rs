@@ -95,6 +95,7 @@ impl Write<'_> {
     // the recorded "unknown KV operation: <verb>" (`txn.json`); none of the others is recorded.
     // ruling: intention ops are not Phase 1 and fail; session ops are not reachable over HTTP
     // (`rpc.md` lists them for `Txn.Apply`): `set` is a create and `delete` a destroy, `get` fails.
+    // ruling: M4d-Q111: the service and check verbs fold IDs as `register` and `deregister` do.
     pub fn txn(&mut self, req: &TxnRequest) -> Result<TxnResults, TxnErrors> {
         let before = self.data().clone();
         let mut results = Vec::new();
@@ -183,7 +184,7 @@ impl Write<'_> {
     }
 
     fn txn_node(&mut self, node: &Node, verb: &str) -> OpResult {
-        let found = |w: &Self| w.data().nodes.get(&node.node).cloned();
+        let found = |w: &Self| w.data().node(&node.node).cloned();
         let result = |n: Option<Arc<Node>>| {
             n.map(|n| TxnResult {
                 node: Some(Box::new((*n).clone())),
@@ -258,9 +259,9 @@ impl Write<'_> {
         match verb {
             "set" => {
                 if !check.service_id.is_empty()
-                    && !before
-                        .services
-                        .contains_key(&key(&check.node, &check.service_id))
+                    && before
+                        .service_of_check(&check.node, &check.service_id)
+                        .is_none()
                 {
                     return Err(StateError::UnknownServiceForCheck {
                         service: check.service_id.clone(),

@@ -26,10 +26,14 @@ use tracing::warn;
 use unsu_config::{Config, Secret};
 use zeroize::Zeroizing;
 
+use crate::group::UNSET;
 use crate::server::{StartError, private_dir};
 
 /// The Serf tag that carries the unsu version on every unsu server (ruling M4d-Q10).
 pub const UNSU_TAG: &str = "unsu"; // ruling: M4d-Q10
+/// The LAN tag that carries a server's Raft group ID, or zeros for "in a group, ID unknown"
+/// (rulings M4d-Q94, Q97).
+pub const GROUP_TAG: &str = "unsu_group"; // ruling: M4d-Q94
 /// The capacity of the event fan-out (ruling M4d-Q15).
 pub const EVENT_BUFFER: usize = 256; // ruling: M4d-Q15
 
@@ -183,7 +187,7 @@ pub fn serf_timings(reconnect: Duration) -> SerfTimings {
     }
 }
 
-/// Node ID to node name of the accepted LAN members that have not left, written only by
+/// Node ID to node name of the accepted LAN members that are alive or leaving, written only by
 /// [`Membership`]'s event pump and read by the LAN merge check (rulings M4d-Q33, Q41).
 type Ids = Arc<Mutex<BTreeMap<u128, String>>>;
 
@@ -326,7 +330,14 @@ fn pool_config(
     )
     .map_err(gossip)?;
     let timings = serf_timings(reconnect.unwrap_or(RECONNECT_TIMEOUT));
-    let mut serf = SerfConfig::new(server_tags(cfg, node_id, wan), timings).map_err(gossip)?;
+    let mut tags = server_tags(cfg, node_id, wan);
+    if !wan {
+        // Room for the group ID: a server that could not announce it later would pass for one
+        // that is joining, and a leader of another group would add it (ruling M4d-Q97).
+        tags.insert(GROUP_TAG.to_owned(), UNSET.to_owned());
+    }
+    let mut serf = SerfConfig::new(tags, timings).map_err(gossip)?;
+    serf.tags.remove(GROUP_TAG);
     serf.name_conflict_resolution = false; // gossip.md §3: off for servers
     let mut p = PoolConfig::new(ml, serf);
     // gossip.md §5: `serf/{local,remote}.{snapshot,keyring}`; rulings M4d-Q12, Q13
@@ -475,7 +486,8 @@ impl GossipEvent {
 }
 
 /// Keeps `ids` in step with the LAN events (rulings M4d-Q33, Q41): a joined or updated member
-/// holds its node ID; one that left or was reaped holds none. A failed one keeps it.
+/// holds its node ID; one that left, failed or was reaped holds none, so that an agent which
+/// crashed can join under another name (`server.md` §5.6 NI-A; ruling M4d-Q112).
 fn track(ids: &Ids, e: &SerfEvent) {
     let mut held = ids.lock().unwrap_or_else(PoisonError::into_inner);
     match e {
@@ -485,18 +497,20 @@ fn track(ids: &Ids, e: &SerfEvent) {
                 held.insert(id, m.name.clone());
             }
         }
-        SerfEvent::MemberLeave(m) | SerfEvent::MemberReap(m) => held.retain(|_, n| *n != m.name),
+        SerfEvent::MemberLeave(m) | SerfEvent::MemberFailed(m) | SerfEvent::MemberReap(m) => {
+            held.retain(|_, n| *n != m.name);
+        }
         _ => {}
     }
 }
 
-/// Rebuilds `ids` from the pool's `members` that have not left (alive, leaving and failed, as
-/// M4d-Q33 holds them), after the pool dropped events (M4b-Q80) that the pump never saw.
+/// Rebuilds `ids` from the pool's alive and leaving `members` (ruling M4d-Q112), after the pool
+/// dropped events (M4b-Q80) that the pump never saw.
 fn rebuild(ids: &Ids, members: &[SerfMember]) {
     let mut held = ids.lock().unwrap_or_else(PoisonError::into_inner);
     held.clear();
     for m in members {
-        if m.status != MemberStatus::Left
+        if matches!(m.status, MemberStatus::Alive | MemberStatus::Leaving)
             && let Some(id) = m.tags.get("id").and_then(|id| canonical_id(id))
         {
             held.insert(id, m.name.clone());
@@ -989,7 +1003,6 @@ mod tests {
     fn events_and_a_rebuild_keep_the_ids_of_accepted_members() {
         let (ids, _) = held();
         let s2 = canonical_id(S2).unwrap();
-        track(&ids, &SerfEvent::MemberFailed(dc1("s2", S2)));
         assert!(ids.lock().unwrap().contains_key(&s2));
         track(&ids, &SerfEvent::MemberLeave(dc1("s2", S2)));
         assert!(ids.lock().unwrap().is_empty());
@@ -998,16 +1011,40 @@ mod tests {
         left.status = MemberStatus::Left;
         let mut leaving = dc1("s4", "00000000-0000-4000-8000-000000000004");
         leaving.status = MemberStatus::Leaving;
-        let mut failed = dc1("s5", "00000000-0000-4000-8000-000000000005");
-        failed.status = MemberStatus::Failed;
-        rebuild(&ids, &[dc1("s2", S2), left, leaving, failed]);
+        rebuild(&ids, &[dc1("s2", S2), left, leaving]);
         let mut names: Vec<String> = ids.lock().unwrap().values().cloned().collect();
         names.sort();
-        // Everything not left holds its id, a failed member too (M4d-Q33).
-        assert_eq!(
-            names,
-            vec!["s2".to_owned(), "s4".to_owned(), "s5".to_owned()]
-        );
+        assert_eq!(names, vec!["s2".to_owned(), "s4".to_owned()]);
+    }
+
+    // req: WIRE-001
+    #[test]
+    fn a_failed_member_holds_no_id() {
+        // ruling: M4d-Q112; server.md §5.6 (NI-A)
+        let (ids, check) = held();
+        let renamed = dc1("s3", S2);
+        assert!(check(std::slice::from_ref(&renamed)).is_err());
+        let mut failed = dc1("s2", S2);
+        failed.status = MemberStatus::Failed;
+        track(&ids, &SerfEvent::MemberFailed(failed.clone()));
+        assert!(check(std::slice::from_ref(&renamed)).is_ok());
+        // Back under its own name, or renamed: the ID is held again.
+        assert!(check(&[dc1("s2", S2)]).is_ok());
+        track(&ids, &SerfEvent::MemberJoin(renamed.clone()));
+        assert!(check(&[dc1("s2", S2)]).is_err());
+        // The old name's later events leave the new holder.
+        track(&ids, &SerfEvent::MemberFailed(failed.clone()));
+        track(&ids, &SerfEvent::MemberReap(failed.clone()));
+        assert_eq!(names(&ids), ["s3"]);
+        // In either order of the members, and with a leaving one, which holds its ID.
+        let mut leaving = renamed;
+        leaving.status = MemberStatus::Leaving;
+        rebuild(&ids, &[leaving.clone(), failed.clone()]);
+        assert_eq!(names(&ids), ["s3"]);
+        rebuild(&ids, &[failed.clone(), leaving]);
+        assert_eq!(names(&ids), ["s3"]);
+        rebuild(&ids, &[failed]);
+        assert_eq!(names(&ids), Vec::<String>::new());
     }
 
     fn names(ids: &Ids) -> Vec<String> {
@@ -1124,5 +1161,34 @@ mod tests {
         fs::write(path.join("x"), "").unwrap();
         assert!(write_first_keyring(&path, "a2V5").is_err());
         assert!(!dir.path().join("local.keyring.tmp").exists());
+    }
+
+    // req: WIRE-001, RFT-004
+    #[test]
+    fn tags_with_the_group_id_fit_the_meta_limit() {
+        // ruling: M4d-Q97: a server whose ID does not fit would pass for one that is joining.
+        let options = |dc: &str| {
+            let hcl = format!(
+                "node_name = \"{}\"\ndatacenter = \"{dc}\"\nbootstrap_expect = 2147483647\n\
+                 ports {{\n  server = 65535\n  grpc = 65534\n  grpc_tls = 65533\n  serf_wan = 65532\n}}\n\
+                 tls {{\n  internal_rpc {{\n    ca_file = \"ca.pem\"\n  }}\n}}",
+                "n".repeat(63)
+            );
+            let cfg = crate::support::config(Path::new("/nowhere"), "", &hcl);
+            let id = uuid::Uuid::from_u128(u128::MAX);
+            gossip_options(&cfg, id, "192.0.2.1".parse().unwrap())
+        };
+        // gossip.md §8.7: 512 bytes.
+        let mut lan = options(&"d".repeat(63)).unwrap().lan.serf;
+        assert_eq!(lan.tags.get(GROUP_TAG), None);
+        lan.tags.insert(GROUP_TAG.into(), "f".repeat(32));
+        lan.validate().unwrap();
+        let used = encode_tags(&lan.tags, 512).unwrap().len();
+        // Tags that leave no room for it refuse the start; without it they would fit.
+        let long = "d".repeat(63 + 512 - used + 1);
+        let e = options(&long).unwrap_err();
+        assert!(matches!(e, StartError::Gossip(_)), "{e:?}");
+        let fits = "d".repeat(63 + 512 - used);
+        assert!(options(&fits).is_ok());
     }
 }

@@ -5,6 +5,7 @@
 //! - [`router`]: the RPC-layer method parsing and errors (`rpc.md` §9.2), and [`Endpoints`].
 //! - [`decode`]: request body decoding (ruling M4c-Q21).
 //! - [`request`]: typed requests, reply encoding and endpoint error texts (ruling M4c-Q55).
+//! - [`target`]: whom a forwarded call is for (ruling M4d-Q118).
 //! - [`status`]: the `Status.Leader` and `Status.Peers` replies (`rpc.md` §9.3).
 
 pub mod decode;
@@ -13,9 +14,10 @@ pub mod request;
 pub mod router;
 pub mod status;
 pub mod table;
+pub mod target;
 
 pub use decode::{BODY_MAX_ELEMENTS, decode_body};
-pub use raft::{RaftConnector, authorize_server_conn};
+pub use raft::{GROUP_LEN, Group, RaftConnector, authorize_server_conn, group_hex, group_id};
 pub use request::{
     EmptyRequest, FORWARDED, NO_LEADER, NO_PATH, ReadOptions, Request, SNAPSHOT_HEADER_MAX,
     SNAPSHOT_READ_FAILED, STALE_RESTORE, decode_request, encode_reply,
@@ -26,6 +28,7 @@ pub use router::{
 };
 pub use status::{status_leader_reply, status_peers_reply};
 pub use table::{
-    GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
-    GO_RAFT_REASON_ALPN_RAFT, RAFT_BYTE, Route, dispatch_table,
+    FORWARDED_SNAPSHOT_BYTE, GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09,
+    GO_RAFT_REASON_ALPN_FORWARDING, GO_RAFT_REASON_ALPN_RAFT, RAFT_BYTE, Route, dispatch_table,
 };
+pub use target::{TARGET_LEN, Target};

@@ -14,6 +14,7 @@ use kiyome_rpc::{BoxIo, CallError, ClientTls, HeldReply, Net, Pool, PoolConfig, 
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_config::{Config, RpcTls};
+use unsu_rpc::{GROUP_LEN, Target};
 
 use crate::Server;
 use crate::server::leading;
@@ -252,13 +253,22 @@ pub(crate) fn forwarder<N: Net>(
     }
 }
 
+/// Another server that leads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Peer {
+    /// Its node ID.
+    pub(crate) id: u128,
+    /// Its RPC address.
+    pub(crate) addr: String,
+}
+
 /// Who takes a call that needs the leader.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Leader {
     /// This server: it leads and has applied its term's first entry.
     Me,
-    /// The leader at this RPC address.
-    Other(String),
+    /// Another server.
+    Other(Peer),
 }
 
 impl Server {
@@ -276,7 +286,26 @@ impl Server {
         }
         let addr = &m.membership_config.membership().get_node(&id)?.addr;
         // Review M1: a node entry naming this server would forward to itself.
-        (*addr != self.0.rpc_addr).then(|| Leader::Other(addr.clone()))
+        (*addr != self.0.rpc_addr).then(|| {
+            let addr = addr.clone();
+            Leader::Other(Peer { id, addr })
+        })
+    }
+
+    /// What this server puts on a call it forwards to `leader`: at that address may be another
+    /// server by now, one that leads a group of its own (ruling M4d-Q118).
+    pub(crate) fn target(&self, leader: &Peer) -> Target {
+        Target {
+            group: self.0.group.group().wire(),
+            node: leader.id,
+        }
+    }
+
+    /// Whether this server takes a call forwarded to `to` (ruling M4d-Q118). A sender without a
+    /// group ID may be joining; one with an ID shows a server without one nothing it could check.
+    pub(crate) fn takes(&self, to: &Target) -> bool {
+        let me = self.0.raft.metrics().borrow().id;
+        to.node == me && (to.group == [0; GROUP_LEN] || Some(to.group) == self.group())
     }
 
     /// Waits until `deadline` for a leader and an applied entry of its term here, as a stale

@@ -1,0 +1,32 @@
+# 2026-12-23T18:31:09 item fold run 1, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+
+## 18:31:22.162 item 3: check ServiceID in another spelling, and in the stored one
+  HTTP 200 true
+  check c-svc with ServiceID svc: HTTP 500 Unknown service ID 'svc' for check ID 'c-svc'
+  check c-Svc with ServiceID Svc: HTTP 500 Unknown service ID 'Svc' for check ID 'c-Svc'
+  check c-SVC with ServiceID SVC: HTTP 200 true
+  service svc and a check with ServiceID svc in one request: HTTP 200 true
+  f1: Node f1 ID ~301 addr 192.0.2.1 services [svc] checks [c-SVC=passing on f1, c-both=passing on f1]
+
+## 18:31:22.217 item 3: a session listing the check in another spelling
+  session upper on F1: HTTP 200 {"ID":"64a131f6-3965-ee15-b7bb-87eb150f26e9"}
+
+## 18:31:22.230 item 3: service names é and É on two nodes
+  HTTP 200 true
+  HTTP 200 true
+  /v1/catalog/services: consul, web, É, é
+  /v1/catalog/service/é: f2 name é, f3 name É
+  /v1/catalog/service/É: f2 name é, f3 name É
+
+## 18:31:22.256 item 3: deregister node É9 by the name é9
+  HTTP 200 true
+  deregister é9: HTTP 200 true
+  É9: absent
+# 18:31:22.557 WARN and ERROR lines of solo (the leader), and its deregistrations
+solo | 2026-12-23T18:31:10.260Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T18:31:10.260Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T18:31:10.264Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T18:31:10.264Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T18:31:15.994Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=
+solo | 2026-12-23T18:31:22.190Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:43000 error="Unknown service ID 'svc' for check ID 'c-svc'"
+solo | 2026-12-23T18:31:22.192Z [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.253.50:43006 error="Unknown service ID 'Svc' for check ID 'c-Svc'"

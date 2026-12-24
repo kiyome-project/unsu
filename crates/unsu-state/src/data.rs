@@ -11,7 +11,7 @@ use unsu_structs::{
 use crate::table::{IndexKey, Table};
 use crate::watch::WatchKey;
 
-/// A `(node, ID)` key: services by service ID, checks by check ID.
+/// A `(node, ID)` key: services by service ID, checks by check ID, both folded.
 pub(crate) type Key = (String, String);
 
 /// A secondary index: `(group, primary key)` pairs, ordered by group then key.
@@ -26,16 +26,19 @@ pub(crate) type Index = OrdSet<(String, Key)>;
 /// which are local to a replica, are left out.
 #[derive(Debug, Clone, Default)]
 pub struct Data {
-    /// Nodes by name.
+    /// Nodes by [`node_key`](crate::node_key), as every key made of a node name below.
     pub(crate) nodes: OrdMap<String, Arc<Node>>,
+    /// Node keys by node `ID` without regard to its case (nodes with an ID only; no two share
+    /// one).
+    pub(crate) nodes_by_id: OrdMap<String, String>,
     /// Services by `(node, service ID)`; by node is a range of this map.
     pub(crate) services: OrdMap<Key, Arc<NodeService>>,
-    /// Service keys by service name.
+    /// Service keys by folded service name.
     pub(crate) services_by_name: Index,
     /// Checks by `(node, check ID)`; by node is a range of this map.
     pub(crate) checks: OrdMap<Key, Arc<HealthCheck>>,
-    /// `(node, service ID, check ID)` of every check (service ID empty for a
-    /// node check).
+    /// `(node, service ID, check ID)` of every check, all folded (service ID
+    /// empty for a node check).
     pub(crate) checks_by_service: OrdSet<(String, String, String)>,
     /// Check keys by status.
     pub(crate) checks_by_status: Index,
@@ -83,6 +86,7 @@ impl PartialEq for Data {
         // Destructured so that a new field cannot be left out by accident.
         let Self {
             nodes,
+            nodes_by_id,
             services,
             services_by_name,
             checks,
@@ -105,6 +109,7 @@ impl PartialEq for Data {
             opaque,
         } = self;
         *nodes == other.nodes
+            && *nodes_by_id == other.nodes_by_id
             && *services == other.services
             && *services_by_name == other.services_by_name
             && *checks == other.checks
@@ -225,6 +230,12 @@ impl Write<'_> {
         self.txn.commit()
     }
 
+    /// The state including this write's changes so far; its index is still the one before.
+    #[must_use]
+    pub fn state(&self) -> &kiyome_state::State<Data, Table> {
+        self.txn.state()
+    }
+
     /// The data including this write's changes so far.
     pub(crate) fn data(&self) -> &Data {
         self.txn.state()
@@ -257,8 +268,9 @@ mod tests {
     #[test]
     fn equality_compares_every_field_but_lock_delays() {
         let base = Data::default();
-        let changes: [fn(&mut Data); 20] = [
+        let changes: [fn(&mut Data); 21] = [
             |d| _ = d.nodes.insert(String::new(), Arc::default()),
+            |d| _ = d.nodes_by_id.insert(String::new(), String::new()),
             |d| _ = d.services.insert(Key::default(), Arc::default()),
             |d| _ = d.services_by_name.insert((String::new(), Key::default())),
             |d| _ = d.checks.insert(Key::default(), Arc::default()),

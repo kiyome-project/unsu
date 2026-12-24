@@ -1,0 +1,81 @@
+# 2026-12-23T19:09:36 item index run 2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+
+## 19:09:52.088 index: register: rename to a free name
+  register-402: Node register-402 ID 00000000-0000-4000-8000-000000000402 addr 192.0.2.1 CreateIndex 21 ModifyIndex 21
+  register register-402-new with ID ~402, address 192.0.2.3: HTTP 200 true
+  register-402: absent
+  register-402-new: Node register-402-new ID 00000000-0000-4000-8000-000000000402 addr 192.0.2.3 CreateIndex 21 ModifyIndex 23
+
+## 19:09:52.119 index: register: rename onto a taken name
+  register-404: Node register-404 ID 00000000-0000-4000-8000-000000000404 addr 192.0.2.1 CreateIndex 25 ModifyIndex 25
+  register-404-m: Node register-404-m ID 00000000-0000-4000-8000-000000000405 addr 192.0.2.2 CreateIndex 27 ModifyIndex 27
+  register register-404-m with ID ~404, address 192.0.2.3: HTTP 200 true
+  register-404: absent
+  register-404-m: Node register-404-m ID 00000000-0000-4000-8000-000000000404 addr 192.0.2.3 CreateIndex 25 ModifyIndex 29
+
+## 19:09:52.147 index: register: change of case
+  register-406: Node register-406 ID 00000000-0000-4000-8000-000000000406 addr 192.0.2.1 CreateIndex 31 ModifyIndex 31
+  register REGISTER-406 with ID ~406, address 192.0.2.3: HTTP 200 true
+  register-406: Node REGISTER-406 ID 00000000-0000-4000-8000-000000000406 addr 192.0.2.3 CreateIndex 31 ModifyIndex 33
+  REGISTER-406: Node REGISTER-406 ID 00000000-0000-4000-8000-000000000406 addr 192.0.2.3 CreateIndex 31 ModifyIndex 33
+
+## 19:09:52.165 index: register: ID change
+  register-408: Node register-408 ID 00000000-0000-4000-8000-000000000408 addr 192.0.2.1 CreateIndex 35 ModifyIndex 35
+  register register-408 with ID ~409, address 192.0.2.3: HTTP 200 true
+  register-408: Node register-408 ID 00000000-0000-4000-8000-000000000409 addr 192.0.2.3 CreateIndex 35 ModifyIndex 37
+
+## 19:09:52.179 index: txn: rename to a free name
+  txn-410: Node txn-410 ID 00000000-0000-4000-8000-000000000410 addr 192.0.2.1 CreateIndex 39 ModifyIndex 39
+  txn txn-410-new with ID ~410, address 192.0.2.3: HTTP 200
+  txn-410: absent
+  txn-410-new: Node txn-410-new ID 00000000-0000-4000-8000-000000000410 addr 192.0.2.3 CreateIndex 39 ModifyIndex 41
+
+## 19:09:52.198 index: txn: rename onto a taken name
+  txn-412: Node txn-412 ID 00000000-0000-4000-8000-000000000412 addr 192.0.2.1 CreateIndex 43 ModifyIndex 43
+  txn-412-m: Node txn-412-m ID 00000000-0000-4000-8000-000000000413 addr 192.0.2.2 CreateIndex 45 ModifyIndex 45
+  txn txn-412-m with ID ~412, address 192.0.2.3: HTTP 200
+  txn-412: absent
+  txn-412-m: Node txn-412-m ID 00000000-0000-4000-8000-000000000412 addr 192.0.2.3 CreateIndex 43 ModifyIndex 47
+
+## 19:09:52.225 index: txn: change of case
+  txn-414: Node txn-414 ID 00000000-0000-4000-8000-000000000414 addr 192.0.2.1 CreateIndex 49 ModifyIndex 49
+  txn TXN-414 with ID ~414, address 192.0.2.3: HTTP 200
+  txn-414: Node TXN-414 ID 00000000-0000-4000-8000-000000000414 addr 192.0.2.3 CreateIndex 49 ModifyIndex 51
+  TXN-414: Node TXN-414 ID 00000000-0000-4000-8000-000000000414 addr 192.0.2.3 CreateIndex 49 ModifyIndex 51
+
+## 19:09:52.239 index: txn: ID change
+  txn-416: Node txn-416 ID 00000000-0000-4000-8000-000000000416 addr 192.0.2.1 CreateIndex 53 ModifyIndex 53
+  txn txn-416 with ID ~417, address 192.0.2.3: HTTP 200
+  txn-416: Node txn-416 ID 00000000-0000-4000-8000-000000000417 addr 192.0.2.3 CreateIndex 53 ModifyIndex 55
+
+## 19:09:52.255 index: ID in upper case, register, the same name; old serfHealth passing
+  old: HTTP 200 true
+  ID 00000000-0000-4000-8000-00000000ABCD as up-register: HTTP 200 true
+  up-register: Node up-register ID 00000000-0000-4000-8000-00000000ABCD addr 192.0.2.3 CreateIndex 56 ModifyIndex 57
+
+## 19:09:52.264 index: ID in upper case, register, another name; old serfHealth passing
+  old: HTTP 200 true
+  ID 00000000-0000-4000-8000-00000001ABCD as up-register-r-new: HTTP 200 true
+  up-register-r: absent
+  up-register-r-new: Node up-register-r-new ID 00000000-0000-4000-8000-00000001ABCD addr 192.0.2.3 CreateIndex 58 ModifyIndex 59
+
+## 19:09:52.275 index: ID in upper case, txn, the same name; old serfHealth passing
+  old: HTTP 200 true
+  ID 00000000-0000-4000-8000-00000010ABCD as up-txn: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-00000010ABCD","Node":"up-txn","Address":"192.0.2.3","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":60,"ModifyIndex":61}}],"Errors":null}
+  up-txn: Node up-txn ID 00000000-0000-4000-8000-00000010ABCD addr 192.0.2.3 CreateIndex 60 ModifyIndex 61
+
+## 19:09:52.283 index: ID in upper case, txn, another name; old serfHealth passing
+  old: HTTP 200 true
+  ID 00000000-0000-4000-8000-00000011ABCD as up-txn-r-new: HTTP 200 {"Results":[{"Node":{"ID":"00000000-0000-4000-8000-00000011ABCD","Node":"up-txn-r-new","Address":"192.0.2.3","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":62,"ModifyIndex":63}}],"Errors":null}
+  up-txn-r: absent
+  up-txn-r-new: Node up-txn-r-new ID 00000000-0000-4000-8000-00000011ABCD addr 192.0.2.3 CreateIndex 62 ModifyIndex 63
+
+## 19:09:52.292 index: a new node registered with an ID in upper case
+  HTTP 200 true
+  up-new: Node up-new ID 00000000-0000-4000-8000-0000000ABCDE addr 192.0.2.1 CreateIndex 64 ModifyIndex 64
+# 19:09:52.444 WARN and ERROR lines of solo (the leader), and its deregistrations
+solo | 2026-12-23T19:09:37.261Z [WARN]  agent: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T19:09:37.261Z [WARN]  agent: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T19:09:37.267Z [WARN]  agent.auto_config: BootstrapExpect is set to 1; this is the same as Bootstrap mode.
+solo | 2026-12-23T19:09:37.267Z [WARN]  agent.auto_config: bootstrap = true: do not enable unless necessary
+solo | 2026-12-23T19:09:44.128Z [WARN]  agent.server.raft: heartbeat timeout reached, starting election: last-leader-addr= last-leader-id=

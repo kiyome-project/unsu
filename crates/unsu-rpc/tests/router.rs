@@ -14,12 +14,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kiyome_rpc::EMPTY_MAP;
-use support::{Calls, LEADER, Stub, TICK, peers, reply, session, stub};
+use support::{Calls, LEADER, Stub, TARGET, TICK, peers, reply, session, stub};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_rpc::{
     BODY_MAX_ELEMENTS, Class, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions, Request,
-    RpcRouter, decode_body, decode_request, encode_reply, parse_method, session_config,
+    RpcRouter, Target, decode_body, decode_request, encode_reply, parse_method, session_config,
     status_leader_reply, status_peers_reply,
 };
 use unsu_structs::{DCSpecificRequest, KeyRequest, PreparedQueryExecuteRequest};
@@ -104,6 +104,54 @@ async fn session_config_applies_the_section_9_2_limits() {
     slow.fin().await;
 }
 
+// req: WIRE-004, WIRE-007
+// ruling: M4d-Q118: a call from another server names whom it is for.
+#[tokio::test(start_paused = true)]
+async fn a_forwarded_call_is_for_its_target_only() {
+    let (_client, mut s) = stream().await;
+    let mine = format!("Status.Leader@{TARGET}");
+    let (_, body) = s.call(1, &mine, &[0x80]).await;
+    assert_eq!(body, status_leader_reply(Some(LEADER)));
+    // Another's, before the body is looked at, and the stream goes on.
+    let another = Target { node: 1, ..TARGET };
+    for (seq, sent) in [(2, &[0x80][..]), (3, &[0x05])] {
+        let sm = format!("Status.Leader@{another}");
+        assert_eq!(
+            s.call(seq, &sm, sent).await,
+            (reply(seq, &sm, "No cluster leader"), EMPTY_MAP.to_vec())
+        );
+    }
+    // The longest name fits the header's 512 bytes with it.
+    let longest = Method::ALL.map(|m| m.name().len()).into_iter().max();
+    assert!(longest.unwrap() + 1 + TARGET.to_string().len() < 128);
+}
+
+// req: WIRE-004
+#[test]
+fn a_target_is_64_hex_digits_and_32_bytes() {
+    let t = Target {
+        group: *b"0123456789abcdef",
+        node: 0x1f,
+    };
+    let text = "303132333435363738396162636465660000000000000000000000000000001f";
+    assert_eq!(
+        (t.to_string().as_str(), Target::parse(text)),
+        (text, Some(t))
+    );
+    let mut bytes = b"0123456789abcdef".to_vec();
+    bytes.extend_from_slice(&0x1f_u128.to_be_bytes());
+    assert_eq!(t.to_bytes()[..], bytes);
+    assert_eq!(Target::from_bytes(t.to_bytes()), t);
+    let upper = text.to_uppercase();
+    let signed = format!("+{}", &text[1..]);
+    let long = format!("{text}0");
+    // The cut in the middle is inside a character.
+    let wide = format!("{}\u{e9}{}", &text[..31], &text[33..]);
+    for bad in ["", &text[1..], &long, &upper, &signed, &wide] {
+        assert_eq!(Target::parse(bad), None, "{bad}");
+    }
+}
+
 // req: WIRE-007
 // rpc.md §9.2 kind 1, ruling M4c-Q20: the exact text, then the stream ends.
 #[tokio::test(start_paused = true)]
@@ -137,7 +185,31 @@ async fn rpc_layer_errors_match_section_9_2() {
             "rpc: can't find method PreparedQuery.Nope",
         ),
     ];
+    // ruling: M4d-Q118: no suffix of a forwarded call, or not of a method unsu serves.
+    let other = Target { node: 1, ..TARGET }.to_string();
+    let names = [
+        "Status.Leader@".to_owned(),
+        "Status.Leader@1".to_owned(),
+        format!("Status.Leader@{}", other.to_uppercase()),
+        format!("Status.Leader@{other}@"),
+        format!("Status.Nope@{other}"),
+    ];
+    let texts = names.map(|sm| (sm.clone(), format!("rpc: can't find method {sm}")));
+    let ill = format!("StatusLeader@{other}");
+    let more = [
+        (
+            format!("Foo.Bar@{other}"),
+            format!("rpc: can't find service Foo.Bar@{other}"),
+        ),
+        (
+            ill.clone(),
+            format!("rpc: service/method request ill-formed: {ill}"),
+        ),
+    ];
+    let cases = cases.map(|(sm, text)| (sm.to_owned(), text.to_owned()));
+    let cases = cases.into_iter().chain(texts).chain(more);
     for (seq, (sm, text)) in (1..).zip(cases) {
+        let (sm, text) = (sm.as_str(), text.as_str());
         let (_client, mut s) = stream().await;
         assert_eq!(
             s.call(seq, sm, &[0x80]).await,

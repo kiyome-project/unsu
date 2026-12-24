@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
 use kiyome_raft::openraft::error::{CheckIsLeaderError, ClientWriteError, RaftError};
+use unsu_rpc::GROUP_LEN;
 
 use crate::Server;
 use crate::raft::{Committed, LogEntry, MAX_ENTRY};
@@ -94,16 +95,34 @@ impl Server {
         check: impl FnOnce(&unsu_state::Snapshot, u64) -> Result<(), E> + Send,
     ) -> Result<Result<Committed, E>, ProposeError> {
         self.admit(&entry)?;
+        self.propose_built(|snap, now| check(snap, now).map(|()| entry))
+            .await
+    }
+
+    /// Proposes the entry that `build` makes of the latest state, as
+    /// [`propose_checked`](Self::propose_checked) does with its check: no lane entry comes
+    /// between that state and the entry.
+    ///
+    /// # Errors
+    /// As for [`propose_checked`](Self::propose_checked).
+    pub(crate) async fn propose_built<E: Send>(
+        &self,
+        build: impl FnOnce(&unsu_state::Snapshot, u64) -> Result<Vec<u8>, E> + Send,
+    ) -> Result<Result<Committed, E>, ProposeError> {
         deadline(self.0.propose_timeout, async {
             let _lane = self.0.lane.write().await;
             self.applied_all().await?;
             let now = self.now();
             let checked = self.0.machine.applied().map(|id| id.index);
-            if let Err(e) = check(&self.reader().snapshot(), now) {
-                // ruling: M4c-Q79: a deposed leader must not refuse from stale state.
-                self.confirm_leadership(checked).await?;
-                return Ok(Err(e));
-            }
+            let entry = match build(&self.reader().snapshot(), now) {
+                Ok(entry) => entry,
+                Err(e) => {
+                    // ruling: M4c-Q79: a deposed leader must not refuse from stale state.
+                    self.confirm_leadership(checked).await?;
+                    return Ok(Err(e));
+                }
+            };
+            self.admit(&entry)?;
             self.write_entry(LogEntry::Fsm {
                 now_unix_nanos: now,
                 entry,
@@ -129,6 +148,16 @@ impl Server {
             self.write_entry(entry).await
         })
         .await
+    }
+
+    /// Proposes `id` as the Raft group's (ruling M4d-Q95), under the lane's read guard.
+    ///
+    /// # Errors
+    /// [`ProposeError`] as for [`propose`](Self::propose).
+    #[doc(hidden)]
+    pub async fn propose_group(&self, id: [u8; GROUP_LEN]) -> Result<Committed, ProposeError> {
+        self.propose_entry(LogEntry::Group { id }, self.0.propose_timeout)
+            .await
     }
 
     /// Refuses `entry` before Raft for its size or a halt.

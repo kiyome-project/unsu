@@ -5,7 +5,7 @@
 use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
 use unsu_fsm::{Applied, IGNORE_UNKNOWN_FLAG, MessageType};
 use unsu_rpc::{Method, encode_reply};
-use unsu_state::{Snapshot, Table, TableIndexFor as _};
+use unsu_state::{Snapshot, Table, TableIndexFor as _, folds_equal};
 use unsu_structs::go::quote;
 use unsu_structs::{
     Coordinate, CoordinateUpdateRequest, DCSpecificRequest, DatacenterMap, IndexedCoordinates,
@@ -163,14 +163,14 @@ impl Server {
         encode_reply(Method::CoordinateListNodes, &reply.with_meta(&meta))
     }
 
-    /// The coordinates of `Node`, every segment.
+    /// The coordinates of `Node`, in any spelling (`server.md` §5.6), every segment.
     pub(super) async fn coordinate_node(&self, r: &NodeSpecificRequest) -> Reply {
         let (coordinates, meta) = self
             .read(r.min_query_index, r.max_query_time, |s, set| {
                 set.table(Table::Coordinates);
                 // shortcut: a scan of every coordinate; use a range by node if the table grows
                 // large enough for reads to show it.
-                listed(s, s.coordinates().filter(|c| c.node == r.node))
+                listed(s, s.coordinates().filter(|c| folds_equal(&c.node, &r.node)))
             })
             .await;
         let reply = IndexedCoordinates {

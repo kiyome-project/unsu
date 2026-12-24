@@ -1,0 +1,117 @@
+# 2026-12-23T18:57:53 item client_id run 1, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+# 18:58:08.594 === client start 1: -node-id 00000000-0000-4000-8000-0000000000aa
+  node-id file: (absent)
+  [data dir: serf ]
+  k1 |                Node ID: '00000000-0000-4000-8000-0000000000aa'
+  k1 |              Node name: 'cl'
+  k1 |             Datacenter: 'unsu-ref' (Segment: '')
+  k1 |                 Server: false (Bootstrap: false)
+  k1 | --
+  k1 | 2026-12-23T18:58:09.091Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: cl 10.89.253.21
+  k1 | 2026-12-23T18:58:09.091Z [INFO]  agent.router: Initializing LAN area manager
+  k1 | 2026-12-23T18:58:09.092Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+  k1 | 2026-12-23T18:58:09.092Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+  k1 | 2026-12-23T18:58:09.093Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/internal/v1/tombstone
+  k1 | --
+  k1 | 2026-12-23T18:58:09.093Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+  k1 | 2026-12-23T18:58:09.093Z [INFO]  agent: Joining cluster...: cluster=LAN
+  k1 | 2026-12-23T18:58:09.093Z [INFO]  agent: started state syncer
+  k1 | 2026-12-23T18:58:09.093Z [INFO]  agent: Consul agent running!
+  k1 | 2026-12-23T18:58:09.093Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.253.11", "10.89.253.12", "10.89.253.13"]
+  k1 | 2026-12-23T18:58:09.093Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  k1 | 2026-12-23T18:58:09.094Z [DEBUG] agent.client.memberlist.lan: memberlist: Initiating push/pull sync with:  10.89.253.11:8301
+  k1 | 2026-12-23T18:58:09.095Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: solo 10.89.253.11
+  k1 | 2026-12-23T18:58:09.095Z [INFO]  agent.client: adding server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  k1 | 2026-12-23T18:58:09.096Z [DEBUG] agent.grpc.balancer: switching server: target=consul://unsu-ref.00000000-0000-4000-8000-0000000000aa/server.unsu-ref from=<none> to=unsu-ref-10.89.253.11:8300
+  k1 | 2026-12-23T18:58:09.288Z [DEBUG] agent.client.serf.lan: serf: messageUserEventType: consul:new-leader
+  k1 | 2026-12-23T18:58:09.288Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: solo
+  k1 | 2026-12-23T18:58:09.349Z [DEBUG] agent: Skipping remote check since it is managed automatically: check=serfHealth
+  k1 | 2026-12-23T18:58:09.355Z [INFO]  agent: Synced node info
+# 18:58:24.533   members and catalog on the server
+  Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+  solo  10.89.253.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+  cl    10.89.253.21:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+  Node  ID                                    Address       DC        Ta
+  cl    00000000-0000-4000-8000-0000000000aa  10.89.253.21  unsu-ref  la
+  solo  00000000-0000-4000-8000-000000000011  10.89.253.11  unsu-ref  la
+s1 | 2026-12-23T18:58:09.095Z [INFO]  agent.server: member joined, marking health alive: member=cl partition=default
+# 18:58:25.270 podman stop k1 (SIGTERM)
+# 18:58:34.394 === client start 2: -node-id 00000000-0000-4000-8000-0000000000aa
+  node-id file: (absent)
+  [data dir: serf ]
+  k2 |                Node ID: '00000000-0000-4000-8000-0000000000aa'
+  k2 |              Node name: 'cl'
+  k2 |             Datacenter: 'unsu-ref' (Segment: '')
+  k2 |                 Server: false (Bootstrap: false)
+  k2 | --
+  k2 | 2026-12-23T18:58:35.018Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: cl 10.89.253.21
+  k2 | 2026-12-23T18:58:35.018Z [INFO]  agent.router: Initializing LAN area manager
+  k2 | 2026-12-23T18:58:35.019Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+  k2 | 2026-12-23T18:58:35.019Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+  k2 | 2026-12-23T18:58:35.021Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/recordlabel
+  k2 | --
+  k2 | 2026-12-23T18:58:35.022Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+  k2 | 2026-12-23T18:58:35.022Z [INFO]  agent: Joining cluster...: cluster=LAN
+  k2 | 2026-12-23T18:58:35.022Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.253.11", "10.89.253.12", "10.89.253.13"]
+  k2 | 2026-12-23T18:58:35.022Z [INFO]  agent: started state syncer
+  k2 | 2026-12-23T18:58:35.022Z [INFO]  agent: Consul agent running!
+  k2 | 2026-12-23T18:58:35.023Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  k2 | 2026-12-23T18:58:35.023Z [DEBUG] agent.client.memberlist.lan: memberlist: Initiating push/pull sync with:  10.89.253.11:8301
+  k2 | 2026-12-23T18:58:35.025Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: solo 10.89.253.11
+  k2 | 2026-12-23T18:58:35.025Z [WARN]  agent.client.memberlist.lan: memberlist: Refuting a dead message (from: cl)
+  k2 | 2026-12-23T18:58:35.025Z [DEBUG] agent.client.serf.lan: serf: Refuting an older leave intent
+  k2 | 2026-12-23T18:58:35.026Z [INFO]  agent.client: adding server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  k2 | --
+  k2 | 2026-12-23T18:58:35.288Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: cl
+  k2 | 2026-12-23T18:58:35.344Z [DEBUG] agent.client.memberlist.lan: memberlist: Stream connection from=10.89.253.11:45638
+# 18:58:50.956   members and catalog on the server
+  Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+  solo  10.89.253.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+  cl    10.89.253.21:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+  Node  ID                                    Address       DC        Ta
+  cl    00000000-0000-4000-8000-0000000000aa  10.89.253.21  unsu-ref  la
+  solo  00000000-0000-4000-8000-000000000011  10.89.253.11  unsu-ref  la
+s1 | 2026-12-23T18:58:09.095Z [INFO]  agent.server: member joined, marking health alive: member=cl partition=default
+s1 | 2026-12-23T18:58:26.093Z [INFO]  agent.server: deregistering member: member=cl partition=default reason=left
+s1 | 2026-12-23T18:58:35.220Z [INFO]  agent.server: member joined, marking health alive: member=cl partition=default
+# 18:58:52.029 podman stop k2 (SIGTERM)
+# 18:59:17.632 === client start 3: -node-id 00000000-0000-4000-8000-0000000000bb
+  node-id file: (absent)
+  [data dir: serf ]
+  k3 |                Node ID: '00000000-0000-4000-8000-0000000000bb'
+  k3 |              Node name: 'cl'
+  k3 |             Datacenter: 'unsu-ref' (Segment: '')
+  k3 |                 Server: false (Bootstrap: false)
+  k3 | --
+  k3 | 2026-12-23T18:59:17.930Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: cl 10.89.253.21
+  k3 | 2026-12-23T18:59:17.930Z [INFO]  agent.router: Initializing LAN area manager
+  k3 | 2026-12-23T18:59:17.930Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+  k3 | 2026-12-23T18:59:17.930Z [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=tcp
+  k3 | 2026-12-23T18:59:17.931Z [INFO]  agent.http: Registered resource endpoint: endpoint=/api/demo/v1/recordlabel
+  k3 | --
+  k3 | 2026-12-23T18:59:17.931Z [INFO]  agent: Retry join is supported for the following discovery methods: cluster=LAN discovery_methods="aliyun aws azure digitalocean gce k8s linode mdns os packet scaleway softlayer srv tencentcloud triton vsphere"
+  k3 | 2026-12-23T18:59:17.931Z [INFO]  agent: Joining cluster...: cluster=LAN
+  k3 | 2026-12-23T18:59:17.931Z [INFO]  agent: (LAN) joining: lan_addresses=["10.89.253.11", "10.89.253.12", "10.89.253.13"]
+  k3 | 2026-12-23T18:59:17.931Z [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+  k3 | 2026-12-23T18:59:17.931Z [INFO]  agent: started state syncer
+  k3 | 2026-12-23T18:59:17.931Z [INFO]  agent: Consul agent running!
+  k3 | 2026-12-23T18:59:17.931Z [DEBUG] agent.client.memberlist.lan: memberlist: Initiating push/pull sync with:  10.89.253.11:8301
+  k3 | 2026-12-23T18:59:17.932Z [INFO]  agent.client.serf.lan: serf: EventMemberJoin: solo 10.89.253.11
+  k3 | 2026-12-23T18:59:17.932Z [WARN]  agent.client.memberlist.lan: memberlist: Refuting a dead message (from: cl)
+  k3 | 2026-12-23T18:59:17.932Z [INFO]  agent.client: adding server: server="solo (Addr: tcp/10.89.253.11:8300) (DC: unsu-ref)"
+  k3 | 2026-12-23T18:59:17.932Z [DEBUG] agent.grpc.balancer: switching server: target=consul://unsu-ref.00000000-0000-4000-8000-0000000000bb/server.unsu-ref from=<none> to=unsu-ref-10.89.253.11:8300
+  k3 | --
+  k3 | 2026-12-23T18:59:18.288Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: cl
+  k3 | 2026-12-23T18:59:18.488Z [DEBUG] agent.client.serf.lan: serf: messageJoinType: cl
+# 18:59:33.324   members and catalog on the server
+  Node  Address            Status  Type    Build  Protocol  DC        Partition  Segment
+  solo  10.89.253.11:8301  alive   server  2.1.1  2         unsu-ref  default    <all>
+  cl    10.89.253.21:8301  alive   client  2.1.1  2         unsu-ref  default    <default>
+  Node  ID                                    Address       DC        Ta
+  cl    00000000-0000-4000-8000-0000000000bb  10.89.253.21  unsu-ref  la
+  solo  00000000-0000-4000-8000-000000000011  10.89.253.11  unsu-ref  la
+s1 | 2026-12-23T18:58:26.093Z [INFO]  agent.server: deregistering member: member=cl partition=default reason=left
+s1 | 2026-12-23T18:58:35.220Z [INFO]  agent.server: member joined, marking health alive: member=cl partition=default
+s1 | 2026-12-23T18:58:53.019Z [INFO]  agent.server: deregistering member: member=cl partition=default reason=left
+s1 | 2026-12-23T18:59:18.131Z [INFO]  agent.server: member joined, marking health alive: member=cl partition=default
+# 18:59:33.797 podman stop k3 (SIGTERM)

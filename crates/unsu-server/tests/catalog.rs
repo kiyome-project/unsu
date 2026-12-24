@@ -698,6 +698,14 @@ fn catalog_indexes_and_wakes_follow_http_api_3_4_2() {
             "Catalog.NodeServiceList",
             wake("Catalog.NodeServiceList", "n-b", svc).await,
         );
+        // server.md §5.6: the node in another spelling, read and woken alike.
+        for method in ["Catalog.NodeServiceList", "Catalog.NodeServices"] {
+            let port = u16::try_from(method.len()).unwrap();
+            let mut w2 = service("w2", "w2", &[]);
+            w2.port = port.into();
+            let svc = register("n-b", "192.0.2.2", N_B, Some(w2), vec![]);
+            woke(method, wake(method, "N-B", svc).await);
+        }
         // Run W2: a status change wakes `health/state/any`.
         let status = register(
             "n-a",
@@ -728,6 +736,62 @@ fn catalog_indexes_and_wakes_follow_http_api_3_4_2() {
             );
             write_all(1, state()).await?;
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, CAT-001
+#[test]
+fn services_in_another_case_answer_as_server_md_5_6() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c).await?;
+        let a = |name: &str, tag: &str| {
+            let checks = vec![check("c", "s1", "passing")];
+            let s = Some(service("s1", name, &[tag]));
+            register("n-a", "192.0.2.1", N_A, s, checks)
+        };
+        let b = Some(service("s1", "API", &["b"]));
+        let b = register("n-b", "192.0.2.2", N_B, b, vec![]);
+        write_all(1, vec![a("api", "a"), b]).await?;
+        // Any spelling finds both instances, and hears of a change to either.
+        for (i, method) in ["Catalog.ServiceNodes", "Health.ServiceNodes"]
+            .into_iter()
+            .enumerate()
+        {
+            let reply = rpc(&addr(1), method, &body(method, "Api", &Q::default())).await?;
+            assert_eq!(entries(method, &reply).unwrap().len(), 2, "{method}");
+            woke(
+                method,
+                wake(method, "Api", a("api", &format!("t{i}"))).await,
+            );
+        }
+        // The list has each spelling, with its own tags, filtered or not.
+        for q in [Q::default(), Q::filter("ServicePort != 1")] {
+            let b = body("Catalog.ListServices", "", &q);
+            let reply = rpc(&addr(1), "Catalog.ListServices", &b).await?;
+            let listed: Vec<_> = de::<IndexedServices>(&reply)
+                .services
+                .unwrap()
+                .into_iter()
+                .collect();
+            let want = [("API", "b"), ("api", "t1")];
+            assert_eq!(listed, want.map(|(n, t)| (n.to_owned(), strings(&[t]))));
+        }
+        // The exception: a check must spell its service as it is stored.
+        let bound = register(
+            "n-a",
+            "192.0.2.1",
+            N_A,
+            None,
+            vec![check("c2", "S1", "passing")],
+        );
+        assert_eq!(
+            refused(1, "Catalog.Register", &bound).await,
+            "Unknown service ID 'S1' for check ID 'c2'"
+        );
         Ok(())
     });
     sim.run().unwrap();

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kiyome_core::Clock;
+use kiyome_gossip::MemberStatus;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use unsu_config::Config;
@@ -17,6 +18,7 @@ use crate::Server;
 use crate::endpoints::{autopilot_defaults, entry};
 use crate::health::{HealthState, SerfState, ServerHealth, serf_state};
 use crate::leader::Members;
+use crate::reconcile::{ServerMember, server_member};
 
 /// How often autopilot promotes and prunes (`server.md` §10, the membership interval).
 pub(crate) const AUTOPILOT_INTERVAL: Duration = Duration::from_secs(10);
@@ -85,10 +87,11 @@ pub(crate) enum Steps {
 }
 
 /// Whether the health loop shows `s` failing: no stats from its last poll, or a `LastContact`
-/// past the threshold (ruling M4d-Q72 (d)).
+/// past the threshold (ruling M4d-Q72 (d)). One that has not heard from a leader yet answers.
 fn failing(s: &ServerHealth, config: &AutopilotConfig) -> bool {
-    s.stats
-        .is_none_or(|st| !(0..=config.last_contact_threshold).contains(&st.last_contact_ns))
+    !s.unheard
+        && s.stats
+            .is_none_or(|st| !(0..=config.last_contact_threshold).contains(&st.last_contact_ns))
 }
 
 /// `server.md` §9.6's three steps, in order (rulings M4d-Q57, Q72, Q83): learners `failed` or
@@ -201,7 +204,7 @@ pub(crate) async fn run(
                 // unsu text
                 warn!(error = %e, "failed to finish a membership change");
             }
-            promote(&server, &*clock, started).await;
+            promote(&server, &*lan, &*clock, started).await;
             prune(&server, &*lan, Steps::All).await;
             // The next tick keeps the phase, whatever the wall clock does.
             let spent = clock.monotonic().saturating_sub(began);
@@ -212,8 +215,15 @@ pub(crate) async fn run(
 }
 
 /// What [`promotions`] gives now: the stored config, the health loop's last tick, the learners
-/// and what they hold of the log are read at the call.
-fn due_now(server: &Server, clock: &dyn Clock, started: Duration) -> Vec<ServerHealth> {
+/// and what they hold of the log are read at the call. A learner whose live member at its address
+/// names another group waits, be it for a moment (ruling M4d-Q97): rebuilt a moment ago, it still
+/// looks caught up.
+fn due_now(
+    server: &Server,
+    lan: &dyn Members,
+    clock: &dyn Clock,
+    started: Duration,
+) -> Vec<ServerHealth> {
     let config = stored_config(server);
     let mut health = server.health_state();
     let (learners, caught) = {
@@ -233,19 +243,30 @@ fn due_now(server: &Server, clock: &dyn Clock, started: Duration) -> Vec<ServerH
         clock.monotonic(),
         started,
     );
-    health.servers.retain(|s| ids.contains(&s.id));
+    let members = lan.members();
+    let (groups, dc) = (server.groups(&members), &server.0.config.datacenter);
+    let foreign = |s: &ServerHealth| {
+        members.iter().any(|m| {
+            matches!(m.status, MemberStatus::Alive | MemberStatus::Leaving)
+                && matches!(server_member(m, dc), Some(ServerMember::Unsu { id, addr, group, .. })
+                    if id == s.id && addr == s.addr && groups.other(group))
+        })
+    };
+    health
+        .servers
+        .retain(|s| ids.contains(&s.id) && !foreign(s));
     health.servers
 }
 
 /// Promotes, in one change, every learner [`promotions`] gives (`server.md` §9.5), each bound to
 /// the address its health was judged at (ruling M4d-Q71). They are judged again under the
 /// membership lock, so one that failed during the wait for it or for a transfer stays a learner.
-async fn promote(server: &Server, clock: &dyn Clock, started: Duration) {
-    if due_now(server, clock, started).is_empty() {
+async fn promote(server: &Server, lan: &dyn Members, clock: &dyn Clock, started: Duration) {
+    if due_now(server, lan, clock, started).is_empty() {
         return;
     }
     let judged = || {
-        let due = due_now(server, clock, started).into_iter();
+        let due = due_now(server, lan, clock, started).into_iter();
         due.map(|s| {
             let id = uuid::Uuid::from_u128(s.id);
             info!(id = %id, name = %s.name, address = %s.addr, "Promoting server"); // server.md §9.5
@@ -276,8 +297,9 @@ fn dead_now(server: &Server, lan: &dyn Members, steps: Steps) -> (HealthState, P
     };
     let members = lan.members();
     let dc = &server.0.config.datacenter;
+    let groups = server.groups(&members);
     for s in &mut health.servers {
-        (s.serf, s.name) = serf_state(&members, dc, s.id, &s.addr);
+        (s.serf, s.name) = serf_state(&members, dc, &groups, s.id, &s.addr);
     }
     let prune = removals(&health, local, &voters, &stored_config(server), steps);
     (health, prune)
@@ -287,10 +309,10 @@ fn dead_now(server: &Server, lan: &dyn Members, steps: Steps) -> (HealthState, P
 /// if there are any and a quorum confirms the leadership now: an isolated leader sees every
 /// other server failed (rulings M4d-Q72 (a), Q82). Each is judged again right before its
 /// member is forced out and under the membership lock (ruling M4d-Q83), so one that came back
-/// stays. A `failed` or `left` server's member is forced out first (`server.md` §5.4); an
-/// `unknown` one has none, so a new member at its address or under its name stays (ruling
-/// M4d-Q57). The first removal that fails ends the prune (ruling M4d-Q72 (e)): the confirmation
-/// may be stale by then.
+/// stays. A `failed` or `left` server's member is forced out first (`server.md` §5.4), if it shows
+/// this group's ID (ruling M4d-Q97); an `unknown` one has none, so a new member at its address or
+/// under its name stays (ruling M4d-Q57). The first removal that fails ends the prune (ruling
+/// M4d-Q72 (e)): the confirmation may be stale by then.
 async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
     server.unpaused().await;
     let (_, p) = dead_now(server, lan, steps);
@@ -319,6 +341,7 @@ async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
         // server.md §9.6
         info!(id = %id, name = %s.name, address = %s.addr, "Attempting removal of failed server node");
         if matches!(s.serf, SerfState::Failed | SerfState::Left)
+            && server.may_force_out(&lan.members(), &s.name)
             && let Err(e) = lan.force_leave(&s.name).await
         {
             // unsu text
@@ -398,7 +421,7 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use kiyome_gossip::{MemberStatus, PoolError};
+    use kiyome_gossip::PoolError;
     use unsu_fsm::Applied;
 
     use super::*;
@@ -423,6 +446,7 @@ mod tests {
             leader: false,
             serf,
             stats: healthy.then(Stats::default),
+            unheard: false,
             last: Stats::default(),
             healthy,
             stable_since: GoTime::default(),
@@ -753,6 +777,15 @@ mod tests {
             self.out.lock().unwrap().clone()
         }
 
+        /// Sets the group tag of node `id`'s member, or removes it.
+        fn tag(&self, id: u128, tag: Option<&str>) {
+            let mut members = self.members.lock().unwrap();
+            let m = members.iter_mut().find(|m| m.name == format!("s{id}"));
+            let tags = &mut m.unwrap().tags;
+            tags.remove(crate::gossip::GROUP_TAG);
+            tags.extend(tag.map(|t| (crate::gossip::GROUP_TAG.into(), t.into())));
+        }
+
         /// Sets the status of node `id`'s member.
         fn set(&self, id: u128, status: MemberStatus) {
             let mut members = self.members.lock().unwrap();
@@ -795,8 +828,12 @@ mod tests {
         }
     }
 
+    /// The group ID of the pool of [`observed`]. A server forces its members out once it has it.
+    const OURS: [u8; 16] = [0x61; 16];
+
     /// Gives `s` the health of its membership's nodes, all answering their polls but `dead`,
-    /// and returns a LAN pool of the same nodes, alive but `failed`, and without `missing`.
+    /// and returns a LAN pool of the same nodes, of group [`OURS`], alive but `failed`, and
+    /// without `missing`.
     /// Member `s<id>` is node `id`.
     fn observed(s: &Server, dead: &[u128], failed: &[u128], missing: &[u128]) -> Arc<Forced> {
         let nodes = s.view().nodes;
@@ -813,6 +850,7 @@ mod tests {
                 ("port", at.port().to_string()),
                 (crate::gossip::UNSU_TAG, "0.1.0".to_owned()),
                 ("id", uuid::Uuid::from_u128(n.id).to_string()),
+                (crate::gossip::GROUP_TAG, unsu_rpc::group_hex(&OURS)),
             ];
             MemberView {
                 name: format!("s{}", n.id),
@@ -928,6 +966,7 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             s.add_nonvoter(7, "192.0.2.7:8300".into()).await?;
             let failed = others(&s)[0];
             let lan = observed(&s, &[7, failed], &[failed], &[7]);
@@ -937,6 +976,57 @@ mod tests {
             assert_eq!(lan.out(), [format!("s{failed}")]);
             assert!(!is_member(&s, 7) && !is_member(&s, failed));
             assert_eq!(s.view().nodes.len(), 2);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005, RFT-004
+    #[test]
+    fn a_renamed_server_that_left_is_cleanups_to_remove() {
+        use crate::reconcile::Reconciler;
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
+            // The voter left under its new name; its old one is failed.
+            let voter = others(&s)[0];
+            let lan = observed(&s, &[voter], &[], &[]);
+            lan.set(voter, MemberStatus::Left);
+            let left = {
+                let mut members = lan.members.lock().unwrap();
+                let left = members.iter().find(|m| m.name == format!("s{voter}"));
+                let left = left.unwrap().clone();
+                members.push(MemberView {
+                    name: "old".into(),
+                    status: MemberStatus::Failed,
+                    ..left.clone()
+                });
+                left
+            };
+            // ruling: M4d-Q112: the leave does not ask `MinQuorum`, so the entry is cleanup's.
+            Reconciler::new(s.clone(), lan.clone())
+                .handle(&left, false)
+                .await;
+            assert!(is_member(&s, voter));
+            for (min_quorum, kept) in [(3, true), (0, false)] {
+                let request = AutopilotSetConfigRequest {
+                    config: AutopilotConfig {
+                        min_quorum,
+                        ..defaults()
+                    },
+                    ..AutopilotSetConfigRequest::default()
+                };
+                s.propose(entry(MessageType::Autopilot, &request).unwrap())
+                    .await?;
+                prune(&s, &*lan, Steps::All).await;
+                assert_eq!(is_member(&s, voter), kept, "MinQuorum {min_quorum}");
+            }
+            assert_eq!(lan.out(), ["old"]);
             Ok(())
         });
         sim.run().unwrap();
@@ -955,6 +1045,7 @@ mod tests {
             let l = c.wait_leader(&c.all()).await?;
             c.converged(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             // `live` has the lower node ID, so it would go first.
             let (live, dead) = (others(&s)[0], others(&s)[1]);
             let host = c.all().into_iter().find(|i| node_id(*i, 3) == dead);
@@ -980,6 +1071,7 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             let (first, second) = (others(&s)[0], others(&s)[1]);
             let lan = observed(&s, &[first, second], &[first, second], &[]);
             // The first removal waits for the lock while both servers come back.
@@ -1014,6 +1106,7 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             let (first, second) = (others(&s)[0], others(&s)[1]);
             let lan = observed(&s, &[first, second], &[first, second], &[]);
             // The removal times out on the lock.
@@ -1037,6 +1130,7 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             let dead = others(&s)[0];
             let lan = observed(&s, &[dead], &[dead], &[]);
             let last = last_index(&s);
@@ -1071,11 +1165,11 @@ mod tests {
             let (dies, lives) = (others(&s)[0], others(&s)[1]);
             let demote = ChangeMembers::RemoveVoters(BTreeSet::from([dies, lives]));
             s.0.raft.change_membership(demote, true).await?;
-            observed(&s, &[], &[], &[]);
+            let lan = observed(&s, &[], &[], &[]);
             // The change that promotes both waits for the lock.
             let held = s.membership_lock().lock().await;
             let clock = SimClock::new(0);
-            tokio::join!(promote(&s, &clock, clock.monotonic()), async {
+            tokio::join!(promote(&s, &*lan, &clock, clock.monotonic()), async {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 for e in &mut s.0.health.lock().unwrap().servers {
                     e.healthy = e.id != dies;
@@ -1084,6 +1178,85 @@ mod tests {
             });
             // The re-review's R2.
             assert_eq!(others(&s), [lives]);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_learner_that_names_another_group_is_not_promoted() {
+        use kiyome_raft::openraft::ChangeMembers;
+
+        // ruling: M4d-Q97: rebuilt a moment ago under its old node ID, it answers its polls, and
+        // the leader's last match with it is as good as any while nothing is written.
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            c.converged(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
+            let (rebuilt, lives) = (others(&s)[0], others(&s)[1]);
+            let demote = ChangeMembers::RemoveVoters(BTreeSet::from([rebuilt, lives]));
+            s.0.raft.change_membership(demote, true).await?;
+            let lan = observed(&s, &[], &[], &[]);
+            let theirs = "72".repeat(16);
+            lan.tag(rebuilt, Some(&theirs));
+            // The other one ran as a stray before, under another name, and at another address.
+            {
+                let mut members = lan.members.lock().unwrap();
+                let now = members.iter().find(|m| m.name == format!("s{lives}"));
+                let mut old = now.unwrap().clone();
+                old.name = "old".into();
+                old.tags.insert(crate::gossip::GROUP_TAG.into(), theirs);
+                let mut moved = old.clone();
+                old.status = MemberStatus::Failed;
+                moved.name = "moved".into();
+                moved.addr.set_ip([192, 0, 2, 9].into());
+                members.extend([old, moved]);
+            }
+            let clock = SimClock::new(0);
+            promote(&s, &*lan, &clock, clock.monotonic()).await;
+            assert_eq!(others(&s), [lives]);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005, RFT-004
+    #[test]
+    fn only_a_member_of_this_group_is_forced_out() {
+        // ruling: M4d-Q97: both groups share the pool.
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 5, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let (ours, theirs) = (Some("61".repeat(16)), Some("72".repeat(16)));
+            for (id, tag, known) in [
+                // It may be this server's group, but it need not.
+                (6, ours.clone(), false),
+                (7, None, false),
+                (8, None, true),
+                (9, Some("0".repeat(32)), true),
+                (10, theirs, true),
+                (11, ours, true),
+            ] {
+                if known {
+                    s.0.group.keep(OURS);
+                }
+                s.add_nonvoter(id, format!("192.0.2.{id}:8300")).await?;
+                let lan = observed(&s, &[id], &[id], &[]);
+                lan.tag(id, tag.as_deref());
+                prune(&s, &*lan, Steps::All).await;
+                // The entry goes in any case.
+                assert!(!is_member(&s, id), "{tag:?}");
+                let out: &[&str] = if id == 11 { &["s11"] } else { &[] };
+                assert_eq!(lan.out(), out, "{tag:?}, own ID known: {known}");
+            }
             Ok(())
         });
         sim.run().unwrap();

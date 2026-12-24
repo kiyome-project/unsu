@@ -1,0 +1,65 @@
+# 2026-12-23T18:34:37 item config run 1, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+# 18:34:37.708 === consul agent -config-file=/c/syntax.hcl
+  syntax.hcl | datacenter = "unsu-ref"
+  syntax.hcl | log_level = [
+exit code 1 (124: still running after 10 s)
+--- stdout, 0 lines, the first 25
+--- stderr, 1 lines, the first 25
+==> failed to parse /c/syntax.hcl: At 3:1: unexpected token while parsing list: EOF
+# 18:34:38.529 === consul agent -config-file=/c/syntax.json
+  syntax.json | {
+  syntax.json |   "datacenter": "unsu-ref",
+  syntax.json | }
+exit code 1 (124: still running after 10 s)
+--- stdout, 0 lines, the first 25
+--- stderr, 1 lines, the first 25
+==> failed to parse /c/syntax.json: invalid character '}' looking for beginning of object key string
+# 18:34:39.263 === consul agent -config-file=/c/unknown.hcl
+  unknown.hcl | datacenter = "unsu-ref"
+  unknown.hcl | foo_bar = 1
+exit code 1 (124: still running after 10 s)
+--- stdout, 0 lines, the first 25
+--- stderr, 4 lines, the first 25
+==> failed to parse /c/unknown.hcl: 1 error occurred:
+	* invalid config key foo_bar
+
+
+# 18:34:40.017 === consul agent -config-file=/c/unknown.json
+  unknown.json | {"datacenter": "unsu-ref", "foo_bar": 1}
+exit code 1 (124: still running after 10 s)
+--- stdout, 0 lines, the first 25
+--- stderr, 4 lines, the first 25
+==> failed to parse /c/unknown.json: 1 error occurred:
+	* invalid config key foo_bar
+
+
+# 18:34:40.778 === consul agent -config-file=/c/unknown-block.hcl
+  unknown-block.hcl | ports {
+  unknown-block.hcl |   nope = 1
+  unknown-block.hcl | }
+exit code 1 (124: still running after 10 s)
+--- stdout, 0 lines, the first 25
+--- stderr, 4 lines, the first 25
+==> failed to parse /c/unknown-block.hcl: 1 error occurred:
+	* invalid config key ports.nope
+
+
+# 18:34:41.522 === consul agent -config-file=/c/good.hcl -config-file=/c/syntax.hcl
+  good.hcl | datacenter = "unsu-ref"
+  syntax.hcl | datacenter = "unsu-ref"
+  syntax.hcl | log_level = [
+exit code 1 (124: still running after 10 s)
+--- stdout, 0 lines, the first 25
+--- stderr, 1 lines, the first 25
+==> failed to parse /c/syntax.hcl: At 3:1: unexpected token while parsing list: EOF
+# 18:34:43.228 === consul agent -config-file=/c/good.hcl -config-file=/c/unknown.hcl
+  good.hcl | datacenter = "unsu-ref"
+  unknown.hcl | datacenter = "unsu-ref"
+  unknown.hcl | foo_bar = 1
+exit code 1 (124: still running after 10 s)
+--- stdout, 0 lines, the first 25
+--- stderr, 4 lines, the first 25
+==> failed to parse /c/unknown.hcl: 1 error occurred:
+	* invalid config key foo_bar
+
+
