@@ -72,8 +72,6 @@ pub struct ServerOptions {
     pub config: Arc<Config>,
     /// The openraft node ID, the `u128` of the node UUID (ruling M4c-Q16, M4-Q8).
     pub node_id: u128,
-    /// Whether `node_id` is new, so [`Server::start`] writes it to `data_dir/node-id`.
-    pub new_node_id: bool,
     /// The RPC address other servers and clients reach this server at.
     pub rpc_addr: String,
     /// How a new log is initialised.
@@ -113,7 +111,9 @@ pub enum StartError {
     #[error("data_dir is not set")]
     NoDataDir,
     /// The node ID in the config or in `data_dir/node-id` is not a UUID, or another start wrote
-    /// that file after this one had drawn its own ID.
+    /// that file after this one had drawn its own ID; or there is Raft data of another node ID
+    /// than the config's, or of one that neither the config nor that file names (ruling
+    /// M4d-Q104).
     // unsu text
     #[error("node ID: {0}")]
     NodeId(String),
@@ -187,9 +187,9 @@ pub enum StartError {
 
 impl ServerOptions {
     /// The options of `cfg`: the node ID from `node_id`, else from `data_dir/node-id`, else a
-    /// new one from `ids`, which [`Server::start`] writes there (mode 0600, ruling M4c-Q16);
-    /// nothing in `data_dir` changes here. The RPC address from `advertise_addr` (else
-    /// `bind_addr`) and `ports.server`; [`Bootstrap::Single`] for
+    /// new one from `ids`; [`Server::start`] writes it there (mode 0600, rulings M4c-Q16,
+    /// M4d-Q104), and nothing in `data_dir` changes here. The RPC address from
+    /// `advertise_addr` (else `bind_addr`) and `ports.server`; [`Bootstrap::Single`] for
     /// `bootstrap = true`; and `propose_timeout` from `performance.rpc_hold_timeout`
     /// (ruling M4c-Q30).
     ///
@@ -207,10 +207,8 @@ impl ServerOptions {
         };
         // ruling: M4c-Q50: the address goes into the Raft membership for good.
         if ip.is_unspecified() {
-            // unsu text
-            return Err(StartError::Advertise(format!(
-                "{key} {ip} is unspecified: set advertise_addr to the address other servers reach this one at"
-            )));
+            let e = ConfigError::Unspecified { key, ip };
+            return Err(StartError::Advertise(e.to_string()));
         }
         let t = &cfg.tls.internal_rpc;
         // Before `rpc_tls`, which refuses a half pair in its own words.
@@ -218,10 +216,12 @@ impl ServerOptions {
             refuse_verify_without_material(t)?;
         }
         let tls = rpc_tls(&cfg)?;
-        let known = node_id(cfg.node_id.as_deref(), data_dir)?;
+        let known = match &cfg.node_id {
+            Some(id) => Some(parse_node_id("node_id", id)?),
+            None => stored_node_id(data_dir)?,
+        };
         Ok(Self {
             node_id: known.unwrap_or_else(|| ids.generate().as_u128()),
-            new_node_id: known.is_none(),
             rpc_addr: SocketAddr::new(ip, port).to_string(),
             bootstrap: if cfg.bootstrap {
                 Bootstrap::Single
@@ -298,6 +298,20 @@ fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
     )))
 }
 
+/// What the operator of a server with `cfg` should know at its start: that any host can use its
+/// RPC port (WIRE-006; the accepted risks in the crate docs).
+#[must_use]
+pub fn start_warnings(cfg: &Config) -> Vec<String> {
+    let open = cfg.server && !cfg.tls.internal_rpc.verify_incoming && !cfg.bind_addr.is_loopback();
+    // unsu text
+    let text = format!(
+        "the RPC port listens on {} without tls.internal_rpc.verify_incoming: any host that \
+         reaches it can read and change all data",
+        cfg.bind_addr
+    );
+    open.then_some(text).into_iter().collect()
+}
+
 /// Refuses options the server must not run with, whoever built them.
 fn refuse(opts: &ServerOptions) -> Result<(), StartError> {
     refuse_acls(&opts.config)?;
@@ -308,40 +322,63 @@ fn refuse(opts: &ServerOptions) -> Result<(), StartError> {
     Ok(())
 }
 
-/// The node ID of `configured`, else of the `node-id` file in `data_dir`, if there is one.
-fn node_id(configured: Option<&str>, data_dir: &Path) -> Result<Option<u128>, StartError> {
-    let parse = |text: &str| {
-        uuid::Uuid::parse_str(text.trim())
-            .map(|u| Some(u.as_u128()))
-            .map_err(|e| StartError::NodeId(format!("{text:?}: {e}")))
-    };
-    if let Some(id) = configured {
-        return parse(id);
-    }
-    // ruling: M4c-Q16.
+/// The node ID `text`, which stands in `place`.
+fn parse_node_id(place: &str, text: &str) -> Result<u128, StartError> {
+    uuid::Uuid::parse_str(text.trim())
+        .map(|u| u.as_u128())
+        .map_err(|e| StartError::NodeId(format!("{place}: {text:?}: {e}")))
+}
+
+/// The node ID in the `node-id` file in `data_dir`, if there is one (ruling M4c-Q16).
+fn stored_node_id(data_dir: &Path) -> Result<Option<u128>, StartError> {
     match fs::read_to_string(data_dir.join("node-id")) {
-        Ok(text) => parse(&text),
+        Ok(text) => parse_node_id("data_dir/node-id", &text).map(Some),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
 }
 
-/// Writes the node ID of `opts`, if it is a new one, to the `node-id` file in `data_dir`, whose
-/// lock the caller holds; the caller syncs `data_dir` before Raft uses the ID.
-fn keep_node_id(data_dir: &Path, opts: &ServerOptions) -> Result<(), StartError> {
-    if !opts.new_node_id {
-        return Ok(());
+/// Makes the `node-id` file in `data_dir`, whose lock the caller holds, name the node ID of
+/// `opts`; the caller syncs `data_dir` before Raft uses the ID. `raft_data`: whether the Raft log
+/// holds anything.
+///
+/// # Errors
+/// [`StartError::NodeId`], with nothing changed, when that would put old Raft data under a new
+/// node ID (ruling M4d-Q104), or when another start wrote the file meanwhile.
+fn keep_node_id(data_dir: &Path, opts: &ServerOptions, raft_data: bool) -> Result<(), StartError> {
+    let configured = opts.config.node_id.is_some();
+    let uuid = uuid::Uuid::from_u128;
+    let refused = |text: String| Err(StartError::NodeId(text));
+    // unsu texts
+    match stored_node_id(data_dir) {
+        Ok(Some(id)) if id == opts.node_id => return Ok(()),
+        // Whatever the file holds: nothing depends on it.
+        _ if configured && !raft_data => {}
+        Ok(Some(id)) if configured => {
+            return refused(format!(
+                "node_id {} is configured, but this server's Raft data belongs to {1}: set \
+                 node_id to {1}, or remove the data directory",
+                uuid(opts.node_id),
+                uuid(id)
+            ));
+        }
+        Ok(Some(_)) => {
+            return refused(
+                "another start has written the node-id file meanwhile: start again".to_owned(),
+            );
+        }
+        Ok(None) if raft_data && !configured => {
+            return refused(
+                "there is Raft data, but no node-id file and no node_id in the config: set \
+                 node_id to the ID this server had, or remove the data directory"
+                    .to_owned(),
+            );
+        }
+        Ok(None) => {}
+        Err(e) => return Err(e),
     }
-    let file = data_dir.join("node-id");
-    // Another start wrote it since this one looked: its ID is the one in the log.
-    if file.try_exists()? {
-        // unsu text
-        return Err(StartError::NodeId(
-            "another start has written the node-id file meanwhile: start again".to_owned(),
-        ));
-    }
-    let text = uuid::Uuid::from_u128(opts.node_id).to_string();
-    Ok(write_aside(&file, text.as_bytes())?)
+    let text = uuid(opts.node_id).to_string();
+    Ok(write_aside(&data_dir.join("node-id"), text.as_bytes())?)
 }
 
 /// Writes `bytes` to `file` (mode 0600) aside, as `<file>.tmp`, and renames it, so a crash never
@@ -507,8 +544,8 @@ impl Server {
     ///
     /// # Errors
     /// [`StartError`] when the data directory, the log, the snapshots or the group ID
-    /// (`data_dir/raft/group`) cannot be opened, another
-    /// start gave the directory its node ID meanwhile ([`StartError::NodeId`]), the
+    /// (`data_dir/raft/group`) cannot be opened, the Raft data belongs to another node ID or
+    /// another start gave the directory its own meanwhile ([`StartError::NodeId`]), the
     /// log is purged beyond the snapshots ([`StartError::LogPurged`]) or lost
     /// ([`StartError::LogLost`]), openraft refuses to
     /// start or to initialise, the config turns ACLs on ([`StartError::Acl`]), or the config
@@ -529,8 +566,9 @@ impl Server {
         let raft_dir = data_dir.join("raft");
         // First: its file lock keeps a second process from changing the running server's files.
         let mut log = open_log(&raft_dir)?;
-        let group = open_group(&mut log, &raft_dir, &opts.bootstrap).await?;
-        keep_node_id(data_dir, &opts)?;
+        // Before `Machine::open`, whose refusal can send the operator to another version of unsu:
+        // that one must not start under a wrong node ID.
+        let group = open_group(&mut log, data_dir, &opts).await?;
         let halt = HaltCell::default();
         let machine = Machine::open(
             &raft_dir.join("snapshots"),
@@ -962,32 +1000,37 @@ fn open_log(raft_dir: &Path) -> Result<RedbLogStore<TypeConfig>, StartError> {
     Ok(RedbLogStore::open(log)?)
 }
 
-/// The Raft group ID that the log goes with: unknown beside a log that holds nothing, so no vote,
-/// no entry and no purge mark.
+/// The Raft group ID that the log in `data_dir` goes with: unknown beside a log that holds nothing,
+/// so no vote, no entry and no purge mark. Keeps the node ID of `opts` ([`keep_node_id`]), whose
+/// data that is.
 ///
 /// # Errors
 /// [`StartError::LogLost`] when there is a snapshot pair beside it (ruling M4d-Q113):
 /// Raft saves its vote before it installs a snapshot, and its log before it builds one, so only
 /// a lost log leaves that. Also when there is a group ID (ruling M4d-Q95), except for
 /// [`Bootstrap::Single`]: a founder that died before it initialised Raft leaves one, and draws
-/// another. Called before anything there is changed. Also when the group file cannot be read.
+/// another. Called before anything there is changed. Then those of [`keep_node_id`]; also when the
+/// group file cannot be read.
 async fn open_group(
     log: &mut RedbLogStore<TypeConfig>,
-    raft_dir: &Path,
-    bootstrap: &Bootstrap,
+    data_dir: &Path,
+    opts: &ServerOptions,
 ) -> Result<GroupFile, StartError> {
+    let raft_dir = data_dir.join("raft");
     let raft_error = |e: StorageError<u128>| StartError::Raft(e.to_string());
     let vote = log.read_vote().await.map_err(raft_error)?;
     // Its last log ID is the purge mark when the log is empty.
     let state = log.get_log_state().await.map_err(raft_error)?;
     if vote.unwrap_or_default() != Vote::default() || state.last_log_id.is_some() {
-        return GroupFile::open(raft_dir);
+        keep_node_id(data_dir, opts, true)?;
+        return GroupFile::open(&raft_dir);
     }
-    let named = *bootstrap != Bootstrap::Single && raft_dir.join("group").try_exists()?;
+    let named = opts.bootstrap != Bootstrap::Single && raft_dir.join("group").try_exists()?;
     if named || has_pair(&raft_dir.join("snapshots"))? {
         return Err(StartError::LogLost);
     }
-    Ok(GroupFile::unknown(raft_dir))
+    keep_node_id(data_dir, opts, false)?;
+    Ok(GroupFile::unknown(&raft_dir))
 }
 
 /// Initialises an empty log with the members of `opts.bootstrap` (ruling M4c-Q17).

@@ -5,6 +5,7 @@
 //! against the known-key table (ruling M4c-Q23), validates the result and
 //! returns the typed [`Config`].
 
+mod advertise;
 mod config;
 mod error;
 mod flags;
@@ -24,6 +25,7 @@ use crate::keys::Report;
 use crate::merge::{Lists, merge};
 use crate::tree::Map;
 
+pub use advertise::resolve_advertise;
 pub use config::{
     Autopilot, Config, Limits, Performance, Ports, REENCODE_EXTRA_BYTES_PER_UNIT,
     REENCODE_UNIT_GROWTH, RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING,

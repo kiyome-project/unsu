@@ -1,0 +1,36 @@
+//! Which address a node advertises when its bind address is unspecified (config.md §9.10).
+
+use std::net::Ipv4Addr;
+
+use crate::config::Config;
+use crate::error::ConfigError;
+
+/// Sets `advertise_addr` of a `cfg` that binds to `0.0.0.0` and has none to the one address in
+/// `private`, the host's private IPv4 addresses (`unsu_sys::private_ipv4`), each once. It does
+/// nothing when `advertise_addr` is set or `bind_addr` is specified (ruling M4d-Q103).
+///
+/// # Errors
+/// [`ConfigError::Invalid`] for several addresses, [`ConfigError::Unspecified`] for none and for
+/// a `cfg` that binds to `::`.
+pub fn resolve_advertise(cfg: &mut Config, private: &[Ipv4Addr]) -> Result<(), ConfigError> {
+    if cfg.advertise_addr.is_some() || !cfg.bind_addr.is_unspecified() {
+        return Ok(());
+    }
+    match private {
+        [ip] if cfg.bind_addr.is_ipv4() => cfg.advertise_addr = Some((*ip).into()),
+        [_, _, ..] if cfg.bind_addr.is_ipv4() => {
+            // config.md §9.10, d1 to d3
+            return Err(ConfigError::Invalid(
+                "Multiple private IPv4 addresses found. Please configure one with 'bind' and/or 'advertise'."
+                    .to_owned(),
+            ));
+        }
+        _ => {
+            return Err(ConfigError::Unspecified {
+                key: "bind_addr",
+                ip: cfg.bind_addr,
+            });
+        }
+    }
+    Ok(())
+}

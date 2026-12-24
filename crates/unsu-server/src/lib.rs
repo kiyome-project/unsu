@@ -353,10 +353,11 @@
 //!   `raft/group` is, it is a voter there and knows no ID, so it refuses a leader that joined
 //!   later (ERROR `Raft connection refused: this voter knows no Raft group ID`) until a server
 //!   that it knows as a member leads. The same holds when `raft/group` could not be written
-//!   (ERROR `Raft group ID not stored`) and the server restarts. Empty its data directory again,
-//!   or give it a new node ID. Until a voter without an ID has applied its committed log, which
-//!   can hold the ID, it stays exposed to frames of another group that name a member it knows or
-//!   carry no ID; a server that is no voter serves only its leader in that time.
+//!   (ERROR `Raft group ID not stored`) and the server restarts. Empty its data directory again;
+//!   a new `node_id` alone refuses the start, as the data belongs to the old one (M4d-Q104). Until
+//!   a voter without an ID has applied its committed log, which can hold the ID, it stays exposed
+//!   to frames of another group that name a member it knows or carry no ID; a server that is no
+//!   voter serves only its leader in that time.
 //! - **Group ID** (rulings M4d-Q88, Q94 to Q98). A random ID names each Raft group, in front of
 //!   every Raft frame and in the LAN tag [`GROUP_TAG`], so a server that founds a group of its own
 //!   beside a live cluster (an empty data directory with `bootstrap = true` or
@@ -632,4 +633,4 @@ pub use gossip::{
 pub use node::{GossipSockets, NodeOptions, ServerNode};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
-pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError};
+pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError, start_warnings};

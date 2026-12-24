@@ -71,7 +71,7 @@ pub struct Config {
     pub performance: Performance,
     /// `limits` (§5.7, ruling M4c-Q10).
     pub limits: Limits,
-    /// `session_ttl_min` (§9.2); unset means 10 s (server.md §6.1).
+    /// `session_ttl_min` (§9.2); unset, 0 and below mean 10 s (server.md §6.1; ruling M4d-Q102).
     pub session_ttl_min: Option<Duration>,
     /// `reconnect_timeout` (§9.2).
     pub reconnect_timeout: Option<Duration>,
@@ -129,7 +129,9 @@ pub struct Ports {
 /// `performance` (config.md §5.7, §9.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Performance {
-    /// `raft_multiplier`, 1 to 10; 5 when unset.
+    /// `raft_multiplier`, 1 to 10; 5 when unset. One `AppendEntries` frame of up to 4 MiB has
+    /// this × 100 ms to arrive, so it sets the link speed servers need ("A slow link between
+    /// servers" in the docs of `unsu-server`; ADR-0002).
     pub raft_multiplier: u8,
     /// `rpc_hold_timeout`, 7 s.
     pub rpc_hold_timeout: Duration,
@@ -335,9 +337,9 @@ impl Tree {
         Ok(self.dur(path)?.unwrap_or(default))
     }
 
-    /// As `dur_or`, but zero and negative values fail: these bound RPC
-    /// connections and proposals, which would otherwise end at once.
-    fn positive_dur_or(&self, path: &str, default: Duration) -> Result<Duration, ConfigError> {
+    /// As `dur`, but zero and negative values fail: they would end RPC connections and
+    /// proposals at once, or make a loop spin (ruling M4d-Q102).
+    fn positive_dur(&self, path: &str) -> Result<Option<Duration>, ConfigError> {
         match self.str(path) {
             Some(s) if parse_go_signed(s).is_ok_and(|n| n <= 0) => {
                 // unsu text: Consul's was not recorded.
@@ -346,8 +348,12 @@ impl Tree {
                     quote(s)
                 )))
             }
-            _ => self.dur_or(path, default),
+            _ => self.dur(path),
         }
+    }
+
+    fn positive_dur_or(&self, path: &str, default: Duration) -> Result<Duration, ConfigError> {
+        Ok(self.positive_dur(path)?.unwrap_or(default))
     }
 
     fn strings(&self, path: &str) -> Vec<String> {
@@ -556,6 +562,15 @@ pub(crate) fn build(
             "raft_protocol version {raft_protocol} is not supported by this version of Consul"
         )));
     }
+    let raft_snapshot_threshold = match t.int("raft_snapshot_threshold") {
+        // ruling: M4d-Q102. unsu text, in the form of `raft_multiplier`'s.
+        Some(n @ ..=0) => {
+            return Err(ConfigError::Invalid(format!(
+                "raft_snapshot_threshold cannot be {n}. Must be greater than zero"
+            )));
+        }
+        _ => t.num("raft_snapshot_threshold", 16384)?,
+    };
     let raft_multiplier = match t.int("performance.raft_multiplier") {
         None => 5,
         Some(n @ 1..=10) => narrow("performance.raft_multiplier", n)?,
@@ -720,11 +735,11 @@ pub(crate) fn build(
         domain: t.str("domain").unwrap_or("consul.").to_owned(),
         ports,
         retry_join: t.strings("retry_join"),
-        retry_interval: t.dur_or("retry_interval", Duration::from_secs(30))?,
+        retry_interval: t.positive_dur_or("retry_interval", Duration::from_secs(30))?,
         retry_max: t.num("retry_max", 0)?,
         rejoin_after_leave: t.bool("rejoin_after_leave").unwrap_or(false),
         raft_protocol: narrow("raft_protocol", raft_protocol)?,
-        raft_snapshot_threshold: t.num("raft_snapshot_threshold", 16384)?,
+        raft_snapshot_threshold,
         raft_snapshot_interval: t.dur("raft_snapshot_interval")?,
         raft_trailing_logs: t.num("raft_trailing_logs", 10240)?,
         performance: Performance {
@@ -753,11 +768,12 @@ pub(crate) fn build(
                 RESTORE_USER_MAX_ELEMENTS,
             )?,
         },
-        session_ttl_min: t.dur("session_ttl_min")?,
+        // ruling: M4d-Q102
+        session_ttl_min: t.dur("session_ttl_min")?.filter(|d| !d.is_zero()),
         acl_enabled: t.bool("acl.enabled").unwrap_or(false),
         acl_default_policy: t.str("acl.default_policy").unwrap_or("allow").to_owned(),
-        reconnect_timeout: t.dur("reconnect_timeout")?,
-        reconnect_timeout_wan: t.dur("reconnect_timeout_wan")?,
+        reconnect_timeout: t.positive_dur("reconnect_timeout")?,
+        reconnect_timeout_wan: t.positive_dur("reconnect_timeout_wan")?,
         leave_on_terminate: t.bool("leave_on_terminate").unwrap_or(!server),
         skip_leave_on_interrupt: t.bool("skip_leave_on_interrupt").unwrap_or(server),
         encrypt: encrypt.map(Secret::from_zeroizing),
@@ -770,7 +786,7 @@ pub(crate) fn build(
         },
         autopilot: Autopilot {
             cleanup_dead_servers: t.bool("autopilot.cleanup_dead_servers").unwrap_or(true),
-            last_contact_threshold: t.dur_or(
+            last_contact_threshold: t.positive_dur_or(
                 "autopilot.last_contact_threshold",
                 Duration::from_millis(200),
             )?,
