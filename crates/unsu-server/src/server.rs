@@ -32,7 +32,8 @@ use tokio_util::task::TaskTracker;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_rpc::{
-    Endpoints, GROUP_LEN, LISTENER_BUDGET, RaftConnector, Request, dispatch_table, group_hex,
+    Endpoints, GROUP_LEN, LISTENER_BUDGET, RaftConnector, Request, Target, dispatch_table,
+    group_hex,
 };
 use unsu_structs::RaftStats;
 use unsu_structs::go::duration::format_go;
@@ -1353,6 +1354,10 @@ impl Endpoints for Server {
         peer: SocketAddr,
     ) -> impl Future<Output = ChargedReply> + Send {
         self.handle(request, body, peer)
+    }
+
+    fn takes(&self, to: &Target) -> bool {
+        self.takes(to)
     }
 }
 

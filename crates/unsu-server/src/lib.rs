@@ -124,7 +124,7 @@
 //!   service or check ID or a service name in another case, does something else (M4d-Q90, Q91,
 //!   Q93, Q111), so the servers' states could differ; a snapshot with two such nodes, or two such
 //!   services or checks on a node, is refused (M4d-Q109, Q111). All servers upgrade together, as
-//!   the Raft frames changed (M4d-Q70, Q94).
+//!   the Raft frames and the forwarded calls changed (M4d-Q70, Q94, Q118).
 //! - **A node ID on two members** (rulings M4d-Q91, Q92, Q112). The catalog has one node for each
 //!   ID: a registration of the ID under another name removes the node that had it, with its
 //!   services, checks and sessions (`server.md` §5.6). A client that may register nodes can take a
@@ -364,8 +364,12 @@
 //!     Remove it with `operator raft remove-peer`, but not in a group of two voters: the removal
 //!     needs both, so it never commits and stays pending. There nothing can be removed until the
 //!     dead voter is back with its data.
-//!   - The stray server still leads its own empty state in the same pool: it answers whoever asks
-//!     it, and what is written there is not in the cluster. The way out: first remove it from Raft
+//!   - The stray server still leads its own empty state in the same pool: it answers clients that
+//!     ask it, and what they write there is not in the cluster. It takes nothing that another
+//!     server forwards, as that names its group and its leader (M4d-Q118): followers that still
+//!     name the rebuilt server as their leader answer `No cluster leader` until another one leads.
+//!     Only a follower that has lost its own ID still forwards to a stray under the leader's old
+//!     node ID. The way out: first remove it from Raft
 //!     (`operator raft remove-peer` on the live cluster, if that lists it), then take either key
 //!     out of the config, empty the data directory and start it again. That deletes `node-id` too,
 //!     so it comes back with a new node ID, unless `node_id` is configured.
@@ -389,7 +393,10 @@
 //!     one, until another server leads (M4d-Q95); it logs an ERROR every 60 s. A restart of it
 //!     alone may not help, as it can lead on. It cannot tell a stray under an old node ID from the
 //!     server that had it, and keeps that one's entry and its passing `serfHealth`. Transfer the
-//!     leadership; if transfers never reach a server that has the ID, stop those that have none
+//!     leadership: until then every server that has the ID answers its clients
+//!     `No cluster leader`, as the leader takes no call that such a one forwards (M4d-Q118),
+//!     only the transfer; stale reads and the leader's own clients are served. If transfers never reach a
+//!     server that has the ID, stop those that have none
 //!     until one that has it leads. The servers it does not add are in the catalog all the same. If
 //!     no log proves that the group had none, it names the group anew only after every member was
 //!     seen alive without an ID for 30 s, so a member that stays away, or without `encrypt` a

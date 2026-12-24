@@ -18,7 +18,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{
-    Endpoints, GROUP_LEN, Request, Route, RpcRouter, authorize_server_conn, group_hex,
+    Endpoints, GROUP_LEN, Request, Route, RpcRouter, Target, authorize_server_conn, group_hex,
     session_config,
 };
 
@@ -141,7 +141,7 @@ impl Handler<Route> for Serving {
                     tracing::debug!("Raft connection from {peer}: {why}");
                 }
             }
-            Route::Snapshot => {
+            Route::Snapshot | Route::ForwardedSnapshot => {
                 if let Some(inner) = self.server.upgrade() {
                     serve_snapshot(Server(inner), conn).await;
                 }
@@ -554,6 +554,11 @@ impl Endpoints for Endpoint {
                 None => Err(ErrorReply::from("server stopped")),
             }
         }
+    }
+
+    fn takes(&self, to: &Target) -> bool {
+        // A stopped server answers the call itself.
+        self.0.upgrade().is_none_or(|inner| Server(inner).takes(to))
     }
 }
 

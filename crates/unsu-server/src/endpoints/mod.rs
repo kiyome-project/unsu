@@ -33,7 +33,7 @@ use unsu_rpc::{
 use unsu_state::{Snapshot, Table};
 use unsu_structs::QueryMeta;
 
-use crate::forward::Leader;
+use crate::forward::{Leader, Peer};
 use crate::listen::{IpSlot, NoSlot, WriteSlot};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
@@ -192,7 +192,7 @@ impl Server {
                     .await
                 {
                     None => return no_leader(),
-                    Some(Leader::Other(addr)) => {
+                    Some(Leader::Other(leader)) => {
                         // ruling: M4c-Q84: the detached task keeps a copy of the body.
                         if blocking.is_some() && body.len() > DETACHED_BODY_MAX {
                             // unsu text
@@ -228,15 +228,15 @@ impl Server {
                         };
                         // ruling: M4c-Q113: the leader may have changed during the wait.
                         let now = self.leader_of(&self.0.raft.metrics().borrow());
-                        if write_slot.is_some() && now != Some(Leader::Other(addr.clone())) {
+                        if write_slot.is_some() && now != Some(Leader::Other(leader.clone())) {
                             continue;
                         }
                         let forwarded = match slot.flatten() {
                             // ruling: M4c-Q81 (amended), Q89: a blocking read runs detached,
                             // holding its slot and its stream to the leader until the leader
                             // answers, `until` passes or the client's call is dropped.
-                            Some(slot) => self.detached(slot, &addr, method, &body, until)?.await,
-                            None => self.forward(&addr, method, &body, false, until).await,
+                            Some(slot) => self.detached(slot, &leader, method, &body, until)?.await,
+                            None => self.forward(&leader, method, &body, false, until).await,
                         };
                         match forwarded {
                             // ruling: M4d-Q7, Q40: with its write slot until written.
@@ -401,7 +401,7 @@ impl Server {
     fn detached(
         &self,
         mut slot: IpSlot,
-        addr: &str,
+        leader: &Peer,
         method: Method,
         body: &[u8],
         until: Instant,
@@ -424,12 +424,12 @@ impl Server {
                 "more than {DETACHED_BYTES} bytes of blocking queries forwarded by this server"
             )));
         };
-        let (server, addr, body) = (self.clone(), addr.to_owned(), body.to_vec());
+        let (server, leader, body) = (self.clone(), leader.clone(), body.to_vec());
         let detached = AbortOnDropHandle::new(tokio::spawn(async move {
             // ruling: M4d-Q40 (c): the server-wide permits bound running reads only.
             let _permits = (permit, bytes);
             // Stopped by `shutdown`, answered as no leader.
-            let forwarded = server.forward(&addr, method, &body, true, until);
+            let forwarded = server.forward(&leader, method, &body, true, until);
             let run = server.0.stop.run_until_cancelled(forwarded).await;
             let forwarded = run.unwrap_or_else(|| Some(Err(ErrorReply::from(NO_LEADER))));
             // ruling: M4d-Q40 (b): one IP's unwritten replies hold at most their share.
@@ -458,20 +458,23 @@ impl Server {
 
     /// The leader's reply to the client's `body`, or the call's failure with one prefix
     /// (`rpc.md` §9.4, ruling M4c-Q60), ended at `until` (ruling M4c-Q82). `None` when this
-    /// server sees another leader first: the sessions to `addr` are dropped, and so is the
+    /// server sees another leader first: the sessions to `leader` are dropped, and so is the
     /// call. A client that goes away or resets its stream drops this future too, and with it
     /// the stream to the leader, which drops its call in turn (ruling M4c-Q89).
     async fn forward(
         &self,
-        addr: &str,
+        leader: &Peer,
         method: Method,
         body: &[u8],
         blocking: bool,
         until: Instant,
     ) -> Option<Forwarded> {
-        let call = self.0.forward.call(addr, method.name(), body, blocking);
-        let leader = Some(Leader::Other(addr.to_owned()));
-        let changed = self.wait_for(until, |m| (self.leader_of(m) != leader).then_some(()));
+        let addr = &leader.addr;
+        // ruling: M4d-Q118: named by each call, as the server at `addr` may be a new one.
+        let method = format!("{}@{}", method.name(), self.target(leader));
+        let call = self.0.forward.call(addr, &method, body, blocking);
+        let same = Some(Leader::Other(leader.clone()));
+        let changed = self.wait_for(until, |m| (self.leader_of(m) != same).then_some(()));
         let called: Result<HeldReply, CallError> = tokio::select! {
             called = tokio::time::timeout_at(until, call) => {
                 // ruling: M4c-Q82: the session may have gone silent, which the pool, without a

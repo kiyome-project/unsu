@@ -227,7 +227,7 @@ fn follower_save_waits_for_the_half_close() {
         assert_eq!(read.meta.index, reply.index);
         let follower_ip = turmoil::lookup(support::host(f));
         assert!(
-            c.accepted(l).contains(&(follower_ip, 0x05)),
+            c.accepted(l).contains(&(follower_ip, 0x56)),
             "{:?}",
             c.accepted(l)
         );
@@ -261,7 +261,7 @@ fn stale_save_on_a_follower_is_local() {
         );
         let read = kiyome_snapshot::read_archive(&archive[..])?;
         assert_eq!(read.meta.index, reply.index);
-        assert!(!c.accepted(l)[before.len()..].contains(&(follower_ip, 0x05)));
+        assert!(!c.accepted(l)[before.len()..].contains(&(follower_ip, 0x56)));
         Ok(())
     });
     sim.run().unwrap();

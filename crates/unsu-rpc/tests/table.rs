@@ -25,9 +25,9 @@ use support::{
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 use unsu_rpc::{
-    GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
-    GO_RAFT_REASON_ALPN_RAFT, GROUP_LEN, Group, RAFT_BYTE, RaftConnector, Route,
-    authorize_server_conn, dispatch_table,
+    FORWARDED_SNAPSHOT_BYTE, GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09,
+    GO_RAFT_REASON_ALPN_FORWARDING, GO_RAFT_REASON_ALPN_RAFT, GROUP_LEN, Group, RAFT_BYTE,
+    RaftConnector, Route, authorize_server_conn, dispatch_table,
 };
 
 /// Dials native TLS (`rpc.md` §8.4) offering `alpn`; returns what the server sent until it
@@ -381,11 +381,13 @@ fn snapshot_and_grpc_are_served() {
         assert_eq!(exchange(&[0x08]).await, b"");
         assert_eq!(upgraded(&pki, 0x08).await, b"");
         assert_eq!(native(&pki, "consul/rpc-grpc").await.unwrap(), b"");
-        let r = s.wait_reports(6).await;
-        for (r, route) in r
-            .iter()
-            .zip([Route::Snapshot, Route::Grpc].map(|x| [x; 3]).concat())
-        {
+        // ADR-0015: a save or restore from another unsu server has no ALPN name.
+        exchange(&[FORWARDED_SNAPSHOT_BYTE]).await;
+        upgraded(&pki, FORWARDED_SNAPSHOT_BYTE).await;
+        let r = s.wait_reports(8).await;
+        let mut routes = [Route::Snapshot, Route::Grpc].map(|x| [x; 3]).concat();
+        routes.extend([Route::ForwardedSnapshot; 2]);
+        for (r, route) in r.iter().zip(routes) {
             assert_eq!((r.route, &r.closed), (Some(route), &None), "{r:?}");
         }
         Ok(())

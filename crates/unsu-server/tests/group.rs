@@ -24,20 +24,22 @@ use kiyome_raft::openraft::storage::RaftLogStorage as _;
 use kiyome_raft::openraft::{
     BasicNode, CommittedLeaderId, Entry, EntryPayload, LogId, Membership, SnapshotMeta, Vote,
 };
-use kiyome_rpc::TurmoilNet;
+use kiyome_rpc::{CallError, TurmoilNet};
 use kiyome_testkit::SeqIdGen;
 use support::capture::Logs;
 use support::{
-    Cluster, NodeOpts, Opts, PORT, SERF_LAN, TICK, addr, alive, archive_with, config, install,
-    kv_set, node_id, node_uuid, read_all, sim, transfer_leader, wait_until, within,
+    Cluster, NodeOpts, Opts, PORT, Raw, SERF_LAN, TICK, addr, alive, archive_with, config, enc,
+    install, kv_set, node_id, node_uuid, read_all, register, rpc, session_create, sim,
+    snapshot_call, snapshot_header, transfer_leader, wait_until, within,
 };
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_util::sync::CancellationToken;
 use turmoil::net::TcpStream;
-use unsu_rpc::{GROUP_LEN, group_hex};
+use unsu_rpc::{GROUP_LEN, Target, group_hex};
 use unsu_server::raft::{RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 use unsu_server::{GROUP_TAG, Server, ServerOptions, StartError, gossip_options};
 use unsu_state::KvRead as _;
+use unsu_structs::{DirEntry, KVSRequest, KeyRequest};
 
 type Id = [u8; GROUP_LEN];
 
@@ -1314,6 +1316,25 @@ fn cleaned_up(c: &Cluster, beside: Beside, new_id: bool, gone: bool) {
     }
 }
 
+/// Writes `key` through the one of `others` that does not lead. When their leader is `unnamed` it
+/// refuses that, and `key` goes to it directly.
+async fn write_later(c: &Cluster, others: [usize; 2], key: &str, unnamed: bool) -> support::Result {
+    let write = kv_set(key, b"v".to_vec());
+    let l = c.leader(&others).unwrap();
+    let follower = others.into_iter().find(|i| *i != l).unwrap();
+    // Not the thread's pool: it does not outlive a simulation, and these tests run two.
+    let mut raw = Raw::open(&addr(follower)).await?;
+    let (error, _) = raw.call("KVS.Apply", &write[1..]).await?;
+    if !unnamed {
+        assert_eq!(error, "", "{key}");
+        return Ok(());
+    }
+    // ruling: M4d-Q118: it cannot show that it is in the follower's group.
+    assert!(error.ends_with("No cluster leader"), "{key}: {error}");
+    c.propose(&others, write).await?;
+    Ok(())
+}
+
 fn rebuilt_beside(beside: Beside, new_id: bool) {
     let mut sim = sim(600);
     let formed = matches!(beside, Beside::Formed | Beside::Forming);
@@ -1399,7 +1420,7 @@ fn rebuilt_beside(beside: Beside, new_id: bool) {
                 .contains(&node_uuid(1).as_u128());
             if second % 10 == 0 {
                 let key = format!("later{second}");
-                c.propose(&others, kv_set(&key, b"v".to_vec())).await?;
+                write_later(&c, others, &key, unnamed.is_some()).await?;
             }
         }
         cleaned_up(&c, beside, new_id, gone);
@@ -1451,6 +1472,253 @@ fn rebuilt_bootstrap_server_cannot_take_over_the_cluster_without_an_id() {
     // ruling: M4d-Q88, Q95, Q97.
     rebuilt_beside(Beside::Unnamed, true);
     rebuilt_beside(Beside::Unnamed, false);
+}
+
+/// A save (`op` 0) or a restore of `archive` that names `to`, to host `i`: the `Error`.
+async fn forwarded_snapshot(i: usize, to: Target, op: i64, archive: &[u8]) -> String {
+    let mut s = TcpStream::connect(addr(i)).await.unwrap();
+    let header = snapshot_header(op, false, "");
+    // The server may refuse before it reads the archive.
+    let _ = s
+        .write_all(&[&[0x56][..], &to.to_bytes(), &header, archive].concat())
+        .await;
+    let _ = s.shutdown().await;
+    let (bytes, _) = read_all(&mut s).await;
+    support::snapshot_reply(&bytes).await.unwrap().0.error
+}
+
+// req: RFT-004, RFT-005, WIRE-004
+#[test]
+fn a_server_takes_what_is_forwarded_to_it_in_its_group() {
+    // ruling: M4d-Q118.
+    const NO_LEADER: &str = "No cluster leader";
+    let mut sim = sim(200);
+    let opts = NodeOpts {
+        n: 1,
+        hcl: PURGES.into(),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.wait_leader(&[1]).await?;
+        let id = one_group(&c, &[1]).await?;
+        let me = node_uuid(1).as_u128();
+        let archive = archive_with(1, &[("restored".into(), b"v".to_vec())]);
+        for knows in [true, false] {
+            if !knows {
+                c.purge(&[1]).await?;
+                lose_files(&c, &[1], Duration::ZERO).await?;
+                c.wait_leader(&[1]).await?;
+                assert_eq!(group_of(&c, 1), None);
+            }
+            for (n, (group, node, taken)) in [
+                (id, me, knows),
+                (ZEROS, me, true),
+                (H, me, false),
+                (id, STRANGER, false),
+                (ZEROS, STRANGER, false),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let what = format!("{knows} {n}");
+                let to = Target { group, node };
+                let key = format!("{knows}{n}");
+                let write = kv_set(&key, b"v".to_vec());
+                let reply = rpc(&addr(1), &format!("KVS.Apply@{to}"), &write[1..]).await;
+                let refused = matches!(&reply, Err(CallError::Remote(e)) if e == NO_LEADER);
+                assert_eq!(
+                    (reply.is_ok(), refused),
+                    (taken, !taken),
+                    "{what}: {reply:?}"
+                );
+                let has = |key: &str| {
+                    let state = c.server(1).unwrap().reader().snapshot();
+                    state.kv_get(key).0.is_some()
+                };
+                assert_eq!(has(&key), taken, "{what}");
+                let error = if taken { "" } else { NO_LEADER };
+                assert_eq!(forwarded_snapshot(1, to, 0, &[]).await, error, "{what}");
+                assert_eq!(
+                    forwarded_snapshot(1, to, 1, &archive).await,
+                    error,
+                    "{what}"
+                );
+                assert_eq!(has("restored"), taken, "{what}");
+                rpc(&addr(1), "KVS.Apply", &kv_delete("restored")).await?;
+            }
+        }
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn a_follower_without_an_id_forwards() {
+    // ruling: M4d-Q118: as a joining server does, before it has the ID.
+    purged_cluster(&[], async |c, _| {
+        lose_files(&c, &c.all(), Duration::ZERO).await?;
+        let l = c.wait_leader(&c.all()).await?;
+        for i in c.all().into_iter().filter(|i| *i != l) {
+            let write = kv_set(&format!("s{i}"), b"v".to_vec());
+            rpc(&addr(i), "KVS.Apply", &write[1..]).await?;
+        }
+        assert!(c.all().iter().all(|i| group_of(&c, *i).is_none()));
+        let state = c.converged(&c.all()).await?;
+        let written = (1..=3).filter(|i| state.kv_get(&format!("s{i}")).0.is_some());
+        assert_eq!(written.count(), 2);
+        Ok(())
+    });
+}
+
+/// A `KVS.Apply` that deletes `key`.
+fn kv_delete(key: &str) -> Vec<u8> {
+    enc(&KVSRequest {
+        op: "delete".into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    })
+}
+
+/// Takes the lock `lock` through the server at `to`, under a new session on a node registered for
+/// it; `false` when any of the three calls failed.
+async fn lock(to: &str) -> bool {
+    let _ = rpc(to, "Catalog.Register", &register("n1")[1..]).await;
+    let made = rpc(to, "Session.Apply", &session_create("", "n1")[1..]).await;
+    let Ok(session) = made else { return false };
+    let body = enc(&KVSRequest {
+        op: "lock".into(),
+        dir_ent: DirEntry {
+            key: "lock".into(),
+            session: kiyome_codec::from_slice(&session).unwrap(),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    });
+    let taken = rpc(to, "KVS.Apply", &body).await;
+    taken.is_ok_and(|b| kiyome_codec::from_slice(&b).unwrap())
+}
+
+/// What a follower forwards while it still names the rebuilt
+/// server as its leader. Server `l`, the leader, comes back empty with `bootstrap = true`, under
+/// its old node ID or a `new_id`, and clients go on through a follower.
+fn forwarded_to_a_stray(new_id: bool) {
+    const HELD: [u8; 9] = [0x7a; 9];
+    let mut sim = sim(300);
+    // Slow elections: the follower names its old leader for 15 to 20 s.
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            n: 3,
+            performance: "raft_multiplier = 5".into(),
+            retry_join_to_first: true,
+            ..NodeOpts::default()
+        },
+    );
+    let cc = c.clone();
+    sim.client("test", async move {
+        let mut l = c.wait_leader(&c.all()).await?;
+        // Server 1 is the one the others join.
+        while l == 1 {
+            transfer_leader(l).await?;
+            l = c.wait_leader(&c.all()).await?;
+        }
+        one_group(&c, &c.all()).await?;
+        let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+        let to = addr(others[0]);
+        let write = async |key: &str, value: &[u8]| {
+            rpc(&to, "KVS.Apply", &kv_set(key, value.to_vec())[1..]).await
+        };
+        let read = enc(&KeyRequest {
+            key: "before".into(),
+            require_consistent: true,
+            ..KeyRequest::default()
+        });
+        let has = |b: &[u8]| b.windows(HELD.len()).any(|w| w == HELD);
+        write("before", &HELD).await?;
+        assert!(has(&rpc(&to, "KVS.Get", &read).await?));
+        assert!(lock(&to).await);
+
+        let starts = c.starts(l);
+        let id = if new_id {
+            uuid::Uuid::from_u128(0xbeef)
+        } else {
+            node_uuid(l)
+        };
+        c.replace_node_bootstrapping(l, id);
+        wait_until("the new start", || c.starts(l) > starts).await?;
+        c.wait_leader(&[l]).await?;
+        let old = node_uuid(l).as_u128();
+        let names = |i: usize| c.server(i).unwrap().metrics().borrow().current_leader;
+        assert_eq!(names(others[0]), Some(old));
+
+        let mut failures = Vec::new();
+        let archive = archive_with(1, &[("restored".into(), b"v".to_vec())]);
+        let header = snapshot_header(1, false, "");
+        let (reply, _) = snapshot_call(&to, &header, Some(&archive), true).await?;
+        if reply.error != "No cluster leader" {
+            failures.push(format!("a restore answered {:?}", reply.error));
+        }
+        let (mut acked, mut refused) = (Vec::new(), 0);
+        for i in 0..150 {
+            let key = format!("w{i}");
+            match write(&key, b"v").await {
+                Ok(_) => acked.push(key),
+                Err(CallError::Remote(e)) if e.ends_with("No cluster leader") => refused += 1,
+                Err(e) => failures.push(format!("write {i}: {e}")),
+            }
+            if rpc(&to, "KVS.Get", &read).await.is_ok_and(|b| !has(&b)) {
+                failures.push(format!("read {i} misses the key"));
+            }
+            if i % 10 == 0 {
+                if lock(&to).await {
+                    failures.push(format!("the lock is granted again at {i}"));
+                }
+                let header = snapshot_header(0, false, "");
+                let (reply, saved) = snapshot_call(&to, &header, None, true).await?;
+                if reply.error.is_empty() {
+                    let state = kiyome_snapshot::read_archive(&saved[..])?.state_bin;
+                    if !has(&state) {
+                        failures.push(format!("save {i} misses the key"));
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        c.wait_leader(&others).await?;
+        let state = c.converged(&others).await?;
+        let lost = acked.iter().filter(|k| state.kv_get(k).0.is_none()).count();
+        assert_eq!((lost, failures.len()), (0, 0), "{failures:#?}");
+        // The calls did meet the stray, and pass once another server leads.
+        assert!(refused > 0 && !acked.is_empty());
+        let its = c.server(l).unwrap().reader().snapshot();
+        assert!(
+            ["restored", "w0", "lock"]
+                .iter()
+                .all(|k| its.kv_get(k).0.is_none())
+        );
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_follower_forwards_nothing_to_a_stray_under_a_new_id() {
+    // ruling: M4d-Q118.
+    forwarded_to_a_stray(true);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_follower_forwards_nothing_to_a_stray_under_the_old_id() {
+    // ruling: M4d-Q118.
+    forwarded_to_a_stray(false);
 }
 
 /// What becomes of the stray server 1.
@@ -2038,7 +2306,8 @@ fn a_lost_group_file_is_filled_in_again() {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
         assert_eq!((c.leader(&c.all()), group_of(&c, l)), (Some(l), None));
-        transfer_leader(l).await?;
+        // The way out, also through a follower: it is not refused as a forwarded call is.
+        transfer_leader(l % 3 + 1).await?;
         assert_eq!(one_group(&c, &c.all()).await?, id);
         Ok(())
     });

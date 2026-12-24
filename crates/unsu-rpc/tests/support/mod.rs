@@ -577,6 +577,12 @@ pub fn connector(tls: Option<Arc<ClientConfig>>) -> RaftConnector<TurmoilNet> {
 /// The leader address the stub answers.
 pub const LEADER: &str = "10.0.0.1:8300";
 
+/// The one forwarded call the stub takes.
+pub const TARGET: unsu_rpc::Target = unsu_rpc::Target {
+    group: [0xa1; unsu_rpc::GROUP_LEN],
+    node: 0xb2,
+};
+
 /// Answers `Status.Leader` with [`LEADER`], `Status.Peers` with three addresses and every other
 /// method with the empty map; records each request, raw body and charge it is handed.
 #[derive(Debug, Clone, Default)]
@@ -603,6 +609,10 @@ impl unsu_rpc::Endpoints for Stub {
             .unwrap()
             .push((request, body.into_vec(), charged));
         std::future::ready(Ok(kiyome_rpc::Body::new(reply)))
+    }
+
+    fn takes(&self, to: &unsu_rpc::Target) -> bool {
+        *to == TARGET
     }
 }
 

@@ -227,7 +227,7 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
             Ok(()) => success(),
             Err(text) => refused(UNKNOWN, &text),
         },
-        Some(Leader::Other(addr)) => {
+        Some(Leader::Other(leader)) => {
             // ruling: M4c-Q147: refused at once beyond the bound.
             let Ok(_relay) = Arc::clone(&server.0.grpc_relays).try_acquire_owned() else {
                 // unsu text
@@ -238,7 +238,9 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
             let deadline = hold
                 .saturating_add(server.transfer_bound())
                 .saturating_add(idle);
-            match timeout(deadline, relay(server, &addr, message)).await {
+            // Not for a named target as other calls are (ruling M4d-Q118): it writes nothing, and
+            // it is the way out for a leader that lost its group ID (ruling M4d-Q95).
+            match timeout(deadline, relay(server, &leader.addr, message)).await {
                 Ok(Ok(answer)) => answer,
                 // ruling: M4c-Q146: status 2 and the msgpack-RPC prefix of rpc.md §9.4, reused.
                 Ok(Err(e)) => refused(UNKNOWN, &format!("{FORWARDED}{e}")),

@@ -9,6 +9,8 @@ pub enum Route {
     Rpc,
     /// A snapshot save or restore (`0x05`, ALPN `consul/rpc-snapshot`; `rpc.md` §6).
     Snapshot,
+    /// A save or restore that a server relays to its leader ([`FORWARDED_SNAPSHOT_BYTE`]).
+    ForwardedSnapshot,
     /// Internal gRPC (`0x08`, ALPN `consul/rpc-grpc`; `rpc.md` §8.2, ruling M4c-Q138).
     Grpc,
     /// The unsu Raft stream ([`RAFT_BYTE`]).
@@ -17,6 +19,10 @@ pub enum Route {
 
 /// The unsu Raft stream's type byte (ADR-0015).
 pub const RAFT_BYTE: u8 = 0x55;
+
+/// The type byte of a snapshot connection from another unsu server (ADR-0015, ruling M4d-Q118):
+/// the [`TARGET_LEN`](crate::TARGET_LEN) bytes of a [`Target`](crate::Target), then as `0x05`.
+pub const FORWARDED_SNAPSHOT_BYTE: u8 = 0x56;
 
 // rpc.md §1: Consul's type bytes.
 const RPC_RAFT: u8 = 0x01;
@@ -83,6 +89,10 @@ pub fn dispatch_table() -> DispatchTable<Route> {
         (RPC_MULTIPLEX_V2, Action::Serve(Route::Rpc)),
         (RAFT_BYTE, Action::Serve(Route::Raft)),
         (RPC_SNAPSHOT, Action::Serve(Route::Snapshot)),
+        (
+            FORWARDED_SNAPSHOT_BYTE,
+            Action::Serve(Route::ForwardedSnapshot),
+        ),
         (RPC_GRPC, Action::Serve(Route::Grpc)),
         (RPC_RAFT, Action::Refuse(GO_RAFT_REASON_0X01)),
         (RPC_RAFT_FORWARDING, Action::Refuse(GO_RAFT_REASON_0X09)),
