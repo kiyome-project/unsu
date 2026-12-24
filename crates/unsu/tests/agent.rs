@@ -566,6 +566,9 @@ fn unknown_flag_is_refused() {
     let text = refused(&["-dev=maybe"]);
     let want = "invalid boolean value \"maybe\" for -dev: strconv.ParseBool: parsing \"maybe\": invalid syntax\n";
     assert!(text.starts_with(want), "{text}");
+    let text = refused(&["-config-format=yaml"]);
+    let want = "invalid value \"yaml\" for -config-format: must be 'hcl' or 'json'\n";
+    assert!(text.starts_with(want), "{text}");
     // Help is no error, and on stdout.
     for flag in ["-h", "-help", "--help"] {
         let out = unsu().arg(flag).output().unwrap();
@@ -686,6 +689,21 @@ fn a_disabled_wan_port_starts() {
 fn on(dir: &Path) -> [String; 3] {
     let data = format!("-data-dir={}", dir.display());
     ["-server".into(), "-bootstrap".into(), data]
+}
+
+// req: AGT-001
+#[test]
+fn an_unusable_temporary_directory_ends_a_dev_start() {
+    let tmp = tmp();
+    let mut agent = Agent::spawn(
+        [port(), port(), port()],
+        &["-dev"],
+        &tmp.path().join("none"),
+    );
+    let (code, log) = agent.ended();
+    assert_eq!(code, Some(1), "{log}");
+    let want = "==> cannot create the temporary directory of -dev: ";
+    assert!(log.starts_with(want) && log.contains("none"), "{log}");
 }
 
 // req: AGT-001, RFT-001, SEC-004

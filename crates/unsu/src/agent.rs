@@ -634,6 +634,8 @@ mod tests {
             let cfg = config(&["-dev", "-hcl", &hcl]);
             assert_eq!(leaves(&cfg, s), want, "{s:?} {hcl}");
         }
+        let cfg = config(&["-dev", "-hcl", "skip_leave_on_interrupt = false"]);
+        assert!(!leaves(&cfg, Signal::Hangup));
         // The defaults of a server (config.md §9.2).
         let cfg = config(&["-dev"]);
         assert!(!leaves(&cfg, Signal::Terminate) && !leaves(&cfg, Signal::Interrupt));
@@ -829,6 +831,9 @@ mod tests {
                 assert_eq!(shown(&config(&args)), *want, "{args:?}");
             }
         }
+        fs::write(&odd, "{\"node_name\": \"from-json\"}").unwrap();
+        let args = ["-data-dir=/x", "-config-format=json", "-config-file", &odd];
+        assert_eq!(config(&args).node_name, "from-json");
         // 3 is the only version, and the default.
         for args in [
             &["-raft-protocol", "2"][..],
@@ -966,6 +971,8 @@ mod tests {
                 };
                 tokio::time::timeout(BOUND, begun).await.unwrap();
             }
+            // Without its senders the agent waits for what else can end it.
+            drop(tx);
             // Type 127 without the ignore flag is unknown: FSM-2 halts.
             assert!(server.propose(vec![0x7f, 0x80]).await.is_err());
             assert!(server.halted().is_some());
