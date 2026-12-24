@@ -15,6 +15,7 @@ use unsu_structs::{AutopilotConfig, AutopilotSetConfigRequest};
 
 use crate::Server;
 use crate::endpoints::{autopilot_defaults, entry};
+use crate::group::servers_of;
 use crate::health::{HealthState, SerfState, ServerHealth, serf_state};
 use crate::leader::Members;
 
@@ -201,7 +202,7 @@ pub(crate) async fn run(
                 // unsu text
                 warn!(error = %e, "failed to finish a membership change");
             }
-            promote(&server, &*clock, started).await;
+            promote(&server, &*lan, &*clock, started).await;
             prune(&server, &*lan, Steps::All).await;
             // The next tick keeps the phase, whatever the wall clock does.
             let spent = clock.monotonic().saturating_sub(began);
@@ -212,8 +213,14 @@ pub(crate) async fn run(
 }
 
 /// What [`promotions`] gives now: the stored config, the health loop's last tick, the learners
-/// and what they hold of the log are read at the call.
-fn due_now(server: &Server, clock: &dyn Clock, started: Duration) -> Vec<ServerHealth> {
+/// and what they hold of the log are read at the call. A learner whose member names another group
+/// waits, be it for a moment (ruling M4d-Q97): rebuilt a moment ago, it still looks caught up.
+fn due_now(
+    server: &Server,
+    lan: &dyn Members,
+    clock: &dyn Clock,
+    started: Duration,
+) -> Vec<ServerHealth> {
     let config = stored_config(server);
     let mut health = server.health_state();
     let (learners, caught) = {
@@ -233,19 +240,24 @@ fn due_now(server: &Server, clock: &dyn Clock, started: Duration) -> Vec<ServerH
         clock.monotonic(),
         started,
     );
-    health.servers.retain(|s| ids.contains(&s.id));
+    let members = lan.members();
+    let (groups, dc) = (server.groups(&members), &server.0.config.datacenter);
+    let foreign = |id| servers_of(id, &members, dc).any(|(_, group)| groups.other(group));
+    health
+        .servers
+        .retain(|s| ids.contains(&s.id) && !foreign(s.id));
     health.servers
 }
 
 /// Promotes, in one change, every learner [`promotions`] gives (`server.md` §9.5), each bound to
 /// the address its health was judged at (ruling M4d-Q71). They are judged again under the
 /// membership lock, so one that failed during the wait for it or for a transfer stays a learner.
-async fn promote(server: &Server, clock: &dyn Clock, started: Duration) {
-    if due_now(server, clock, started).is_empty() {
+async fn promote(server: &Server, lan: &dyn Members, clock: &dyn Clock, started: Duration) {
+    if due_now(server, lan, clock, started).is_empty() {
         return;
     }
     let judged = || {
-        let due = due_now(server, clock, started).into_iter();
+        let due = due_now(server, lan, clock, started).into_iter();
         due.map(|s| {
             let id = uuid::Uuid::from_u128(s.id);
             info!(id = %id, name = %s.name, address = %s.addr, "Promoting server"); // server.md §9.5
@@ -276,8 +288,9 @@ fn dead_now(server: &Server, lan: &dyn Members, steps: Steps) -> (HealthState, P
     };
     let members = lan.members();
     let dc = &server.0.config.datacenter;
+    let groups = server.groups(&members);
     for s in &mut health.servers {
-        (s.serf, s.name) = serf_state(&members, dc, s.id, &s.addr);
+        (s.serf, s.name) = serf_state(&members, dc, &groups, s.id, &s.addr);
     }
     let prune = removals(&health, local, &voters, &stored_config(server), steps);
     (health, prune)
@@ -289,7 +302,7 @@ fn dead_now(server: &Server, lan: &dyn Members, steps: Steps) -> (HealthState, P
 /// member is forced out and under the membership lock (ruling M4d-Q83), so one that came back
 /// stays. A `failed` or `left` server's member is forced out first (`server.md` §5.4); an
 /// `unknown` one has none, so a new member at its address or under its name stays (ruling
-/// M4d-Q57). The first removal that fails ends the prune (ruling M4d-Q72 (e)): the confirmation
+/// M4d-Q57), and so does one that may be of another group (ruling M4d-Q97). The first removal that fails ends the prune (ruling M4d-Q72 (e)): the confirmation
 /// may be stale by then.
 async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
     server.unpaused().await;
@@ -753,6 +766,14 @@ mod tests {
             self.out.lock().unwrap().clone()
         }
 
+        /// Sets the group tag of node `id`'s member.
+        fn tag(&self, id: u128, tag: &str) {
+            let mut members = self.members.lock().unwrap();
+            let m = members.iter_mut().find(|m| m.name == format!("s{id}"));
+            let tags = &mut m.unwrap().tags;
+            tags.insert(crate::gossip::GROUP_TAG.into(), tag.into());
+        }
+
         /// Sets the status of node `id`'s member.
         fn set(&self, id: u128, status: MemberStatus) {
             let mut members = self.members.lock().unwrap();
@@ -1121,11 +1142,11 @@ mod tests {
             let (dies, lives) = (others(&s)[0], others(&s)[1]);
             let demote = ChangeMembers::RemoveVoters(BTreeSet::from([dies, lives]));
             s.0.raft.change_membership(demote, true).await?;
-            observed(&s, &[], &[], &[]);
+            let lan = observed(&s, &[], &[], &[]);
             // The change that promotes both waits for the lock.
             let held = s.membership_lock().lock().await;
             let clock = SimClock::new(0);
-            tokio::join!(promote(&s, &clock, clock.monotonic()), async {
+            tokio::join!(promote(&s, &*lan, &clock, clock.monotonic()), async {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 for e in &mut s.0.health.lock().unwrap().servers {
                     e.healthy = e.id != dies;
@@ -1134,6 +1155,61 @@ mod tests {
             });
             // The re-review's R2.
             assert_eq!(others(&s), [lives]);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn a_learner_that_names_another_group_is_not_promoted() {
+        use kiyome_raft::openraft::ChangeMembers;
+
+        // ruling: M4d-Q97: rebuilt a moment ago under its old node ID, it answers its polls, and
+        // the leader's last match with it is as good as any while nothing is written.
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            c.converged(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            s.propose_group(s.group().unwrap_or([0x61; 16])).await?;
+            let (rebuilt, lives) = (others(&s)[0], others(&s)[1]);
+            let demote = ChangeMembers::RemoveVoters(BTreeSet::from([rebuilt, lives]));
+            s.0.raft.change_membership(demote, true).await?;
+            let lan = observed(&s, &[], &[], &[]);
+            lan.tag(rebuilt, &"72".repeat(16));
+            let clock = SimClock::new(0);
+            promote(&s, &*lan, &clock, clock.monotonic()).await;
+            assert_eq!(others(&s), [lives]);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005, RFT-004
+    #[test]
+    fn no_member_that_may_be_of_another_group_is_forced_out() {
+        // ruling: M4d-Q97: both groups share the pool.
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 5, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            s.propose_group(s.group().unwrap_or([0x61; 16])).await?;
+            let own = unsu_rpc::group_hex(&s.group().unwrap());
+            for (id, tag) in [(7, "72".repeat(16)), (8, "0".repeat(32)), (9, own)] {
+                s.add_nonvoter(id, format!("192.0.2.{id}:8300")).await?;
+                let lan = observed(&s, &[id], &[id], &[]);
+                lan.tag(id, &tag);
+                prune(&s, &*lan, Steps::All).await;
+                // The entry goes in any case.
+                assert!(!is_member(&s, id), "{tag}");
+                let out: &[&str] = if id == 9 { &["s9"] } else { &[] };
+                assert_eq!(lan.out(), out, "{tag}");
+            }
             Ok(())
         });
         sim.run().unwrap();

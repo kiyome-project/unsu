@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::pin::pin;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -23,7 +23,7 @@ use unsu_structs::{DeregisterRequest, HealthCheck, NodeService, RegisterRequest,
 
 use crate::endpoints::entry;
 use crate::gossip::{GROUP_TAG, GossipEvent, MemberView, UNSU_TAG};
-use crate::group::GroupTag;
+use crate::group::{GroupTag, Groups, LOOK_AGAIN};
 use crate::health::{SerfState, serf_state};
 use crate::leader::{LeaderState, Members};
 use crate::raft::logged;
@@ -126,6 +126,9 @@ pub(crate) struct Reconciler {
     /// address, recorded when the learner is added or the member is first seen at its address
     /// (ruling M4d-Q44 (c)).
     bindings: Mutex<BTreeMap<String, (u128, String)>>,
+    /// Whether a member named another group for too short a time to count (ruling M4d-Q97), so
+    /// that the next full reconcile comes after [`LOOK_AGAIN`].
+    unsettled: AtomicBool,
     /// Every entry proposed, for the unit tests.
     #[cfg(test)]
     proposed: Mutex<Vec<Vec<u8>>>,
@@ -138,15 +141,16 @@ impl Reconciler {
             lan,
             warned: Mutex::default(),
             bindings: Mutex::default(),
+            unsettled: AtomicBool::new(false),
             #[cfg(test)]
             proposed: Mutex::default(),
         }
     }
 
     /// Reconciles every member now, once the group is named (ruling M4d-Q95) and every
-    /// [`RECONCILE_INTERVAL`] after, and each LAN event as it comes (`server.md` §4 step 5),
-    /// until `stop`. Each handler is awaited before the
-    /// next, so membership changes are made one at a time (ruling M4d-Q34). Lost events are
+    /// [`RECONCILE_INTERVAL`] after, sooner to look at a member of another group again, and each
+    /// LAN event as it comes (`server.md` §4 step 5), until `stop`. Each handler is awaited before
+    /// the next, so membership changes are made one at a time (ruling M4d-Q34). Lost events are
     /// logged; the next reconcile repairs them.
     pub(crate) async fn run(
         self,
@@ -163,7 +167,13 @@ impl Reconciler {
                 state.reconciles.fetch_add(1, Ordering::SeqCst);
                 let mut tick = clock.sleep(RECONCILE_INTERVAL);
                 let mut named = pin!(self.named());
+                let mut sooner = false;
                 loop {
+                    // Once per pass, or tags that change all the time would put it off for ever.
+                    if !sooner && self.unsettled.swap(false, Ordering::SeqCst) {
+                        sooner = true;
+                        tick = clock.sleep(LOOK_AGAIN);
+                    }
                     let e = tokio::select! {
                         biased;
                         () = &mut tick => break,
@@ -337,7 +347,7 @@ impl Reconciler {
                         // unsu text
                         warn!(member = ?m.name, own = %group_hex(&own), other = %group_hex(&theirs), "server belongs to another Raft group, not adding it");
                     });
-                    return Ok(());
+                    return self.stranger(m).await;
                 }
                 if bootstrap && self.another_bootstrap(m) {
                     self.warn_once(m, ADD, "bootstrap", || {
@@ -376,6 +386,24 @@ impl Reconciler {
         self.register(m, version, members).await
     }
 
+    /// Turns the `serfHealth` of the catalog node of `m`'s name critical, if there is one: `m` is
+    /// alive but of another group, so it does not hold what clients look for there (ruling
+    /// M4d-Q97). Not before its tag has lasted: a stale or forged one ends no session.
+    async fn stranger(&self, m: &MemberView) -> Result<(), String> {
+        let id = {
+            let snap = self.server.reader().snapshot();
+            let node = snap.node(&m.name).filter(|_| markable(&snap, &m.name));
+            let Some(node) = node else { return Ok(()) };
+            node.id.clone()
+        };
+        let members = self.lan.members();
+        if !self.server.groups(&members).stranger(m) {
+            self.unsettled.store(true, Ordering::SeqCst);
+            return Ok(());
+        }
+        self.mark_critical(m, &id).await
+    }
+
     /// Registers alive member `m`, with the `consul` service of a server of version `version`,
     /// unless the catalog shows it already (`server.md` §5.1).
     async fn register(
@@ -405,11 +433,12 @@ impl Reconciler {
                 return Ok(());
             }
             let members = members.map_or_else(|| Cow::Owned(self.lan.members()), Cow::Borrowed);
-            if self.withheld(m, &snap, &members) {
+            let groups = self.server.groups(&members);
+            if self.withheld(m, &snap, &members, &groups) {
                 return Ok(());
             }
             other_id(m, &snap)
-                .filter(|old| !held(m, old, &members))
+                .filter(|old| !held(m, old, &members, &groups))
                 .map(str::to_owned)
         };
         // ruling: M4d-Q92: the state takes another ID once `serfHealth` is critical (server.md
@@ -432,10 +461,11 @@ impl Reconciler {
             let revives = serf_check(snap, &m.name).is_some_and(|c| c.status != PASSING);
             if renames || old.is_some() || revives {
                 let members = self.lan.members();
-                if self.withheld(m, snap, &members) {
+                let groups = self.server.groups(&members);
+                if self.withheld(m, snap, &members, &groups) {
                     return None;
                 }
-                if let Some(old) = old.filter(|old| !held(m, old, &members)) {
+                if let Some(old) = old.filter(|old| !held(m, old, &members, &groups)) {
                     // unsu text
                     info!(member = ?m.name, old = ?logged(old), new = ?id_tag(m), "node has a new ID, replacing its catalog entry");
                 }
@@ -470,8 +500,15 @@ impl Reconciler {
     /// Whether the registration of alive member `m` is left out: `members` show it otherwise by
     /// now, so its next event or the next reconcile writes; or another live member has its node
     /// ID and the catalog entry of that ID. The write would be a rename (`server.md` §5.6), and
-    /// the two would remove each other's node at every reconcile (logged once per term).
-    fn withheld(&self, m: &MemberView, snap: &Data, members: &[MemberView]) -> bool {
+    /// the two would remove each other's node at every reconcile (logged once per term). One of
+    /// another group does not count: it is not registered.
+    fn withheld(
+        &self,
+        m: &MemberView,
+        snap: &Data,
+        members: &[MemberView],
+        groups: &Groups,
+    ) -> bool {
         let id = id_tag(m);
         let has_id = |o: &MemberView| o.status == MemberStatus::Alive && same_id(id_tag(o), id);
         if members.iter().any(|o| o.name == m.name && !has_id(o)) {
@@ -481,9 +518,12 @@ impl Reconciler {
         let Some(holder) = snap.node_by_id(id).filter(|n| n.node != m.name) else {
             return false;
         };
-        let twin = members
-            .iter()
-            .find(|o| o.name != m.name && has_id(o) && folds_equal(&o.name, &holder.node));
+        let twin = members.iter().find(|o| {
+            o.name != m.name
+                && has_id(o)
+                && folds_equal(&o.name, &holder.node)
+                && !groups.stranger(o)
+        });
         if let Some(twin) = twin {
             self.warn_once(m, ADD, "id", || {
                 // unsu text
@@ -513,7 +553,8 @@ impl Reconciler {
     /// Nor is a node that is gone: a rename may commit first, and under the old name this write
     /// would be the rename back, which removes the new node (`server.md` §5.6, NI-M). Nor is one
     /// whose member is alive by then: after a failure as [`keeps_node`](Self::keeps_node) says,
-    /// else another member of that name with the node's ID, or `m` when the node took its ID.
+    /// else another member of that name with the node's ID, or `m` when the node took its ID. Nor
+    /// for an `m` of another group that shows no such ID any more.
     async fn mark_critical(&self, m: &MemberView, id: &str) -> Result<(), String> {
         self.write(MessageType::Register, |snap| {
             let node = snap.node(&m.name).filter(|_| markable(snap, &m.name))?;
@@ -526,7 +567,13 @@ impl Reconciler {
             } else {
                 // Its agent may have registered it with `m`'s own ID by now.
                 let own = same_id(&node.id, id_tag(m)) && !same_id(&node.id, id);
-                if own || held(m, &node.id, &self.lan.members()) {
+                let members = self.lan.members();
+                let groups = self.server.groups(&members);
+                let foreign = GroupTag::of(m).is_some_and(|tag| groups.other(tag));
+                if own
+                    || held(m, &node.id, &members, &groups)
+                    || foreign && !groups.stranger(m)
+                {
                     return None;
                 }
                 info!(member = ?m.name, id = ?logged(id), "node is another member's, marking health critical");
@@ -557,7 +604,13 @@ impl Reconciler {
             info!("deregistering self should be done by follower"); // server.md §5.3
             return Ok(());
         }
-        if let Some(ServerMember::Unsu { id, addr, .. }) = server {
+        // ruling: M4d-Q97: a leave asks for no quorum, so what stands in the Raft configuration
+        // for a server of another group is cleanup's.
+        if let Some(ServerMember::Unsu {
+            id, addr, group, ..
+        }) = server
+            && !self.server.groups(&self.lan.members()).other(group)
+        {
             let raft = self.raft(id);
             // ruling: M4d-Q43: only the Raft entry of this very member, at its address.
             let why = match raft.addr {
@@ -576,7 +629,9 @@ impl Reconciler {
                     // address its old entry goes, and its join adds it there.
                     let mut gone = false;
                     let still = || {
-                        let now = serf_state(&self.lan.members(), self.dc(), id, &addr);
+                        let members = self.lan.members();
+                        let groups = self.server.groups(&members);
+                        let now = serf_state(&members, self.dc(), &groups, id, &addr);
                         // Another removal may have won: then this one changes nothing.
                         gone = now.0 != SerfState::Alive && self.raft(id).addr.is_some();
                         gone
@@ -847,10 +902,11 @@ fn other_id<'a>(m: &MemberView, snap: &'a Data) -> Option<&'a str> {
 /// Whether node ID `id`, of the catalog node of `m`'s name, belongs to a live member of that name
 /// other than `m` itself. Two live members of one name (`server.md` §5.6) must not replace each
 /// other in turn: the state refuses the second. An ID that lives under another name left a stale
-/// entry.
-fn held(m: &MemberView, id: &str, members: &[MemberView]) -> bool {
+/// entry. A member of another group holds nothing in this catalog (ruling M4d-Q97).
+fn held(m: &MemberView, id: &str, members: &[MemberView], groups: &Groups) -> bool {
     members.iter().any(|o| {
         o.status == MemberStatus::Alive
+            && !groups.stranger(o)
             && same_id(id_tag(o), id)
             && folds_equal(&o.name, &m.name)
             && !(o.name == m.name && same_id(id, id_tag(m)))
@@ -916,6 +972,7 @@ mod tests {
     use kiyome_codec::Options;
     use kiyome_gossip::{PoolError, Vsn};
     use kiyome_raft::openraft::ChangeMembers;
+    use kiyome_testkit::FakeClock;
     use unsu_state::KvRead as _;
     use unsu_structs::{DirEntry, KVSRequest, Session, SessionRequest};
 
@@ -992,6 +1049,15 @@ mod tests {
         members: Vec<MemberView>,
         test: impl AsyncFnOnce(Reconciler, Server) + 'static,
     ) -> capture::Logs {
+        with_clock(n, members, async move |r, s, _| test(r, s).await)
+    }
+
+    /// As [`with_servers`], with the leader's clock too.
+    fn with_clock(
+        n: usize,
+        members: Vec<MemberView>,
+        test: impl AsyncFnOnce(Reconciler, Server, FakeClock) + 'static,
+    ) -> capture::Logs {
         let mut sim = sim(30);
         let ip_addrs = Opts {
             ip_addrs: true,
@@ -1005,7 +1071,8 @@ mod tests {
             let s = c.server(l).unwrap();
             // No server is added before (ruling M4d-Q95).
             s.propose_group(s.group().unwrap_or(OURS)).await?;
-            test(Reconciler::new(s.clone(), Arc::new(Fake::from(members))), s).await;
+            let (_, reconciler) = over(&s, members);
+            test(reconciler, s, c.clock(l).clone()).await;
             Ok(())
         });
         let logs = capture::Logs::default();
@@ -2671,6 +2738,170 @@ mod tests {
         assert_eq!(lines.iter().filter(warned).count(), 2, "{lines:?}");
         let twice = |l: &&String| l.contains("Two nodes are in bootstrap mode");
         assert_eq!(lines.iter().filter(twice).count(), 1, "{lines:?}");
+    }
+
+    /// Longer than a tag has to last to count.
+    const LASTS: Duration = LOOK_AGAIN;
+
+    /// The [`Fake`] pool `members`, and a reconciler over it.
+    fn over(s: &Server, members: Vec<MemberView>) -> (Arc<Fake>, Reconciler) {
+        let lan = Arc::new(Fake::from(members));
+        (lan.clone(), Reconciler::new(s.clone(), lan))
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_server_of_another_group_turns_critical_once() {
+        // ruling: M4d-Q97. Rebuilt under a new node ID, and under its old one.
+        for id in [8, 7] {
+            let logs = with_clock(1, vec![], async move |_, s, clock| {
+                node_with_session(&s, "s2", &uuid_text(7)).await;
+                let theirs = "72".repeat(16);
+                let (_, r) = over(&s, vec![grouped("s2", id, 7, Some(&theirs))]);
+                r.reconcile_all().await;
+                // Its tag has to last.
+                assert_eq!(entry_of(&s, "s2"), Some(passing("s2", 7)));
+                assert_eq!(holder(&s, "s2"), "s2-session");
+                clock.advance(LASTS);
+                for _ in 0..5 {
+                    r.reconcile_all().await;
+                    clock.advance(RECONCILE_INTERVAL);
+                }
+                // The node stays that of the server that is gone.
+                let critical = Some(("s2".into(), 7, CRITICAL.into()));
+                assert_eq!(entry_of(&s, "s2"), critical);
+                assert_eq!(holder(&s, "s2"), "");
+                assert_eq!(registers(&r).len(), 1, "node ID {id}");
+            });
+            assert_eq!(count(&logs, REFUSED), 0);
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_tag_that_does_not_last_marks_nothing_critical() {
+        // ruling: M4d-Q97: a forged tag is refuted, a stale one is replaced.
+        with_clock(1, vec![], async move |_, s, clock| {
+            node_with_session(&s, "s2", &uuid_text(7)).await;
+            let own = group_hex(&s.group().unwrap());
+            let (theirs, second) = ("72".repeat(16), Duration::from_secs(1));
+            let shows = |tag: &str| vec![grouped("s2", 7, 7, Some(tag))];
+            let (lan, r) = over(&s, vec![]);
+            for _ in 0..3 {
+                *lan.0.lock().unwrap() = shows(&theirs);
+                for _ in 0..4 {
+                    r.reconcile_all().await;
+                    clock.advance(second);
+                }
+                *lan.0.lock().unwrap() = shows(&own);
+                // The health loop looks too.
+                s.groups(&lan.members());
+                clock.advance(LASTS);
+            }
+            assert_eq!(holder(&s, "s2"), "s2-session");
+            // Nor does an event from before that waits for its turn behind another write.
+            let old = grouped("s2", 7, 7, Some(&theirs));
+            *lan.0.lock().unwrap() = vec![old.clone()];
+            s.groups(&lan.members());
+            clock.advance(LASTS);
+            let lane = s.0.lane.write().await;
+            tokio::join!(r.handle(&old, false), async {
+                tokio::time::sleep(second).await;
+                *lan.0.lock().unwrap() = shows(&own);
+                drop(lane);
+            });
+            assert_eq!(entry_of(&s, "s2"), Some(passing("s2", 7)));
+            assert_eq!(holder(&s, "s2"), "s2-session");
+            assert!(!registers(&r).iter().flatten().any(|e| e.skip_node_update));
+        });
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_server_of_another_group_takes_no_node_from_one_of_this() {
+        // ruling: M4d-Q92, Q97: `S2` and `s2` are two members and one node.
+        for reversed in [false, true] {
+            let logs = with_clock(1, vec![], async move |_, s, clock| {
+                node_with_session(&s, "s2", &uuid_text(7)).await;
+                let own = group_hex(&s.group().unwrap());
+                let stranger = grouped("s2", 7, 7, Some(&"72".repeat(16)));
+                let mut members = vec![stranger, grouped("S2", 8, 9, Some(&own))];
+                if reversed {
+                    members.reverse();
+                }
+                let (_, r) = over(&s, members);
+                r.reconcile_all().await;
+                // For a moment the stranger still holds the node, as another live member would.
+                assert_eq!(entry_of(&s, "s2"), Some(passing("s2", 7)));
+                clock.advance(LASTS);
+                r.reconcile_all().await;
+                r.reconcile_all().await;
+                assert_eq!(entry_of(&s, "s2"), Some(passing("S2", 8)));
+                let written = registers(&r).len();
+                for _ in 0..5 {
+                    clock.advance(RECONCILE_INTERVAL);
+                    r.reconcile_all().await;
+                }
+                assert_eq!(entry_of(&s, "s2"), Some(passing("S2", 8)));
+                assert_eq!(registers(&r).len(), written, "they take turns");
+            });
+            // In that moment, as in `two_live_members_never_fight_over_a_name`.
+            assert_eq!(count(&logs, REFUSED), 1);
+        }
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_server_of_another_group_keeps_no_node_id_from_one_of_this() {
+        // ruling: M4d-Q97: server 7 was renamed, and a stray was rebuilt under its old name and ID.
+        for reversed in [false, true] {
+            with_clock(1, vec![], async move |_, s, clock| {
+                node_with_session(&s, "old", &uuid_text(7)).await;
+                let own = group_hex(&s.group().unwrap());
+                let stray = grouped("old", 7, 7, Some(&"72".repeat(16)));
+                let mut members = vec![stray, grouped("s2", 7, 9, Some(&own))];
+                if reversed {
+                    members.reverse();
+                }
+                let (_, r) = over(&s, members);
+                r.reconcile_all().await;
+                clock.advance(LASTS);
+                r.reconcile_all().await;
+                let written = registers(&r).len();
+                for _ in 0..5 {
+                    clock.advance(RECONCILE_INTERVAL);
+                    r.reconcile_all().await;
+                }
+                assert_eq!(entry_of(&s, "s2"), Some(passing("s2", 7)));
+                assert_eq!(entry_of(&s, "old"), None);
+                assert_eq!(registers(&r).len(), written, "they take turns");
+            });
+        }
+    }
+
+    // req: RFT-004, RFT-005
+    #[test]
+    fn a_server_of_another_group_that_leaves_takes_no_voter_along() {
+        // ruling: M4d-Q97: rebuilt under a voter's node ID, at its address. The entry is cleanup's,
+        // which asks for a quorum.
+        for reaped in [false, true] {
+            with_servers(3, vec![], async move |_, s| {
+                let local = s.metrics().borrow().id;
+                let nodes = s.view().nodes;
+                let voter = nodes.into_iter().find(|n| n.id != local).unwrap();
+                let mut m = grouped("v", voter.id, 0, None);
+                m.addr = voter.addr.parse().unwrap();
+                let (lan, r) = over(&s, vec![m.clone()]);
+                r.handle(&m, false).await;
+                m.tags.insert(GROUP_TAG.into(), "72".repeat(16));
+                m.status = MemberStatus::Left;
+                *lan.0.lock().unwrap() = vec![m.clone()];
+                r.handle(&m, reaped).await;
+                assert!(is_voter(&s, voter.id));
+                // Its node goes, as that of any member that leaves.
+                assert!(s.reader().snapshot().node("v").is_none());
+            });
+        }
     }
 
     const UNSET_TEXT: &str = "server is in a Raft group without an ID, not adding it: remove its \

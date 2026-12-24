@@ -110,13 +110,12 @@
 //! - **A server rebuilt at its old address** (rulings M4d-Q57, Q70, Q72). With a new node ID it
 //!   refuses the Raft frames meant for the old one, but it is added only once the old entry at
 //!   its address is gone, which dead-server cleanup sees to. Nothing removes that entry with
-//!   `cleanup_dead_servers` off, with `min_quorum` at the cluster size, or when the rebuilt
-//!   server leads a cluster of its own and so answers the health polls as a healthy leader: it
-//!   then stays out of Raft until `operator raft remove-peer`. For the *same*
-//!   node ID see "Group ID" below. The catalog does not wait for Raft: the leader gives a live
-//!   member with a new node ID its name's entry at once, a client agent's too (ruling M4d-Q92),
-//!   where Consul keeps the old one while its `serfHealth` passes (`server.md` §5.6). `serfHealth` is critical for one write,
-//!   and the old node's sessions end. Without `encrypt`, a forged member that takes over a name
+//!   `cleanup_dead_servers` off or with `min_quorum` at the cluster size: it then stays out of
+//!   Raft until `operator raft remove-peer`. For the *same* node ID see "Group ID" below. The
+//!   catalog does not wait for Raft: the leader gives a live member with a new node ID its name's
+//!   entry at once, a client agent's too (ruling M4d-Q92), where Consul keeps the old one while
+//!   its `serfHealth` passes (`server.md` §5.6). `serfHealth` is critical for one write, and the
+//!   old node's sessions end. Without `encrypt`, a forged member that takes over a name
 //!   and address so takes over the catalog entry too.
 //! - **Development clusters from before M4d-3.** Reset the cluster before the upgrade: a log
 //!   entry with a service `Meta` over the limits (M4d-Q78) was accepted before M4d-2 and is
@@ -327,8 +326,20 @@
 //!   every Raft frame and in the LAN tag [`GROUP_TAG`], so a server that founds a group of its own
 //!   beside a live cluster (an empty data directory with `bootstrap = true` or
 //!   `bootstrap_expect = 1`) neither takes that cluster over nor joins it: the leader logs `server
-//!   belongs to another Raft group, not adding it`. What is left:
+//!   belongs to another Raft group, not adding it`, turns the `serfHealth` of its name critical,
+//!   and dead-server cleanup removes the Raft entry it stands in for. What is left:
 //!   - It is no authentication: a host that reads the gossip knows it.
+//!   - The tag has to last for 5 s before it costs a server anything but a delay of its promotion,
+//!     so a stale or forged one that is refuted at once does no harm. Without `encrypt`, a host
+//!     that forges the tag of a live server again and again turns its `serfHealth` critical and
+//!     makes it count as failing, so that cleanup can remove it, within the bounds of "Forged
+//!     failures and dead-server cleanup" above. A forged member at the address of a server that is
+//!     *not* alive in gossip but still answers has the same effect at once: its poll answers are
+//!     dropped.
+//!   - Cleanup forces a dead server out of the LAN pool only if that server is of its own group or
+//!     had no tag yet, since the pool is shared and a leave takes a server out of its group. A dead
+//!     server that had lost its ID, or that a leader without one removes, stays `failed` in the
+//!     pool until it is reaped.
 //!   - The stray server still leads its own empty state in the same pool: it answers whoever asks
 //!     it, and what is written there is not in the cluster. The way out: first remove it from Raft
 //!     (`operator raft remove-peer` on the live cluster, if that lists it), then take either key
@@ -336,11 +347,11 @@
 //!     so it comes back with a new node ID, unless `node_id` is configured.
 //!   - For the gossip round after a group forms, others can still see its servers without the tag,
 //!     so a stray leader that starts in it can add one to its own Raft (M4d-Q117). A server that
-//!     knows its ID refuses the stray's frames and is never promoted there; the stray leader keeps
-//!     trying until it is emptied.
+//!     knows its ID refuses the stray's frames and is never promoted there; the stray's own cleanup
+//!     drops it again, or keeps it with `cleanup_dead_servers` off.
 //!   - The ID protects a server only while that server knows it. A voter without one serves a stray
-//!     that has the node ID of a member it knows, and a stray that has added the live leader
-//!     serves that leader once it has lost its ID.
+//!     that has the node ID of a member it knows, and through its answers the live leader can be
+//!     deposed; a stray that has added the live leader serves that leader once it has lost its ID.
 //!   - A joining server without an ID that follows one leader closes the connections of a leader
 //!     with a lower vote, and tells it nothing (M4d-Q96). If the leader it follows was a stray's
 //!     that is gone, it stays out until the live cluster's term is higher, or until its data
@@ -352,14 +363,15 @@
 //!     which needs only a quorum.
 //!   - A leader that lost its `raft/group` file leads without an ID, and adds no server that has
 //!     one, until another server leads (M4d-Q95); it logs an ERROR every 60 s. A restart of it
-//!     alone may not help, as it can lead on. Transfer the leadership; if transfers never reach a
-//!     server that has the ID, stop those that have none until one that has it leads. The
-//!     servers it does not add are in the catalog all the same. If no log proves
-//!     that the group had none, it names the group anew only after every member was seen alive
-//!     without an ID for 30 s, so a member that stays away, or without `encrypt` a forged one,
-//!     holds that up. Its servers announce that they are in a group, so no other leader adds them.
-//!     After a new name, a server that still holds the old ID (one that was removed before the
-//!     30 s began, or that replays its log for longer) is refused until it is wiped.
+//!     alone may not help, as it can lead on. It cannot tell a stray under an old node ID from the
+//!     server that had it, and keeps that one's entry and its passing `serfHealth`. Transfer the
+//!     leadership; if transfers never reach a server that has the ID, stop those that have none
+//!     until one that has it leads. The servers it does not add are in the catalog all the same. If
+//!     no log proves that the group had none, it names the group anew only after every member was
+//!     seen alive without an ID for 30 s, so a member that stays away, or without `encrypt` a
+//!     forged one, holds that up. Its servers announce that they are in a group, so no other leader
+//!     adds them. After a new name, a server that still holds the old ID (one that was removed
+//!     before the 30 s began, or that replays its log for longer) is refused until it is wiped.
 //!   - A leader without an ID that removes itself from the voters while a stray's frame waits at
 //!     it can serve that frame.
 //!   - A new server that joins while two groups share a pool can end up in the wrong one.
@@ -395,8 +407,9 @@
 //! - **Gossip drives Raft membership** (rulings M4d-Q20, Q36, Q43, Q44, Q47; WIRE-006). The
 //!   leader adds every LAN member that claims to be an unsu server (`role=consul`, the local
 //!   `dc`, an `unsu` tag, a free node ID, a `port` and no other Raft group) as a learner,
-//!   dials the address the member advertises and replicates the whole state to it: KV, sessions and the Connect CA
-//!   private key. Without `encrypt`, any host that reaches port 8301 can make that claim.
+//!   dials the address the member advertises and replicates the whole state to it: KV, sessions
+//!   and the Connect CA private key. Without `encrypt`, any host that reaches port 8301 can make
+//!   that claim.
 //!   Learners are not capped, and a member that leaves and joins again costs two membership
 //!   changes each time, during which an operator's `RaftRemovePeer` may answer that a change is
 //!   in progress. The WIRE-005 refusal below trusts the `unsu` tag, which a crafted member sets

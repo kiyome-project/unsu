@@ -72,9 +72,11 @@ pub(crate) struct Serving {
     /// M4d-Q96): from the check of the frame until its ID is taken. What holds it waits for this
     /// server's Raft core and state machine only, so neither may ever wait for it.
     unnamed: Arc<tokio::sync::Mutex<()>>,
-    /// The peers whose refusal is logged: for another group, and as this voter knows no ID.
+    /// The peers whose refusal is logged: for another group, as this voter knows no ID, and as
+    /// this server is joining and follows another leader.
     foreign: Arc<LoggedPeers>,
     unknown: Arc<LoggedPeers>,
+    outdated: Arc<LoggedPeers>,
     /// The name a Raft peer's certificate must carry, and whether it is checked (rpc.md §8.3).
     name: ServerName<'static>,
     verify_server_hostname: bool,
@@ -102,6 +104,7 @@ impl Serving {
             unnamed: Arc::default(),
             foreign: Arc::default(),
             unknown: Arc::default(),
+            outdated: Arc::default(),
             // Without TLS no name is checked.
             name: tls.map_or(ServerName::IpAddress(Ipv4Addr::UNSPECIFIED.into()), |t| {
                 t.server_name.clone()
@@ -234,7 +237,13 @@ impl Serving {
                 let _held = (slot, permits, alone);
                 run(raft, group, theirs, conn.peer, request, joining).await
             };
-            let response = requests.spawn(run).await.map_err(|e| e.to_string())??;
+            let response = requests.spawn(run).await.map_err(|e| e.to_string())?;
+            let response = response.inspect_err(|_| {
+                if self.outdated.first(conn.peer.ip()) {
+                    // unsu text
+                    tracing::warn!(peer = %conn.peer, "Raft connection closed: this server is joining, and follows another leader with a higher vote; if this lasts, empty its data directory");
+                }
+            })?;
             let written = write_frame(&mut write, &response).await;
             written.map_err(|e| e.to_string())
         };

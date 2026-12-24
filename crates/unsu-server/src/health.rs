@@ -33,6 +33,7 @@ use unsu_structs::{AutopilotConfig, RaftStats};
 
 use crate::Server;
 use crate::gossip::MemberView;
+use crate::group::Groups;
 use crate::leader::Members;
 use crate::reconcile::{ServerMember, server_member};
 
@@ -129,10 +130,12 @@ impl SerfState {
 /// alive or leaving is [`SerfState::Alive`] (`server.md` §9.1), failed [`SerfState::Failed`];
 /// only a left one there is [`SerfState::Left`]; none is [`SerfState::Unknown`] with no name.
 /// Several there (a renamed node before the old name is reaped): alive before failed before
-/// left, whatever their order.
+/// left, whatever their order. A server of another group is not there (ruling M4d-Q97), nor is a
+/// failed or left one that may be of another: by its name it could be forced out.
 pub(crate) fn serf_state(
     members: &[MemberView],
     dc: &str,
+    groups: &Groups,
     id: u128,
     addr: &str,
 ) -> (SerfState, String) {
@@ -147,16 +150,18 @@ pub(crate) fn serf_state(
         let Some(ServerMember::Unsu {
             id: mid,
             addr: maddr,
+            group,
             ..
         }) = server_member(m, dc)
         else {
             continue;
         };
-        if mid != id || maddr != addr {
+        if mid != id || maddr != addr || groups.stranger(m) {
             continue;
         }
         let state = match m.status {
             MemberStatus::Alive | MemberStatus::Leaving => SerfState::Alive,
+            _ if !groups.may_force_out(group) => continue,
             MemberStatus::Failed => SerfState::Failed,
             MemberStatus::Left => SerfState::Left,
             MemberStatus::None => continue,
@@ -168,6 +173,37 @@ pub(crate) fn serf_state(
     best.map_or((SerfState::Unknown, String::new()), |(s, name)| {
         (s, name.to_owned())
     })
+}
+
+/// Whether another server than node `id` of this group answers at `addr`: `members` show a live one
+/// there, with another node ID or of another group, and not node `id` itself (ruling M4d-Q97).
+fn answered_by_another(
+    members: &[MemberView],
+    dc: &str,
+    groups: &Groups,
+    id: u128,
+    addr: &str,
+) -> bool {
+    let mut another = false;
+    for m in members {
+        let Some(ServerMember::Unsu {
+            id: mid,
+            addr: maddr,
+            ..
+        }) = server_member(m, dc)
+        else {
+            continue;
+        };
+        let alive = matches!(m.status, MemberStatus::Alive | MemberStatus::Leaving);
+        if !alive || maddr != addr {
+            continue;
+        }
+        if mid == id && !groups.stranger(m) {
+            return false;
+        }
+        another = true;
+    }
+    another
 }
 
 /// One server's health (`rpc.md` §9.17 w).
@@ -377,7 +413,7 @@ pub(crate) fn go_now(clock: &dyn Clock) -> GoTime {
 /// not yet assessed, and the leader's `(LastIndex, LastTerm)` if known.
 async fn tick(
     view: &View,
-    members: &[MemberView],
+    (members, groups): (&[MemberView], &Groups),
     dc: &str,
     poll: &Arc<dyn Poll>,
     clock: &Arc<dyn Clock>,
@@ -413,11 +449,15 @@ async fn tick(
     }
     let mut servers = Vec::with_capacity(view.nodes.len());
     for n in &view.nodes {
-        let (serf, name) = serf_state(members, dc, n.id, &n.addr);
+        let (serf, name) = serf_state(members, dc, groups, n.id, &n.addr);
         let stats = if n.id == view.me {
             Some(view.own)
         } else {
             let got = match replies.remove(&n.id) {
+                Some(Ok(_)) if answered_by_another(members, dc, groups, n.id, &n.addr) => {
+                    // unsu text
+                    Err("another server answers at its address".into())
+                }
                 Some(Ok(body)) => {
                     // unsu text
                     parse_stats(&body).ok_or_else(|| "unparsable Status.RaftStats reply".into())
@@ -478,7 +518,16 @@ pub(crate) async fn health_loop(
     loop {
         let view = server.view();
         let members = lan.members();
-        let ticked = tick(&view, &members, &dc, &poll, &clock, interval, &mut failing);
+        let groups = server.groups(&members);
+        let ticked = tick(
+            &view,
+            (&members, &groups),
+            &dc,
+            &poll,
+            &clock,
+            interval,
+            &mut failing,
+        );
         let Some((servers, lead)) = stop.run_until_cancelled(ticked).await else {
             return;
         };
@@ -689,9 +738,18 @@ mod tests {
         poll: &Arc<Scripted>,
         failing: &mut BTreeSet<u128>,
     ) -> (Vec<ServerHealth>, Option<(u64, u64)>) {
+        tick_with(view, (members, &Groups::default()), poll, failing).await
+    }
+
+    async fn tick_with(
+        view: &View,
+        lan: (&[MemberView], &Groups),
+        poll: &Arc<Scripted>,
+        failing: &mut BTreeSet<u128>,
+    ) -> (Vec<ServerHealth>, Option<(u64, u64)>) {
         let clock: Arc<dyn Clock> = Arc::new(FakeClock::default());
         let poll = Arc::clone(poll) as Arc<dyn Poll>;
-        tick(view, members, DC, &poll, &clock, HEALTH_INTERVAL, failing).await
+        tick(view, lan, DC, &poll, &clock, HEALTH_INTERVAL, failing).await
     }
 
     // req: RFT-005
@@ -933,16 +991,23 @@ mod tests {
     fn serf_state_matches_id_and_address() {
         let at = |status| [member("s2", 2, "10.0.0.2", status)];
         let addr = "10.0.0.2:8300";
+        let ours = Groups::default();
         let alive = (SerfState::Alive, "s2".to_owned());
-        assert_eq!(serf_state(&at(MemberStatus::Alive), DC, 2, addr), alive);
-        // server.md §9.1: leaving counts as alive.
-        assert_eq!(serf_state(&at(MemberStatus::Leaving), DC, 2, addr), alive);
         assert_eq!(
-            serf_state(&at(MemberStatus::Failed), DC, 2, addr),
+            serf_state(&at(MemberStatus::Alive), DC, &ours, 2, addr),
+            alive
+        );
+        // server.md §9.1: leaving counts as alive.
+        assert_eq!(
+            serf_state(&at(MemberStatus::Leaving), DC, &ours, 2, addr),
+            alive
+        );
+        assert_eq!(
+            serf_state(&at(MemberStatus::Failed), DC, &ours, 2, addr),
             (SerfState::Failed, "s2".to_owned())
         );
         assert_eq!(
-            serf_state(&at(MemberStatus::Left), DC, 2, addr),
+            serf_state(&at(MemberStatus::Left), DC, &ours, 2, addr),
             (SerfState::Left, "s2".to_owned())
         );
         // A left member beside a live one with the same ID and address: the live one.
@@ -950,33 +1015,36 @@ mod tests {
             member("old", 2, "10.0.0.2", MemberStatus::Left),
             member("s2", 2, "10.0.0.2", MemberStatus::Alive),
         ];
-        assert_eq!(serf_state(&both, DC, 2, addr), alive);
+        assert_eq!(serf_state(&both, DC, &ours, 2, addr), alive);
         // A stale failed member beside a live one (a renamed node): the live one, in either
         // order.
         let mut renamed = [
             member("old", 2, "10.0.0.2", MemberStatus::Failed),
             member("s2", 2, "10.0.0.2", MemberStatus::Alive),
         ];
-        assert_eq!(serf_state(&renamed, DC, 2, addr), alive);
+        assert_eq!(serf_state(&renamed, DC, &ours, 2, addr), alive);
         renamed.reverse();
-        assert_eq!(serf_state(&renamed, DC, 2, addr), alive);
+        assert_eq!(serf_state(&renamed, DC, &ours, 2, addr), alive);
         let mut gone = [
             member("old", 2, "10.0.0.2", MemberStatus::Left),
             member("s2", 2, "10.0.0.2", MemberStatus::Failed),
         ];
         let failed = (SerfState::Failed, "s2".to_owned());
-        assert_eq!(serf_state(&gone, DC, 2, addr), failed);
+        assert_eq!(serf_state(&gone, DC, &ours, 2, addr), failed);
         gone.reverse();
-        assert_eq!(serf_state(&gone, DC, 2, addr), failed);
+        assert_eq!(serf_state(&gone, DC, &ours, 2, addr), failed);
         // ruling M4d-Q44: a server that moved is unknown at its old address; another ID too.
         let unknown = (SerfState::Unknown, String::new());
         assert_eq!(
-            serf_state(&at(MemberStatus::Alive), DC, 2, "10.0.0.9:8300"),
+            serf_state(&at(MemberStatus::Alive), DC, &ours, 2, "10.0.0.9:8300"),
             unknown
         );
-        assert_eq!(serf_state(&at(MemberStatus::Alive), DC, 3, addr), unknown);
         assert_eq!(
-            serf_state(&at(MemberStatus::Alive), "dc2", 2, addr),
+            serf_state(&at(MemberStatus::Alive), DC, &ours, 3, addr),
+            unknown
+        );
+        assert_eq!(
+            serf_state(&at(MemberStatus::Alive), "dc2", &ours, 2, addr),
             unknown
         );
         // gossip.md §13.1; http-api.md §7.4.
@@ -991,6 +1059,146 @@ mod tests {
             codes.map(SerfState::node_status),
             ["alive", "failed", "left", "unknown"]
         );
+    }
+
+    /// Member `name` as [`member`], with the group tag `tag`.
+    fn grouped(name: &str, id: u128, ip: &str, status: MemberStatus, tag: &str) -> MemberView {
+        let mut m = member(name, id, ip, status);
+        m.tags.insert(crate::gossip::GROUP_TAG.into(), tag.into());
+        m
+    }
+
+    /// The groups as a server of `6161..` sees them, `strangers` counted as members of another.
+    fn groups(own: bool, strangers: &[&str]) -> Groups {
+        Groups {
+            own: own.then_some([0x61; 16]),
+            strangers: strangers.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    // req: RFT-005
+    #[test]
+    fn only_a_server_of_this_group_is_named_as_failed() {
+        // ruling: M4d-Q97: what is named could be forced out of the pool of both groups.
+        let (ours, theirs, zeros) = ("61".repeat(16), "72".repeat(16), "0".repeat(32));
+        for (status, state) in [
+            (MemberStatus::Failed, SerfState::Failed),
+            (MemberStatus::Left, SerfState::Left),
+        ] {
+            for (own, tag, named) in [
+                (true, Some(&ours), true),
+                (true, None, true),
+                (true, Some(&theirs), false),
+                (true, Some(&zeros), false),
+                (false, None, true),
+                // It may be this server's group, but it need not.
+                (false, Some(&ours), false),
+                (false, Some(&zeros), false),
+            ] {
+                let mut m = member("s2", 2, "10.0.0.2", status);
+                m.tags
+                    .extend(tag.map(|t| (crate::gossip::GROUP_TAG.into(), t.clone())));
+                let expected = if named {
+                    (state, "s2".to_owned())
+                } else {
+                    (SerfState::Unknown, String::new())
+                };
+                let seen = serf_state(&[m], DC, &groups(own, &[]), 2, "10.0.0.2:8300");
+                assert_eq!(seen, expected, "{status:?}, own ID {own}, {tag:?}");
+            }
+        }
+    }
+
+    // req: RFT-005
+    #[tokio::test]
+    async fn foreign_member_does_not_count_for_the_entry_at_its_address() {
+        // ruling: M4d-Q97.
+        let (alive, failed) = (MemberStatus::Alive, MemberStatus::Failed);
+        let (ours, theirs) = ("61".repeat(16), "72".repeat(16));
+        let (at, elsewhere) = ("10.0.0.2", "10.0.0.9");
+        let follower = recorded("m4d/logs/a-2.txt").pop().unwrap();
+        let s2 = |status| grouped("s2", 2, at, status, &ours);
+        let x = |id, ip, status| grouped("x", id, ip, status, &theirs);
+        let up = SerfState::Alive;
+        let (down, unknown) = (SerfState::Failed, SerfState::Unknown);
+        for (what, members, strangers, serf, counts) in [
+            ("itself", vec![s2(alive)], vec![], up, true),
+            (
+                "failed, but it answers",
+                vec![s2(failed)],
+                vec![],
+                down,
+                true,
+            ),
+            ("nobody", vec![], vec![], unknown, true),
+            (
+                "rebuilt, old ID",
+                vec![x(2, at, alive)],
+                vec!["x"],
+                unknown,
+                false,
+            ),
+            // A tag that does not last changes nothing.
+            ("for a moment", vec![x(2, at, alive)], vec![], up, true),
+            (
+                "rebuilt, new ID",
+                vec![x(7, at, alive)],
+                vec!["x"],
+                unknown,
+                false,
+            ),
+            // A new server of this group has another node ID too.
+            (
+                "new ID",
+                vec![member("s2", 7, at, alive)],
+                vec![],
+                unknown,
+                false,
+            ),
+            (
+                "new ID, old name failed",
+                vec![member("n", 7, at, alive), s2(failed)],
+                vec![],
+                down,
+                false,
+            ),
+            // What claims the address of a live server does not take its answer.
+            (
+                "a claim",
+                vec![x(7, at, alive), s2(alive)],
+                vec!["x"],
+                up,
+                true,
+            ),
+            (
+                "its ID elsewhere",
+                vec![x(2, elsewhere, alive), s2(alive)],
+                vec!["x"],
+                up,
+                true,
+            ),
+            (
+                "a dead stranger",
+                vec![x(2, at, failed)],
+                vec!["x"],
+                unknown,
+                true,
+            ),
+        ] {
+            for reversed in [false, true] {
+                let mut members = members.clone();
+                if reversed {
+                    members.reverse();
+                }
+                let poll = Arc::new(Scripted::default());
+                poll.answer("10.0.0.2:8300", vec![Ok(follower.clone())]);
+                let view = view(2, 1, Some(1), stats(0, 10, 2));
+                let lan = (&*members, &groups(true, &strangers));
+                let (servers, _) = tick_with(&view, lan, &poll, &mut BTreeSet::new()).await;
+                let got = (servers[1].serf, servers[1].stats.is_some());
+                assert_eq!(got, (serf, counts), "{what}");
+            }
+        }
     }
 
     // req: RFT-005
@@ -1100,7 +1308,7 @@ mod tests {
                 let mut failing = BTreeSet::from([41, 99]);
                 let ticked = tick(
                     &v,
-                    &members,
+                    (&members, &Groups::default()),
                     DC,
                     &poll,
                     &clock,
@@ -1151,7 +1359,7 @@ mod tests {
                 let mut failing = BTreeSet::new();
                 tick(
                     &v,
-                    &[],
+                    (&[], &Groups::default()),
                     DC,
                     &poll,
                     &clock,

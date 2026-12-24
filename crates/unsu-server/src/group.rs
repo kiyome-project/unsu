@@ -11,7 +11,7 @@
 //! server announces its group in the LAN pool ([`announce`]), so that no leader adds the servers
 //! of another group (ruling M4d-Q97).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -234,6 +234,73 @@ impl GroupTag {
     }
 }
 
+/// How long a member must show the ID of another group, without a break, before it counts as one of
+/// it (unsu value). A stale or forged tag of a live server is refuted within a few gossip rounds.
+// ruling: M4d-Q97
+const SETTLED: Duration = Duration::from_secs(5);
+
+/// When to look again at a member whose tag names another group but is not [`SETTLED`].
+pub(crate) const LOOK_AGAIN: Duration = Duration::from_secs(6);
+
+/// What a server makes of the groups in its LAN pool (ruling M4d-Q97).
+#[derive(Debug, Default)]
+pub(crate) struct Groups {
+    /// Its own group's ID.
+    pub(crate) own: Option<[u8; GROUP_LEN]>,
+    /// The names of the members that have shown another one for [`SETTLED`].
+    pub(crate) strangers: BTreeSet<String>,
+}
+
+impl Groups {
+    /// Whether `m` belongs to another group, so that it stands for no server of this one.
+    pub(crate) fn stranger(&self, m: &MemberView) -> bool {
+        self.strangers.contains(&m.name)
+    }
+
+    /// Whether a member with `tag` names another group now, be it for a moment. Never when one of
+    /// the two IDs is unknown.
+    pub(crate) fn other(&self, tag: GroupTag) -> bool {
+        matches!((self.own, tag), (Some(own), GroupTag::Id(id)) if id != own)
+    }
+
+    /// Whether a member with `tag` may be forced out of the LAN pool: only one known to be of this
+    /// group, or that may be joining it. The pool is shared, and a leave takes a server out of the
+    /// Raft of its own group without any guard.
+    pub(crate) fn may_force_out(&self, tag: GroupTag) -> bool {
+        match tag {
+            GroupTag::Absent => true,
+            GroupTag::Unset => false,
+            GroupTag::Id(id) => self.own == Some(id),
+        }
+    }
+}
+
+impl Server {
+    /// The groups as `members`, the LAN pool now, show them. Each call is one look at the tags;
+    /// the health loop makes one every tick, on every server.
+    pub(crate) fn groups(&self, members: &[MemberView]) -> Groups {
+        let mut groups = Groups {
+            own: self.group(),
+            strangers: BTreeSet::new(),
+        };
+        let dc = &self.0.config.datacenter;
+        let others = members.iter().filter(|m| {
+            matches!(server_member(m, dc), Some(ServerMember::Unsu { group, .. }) if groups.other(group))
+        });
+        let others: BTreeSet<&str> = others.map(|m| m.name.as_str()).collect();
+        let now = self.0.clock.monotonic();
+        let mut since = (self.0.strangers.lock()).unwrap_or_else(PoisonError::into_inner);
+        since.retain(|name, _| others.contains(name.as_str()));
+        for name in others {
+            let first = *since.entry(name.to_owned()).or_insert(now);
+            if now.saturating_sub(first) >= SETTLED {
+                groups.strangers.insert(name.to_owned());
+            }
+        }
+        groups
+    }
+}
+
 /// Whether a leader without an ID may name its group now (ruling M4d-Q95).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Naming {
@@ -244,7 +311,7 @@ pub(crate) enum Naming {
 }
 
 /// The unsu servers of `dc` among `members` with node ID `id`, and their group tags.
-fn servers_of<'a>(
+pub(crate) fn servers_of<'a>(
     id: u128,
     members: &'a [MemberView],
     dc: &'a str,

@@ -51,6 +51,9 @@ const HIGH: u64 = 99;
 const REFUSED: &str = "Raft connection from another group refused";
 const UNNAMED: &str = "Raft connection refused: this voter knows no Raft group ID";
 
+const OUTDATED: &str = "Raft connection closed: this server is joining, and follows another leader \
+                        with a higher vote; if this lasts, empty its data directory";
+
 fn group_file(dir: &Path) -> PathBuf {
     dir.join("raft").join("group")
 }
@@ -499,9 +502,11 @@ fn joiner_takes_the_id_from_its_leader_only() {
         assert!(succeeds(me, H, append(stranger, None, entries)).await);
         unknown("a leader that is no member").await;
 
-        let old = append(lead(2), Some(LogId::default()), Vec::new());
         // ruling: M4d-Q96 (amended): it may lead another group, so it hears of no higher vote.
-        assert!(ask(1, me, H, old).await.is_none());
+        for _ in 0..2 {
+            let old = append(lead(2), Some(LogId::default()), Vec::new());
+            assert!(ask(1, me, H, old).await.is_none());
+        }
         unknown("an append of an old leader").await;
 
         // openraft's first heartbeat names no log ID, so its success shows no match.
@@ -527,7 +532,12 @@ fn joiner_takes_the_id_from_its_leader_only() {
         assert!(ask(1, me, H, more).await.is_none());
         Ok(())
     });
-    sim.run().unwrap();
+    let logs = Logs::default();
+    tracing::subscriber::with_default(logs.clone(), || sim.run()).unwrap();
+    // Once per peer.
+    let lines = logs.lines();
+    let told = |l: &&String| l.contains(OUTDATED);
+    assert_eq!(lines.iter().filter(told).count(), 1, "{lines:?}");
 }
 
 // req: RFT-004
@@ -1252,6 +1262,14 @@ enum Beside {
     Unnamed,
 }
 
+/// The `serfHealth` status of `node` in the catalog of server `i`.
+fn serf_health(c: &Cluster, i: usize, node: &str) -> Option<String> {
+    let snap = c.server(i)?.reader().snapshot();
+    let mut checks = snap.node_checks(node);
+    let check = checks.find(|k| k.check_id == "serfHealth")?;
+    Some(check.status.clone())
+}
+
 /// Writes `key0` to `key99` to the servers `among`.
 async fn write_keys(c: &Cluster, among: &[usize]) -> support::Result {
     for i in 0..100 {
@@ -1260,6 +1278,24 @@ async fn write_keys(c: &Cluster, among: &[usize]) -> support::Result {
     }
     c.converged(among).await?;
     Ok(())
+}
+
+/// Whether both groups cleaned up at the end of [`rebuilt_beside`]: the old Raft entry of
+/// server 1 is `gone`, and its `serfHealth` is critical.
+fn cleaned_up(c: &Cluster, beside: Beside, new_id: bool, gone: bool) {
+    // The stray's own cleanup drops what it added.
+    assert_eq!(membership(c, 1).0.len(), 1, "{beside:?}");
+    // A leader without an ID sees under the old node ID a server that answers.
+    let blind = beside == Beside::Unnamed && !new_id;
+    assert_eq!(gone, !blind, "{beside:?}, new ID {new_id}");
+    let health = serf_health(c, c.leader(&[2, 3]).unwrap(), "s1");
+    match beside {
+        // ruling: M4d-Q97: it cannot tell, and takes it for a server of its own group.
+        Beside::Unnamed => assert_eq!(health.as_deref(), Some("passing")),
+        Beside::Named => assert_eq!(health.as_deref(), Some("critical")),
+        // It may never have been in the catalog.
+        _ => assert_ne!(health.as_deref(), Some("passing")),
+    }
 }
 
 fn rebuilt_beside(beside: Beside, new_id: bool) {
@@ -1324,7 +1360,8 @@ fn rebuilt_beside(beside: Beside, new_id: bool) {
         let foreign = group_of(&c, 1).unwrap();
         wait_until("one pool", || (1..=3).all(|i| alive(&c, i) == 3)).await?;
         // The leader of a server that refuses it dials again at once, which is slow to simulate.
-        let watched = if beside == Beside::Forming { 20 } else { 120 };
+        let watched = if beside == Beside::Forming { 40 } else { 120 };
+        let mut gone = false;
         for second in 0..watched {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let what = format!("{beside:?}, new ID {new_id}, {second} s");
@@ -1340,13 +1377,18 @@ fn rebuilt_beside(beside: Beside, new_id: bool) {
             for i in others {
                 assert_ne!(group_of(&c, i), Some(foreign), "{what}");
                 let has = membership(&c, i).0.contains(&id.as_u128());
-                assert_eq!(has, !new_id, "{what}");
+                // Under its old ID it is in there until cleanup, and is not added again.
+                assert!(!has || !new_id && !gone, "{what}");
             }
+            gone |= !membership(&c, c.leader(&others).unwrap())
+                .0
+                .contains(&node_uuid(1).as_u128());
             if second % 10 == 0 {
                 let key = format!("later{second}");
                 c.propose(&others, kv_set(&key, b"v".to_vec())).await?;
             }
         }
+        cleaned_up(&c, beside, new_id, gone);
         // The leader that lost its ID took none from server 1, nor drew one.
         for i in others {
             assert_eq!(group_of(&c, i).is_none(), unnamed == Some(i));
@@ -1395,6 +1437,209 @@ fn rebuilt_bootstrap_server_cannot_take_over_the_cluster_without_an_id() {
     // ruling: M4d-Q88, Q95, Q97.
     rebuilt_beside(Beside::Unnamed, true);
     rebuilt_beside(Beside::Unnamed, false);
+}
+
+/// What becomes of the stray server 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Then {
+    /// It stops for good.
+    Fails,
+    /// It leaves the pool.
+    Leaves,
+    /// It starts again, empty and without `bootstrap`.
+    Joins,
+}
+
+// req: RFT-004, RFT-005, CAT-001
+#[test]
+fn a_stray_server_that_goes_away_leaves_the_others_as_they_are() {
+    // ruling: M4d-Q97.
+    for then in [Then::Fails, Then::Leaves, Then::Joins] {
+        let mut sim = sim(300);
+        let join = ["s2", "s3"].map(|h| format!("\"{}\"", sim.lookup(h)));
+        let opts = NodeOpts {
+            n: 3,
+            host_hcl: vec![format!("retry_join = [{}]", join.join(", "))],
+            ..NodeOpts::default()
+        };
+        let c = Cluster::start_nodes(&mut sim, &opts);
+        let cc = c.clone();
+        sim.client("test", async move {
+            let others = [2, 3];
+            c.wait_leader(&c.all()).await?;
+            let id = one_group(&c, &c.all()).await?;
+            let status = |i: usize, name: &str| serf_health(&c, i, name);
+            wait_until("the catalog", || {
+                (1..=3).all(|i| status(2, &support::host(i)).as_deref() == Some("passing"))
+            })
+            .await?;
+            c.replace_node_bootstrapping(1, uuid::Uuid::from_u128(0xbeef));
+            let critical = || status(2, "s1").as_deref() == Some("critical");
+            wait_until("the new start", || c.starts(1) == 2).await?;
+            c.wait_leader(&[1]).await?;
+            // Well before the next full reconcile.
+            within(Duration::from_secs(20), "critical", critical).await?;
+            let both: BTreeSet<u128> = others.map(|i| node_uuid(i).as_u128()).into();
+            let only = || others.iter().all(|i| membership(&c, *i).1 == both);
+            within(Duration::from_secs(40), "the old entry goes", only).await?;
+            match then {
+                Then::Fails => c.crash(1),
+                Then::Leaves => c.shutdown_node(1, true).await?,
+                Then::Joins => c.replace_node(1, uuid::Uuid::from_u128(0xcafe)),
+            }
+            for second in 0..90 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let what = format!("{then:?}, {second} s");
+                let l = c.leader(&others).expect(&what);
+                for i in others {
+                    let health = status(l, &support::host(i));
+                    assert_eq!(health.as_deref(), Some("passing"), "{what}");
+                    assert!(membership(&c, l).1.is_superset(&both), "{what}");
+                }
+            }
+            c.propose(&others, kv_set("later", b"v".to_vec())).await?;
+            match then {
+                Then::Fails => assert!(critical() && only()),
+                Then::Leaves => assert!(status(2, "s1").is_none() && only()),
+                Then::Joins => {
+                    assert_eq!(status(2, "s1").as_deref(), Some("passing"));
+                    assert_eq!(membership(&c, 2).1.len(), 3);
+                    assert_eq!(one_group(&c, &c.all()).await?, id);
+                }
+            }
+            Ok(())
+        });
+        cc.run(&mut sim);
+    }
+}
+
+// req: RFT-005, CAT-001
+#[test]
+fn a_foreign_tag_for_a_moment_costs_a_voter_nothing() {
+    // ruling: M4d-Q97: what a forged member or a stale one shows until it is refuted.
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            n: 3,
+            ..NodeOpts::default()
+        },
+    );
+    let cc = c.clone();
+    let logs = Logs::default();
+    let lines = logs.clone();
+    sim.client("test", async move {
+        let l = c.wait_leader(&c.all()).await?;
+        let id = one_group(&c, &c.all()).await?;
+        let voter = if l == 1 { 2 } else { 1 };
+        let name = support::host(voter);
+        let passing = || serf_health(&c, l, &name).as_deref() == Some("passing");
+        wait_until("the catalog", passing).await?;
+        let node = c.node(voter).unwrap();
+        for second in 0..60 {
+            // Three seconds of every twenty, so that ticks of cleanup and of the health loop fall
+            // into them.
+            let mut tags = node.membership().lan().local_member().tags;
+            let tag = if second % 20 < 3 { H } else { id };
+            tags.insert(GROUP_TAG.into(), group_hex(&tag));
+            node.membership().lan().set_tags(tags).await?;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(passing(), "{second} s");
+            assert_eq!(membership(&c, l).1.len(), 3, "{second} s");
+        }
+        assert_eq!(c.leader(&c.all()), Some(l));
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
+    // It was seen, and counted in no way.
+    let count = |text: &str| lines.lines().iter().filter(|l| l.contains(text)).count();
+    assert_eq!(
+        count("server belongs to another Raft group, not adding it"),
+        1
+    );
+    assert_eq!(count("error getting server health from server"), 0);
+}
+
+// req: RFT-005, RFT-004
+#[test]
+fn a_stray_leader_forces_no_voter_of_another_group_out() {
+    // ruling: M4d-Q97, Q117: both groups share the LAN pool, where a leave takes a voter out of
+    // Raft and its node out of the catalog, with none of cleanup's guards.
+    let mut sim = sim(300);
+    let join = ["s2", "s3"].map(|h| format!("\"{}\"", sim.lookup(h)));
+    let opts = NodeOpts {
+        n: 3,
+        expect: 3,
+        host_hcl: vec![format!("retry_join = [{}]", join.join(", "))],
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let others = [2, 3];
+        wait_until("the first leader", || {
+            let leads = |s: Server| s.leadership().borrow().is_some();
+            c.all().iter().any(|i| c.server(*i).is_some_and(leads))
+        })
+        .await?;
+        // In the first gossip round it sees no tag yet, and adds one of the others.
+        let starts = c.starts(1);
+        c.replace_node_bootstrapping(1, uuid::Uuid::from_u128(0xbeef));
+        wait_until("the new start", || c.starts(1) > starts).await?;
+        let ids = others.map(|i| node_uuid(i).as_u128());
+        let held = || {
+            others
+                .into_iter()
+                .find(|i| membership(&c, 1).0.contains(&ids[i - 2]))
+        };
+        wait_until("a learner of the stray", || {
+            c.server(1).is_some() && held().is_some()
+        })
+        .await?;
+        let voter = held().unwrap();
+        let live = 5 - voter;
+        c.wait_leader(&others).await?;
+        if c.leader(&others) == Some(voter) {
+            transfer_leader(voter).await?;
+        }
+        wait_until("the other leads", || c.leader(&others) == Some(live)).await?;
+        let name = support::host(voter);
+        let kept = |what: &str| {
+            let s = c.server(live).unwrap();
+            let pool = c.node(live).unwrap().membership().lan().members();
+            let seen = pool.iter().find(|m| m.name == name).map(|m| m.status);
+            assert_ne!(seen, Some(MemberStatus::Left), "{what}");
+            let voters = membership(&c, live).1;
+            assert!(voters.contains(&ids[voter - 2]), "{what}: {voters:?}");
+            assert!(s.reader().snapshot().node(&name).is_some(), "{what}");
+        };
+        wait_until("its node", || {
+            c.server(live)
+                .unwrap()
+                .reader()
+                .snapshot()
+                .node(&name)
+                .is_some()
+        })
+        .await?;
+        c.crash(voter);
+        for second in 0..30 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            kept(&format!("down for {second} s"));
+        }
+        // Not even a learner of the stray any more.
+        assert!(held().is_none());
+        c.restart(voter);
+        for second in 0..60 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            kept(&format!("back for {second} s"));
+        }
+        // A removal that cannot commit would hold up every write.
+        let write = c.propose(&others, kv_set("later", b"v".to_vec()));
+        tokio::time::timeout(Duration::from_secs(10), write).await??;
+        Ok(())
+    });
+    cc.run(&mut sim);
 }
 
 // req: RFT-004, RFT-003

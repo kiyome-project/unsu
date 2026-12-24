@@ -137,8 +137,8 @@ pub enum StartError {
     #[error("raft: {0}; this server cannot continue from its data. {WAY_OUT}")]
     LogPurged(String),
     /// There is a snapshot, but the Raft log holds neither a vote nor an entry nor a purge mark;
-    /// or there is a group ID (`raft/group`) and no `raft.redb`, which was deleted or replaced
-    /// (ruling M4d-Q113). Raft would go on from the snapshot's membership, vote a second time in a
+    /// or there is a group ID (`raft/group`) and `raft.redb` is gone or, without `bootstrap =
+    /// true`, as empty (rulings M4d-Q95, Q113): it was deleted or replaced. Raft would go on from the snapshot's membership, vote a second time in a
     /// term, or lead itself if it was the only voter then.
     // unsu text
     #[error(
@@ -450,6 +450,9 @@ pub(crate) struct Inner {
     pub(crate) raft_started: tokio::time::Instant,
     /// The servers' health after the health loop's last tick (ruling M4d-Q53).
     pub(crate) health: Mutex<HealthState>,
+    /// The members that show another group's ID, and since when without a break
+    /// ([`Server::groups`]).
+    pub(crate) strangers: Mutex<BTreeMap<String, Duration>>,
     /// The leadership transfer that holds heartbeats paused, if one runs (rulings M4c-Q139,
     /// M4d-Q87).
     pub(crate) transfers: watch::Sender<Transfers>,
@@ -573,6 +576,7 @@ impl Server {
             last_contact: Mutex::new(None),
             raft_started,
             health: Mutex::default(),
+            strangers: Mutex::default(),
             transfers: watch::Sender::default(),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),

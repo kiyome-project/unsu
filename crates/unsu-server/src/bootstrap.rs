@@ -115,24 +115,26 @@ async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut bool) -> Next {
     }
     let me = ctx.server.metrics().borrow().id;
     let members = ctx.lan.members();
-    if let Some(name) = grouped(&members, dc, me) {
-        // ruling: M4d-Q97: not for good, as the member may be stale or forged. The leader of a
-        // real group adds this server.
-        if !std::mem::replace(told, true) {
-            // unsu text
-            info!(
-                server = name,
-                "server is in a Raft group: not bootstrapping while it is there"
-            );
-        }
-        return Next::Timer;
+    let grouped = grouped(&members, dc, me);
+    if let Some(name) = grouped
+        && !std::mem::replace(told, true)
+    {
+        // unsu text
+        info!(
+            server = name,
+            "server is in a Raft group: not bootstrapping while it is there"
+        );
     }
+    // ruling: M4d-Q97: its tag alone ends nothing for good, as it may be stale or forged. The
+    // Raft peers it reports do.
+    let grouped = grouped.is_some();
+    let wait = if grouped { Next::Timer } else { Next::Join };
     let Some(servers) = known(members, dc, ctx.expect, me, &ctx.server.0.rpc_addr) else {
-        return Next::Join;
+        return wait;
     };
     // Step 3.
     if servers.len() < ctx.expect as usize {
-        return Next::Join;
+        return wait;
     }
     // Step 4.
     for (id, (name, addr)) in &servers {
@@ -158,6 +160,9 @@ async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut bool) -> Next {
                 return Next::Timer;
             }
         }
+    }
+    if grouped {
+        return wait;
     }
     // Step 5: every node builds the same map from gossip, itself included (F3; ruling M4d-Q34).
     let voters: BTreeMap<u128, String> = servers.into_iter().map(|(id, (_, a))| (id, a)).collect();
