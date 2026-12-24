@@ -130,8 +130,7 @@ impl SerfState {
 /// alive or leaving is [`SerfState::Alive`] (`server.md` §9.1), failed [`SerfState::Failed`];
 /// only a left one there is [`SerfState::Left`]; none is [`SerfState::Unknown`] with no name.
 /// Several there (a renamed node before the old name is reaped): alive before failed before
-/// left, whatever their order. A server of another group is not there (ruling M4d-Q97), nor is a
-/// failed or left one that may be of another: by its name it could be forced out.
+/// left, whatever their order. A server of another group is not there (ruling M4d-Q97).
 pub(crate) fn serf_state(
     members: &[MemberView],
     dc: &str,
@@ -150,7 +149,6 @@ pub(crate) fn serf_state(
         let Some(ServerMember::Unsu {
             id: mid,
             addr: maddr,
-            group,
             ..
         }) = server_member(m, dc)
         else {
@@ -161,7 +159,6 @@ pub(crate) fn serf_state(
         }
         let state = match m.status {
             MemberStatus::Alive | MemberStatus::Leaving => SerfState::Alive,
-            _ if !groups.may_force_out(group) => continue,
             MemberStatus::Failed => SerfState::Failed,
             MemberStatus::Left => SerfState::Left,
             MemberStatus::None => continue,
@@ -1073,39 +1070,6 @@ mod tests {
         Groups {
             own: own.then_some([0x61; 16]),
             strangers: strangers.iter().map(|s| (*s).to_owned()).collect(),
-        }
-    }
-
-    // req: RFT-005
-    #[test]
-    fn only_a_server_of_this_group_is_named_as_failed() {
-        // ruling: M4d-Q97: what is named could be forced out of the pool of both groups.
-        let (ours, theirs, zeros) = ("61".repeat(16), "72".repeat(16), "0".repeat(32));
-        for (status, state) in [
-            (MemberStatus::Failed, SerfState::Failed),
-            (MemberStatus::Left, SerfState::Left),
-        ] {
-            for (own, tag, named) in [
-                (true, Some(&ours), true),
-                (true, None, true),
-                (true, Some(&theirs), false),
-                (true, Some(&zeros), false),
-                (false, None, true),
-                // It may be this server's group, but it need not.
-                (false, Some(&ours), false),
-                (false, Some(&zeros), false),
-            ] {
-                let mut m = member("s2", 2, "10.0.0.2", status);
-                m.tags
-                    .extend(tag.map(|t| (crate::gossip::GROUP_TAG.into(), t.clone())));
-                let expected = if named {
-                    (state, "s2".to_owned())
-                } else {
-                    (SerfState::Unknown, String::new())
-                };
-                let seen = serf_state(&[m], DC, &groups(own, &[]), 2, "10.0.0.2:8300");
-                assert_eq!(seen, expected, "{status:?}, own ID {own}, {tag:?}");
-            }
         }
     }
 

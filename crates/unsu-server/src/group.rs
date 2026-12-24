@@ -262,17 +262,6 @@ impl Groups {
     pub(crate) fn other(&self, tag: GroupTag) -> bool {
         matches!((self.own, tag), (Some(own), GroupTag::Id(id)) if id != own)
     }
-
-    /// Whether a member with `tag` may be forced out of the LAN pool: only one known to be of this
-    /// group, or that may be joining it. The pool is shared, and a leave takes a server out of the
-    /// Raft of its own group without any guard.
-    pub(crate) fn may_force_out(&self, tag: GroupTag) -> bool {
-        match tag {
-            GroupTag::Absent => true,
-            GroupTag::Unset => false,
-            GroupTag::Id(id) => self.own == Some(id),
-        }
-    }
 }
 
 impl Server {
@@ -299,6 +288,18 @@ impl Server {
         }
         groups
     }
+
+    /// Whether the member `name` of `members` may be forced out of the LAN pool: only one that
+    /// shows this server's own ID. The pool is shared, and a leave takes a server out of the Raft
+    /// of its own group without any guard.
+    pub(crate) fn may_force_out(&self, members: &[MemberView], name: &str) -> bool {
+        let tag = members
+            .iter()
+            .find(|m| m.name == name)
+            .and_then(GroupTag::of);
+        self.group()
+            .is_some_and(|own| tag == Some(GroupTag::Id(own)))
+    }
 }
 
 /// Whether a leader without an ID may name its group now (ruling M4d-Q95).
@@ -311,7 +312,7 @@ pub(crate) enum Naming {
 }
 
 /// The unsu servers of `dc` among `members` with node ID `id`, and their group tags.
-pub(crate) fn servers_of<'a>(
+fn servers_of<'a>(
     id: u128,
     members: &'a [MemberView],
     dc: &'a str,

@@ -138,8 +138,9 @@ pub enum StartError {
     LogPurged(String),
     /// There is a snapshot, but the Raft log holds neither a vote nor an entry nor a purge mark;
     /// or there is a group ID (`raft/group`) and `raft.redb` is gone or, without `bootstrap =
-    /// true`, as empty (rulings M4d-Q95, Q113): it was deleted or replaced. Raft would go on from the snapshot's membership, vote a second time in a
-    /// term, or lead itself if it was the only voter then.
+    /// true`, as empty (rulings M4d-Q95, Q113): it was deleted or replaced. Raft would go on from
+    /// the snapshot's membership, vote a second time in a term, or lead itself if it was the only
+    /// voter then.
     // unsu text
     #[error(
         "raft: there is a snapshot or a group ID (raft/group), but raft/raft.redb is gone or holds \

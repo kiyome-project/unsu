@@ -3,7 +3,7 @@
 //! with every one of them as a voter. Start exactly `bootstrap_expect` servers: more, starting
 //! together, can initialise different voter maps (crate docs, accepted risks).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -63,13 +63,17 @@ enum Next {
 /// The valid unsu servers counted toward `expect`: node ID to (member name, Raft address).
 type Servers = BTreeMap<u128, (String, String)>;
 
+/// What was logged of which member: its name and the message. An attempt repeats every
+/// `retry_interval` while a server announces its group.
+type Told = BTreeSet<(String, &'static str)>;
+
 /// Runs `server.md` §3 steps 1 to 5 now and on each LAN join of a valid unsu server, and after a
 /// failed `Status.Peers` sweep, or while a server announces its group, also every
 /// `retry_interval` (rulings M4d-Q46, Q97), until one attempt bootstraps or a server reports a
 /// cluster. A lost event counts as a join.
 pub(crate) async fn expect(mut ctx: ExpectCtx) {
     let dc = ctx.server.0.config.datacenter.clone();
-    let mut told = false;
+    let mut told = Told::new();
     loop {
         let timer = match attempt(&ctx, &dc, &mut told).await {
             Next::Done => return,
@@ -106,8 +110,8 @@ async fn next_join(events: &mut broadcast::Receiver<GossipEvent>, dc: &str) -> b
     }
 }
 
-/// One pass of `server.md` §3. `told`: whether a server of a group was logged.
-async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut bool) -> Next {
+/// One pass of `server.md` §3.
+async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut Told) -> Next {
     // Step 1.
     if ctx.server.raft_data().await {
         info!("Raft data found, disabling bootstrap mode"); // server.md §3
@@ -115,21 +119,26 @@ async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut bool) -> Next {
     }
     let me = ctx.server.metrics().borrow().id;
     let members = ctx.lan.members();
+    told.retain(|(name, _)| members.iter().any(|m| m.name == *name));
+    // ruling: M4d-Q97: the servers that announce a group come first, before a check can end the
+    // attempt: they can be gone at the next. The tag alone ends nothing for good, as it may be
+    // stale or forged. The Raft peers they report do.
     let grouped = grouped(&members, dc, me);
-    if let Some(name) = grouped
-        && !std::mem::replace(told, true)
-    {
-        // unsu text
-        info!(
-            server = name,
-            "server is in a Raft group: not bootstrapping while it is there"
-        );
+    for (_, name, addr) in &grouped {
+        if told.insert((name.clone(), GROUPED)) {
+            info!(server = name, "{GROUPED}");
+        }
+        if reports_peers(ctx, dc, name, addr).await == Some(true) {
+            return Next::Done;
+        }
     }
-    // ruling: M4d-Q97: its tag alone ends nothing for good, as it may be stale or forged. The
-    // Raft peers it reports do.
-    let grouped = grouped.is_some();
-    let wait = if grouped { Next::Timer } else { Next::Join };
-    let Some(servers) = known(members, dc, ctx.expect, me, &ctx.server.0.rpc_addr) else {
+    let wait = if grouped.is_empty() {
+        Next::Join
+    } else {
+        Next::Timer
+    };
+    let own = &ctx.server.0.rpc_addr;
+    let Some(servers) = known(members, dc, ctx.expect, me, own, told) else {
         return wait;
     };
     // Step 3.
@@ -138,31 +147,18 @@ async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut bool) -> Next {
     }
     // Step 4.
     for (id, (name, addr)) in &servers {
-        if *id == me {
+        if *id == me || grouped.iter().any(|(asked, ..)| asked == id) {
             continue;
         }
-        match peers(ctx, dc, addr).await {
-            Some(p) if !p.is_empty() => {
-                // server.md §3
-                info!(
-                    server = name,
-                    "Existing Raft peers reported by server, disabling bootstrap mode"
-                );
-                return Next::Done;
-            }
-            Some(_) => {}
-            None => {
-                // unsu text
-                warn!(
-                    server = name,
-                    "no Status.Peers answer from a server: bootstrap tries again later"
-                );
-                return Next::Timer;
-            }
+        match reports_peers(ctx, dc, name, addr).await {
+            Some(true) => return Next::Done,
+            Some(false) => {}
+            None => return Next::Timer,
         }
     }
-    if grouped {
-        return wait;
+    // One may have joined meanwhile, and one that was asked may be among `servers`.
+    if !grouped.is_empty() || !self::grouped(&ctx.lan.members(), dc, me).is_empty() {
+        return Next::Timer;
     }
     // Step 5: every node builds the same map from gossip, itself included (F3; ruling M4d-Q34).
     let voters: BTreeMap<u128, String> = servers.into_iter().map(|(id, (_, a))| (id, a)).collect();
@@ -178,25 +174,61 @@ async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut bool) -> Next {
     Next::Done
 }
 
-/// An alive unsu server other than `me` that announces a Raft group, its ID known or not (ruling
-/// M4d-Q97).
-fn grouped<'a>(members: &'a [MemberView], dc: &str, me: u128) -> Option<&'a str> {
-    let in_group = |m: &&MemberView| {
-        let server = server_member(m, dc);
-        m.status == MemberStatus::Alive
-            && matches!(server, Some(ServerMember::Unsu { id, group, .. })
-                if id != me && group != GroupTag::Absent)
-    };
-    members.iter().find(in_group).map(|m| m.name.as_str())
+// unsu text
+const GROUPED: &str = "server is in a Raft group: not bootstrapping while it is there";
+
+/// The alive unsu servers other than `me` that announce a Raft group, its ID known or not (ruling
+/// M4d-Q97): node ID, member name and Raft address.
+fn grouped(members: &[MemberView], dc: &str, me: u128) -> Vec<(u128, String, String)> {
+    let alive = members.iter().filter(|m| m.status == MemberStatus::Alive);
+    alive
+        .filter_map(|m| match server_member(m, dc) {
+            Some(ServerMember::Unsu {
+                id, addr, group, ..
+            }) if id != me && group != GroupTag::Absent => Some((id, m.name.clone(), addr)),
+            _ => None,
+        })
+        .collect()
 }
+
+/// Step 4 for one server: whether it reports Raft peers, which is logged, as is no answer
+/// (`None`).
+async fn reports_peers(ctx: &ExpectCtx, dc: &str, name: &str, addr: &str) -> Option<bool> {
+    let peers = peers(ctx, dc, addr).await;
+    match &peers {
+        Some(p) if !p.is_empty() => info!(
+            server = name,
+            "Existing Raft peers reported by server, disabling bootstrap mode" // server.md §3
+        ),
+        Some(_) => {}
+        None => warn!(
+            server = name,
+            "no Status.Peers answer from a server: bootstrap tries again later" // unsu text
+        ),
+    }
+    peers.map(|p| !p.is_empty())
+}
+
+// server.md §3
+const CONFLICT: &str =
+    "Member has a conflicting expect value. All nodes should expect the same number.";
+const BOOTSTRAP_MEMBER: &str = "Member has bootstrap mode. Expect disabled.";
 
 /// Step 2 over `members`, then ruling M4d-Q45: the alive valid unsu servers, or `None` when
 /// this attempt ends. Go servers and malformed members are no servers here (rulings M4d-Q10,
 /// Q19). A conflicting `expect` or a `bootstrap` tag ends only this attempt, as §3 step 2
 /// "returns" (ruling M4d-Q46). So does an aliased address: two node IDs at one address, or
 /// another node ID at this server's own RPC address `own`, so the voter map's addresses are
-/// unique, as the reconciler's learner guard keeps them (M4d-Q43).
-fn known(members: Vec<MemberView>, dc: &str, expect: u32, me: u128, own: &str) -> Option<Servers> {
+/// unique, as the reconciler's learner guard keeps them (M4d-Q43). Each reason is logged once per
+/// member (`told`).
+fn known(
+    members: Vec<MemberView>,
+    dc: &str,
+    expect: u32,
+    me: u128,
+    own: &str,
+    told: &mut Told,
+) -> Option<Servers> {
     let mut servers = Servers::new();
     let mut at: BTreeMap<String, u128> = BTreeMap::new();
     for m in members {
@@ -214,18 +246,15 @@ fn known(members: Vec<MemberView>, dc: &str, expect: u32, me: u128, own: &str) -
             continue;
         };
         if theirs.is_some_and(|e| e != 0 && e != expect) {
-            // server.md §3
-            error!(
-                member = m.name,
-                "Member has a conflicting expect value. All nodes should expect the same number."
-            );
+            if told.insert((m.name.clone(), CONFLICT)) {
+                error!(member = m.name, "{CONFLICT}");
+            }
             return None;
         }
         if bootstrap {
-            warn!(
-                member = m.name,
-                "Member has bootstrap mode. Expect disabled."
-            ); // server.md §3
+            if told.insert((m.name.clone(), BOOTSTRAP_MEMBER)) {
+                warn!(member = m.name, "{BOOTSTRAP_MEMBER}");
+            }
             return None;
         }
         let aliased = if id != me && addr == own {
@@ -239,7 +268,9 @@ fn known(members: Vec<MemberView>, dc: &str, expect: u32, me: u128, own: &str) -
         };
         if let Some(why) = aliased {
             // unsu text; ruling: M4d-Q45
-            warn!(member = m.name, address = addr, why, "bootstrap refused");
+            if told.insert((m.name.clone(), why)) {
+                warn!(member = m.name, address = addr, why, "bootstrap refused");
+            }
             return None;
         }
         servers.insert(id, (m.name, addr));
@@ -281,6 +312,7 @@ fn decode_peers(reply: &[u8]) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use std::net::SocketAddr;
+    use std::sync::Mutex;
 
     use kiyome_gossip::{PoolError, Vsn};
 
@@ -336,7 +368,7 @@ mod tests {
     }
 
     fn known_of(members: Vec<MemberView>) -> Option<Vec<u128>> {
-        known(members, "dc1", 3, ME, OWN).map(|s| s.into_keys().collect())
+        known(members, "dc1", 3, ME, OWN, &mut Told::new()).map(|s| s.into_keys().collect())
     }
 
     // req: RFT-004, SEC-004
@@ -365,7 +397,7 @@ mod tests {
     #[test]
     fn a_server_in_a_group_ends_the_attempt() {
         // ruling: M4d-Q97 (amended): and is tried again on the timer.
-        let mut sim = sim(60);
+        let mut sim = sim(200);
         let opts = Opts {
             no_bootstrap: true,
             ..Opts::default()
@@ -386,28 +418,46 @@ mod tests {
                 x.tags
                     .extend(tag.map(|t| (crate::gossip::GROUP_TAG.to_owned(), t)));
                 // One server short of `expect`.
-                let members = vec![server("s1", me, "192.0.2.1"), x];
-                let ctx = ExpectCtx {
-                    server: s.clone(),
-                    lan: Arc::new(Fake(members)),
-                    events: broadcast::channel(1).1,
-                    expect: 3,
-                    interval: Duration::from_secs(30),
-                    clock: Arc::new(SimClock::new(0)),
-                };
-                assert_eq!(attempt(&ctx, "dc1", &mut false).await, next);
+                let ctx = ctx(&s, 3, vec![vec![server("s1", me, "192.0.2.1"), x]]);
+                assert_eq!(attempt(&ctx, "dc1", &mut Told::new()).await, next);
             }
+            // It joins after the attempt has read the members.
+            let mut alone = vec![server("s1", me, "192.0.2.1")];
+            alone[0].tags.remove("expect");
+            let mut x = server("x", 9, "192.0.2.9");
+            x.tags
+                .insert(crate::gossip::GROUP_TAG.into(), "a1".repeat(16));
+            let joined = [alone.clone(), vec![x]].concat();
+            let ctx = ctx(&s, 1, vec![alone, joined]);
+            assert_eq!(attempt(&ctx, "dc1", &mut Told::new()).await, Next::Timer);
             assert!(!s.raft_data().await);
             Ok(())
         });
         sim.run().unwrap();
     }
 
-    struct Fake(Vec<MemberView>);
+    fn ctx(s: &Server, expect: u32, members: Vec<Vec<MemberView>>) -> ExpectCtx {
+        ExpectCtx {
+            server: s.clone(),
+            lan: Arc::new(Fake(members.into())),
+            events: broadcast::channel(1).1,
+            expect,
+            interval: Duration::from_secs(30),
+            clock: Arc::new(SimClock::new(0)),
+        }
+    }
+
+    /// A pool that shows the next of its member lists at each call, and the last one for good.
+    struct Fake(Mutex<Vec<Vec<MemberView>>>);
 
     impl Members for Fake {
         fn members(&self) -> Vec<MemberView> {
-            self.0.clone()
+            let mut lists = self.0.lock().unwrap();
+            if lists.len() > 1 {
+                lists.remove(0)
+            } else {
+                lists[0].clone()
+            }
         }
 
         fn local_name(&self) -> String {

@@ -1527,7 +1527,7 @@ fn a_foreign_tag_for_a_moment_costs_a_voter_nothing() {
     );
     let cc = c.clone();
     let logs = Logs::default();
-    let lines = logs.clone();
+    let (lines, polls) = (logs.clone(), logs.clone());
     sim.client("test", async move {
         let l = c.wait_leader(&c.all()).await?;
         let id = one_group(&c, &c.all()).await?;
@@ -1536,11 +1536,19 @@ fn a_foreign_tag_for_a_moment_costs_a_voter_nothing() {
         let passing = || serf_health(&c, l, &name).as_deref() == Some("passing");
         wait_until("the catalog", passing).await?;
         let node = c.node(voter).unwrap();
+        // A poll can fail while the servers start; the health loop polls every 2 s.
+        let failed = || {
+            let lines = polls.lines();
+            let failed = |l: &&String| l.contains("error getting server health from server");
+            lines.iter().filter(failed).count()
+        };
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let before = failed();
         for second in 0..60 {
-            // Three seconds of every twenty, so that ticks of cleanup and of the health loop fall
-            // into them.
+            // Three seconds of every 17: the health loop (2 s) looks in each of them, and cleanup
+            // (10 s) in some, as they start at another point of its period each time.
             let mut tags = node.membership().lan().local_member().tags;
-            let tag = if second % 20 < 3 { H } else { id };
+            let tag = if second % 17 < 3 { H } else { id };
             tags.insert(GROUP_TAG.into(), group_hex(&tag));
             node.membership().lan().set_tags(tags).await?;
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1548,6 +1556,7 @@ fn a_foreign_tag_for_a_moment_costs_a_voter_nothing() {
             assert_eq!(membership(&c, l).1.len(), 3, "{second} s");
         }
         assert_eq!(c.leader(&c.all()), Some(l));
+        assert_eq!(failed(), before);
         Ok(())
     });
     tracing::subscriber::with_default(logs, || cc.run(&mut sim));
@@ -1557,7 +1566,22 @@ fn a_foreign_tag_for_a_moment_costs_a_voter_nothing() {
         count("server belongs to another Raft group, not adding it"),
         1
     );
-    assert_eq!(count("error getting server health from server"), 0);
+}
+
+/// Asserts that the leader `live` has host `voter` as a voter and in the catalog, and that nobody
+/// made it leave the LAN pool.
+fn kept(c: &Cluster, live: usize, voter: usize, what: &str) {
+    let name = support::host(voter);
+    let pool = c.node(live).unwrap().membership().lan().members();
+    let seen = pool.iter().find(|m| m.name == name).map(|m| m.status);
+    assert_ne!(seen, Some(MemberStatus::Left), "{what}");
+    let voters = membership(c, live).1;
+    assert!(
+        voters.contains(&node_uuid(voter).as_u128()),
+        "{what}: {voters:?}"
+    );
+    let snap = c.server(live).unwrap().reader().snapshot();
+    assert!(snap.node(&name).is_some(), "{what}");
 }
 
 // req: RFT-005, RFT-004
@@ -1604,15 +1628,6 @@ fn a_stray_leader_forces_no_voter_of_another_group_out() {
         }
         wait_until("the other leads", || c.leader(&others) == Some(live)).await?;
         let name = support::host(voter);
-        let kept = |what: &str| {
-            let s = c.server(live).unwrap();
-            let pool = c.node(live).unwrap().membership().lan().members();
-            let seen = pool.iter().find(|m| m.name == name).map(|m| m.status);
-            assert_ne!(seen, Some(MemberStatus::Left), "{what}");
-            let voters = membership(&c, live).1;
-            assert!(voters.contains(&ids[voter - 2]), "{what}: {voters:?}");
-            assert!(s.reader().snapshot().node(&name).is_some(), "{what}");
-        };
         wait_until("its node", || {
             c.server(live)
                 .unwrap()
@@ -1625,18 +1640,70 @@ fn a_stray_leader_forces_no_voter_of_another_group_out() {
         c.crash(voter);
         for second in 0..30 {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            kept(&format!("down for {second} s"));
+            kept(&c, live, voter, &format!("down for {second} s"));
         }
         // Not even a learner of the stray any more.
         assert!(held().is_none());
         c.restart(voter);
         for second in 0..60 {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            kept(&format!("back for {second} s"));
+            kept(&c, live, voter, &format!("back for {second} s"));
         }
         // A removal that cannot commit would hold up every write.
         let write = c.propose(&others, kv_set("later", b"v".to_vec()));
         tokio::time::timeout(Duration::from_secs(10), write).await??;
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-005, RFT-004
+#[test]
+fn a_stray_leader_forces_no_voter_that_started_empty_out() {
+    // ruling: M4d-Q97 (amended): without a tag a server is of any group.
+    let mut sim = sim(300);
+    let join = ["s2", "s3", "s4"].map(|h| format!("\"{}\"", sim.lookup(h)));
+    let join = format!("retry_join = [{}]", join.join(", "));
+    let opts = NodeOpts {
+        n: 4,
+        // The live leader's own cleanup keeps its three voters.
+        hcl: "autopilot {\n  min_quorum = 3\n}".into(),
+        host_hcl: vec![join; 4],
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let others = [2, 3, 4];
+        c.wait_leader(&c.all()).await?;
+        one_group(&c, &c.all()).await?;
+        c.replace_node_bootstrapping(1, uuid::Uuid::from_u128(0xbeef));
+        wait_until("the new start", || c.starts(1) == 2).await?;
+        c.wait_leader(&[1]).await?;
+        let live = c.wait_leader(&others).await?;
+        let three: BTreeSet<u128> = others.map(|i| node_uuid(i).as_u128()).into();
+        wait_until("the old entry goes", || membership(&c, live).1 == three).await?;
+        let voter = if live == 2 { 3 } else { 2 };
+        let name = support::host(voter);
+        let health = || serf_health(&c, live, &name);
+        wait_until("its node", || health().is_some()).await?;
+        // Neither leader reaches it, so it gets no ID; gossip goes through the fourth server.
+        support::isolate(voter, &[1, live]);
+        c.replace_node(voter, node_uuid(voter));
+        let id = node_uuid(voter).as_u128();
+        within(Duration::from_secs(100), "a learner of the stray", || {
+            membership(&c, 1).0.contains(&id)
+        })
+        .await?;
+        assert_eq!((alive(&c, live), tag_of(&c, live, voter)), (4, None));
+        c.crash(voter);
+        for second in 0..40 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            kept(&c, live, voter, &format!("down for {second} s"));
+        }
+        // Not even a learner of the stray any more.
+        assert!(!membership(&c, 1).0.contains(&id));
+        assert_eq!(health().as_deref(), Some("critical"));
         Ok(())
     });
     cc.run(&mut sim);

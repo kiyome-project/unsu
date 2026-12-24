@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kiyome_core::Clock;
+use kiyome_gossip::MemberStatus;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use unsu_config::Config;
@@ -15,9 +16,9 @@ use unsu_structs::{AutopilotConfig, AutopilotSetConfigRequest};
 
 use crate::Server;
 use crate::endpoints::{autopilot_defaults, entry};
-use crate::group::servers_of;
 use crate::health::{HealthState, SerfState, ServerHealth, serf_state};
 use crate::leader::Members;
+use crate::reconcile::{ServerMember, server_member};
 
 /// How often autopilot promotes and prunes (`server.md` §10, the membership interval).
 pub(crate) const AUTOPILOT_INTERVAL: Duration = Duration::from_secs(10);
@@ -213,8 +214,9 @@ pub(crate) async fn run(
 }
 
 /// What [`promotions`] gives now: the stored config, the health loop's last tick, the learners
-/// and what they hold of the log are read at the call. A learner whose member names another group
-/// waits, be it for a moment (ruling M4d-Q97): rebuilt a moment ago, it still looks caught up.
+/// and what they hold of the log are read at the call. A learner whose live member at its address
+/// names another group waits, be it for a moment (ruling M4d-Q97): rebuilt a moment ago, it still
+/// looks caught up.
 fn due_now(
     server: &Server,
     lan: &dyn Members,
@@ -242,10 +244,16 @@ fn due_now(
     );
     let members = lan.members();
     let (groups, dc) = (server.groups(&members), &server.0.config.datacenter);
-    let foreign = |id| servers_of(id, &members, dc).any(|(_, group)| groups.other(group));
+    let foreign = |s: &ServerHealth| {
+        members.iter().any(|m| {
+            matches!(m.status, MemberStatus::Alive | MemberStatus::Leaving)
+                && matches!(server_member(m, dc), Some(ServerMember::Unsu { id, addr, group, .. })
+                    if id == s.id && addr == s.addr && groups.other(group))
+        })
+    };
     health
         .servers
-        .retain(|s| ids.contains(&s.id) && !foreign(s.id));
+        .retain(|s| ids.contains(&s.id) && !foreign(s));
     health.servers
 }
 
@@ -300,10 +308,10 @@ fn dead_now(server: &Server, lan: &dyn Members, steps: Steps) -> (HealthState, P
 /// if there are any and a quorum confirms the leadership now: an isolated leader sees every
 /// other server failed (rulings M4d-Q72 (a), Q82). Each is judged again right before its
 /// member is forced out and under the membership lock (ruling M4d-Q83), so one that came back
-/// stays. A `failed` or `left` server's member is forced out first (`server.md` §5.4); an
-/// `unknown` one has none, so a new member at its address or under its name stays (ruling
-/// M4d-Q57), and so does one that may be of another group (ruling M4d-Q97). The first removal that fails ends the prune (ruling M4d-Q72 (e)): the confirmation
-/// may be stale by then.
+/// stays. A `failed` or `left` server's member is forced out first (`server.md` §5.4), if it shows
+/// this group's ID (ruling M4d-Q97); an `unknown` one has none, so a new member at its address or
+/// under its name stays (ruling M4d-Q57). The first removal that fails ends the prune (ruling
+/// M4d-Q72 (e)): the confirmation may be stale by then.
 async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
     server.unpaused().await;
     let (_, p) = dead_now(server, lan, steps);
@@ -332,6 +340,7 @@ async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
         // server.md §9.6
         info!(id = %id, name = %s.name, address = %s.addr, "Attempting removal of failed server node");
         if matches!(s.serf, SerfState::Failed | SerfState::Left)
+            && server.may_force_out(&lan.members(), &s.name)
             && let Err(e) = lan.force_leave(&s.name).await
         {
             // unsu text
@@ -411,7 +420,7 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use kiyome_gossip::{MemberStatus, PoolError};
+    use kiyome_gossip::PoolError;
     use unsu_fsm::Applied;
 
     use super::*;
@@ -766,12 +775,13 @@ mod tests {
             self.out.lock().unwrap().clone()
         }
 
-        /// Sets the group tag of node `id`'s member.
-        fn tag(&self, id: u128, tag: &str) {
+        /// Sets the group tag of node `id`'s member, or removes it.
+        fn tag(&self, id: u128, tag: Option<&str>) {
             let mut members = self.members.lock().unwrap();
             let m = members.iter_mut().find(|m| m.name == format!("s{id}"));
             let tags = &mut m.unwrap().tags;
-            tags.insert(crate::gossip::GROUP_TAG.into(), tag.into());
+            tags.remove(crate::gossip::GROUP_TAG);
+            tags.extend(tag.map(|t| (crate::gossip::GROUP_TAG.into(), t.into())));
         }
 
         /// Sets the status of node `id`'s member.
@@ -816,8 +826,12 @@ mod tests {
         }
     }
 
+    /// The group ID of the pool of [`observed`]. A server forces its members out once it has it.
+    const OURS: [u8; 16] = [0x61; 16];
+
     /// Gives `s` the health of its membership's nodes, all answering their polls but `dead`,
-    /// and returns a LAN pool of the same nodes, alive but `failed`, and without `missing`.
+    /// and returns a LAN pool of the same nodes, of group [`OURS`], alive but `failed`, and
+    /// without `missing`.
     /// Member `s<id>` is node `id`.
     fn observed(s: &Server, dead: &[u128], failed: &[u128], missing: &[u128]) -> Arc<Forced> {
         let nodes = s.view().nodes;
@@ -834,6 +848,7 @@ mod tests {
                 ("port", at.port().to_string()),
                 (crate::gossip::UNSU_TAG, "0.1.0".to_owned()),
                 ("id", uuid::Uuid::from_u128(n.id).to_string()),
+                (crate::gossip::GROUP_TAG, unsu_rpc::group_hex(&OURS)),
             ];
             MemberView {
                 name: format!("s{}", n.id),
@@ -949,6 +964,7 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             s.add_nonvoter(7, "192.0.2.7:8300".into()).await?;
             let failed = others(&s)[0];
             let lan = observed(&s, &[7, failed], &[failed], &[7]);
@@ -974,6 +990,7 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             // The voter left under its new name; its old one is failed.
             let voter = others(&s)[0];
             let lan = observed(&s, &[voter], &[], &[]);
@@ -1026,6 +1043,7 @@ mod tests {
             let l = c.wait_leader(&c.all()).await?;
             c.converged(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             // `live` has the lower node ID, so it would go first.
             let (live, dead) = (others(&s)[0], others(&s)[1]);
             let host = c.all().into_iter().find(|i| node_id(*i, 3) == dead);
@@ -1051,6 +1069,7 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             let (first, second) = (others(&s)[0], others(&s)[1]);
             let lan = observed(&s, &[first, second], &[first, second], &[]);
             // The first removal waits for the lock while both servers come back.
@@ -1085,6 +1104,7 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             let (first, second) = (others(&s)[0], others(&s)[1]);
             let lan = observed(&s, &[first, second], &[first, second], &[]);
             // The removal times out on the lock.
@@ -1108,6 +1128,7 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
+            assert!(s.0.group.keep(OURS));
             let dead = others(&s)[0];
             let lan = observed(&s, &[dead], &[dead], &[]);
             let last = last_index(&s);
@@ -1174,12 +1195,26 @@ mod tests {
             let l = c.wait_leader(&c.all()).await?;
             c.converged(&c.all()).await?;
             let s = c.server(l).unwrap();
-            s.propose_group(s.group().unwrap_or([0x61; 16])).await?;
+            assert!(s.0.group.keep(OURS));
             let (rebuilt, lives) = (others(&s)[0], others(&s)[1]);
             let demote = ChangeMembers::RemoveVoters(BTreeSet::from([rebuilt, lives]));
             s.0.raft.change_membership(demote, true).await?;
             let lan = observed(&s, &[], &[], &[]);
-            lan.tag(rebuilt, &"72".repeat(16));
+            let theirs = "72".repeat(16);
+            lan.tag(rebuilt, Some(&theirs));
+            // The other one ran as a stray before, under another name, and at another address.
+            {
+                let mut members = lan.members.lock().unwrap();
+                let now = members.iter().find(|m| m.name == format!("s{lives}"));
+                let mut old = now.unwrap().clone();
+                old.name = "old".into();
+                old.tags.insert(crate::gossip::GROUP_TAG.into(), theirs);
+                let mut moved = old.clone();
+                old.status = MemberStatus::Failed;
+                moved.name = "moved".into();
+                moved.addr.set_ip([192, 0, 2, 9].into());
+                members.extend([old, moved]);
+            }
             let clock = SimClock::new(0);
             promote(&s, &*lan, &clock, clock.monotonic()).await;
             assert_eq!(others(&s), [lives]);
@@ -1190,7 +1225,7 @@ mod tests {
 
     // req: RFT-005, RFT-004
     #[test]
-    fn no_member_that_may_be_of_another_group_is_forced_out() {
+    fn only_a_member_of_this_group_is_forced_out() {
         // ruling: M4d-Q97: both groups share the pool.
         let mut sim = sim(60);
         let c = Cluster::start(&mut sim, 5, &by_ip());
@@ -1198,17 +1233,27 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
-            s.propose_group(s.group().unwrap_or([0x61; 16])).await?;
-            let own = unsu_rpc::group_hex(&s.group().unwrap());
-            for (id, tag) in [(7, "72".repeat(16)), (8, "0".repeat(32)), (9, own)] {
+            let (ours, theirs) = (Some("61".repeat(16)), Some("72".repeat(16)));
+            for (id, tag, known) in [
+                // It may be this server's group, but it need not.
+                (6, ours.clone(), false),
+                (7, None, false),
+                (8, None, true),
+                (9, Some("0".repeat(32)), true),
+                (10, theirs, true),
+                (11, ours, true),
+            ] {
+                if known {
+                    s.0.group.keep(OURS);
+                }
                 s.add_nonvoter(id, format!("192.0.2.{id}:8300")).await?;
                 let lan = observed(&s, &[id], &[id], &[]);
-                lan.tag(id, &tag);
+                lan.tag(id, tag.as_deref());
                 prune(&s, &*lan, Steps::All).await;
                 // The entry goes in any case.
-                assert!(!is_member(&s, id), "{tag}");
-                let out: &[&str] = if id == 9 { &["s9"] } else { &[] };
-                assert_eq!(lan.out(), out, "{tag}");
+                assert!(!is_member(&s, id), "{tag:?}");
+                let out: &[&str] = if id == 11 { &["s11"] } else { &[] };
+                assert_eq!(lan.out(), out, "{tag:?}, own ID known: {known}");
             }
             Ok(())
         });

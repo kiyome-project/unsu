@@ -1,7 +1,6 @@
 //! The member reconciler (`server.md` §5; rulings M4d-Q10, Q19 to Q21, Q34): the leader keeps
 //! the catalog and the Raft membership in step with the LAN pool, one member at a time.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::pin::pin;
@@ -116,6 +115,9 @@ fn build_version(m: &MemberView) -> String {
     build.split(':').next().unwrap_or("").to_owned()
 }
 
+/// The LAN members at the start of a full reconcile, and the groups they showed then.
+type Seen<'a> = (&'a [MemberView], &'a Groups);
+
 /// The leader's member reconciler for one leadership term.
 pub(crate) struct Reconciler {
     server: Server,
@@ -220,8 +222,9 @@ impl Reconciler {
     /// check that is no member is deregistered as reaped.
     pub(crate) async fn reconcile_all(&self) {
         let members = self.lan.members();
+        let groups = self.server.groups(&members);
         for m in &members {
-            self.reconcile(m, false, Some(&members)).await;
+            self.reconcile(m, false, Some((&members, &groups))).await;
         }
         let names: BTreeSet<&str> = members.iter().map(|m| m.name.as_str()).collect();
         // Review M2: a term can last for weeks, and members churn names.
@@ -282,9 +285,9 @@ impl Reconciler {
         self.reconcile(m, reaped, None).await;
     }
 
-    /// As [`handle`](Self::handle), with the `members` of a full reconcile: copying them for each
-    /// one would cost the square of their number.
-    async fn reconcile(&self, m: &MemberView, reaped: bool, members: Option<&[MemberView]>) {
+    /// As [`handle`](Self::handle), with what a full reconcile saw of the pool: copying it for each
+    /// member would cost the square of their number, and [`Server::groups`] wants the pool now.
+    async fn reconcile(&self, m: &MemberView, reaped: bool, seen: Option<Seen<'_>>) {
         // ruling: M4d-Q82: before its checks, which read the pool and the membership.
         self.server.unpaused().await;
         let server = server_member(m, self.dc());
@@ -294,7 +297,7 @@ impl Reconciler {
         }
         let done = match m.status {
             _ if reaped => self.left(m, server, "reaped").await,
-            MemberStatus::Alive => self.alive(m, server, members).await,
+            MemberStatus::Alive => self.alive(m, server, seen).await,
             MemberStatus::Failed => self.failed(m).await,
             MemberStatus::Left => self.left(m, server, "left").await,
             MemberStatus::Leaving | MemberStatus::None => Ok(()),
@@ -309,7 +312,7 @@ impl Reconciler {
         &self,
         m: &MemberView,
         server: Option<ServerMember>,
-        members: Option<&[MemberView]>,
+        seen: Option<Seen<'_>>,
     ) -> Result<(), String> {
         let version = match server {
             Some(ServerMember::Go) => {
@@ -383,7 +386,7 @@ impl Reconciler {
             }
             None => None,
         };
-        self.register(m, version, members).await
+        self.register(m, version, seen).await
     }
 
     /// Turns the `serfHealth` of the catalog node of `m`'s name critical, if there is one: `m` is
@@ -410,7 +413,7 @@ impl Reconciler {
         &self,
         m: &MemberView,
         version: Option<String>,
-        members: Option<&[MemberView]>,
+        seen: Option<Seen<'_>>,
     ) -> Result<(), String> {
         let ip = m.addr.ip().to_string();
         let service = version.map(|v| consul_service(m, v));
@@ -432,13 +435,20 @@ impl Reconciler {
             if current(&snap) {
                 return Ok(());
             }
-            let members = members.map_or_else(|| Cow::Owned(self.lan.members()), Cow::Borrowed);
-            let groups = self.server.groups(&members);
-            if self.withheld(m, &snap, &members, &groups) {
+            let now;
+            let (members, groups) = if let Some(seen) = seen {
+                seen
+            } else {
+                let members = self.lan.members();
+                let groups = self.server.groups(&members);
+                now = (members, groups);
+                (&*now.0, &now.1)
+            };
+            if self.withheld(m, &snap, members, groups) {
                 return Ok(());
             }
             other_id(m, &snap)
-                .filter(|old| !held(m, old, &members, &groups))
+                .filter(|old| !held(m, old, members, groups))
                 .map(str::to_owned)
         };
         // ruling: M4d-Q92: the state takes another ID once `serfHealth` is critical (server.md
@@ -2813,6 +2823,32 @@ mod tests {
             assert_eq!(entry_of(&s, "s2"), Some(passing("s2", 7)));
             assert_eq!(holder(&s, "s2"), "s2-session");
             assert!(!registers(&r).iter().flatten().any(|e| e.skip_node_update));
+        });
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_long_reconcile_starts_no_time_again() {
+        // ruling: M4d-Q97: `s2` is rebuilt as a stray after the pass has read the members.
+        with_clock(1, vec![], async move |_, s, clock| {
+            let (own, theirs) = (group_hex(&s.group().unwrap()), "72".repeat(16));
+            let shows = |tag: &str| {
+                let client = |i| client(&format!("c{i}"), MemberStatus::Alive, i);
+                vec![grouped("s2", 7, 7, Some(tag)), client(21), client(22)]
+            };
+            let (lan, r) = over(&s, shows(&own));
+            let lane = s.0.lane.write().await;
+            tokio::join!(r.reconcile_all(), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                *lan.0.lock().unwrap() = shows(&theirs);
+                // The health loop looks.
+                s.groups(&lan.members());
+                clock.advance(LASTS);
+                drop(lane);
+            });
+            assert!(s.reader().snapshot().node("c22").is_some());
+            let now = lan.members();
+            assert!(s.groups(&now).stranger(&now[0]));
         });
     }
 

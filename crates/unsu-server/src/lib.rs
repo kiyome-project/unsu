@@ -91,14 +91,15 @@
 //!   removes a voter that is `failed`, `left` or missing in gossip only while the leader's
 //!   health loop shows it failing too: no answer to the last `Status.RaftStats` poll, or a
 //!   last contact past `LastContactThreshold`. So a failure forged without `encrypt`, or gossip
-//!   cut off while Raft still works, removes no voter that answers in time; one that is late
-//!   or misses a poll at that moment, as a hung or overloaded one does, is forced out of the
-//!   pool and removed at the 10 s tick. Serf, the health and the membership are read again
-//!   right before each removal, and none is made unless the voters left that answer in time
-//!   are a quorum of the voters left, so cleanup does not take the quorum away. With a
-//!   `LastContactThreshold` below the time between two contacts (100 ms by default), healthy
-//!   followers are often late too, and a dead voter's removal can be put off for many ticks. At
-//!   most `(voters − 1) / 2` voters go per tick, never below `MinQuorum`; the prune after a
+//!   cut off while Raft still works, removes no voter that answers in time, unless a forged member
+//!   takes its address too ("Group ID" below); one that is late or misses a poll at that moment,
+//!   as a hung or overloaded one does, is forced out of the pool and removed at the 10 s tick.
+//!   Serf, the health and the membership are read again right before each removal, and none is
+//!   made unless the voters left that answer in time are a quorum of the voters left, so cleanup
+//!   does not take the quorum away. With a `LastContactThreshold` below the time between two
+//!   contacts (100 ms by default), healthy followers are often late too, and a dead voter's
+//!   removal can be put off for many ticks. At most `(voters − 1) / 2` voters go per tick, never
+//!   below `MinQuorum`; the prune after a
 //!   learner is added removes learners only. Learners have no such guard: a forged failure
 //!   removes one. A live server removed this way refutes the forced leave, which sends no member
 //!   event, so only the next full reconcile (60 s) adds it back as a learner; by then it has
@@ -333,13 +334,18 @@
 //!     so a stale or forged one that is refuted at once does no harm. Without `encrypt`, a host
 //!     that forges the tag of a live server again and again turns its `serfHealth` critical and
 //!     makes it count as failing, so that cleanup can remove it, within the bounds of "Forged
-//!     failures and dead-server cleanup" above. A forged member at the address of a server that is
-//!     *not* alive in gossip but still answers has the same effect at once: its poll answers are
-//!     dropped.
-//!   - Cleanup forces a dead server out of the LAN pool only if that server is of its own group or
-//!     had no tag yet, since the pool is shared and a leave takes a server out of its group. A dead
-//!     server that had lost its ID, or that a leader without one removes, stays `failed` in the
-//!     pool until it is reaped.
+//!     failures and dead-server cleanup" above. A forged failure of a voter together with a forged
+//!     member at its address does so at once: the voter's good poll answers are dropped, and
+//!     cleanup can remove it, if a quorum is left. For as long as such answers are dropped, cleanup
+//!     can also refuse to remove a dead voter.
+//!   - Cleanup forces a dead server out of the LAN pool only if it shows the leader's own ID, since
+//!     the pool is shared and a leave takes a server out of its group. Any other one (it had no ID
+//!     yet or had lost it, or the leader has none) loses only its Raft entry: it stays `failed`,
+//!     and its catalog node critical, until it is reaped.
+//!   - A dead voter's Raft entry, such as the one a stray stands in for, stays with
+//!     `cleanup_dead_servers` off, with `min_quorum` at the cluster size, in a group of two voters,
+//!     and while a Go server at its address answers the polls; also after the stray has left.
+//!     Remove it with `operator raft remove-peer`.
 //!   - The stray server still leads its own empty state in the same pool: it answers whoever asks
 //!     it, and what is written there is not in the cluster. The way out: first remove it from Raft
 //!     (`operator raft remove-peer` on the live cluster, if that lists it), then take either key
@@ -433,8 +439,9 @@
 //!   the real server drops out of the pool, and after a leave the crafted member is added as the
 //!   learner for that ID. Gossip frees a dead server's name after 30 s (`gossip.md` §10.6), so a
 //!   host that then takes that name and node ID can claim the dead server's learner entry, or be
-//!   added as a learner; it gets no voter seat at once, only through the promotion of the row on crafted
-//!   servers above.
+//!   added as a learner; it gets no voter seat at once, only through the promotion of the row on
+//!   crafted servers above. Also with `encrypt`, node names must be unique: a server that runs
+//!   under the name of a live voter and leaves can turn that voter to `left`, and so remove it.
 //! - **Crafted servers at bootstrap** (`server.md` §3; rulings M4d-Q24, Q45, Q46, Q47). Before
 //!   bootstrap, `bootstrap_expect` counts every LAN member that makes the claim above toward
 //!   `expect`, and makes it a **voter** when the cluster is initialised, if it answers
@@ -445,10 +452,12 @@
 //!   tried again only on the next join of a valid unsu server, not when the member leaves; a
 //!   non-empty `Status.Peers` answer ends bootstrap mode for good; a member that announces a Raft
 //!   group holds it up for as long as it is there (M4d-Q97); and a member that never answers
-//!   `Status.Peers` ends every sweep. Each crafted join makes every server dial the address the
-//!   member chooses (at most 4 calls per server and sweep), and after a sweep a member did not
-//!   answer the dials repeat every `retry_interval` with no new join. A reply
-//!   is read only up to 64 KiB and 256 elements.
+//!   `Status.Peers` ends every sweep. Do not start new servers with `bootstrap_expect` beside an
+//!   old cluster: if its last server does not answer on its RPC port, or is gone before the last
+//!   new one starts, the new ones form a second group once it has failed. Each crafted join makes
+//!   every server dial the address the member chooses (at most 4 calls per server and sweep), and
+//!   after a sweep a member did not answer the dials repeat every `retry_interval` with no new
+//!   join. A reply is read only up to 64 KiB and 256 elements.
 //! - **Plaintext gossip writes the catalog** (ruling M4d-Q47; `server.md` §5, §6.4). Without
 //!   `encrypt`, gossip is unauthenticated and, as in Consul, the catalog follows it: any host that
 //!   reaches port 8301 can join under the name of any catalog node, one registered through
