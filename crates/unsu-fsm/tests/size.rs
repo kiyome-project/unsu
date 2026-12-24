@@ -874,7 +874,19 @@ fn growing() -> Vec<Op> {
     };
     let mut moved = registered("n1", None, &[]);
     moved.address = "192.0.2.100".into();
+    // Each differs in one field from what the leader writes for a member.
+    let other = |id: &str, name: &str, check_id: &str, service_id: &str| {
+        let mut req = member("n2", Some(id), "passing", "");
+        req.service.as_mut().unwrap().service = name.into();
+        let check = req.check.as_mut().unwrap();
+        (check.check_id, check.service_id) = (check_id.into(), service_id.into());
+        entry(M::Register, &req)
+    };
     vec![
+        other("web", "consul", "serfHealth", ""),
+        other("consul", "web", "serfHealth", ""),
+        other("consul", "consul", "c", ""),
+        other("consul", "consul", "serfHealth", "consul"),
         entry(M::Kvs, &kvs("set", "new", 1, None)),
         entry(M::Kvs, &kvs("cas", "new", 1, None)),
         entry(M::Kvs, &kvs("lock", "k/a", 1, Some(0))),
