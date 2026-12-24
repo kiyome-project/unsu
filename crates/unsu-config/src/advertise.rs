@@ -13,12 +13,14 @@ use crate::error::ConfigError;
 /// [`ConfigError::Invalid`] for several addresses, [`ConfigError::Unspecified`] for none and for
 /// a `cfg` that binds to `::`.
 pub fn resolve_advertise(cfg: &mut Config, private: &[Ipv4Addr]) -> Result<(), ConfigError> {
-    if cfg.advertise_addr.is_some() || !cfg.bind_addr.is_unspecified() {
+    // `::ffff:0.0.0.0` is `0.0.0.0` to the system.
+    let bind = cfg.bind_addr.to_canonical();
+    if cfg.advertise_addr.is_some() || !bind.is_unspecified() {
         return Ok(());
     }
     match private {
-        [ip] if cfg.bind_addr.is_ipv4() => cfg.advertise_addr = Some((*ip).into()),
-        [_, _, ..] if cfg.bind_addr.is_ipv4() => {
+        [ip] if bind.is_ipv4() => cfg.advertise_addr = Some((*ip).into()),
+        [_, _, ..] if bind.is_ipv4() => {
             // config.md §9.10, d1 to d3
             return Err(ConfigError::Invalid(
                 "Multiple private IPv4 addresses found. Please configure one with 'bind' and/or 'advertise'."

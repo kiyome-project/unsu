@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::net::Ipv4Addr;
 
-use nix::ifaddrs::getifaddrs;
+use nix::ifaddrs::{InterfaceAddress, getifaddrs};
 use nix::net::if_::InterfaceFlags;
 
 /// The private IPv4 addresses of this host's interfaces that are up (`IFF_UP`, so also one
@@ -13,11 +13,13 @@ use nix::net::if_::InterfaceFlags;
 /// # Errors
 /// When the system does not list its interfaces.
 pub fn private_ipv4() -> io::Result<Vec<Ipv4Addr>> {
-    let all = getifaddrs()?.filter_map(|i| {
-        let ip = i.address?.as_sockaddr_in()?.ip();
-        Some((i.flags.contains(InterfaceFlags::IFF_UP), ip))
-    });
-    Ok(private(all))
+    Ok(private(getifaddrs()?.filter_map(|i| ipv4(&i))))
+}
+
+/// The IPv4 address `i` stands for, if any, and whether its interface is up.
+fn ipv4(i: &InterfaceAddress) -> Option<(bool, Ipv4Addr)> {
+    let ip = i.address.as_ref()?.as_sockaddr_in()?.ip();
+    Some((i.flags.contains(InterfaceFlags::IFF_UP), ip))
 }
 
 /// The private ones of `addrs`, each with whether its interface is up.
@@ -34,6 +36,10 @@ fn private(addrs: impl Iterator<Item = (bool, Ipv4Addr)>) -> Vec<Ipv4Addr> {
 
 #[cfg(test)]
 mod tests {
+    use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+
+    use nix::sys::socket::SockaddrStorage;
+
     use super::*;
 
     // req: AGT-001
@@ -76,8 +82,31 @@ mod tests {
     // req: AGT-001
     #[test]
     fn this_host_lists_its_interfaces() {
-        // Which addresses it has differs, so only their kind and order are known.
-        let got = private_ipv4().unwrap();
-        assert_eq!(private(got.iter().map(|ip| (true, *ip))), got);
+        // Which addresses it has differs, but loopback is always one.
+        let all: Vec<_> = getifaddrs().unwrap().filter_map(|i| ipv4(&i)).collect();
+        assert!(all.contains(&(true, Ipv4Addr::LOCALHOST)), "{all:?}");
+        assert_eq!(private_ipv4().unwrap(), private(all.into_iter()));
+    }
+
+    // req: AGT-001
+    #[test]
+    fn an_entry_gives_its_ipv4_address_and_whether_it_is_up() {
+        let entry = |flags, address: Option<SockaddrStorage>| InterfaceAddress {
+            interface_name: "eth0".into(),
+            flags,
+            address,
+            netmask: None,
+            broadcast: None,
+            destination: None,
+        };
+        let address = |ip: IpAddr| Some(SockaddrStorage::from(SocketAddr::new(ip, 0)));
+        let ip = Ipv4Addr::new(10, 0, 0, 1);
+        let (v4, v6) = (address(ip.into()), address(Ipv6Addr::LOCALHOST.into()));
+        // Up without a link is up.
+        let (up, down) = (InterfaceFlags::IFF_UP, InterfaceFlags::IFF_RUNNING);
+        assert_eq!(ipv4(&entry(up, v4)), Some((true, ip)));
+        assert_eq!(ipv4(&entry(down, v4)), Some((false, ip)));
+        assert_eq!(ipv4(&entry(up, v6)), None);
+        assert_eq!(ipv4(&entry(up, None)), None);
     }
 }

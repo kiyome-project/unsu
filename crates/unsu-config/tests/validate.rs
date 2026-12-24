@@ -348,6 +348,10 @@ fn bad_values_name_their_key() {
             "Advertise address cannot be 0.0.0.0, :: or [::]",
         ),
         (
+            "advertise_addr = \"::ffff:0.0.0.0\"",
+            "Advertise address cannot be 0.0.0.0, :: or [::]",
+        ),
+        (
             "ports {\n  dns = 3000000000\n}",
             "ports.dns: 3000000000 is out of range",
         ),
@@ -454,11 +458,12 @@ fn advertised(fragment: &str, private: &[Ipv4Addr]) -> Result<Config, String> {
 fn unspecified_bind_advertises_the_private_address() {
     // config.md §9.10, d4, e1 and e8.
     for ip in [PRIVATE, SHARED] {
-        for bind in ["", "bind_addr = \"0.0.0.0\""] {
-            let c = advertised(bind, &[ip]).unwrap();
-            assert_eq!(c.advertise_addr, Some(ip.into()));
+        // The last is `0.0.0.0` to the system.
+        for bind in ["0.0.0.0", "::ffff:0.0.0.0"] {
+            let c = advertised(&format!("bind_addr = \"{bind}\""), &[ip]).unwrap();
+            assert_eq!(c.advertise_addr, Some(ip.into()), "{bind}");
             assert_eq!(c.advertise_addr_wan, None, "follows advertise_addr");
-            assert_eq!(c.bind_addr, IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+            assert_eq!(c.bind_addr.to_string(), bind);
         }
     }
 }
@@ -484,6 +489,7 @@ fn no_private_address_keeps_the_refusal() {
     // rulings: M4c-Q50, M4d-Q103: an IPv4 address does not stand in for `::` (config.md §9.10, e15).
     for (bind, private) in [
         ("0.0.0.0", &[][..]),
+        ("::ffff:0.0.0.0", &[]),
         ("::", &[]),
         ("::", &[PRIVATE]),
         ("::", &[PRIVATE, SHARED]),

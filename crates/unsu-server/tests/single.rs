@@ -433,7 +433,7 @@ fn tls_verify_flags_without_material_refuse_start() {
 fn unspecified_advertise_address_refuses_start() {
     // ruling: M4c-Q50.
     let tmp = tempfile::tempdir().unwrap();
-    for bind in ["0.0.0.0", "::"] {
+    for bind in ["0.0.0.0", "::", "::ffff:0.0.0.0"] {
         let hcl = format!("bind_addr = \"{bind}\"");
         let r = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default());
         let e = r.unwrap_err();
@@ -1162,37 +1162,95 @@ fn another_node_id_on_old_raft_data_refuses_start() {
             let r = start_with(with_node_id(dir, Some(NEW))?, &logs).await?;
             // Also before the pair of `PurgeMark` is refused: that text would send the operator
             // to another version of unsu with the wrong node ID.
-            assert_eq!(
-                node_id_refusal(r),
-                format!(
-                    "node_id {NEW} is configured, but this server's Raft data belongs to {OWN}: \
-                     set node_id to {OWN}, or remove the data directory"
-                ),
-                "{what:?}"
+            let file = dir.join("node-id").display().to_string();
+            keeps_the_data(
+                &node_id_refusal(r),
+                &format!("node_id {NEW} is configured, but the file {file} says {OWN}"),
             );
             assert!(kept(dir) == before, "{what:?}: a file changed");
 
-            // A file that names no ID may have named another one.
-            std::fs::write(dir.join("node-id"), "garbage")?;
-            let r = start_with(with_node_id(dir, Some(NEW))?, &logs).await?;
-            let text = node_id_refusal(r);
-            assert!(text.starts_with("data_dir/node-id: \"garbage\""), "{text}");
+            // A file that names no ID may have named another one. Without `node_id`, the options
+            // refuse it.
+            let none = format!("the file {file} holds no node ID");
+            for bytes in [&b""[..], b"garbage", b"\xff\xfe"] {
+                std::fs::write(&file, bytes)?;
+                let r = start_with(with_node_id(dir, Some(NEW))?, &logs).await?;
+                let e = with_node_id(dir, None).unwrap_err().to_string();
+                for text in [node_id_refusal(r), e] {
+                    keeps_the_data(text.trim_start_matches("node ID: "), &none);
+                    assert!(text.contains("write that ID into the file"), "{text}");
+                }
+                assert_eq!(std::fs::read(&file)?, bytes);
+            }
 
             // Without the file, a new ID would be drawn for the old data.
             std::fs::remove_file(dir.join("node-id"))?;
             let before = kept(dir);
             let r = start_with(with_node_id(dir, None)?, &logs).await?;
-            let text = node_id_refusal(r);
-            assert!(text.contains("no node-id file"), "{what:?}: {text}");
+            keeps_the_data(
+                &node_id_refusal(r),
+                &format!("there is Raft data, but the file {file} is missing"),
+            );
             assert!(kept(dir) == before, "{what:?}: a file changed");
 
-            // The ID it had gets past the check, and is written.
+            // The ID it had gets past the check, and is written: as nothing confirms it, with a
+            // line that says so.
+            let unchecked = |logs: &support::capture::Logs| {
+                let named =
+                    |l: &String| [OWN, &file, "not be checked"].iter().all(|t| l.contains(t));
+                logs.lines().iter().filter(|l| named(l)).count()
+            };
+            assert_eq!(unchecked(&logs), 0, "{what:?}");
             let r = start_with(with_node_id(dir, Some(OWN))?, &logs).await?;
+            assert_eq!(unchecked(&logs), 1, "{what:?}: {:?}", logs.lines());
             match (what, r) {
                 (Holds::PurgeMark, Err(StartError::Machine(MachineError::RefusedState(1, _)))) => {}
                 (Holds::Entry | Holds::Vote, Ok(s)) => s.shutdown().await,
                 (_, r) => panic!("{what:?}: {:?}", r.err()),
             }
+            assert_eq!(std::fs::read_to_string(dir.join("node-id"))?, OWN);
+            // Said once: the file names it now.
+            let r = start_with(with_node_id(dir, Some(OWN))?, &logs).await?;
+            if let Ok(s) = r {
+                s.shutdown().await;
+            }
+            assert_eq!(unchecked(&logs), 1, "{what:?}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Checks a refusal that starts with `start`: it says where the ID this server had is found, and
+/// never to delete what may be the only copy of the data.
+fn keeps_the_data(text: &str, start: &str) {
+    assert!(text.starts_with(start), "{text}");
+    for part in [
+        "log lines of its last start",
+        "catalog of the other servers",
+        "Keep the data directory",
+        "the only copy",
+        "take bootstrap or bootstrap_expect = 1 out of its config",
+    ] {
+        assert!(text.contains(part), "no {part:?} in {text}");
+    }
+    assert!(!text.contains("remove the data directory"), "{text}");
+}
+
+// req: RFT-001, RFT-003
+#[test]
+fn a_lost_log_is_refused_before_another_node_id() {
+    // ruling: M4d-Q113: its way out holds whatever the ID is.
+    let mut sim = sim(60);
+    sim.client("s1", async move {
+        let logs = support::capture::Logs::default();
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        raft_data(dir, Holds::PurgeMark).await?;
+        std::fs::remove_file(dir.join("raft/raft.redb"))?;
+        for node_id in [Some(NEW), Some(OWN), None] {
+            let e = start_with(with_node_id(dir, node_id)?, &logs).await?.err();
+            assert!(matches!(e, Some(StartError::LogLost)), "{node_id:?}: {e:?}");
             assert_eq!(std::fs::read_to_string(dir.join("node-id"))?, OWN);
         }
         Ok(())
@@ -1257,6 +1315,7 @@ fn rpc_without_verify_incoming_warns_on_a_public_bind() {
         ("::", false, true, true),
         ("127.0.0.1", false, true, false),
         ("::1", false, true, false),
+        ("::ffff:127.0.0.1", false, true, false),
         ("0.0.0.0", true, true, false),
         ("10.0.0.1", true, true, false),
         // A client serves no RPC port.

@@ -72,6 +72,7 @@ pub struct Config {
     /// `limits` (§5.7, ruling M4c-Q10).
     pub limits: Limits,
     /// `session_ttl_min` (§9.2); unset, 0 and below mean 10 s (server.md §6.1; ruling M4d-Q102).
+    /// Above 24 h, the largest TTL, it leaves no TTL that a session can have.
     pub session_ttl_min: Option<Duration>,
     /// `reconnect_timeout` (§9.2).
     pub reconnect_timeout: Option<Duration>,
@@ -533,7 +534,7 @@ pub(crate) fn build(
     }
     let bind_addr = addr("bind_addr", bind)?;
     let advertise_addr = opt_addr(&t, "advertise_addr")?;
-    if advertise_addr.is_some_and(|a| a.is_unspecified()) {
+    if advertise_addr.is_some_and(|a| a.to_canonical().is_unspecified()) {
         return Err(ConfigError::Invalid(
             "Advertise address cannot be 0.0.0.0, :: or [::]".to_owned(),
         ));

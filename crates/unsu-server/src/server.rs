@@ -206,7 +206,7 @@ impl ServerOptions {
             None => ("bind_addr", cfg.bind_addr),
         };
         // ruling: M4c-Q50: the address goes into the Raft membership for good.
-        if ip.is_unspecified() {
+        if ip.to_canonical().is_unspecified() {
             let e = ConfigError::Unspecified { key, ip };
             return Err(StartError::Advertise(e.to_string()));
         }
@@ -217,7 +217,10 @@ impl ServerOptions {
         }
         let tls = rpc_tls(&cfg)?;
         let known = match &cfg.node_id {
-            Some(id) => Some(parse_node_id("node_id", id)?),
+            Some(id) => Some(
+                parse_node_id(id)
+                    .map_err(|e| StartError::NodeId(format!("node_id: {id:?}: {e}")))?,
+            ),
             None => stored_node_id(data_dir)?,
         };
         Ok(Self {
@@ -302,7 +305,8 @@ fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
 /// RPC port (WIRE-006; the accepted risks in the crate docs).
 #[must_use]
 pub fn start_warnings(cfg: &Config) -> Vec<String> {
-    let open = cfg.server && !cfg.tls.internal_rpc.verify_incoming && !cfg.bind_addr.is_loopback();
+    let loopback = cfg.bind_addr.to_canonical().is_loopback();
+    let open = cfg.server && !cfg.tls.internal_rpc.verify_incoming && !loopback;
     // unsu text
     let text = format!(
         "the RPC port listens on {} without tls.internal_rpc.verify_incoming: any host that \
@@ -322,17 +326,35 @@ fn refuse(opts: &ServerOptions) -> Result<(), StartError> {
     Ok(())
 }
 
-/// The node ID `text`, which stands in `place`.
-fn parse_node_id(place: &str, text: &str) -> Result<u128, StartError> {
-    uuid::Uuid::parse_str(text.trim())
-        .map(|u| u.as_u128())
-        .map_err(|e| StartError::NodeId(format!("{place}: {text:?}: {e}")))
+fn parse_node_id(text: &str) -> Result<u128, uuid::Error> {
+    uuid::Uuid::parse_str(text.trim()).map(|u| u.as_u128())
+}
+
+/// The refusal of a start whose node ID and data do not go together: `why`, and what to do
+/// `then`, with the ID this server had. It never advises to delete the data (ruling M4d-Q104,
+/// amended).
+fn node_id_refusal(why: &str, then: &str) -> StartError {
+    // unsu text
+    StartError::NodeId(format!(
+        "{why}. The ID this server had is in the log lines of its last start and in the catalog \
+         of the other servers: {then}. Keep the data directory, it can hold the only copy of the \
+         cluster's data. Move it away only when the other servers have a leader and this one is \
+         out of the cluster (operator raft remove-peer), and take bootstrap or bootstrap_expect = \
+         1 out of its config before it starts empty"
+    ))
 }
 
 /// The node ID in the `node-id` file in `data_dir`, if there is one (ruling M4c-Q16).
 fn stored_node_id(data_dir: &Path) -> Result<Option<u128>, StartError> {
-    match fs::read_to_string(data_dir.join("node-id")) {
-        Ok(text) => parse_node_id("data_dir/node-id", &text).map(Some),
+    let file = data_dir.join("node-id");
+    match fs::read(&file) {
+        Ok(bytes) => match parse_node_id(&String::from_utf8_lossy(&bytes)) {
+            Ok(id) => Ok(Some(id)),
+            Err(e) => Err(node_id_refusal(
+                &format!("the file {} holds no node ID ({e})", file.display()),
+                "write that ID into the file, do not delete it",
+            )),
+        },
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -347,38 +369,51 @@ fn stored_node_id(data_dir: &Path) -> Result<Option<u128>, StartError> {
 /// node ID (ruling M4d-Q104), or when another start wrote the file meanwhile.
 fn keep_node_id(data_dir: &Path, opts: &ServerOptions, raft_data: bool) -> Result<(), StartError> {
     let configured = opts.config.node_id.is_some();
-    let uuid = uuid::Uuid::from_u128;
-    let refused = |text: String| Err(StartError::NodeId(text));
+    let file = data_dir.join("node-id");
+    let own = uuid::Uuid::from_u128(opts.node_id);
     // unsu texts
     match stored_node_id(data_dir) {
         Ok(Some(id)) if id == opts.node_id => return Ok(()),
         // Whatever the file holds: nothing depends on it.
         _ if configured && !raft_data => {}
         Ok(Some(id)) if configured => {
-            return refused(format!(
-                "node_id {} is configured, but this server's Raft data belongs to {1}: set \
-                 node_id to {1}, or remove the data directory",
-                uuid(opts.node_id),
-                uuid(id)
+            return Err(node_id_refusal(
+                &format!(
+                    "node_id {own} is configured, but the file {} says {}, and there is Raft data, \
+                     which belongs to the ID this server had",
+                    file.display(),
+                    uuid::Uuid::from_u128(id)
+                ),
+                "set node_id to that one, and correct the file if it says another",
             ));
         }
         Ok(Some(_)) => {
-            return refused(
+            return Err(StartError::NodeId(
                 "another start has written the node-id file meanwhile: start again".to_owned(),
-            );
+            ));
         }
         Ok(None) if raft_data && !configured => {
-            return refused(
-                "there is Raft data, but no node-id file and no node_id in the config: set \
-                 node_id to the ID this server had, or remove the data directory"
-                    .to_owned(),
-            );
+            return Err(node_id_refusal(
+                &format!(
+                    "there is Raft data, but the file {} is missing and no node_id is configured",
+                    file.display()
+                ),
+                "set node_id to that one",
+            ));
         }
         Ok(None) => {}
         Err(e) => return Err(e),
     }
-    let text = uuid(opts.node_id).to_string();
-    Ok(write_aside(&data_dir.join("node-id"), text.as_bytes())?)
+    write_aside(&file, own.to_string().as_bytes())?;
+    if raft_data {
+        tracing::warn!(
+            "node ID {own} written to {}, which was missing; it could not be checked against the \
+             Raft data. With a wrong ID this server is not the one its log and the other servers \
+             know, and may never have a leader: then correct it in node_id and in that file",
+            file.display()
+        );
+    }
+    Ok(())
 }
 
 /// Writes `bytes` to `file` (mode 0600) aside, as `<file>.tmp`, and renames it, so a crash never

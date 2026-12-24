@@ -377,6 +377,10 @@
 //!   a voter without an ID has applied its committed log, which can hold the ID, it stays exposed
 //!   to frames of another group that name a member it knows or carry no ID; a server that is no
 //!   voter serves only its leader in that time.
+//! - **A missing `node-id` file** (ruling M4d-Q104). A configured `node_id` is then believed, also
+//!   beside Raft data, and written to a new file with a WARN, as nothing tells whether the data
+//!   belongs to it. With a wrong one the server is not the member that its log and the other
+//!   servers know, and a lone one never leads: correct the ID in `node_id` and in the file.
 //! - **Group ID** (rulings M4d-Q88, Q94 to Q98). A random ID names each Raft group, in front of
 //!   every Raft frame and in the LAN tag [`GROUP_TAG`], so a server that founds a group of its own
 //!   beside a live cluster (an empty data directory with `bootstrap = true` or
