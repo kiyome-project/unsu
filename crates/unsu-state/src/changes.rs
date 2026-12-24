@@ -67,33 +67,37 @@ pub struct Changes<'a> {
     pub added: Vec<Object<'a>>,
     /// The updated nodes, which are in both lists too.
     pub nodes: Vec<NodeChange<'a>>,
-    /// Whether an object has a key that nothing had before.
+    /// Whether a node, service or check has a key that none had before. What else is created is not
+    /// told: a registration that ends a session can leave a tombstone (ruling M4d-Q100).
     pub creates: bool,
 }
 
 impl<'a> Changes<'a> {
     /// Lists what differs between one table of two states, each given with its [`Data`], from
-    /// which `object` takes the node of a service or check.
+    /// which `object` takes the node of a service or check; true if a key is new.
     fn table<K: Ord, V>(
         &mut self,
         (before, old): (&'a Data, &'a OrdMap<K, Arc<V>>),
         (after, new): (&'a Data, &'a OrdMap<K, Arc<V>>),
         object: impl Fn(&'a Data, &'a K, &'a V) -> Option<Object<'a>>,
-    ) where
+    ) -> bool
+    where
         Arc<V>: PartialEq,
     {
+        let mut creates = false;
         for item in old.diff(new) {
             let (old, new) = match item {
                 DiffItem::Add(k, v) => (None, Some((k, v))),
                 DiffItem::Remove(k, v) => (Some((k, v)), None),
                 DiffItem::Update { old, new } => (Some(old), Some(new)),
             };
-            self.creates |= old.is_none();
+            creates |= old.is_none();
             self.removed
                 .extend(old.and_then(|(k, v)| object(before, k, v)));
             self.added
                 .extend(new.and_then(|(k, v)| object(after, k, v)));
         }
+        creates
     }
 }
 
@@ -132,21 +136,22 @@ pub fn changes<'a>(before: &'a Data, after: &'a Data) -> Changes<'a> {
         "only a restore changes what unsu does not model"
     );
     let mut c = Changes::default();
-    c.table((before, nodes), (after, &after.nodes), |_, _, n| {
+    let node = c.table((before, nodes), (after, &after.nodes), |_, _, n| {
         Some(Object::Node(n))
     });
-    c.table((before, services), (after, &after.services), |d, k, s| {
+    let service = c.table((before, services), (after, &after.services), |d, k, s| {
         Some(Object::Service {
             node: d.nodes.get(&k.0)?,
             service: s,
         })
     });
-    c.table((before, checks), (after, &after.checks), |d, k, c| {
+    let check = c.table((before, checks), (after, &after.checks), |d, k, c| {
         Some(Object::Check {
             node: d.nodes.get(&k.0)?,
             check: c,
         })
     });
+    c.creates = node || service || check;
     c.table((before, kvs), (after, &after.kvs), |_, _, e| {
         Some(Object::Kv(e))
     });
@@ -170,7 +175,6 @@ pub fn changes<'a>(before: &'a Data, after: &'a Data) -> Changes<'a> {
         Some(Object::Metadata(e))
     });
     if *autopilot != after.autopilot {
-        c.creates |= autopilot.is_none();
         c.removed
             .extend(autopilot.as_deref().map(Object::Autopilot));
         c.added
@@ -376,7 +380,8 @@ mod tests {
             take(&mut gone);
             let (a, b) = (get(&one).unwrap(), get(&other).unwrap());
             assert_ne!(a, b, "row {i}");
-            assert_eq!(lists(&empty, &one), (vec![], vec![a], true), "add {i}");
+            // ruling: M4d-Q100: of these a service and a check count as created.
+            assert_eq!(lists(&empty, &one), (vec![], vec![a], i < 2), "add {i}");
             assert_eq!(lists(&one, &other), (vec![a], vec![b], false), "update {i}");
             assert_eq!(lists(&other, &gone), (vec![b], vec![], false), "delete {i}");
             assert_eq!(changes(&one, &one.clone()), Changes::default(), "none {i}");

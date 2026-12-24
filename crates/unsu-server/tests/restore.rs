@@ -13,12 +13,18 @@ mod support;
 use kiyome_rpc::EMPTY_MAP;
 use kiyome_snapshot::{StateBin, write_archive};
 use serde::de::DeserializeOwned;
-use support::{Cluster, Opts, addr, archive_with, enc, kv_set, random, rpc, sim};
-use unsu_fsm::Fsm;
+use support::{
+    Cluster, NodeOpts, Opts, addr, archive_with, capture, enc, host, ip_addr, kv_set, random, rpc,
+    sim, until, wait_until, within,
+};
+use unsu_fsm::{Fsm, RestoreLimits, STATE_FULL, saved_size};
 use unsu_server::raft::RESTORE_PART;
 use unsu_server::{RestoreError, Server};
 use unsu_structs::go::Bytes;
-use unsu_structs::{DirEntry, IndexedDirEntries, KVSRequest, KeyRequest};
+use unsu_structs::{
+    DirEntry, IndexedDirEntries, KVSRequest, KeyRequest, Session, SessionRequest, TxnKVOp, TxnOp,
+    TxnRequest,
+};
 
 fn de<T: DeserializeOwned>(body: &[u8]) -> T {
     kiyome_codec::from_slice(body).unwrap()
@@ -476,4 +482,150 @@ fn archive_with_pax_or_extra_members_is_refused_before_propose() {
         ("extra", b'0', b"x"),
     ]);
     assert!(restored_or_refused(extra).is_err());
+}
+
+/// `KVS.Apply` of `op` on `key` through the server at `at`; the error's text when refused.
+async fn kvs(at: usize, op: &str, key: &str, len: usize, session: &str) -> Result<bool, String> {
+    let req = KVSRequest {
+        op: op.into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            value: Some(Bytes(vec![b'x'; len])),
+            session: session.into(),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    };
+    let reply = rpc(&ip_addr(at), "KVS.Apply", &enc(&req)).await;
+    reply.map(|r| de(&r)).map_err(|e| e.to_string())
+}
+
+/// Sets keys under `prefix` with values of `len` bytes until one is refused, and returns why.
+async fn fill(at: usize, prefix: &str, len: usize) -> String {
+    for i in 0..500 {
+        if let Err(e) = kvs(at, "set", &format!("{prefix}/{i:04}"), len, "").await {
+            return e;
+        }
+    }
+    "no write was refused".into()
+}
+
+// req: RFT-003, RFT-004, ARC-6, KV-001, CAT-002
+#[test]
+fn full_state_keeps_the_cluster_working() {
+    // ruling: M4d-Q100.
+    const LIMIT: u64 = 48 << 10;
+    let logs = capture::Logs::default();
+    let mut sim = sim(240);
+    let opts = NodeOpts {
+        n: 3,
+        hcl: "raft_snapshot_threshold = 20\nraft_trailing_logs = 0".into(),
+        // s4 is added at 100 s.
+        start_after: [0, 0, 0, 100].map(std::time::Duration::from_secs).into(),
+        snapshot_limits: Some(RestoreLimits {
+            archive: kiyome_snapshot::Limits {
+                state_bin: LIMIT / 3 * 4,
+                small_member: 1 << 20,
+            },
+            max_elements: 1 << 20,
+        }),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    let captured = logs.clone();
+    sim.client("test", async move {
+        let secs = std::time::Duration::from_secs;
+        let (first, l) = (vec![1, 2, 3], c.wait_leader(&[1, 2, 3]).await?);
+        let state = || c.server(l).unwrap().reader().snapshot();
+        let bytes = || saved_size(&state(), u64::MAX).unwrap().bytes;
+        let member = |i: usize| state().node_checks(&host(i)).any(|c| c.status == "passing");
+        wait_until("the members", || first.iter().all(|i| member(*i))).await?;
+
+        let create = SessionRequest {
+            op: "create".into(),
+            session: Session {
+                node: host(l),
+                behavior: "delete".into(),
+                ttl: "10s".into(),
+                ..Session::default()
+            },
+            ..SessionRequest::default()
+        };
+        let session: String = de(&rpc(&ip_addr(l), "Session.Apply", &enc(&create)).await?);
+        assert_eq!(kvs(l, "lock", "held", 10, &session).await, Ok(true));
+
+        // Filled, over a follower too; the refusal reaches the client as its text.
+        let f = if l == 1 { 2 } else { 1 };
+        assert!(fill(f, "a", 1000).await.contains(STATE_FULL));
+        assert!(fill(l, "b", 10).await.contains(STATE_FULL));
+        let set = TxnKVOp {
+            verb: "set".into(),
+            dir_ent: DirEntry {
+                key: "txn".into(),
+                value: Some(Bytes(vec![b'x'; 1000])),
+                ..DirEntry::default()
+            },
+        };
+        let txn = TxnRequest {
+            ops: Some(vec![TxnOp {
+                kv: Some(Box::new(set)),
+                ..TxnOp::default()
+            }]),
+            ..TxnRequest::default()
+        };
+        let refused = rpc(&ip_addr(l), "Txn.Apply", &enc(&txn)).await.unwrap_err();
+        assert!(refused.to_string().ends_with(STATE_FULL), "{refused}");
+        assert!((LIMIT - 1000..=LIMIT).contains(&bytes()), "{}", bytes());
+
+        // A snapshot is still built, and the log purged: refused writes are entries too.
+        let metrics = |i: usize| c.server(i).unwrap().metrics().borrow().clone();
+        let last = metrics(l).last_log_index;
+        while !first
+            .iter()
+            .all(|i| metrics(*i).purged.map(|p| p.index) >= last)
+        {
+            assert!(kvs(l, "set", "more", 1000, "").await.is_err());
+        }
+
+        // The session ends, and what it held goes.
+        within(secs(40), "the session's end", || {
+            state().session(&session).is_none()
+        })
+        .await?;
+        assert!(state().tombstones().any(|t| t.key == "held"));
+
+        // A server leaves.
+        let gone = (1..=3).find(|i| *i != l && *i != f).unwrap();
+        c.shutdown_node(gone, true).await?;
+        wait_until("the leave", || state().node(&host(gone)).is_none()).await?;
+        // Another joins at the limit: what the leader writes for it goes over.
+        assert!(fill(l, "c", 10).await.contains(STATE_FULL));
+        until(secs(99)).await;
+        wait_until("s4 in the catalog", || c.server(4).is_some() && member(4)).await?;
+        assert!(bytes() > LIMIT, "{}", bytes());
+        assert!(kvs(l, "set", "more", 1000, "").await.is_err());
+        let left = [l, f, 4];
+        c.converged(&left).await?;
+
+        // Deletes pass, and then writes again.
+        for prefix in ["a/", "b/", "c/"] {
+            kvs(l, "delete-tree", prefix, 0, "").await?;
+        }
+        kvs(l, "set", "after", 1000, "").await?;
+        let snap = c.converged(&left).await?;
+        assert!(unsu_state::KvRead::kv_get(&*snap, "after").0.is_some());
+        for i in left {
+            assert_eq!(c.server(i).unwrap().halted(), None);
+        }
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || sim.run().unwrap());
+    let count = |text| captured.lines().iter().filter(|l| l.contains(text)).count();
+    // One line each on the first three, and s4 may replay a refused write; s3 is gone by then.
+    let full = count("state size limit reached, refusing writes");
+    assert!((3..=4).contains(&full), "{full}");
+    let relieved = count("state size is below its limit, accepting writes again");
+    assert_eq!(relieved, full - 1);
+    assert_eq!(count("failed to reconcile member"), 0);
 }

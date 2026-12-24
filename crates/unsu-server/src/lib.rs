@@ -186,33 +186,44 @@
 //!   names it copies into each check and service (and their indexes) to the same byte budget
 //!   as `state.bin`, so a long node name with many checks is refused before it is copied
 //!   (M4d-Q76). What the decode as a whole can take is under "Restore memory" below.
-//! - **Snapshots past the ceiling** (rulings M4d-Q75, Q77, Q80). Normal writes amplify the
-//!   same way: `Catalog.Register` takes a node with large `NodeMeta` and many checks. Node
-//!   fields have no limit, as none was found in Consul (`http-api.md` §4.3.1); only a service's
-//!   `Meta` is bounded, at 64 pairs of 128-byte keys and 512-byte values (M4d-Q78). unsu
-//!   triggers snapshots itself (openraft's policy is off): every `raft_snapshot_threshold`
-//!   entries each server captures its state, computes the size it saves as, and builds that
-//!   capture only if it fits the apply ceiling (16 GiB of
-//!   `state.bin`, 16 GiB of name copies when restored, 2^28 elements), so a write after the
-//!   check cannot fail the build, and an install takes what was built. A state over the
-//!   ceiling is not built: each server logs one ERROR (`snapshot not built`) per threshold of
-//!   entries and keeps running, and the **log keeps growing** (nothing is purged) until writes
-//!   shrink the state. Meanwhile the log takes disk without a bound, and every restart replays
-//!   all of it. The fix is M4d-Q79 (M4d-3): refuse the write that would cross the ceiling;
-//!   until then, monitor that ERROR. A user save (`0x05`) of such a state fails. A build that
-//!   fails for another reason, such as a full disk, logs the same ERROR, keeps the pair before it
-//!   and is tried again after another threshold of entries. Without a pair before it that reads,
-//!   or when the failed pair's files cannot be removed (a file system remounted read-only), Raft
-//!   stops on that server, and only that ERROR shows it: no halt reason is set.
+//! - **State size** (rulings M4d-Q75, Q77, Q79, Q80, Q100). The state has a size limit, so that a
+//!   snapshot of it can always be built and restored: the apply ceiling of 16 GiB of `state.bin`,
+//!   16 GiB of name copies when restored, and 2^28 elements. Records repeat their node's fields,
+//!   which have no limit of their own, as none was found in Consul (`http-api.md` §4.3.1; only a
+//!   service's `Meta` is bounded, M4d-Q78), so a node with large `NodeMeta` and many checks gets
+//!   there fast. Every server tracks the size and answers alike:
+//!   - A cluster refuses growing writes at 12 GiB of `state.bin`, 3/4 of the ceiling (and so for
+//!     name copies and elements), with `the cluster state has reached its size limit: delete data
+//!     before writing more`; an agent's new services are refused then too. So is an update of the
+//!     same length whose `ModifyIndex` takes more bytes than before (from 2^16 and 2^32 on), and a
+//!     lock release that writes a longer value: release with the old value, or end the session.
+//!   - The last quarter is for upkeep: checks that change, members that join and fail,
+//!     coordinates and the autopilot configuration. Crafted upkeep entries can use it up, after
+//!     which members can no longer be registered.
+//!   - Deletes, deregistrations and the end of sessions always apply. A delete near the ceiling
+//!     can exceed it by its tombstone until the reap. Deletes can take a state that is full to the
+//!     ceiling up by at most a fifth more, with crafted service names; above the ceiling only
+//!     deletes, deregistrations and the end of sessions are accepted, no snapshot is built, and
+//!     the log grows, by refused writes too, until the state is back below it.
+//!
+//!   Each server logs one ERROR (`state size limit reached, refusing writes`), and an INFO once the
+//!   state is down to 7/8 of the write limit. unsu triggers snapshots itself (openraft's policy is
+//!   off): every `raft_snapshot_threshold` entries each server captures its state, counts the size
+//!   it saves as, and builds that capture if it fits the ceiling, so a write after the check cannot
+//!   fail the build. A state over the ceiling, or a build that fails for another reason, such as a
+//!   full disk, logs an ERROR (`snapshot not built`) per threshold of entries, keeps the pair before
+//!   it and is tried again. Without a pair before it that reads, or when the failed pair's files
+//!   cannot be removed (a file system remounted read-only), Raft stops on that server, and only that
+//!   ERROR shows it: no halt reason is set. A user save (`0x05`) of a state over the ceiling fails.
 //! - **Snapshot builds hold the whole state** (rulings M4d-Q75, Q80). A build, and a user save
 //!   (`0x05`), write the uncompressed `state.bin` in memory before they compress it: up to the
 //!   ceiling of 16 GiB, for a state that fits it. Records repeat their node's fields, so one
 //!   `Catalog.Register` of about 3 MiB (2 MiB of `NodeMeta` and several thousand checks) is
 //!   enough for a `state.bin` near the ceiling, and until ACLs exist any host that reaches port
 //!   8300 can send it, or ask for saves. Every server builds at about the same entry, so all of
-//!   them can be killed by the OOM killer together, and again when they replay the log. M4d-3
-//!   streams `state.bin` into the archive and refuses such writes (M4d-Q79); until then, TLS
-//!   with `verify_incoming` is the defence.
+//!   them can be killed by the OOM killer together, and again when they replay the log. The size
+//!   limit above does not help a server with less memory than that. M4d-3 streams `state.bin` into
+//!   the archive; until then, TLS with `verify_incoming` is the defence.
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to

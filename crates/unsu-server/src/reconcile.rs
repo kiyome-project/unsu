@@ -15,7 +15,7 @@ use serde::Serialize;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
-use unsu_fsm::{Applied, MessageType};
+use unsu_fsm::{Applied, MessageType, STATE_FULL};
 use unsu_rpc::group_hex;
 use unsu_state::{Data, folds_equal, node_key};
 use unsu_structs::{DeregisterRequest, HealthCheck, NodeService, RegisterRequest, Weights};
@@ -223,8 +223,14 @@ impl Reconciler {
     pub(crate) async fn reconcile_all(&self) {
         let members = self.lan.members();
         let groups = self.server.groups(&members);
+        let mut full = false;
         for m in &members {
-            self.reconcile(m, false, Some((&members, &groups))).await;
+            if let Err(e) = self.reconcile(m, false, Some((&members, &groups))).await {
+                // ruling: M4d-Q100: a full state refuses every member's write alike.
+                if e != STATE_FULL || !std::mem::replace(&mut full, true) {
+                    failed_to_reconcile(m, &e);
+                }
+            }
         }
         let names: BTreeSet<&str> = members.iter().map(|m| m.name.as_str()).collect();
         // Review M2: a term can last for weeks, and members churn names.
@@ -282,28 +288,32 @@ impl Reconciler {
 
     /// Reconciles `m` by its status (`server.md` §5), or as reaped. Errors are logged.
     pub(crate) async fn handle(&self, m: &MemberView, reaped: bool) {
-        self.reconcile(m, reaped, None).await;
+        if let Err(e) = self.reconcile(m, reaped, None).await {
+            failed_to_reconcile(m, &e);
+        }
     }
 
-    /// As [`handle`](Self::handle), with what a full reconcile saw of the pool: copying it for each
+    /// As [`handle`](Self::handle), for the caller to log, and with what a full reconcile saw of the pool: copying it for each
     /// member would cost the square of their number, and [`Server::groups`] wants the pool now.
-    async fn reconcile(&self, m: &MemberView, reaped: bool, seen: Option<Seen<'_>>) {
+    async fn reconcile(
+        &self,
+        m: &MemberView,
+        reaped: bool,
+        seen: Option<Seen<'_>>,
+    ) -> Result<(), String> {
         // ruling: M4d-Q82: before its checks, which read the pool and the membership.
         self.server.unpaused().await;
         let server = server_member(m, self.dc());
         // server.md §5: only clients and the servers of this datacenter.
         if server.is_none() && m.tags.get("role").map(String::as_str) != Some("node") {
-            return;
+            return Ok(());
         }
-        let done = match m.status {
+        match m.status {
             _ if reaped => self.left(m, server, "reaped").await,
             MemberStatus::Alive => self.alive(m, server, seen).await,
             MemberStatus::Failed => self.failed(m).await,
             MemberStatus::Left => self.left(m, server, "left").await,
             MemberStatus::Leaving | MemberStatus::None => Ok(()),
-        };
-        if let Err(e) = done {
-            error!(member = ?m.name, error = ?logged(&e), "failed to reconcile member"); // server.md §5
         }
     }
 
@@ -870,6 +880,10 @@ impl Reconciler {
     }
 }
 
+fn failed_to_reconcile(m: &MemberView, e: &str) {
+    error!(member = ?m.name, error = ?logged(e), "failed to reconcile member"); // server.md §5
+}
+
 /// One node of the Raft configuration, and this server's own ID.
 struct RaftView {
     addr: Option<String>,
@@ -1068,10 +1082,20 @@ mod tests {
         members: Vec<MemberView>,
         test: impl AsyncFnOnce(Reconciler, Server, FakeClock) + 'static,
     ) -> capture::Logs {
+        with_opts(n, &Opts::default(), members, test)
+    }
+
+    /// As [`with_clock`], with `opts`.
+    fn with_opts(
+        n: usize,
+        opts: &Opts,
+        members: Vec<MemberView>,
+        test: impl AsyncFnOnce(Reconciler, Server, FakeClock) + 'static,
+    ) -> capture::Logs {
         let mut sim = sim(30);
         let ip_addrs = Opts {
             ip_addrs: true,
-            ..Opts::default()
+            ..opts.clone()
         };
         let c = Cluster::start(&mut sim, n, &ip_addrs);
         sim.client("test", async move {
@@ -1666,6 +1690,54 @@ mod tests {
             assert_eq!(addr_of(&s, id).as_deref(), Some("192.0.2.9:8300"));
             assert!(!is_voter(&s, id));
         });
+    }
+
+    // req: RFT-004, ARC-6
+    #[test]
+    fn a_full_state_is_logged_once_per_full_reconcile() {
+        // ruling: M4d-Q100. Above the ceiling of 8 KiB no member can be written.
+        let opts = Opts {
+            snapshot_limits: Some(unsu_fsm::RestoreLimits {
+                archive: kiyome_snapshot::Limits {
+                    state_bin: 8 << 10,
+                    small_member: 1 << 20,
+                },
+                max_elements: 1 << 20,
+            }),
+            ..Opts::default()
+        };
+        let members = (1..=3).map(|i| {
+            let mut m = member(&format!("n{i}"), MemberStatus::Alive, &[]);
+            let id = uuid::Uuid::from_u128(i).to_string();
+            m.tags.insert("id".into(), id);
+            m
+        });
+        let logs = with_opts(1, &opts, members.collect(), async move |r, s, _| {
+            let big = crate::support::archive_with(5, &[("k".into(), vec![b'x'; 9000])]);
+            s.restore(big).await.unwrap();
+            let nodes = || s.reader().snapshot().nodes().count();
+            r.reconcile_all().await;
+            r.reconcile_all().await;
+            r.handle(&r.lan.members()[0], false).await;
+            assert_eq!(nodes(), 0);
+            let delete = KVSRequest {
+                op: "delete".into(),
+                dir_ent: DirEntry {
+                    key: "k".into(),
+                    ..DirEntry::default()
+                },
+                ..KVSRequest::default()
+            };
+            s.propose(entry(MessageType::Kvs, &delete).unwrap())
+                .await
+                .unwrap();
+            // It did not give up.
+            r.reconcile_all().await;
+            assert_eq!(nodes(), 3);
+        });
+        let failed = |l: &&String| l.contains("failed to reconcile member");
+        // One for each full reconcile, and one for the event.
+        assert_eq!(logs.lines().iter().filter(failed).count(), 3);
     }
 
     // req: RFT-004

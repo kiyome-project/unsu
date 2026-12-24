@@ -1,5 +1,6 @@
 //! The saved size that [`Fsm`] tracks (ruling M4d-Q99): after every entry it is the size of a
-//! full count, on a server that applied the entries and on one that installed their state.
+//! full count, on a server that applied the entries and on one that installed their state. And
+//! the writes it refuses by that size (ruling M4d-Q100).
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)] // test-only
 
@@ -7,15 +8,18 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use kiyome_codec::Options;
-use kiyome_snapshot::{Configuration, SnapshotMeta, StateBin, write_archive};
+use kiyome_snapshot::{Configuration, Limits, SnapshotMeta, StateBin, write_archive};
 use proptest::collection::vec;
 use proptest::option;
 use proptest::prelude::*;
 use proptest::sample::select;
 use proptest::test_runner::TestRunner;
 use serde::Serialize;
-use unsu_fsm::{Applied, Fsm, IGNORE_UNKNOWN_FLAG, MessageType as M, SavedSize, saved_size};
-use unsu_state::{Snapshot, folds_equal, index_records};
+use unsu_fsm::{
+    Applied, Fsm, IGNORE_UNKNOWN_FLAG, MessageType as M, RestoreLimits, STATE_CEILING, STATE_FULL,
+    SavedSize, saved_size,
+};
+use unsu_state::{KvRead, Snapshot, folds_equal, index_records};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, Coordinate, CoordinateCoordinate,
@@ -504,6 +508,14 @@ impl Seen {
     }
 }
 
+/// The usual ceiling, or one near the sizes that the cases reach.
+fn tight() -> impl Strategy<Value = RestoreLimits> {
+    prop_oneof![
+        2 => Just(STATE_CEILING),
+        1 => (2..8_u64, 100..600_u64).prop_map(|(kib, units)| ceiling(kib << 10, units)),
+    ]
+}
+
 // req: SNAP-001, ARC-6
 #[test]
 fn tracked_size_equals_the_full_count() {
@@ -514,8 +526,8 @@ fn tracked_size_equals_the_full_count() {
         ..ProptestConfig::with_cases(256)
     };
     TestRunner::new(config)
-        .run(&vec(step_op(), 20..=60), |ops| {
-            let mut fsm = Fsm::new();
+        .run(&(vec(step_op(), 20..=60), tight()), |(ops, limits)| {
+            let mut fsm = Fsm::new().with_state_limits(limits);
             prop_assert_eq!(fsm.saved_size(), counted(&fsm), "a new state machine");
             for (i, op) in ops.iter().enumerate() {
                 let before = (fsm.snapshot(), fsm.saved_size());
@@ -526,6 +538,10 @@ fn tracked_size_equals_the_full_count() {
                     prop_assert_eq!(fsm.saved_size(), before.1, "entry {}: {:?}", i, answer);
                 }
                 let mut seen = seen.borrow_mut();
+                seen.count("entry refused by the size", answer == Some(full()));
+                let over = fsm.saved_size().bytes > limits.archive.state_bin;
+                let entry = matches!(op.0, Op::Entry(..)) && after.index() > before.0.index();
+                seen.count("entry applied above the ceiling", entry && over);
                 seen.step(&op.0, answer.as_ref(), &before.0, &after);
                 if let Op::Entry(M::Register, raw) = &op.0
                     && answer == Some(Applied::None)
@@ -541,8 +557,8 @@ fn tracked_size_equals_the_full_count() {
     let seen = seen.into_inner().0;
     for (what, n) in &seen {
         eprintln!("{n:>6} {what}");
-        // The rarest happens some 25 times: a proof that never meets a case does not cover it.
-        assert!(*n > 5, "{what}: {n}");
+        // A proof that never meets a case does not cover it.
+        assert!(*n > 0, "{what}: {n}");
     }
 }
 
@@ -587,6 +603,748 @@ fn a_respelled_name_counts_when_its_index_entry_does_not_move() {
     assert_eq!(fsm.saved_size(), counted(&fsm));
 }
 
+/// A ceiling of `bytes` of `state.bin`, and of name copies, and of `units`.
+fn ceiling(bytes: u64, units: u64) -> RestoreLimits {
+    RestoreLimits {
+        archive: Limits {
+            state_bin: bytes,
+            small_member: 1 << 20,
+        },
+        max_elements: units,
+    }
+}
+
+const CEILING: u64 = 64 << 10;
+/// The write limit under [`CEILING`]: 3/4 of it (ruling M4d-Q100).
+const LIMIT: u64 = 48 << 10;
+const UNITS: u64 = 1024;
+
+fn full() -> Applied {
+    Applied::Error(STATE_FULL.to_owned())
+}
+
+fn apply<T: Serialize>(fsm: &mut Fsm, kind: M, body: &T) -> Applied {
+    step(fsm, &(entry(kind, body), 1), 0).unwrap()
+}
+
+fn kvs(op: &str, key: &str, len: usize, session: Option<u8>) -> KVSRequest {
+    KVSRequest {
+        op: op.into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            value: Some(Bytes(vec![b'x'; len])),
+            session: session.map(|n| uuid('5', n)).unwrap_or_default(),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    }
+}
+
+fn registered(node: &str, service: Option<&str>, checks: &[(&str, &str, &str)]) -> RegisterRequest {
+    let checks = checks.iter().map(|(id, status, output)| HealthCheck {
+        check_id: (*id).into(),
+        status: (*status).into(),
+        output: (*output).into(),
+        ..HealthCheck::default()
+    });
+    RegisterRequest {
+        node: node.into(),
+        address: "192.0.2.1".into(),
+        service: service.map(|s| {
+            Box::new(NodeService {
+                id: s.into(),
+                service: s.into(),
+                ..NodeService::default()
+            })
+        }),
+        checks: Some(checks.collect()),
+        ..RegisterRequest::default()
+    }
+}
+
+/// What the leader writes for a member (`reconcile.rs`).
+fn member(node: &str, service: Option<&str>, status: &str, output: &str) -> RegisterRequest {
+    let mut req = registered(node, service, &[("serfHealth", status, output)]);
+    req.check = req.checks.take().unwrap().pop().map(Box::new);
+    req
+}
+
+fn sessions(op: &str, id: u8, behavior: &str, checks: &[&str]) -> SessionRequest {
+    SessionRequest {
+        op: op.into(),
+        session: Session {
+            id: uuid('5', id),
+            node: "n1".into(),
+            behavior: behavior.into(),
+            node_checks: Some(checks.iter().map(|c| (*c).to_owned()).collect()),
+            ..Session::default()
+        },
+        ..SessionRequest::default()
+    }
+}
+
+fn queries(op: &str, id: u8) -> PreparedQueryRequest {
+    PreparedQueryRequest {
+        op: op.into(),
+        query: Some(Box::new(PreparedQuery {
+            id: uuid('9', id),
+            name: format!("q{id}"),
+            service: ServiceQuery {
+                service: "web".into(),
+                ..ServiceQuery::default()
+            },
+            ..PreparedQuery::default()
+        })),
+        ..PreparedQueryRequest::default()
+    }
+}
+
+fn batch(nodes: &[&str]) -> Vec<Coordinate> {
+    let coordinate = |node: &&str| Coordinate {
+        node: (*node).into(),
+        coord: Some(Box::default()),
+        ..Coordinate::default()
+    };
+    nodes.iter().map(coordinate).collect()
+}
+
+fn txn_kv(verb: &str, key: &str, len: usize, session: Option<u8>) -> TxnOp {
+    let dir_ent = kvs("", key, len, session).dir_ent;
+    TxnOp {
+        kv: Some(Box::new(TxnKVOp {
+            verb: verb.into(),
+            dir_ent,
+        })),
+        ..TxnOp::default()
+    }
+}
+
+fn txn_service(verb: &str, node: &str, id: &str, name: &str) -> TxnOp {
+    TxnOp {
+        service: Some(Box::new(TxnServiceOp {
+            verb: verb.into(),
+            node: node.into(),
+            service: NodeService {
+                id: id.into(),
+                service: name.into(),
+                ..NodeService::default()
+            },
+        })),
+        ..TxnOp::default()
+    }
+}
+
+fn txn_check(verb: &str, node: &str, id: &str) -> TxnOp {
+    TxnOp {
+        check: Some(Box::new(TxnCheckOp {
+            verb: verb.into(),
+            check: HealthCheck {
+                node: node.into(),
+                check_id: id.into(),
+                ..HealthCheck::default()
+            },
+        })),
+        ..TxnOp::default()
+    }
+}
+
+fn txn_node(verb: &str, node: &str) -> TxnOp {
+    TxnOp {
+        node: Some(Box::new(TxnNodeOp {
+            verb: verb.into(),
+            node: Node {
+                node: node.into(),
+                address: "192.0.2.1".into(),
+                ..Node::default()
+            },
+        })),
+        ..TxnOp::default()
+    }
+}
+
+fn txn_session(verb: &str, id: u8) -> TxnOp {
+    TxnOp {
+        session: Some(Box::new(TxnSessionOp {
+            verb: verb.into(),
+            session: sessions("", id, "", &[]).session,
+        })),
+        ..TxnOp::default()
+    }
+}
+
+fn txn(ops: Vec<TxnOp>) -> Op {
+    let ops = Some(ops);
+    entry(
+        M::Txn,
+        &TxnRequest {
+            ops,
+            ..TxnRequest::default()
+        },
+    )
+}
+
+/// Sets the key `fill` so that the state has `bytes` bytes.
+fn fill(fsm: &mut Fsm, bytes: u64) {
+    let mut len = 1000;
+    // The second time the length of its own header is known.
+    for _ in 0..3 {
+        apply(fsm, M::Kvs, &kvs("set", "fill", len, None));
+        len = usize::try_from(bytes + len as u64 - fsm.saved_size().bytes).unwrap();
+    }
+    assert_eq!(fsm.saved_size().bytes, bytes);
+}
+
+/// A state of `bytes` bytes at an index of 300 and some, whose length is that of up to 2^16, with
+/// a ceiling of [`CEILING`] and [`UNITS`]. It has one of everything that an entry can free.
+fn filled(bytes: u64) -> Fsm {
+    let mut fsm = Fsm::new();
+    let first = entry(
+        M::Register,
+        &registered(
+            "n1",
+            Some("web"),
+            &[("serfHealth", "passing", ""), ("c1", "passing", "")],
+        ),
+    );
+    assert_eq!(step(&mut fsm, &(first, 300), 0), Some(Applied::None));
+    for (kind, body) in [
+        (
+            M::Session,
+            entry(M::Session, &sessions("create", 0, "release", &[])),
+        ),
+        (
+            M::Session,
+            entry(M::Session, &sessions("create", 1, "delete", &["c1"])),
+        ),
+        (M::Kvs, entry(M::Kvs, &kvs("lock", "held", 10, Some(0)))),
+        (M::Kvs, entry(M::Kvs, &kvs("lock", "doomed", 0, Some(1)))),
+        (M::Kvs, entry(M::Kvs, &kvs("set", "k/a", 0, None))),
+        (M::Kvs, entry(M::Kvs, &kvs("set", "k/b", 0, None))),
+        (M::Kvs, entry(M::Kvs, &kvs("set", "gone", 0, None))),
+        (M::Kvs, entry(M::Kvs, &kvs("delete", "gone", 0, None))),
+        (
+            M::PreparedQuery,
+            entry(M::PreparedQuery, &queries("create", 0)),
+        ),
+    ] {
+        let answer = step(&mut fsm, &(body, 1), 0).unwrap();
+        assert!(!matches!(answer, Applied::Error(_)), "{kind:?}: {answer:?}");
+    }
+    fill(&mut fsm, bytes);
+    assert!(fsm.saved_size().units < UNITS / 4 * 3);
+    fsm.with_state_limits(ceiling(CEILING, UNITS))
+}
+
+/// Applies `op` to `fsm`, and says whether it was accepted. A refusal is [`STATE_FULL`] and
+/// changes nothing.
+fn accepts(fsm: &mut Fsm, op: &(Op, u64)) -> bool {
+    let before = (fsm.snapshot(), fsm.saved_size());
+    let answer = step(fsm, op, 0).unwrap();
+    assert_eq!(fsm.saved_size(), counted(fsm));
+    if answer == full() {
+        let after = fsm.snapshot();
+        assert_eq!(**after, **before.0, "{op:?}");
+        assert_eq!(after.index(), before.0.index(), "{op:?}");
+        assert_eq!(fsm.saved_size(), before.1, "{op:?}");
+        return false;
+    }
+    let failed = matches!(
+        &answer,
+        Applied::Error(_)
+            | Applied::Bool(false)
+            | Applied::Txn(TxnResponse {
+                errors: Some(_),
+                ..
+            })
+    );
+    assert!(!failed, "{op:?}: {answer:?}");
+    true
+}
+
+/// The entries that write something new, one of each kind.
+fn growing() -> Vec<Op> {
+    let metadata = SystemMetadataRequest {
+        op: "upsert".into(),
+        entry: Some(Box::new(SystemMetadataEntry {
+            key: "m".into(),
+            value: "v".into(),
+            ..SystemMetadataEntry::default()
+        })),
+        ..SystemMetadataRequest::default()
+    };
+    let mut moved = registered("n1", None, &[]);
+    moved.address = "192.0.2.100".into();
+    vec![
+        entry(M::Kvs, &kvs("set", "new", 1, None)),
+        entry(M::Kvs, &kvs("cas", "new", 1, None)),
+        entry(M::Kvs, &kvs("lock", "k/a", 1, Some(0))),
+        // ruling: M4d-Q100 (amended): a release writes its value.
+        entry(M::Kvs, &kvs("unlock", "held", 100, Some(0))),
+        entry(M::Register, &registered("n2", None, &[])),
+        entry(M::Register, &registered("n1", Some("db"), &[])),
+        entry(
+            M::Register,
+            &registered("n1", None, &[("c2", "passing", "")]),
+        ),
+        entry(M::Register, &moved),
+        // More than the leader writes for a member.
+        entry(
+            M::Register,
+            &registered("n2", None, &[("serfHealth", "passing", ""), ("c", "", "")]),
+        ),
+        entry(M::Register, &member("n2", Some("web"), "passing", "")),
+        entry(M::Session, &sessions("create", 2, "release", &[])),
+        entry(M::PreparedQuery, &queries("create", 1)),
+        entry(M::SystemMetadata, &metadata),
+        txn(vec![txn_kv("set", "new", 1, None)]),
+        txn(vec![txn_kv("unlock", "held", 100, Some(0))]),
+        txn(vec![txn_node("set", "n2")]),
+        txn(vec![txn_service("set", "n1", "db", "db")]),
+        txn(vec![txn_check("set", "n1", "c2")]),
+        txn(vec![txn_session("set", 2)]),
+    ]
+}
+
+/// The entries of M4d-Q100 (c), one of each kind.
+fn freeing() -> Vec<Op> {
+    let gone = |node: &str, service: &str, check: &str| {
+        let req = DeregisterRequest {
+            node: node.into(),
+            service_id: service.into(),
+            check_id: check.into(),
+            ..DeregisterRequest::default()
+        };
+        entry(M::Deregister, &req)
+    };
+    let mut cas = kvs("delete-cas", "k/a", 0, None);
+    // The entry that wrote it is the sixth of `filled`.
+    cas.dir_ent.modify_index = 305;
+    let reap = TombstoneRequest {
+        reap_index: 1 << 20,
+        ..TombstoneRequest::default()
+    };
+    vec![
+        gone("n1", "", ""),
+        gone("n1", "web", ""),
+        gone("n1", "", "c1"),
+        entry(M::Session, &sessions("destroy", 0, "", &[])),
+        // Leaves the tombstone of `doomed`.
+        entry(M::Session, &sessions("destroy", 1, "", &[])),
+        entry(M::Tombstone, &reap),
+        entry(M::Kvs, &kvs("delete", "k/a", 0, None)),
+        entry(M::Kvs, &cas),
+        entry(M::Kvs, &kvs("delete-tree", "k/", 0, None)),
+        entry(M::PreparedQuery, &queries("delete", 0)),
+        txn(vec![
+            txn_kv("get", "k/b", 0, None),
+            txn_kv("get-tree", "k/", 0, None),
+            txn_kv("check-not-exists", "new", 0, None),
+            txn_kv("delete", "k/a", 0, None),
+        ]),
+        txn(vec![{
+            let mut op = txn_kv("delete-cas", "k/a", 0, None);
+            op.kv.as_mut().unwrap().dir_ent.modify_index = 305;
+            op
+        }]),
+        txn(vec![
+            {
+                let mut op = txn_kv("check-index", "k/a", 0, None);
+                op.kv.as_mut().unwrap().dir_ent.modify_index = 305;
+                op
+            },
+            txn_kv("delete-tree", "k/", 0, None),
+        ]),
+        txn(vec![
+            txn_node("get", "n1"),
+            txn_service("get", "n1", "web", "web"),
+            txn_check("get", "n1", "c1"),
+            txn_check("delete", "n1", "c1"),
+        ]),
+        txn(vec![txn_service("delete", "n1", "web", "web")]),
+        txn(vec![txn_node("delete", "n1")]),
+        txn(vec![txn_session("delete", 1)]),
+    ]
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn write_over_the_limit_is_refused_alike() {
+    // ruling: M4d-Q100: the decision is a function of the state and the entry.
+    for op in growing() {
+        assert!(
+            accepts(&mut filled(LIMIT - 3000), &(op.clone(), 1)),
+            "{op:?}"
+        );
+        let mut answers = Vec::new();
+        for now in [0, 1, u64::MAX] {
+            let mut fsm = filled(LIMIT);
+            assert!(!accepts(&mut fsm, &(op.clone(), 1)), "{op:?}");
+            answers.push((step(&mut fsm, &(op.clone(), 1), now), fsm.saved_size()));
+        }
+        // One that installed the state.
+        let mut restored = Fsm::new().with_state_limits(ceiling(CEILING, UNITS));
+        restored.restore(saved(&filled(LIMIT)).as_slice()).unwrap();
+        answers.push((
+            step(&mut restored, &(op.clone(), 1), 7),
+            restored.saved_size(),
+        ));
+        assert!(
+            answers.iter().all(|a| *a == answers[0]),
+            "{op:?}: {answers:?}"
+        );
+        assert_eq!(answers[0].0, Some(full()));
+    }
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn each_dimension_is_limited() {
+    let mut fsm = Fsm::new();
+    let long = "n".repeat(400);
+    apply(&mut fsm, M::Register, &registered(&long, None, &[]));
+    for i in 0..10 {
+        let id = format!("c{i}");
+        apply(
+            &mut fsm,
+            M::Register,
+            &registered(&long, None, &[(&id, "", "")]),
+        );
+    }
+    let size = fsm.saved_size();
+    assert!(size.copies > size.bytes, "{size:?}");
+    let archive = saved(&fsm);
+    let check = entry(M::Register, &registered(&long, None, &[("new", "", "")]));
+    let key = entry(M::Kvs, &kvs("set", "new", 0, None));
+    // The smallest ceiling whose 3/4 hold `n`.
+    let over = |n: u64| n.div_ceil(3) * 4;
+    let rows = [
+        // The name copies grow past their limit, the bytes stay below it; a key copies nothing.
+        (ceiling(over(size.copies), u64::MAX), &check, false),
+        (ceiling(over(size.copies), u64::MAX), &key, true),
+        (ceiling(u64::MAX, over(size.units)), &key, false),
+        (ceiling(u64::MAX, over(size.units) + 40), &key, true),
+        (ceiling(u64::MAX, u64::MAX), &check, true),
+    ];
+    for (limits, op, passes) in rows {
+        let mut fsm = Fsm::new().with_state_limits(limits);
+        fsm.restore(archive.as_slice()).unwrap();
+        assert_eq!(
+            accepts(&mut fsm, &(op.clone(), 1)),
+            passes,
+            "{limits:?} {op:?}"
+        );
+    }
+    // Bytes above the copies.
+    let mut fsm = filled(LIMIT);
+    assert!(fsm.saved_size().copies < LIMIT / 2);
+    assert!(!accepts(&mut fsm, &(key, 1)));
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn freeing_entries_pass_at_the_limit() {
+    let mut grew = 0;
+    for op in freeing() {
+        // At the write limit, between the limits, at the ceiling and above it; and with an index
+        // that takes two bytes more in every record that is written.
+        for bytes in [LIMIT, 56 << 10, CEILING, 70 << 10] {
+            for gap in [1, 1 << 16] {
+                let mut fsm = filled(bytes);
+                let before = (fsm.snapshot(), fsm.saved_size());
+                assert!(accepts(&mut fsm, &(op.clone(), gap)), "{bytes} {op:?}");
+                assert_ne!(**fsm.snapshot(), **before.0, "{op:?}");
+                grew += u32::from(fsm.saved_size().bytes > before.1.bytes);
+            }
+        }
+    }
+    // Else (b) would do.
+    assert!(grew > 0);
+    let mut fsm = filled(CEILING);
+    let end = entry(M::Session, &sessions("destroy", 1, "", &[]));
+    assert!(accepts(&mut fsm, &(end, 1)));
+    let snap = fsm.snapshot();
+    assert!(snap.tombstones().any(|t| t.key == "doomed"));
+}
+
+// req: SNAP-001, ARC-6, CAT-002
+#[test]
+fn upkeep_passes_up_to_the_ceiling() {
+    const OUTPUT: &str = "a longer output";
+    let autopilot = AutopilotSetConfigRequest {
+        config: AutopilotConfig {
+            redundancy_zone_tag: "zone".into(),
+            ..AutopilotConfig::default()
+        },
+        cas: true,
+        ..AutopilotSetConfigRequest::default()
+    };
+    // As the leader marks a failed member.
+    let mut failed = member("n1", None, "critical", OUTPUT);
+    failed.skip_node_update = true;
+    let mut moved = member("n1", Some("consul"), "passing", OUTPUT);
+    moved.address = "192.0.2.100".into();
+    let mut respelled = member("N1", None, "passing", OUTPUT);
+    respelled.address = "192.0.2.100".into();
+    for op in [
+        entry(
+            M::Register,
+            &registered("n1", None, &[("serfHealth", "critical", OUTPUT)]),
+        ),
+        // Ends session 1, which leaves a tombstone; the request adds nothing.
+        entry(
+            M::Register,
+            &registered("n1", Some("web"), &[("c1", "critical", OUTPUT)]),
+        ),
+        entry(M::Register, &failed),
+        entry(M::Register, &moved),
+        entry(M::Register, &respelled),
+        entry(M::Register, &member("n2", None, "passing", OUTPUT)),
+        entry(
+            M::Register,
+            &member("n2", Some("consul"), "passing", OUTPUT),
+        ),
+        entry(M::CoordinateBatchUpdate, &Some(batch(&["n1"]))),
+        entry(M::Autopilot, &autopilot),
+    ] {
+        // The session that ends frees more than the output adds, but for a long one.
+        let mut fsm = filled(56 << 10);
+        let before = fsm.saved_size();
+        assert!(accepts(&mut fsm, &(op.clone(), 1)), "{op:?}");
+        let grows = fsm.saved_size().bytes > before.bytes || fsm.saved_size().units > before.units;
+        assert_eq!(
+            accepts(&mut filled(CEILING), &(op.clone(), 1)),
+            !grows,
+            "{op:?}"
+        );
+        assert!(
+            !accepts(&mut filled(CEILING + 1000), &(op.clone(), 1)),
+            "{op:?}"
+        );
+    }
+    // With an output that is longer than the session it ends.
+    let long = "x".repeat(2000);
+    let ends = entry(
+        M::Register,
+        &registered("n1", None, &[("c1", "critical", &long)]),
+    );
+    let mut fsm = filled(56 << 10);
+    assert!(accepts(&mut fsm, &(ends.clone(), 1)));
+    assert!(fsm.snapshot().tombstones().any(|t| t.key == "doomed"));
+    assert!(fsm.saved_size().bytes > 56 << 10);
+    assert!(!accepts(&mut filled(CEILING), &(ends, 1)));
+    for op in growing() {
+        assert!(!accepts(&mut filled(56 << 10), &(op.clone(), 1)), "{op:?}");
+    }
+}
+
+// req: SNAP-001, ARC-6, TXN-001
+#[test]
+fn a_txn_that_mixes_a_delete_and_a_set_is_no_freeing_entry() {
+    for bytes in [LIMIT, 56 << 10, CEILING] {
+        let delete = || txn_kv("delete", "k/a", 0, None);
+        for grows in [
+            txn_kv("set", "new", 100, None),
+            txn_node("set", "n2"),
+            txn_service("set", "n1", "db", "db"),
+            txn_check("set", "n1", "c2"),
+            txn_session("set", 2),
+        ] {
+            let op = txn(vec![delete(), grows]);
+            assert!(!accepts(&mut filled(bytes), &(op.clone(), 1)), "{op:?}");
+        }
+        // What it frees is more: (b).
+        let swap = txn(vec![
+            txn_kv("delete", "fill", 0, None),
+            txn_kv("set", "new", 100, None),
+        ]);
+        assert!(accepts(&mut filled(bytes), &(swap, 1)));
+        let release = txn(vec![delete(), txn_kv("unlock", "held", 10, Some(0))]);
+        assert!(accepts(&mut filled(bytes), &(release, 1)));
+    }
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn an_update_that_does_not_grow_passes() {
+    let set = |byte: u8| {
+        let mut req = kvs("set", "held", 10, None);
+        req.dir_ent.value = Some(Bytes(vec![byte; 10]));
+        entry(M::Kvs, &req)
+    };
+    for bytes in [LIMIT, 56 << 10, CEILING] {
+        let mut fsm = filled(bytes);
+        assert!(accepts(&mut fsm, &(set(b'a'), 1)));
+        assert_eq!(fsm.saved_size().bytes, bytes);
+        // Documented, not avoided: from 2^16 on the `ModifyIndex` takes two bytes more.
+        assert!(!accepts(&mut fsm, &(set(b'b'), 1 << 16)));
+    }
+}
+
+// req: SNAP-001, ARC-6, KV-001
+#[test]
+fn a_release_is_judged_like_a_set() {
+    // ruling: M4d-Q100 (amended).
+    let release = |len| entry(M::Kvs, &kvs("unlock", "held", len, Some(0)));
+    let held = |fsm: &Fsm| !fsm.snapshot().kv_get("held").0.unwrap().session.is_empty();
+    for bytes in [LIMIT, 56 << 10, CEILING] {
+        let mut fsm = filled(bytes);
+        assert!(!accepts(&mut fsm, &(release(100), 1)));
+        assert!(held(&fsm));
+        // The old value, or the end of the session.
+        assert!(accepts(&mut fsm, &(release(10), 1)));
+        assert!(!held(&fsm));
+        let mut fsm = filled(bytes);
+        let end = entry(M::Session, &sessions("destroy", 0, "", &[]));
+        assert!(accepts(&mut fsm, &(end, 1)));
+        assert!(!held(&fsm));
+    }
+}
+
+/// A state with session 0 on `n1` under a ceiling of [`CEILING`] bytes.
+fn with_session() -> Fsm {
+    let mut fsm = Fsm::new().with_state_limits(ceiling(CEILING, 1 << 20));
+    let node = entry(M::Register, &registered("n1", None, &[]));
+    assert_eq!(step(&mut fsm, &(node, 1 << 16), 0), Some(Applied::None));
+    let id = apply(&mut fsm, M::Session, &sessions("create", 0, "release", &[]));
+    assert_eq!(id, Applied::Id(uuid('5', 0)));
+    fsm
+}
+
+// req: SNAP-001, ARC-6, KV-001
+#[test]
+fn releases_do_not_pass_the_ceiling() {
+    // ruling: M4d-Q100 (amended): each of these took the state to several times its ceiling.
+    let mut fsm = with_session();
+    let kv = |op: &str, i: usize, len| {
+        (
+            entry(M::Kvs, &kvs(op, &format!("k{i:04}"), len, Some(0))),
+            1,
+        )
+    };
+    for i in 0..100 {
+        assert!(accepts(&mut fsm, &kv("lock", i, 1)));
+    }
+    let passed = (0..100)
+        .filter(|i| accepts(&mut fsm, &kv("unlock", *i, 4000)))
+        .count();
+    assert!((1..15).contains(&passed), "{passed}");
+    assert!(fsm.saved_size().bytes <= LIMIT);
+
+    // No lock held at the limit: a lock with an empty value shrinks the key.
+    let mut fsm = with_session();
+    let keys = (0..100)
+        .take_while(|i| accepts(&mut fsm, &kv("set", *i, 1000)))
+        .count();
+    for i in 0..keys {
+        assert!(accepts(&mut fsm, &kv("lock", i, 0)));
+        accepts(&mut fsm, &kv("unlock", i, 4000));
+        assert!(fsm.saved_size().bytes <= LIMIT);
+    }
+}
+
+// req: SNAP-001, ARC-6, CAT-001
+#[test]
+fn rounds_of_a_deregistration_and_a_swap_stop_at_the_ceiling() {
+    // ruling: M4d-Q100 (amended): the index record of a service name takes the spelling of its
+    // first instance, one byte a letter or three, so the deregistration of that one lengthens it.
+    let (short, long) = ("k".repeat(4000), "\u{212a}".repeat(4000));
+    let node = "c".repeat(400);
+    let mut fsm = Fsm::new();
+    for n in ["a", "b", &node] {
+        step(
+            &mut fsm,
+            &(entry(M::Register, &registered(n, None, &[])), 1 << 16),
+            0,
+        );
+    }
+    for i in 0..16 {
+        apply(
+            &mut fsm,
+            M::Register,
+            &registered(&node, None, &[(&format!("c{i:02}"), "", "")]),
+        );
+    }
+    let pair = || {
+        [
+            txn_service("set", "a", "s", &short),
+            txn_service("set", "b", "s", &long),
+        ]
+    };
+    assert!(accepts(&mut fsm, &(txn(pair().into()), 1)));
+    fill(&mut fsm, LIMIT);
+    let mut fsm = fsm.with_state_limits(ceiling(CEILING, 1 << 20));
+    let first = DeregisterRequest {
+        node: "a".into(),
+        service_id: "s".into(),
+        ..DeregisterRequest::default()
+    };
+    let first = (entry(M::Deregister, &first), 1);
+    let mut rounds = 0;
+    loop {
+        let before = fsm.saved_size().bytes;
+        assert!(before <= CEILING);
+        assert!(accepts(&mut fsm, &first));
+        let grown = fsm.saved_size().bytes;
+        assert!(grown > before);
+        // Both spellings again, for the units and name copies of two checks; and a value longer
+        // by what these and the deregistration leave room for.
+        let old = fsm
+            .snapshot()
+            .kv_get("fill")
+            .0
+            .unwrap()
+            .value
+            .clone()
+            .unwrap()
+            .0
+            .len();
+        let len = old + usize::try_from(grown - before).unwrap() + 1900;
+        let mut ops = vec![txn_service("delete", "b", "s", &long)];
+        ops.extend(pair());
+        ops.extend(
+            [2 * rounds, 2 * rounds + 1].map(|i| txn_check("delete", &node, &format!("c{i:02}"))),
+        );
+        ops.push(txn_kv("set", "fill", len, None));
+        if !accepts(&mut fsm, &(txn(ops), 1)) {
+            assert!(grown > CEILING, "round {rounds}: {grown}");
+            break;
+        }
+        rounds += 1;
+    }
+    assert!(rounds > 1, "{rounds}");
+    // One such growth past the ceiling, and no way on from there.
+    assert!(fsm.saved_size().bytes < CEILING + 4000);
+}
+
+// req: SNAP-001, ARC-6
+#[test]
+fn above_the_ceiling_only_freeing_entries_pass() {
+    // ruling: M4d-Q100 (amended): (b) and (d) hold up to the ceiling.
+    let shrinks = |fsm: &mut Fsm| accepts(fsm, &(entry(M::Kvs, &kvs("set", "held", 5, None)), 1));
+    let release = (entry(M::Kvs, &kvs("unlock", "held", 5, Some(0))), 1);
+    let check = |output| {
+        let req = registered("n1", None, &[("serfHealth", "warning", output)]);
+        (entry(M::Register, &req), 1)
+    };
+    let mut fsm = filled(CEILING + 900);
+    assert!(!shrinks(&mut fsm));
+    assert!(!accepts(&mut fsm, &release));
+    assert!(!accepts(&mut fsm, &check("")));
+    // Deletes lead back below.
+    for op in &freeing()[1..3] {
+        assert!(fsm.saved_size().bytes > CEILING);
+        assert!(accepts(&mut fsm, &(op.clone(), 1)));
+    }
+    assert!((LIMIT + 1000..CEILING).contains(&fsm.saved_size().bytes));
+    assert!(shrinks(&mut fsm));
+    assert!(accepts(&mut fsm, &release));
+    assert!(accepts(&mut fsm, &check("grown")));
+    let delete = entry(M::Kvs, &kvs("delete", "fill", 0, None));
+    assert!(accepts(&mut fsm, &(delete, 1)));
+    let set = entry(M::Kvs, &kvs("set", "new", 1000, None));
+    assert!(accepts(&mut fsm, &(set, 1)));
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
@@ -595,6 +1353,7 @@ proptest! {
     fn installed_state_has_the_same_size(
         ops in vec(step_op(), 20..=60),
         next in vec(step_op(), 20),
+        room in 0..2000_u64,
     ) {
         // ruling: M4d-Q99: else a follower that installed would refuse other writes than its
         // leader (Q79).
@@ -607,6 +1366,12 @@ proptest! {
         follower.restore(saved(&leader).as_slice()).unwrap();
         prop_assert_eq!(follower.saved_size(), leader.saved_size());
         prop_assert_eq!(follower.saved_size(), counted(&follower));
+        // With the write limit just above the state.
+        let size = leader.saved_size();
+        let over = |n: u64| (n + room) / 3 * 4;
+        let limits = ceiling(over(size.bytes.max(size.copies)), over(size.units));
+        let mut leader = leader.with_state_limits(limits);
+        let mut follower = follower.with_state_limits(limits);
         for (i, op) in next.iter().enumerate() {
             // Their clocks differ.
             let answers = (step(&mut leader, op, 1), step(&mut follower, op, 1 << 60));

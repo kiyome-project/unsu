@@ -75,6 +75,42 @@ pub const DEFAULT_RESTORE_LIMITS: RestoreLimits = RestoreLimits {
     max_elements: 1 << 22,
 };
 
+/// The size a state must not exceed, so that a snapshot of it can be built and restored on every
+/// server (ruling M4d-Q100): 16 GiB of `state.bin`, and of name copies, and 2^28 units.
+///
+/// Replicated semantics: every server decides by it whether a write applies, so it changes only
+/// with a log-format change (M4c-Q11).
+pub const STATE_CEILING: RestoreLimits = RestoreLimits {
+    archive: Limits {
+        state_bin: 16 << 30,
+        small_member: 1 << 20,
+    },
+    max_elements: 1 << 28,
+};
+
+/// `part` of `of` of the size in `limits`.
+fn share(limits: RestoreLimits, part: u64, of: u64) -> RestoreLimits {
+    RestoreLimits {
+        archive: Limits {
+            state_bin: limits.archive.state_bin / of * part,
+            ..limits.archive
+        },
+        max_elements: limits.max_elements / of * part,
+    }
+}
+
+/// The size up to which any write applies, 3/4 of `ceiling`: the rest is kept for deletes, which
+/// leave tombstones, and for the upkeep of what is there (ruling M4d-Q100).
+pub(crate) fn write_limit(ceiling: RestoreLimits) -> RestoreLimits {
+    share(ceiling, 3, 4)
+}
+
+/// The size at which a server says that it takes writes again: 7/8 of the write limit, so that
+/// writes around the limit do not log in pairs (ruling M4d-Q100).
+pub(crate) fn relief(ceiling: RestoreLimits) -> RestoreLimits {
+    share(write_limit(ceiling), 7, 8)
+}
+
 /// No limit: for the node's own snapshots and installs from its leader,
 /// which are not user restores (ruling M4c-Q51).
 pub const NO_RESTORE_LIMITS: RestoreLimits = RestoreLimits {

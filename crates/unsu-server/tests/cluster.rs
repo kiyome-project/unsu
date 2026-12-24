@@ -20,6 +20,7 @@ use support::{
     Cluster, ELECTION_MIN, Opts, Pki, Raw, TICK, addr, call, enc, heal, isolate, kv_set, raw,
     register, rpc, sim, wait_until,
 };
+use unsu_fsm::{Applied, STATE_FULL};
 use unsu_server::ProposeError;
 use unsu_server::raft::{MAX_ENTRY, UNSU_RAFT_FRAME};
 use unsu_state::KvRead as _;
@@ -219,8 +220,8 @@ fn a_failed_install_leaves_a_server_that_starts_again() {
 #[test]
 fn state_over_the_snapshot_limits_is_not_built_and_the_cluster_runs_on() {
     // ruling: M4d-Q77: limits of 1 unit and 1 byte make every state too large to save, so no
-    // build is triggered: no server stops, the log keeps growing, and each server logs one
-    // ERROR per threshold of entries.
+    // build is triggered: no server stops, the log keeps growing, by refused writes too (ruling
+    // M4d-Q100), and each server logs one ERROR per threshold of entries.
     let logs = support::capture::Logs::default();
     let mut sim = sim(120);
     let tiny = unsu_fsm::RestoreLimits {
@@ -243,11 +244,11 @@ fn state_over_the_snapshot_limits_is_not_built_and_the_cluster_runs_on() {
         c.wait_leader(&c.all()).await?;
         // Past the first threshold of 10 entries.
         for i in 0..12 {
-            c.propose(&c.all(), kv_set(&format!("k{i}"), b"v".to_vec()))
-                .await?;
+            let entry = kv_set(&format!("k{i}"), b"v".to_vec());
+            let refused = c.propose(&c.all(), entry).await?.applied;
+            assert_eq!(refused, Applied::Error(STATE_FULL.into()));
         }
-        let data = c.converged(&c.all()).await?;
-        assert!(data.kv_get("k11").0.is_some());
+        c.converged(&c.all()).await?;
         for i in c.all() {
             let s = c.server(i).unwrap();
             assert_eq!(s.halted(), None, "s{i}");

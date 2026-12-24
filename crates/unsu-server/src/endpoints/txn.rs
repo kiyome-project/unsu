@@ -69,6 +69,8 @@ impl Server {
         // ruling: M4c-Q65: a `ProposeError` is answered bare.
         let reply = match committed.map_err(|e| refused("", e))?.applied {
             Applied::Txn(txn) => encode_reply(Method::TxnApply, &txn),
+            // ruling: M4d-Q100: refused whole by the size of the state.
+            Applied::Error(text) => return Err(ErrorReply::from(text).into()),
             other => Err(unexpected(&other)),
         };
         Ok(reply?)

@@ -1314,17 +1314,6 @@ async fn restore_index_follows_ruling_q36() {
     assert_eq!(m.reader().snapshot().table_index(Table::Kvs), 5);
 }
 
-/// A `Register` entry at `index` of a node with a 4 KiB name.
-fn long_node(index: u64) -> Entry<TypeConfig> {
-    let body = enc(&RegisterRequest {
-        node: "x".repeat(4096),
-        address: "10.0.0.9".into(),
-        ..RegisterRequest::default()
-    });
-    // `snapshot.md` §5: type 0 is Register.
-    fsm(index, T, raw(0, &body))
-}
-
 // req: RFT-003, ARC-6
 #[tokio::test]
 async fn build_writes_the_checked_state_and_not_a_later_write() {
@@ -1343,8 +1332,12 @@ async fn build_writes_the_checked_state_and_not_a_later_write() {
     });
     m.check_build().unwrap();
     let checked = m.reader().snapshot();
-    // Between the check and the build, a write takes the state over the limits.
-    m.apply(vec![long_node(3)]).await.unwrap();
+    // Between the check and the build, a user restore, which has the apply ceiling, takes the
+    // state over the limits; a write would be refused (ruling M4d-Q100).
+    let big = support::archive_with(5, &[("k".into(), vec![b'x'; 8192])]);
+    m.apply(vec![part_at(1, 3, ID, 0, &big), restore(4, ID, big.len())])
+        .await
+        .unwrap();
     let first = m.build_snapshot().await.unwrap();
     assert_eq!(first.meta.last_log_id, Some(log_id(2)));
     let archive = first.snapshot.into_inner();
@@ -1366,7 +1359,7 @@ async fn build_writes_the_checked_state_and_not_a_later_write() {
     // Under limits it fits, the next build moves on.
     let mut m = m.with_snapshot_limits(APPLY_RESTORE_LIMITS);
     let newer = m.build_snapshot().await.unwrap();
-    assert_eq!(newer.meta.last_log_id, Some(log_id(3)));
+    assert_eq!(newer.meta.last_log_id, Some(log_id(4)));
 }
 
 // req: RFT-003, ARC-6

@@ -617,6 +617,8 @@ pub struct NodeOpts {
     pub offsets: Vec<i64>,
     /// Host `i` starts `start_after[i - 1]` into the simulation; at once when missing.
     pub start_after: Vec<Duration>,
+    /// Overrides `ServerOptions::snapshot_limits`.
+    pub snapshot_limits: Option<unsu_fsm::RestoreLimits>,
 }
 
 /// The node ID of `ServerNode` host `i`.
@@ -728,6 +730,9 @@ impl Cluster {
             &format!("{extra}{}\n{hcl}", o.hcl),
         );
         let mut opts = NodeOptions::from_config(cfg, &SeqIdGen::default())?;
+        if let Some(l) = o.snapshot_limits {
+            opts.server.snapshot_limits = l;
+        }
         if o.expect == 0 && o.n > 1 && i <= o.n && replaced.is_none() {
             let voters = (1..=o.n).map(|j| {
                 let addr = format!("{}:{PORT}", turmoil::lookup(host(j)));

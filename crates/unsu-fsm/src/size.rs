@@ -3,7 +3,7 @@
 use kiyome_snapshot::StateBin;
 use serde::Serialize;
 use unsu_state::{
-    Data, Object, Table, changes, check_copy_bytes, index_changes, node_copy_bytes, node_key,
+    Changes, Data, Object, Table, check_copy_bytes, index_changes, node_copy_bytes, node_key,
     node_record, service_copy_bytes,
 };
 use unsu_structs::{HealthCheck, IndexEntry, Node, NodeService};
@@ -58,6 +58,11 @@ impl SavedSize {
     /// saved state.
     pub(crate) fn over(&self, limits: RestoreLimits) -> bool {
         self.units > limits.max_elements || self.bytes.max(self.copies) > limits.archive.state_bin
+    }
+
+    /// Whether this is more than `o` in any dimension.
+    pub(crate) fn exceeds(&self, o: Self) -> bool {
+        self.units > o.units || self.bytes > o.bytes || self.copies > o.copies
     }
 }
 
@@ -165,8 +170,8 @@ pub(crate) fn header_len(last_index: u64) -> Result<u64, SnapshotError> {
     Ok(len(&header))
 }
 
-/// The size of `after`, which one entry made of `before`, whose size is `size`: both as
-/// [`saved_size`] counts them with the longest header. Only what the entry changed is encoded.
+/// The size of `after`, which one entry made of `before`, whose size is `size`, by `changes`: both
+/// as [`saved_size`] counts them with the longest header. Only what the entry changed is encoded.
 ///
 /// # Errors
 /// [`SnapshotError::Encode`] if a changed object does not encode.
@@ -174,9 +179,9 @@ pub(crate) fn size_after(
     size: SavedSize,
     before: &State,
     after: &State,
+    changes: &Changes<'_>,
 ) -> Result<SavedSize, SnapshotError> {
-    let changes = changes(before, after);
-    let (old, new) = index_changes(before, after, &changes);
+    let (old, new) = index_changes(before, after, changes);
     let mut sum = [size.units, size.bytes, size.copies].map(i128::from);
     let mut add = |size: SavedSize, times: i128| {
         for (sum, n) in sum.iter_mut().zip([size.units, size.bytes, size.copies]) {
@@ -222,6 +227,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
 
+    use kiyome_snapshot::Limits;
     use tracing::span;
     use unsu_structs::go::Bytes;
     use unsu_structs::{DirEntry, KVSRequest};
@@ -229,9 +235,9 @@ mod tests {
     use super::*;
     use crate::apply::Fsm;
 
-    /// Counts the ERROR lines.
+    /// Counts the ERROR lines, and the others.
     #[derive(Default)]
-    struct Errors(AtomicU32);
+    struct Errors(AtomicU32, AtomicU32);
 
     impl tracing::Subscriber for Errors {
         fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
@@ -244,7 +250,8 @@ mod tests {
         fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
         fn event(&self, event: &tracing::Event<'_>) {
             let error = *event.metadata().level() == tracing::Level::ERROR;
-            self.0.fetch_add(u32::from(error), Ordering::Relaxed);
+            let lines = if error { &self.0 } else { &self.1 };
+            lines.fetch_add(1, Ordering::Relaxed);
         }
         fn enter(&self, _: &span::Id) {}
         fn exit(&self, _: &span::Id) {}
@@ -280,5 +287,57 @@ mod tests {
             assert_eq!(fsm.saved_size(), counted);
         });
         assert_eq!(errors.0.load(Ordering::Relaxed), 1);
+    }
+
+    // req: SNAP-001, ARC-6
+    #[test]
+    fn a_full_state_is_logged_once_until_it_has_room() {
+        // ruling: M4d-Q100: a write limit of 6000 bytes, and 7/8 of it for the INFO line.
+        let limits = RestoreLimits {
+            archive: Limits {
+                state_bin: 8000,
+                small_member: 0,
+            },
+            max_elements: 1 << 20,
+        };
+        let mut fsm = Fsm::new().with_state_limits(limits);
+        let lines = Arc::new(Errors::default());
+        let mut index = 0;
+        // Sets `key` so that the state would have `bytes` bytes; the ERROR and INFO lines so far.
+        let mut set = |bytes: u64| {
+            index += 1;
+            let empty = |len| KVSRequest {
+                op: "set".into(),
+                dir_ent: DirEntry {
+                    key: "k".into(),
+                    value: Some(Bytes(vec![0; len])),
+                    ..DirEntry::default()
+                },
+                ..KVSRequest::default()
+            };
+            let mut probe = Fsm::new();
+            let put = |fsm: &mut Fsm, len| {
+                let entry = [vec![M::Kvs.id()], encode(&empty(len)).unwrap()].concat();
+                fsm.apply(index, 0, &entry).unwrap()
+            };
+            put(&mut probe, 1000);
+            // `CreateIndex` and `ModifyIndex` take a byte each here, as in `fsm`.
+            let len = usize::try_from(bytes + 1000 - probe.size.bytes).unwrap();
+            let refused = matches!(put(&mut fsm, len), crate::Applied::Error(_));
+            assert!(refused || fsm.size.bytes == bytes, "{:?}", fsm.size);
+            let count = |n: &AtomicU32| n.load(Ordering::Relaxed);
+            (refused, count(&lines.0), count(&lines.1))
+        };
+        tracing::subscriber::with_default(Arc::clone(&lines), || {
+            assert_eq!(set(6000), (false, 0, 0));
+            assert_eq!(set(6001), (true, 1, 0));
+            assert_eq!(set(6500), (true, 1, 0));
+            // Accepted, and near the limit.
+            assert_eq!(set(5251), (false, 1, 0));
+            assert_eq!(set(6001), (true, 1, 0));
+            assert_eq!(set(5250), (false, 1, 1));
+            assert_eq!(set(5000), (false, 1, 1));
+            assert_eq!(set(6001), (true, 2, 1));
+        });
     }
 }

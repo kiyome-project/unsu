@@ -393,12 +393,16 @@ impl Machine {
         self
     }
 
-    /// This machine with `limits` for the state a build may save, instead of the apply
-    /// ceiling; for tests.
+    /// This machine with `limits` for the state a build may save and for the writes that are
+    /// refused (ruling M4d-Q100), instead of the apply ceiling; for tests.
     #[doc(hidden)]
     #[must_use]
     pub fn with_snapshot_limits(mut self, limits: RestoreLimits) -> Self {
         self.snapshot_limits = limits;
+        {
+            let fsm = &mut lock(&self.inner).fsm;
+            *fsm = std::mem::take(fsm).with_state_limits(limits);
+        }
         self
     }
 
