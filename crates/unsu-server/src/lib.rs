@@ -57,12 +57,17 @@
 //!   ([`ServerNode::shutdown`]) hands over as above first; for it alone the wait after a failed
 //!   transfer does not hold. The server then leaves gossip, and serves Raft until it is out of the
 //!   membership, for at most `performance.leave_drain_time`. As a rule it waits all of that, since
-//!   the entry that removes it does not reach it. What is left:
-//!   - Under the load of the row above no other server takes over within the bound. The leader then
-//!     leaves all the same, and the others elect one only once it has stopped. Of two servers the
-//!     other one then has no quorum, and no leader until the first is back: stop the load before the
-//!     leader of two leaves. The same can happen when two of three leave at once, and does when the
-//!     only voter leaves before autopilot has promoted the others.
+//!   the entry that removes it does not reach it. From the start of its hand-over it takes no new
+//!   writes, user restores or consistent reads: it holds them as a server without a leader does,
+//!   and passes them on once another one leads, so the load of the row above does not keep the
+//!   others from winning. What is left:
+//!   - Until another server leads, writes and consistent reads fail with `No cluster leader` after
+//!     their hold, which is shorter than an election at the default timings.
+//!   - A user restore that runs when the leave begins is finished first. If it takes longer than
+//!     the bound, no other server takes over, and the leader leaves all the same.
+//!   - The servers left can be without a quorum, and so without a leader until one is back, when
+//!     two of three leave at once; so they are when the only voter leaves before autopilot has
+//!     promoted the others.
 //!   - A server that is out calls elections once it has heard no leader for long enough, which at a
 //!     low `performance.raft_multiplier` is within that wait. It wins none, but its term rises, so
 //!     when it comes back with its data directory it deposes the leader once.

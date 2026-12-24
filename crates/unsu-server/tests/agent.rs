@@ -10,23 +10,30 @@
 
 mod support;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kiyome_gossip::MemberStatus;
+use kiyome_rpc::CallError;
 use support::{
-    Cluster, NodeOpts, Result, addr, enc, heal, host, isolate, kv_set, node_uuid, rpc, sim,
-    transfer_leader, wait_until, within,
+    Cluster, NodeOpts, Result, addr, archive_with, enc, heal, host, isolate, kv_set, node_uuid,
+    rpc, sim, snapshot_call, snapshot_header, transfer_leader, wait_until, within,
 };
 use tokio::time::Instant;
+use unsu_rpc::NO_LEADER;
 use unsu_state::KvRead as _;
-use unsu_structs::{DirEntry, KVSRequest};
+use unsu_structs::{DirEntry, KVSRequest, KeyRequest};
 
 const S: Duration = Duration::from_secs(1);
 /// ruling M4c-Q139: 3 × `election_timeout_max`, 2 s at `raft_multiplier` 1.
 const BOUND: Duration = Duration::from_secs(6);
 /// config.md §9.9: the drain time by default.
 const DRAIN: Duration = Duration::from_secs(5);
+
+/// The most a call takes: the hold of rpc.md §9.3 on the server asked and on the leader it is
+/// forwarded to, 7 s each, and a wait of 0.1 s.
+const HELD: Duration = Duration::from_millis(14_500);
 
 type Steps = Arc<Mutex<Vec<String>>>;
 
@@ -89,23 +96,36 @@ fn gone(c: &Cluster, among: &[usize], i: usize) -> bool {
     })
 }
 
+/// Sets `key` on host `i` over RPC.
+async fn set(i: usize, key: &str) -> std::result::Result<Vec<u8>, CallError> {
+    let body = enc(&KVSRequest {
+        op: "set".into(),
+        dir_ent: DirEntry {
+            key: key.into(),
+            ..DirEntry::default()
+        },
+        ..KVSRequest::default()
+    });
+    rpc(&addr(i), "KVS.Apply", &body).await
+}
+
+/// Reads `k` on host `i` over RPC, changed by `f`.
+async fn get(i: usize, f: impl FnOnce(&mut KeyRequest)) -> std::result::Result<Vec<u8>, CallError> {
+    let mut r = KeyRequest {
+        key: "k".into(),
+        ..KeyRequest::default()
+    };
+    f(&mut r);
+    rpc(&addr(i), "KVS.Get", &enc(&r)).await
+}
+
 /// Sets `<prefix>0`..`<prefix>19` on host `i` over RPC, all at once; the keys it acknowledged.
 fn burst(i: usize, prefix: &'static str) -> tokio::task::JoinHandle<Vec<String>> {
     tokio::spawn(async move {
         let sets: Vec<_> = (0..20)
             .map(|n| {
                 let key = format!("{prefix}{n}");
-                tokio::spawn(async move {
-                    let body = enc(&KVSRequest {
-                        op: "set".into(),
-                        dir_ent: DirEntry {
-                            key: key.clone(),
-                            ..DirEntry::default()
-                        },
-                        ..KVSRequest::default()
-                    });
-                    rpc(&addr(i), "KVS.Apply", &body).await.ok().map(|_| key)
-                })
+                tokio::spawn(async move { set(i, &key).await.ok().map(|_| key) })
             })
             .collect();
         let mut acknowledged = Vec::new();
@@ -114,6 +134,79 @@ fn burst(i: usize, prefix: &'static str) -> tokio::task::JoinHandle<Vec<String>>
         }
         acknowledged
     })
+}
+
+/// Clients that write, read consistently and read consistently with a wait, on each of `hosts`,
+/// every 20 ms, until told to stop.
+struct Load {
+    stop: Arc<AtomicBool>,
+    clients: Vec<tokio::task::JoinHandle<()>>,
+    /// The host and the key of each acknowledged write.
+    acknowledged: Arc<Mutex<Vec<(usize, String)>>>,
+    /// The longest a request took.
+    longest: Arc<Mutex<Duration>>,
+}
+
+impl Load {
+    fn start(hosts: &[usize]) -> Self {
+        let mut load = Self {
+            stop: Arc::default(),
+            clients: Vec::new(),
+            acknowledged: Arc::default(),
+            longest: Arc::default(),
+        };
+        for (i, kind) in hosts.iter().flat_map(|i| (0..3).map(|k| (*i, k))) {
+            let (stop, acknowledged) = (Arc::clone(&load.stop), Arc::clone(&load.acknowledged));
+            let longest = Arc::clone(&load.longest);
+            load.clients.push(tokio::spawn(async move {
+                for n in 0.. {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let start = Instant::now();
+                    if kind == 0 {
+                        let key = format!("s{i}/{n}");
+                        if set(i, &key).await.is_ok() {
+                            acknowledged.lock().unwrap().push((i, key));
+                        }
+                    } else {
+                        let _ = get(i, |r| {
+                            r.require_consistent = true;
+                            if kind == 2 {
+                                r.min_query_index = 1 << 40;
+                                r.max_query_time = 100_000_000;
+                            }
+                        })
+                        .await;
+                    }
+                    let took = start.elapsed();
+                    {
+                        let mut longest = longest.lock().unwrap();
+                        *longest = took.max(*longest);
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }));
+        }
+        load
+    }
+
+    /// How many writes host `i` has acknowledged.
+    fn acknowledged(&self, i: usize) -> usize {
+        let writes = self.acknowledged.lock().unwrap();
+        writes.iter().filter(|(at, _)| *at == i).count()
+    }
+
+    /// Stops it; the acknowledged keys and the longest request.
+    async fn end(self) -> Result<(Vec<String>, Duration)> {
+        self.stop.store(true, Ordering::SeqCst);
+        for client in self.clients {
+            tokio::time::timeout(HELD, client).await??;
+        }
+        let keys = std::mem::take(&mut *self.acknowledged.lock().unwrap());
+        let longest = *self.longest.lock().unwrap();
+        Ok((keys.into_iter().map(|(_, key)| key).collect(), longest))
+    }
 }
 
 /// A leadership transfer that ends without another leader, as its client goes away; the next is
@@ -223,6 +316,100 @@ fn leaving_leader_hands_over_during_the_cooldown() -> Result {
         for key in acknowledged {
             assert!(snap.kv_get(&key).0.is_some(), "{key} is lost");
         }
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_leaving_leader_of_three_hands_over_under_load() -> Result {
+    hands_over_under_load(3)
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_leaving_leader_of_two_hands_over_under_load() -> Result {
+    hands_over_under_load(2)
+}
+
+fn hands_over_under_load(n: usize) -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &nodes(n));
+    sim.client("test", async move {
+        let (l, others) = up(&c).await?;
+        let load = Load::start(&[l, others[0]]);
+        tokio::time::sleep(2 * S).await;
+        assert!(load.acknowledged(l) > 20 && load.acknowledged(others[0]) > 20);
+        let (steps, ended) = stop(&c, l, true);
+        wait_until("the hand-over", || !steps.lock().unwrap().is_empty()).await?;
+        // ruling: M4d-Q107 (amended)
+        assert!(
+            has(&steps, "hand-over") && !has(&steps, "leave"),
+            "{steps:?}"
+        );
+        let new = c.leader(&others).ok_or("no other server leads")?;
+        // The new leader takes writes at once, through the leaving server too.
+        let before = [l, others[0]].map(|i| load.acknowledged(i));
+        within(2 * S, "writes again", || {
+            load.acknowledged(l) > before[0] && load.acknowledged(others[0]) > before[1]
+        })
+        .await?;
+        let took = ended.await?;
+        // The bound, the gossip leave, and the two waits of a drain time.
+        assert!(took <= BOUND + 4 * S + 2 * DRAIN, "{took:?}");
+        wait_until("the rest to drop the server", || gone(&c, &others, l)).await?;
+        assert_eq!(c.leader(&others), Some(new));
+        let (acknowledged, longest) = load.end().await?;
+        assert!(longest <= HELD, "{longest:?}");
+        let snap = c.converged(&others).await?;
+        for key in acknowledged {
+            assert!(snap.kv_get(&key).0.is_some(), "{key} is lost");
+        }
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn a_leaving_leader_answers_as_a_server_without_one() -> Result {
+    let mut sim = sim(60);
+    // Nobody else can lead, and it could commit all of this.
+    let c = Cluster::start_nodes(&mut sim, &nodes(1));
+    sim.client("test", async move {
+        up(&c).await?;
+        set(1, "k").await?;
+        // A blocking query from before the leave wakes at its own time.
+        let blocked = tokio::spawn(get(1, |r| {
+            r.min_query_index = 1 << 40;
+            r.max_query_time = 2_000_000_000;
+        }));
+        tokio::time::sleep(S / 10).await;
+        let start = Instant::now();
+        let (steps, ended) = stop(&c, 1, true);
+        wait_until("the hand-over", || has(&steps, "hand-over")).await?;
+        let write = tokio::spawn(async { set(1, "late").await });
+        let read = tokio::spawn(get(1, |r| r.require_consistent = true));
+        // rpc.md §9.11: no hold.
+        let archive = archive_with(1, &[("restored".into(), b"v".to_vec())]);
+        let header = snapshot_header(1, false, "");
+        let (reply, _) = snapshot_call(&addr(1), &header, Some(&archive), true).await?;
+        assert_eq!(reply.error, NO_LEADER);
+        // It confirms no leadership.
+        get(1, |_| ()).await?;
+        assert!(start.elapsed() < S, "{:?}", start.elapsed());
+        blocked.await??;
+        assert!(start.elapsed() < 3 * S, "{:?}", start.elapsed());
+        for held in [write, read] {
+            match held.await? {
+                Err(CallError::Remote(e)) => assert_eq!(e, NO_LEADER),
+                other => panic!("{other:?}"),
+            }
+        }
+        // rpc.md §9.3: the hold.
+        assert!(start.elapsed() >= 7 * S && start.elapsed() < 8 * S);
+        ended.await?;
         Ok(())
     });
     sim.run()

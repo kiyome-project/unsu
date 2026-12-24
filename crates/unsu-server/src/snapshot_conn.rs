@@ -251,6 +251,10 @@ async fn serve(server: &Server, io: &mut Io, raw: &[u8]) -> Result<(), String> {
         }
     };
     match leader {
+        // Asked only now, as the archive can take long to come. Nothing is proposed yet.
+        Leader::Me if server.defers(true) => {
+            answer(io, &failure(NO_LEADER.to_owned())?, idle).await
+        }
         Leader::Me => {
             let not_gzip = not_gzip(&archive);
             let cut = archive.len() < GZIP_HEADER;

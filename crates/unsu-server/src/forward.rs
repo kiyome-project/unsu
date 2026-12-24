@@ -292,6 +292,14 @@ impl Server {
         })
     }
 
+    /// Whether this server, as the leader, answers a write or a consistent read (`renews`) as a
+    /// server without a leader does, because it leaves: each renews the followers' leases, so
+    /// under a steady load no other server could win (ruling M4d-Q107). What it took before is
+    /// finished.
+    pub(crate) fn defers(&self, renews: bool) -> bool {
+        renews && self.0.leaving.load(Ordering::SeqCst)
+    }
+
     /// What this server puts on a call it forwards to `leader`: at that address may be another
     /// server by now, one that leads a group of its own (ruling M4d-Q118).
     pub(crate) fn target(&self, leader: &Peer) -> Target {

@@ -251,6 +251,8 @@ impl Server {
                             }
                         }
                     }
+                    // Tried again as below, until another server leads or the hold ends.
+                    Some(Leader::Me) if self.defers(consistent || class == Class::Write) => false,
                     // ruling: M4c-Q59: a consistent read after a confirmed leadership.
                     Some(Leader::Me) => !consistent || self.linearizable(deadline).await,
                 };
@@ -322,6 +324,10 @@ impl Server {
         let Some(Ok(Ok(permit))) = permit else {
             return (timed_out(), body);
         };
+        // The leave may have begun during the wait; nothing is proposed yet.
+        if self.defers(true) {
+            return (Err(Refusal::NotLeader), body);
+        }
         let (this, request) = (self.clone(), Arc::clone(request));
         // ruling: M4c-Q109: not dropped with the call, so the lane stays in order.
         let write = tokio::spawn(async move {
@@ -733,5 +739,50 @@ mod tests {
             )),
             "raft apply failed: internal error: raft"
         );
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_write_that_waits_as_the_leave_begins_is_not_proposed() {
+        use std::time::Duration;
+
+        use unsu_state::KvRead as _;
+        use unsu_structs::{DirEntry, KVSRequest};
+
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            let all = u32::try_from(WRITES_MAX)?;
+            let permits = Arc::clone(&s.0.writes).acquire_many_owned(all).await?;
+            let write = tokio::spawn(async {
+                let body = enc(&KVSRequest {
+                    op: "set".into(),
+                    dir_ent: DirEntry {
+                        key: "k".into(),
+                        ..DirEntry::default()
+                    },
+                    ..KVSRequest::default()
+                });
+                rpc(&addr(1), "KVS.Apply", &body).await
+            });
+            wait_until("the write to wait", || s.client_writes() == 1).await?;
+            // The only voter: `Ok` at once, and it goes on leading.
+            s.hand_over().await?;
+            drop(permits);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(!write.is_finished());
+            let Err(CallError::Remote(e)) = write.await? else {
+                panic!("the write was served");
+            };
+            assert_eq!(e, NO_LEADER);
+            assert!(s.reader().snapshot().kv_get("k").0.is_none());
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 }

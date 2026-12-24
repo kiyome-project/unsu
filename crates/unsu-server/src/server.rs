@@ -7,7 +7,7 @@ use std::io::{self, Write as _};
 use std::net::SocketAddr;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -501,6 +501,8 @@ pub(crate) struct Inner {
     /// The leadership transfer that holds heartbeats paused, if one runs (rulings M4c-Q139,
     /// M4d-Q87).
     pub(crate) transfers: watch::Sender<Transfers>,
+    /// Set for good when this server begins to hand over because it leaves (ruling M4d-Q107).
+    pub(crate) leaving: AtomicBool,
     /// The `:authority` of the latest gRPC calls served here, for the tests.
     pub(crate) grpc_authorities: Mutex<Vec<String>>,
     /// Permits for `TransferLeader` relays to the leader (ruling M4c-Q147).
@@ -625,6 +627,7 @@ impl Server {
             strangers: Mutex::default(),
             joining: opts.pooled.then(Joining::default),
             transfers: watch::Sender::default(),
+            leaving: AtomicBool::new(false),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
             session_timers: SessionTimers::default(),
