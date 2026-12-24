@@ -230,6 +230,12 @@ impl Write<'_> {
         self.txn.commit()
     }
 
+    /// The state including this write's changes so far; its index is still the one before.
+    #[must_use]
+    pub fn state(&self) -> &kiyome_state::State<Data, Table> {
+        self.txn.state()
+    }
+
     /// The data including this write's changes so far.
     pub(crate) fn data(&self) -> &Data {
         self.txn.state()

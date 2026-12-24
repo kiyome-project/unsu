@@ -3,14 +3,17 @@
 //! [`index_records`] give the records a save writes that are not stored
 //! objects as they are. The record types and their order are `unsu-fsm`'s.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use imbl::ordmap::DiffItem;
 use unsu_structs::{
     AutopilotConfig, Coordinate, DirEntry, HealthCheck, IndexEntry, Node, NodeService,
     PreparedQuery, RegisterRequest, Session, SystemMetadataEntry,
 };
 
 use crate::catalog::{exact_key, fold, fold_len, folds_equal, key, node_key};
+use crate::changes::{Changes, Object};
 use crate::data::{Data, Snapshot, Store};
 use crate::error::StateError;
 use crate::table::{IndexKey, Table};
@@ -234,22 +237,11 @@ impl Data {
     /// carries the node's fields and indexes.
     pub fn register_records(&self) -> impl Iterator<Item = RegisterRequest> + '_ {
         self.nodes.values().flat_map(move |n| {
-            let node = node_record(n);
-            let services = self.node_services(&n.node).map({
-                let node = node.clone();
-                move |s| RegisterRequest {
-                    service: Some(Box::new((**s).clone())),
-                    ..node.clone()
-                }
-            });
-            let checks = self.node_checks(&n.node).map({
-                let node = node.clone();
-                move |c| RegisterRequest {
-                    check: Some(Box::new((**c).clone())),
-                    ..node.clone()
-                }
-            });
-            std::iter::once(node).chain(services).chain(checks)
+            let services = self.node_services(&n.node);
+            let checks = self.node_checks(&n.node);
+            std::iter::once(node_record(n))
+                .chain(services.map(|s| register_record(n, Some(s), None)))
+                .chain(checks.map(|c| register_record(n, None, Some(c))))
         })
     }
 }
@@ -342,7 +334,7 @@ pub fn check_copy_bytes(node: &str, key: &str, c: &HealthCheck) -> u64 {
 }
 
 /// The node-only Register record of `n` (§6): its node fields, with no `Service` or `Check`.
-/// [`Data::register_records`] repeats it in each of the node's service and check records.
+/// [`register_record`] repeats it in each of the node's service and check records.
 #[must_use]
 pub fn node_record(n: &Node) -> RegisterRequest {
     RegisterRequest {
@@ -360,39 +352,235 @@ pub fn node_record(n: &Node) -> RegisterRequest {
     }
 }
 
-/// The index records of a snapshot of `state`, sorted by name (§6), a node's
-/// by its key but with its name as the node spells it (§6.1), and a service's
-/// alike with its name as the first instance spells it: every table index,
-/// every named entry, the derived mirrors of a table or entry that was
-/// written, and the index records unsu keeps without modelling.
-// ruling: M4d-Q111: no archive with two spellings of a service name is recorded. The name comes
-// from the instances alone, so a server that installed this state saves the same archive.
+/// The Register record of `service` or `check` on `node` (§6).
 #[must_use]
-pub fn index_records(state: &State) -> Vec<IndexEntry> {
+pub fn register_record(
+    node: &Node,
+    service: Option<&NodeService>,
+    check: Option<&HealthCheck>,
+) -> RegisterRequest {
+    RegisterRequest {
+        service: service.cloned().map(Box::new),
+        check: check.cloned().map(Box::new),
+        ..node_record(node)
+    }
+}
+
+/// The records of every table index, and the mirrors of a table or entry that was written.
+fn table_records(state: &State) -> impl Iterator<Item = (String, u64)> {
     let mirrors = MIRRORS
         .iter()
         .map(|(name, of)| ((*name).to_owned(), of(state)))
         .filter(|(_, i)| *i > 0);
-    let mut out: Vec<(String, u64)> = state
+    state
         .table_indexes()
         .map(|(t, i)| (t.name().to_owned(), i))
+        .chain(mirrors)
+}
+
+/// The name of the record of the entry `key`: a node's with its name as the node spells it
+/// (§6.1), a service's as the first instance spells it.
+// ruling: M4d-Q111: no archive with two spellings of a service name is recorded. The name comes
+// from the instances alone, so a server that installed this state saves the same archive.
+fn record_name(state: &State, key: &IndexKey) -> String {
+    let spelled = match key {
+        IndexKey::Node(n) => state.node(n).map(|n| IndexKey::Node(n.node.clone())),
+        IndexKey::Service(s) => {
+            let first = state.service_nodes(s).next();
+            first.map(|(_, s)| IndexKey::Service(s.service.clone()))
+        }
+        _ => None,
+    };
+    spelled.as_ref().unwrap_or(key).name()
+}
+
+/// The index records of a snapshot of `state`, sorted by name (§6), a node's
+/// and a service's by its key but with its name as it is spelled:
+/// every table index, every named entry, the derived mirrors of a table or
+/// entry that was written, and the index records unsu keeps without
+/// modelling.
+#[must_use]
+pub fn index_records(state: &State) -> Vec<IndexEntry> {
+    let mut out: Vec<(String, u64)> = table_records(state)
         .chain(state.index_entries().map(|(k, i)| (k.name(), i)))
         .chain(state.other_index_entries().map(|(k, i)| (k.to_owned(), i)))
-        .chain(mirrors)
         .collect();
     out.sort();
     out.into_iter()
         .map(|(name, value)| {
-            let spelled = match IndexKey::from_name(&name) {
-                Some(IndexKey::Node(n)) => state.node(&n).map(|n| IndexKey::Node(n.node.clone())),
-                Some(IndexKey::Service(s)) => {
-                    let first = state.service_nodes(&s).next();
-                    first.map(|(_, s)| IndexKey::Service(s.service.clone()))
-                }
-                _ => None,
-            };
-            let key = spelled.map_or(name, |k| k.name());
+            let entry = IndexKey::from_name(&name);
+            let key = entry.map_or(name, |k| record_name(state, &k));
             IndexEntry { key, value }
         })
         .collect()
+}
+
+/// The records of [`index_records`] that differ between two states whose objects differ by
+/// `changes`, as they were before and as they are after, in no order: the few of the tables and
+/// mirrors whole, and the named entries that moved or that can be spelled otherwise.
+#[must_use]
+pub fn index_changes(
+    before: &State,
+    after: &State,
+    changes: &Changes<'_>,
+) -> (Vec<IndexEntry>, Vec<IndexEntry>) {
+    let moved = before.index_entries.diff(&after.index_entries);
+    let moved = moved.map(|item| match item {
+        DiffItem::Add(k, _) | DiffItem::Remove(k, _) | DiffItem::Update { new: (k, _), .. } => {
+            k.clone()
+        }
+    });
+    // An entry whose index an archive had set to that of this write does not move, but its node
+    // or service can still come in another spelling, which can be longer or shorter.
+    let objects = changes.removed.iter().chain(&changes.added);
+    let spelled = objects.filter_map(|o| match o {
+        Object::Node(n) => Some(IndexKey::Node(node_key(&n.node))),
+        Object::Service { service, .. } => Some(IndexKey::service(&service.service)),
+        _ => None,
+    });
+    let keys: BTreeSet<IndexKey> = moved.chain(spelled).collect();
+    let of = |state: &State| {
+        let entries = keys.iter().filter_map(|k| {
+            let value = *state.index_entries.get(k)?;
+            Some((record_name(state, k), value))
+        });
+        table_records(state)
+            .chain(entries)
+            .map(|(key, value)| IndexEntry { key, value })
+            .collect()
+    };
+    (of(before), of(after))
+}
+
+#[cfg(test)]
+mod tests {
+    use unsu_structs::Locality;
+
+    use super::*;
+
+    const NODE: &str = "peer.~:node.";
+    const SERVICE: &str = "peer.~:service.";
+
+    // req: FSM-3, SNAP-001
+    #[test]
+    fn node_record_carries_every_node_field() {
+        let map = |k: &str, v: &str| Some([(k.to_owned(), v.to_owned())].into());
+        let node = Node {
+            id: "id".into(),
+            node: "name".into(),
+            address: "192.0.2.1".into(),
+            datacenter: "dc7".into(),
+            tagged_addresses: map("lan", "192.0.2.2"),
+            meta: map("rack", "r1"),
+            locality: Some(Box::new(Locality {
+                region: "region".into(),
+                zone: "zone".into(),
+            })),
+            peer_name: "peer".into(),
+            create_index: 5,
+            modify_index: 6,
+            ..Node::default()
+        };
+        // Each by its name: a field that is lost or swapped is seen as itself.
+        let carries = |r: &RegisterRequest| {
+            assert_eq!(r.id, "id");
+            assert_eq!(r.node, "name");
+            assert_eq!(r.address, "192.0.2.1");
+            assert_eq!(r.datacenter, "dc7");
+            assert_eq!(r.tagged_addresses, map("lan", "192.0.2.2"));
+            assert_eq!(r.node_meta, map("rack", "r1"));
+            assert_eq!(r.locality, node.locality);
+            assert_eq!(r.peer_name, "peer");
+            assert_eq!((r.create_index, r.modify_index), (5, 6));
+        };
+        let record = node_record(&node);
+        carries(&record);
+        assert_eq!(record.service, None);
+        assert_eq!(record.check, None);
+        assert_eq!(record.checks, None);
+
+        let service = NodeService {
+            id: "web".into(),
+            ..NodeService::default()
+        };
+        let check = HealthCheck {
+            node: "name".into(),
+            check_id: "c".into(),
+            ..HealthCheck::default()
+        };
+        let mut restore = Restore::new();
+        let both = register_record(&node, Some(&service), Some(&check));
+        restore.register(both).unwrap();
+        // And back: the node that a restore makes of the record is the same.
+        let data = restore.data;
+        assert_eq!(data.node("name").map(|n| &**n), Some(&node));
+        let records: Vec<_> = data.register_records().collect();
+        assert_eq!(records.len(), 3);
+        records.iter().for_each(carries);
+        assert_eq!(records[0], record);
+        assert_eq!(records[1].service.as_deref(), Some(&service));
+        assert_eq!(records[2].check.as_deref(), Some(&check));
+    }
+
+    // req: SNAP-001, FSM-3
+    #[test]
+    fn index_changes_are_the_index_records_that_differ() {
+        // Entries at 10, the index of the write below: they do not move, but are spelled anew.
+        let register = |node: &str, service: &str| RegisterRequest {
+            node: node.into(),
+            address: "192.0.2.1".into(),
+            service: Some(Box::new(NodeService {
+                id: "s".into(),
+                service: service.into(),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        };
+        let mut restore = Restore::new();
+        for (node, service) in [("k2", "kv"), ("n2", "web")] {
+            restore.register(register(node, service)).unwrap();
+            for name in [format!("{NODE}{node}"), format!("{SERVICE}{service}")] {
+                let entry = IndexEntry {
+                    key: name,
+                    value: 10,
+                };
+                restore.index(entry);
+            }
+        }
+        let mut store = Store::new();
+        let before = restore.install(&mut store, 9).unwrap();
+        let mut w = crate::write(&mut store, 10).unwrap();
+        w.ensure_registration(&register("\u{212a}2", "\u{212a}v"))
+            .unwrap();
+        w.ensure_registration(&register("n3", "db")).unwrap();
+        let after = w.state();
+        let changes = crate::changes(&before, after);
+        let (old, new) = index_changes(&before, after, &changes);
+        let names = |records: &[IndexEntry]| -> Vec<String> {
+            let named = records.iter().filter(|e| {
+                [NODE, SERVICE]
+                    .iter()
+                    .any(|prefix| e.key.starts_with(prefix))
+            });
+            named.map(|e| e.key.clone()).collect()
+        };
+        assert_eq!(names(&old), ["peer.~:node.k2", "peer.~:service.kv"]);
+        assert_eq!(
+            names(&new),
+            [
+                "peer.~:node.\u{212a}2",
+                "peer.~:node.n3",
+                "peer.~:service.db",
+                "peer.~:service.\u{212a}v"
+            ]
+        );
+        // What is not listed is the same in both.
+        let rest = |state: &State, listed: &[IndexEntry]| -> Vec<IndexEntry> {
+            let mut all = index_records(state);
+            all.retain(|e| !listed.contains(e));
+            all
+        };
+        assert_eq!(rest(&before, &old), rest(after, &new));
+        assert_eq!(rest(&before, &old).len(), 2, "n2 and web");
+    }
 }
