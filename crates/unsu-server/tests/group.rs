@@ -2359,7 +2359,7 @@ fn an_id_that_was_not_stored_is_stored_later() {
 }
 
 /// Host `name`: a LAN member with node ID `node_uuid(id)` that is no server, whatever `tags` makes
-/// of the tags an unsu server has. It joins host 1.
+/// of the tags an unsu server has, asked again every 3 s. It joins host 1.
 fn pool_member(
     sim: &mut turmoil::Sim<'_>,
     name: &'static str,
@@ -2388,7 +2388,8 @@ fn pool_member(
             loop {
                 let to = [format!("{}:{SERF_LAN}", turmoil::lookup("s1"))];
                 let _ = pool.join(&to).await;
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                let _ = pool.set_tags(tags(pool.local_member().tags)).await;
             }
         }
     });
@@ -2714,17 +2715,21 @@ fn shows(sim: &mut turmoil::Sim<'_>, name: &'static str, id: usize, tag: Id) {
     });
 }
 
+/// One server, which waits for others.
+fn alone() -> NodeOpts {
+    NodeOpts {
+        n: 1,
+        host_hcl: vec!["bootstrap_expect = 3".into()],
+        ..NodeOpts::default()
+    }
+}
+
 // req: RFT-004
 #[test]
 fn a_joiner_serves_the_one_group_that_its_pool_shows() {
     // ruling: M4d-Q119.
     let mut sim = sim(200);
-    let opts = NodeOpts {
-        n: 1,
-        host_hcl: vec!["bootstrap_expect = 3".into()],
-        ..NodeOpts::default()
-    };
-    let c = Cluster::start_nodes(&mut sim, &opts);
+    let c = Cluster::start_nodes(&mut sim, &alone());
     shows(&mut sim, "g1", 8, H);
     shows(&mut sim, "g2", 9, G);
     sim.partition("s1", "g1");
@@ -2762,6 +2767,97 @@ fn a_joiner_serves_the_one_group_that_its_pool_shows() {
         Ok(())
     });
     cc.run(&mut sim);
+}
+
+/// Sends server 1, which joins, a heartbeat of a leader of each of `ids` every 500 ms for `secs`
+/// seconds.
+async fn heartbeats(ids: &[Id], secs: u64) {
+    for _ in 0..2 * secs {
+        for id in ids {
+            let beat = append(Vote::new_committed(1, STRANGER), None, Vec::new());
+            ask(1, node_uuid(1).as_u128(), *id, beat).await;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+// req: RFT-004
+#[test]
+fn a_held_joiner_says_so_once() {
+    // ruling: M4d-Q119: also while it follows a leader without an ID, whose group shows zeros.
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(&mut sim, &alone());
+    shows(&mut sim, "g1", 8, H);
+    shows(&mut sim, "g2", 9, ZEROS);
+    let (cc, logs) = (c.clone(), Logs::default());
+    let lines = logs.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        wait_until("both", || alive(&c, 1) == 3).await?;
+        heartbeats(&[H, ZEROS], 20).await;
+        assert_eq!(count(&lines, HELD), 1);
+        // Another hold, later.
+        heartbeats(&[ZEROS], 10).await;
+        heartbeats(&[H, ZEROS], 4).await;
+        assert_eq!(count(&lines, HELD), 1);
+        heartbeats(&[H, ZEROS], 4).await;
+        assert_eq!(count(&lines, HELD), 2);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
+}
+
+// req: RFT-004
+#[test]
+fn a_joiner_whose_pool_lacks_the_leader_is_sent_to_the_lan_join() {
+    // ruling: M4d-Q119: no stray is there to stop, first with nobody in its pool, then with a
+    // server of another group.
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(&mut sim, &alone());
+    shows(&mut sim, "g1", 8, H);
+    sim.partition("s1", "g1");
+    let (cc, logs) = (c.clone(), Logs::default());
+    sim.client("test", async move {
+        c.started().await?;
+        heartbeats(&[G], 10).await;
+        turmoil::repair("s1", "g1");
+        wait_until("the other", || alive(&c, 1) == 2).await?;
+        heartbeats(&[G], 10).await;
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, HELD), 1);
+    let lines = logs.lines();
+    let line = lines.iter().find(|l| l.contains(HELD)).unwrap();
+    assert!(
+        line.contains("`retry_join`, `encrypt`, port 8301"),
+        "{line}"
+    );
+    assert!(!line.contains("stray"), "{line}");
+}
+
+// req: RFT-004
+#[test]
+fn a_joiner_held_by_a_tag_that_changes_says_so() {
+    // ruling: M4d-Q119: a forged tag, a new one every 3 s.
+    let mut sim = sim(300);
+    let c = with_later_ones(&mut sim, 3, 1, 40, "");
+    let n = std::cell::Cell::new(0_u8);
+    pool_member(&mut sim, "g1", 9, move |mut tags| {
+        n.set(n.get() + 1);
+        tags.insert(GROUP_TAG.into(), group_hex(&[n.get(); 16]));
+        tags
+    });
+    let (cc, logs) = (c.clone(), Logs::default());
+    sim.client("test", async move {
+        c.wait_leader(&[1, 2, 3]).await?;
+        wait_until("server 4", || c.server(4).is_some()).await?;
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(group_of(&c, 4), None);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, HELD), 1);
 }
 
 // req: RFT-004, RFT-005
@@ -2846,14 +2942,18 @@ async fn waits_for_the_end_of_a_stray(c: &Cluster, l: usize, voter: usize) -> su
     Ok(())
 }
 
-/// The one line of the held server, which names the stray, server 1, first.
+/// The one line of the held server. It lists the stray, server 1, and says how to tell: by the line
+/// that the founder of a group logs.
 fn held_once(logs: &Logs) {
     let lines = logs.lines();
     let held: Vec<_> = lines.iter().filter(|l| l.contains(HELD)).collect();
     let [line] = &held[..] else {
         panic!("{held:#?}")
     };
-    assert!(line.contains("groups=\"s1\" ("), "{line}");
+    let (_, stray) = line.split_once("\"s1\" (").unwrap();
+    let founded = format!("new Raft group group={}", &stray[..32]);
+    assert_eq!(count(logs, &founded), 1, "{lines:#?}");
+    assert!(line.contains("`new Raft group`"), "{line}");
 }
 
 // req: RFT-004, RFT-005

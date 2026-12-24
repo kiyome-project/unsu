@@ -254,41 +254,49 @@ pub(crate) struct Joining {
     seen: Mutex<Seen>,
 }
 
-/// The group tags in the pool at the last Raft frame, since when they are the same, and whether a
-/// refusal was logged.
+/// What the last Raft frames met.
 #[derive(Default)]
 struct Seen {
+    /// The group tags in the pool, and since when they are the same.
     tags: Vec<String>,
     since: Option<Duration>,
+    /// The refusals, by the text that is logged of them.
+    refused: BTreeMap<&'static str, Refused>,
+}
+
+/// Frames refused without a pause of [`SETTLED`]: the first, the last, and whether it was logged.
+struct Refused {
+    first: Duration,
+    last: Duration,
     told: bool,
 }
 
-/// The group tags in the LAN pool, and who shows each: the name, and whether `bootstrap` is set.
-type Shown<'a> = BTreeMap<&'a str, Vec<(&'a str, bool)>>;
+/// The group tags in the LAN pool, and the names of the servers that show each.
+type Shown<'a> = BTreeMap<&'a str, Vec<&'a str>>;
+
+// unsu text, both
+const STRAY: &str = "this server joins no Raft group: the servers alive in its LAN pool are not all of one. One of them was started with an empty data directory and founded a group of its own: its log says `new Raft group` at that start (the later start, if a server of each group logged it). Stop that one, and this server joins by itself; if it does not, it followed that one before: empty its data directory";
+const NOT_SHOWN: &str = "this server joins no Raft group: none of the servers alive in its LAN pool is of the group of the leader that reaches it. Check that both join the same LAN pool (`retry_join`, `encrypt`, port 8301)";
 
 /// What the alive unsu servers of `dc` among `members` show. Zeros are a group too: which one,
 /// nobody can tell.
 fn shown<'a>(members: &'a [MemberView], dc: &str) -> Shown<'a> {
-    let mut shown = BTreeMap::<_, Vec<_>>::new();
+    let mut shown = Shown::new();
     for m in members.iter().filter(|m| m.status == MemberStatus::Alive) {
-        if let Some(ServerMember::Unsu { bootstrap, .. }) = server_member(m, dc)
+        if let Some(ServerMember::Unsu { .. }) = server_member(m, dc)
             && let Some(tag) = m.tags.get(GROUP_TAG)
         {
-            let who = shown.entry(&**tag).or_default();
-            who.push((&*m.name, bootstrap));
+            shown.entry(tag).or_default().push(&m.name);
         }
     }
     shown
 }
 
-/// `shown` for the log. First what is most likely the stray: the group of the fewest servers, one
-/// with `bootstrap` before others.
+/// `shown` for the log, by ID and name: which group is the stray's, only the servers' logs tell.
 fn listing(shown: &Shown<'_>) -> String {
-    let mut groups: Vec<_> = shown.iter().collect();
-    groups.sort_by_key(|(_, who)| (who.len(), !who.iter().any(|(_, bootstrap)| *bootstrap)));
-    let groups = groups.into_iter().map(|(tag, who)| {
-        let names: Vec<_> = who.iter().map(|(name, _)| format!("{name:?}")).collect();
-        format!("{} ({tag})", names.join(", "))
+    let groups = shown.iter().map(|(tag, who)| {
+        let names: BTreeSet<_> = who.iter().map(|name| format!("{name:?}")).collect();
+        format!("{} ({tag})", Vec::from_iter(names).join(", "))
     });
     groups.collect::<Vec<_>>().join("; ")
 }
@@ -386,13 +394,29 @@ impl Server {
         }
         let same = now.saturating_sub(*seen.since.get_or_insert(now));
         if may_follow(&sender, &shown) {
-            seen.told = false;
             return sender == UNSET || same >= SAME;
         }
-        // Not at once: a group that is just named shows two tags for a moment.
-        if same >= SETTLED && !std::mem::replace(&mut seen.told, true) {
-            // unsu text
-            error!(groups = %listing(&shown), %sender, %peer, "this server joins no Raft group: the servers alive in its LAN pool are not all of the group of the leader that reaches it. Stop the ones that do not belong here, most likely the first one listed, and it joins by itself");
+        let text = if sender == UNSET || shown.contains_key(&*sender) {
+            STRAY
+        } else {
+            NOT_SHOWN
+        };
+        let new = Refused {
+            first: now,
+            last: now,
+            told: false,
+        };
+        let refused = seen.refused.entry(text).or_insert(new);
+        if now.saturating_sub(refused.last) >= SETTLED {
+            (refused.first, refused.told) = (now, false);
+        }
+        refused.last = now;
+        // Not at once: a group that is just named shows two tags for a moment, and a server that
+        // leaves is gone from the pool before its last frame.
+        if now.saturating_sub(refused.first) >= SETTLED
+            && !std::mem::replace(&mut refused.told, true)
+        {
+            error!(groups = %listing(&shown), %sender, %peer, "{text}");
         }
         false
     }
@@ -798,12 +822,10 @@ mod tests {
         go.tags.remove("unsu");
         let mut client = alive(8, Some(b.clone()));
         client.tags.insert("role".into(), "node".into());
-        let mut founder = alive(3, Some(a.clone()));
-        founder.tags.insert("bootstrap".into(), "1".into());
         let members = [
             alive(1, None),
+            alive(3, Some(a.clone())),
             alive(2, Some(a.clone())),
-            founder,
             view(4, MemberStatus::Failed, Some(b.clone())),
             view(5, MemberStatus::Left, Some(b.clone())),
             other_dc,
@@ -812,21 +834,12 @@ mod tests {
             alive(9, Some(UNSET.into())),
             alive(10, Some("no ID".into())),
         ];
-        let want = BTreeMap::from([
-            (UNSET, vec![("s9", false)]),
-            (&*a, vec![("s2", false), ("s3", true)]),
-        ]);
+        let want = BTreeMap::from([(UNSET, vec!["s9"]), (&*a, vec!["s3", "s2"])]);
         assert_eq!(shown(&members, "dc1"), want);
         assert_eq!(
             listing(&want),
             format!("\"s9\" ({UNSET}); \"s2\", \"s3\" ({a})")
         );
-        // Of two groups of one server the founder's comes first, whatever its ID.
-        for (founder, other) in [(&*a, &*b), (&*b, &*a)] {
-            let two = [(founder, vec![("s1", true)]), (other, vec![("s2", false)])];
-            let text = format!("\"s1\" ({founder}); \"s2\" ({other})");
-            assert_eq!(listing(&two.into()), text);
-        }
     }
 
     // req: RFT-004
@@ -843,10 +856,7 @@ mod tests {
             (&[a, UNSET], [false, false, true]),
             (&[a, b, UNSET], [false; 3]),
         ] {
-            let pool = shown
-                .iter()
-                .map(|tag| (*tag, vec![("s1", false)]))
-                .collect();
+            let pool = shown.iter().map(|tag| (*tag, vec!["s1"])).collect();
             let got = [a, b, UNSET].map(|sender| may_follow(sender, &pool));
             assert_eq!(got, follows, "{shown:?}");
         }

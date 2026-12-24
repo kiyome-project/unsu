@@ -426,17 +426,24 @@
 //!   - A server without an ID that is no voter, a new one or one that starts empty, follows a leader
 //!     only while the alive servers in its LAN pool are all of that leader's group (M4d-Q119); a
 //!     group that has no ID yet or lost it may have one other beside it. While a stray is there it
-//!     closes the Raft connections, answers its clients `No cluster leader`, and logs one ERROR,
-//!     `this server joins no Raft group`, that lists the servers of each group, the most likely
-//!     stray first. Stop the stray, and it joins by itself. One that crashed holds up nobody once
-//!     it is `failed`. Without `encrypt`, a forged tag keeps new servers out for as long as it is
-//!     there, and takes nothing from the cluster.
-//!   - A cluster whose quorum needs the vote of such a server has none while the stray is there
-//!     (M4d-Q119): a group that has just formed, when the stray took the place of one of its
-//!     servers before all had its log, and a cluster that had a voter rebuilt empty while another
-//!     voter is the stray, or is down. All its servers then answer `No cluster leader` and commit
-//!     nothing; the ERROR above, on the server that started empty, names the stray first. Stop the
-//!     stray: the others then elect a leader, and none needs a restart.
+//!     closes the Raft connections, answers its clients `No cluster leader`, and logs an ERROR,
+//!     `this server joins no Raft group`, that lists the servers of each group. It cannot tell
+//!     which one is the stray's, and nor does the number of servers: the stray is the server that
+//!     was started with an empty data directory and founded a group of its own, and its own log
+//!     says `new Raft group` at that start. The founder of the cluster logged the same at its
+//!     first start, so compare the times before you stop one. Then the server joins by itself,
+//!     unless it already followed the stray (the point on M4d-Q96 above). A stray that crashed
+//!     holds up nobody once it is `failed`. If the ERROR says that no server is of the leader's
+//!     group, there is no stray to stop: the server has not joined that leader's LAN pool.
+//!   - Without `encrypt`, a forged tag does the same as a stray: no new server joins for as long as
+//!     it is there, so a dead voter is not replaced either. A server that stays without an ID for
+//!     long, and shows zeros, holds up new servers too.
+//!   - A cluster whose quorum needs the vote of such a server has none while the stray, or without
+//!     `encrypt` a forged tag, is there (M4d-Q119): a group that has just formed, when the stray
+//!     took the place of one of its servers before all had its log, and a cluster that had a voter
+//!     rebuilt empty while another voter is the stray, or is down. All its servers then answer `No
+//!     cluster leader` and commit nothing; the ERROR above is on the server that started empty.
+//!     Stop the stray: the others then elect a leader, and none needs a restart.
 //!   - That server goes by what it sees. If it has met only the stray (the one address in its
 //!     `retry_join`, or the next one does not answer within a second), or sees the cluster's servers
 //!     as failed, it takes the stray's ID. It then acknowledges its clients' writes, and they are
