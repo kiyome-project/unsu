@@ -961,7 +961,26 @@ fn secrets_stay_out_of_the_output() {
     ] {
         let log = refused(args);
         clean(&log);
-        assert!(!log.contains(&KEY[..40]), "{log}");
+        assert!(!log.contains(&KEY[..4]), "{log}");
+    }
+    // Before the command, or after `help`.
+    let glued = format!("-encrypt:{KEY}");
+    let before = format!("--encrypt:{KEY}");
+    for args in [
+        &["help", &glued][..],
+        &["help", &before],
+        &["help", KEY],
+        &["help", "agent", KEY],
+        &["help", "agent", &before],
+        &[&before, "agent"],
+        &[KEY],
+    ] {
+        let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("unsu"));
+        let out = cmd.args(args).output().unwrap();
+        let log = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
+        assert_eq!(out.status.code(), Some(1), "{log}");
+        assert!(!log.contains(&KEY[..4]), "{log}");
+        assert!(log.contains("Usage: unsu"), "{log}");
     }
     // Without anything between: what follows the first `+`, `/` or `=` of the key is hidden, no more.
     let log = refused(&["-encryptdW5z+dS10ZXN0/LWtleS1="]);
@@ -971,3 +990,5 @@ fn secrets_stay_out_of_the_output() {
         "{log}"
     );
 }
+        &[&format!("-encrypt{KEY}")],
+        &[&format!("--encrypt-{KEY}=x")],

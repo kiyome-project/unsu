@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use clap::error::ErrorKind;
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
 use unsu_cli::flags::{flag_error_text, go_flags, value_flags};
 
@@ -49,7 +50,7 @@ fn parse(mut args: Vec<OsString>) -> Result<(Cli, ArgMatches), Usage> {
     cmd.build();
     let name = args.get(1).and_then(|a| a.to_str()).unwrap_or_default();
     // clap's own `help` takes the names of commands, and none of the Go way's `--` before them.
-    let mut sub = cmd
+    let sub = cmd
         .find_subcommand(name)
         .filter(|s| s.get_name() != "help")
         .cloned();
@@ -60,21 +61,19 @@ fn parse(mut args: Vec<OsString>) -> Result<(Cli, ArgMatches), Usage> {
         args.extend(go_flags(rest, &values));
     }
     let parsed = cmd
+    let mut shown = sub.unwrap_or_else(|| cmd.clone());
         .try_get_matches_from(args)
         .and_then(|m| Ok((Cli::from_arg_matches(&m)?, m)));
-    parsed.map_err(|e| match &mut sub {
-        Some(sub) if e.use_stderr() => Usage {
-            text: format!(
-                "{}\n{}",
-                agent::unsupported(&flag_error_text(&e)),
-                sub.render_help()
-            ),
-            refused: true,
-        },
-        _ => Usage {
-            text: e.render().to_string(),
-            refused: e.use_stderr(),
-        },
+    parsed.map_err(|e| {
+        let refused = e.use_stderr();
+        // clap's own text for an error can repeat a word that is a secret.
+        let text = if refused && e.kind() != ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
+            let why = agent::unsupported(&flag_error_text(&e));
+            format!("{why}\n{}", shown.render_help())
+        } else {
+            e.render().to_string()
+        };
+        Usage { text, refused }
     })
 }
 

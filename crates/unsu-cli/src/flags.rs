@@ -96,11 +96,14 @@ pub fn go_bool(value: &str) -> Result<bool, String> {
     }
 }
 
+/// The flags whose value is a secret. No other flag begins with one of these names.
+const SECRET_FLAGS: [&str; 1] = ["encrypt"];
+
 /// The first line of a flag error for a clap error: the recorded text for an unknown flag and
 /// for a bad bool value (cli.md §4), else unsu's own. It repeats no word that is no flag: it may
 /// be a secret that a stray blank cut off from its flag. The name of an unknown flag ends at the
-/// first character that no flag has, so `-encrypt:KEY` shows no key; one that is glued on without
-/// a separator (`-encryptKEY`) still shows up to its first `+`, `/` or `=`.
+/// first character that no flag has, and behind the name of one of [`SECRET_FLAGS`], so neither
+/// `-encrypt:KEY` nor `-encryptKEY` shows a key.
 #[must_use]
 pub fn flag_error_text(e: &clap::Error) -> String {
     use clap::error::{ContextKind, ContextValue, ErrorKind};
@@ -116,12 +119,22 @@ pub fn flag_error_text(e: &clap::Error) -> String {
         .next()
         .unwrap_or_default();
     match e.kind() {
-        ErrorKind::UnknownArgument if arg.starts_with('-') => format!("{FLAG_NOT_DEFINED} -{name}"),
+        ErrorKind::UnknownArgument if arg.starts_with('-') => {
+            let glued = |s: &&&str| name.len() > s.len() && name.starts_with(**s);
+            match SECRET_FLAGS.iter().find(glued) {
+                Some(secret) => format!("{FLAG_NOT_DEFINED} -{secret}…"),
+                None => format!("{FLAG_NOT_DEFINED} -{name}"),
+            }
+        }
         // unsu text
         ErrorKind::UnknownArgument => {
             "unexpected argument: this command takes flags only (the argument is not shown, as it \
              may be a secret)"
                 .to_owned()
+        }
+        // unsu text
+        ErrorKind::InvalidSubcommand => {
+            "unknown command (it is not shown, as it may be a secret)".to_owned()
         }
         ErrorKind::ValueValidation => {
             let why = std::error::Error::source(e).map_or_else(String::new, ToString::to_string);
@@ -275,6 +288,19 @@ mod tests {
             flag_error_text(&clap_error(&["--nope=1"])),
             "flag provided but not defined: -nope"
         );
+        // unsu text: what is glued to the name of a secret's flag is not shown.
+        for (flag, shown) in [
+            ("--encrypt", "-encrypt"),
+            ("--encrypt:c2Vj", "-encrypt"),
+            ("--encryptc2Vj", "-encrypt…"),
+            ("--encrypt-c2Vj=", "-encrypt…"),
+            ("--encryp", "-encryp"),
+        ] {
+            assert_eq!(
+                flag_error_text(&clap_error(&[flag])),
+                format!("flag provided but not defined: {shown}")
+            );
+        }
     }
 
     // req: SEC-004
