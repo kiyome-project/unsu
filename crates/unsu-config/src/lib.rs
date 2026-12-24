@@ -116,8 +116,11 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
     } else {
         Map::new()
     };
-    let mut add = |mut later: Map, lists: Lists, report: &mut Report| {
-        keys::check(&mut later, "", report)?;
+    let mut add = |mut later: Map, name: &str, lists: Lists, report: &mut Report| {
+        keys::check(&mut later, "", report).map_err(|e| ConfigError::Key {
+            source_name: name.to_owned(),
+            error: Box::new(e),
+        })?;
         merge(&mut tree, later, lists);
         Ok::<_, ConfigError>(())
     };
@@ -126,12 +129,24 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
             Source::File(path) => {
                 let format = format_of(path, s.format)
                     .ok_or_else(|| ConfigError::UnknownExtension(path.clone()))?;
-                add(read(path, format)?, Lists::Append, &mut report)?;
+                let name = path.display().to_string();
+                add(
+                    read(path, &name, format)?,
+                    &name,
+                    Lists::Append,
+                    &mut report,
+                )?;
             }
             Source::Dir(dir) => {
                 for path in dir_files(dir)? {
                     if let Some(format) = format_of(&path, s.format) {
-                        add(read(&path, format)?, Lists::Append, &mut report)?;
+                        let name = path.display().to_string();
+                        add(
+                            read(&path, &name, format)?,
+                            &name,
+                            Lists::Append,
+                            &mut report,
+                        )?;
                     } else {
                         // config.md §3, observed
                         report.warnings.push(format!(
@@ -144,10 +159,15 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
             Source::Hcl(_) => {}
         }
     }
-    add(s.flags.tree(), Lists::Prepend, &mut report)?;
+    add(s.flags.tree(), "flags", Lists::Prepend, &mut report)?;
     for source in &s.sources {
         if let Source::Hcl(text) = source {
-            add(tree::parse_hcl(text, "-hcl")?, Lists::Append, &mut report)?;
+            add(
+                tree::parse_hcl(text, "-hcl")?,
+                "-hcl",
+                Lists::Append,
+                &mut report,
+            )?;
         }
     }
     Ok((tree, report))
@@ -242,11 +262,10 @@ fn read_text(path: &Path) -> Result<Zeroizing<String>, ConfigError> {
     }
 }
 
-fn read(path: &Path, format: Format) -> Result<Map, ConfigError> {
+fn read(path: &Path, name: &str, format: Format) -> Result<Map, ConfigError> {
     let text = read_text(path)?;
-    let name = path.display().to_string();
     match format {
-        Format::Hcl => tree::parse_hcl(&text, &name),
-        Format::Json => tree::parse_json(&text, &name),
+        Format::Hcl => tree::parse_hcl(&text, name),
+        Format::Json => tree::parse_json(&text, name),
     }
 }

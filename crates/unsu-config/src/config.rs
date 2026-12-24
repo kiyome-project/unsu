@@ -540,6 +540,12 @@ pub(crate) fn build(
         ));
     }
     let advertise_addr_wan = opt_addr(&t, "advertise_addr_wan")?;
+    if advertise_addr_wan.is_some_and(|a| a.to_canonical().is_unspecified()) {
+        // ruling: M4c-Q50. unsu text
+        return Err(ConfigError::Invalid(
+            "advertise_addr_wan cannot be 0.0.0.0, :: or [::]".to_owned(),
+        ));
+    }
     let client = t.str("client_addr").unwrap_or("127.0.0.1");
     let client_addr = if client.contains("{{") {
         vec![addr("client_addr", client)?]

@@ -30,6 +30,15 @@ pub enum ConfigError {
         /// Where it failed.
         detail: String,
     },
+    /// A key of one file or fragment that is unknown or of the wrong type. `Display` leaves the
+    /// source out (ruling M4c-Q35).
+    #[error("{error}")]
+    Key {
+        /// The file path or `-hcl`.
+        source_name: String,
+        /// The [`ConfigError::UnknownKey`] or [`ConfigError::WrongType`].
+        error: Box<ConfigError>,
+    },
     /// A file that could not be read. unsu text: Consul's was not recorded.
     #[error("Error reading {}: {message}", path.display())]
     Read {

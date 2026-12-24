@@ -351,6 +351,19 @@ fn bad_values_name_their_key() {
             "advertise_addr = \"::ffff:0.0.0.0\"",
             "Advertise address cannot be 0.0.0.0, :: or [::]",
         ),
+        // unsu text (M4c-Q50): Consul's was not recorded.
+        (
+            "advertise_addr_wan = \"0.0.0.0\"",
+            "advertise_addr_wan cannot be 0.0.0.0, :: or [::]",
+        ),
+        (
+            "advertise_addr_wan = \"::\"",
+            "advertise_addr_wan cannot be 0.0.0.0, :: or [::]",
+        ),
+        (
+            "advertise_addr_wan = \"::ffff:0.0.0.0\"",
+            "advertise_addr_wan cannot be 0.0.0.0, :: or [::]",
+        ),
         (
             "ports {\n  dns = 3000000000\n}",
             "ports.dns: 3000000000 is out of range",
