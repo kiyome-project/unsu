@@ -423,10 +423,14 @@ impl Reconciler {
             }
             let node = snap.node(&m.name);
             let old = other_id(m, snap);
-            // The write can take a node from another member only by one of these two; the pool is
-            // not copied for the others.
+            // The write can take a node from another member only by one of the first two, and the
+            // third shows a member that failed since; the pool is not copied for the others.
+            // shortcut: a node that is not there yet is registered as the list shows its member,
+            // so one that failed since passes until its queued event, or else the next full
+            // reconcile after 60 s; ask the pool for these too if that is seen to matter.
             let renames = snap.node_by_id(id_tag(m)).is_some_and(|n| n.node != m.name);
-            if renames || old.is_some() {
+            let revives = serf_check(snap, &m.name).is_some_and(|c| c.status != PASSING);
+            if renames || old.is_some() || revives {
                 let members = self.lan.members();
                 if self.withheld(m, snap, &members) {
                     return None;
@@ -2268,8 +2272,9 @@ mod tests {
 
     // req: RFT-004, CAT-001
     #[test]
-    fn a_registration_ahead_of_the_critical_write_keeps_its_id() {
-        // Without `serfHealth` the state takes the agent's new ID at once.
+    fn a_node_its_agent_took_over_is_not_marked_critical() {
+        // Without `serfHealth` the state takes the agent's new ID at once, so there is nothing to
+        // repair by the time the critical write has its turn.
         let c1 = client("c1", MemberStatus::Alive, 8);
         let logs = with_reconciler(vec![c1.clone()], async move |r, s| {
             put(&s, &sync("c1", &uuid_text(7))).await;
@@ -2279,6 +2284,30 @@ mod tests {
             assert_eq!(registers(&r).len(), 1);
         });
         assert_eq!(count(&logs, "marking health critical"), 0);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_member_that_fails_while_its_write_waits_stays_critical() {
+        // A full reconcile judges by the list it read at first.
+        let (alive, failed) = (MemberStatus::Alive, MemberStatus::Failed);
+        with_reconciler(vec![], async move |_, s| {
+            let c1 = client("c1", alive, 7);
+            let check = Some(Box::new(serf_health(&c1, CRITICAL, FAILED_OUTPUT)));
+            let node = sync("c1", &uuid_text(7));
+            put(&s, &RegisterRequest { check, ..node }).await;
+            let lan = Arc::new(Fake::from(vec![c1]));
+            let r = Reconciler::new(s.clone(), lan.clone());
+            let lane = s.0.lane.write().await;
+            tokio::join!(r.reconcile_all(), async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                *lan.0.lock().unwrap() = vec![client("c1", failed, 7)];
+                drop(lane);
+            });
+            let critical = Some(("c1".into(), 7, CRITICAL.into()));
+            assert_eq!(entry_of(&s, "c1"), critical);
+            assert_eq!(registers(&r), []);
+        });
     }
 
     // req: RFT-004, CAT-001

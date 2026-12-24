@@ -150,7 +150,9 @@
 //! - **Member changes under load** (ruling M4d-Q34). The leader writes the catalog for one member
 //!   at a time, and each write holds the write lane until its entry is applied, as an expiry does.
 //!   The first reconcile of a cluster with many new members, or the failure of many at once, slows
-//!   every other write on the leader for one commit per member, two for a rebuilt node.
+//!   every other write on the leader for one commit per member, two for a rebuilt node. Each
+//!   failure also copies the member list once, so the cost of a mass failure grows with the square
+//!   of the number of members.
 //! - **Tombstone reaps** (rulings M4d-Q50, Q60). A failed reap is not retried: its tombstones
 //!   stay until the next bin's reap, or one TTL after the next leader change, as in Consul.
 //!   After the leader's wall clock is set back, reaps wait for the latest bin, so tombstones stay
@@ -416,9 +418,9 @@
 //!   (M4d-Q112, "A node ID on two members" above): until the server's refutation arrives, a
 //!   crafted member under another name can take that ID, after which the refutation is refused,
 //!   the real server drops out of the pool, and after a leave the crafted member is added as the
-//!   learner for that ID. Gossip frees a dead server's name after 30 s (`gossip.md` §10.6), so a host that then
-//!   takes that name and node ID can claim the dead server's learner entry, or be added as a
-//!   learner; it gets no voter seat at once, only through the promotion of the row on crafted
+//!   learner for that ID. Gossip frees a dead server's name after 30 s (`gossip.md` §10.6), so a
+//!   host that then takes that name and node ID can claim the dead server's learner entry, or be
+//!   added as a learner; it gets no voter seat at once, only through the promotion of the row on crafted
 //!   servers above.
 //! - **Crafted servers at bootstrap** (`server.md` §3; rulings M4d-Q24, Q45, Q46, Q47). Before
 //!   bootstrap, `bootstrap_expect` counts every LAN member that makes the claim above toward
