@@ -2953,7 +2953,16 @@ fn held_once(logs: &Logs) {
     let (_, stray) = line.split_once("\"s1\" (").unwrap();
     let founded = format!("new Raft group group={}", &stray[..32]);
     assert_eq!(count(logs, &founded), 1, "{lines:#?}");
-    assert!(line.contains("`new Raft group`"), "{line}");
+    // One step, one check, and nothing that could empty the wrong server.
+    for text in [
+        "`new Raft group`",
+        "`Found expected number of peers, attempting bootstrap`",
+        "Stop every server of the group",
+        "check that it is not the one with your data",
+    ] {
+        assert!(line.contains(text), "{text}: {line}");
+    }
+    assert!(!line.contains("empty"), "{line}");
 }
 
 // req: RFT-004, RFT-005

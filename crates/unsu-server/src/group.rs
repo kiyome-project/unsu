@@ -275,7 +275,7 @@ struct Refused {
 type Shown<'a> = BTreeMap<&'a str, Vec<&'a str>>;
 
 // unsu text, both
-const STRAY: &str = "this server joins no Raft group: the servers alive in its LAN pool are not all of one. One of them was started with an empty data directory and founded a group of its own: its log says `new Raft group` at that start (the later start, if a server of each group logged it). Stop that one, and this server joins by itself; if it does not, it followed that one before: empty its data directory";
+const STRAY: &str = "this server joins no Raft group: the servers alive in its LAN pool are not all of one. Stop every server of the group that does not belong here, and this server joins by itself. Before that, check that it is not the one with your data; the servers that formed a group logged `new Raft group` or `Found expected number of peers, attempting bootstrap` then";
 const NOT_SHOWN: &str = "this server joins no Raft group: none of the servers alive in its LAN pool is of the group of the leader that reaches it. Check that both join the same LAN pool (`retry_join`, `encrypt`, port 8301)";
 
 /// What the alive unsu servers of `dc` among `members` show. Zeros are a group too: which one,

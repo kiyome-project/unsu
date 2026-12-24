@@ -436,13 +436,19 @@
 //!     group that has no ID yet or lost it may have one other beside it. While a stray is there it
 //!     closes the Raft connections, answers its clients `No cluster leader`, and logs an ERROR,
 //!     `this server joins no Raft group`, that lists the servers of each group. It cannot tell
-//!     which one is the stray's, and nor does the number of servers: the stray is the server that
-//!     was started with an empty data directory and founded a group of its own, and its own log
-//!     says `new Raft group` at that start. The founder of the cluster logged the same at its
-//!     first start, so compare the times before you stop one. Then the server joins by itself,
-//!     unless it already followed the stray (the point on M4d-Q96 above). A stray that crashed
-//!     holds up nobody once it is `failed`. If the ERROR says that no server is of the leader's
-//!     group, there is no stray to stop: the server has not joined that leader's LAN pool.
+//!     which group is the stray's, and nor does the number of servers. Look at the data: read a key
+//!     that you know, with `stale`, at a server of each group. The logs help: a server that founded
+//!     a group says `new Raft group` with the ID (`bootstrap = true` or `bootstrap_expect = 1`), and
+//!     those that formed one together say `Found expected number of peers, attempting bootstrap`
+//!     (`bootstrap_expect` of 2 and more). The stray's is usually the later one, but not if clocks
+//!     differ, or if an old server of a cluster that was given up came back. Stop every server
+//!     listed with the stray's group, not only its founder: those that joined it keep it alive.
+//!     Empty no data directory before you know which group has the data. Then the held server
+//!     joins by itself. If it does not and logs `follows another leader with a higher vote`, it
+//!     followed the stray before (the point on M4d-Q96 above): empty its data directory, and that
+//!     of no other held server. A stray that crashed holds up nobody once it is `failed`. If the
+//!     ERROR says that no server is of the leader's group, there is no stray to stop: the server
+//!     has not joined that leader's LAN pool.
 //!   - Without `encrypt`, a forged tag does the same as a stray: no new server joins for as long as
 //!     it is there, so a dead voter is not replaced either. A server that stays without an ID for
 //!     long, and shows zeros, holds up new servers too.
@@ -451,7 +457,7 @@
 //!     took the place of one of its servers before all had its log, and a cluster that had a voter
 //!     rebuilt empty while another voter is the stray, or is down. All its servers then answer `No
 //!     cluster leader` and commit nothing; the ERROR above is on the server that started empty.
-//!     Stop the stray: the others then elect a leader, and none needs a restart.
+//!     Stop the stray's servers: the others then elect a leader, and none needs a restart.
 //!   - **A `retry_join` that names only the founder loses writes when the founder is rebuilt.** A
 //!     server that joins goes by what it sees. If it has met only the stray, as its `retry_join`
 //!     names no other server or the next one does not answer within a second, or if it sees the
