@@ -334,6 +334,7 @@ fn isolate_agent(name: &str, n: usize) {
 // req: WIRE-001, CAT-001
 #[test]
 fn renamed_agent_joins_while_its_old_name_is_failed() -> Result {
+    // Its joins fail, and it tries again, until the servers drop the old name.
     let mut sim = sim(400);
     let c = Cluster::start_nodes(&mut sim, &three());
     let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);

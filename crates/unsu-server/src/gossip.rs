@@ -390,7 +390,7 @@ fn lan_check(dc: String, ids: Ids) -> MergeCheck {
                     tag("segment")
                 ));
             }
-            if id.is_empty() {
+            if id.is_empty() || m.status == MemberStatus::Left {
                 continue;
             }
             let Some(key) = canonical_id(id) else {
@@ -398,9 +398,6 @@ fn lan_check(dc: String, ids: Ids) -> MergeCheck {
                     "member {name} has node ID {id:?}, not a lowercase hyphenated UUID"
                 ));
             };
-            if m.status == MemberStatus::Left {
-                continue;
-            }
             let first = *joining.entry(key).or_insert(name);
             let other = held.get(&key).unwrap_or(first);
             if other != name {
@@ -1023,10 +1020,11 @@ mod tests {
         for m in [
             member("old", &[("dc", "dc2"), ("id", id)]),
             member("old", &[("dc", "dc1"), ("id", id), ("segment", "a")]),
-            dc1("old", &S2.to_uppercase()),
         ] {
             assert!(check(&[left(m)]).is_err());
         }
+        let odd = left(dc1("old", &S2.to_uppercase()));
+        assert_eq!(check(&[odd]), Ok(()));
     }
 
     // req: WIRE-001, SEC-004

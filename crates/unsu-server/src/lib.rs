@@ -138,11 +138,14 @@
 //!   node out this way. Of two live members with one ID, which can pass the LAN check at the same
 //!   moment, the leader registers the one the catalog has, and leaves the other out with a warning
 //!   until the first is gone. Meanwhile the join of any other node fails, as it finds both, and
-//!   has to be tried again. A failed member holds no ID, but a join that still finds it, for
-//!   about 30 s, fails in the same way. So without `encrypt` a failure, forged or short, frees the
-//!   ID at once, and a crafted member under another name can take it: the LAN check then refuses
-//!   the real node when it comes back, and the crafted member's registration, a rename, removes
-//!   the real node's entry with its services, checks and sessions.
+//!   has to be tried again. A failed member holds no ID, but a join that still finds it fails
+//!   in the same way: the member asked drops it after 30 s plus about one second for each live
+//!   member, some 9 minutes with 500. `retry_join` tries again every `retry_interval`; with
+//!   `retry_max` set, a server can run out of attempts in that time and stop. So without
+//!   `encrypt` a failure, forged or short, frees the ID at once, and a crafted member under
+//!   another name can take it: the LAN check then refuses the real node when it comes back, and
+//!   the crafted member's registration, a rename, removes the real node's entry with its
+//!   services, checks and sessions.
 //! - **Coordinate updates acknowledged before they are stored** (rulings M4d-Q51, Q82). A
 //!   leader change drops up to 5 s of updates, and one by a transfer those that came during it
 //!   too, up to 30 s by default. A user restore drops the pending ones as well, a slice whose
