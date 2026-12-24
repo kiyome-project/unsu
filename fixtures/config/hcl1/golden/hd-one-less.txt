@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/hd-one-less.hcl: At 1:20: heredoc expected second '<', didn't see it
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/hd-one-less.hcl: At 1:20: heredoc expected second '<', didn't see it
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:20: heredoc expected second '<', didn't see it

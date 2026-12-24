@@ -1,0 +1,6 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-file-whitespace.json: unexpected end of JSON input
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-file-whitespace.json: unexpected end of JSON input

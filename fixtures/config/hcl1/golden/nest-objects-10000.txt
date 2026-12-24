@@ -1,0 +1,18 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/nest-objects-10000.hcl: 1 error occurred:
+stderr: 	* invalid config key foo_bar
+stderr:
+stderr:
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/nest-objects-10000.hcl: 1 error occurred:
+stderr: 	* invalid config key foo_bar
+stderr:
+stderr:
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: 1 error occurred:
+stderr: 	* invalid config key foo_bar
+stderr:
+stderr:

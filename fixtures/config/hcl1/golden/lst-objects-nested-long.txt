@@ -1,0 +1,15 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/lst-objects-nested-long.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'services[0]' expected a map or struct, got "slice"
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/lst-objects-nested-long.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'services[0]' expected a map or struct, got "slice"
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'services[0]' expected a map or struct, got "slice"

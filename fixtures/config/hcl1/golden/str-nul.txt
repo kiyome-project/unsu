@@ -1,0 +1,6 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/str-nul.hcl: At 1:24: literal not terminated
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/str-nul.hcl: At 1:24: literal not terminated

@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/label-attr-scalar.hcl: At 1:13: nested object expected: LBRACE got: ASSIGN
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/label-attr-scalar.hcl: At 1:13: nested object expected: LBRACE got: ASSIGN
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:13: nested object expected: LBRACE got: ASSIGN

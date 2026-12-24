@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/str-interp-unclosed-inner.hcl: At 2:1: literal not terminated
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/str-interp-unclosed-inner.hcl: At 2:1: literal not terminated
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:28: literal not terminated

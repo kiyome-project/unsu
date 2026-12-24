@@ -1,0 +1,9 @@
+## validate
+exit 2
+stderr: panic: unquote "\ud83d\ude00" err: invalid syntax
+## agent, file
+exit 2
+stderr: panic: unquote "\ud83d\ude00" err: invalid syntax
+## agent, -hcl
+exit 2
+stderr: panic: unquote "\ud83d\ude00" err: invalid syntax

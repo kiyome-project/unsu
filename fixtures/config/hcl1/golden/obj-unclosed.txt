@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/obj-unclosed.hcl: At 2:2: object expected closing RBRACE got: EOF
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/obj-unclosed.hcl: At 2:2: object expected closing RBRACE got: EOF
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:22: object expected closing RBRACE got: EOF

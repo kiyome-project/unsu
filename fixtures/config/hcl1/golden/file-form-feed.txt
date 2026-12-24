@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/file-form-feed.hcl: At 2:1: illegal char
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/file-form-feed.hcl: At 2:1: illegal char
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 2:1: illegal char

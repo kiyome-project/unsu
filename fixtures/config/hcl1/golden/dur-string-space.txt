@@ -1,0 +1,18 @@
+## validate
+exit 1
+stderr: Config validation failed: 1 error occurred:
+stderr: 	* session_ttl_min: invalid duration: "5 s": time: unknown unit " s" in duration "5 s"
+stderr:
+stderr:
+## agent, file
+exit 1
+stderr: ==> 1 error occurred:
+stderr: 	* session_ttl_min: invalid duration: "5 s": time: unknown unit " s" in duration "5 s"
+stderr:
+stderr:
+## agent, -hcl
+exit 1
+stderr: ==> 1 error occurred:
+stderr: 	* session_ttl_min: invalid duration: "5 s": time: unknown unit " s" in duration "5 s"
+stderr:
+stderr:

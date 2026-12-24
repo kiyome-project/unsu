@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/file-braces-comment-before.hcl: At 2:1: expected: IDENT | STRING got: LBRACE
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/file-braces-comment-before.hcl: At 2:1: expected: IDENT | STRING got: LBRACE
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 2:1: expected: IDENT | STRING got: LBRACE

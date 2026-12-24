@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/label-no-body.hcl: At 2:1: key 'tls "https"' expected start of object ('{') or assignment ('=')
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/label-no-body.hcl: At 2:1: key 'tls "https"' expected start of object ('{') or assignment ('=')
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:12: key 'tls "https"' expected start of object ('{') or assignment ('=')

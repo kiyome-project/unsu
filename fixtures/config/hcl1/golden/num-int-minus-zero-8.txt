@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/num-int-minus-zero-8.hcl: strconv.ParseInt: parsing "-08": invalid syntax
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/num-int-minus-zero-8.hcl: strconv.ParseInt: parsing "-08": invalid syntax
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: strconv.ParseInt: parsing "-08": invalid syntax

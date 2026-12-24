@@ -1,0 +1,2 @@
+# byte for byte: CRLF, NUL and invalid UTF-8 are what some cases are about
+cfg/** -text

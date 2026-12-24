@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+AutoConfig.Authorizer.AuthMethod.Config.BoundIssuer = "x"
+## agent, -hcl
+running
+AutoConfig.Authorizer.AuthMethod.Config.BoundIssuer = "x"

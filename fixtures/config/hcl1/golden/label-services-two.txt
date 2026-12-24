@@ -1,0 +1,21 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/label-services-two.hcl: 2 errors occurred:
+stderr: 	* invalid config key services[0].a
+stderr: 	* invalid config key services[1].b
+stderr:
+stderr:
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/label-services-two.hcl: 2 errors occurred:
+stderr: 	* invalid config key services[0].a
+stderr: 	* invalid config key services[1].b
+stderr:
+stderr:
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: 2 errors occurred:
+stderr: 	* invalid config key services[0].a
+stderr: 	* invalid config key services[1].b
+stderr:
+stderr:

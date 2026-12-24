@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+Services = [{"Kind": "connect-proxy", "Name": "a", "Port": 1001, "Proxy": {"Config": {"a": [{"x": 1}, {"y": 2}, {"z": 3}], "b": [{"l": [{"x": 1}]}, {"l": [{"y": 2}]}]}, "DestinationServiceName": "b"}, "Weights": {"Passing": 1, "Warning": 1}}]
+## agent, -hcl
+running
+Services = [{"Kind": "connect-proxy", "Name": "a", "Port": 1001, "Proxy": {"Config": {"a": [{"x": 1}, {"y": 2}, {"z": 3}], "b": [{"l": [{"x": 1}]}, {"l": [{"y": 2}]}]}, "DestinationServiceName": "b"}, "Weights": {"Passing": 1, "Warning": 1}}]

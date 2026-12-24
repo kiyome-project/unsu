@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/name-heredoc.hcl: At 1:34: expected: IDENT | STRING | ASSIGN | LBRACE got: HEREDOC
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/name-heredoc.hcl: At 1:34: expected: IDENT | STRING | ASSIGN | LBRACE got: HEREDOC
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:34: expected: IDENT | STRING | ASSIGN | LBRACE got: HEREDOC

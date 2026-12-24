@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+Logging.SyslogFacility = "\u00e9\u65e5\ud83d\ude00"
+## agent, -hcl
+running
+Logging.SyslogFacility = "\u00e9\u65e5\ud83d\ude00"

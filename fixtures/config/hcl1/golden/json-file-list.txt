@@ -1,0 +1,6 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-file-list.json: json: cannot unmarshal array into Go value of type map[string]interface {}
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-file-list.json: json: cannot unmarshal array into Go value of type map[string]interface {}

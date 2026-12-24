@@ -1,0 +1,15 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/two-bad-second-type/2.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'ports.dns' expected type 'int', got unconvertible type 'string'
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/two-bad-second-type/2.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'ports.dns' expected type 'int', got unconvertible type 'string'
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-1.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'ports.dns' expected type 'int', got unconvertible type 'string'

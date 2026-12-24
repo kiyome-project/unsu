@@ -1,0 +1,6 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/file-nul-end.hcl: At 2:1: unexpected null character (0x00)
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/file-nul-end.hcl: At 2:1: unexpected null character (0x00)

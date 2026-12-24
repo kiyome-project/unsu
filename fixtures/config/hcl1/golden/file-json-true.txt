@@ -1,0 +1,11 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+LeaveOnTerm = true
+RaftTrailingLogs = -15
+## agent, -hcl
+running
+LeaveOnTerm = true
+RaftTrailingLogs = -15

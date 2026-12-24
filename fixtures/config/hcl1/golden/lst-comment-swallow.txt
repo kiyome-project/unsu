@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/lst-comment-swallow.hcl: At 2:1: error parsing list, expected comma or list end, got: EOF
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/lst-comment-swallow.hcl: At 2:1: error parsing list, expected comma or list end, got: EOF
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:44: error parsing list, expected comma or list end, got: EOF

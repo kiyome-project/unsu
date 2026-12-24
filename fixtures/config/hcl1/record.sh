@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Records what Consul 2.1.1 does with repeated names and unusual forms in ONE config file or -hcl fragment
-# (docs/protocol/config.md section 3.1), from the reference image used as a black box.
+# Records how Consul 2.1.1 reads a config file or -hcl fragment: repeated names and the syntax
+# (docs/protocol/config.md sections 3.1 and 3.2), from the reference image used as a black box.
 #   fixtures/config/hcl1/record.sh [OUTDIR]     # OUTDIR defaults to fixtures/config/hcl1/golden
 # Every file cfg/NAME.{hcl,json} is one case. golden/NAME.txt holds one "## ..." part per way it is loaded:
 #   validate       consul validate /base.hcl /cfg/FILE        (base.hcl holds data_dir alone)
 #   agent, file    consul agent $B -config-file=/cfg/FILE
-#   agent, -hcl    consul agent $B -hcl="$(cat FILE)"         (.hcl files alone)
+#   agent, -hcl    consul agent $B -hcl="$(cat FILE)"         (.hcl files alone, without a NUL byte)
+# A directory cfg/two-NAME/ is a case of two files, given in this order: twice -config-file, twice -hcl.
 # A part holds "exit CODE" and every line of stdout and stderr; or, for an agent that serves HTTP, "running", the
 # DebugConfig fields of /v1/agent/self that differ from those of an agent without the file ("Key.Sub = json"),
-# and the WARN and ERROR lines of its start that this agent does not log. Inside a list of objects (Services, Checks)
-# the empty, zero and hidden fields are left out. Several errors of one load are sorted.
+# and the WARN and ERROR lines of its start that this agent does not log. A panic is its first line.
+# Inside a list of objects (Services, Checks) the empty, zero and hidden fields are left out. Several errors of one load are sorted.
+# A character that does not print is written as \xNN or \uNNNN, a byte that is not UTF-8 as \xNN.
 # All agents run one after the other in one throw-away container with --network none.
 # Record twice and `diff -r` the two directories. Needs podman and python3.
 set -euo pipefail
@@ -25,7 +27,7 @@ trap 'exit 130' INT TERM
 mkdir -p "$OUT"
 find "$OUT" -maxdepth 1 -type f -name '*.txt' -delete
 
-podman run -d --name "$NAME" --network none -v "$HERE/cfg:/cfg:ro,Z" --entrypoint sleep "$IMAGE" 3600 >/dev/null
+podman run -d --name "$NAME" --network none --memory 4g -v "$HERE/cfg:/cfg:ro,Z" --entrypoint sleep "$IMAGE" 3600 >/dev/null
 podman exec -i "$NAME" sh -s <<'S'
 echo 'data_dir = "/tmp/d"' >/base.hcl
 mkdir /out
@@ -54,10 +56,19 @@ start() { # start LABEL args... : run an agent until it serves HTTP or exits
 start base
 for f in /cfg/*; do
     n=$(basename "$f")
+    if [ -d "$f" ]; then
+        consul validate /base.hcl "$f/1.hcl" "$f/2.hcl" >"/out/$n.validate.stdout" 2>"/out/$n.validate.stderr" </dev/null
+        echo $? >"/out/$n.validate.code"
+        start "$n.file" "-config-file=$f/1.hcl" "-config-file=$f/2.hcl"
+        start "$n.arg" "-hcl=$(cat "$f/1.hcl")" "-hcl=$(cat "$f/2.hcl")"
+        continue
+    fi
     consul validate /base.hcl "$f" >"/out/$n.validate.stdout" 2>"/out/$n.validate.stderr" </dev/null
     echo $? >"/out/$n.validate.code"
     start "$n.file" "-config-file=$f"
-    case $n in *.hcl) start "$n.arg" "-hcl=$(cat "$f")" ;; esac
+    case $n in
+        *.hcl) [ "$(tr -d '\000' <"$f" | wc -c)" != "$(wc -c <"$f")" ] || start "$n.arg" "-hcl=$(cat "$f")" ;;
+    esac
 done
 exit 0
 S
@@ -71,7 +82,8 @@ raw, cfg, out = map(pathlib.Path, sys.argv[1:])
 
 def prune(value):
     if isinstance(value, dict):
-        value = {k: prune(v) for k, v in value.items()}
+        # Config of a proxy has no schema: all of it is shown
+        value = {k: v if k == "Config" else prune(v) for k, v in value.items()}
         return {k: v for k, v in value.items() if v not in ("", "0s", "hidden", 0, None, [], {})}
     return [prune(v) for v in value] if isinstance(value, list) else value
 
@@ -84,8 +96,17 @@ def flat(value, key=""):
         yield key, json.dumps(prune(value), sort_keys=True)
 
 
+def read(name):
+    return (raw / name).read_bytes().decode(errors="backslashreplace")
+
+
+def printable(line):
+    return "".join(c if c.isprintable() or c == "\t" else c.encode("unicode_escape").decode() for c in line)
+
+
 def output(text):
-    lines = text.splitlines()
+    text = re.sub(r"(^panic: .*\n)[\s\S]*", r"\1", text)  # without the stack trace
+    lines = text.removesuffix("\n").split("\n") if text else []
     # Consul prints the errors of one load in an order that changes from run to run
     errors = [i for i, line in enumerate(lines) if re.match(r"\t\* |'", line)]
     for i, line in zip(errors, sorted(lines[i] for i in errors)):
@@ -94,14 +115,14 @@ def output(text):
 
 
 def config(label):
-    return dict(flat(json.loads((raw / f"{label}.self").read_text())["DebugConfig"]))
+    return dict(flat(json.loads(read(f"{label}.self"))["DebugConfig"]))
 
 
 def problems(label):
-    text = (raw / f"{label}.stdout").read_text() + (raw / f"{label}.stderr").read_text()
+    text = read(f"{label}.stdout") + read(f"{label}.stderr")
     found = re.findall(r"^\S+ (\[(?:WARN|ERROR)\] .*)$", text, re.M)
     # the first start in an empty data_dir, and what fails without a network
-    return [line for line in found if not re.search(r"existing server metadata|Failed to check for updates|couldn't join|Join cluster failed", line)]
+    return [line for line in found if not re.search(r"existing server metadata|Failed to check for updates|couldn't join|Join cluster failed|agent\.proxycfg", line)]
 
 
 base, known = config("base"), problems("base")
@@ -112,12 +133,11 @@ for path in sorted(cfg.iterdir()):
         if (raw / f"{run}.code").exists():
             lines += [f"## {title}", "exit " + (raw / f"{run}.code").read_text().strip()]
             for stream in ("stdout", "stderr"):
-                text = (raw / f"{run}.{stream}").read_text()
-                lines += [f"{stream}: {line}".rstrip() for line in output(text)]
+                lines += [f"{stream}: {line}".rstrip() for line in output(read(f"{run}.{stream}"))]
         elif (raw / f"{run}.self").exists():
             got = config(run)
             lines += [f"## {title}", "running"]
             lines += [f"{k} = {got.get(k, 'absent')}" for k in sorted(base.keys() | got.keys()) if base.get(k) != got.get(k)]
             lines += [line for line in problems(run) if line not in known]
-    (out / f"{path.stem}.txt").write_text("\n".join(lines) + "\n")
+    (out / f"{path.stem}.txt").write_text("\n".join(map(printable, lines)) + "\n")
 P

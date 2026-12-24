@@ -1,0 +1,15 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/bool-float.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'leave_on_terminate' expected type 'bool', got unconvertible type 'float64'
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/bool-float.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'leave_on_terminate' expected type 'bool', got unconvertible type 'float64'
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'leave_on_terminate' expected type 'bool', got unconvertible type 'float64'

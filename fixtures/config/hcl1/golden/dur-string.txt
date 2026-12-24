@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+SessionTTLMin = "5s"
+## agent, -hcl
+running
+SessionTTLMin = "5s"
