@@ -8,6 +8,7 @@
 mod config;
 mod error;
 mod flags;
+mod hcl1;
 mod keys;
 mod merge;
 mod runtime;

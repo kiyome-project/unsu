@@ -3,30 +3,9 @@
 
 mod common;
 
-use std::time::Duration;
-
-use common::{golden, sources_from_cmd};
-use kiyome_gotypes::duration::format_go;
-use serde_json::{Value, json};
-use unsu_config::{Config, Format, Source, Sources, load};
-
-/// The `DebugConfig` field `name` of `c`, as in a `.fields` file.
-fn field(c: &Config, name: &str) -> Value {
-    match name {
-        "Datacenter" => json!(c.datacenter),
-        "NodeName" => json!(c.node_name),
-        "RetryJoinLAN" => json!(c.retry_join),
-        "ServerPort" => json!(c.ports.server),
-        "DNSPort" => json!(c.ports.dns),
-        "SerfPortLAN" => json!(c.ports.serf_lan),
-        "NodeMeta" => json!(c.node_meta),
-        "LeaveOnTerm" => json!(c.leave_on_terminate),
-        "SessionTTLMin" => json!(format_go(c.session_ttl_min.unwrap_or(Duration::ZERO))),
-        "RetryJoinIntervalLAN" => json!(format_go(c.retry_interval)),
-        "RetryJoinMaxAttemptsLAN" => json!(c.retry_max),
-        other => panic!("field {other} is not mapped"),
-    }
-}
+use common::{field, golden, sources_from_cmd};
+use serde_json::Value;
+use unsu_config::{Format, Source, Sources, load};
 
 // req: AGT-001
 #[test]

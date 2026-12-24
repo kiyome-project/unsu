@@ -9,12 +9,13 @@ use hcl::template::{Element, Template};
 use zeroize::Zeroizing;
 
 use crate::error::ConfigError;
+use crate::hcl1::split_attributes;
 use crate::merge::{Lists, merge};
 
 /// The deepest a tree may nest, counting blocks and block labels (ARC-6:
 /// each HCL label adds a level, and the parser does not limit labels).
 // ruling: unsu limit, review of task 8 (I3); the parsers stop near 64 (HCL) and 128 (JSON) on their own.
-const MAX_DEPTH: usize = 64;
+pub(crate) const MAX_DEPTH: usize = 64;
 
 /// A config object.
 pub(crate) type Map = BTreeMap<String, Node>;
@@ -85,21 +86,24 @@ fn from_json(v: serde_json::Value) -> Option<Node> {
 }
 
 /// `text` as an HCL body. Attribute values must be literals (ruling
-/// M4c-Q52); a repeated block merges into the earlier one. A duplicate
-/// attribute is a parse error (ruling M4c-Q41).
+/// M4c-Q52); a repeated block merges into the earlier one, and of a duplicate
+/// attribute the later value counts (config.md §3).
 pub(crate) fn parse_hcl(text: &str, name: &str) -> Result<Map, ConfigError> {
-    // ruling: M4c-Q41, hcl-rs is HCL2: HCL1 forms (several attributes on one
-    // line, a duplicate attribute) are refused here until M4d adds HCL1 compatibility.
-    let body = hcl::parse(text).map_err(|e| ConfigError::Parse {
+    // ruling: M4c-Q41, hcl-rs is HCL2 and refuses the HCL1 forms.
+    let (text, lines) = split_attributes(text);
+    let body = hcl::parse(&text).map_err(|e| ConfigError::Parse {
         source_name: name.to_owned(),
         // Position only: the parser's text quotes the input line.
         // unsu text, as for JSON.
         detail: match &e {
-            hcl::Error::Parse(p) => format!(
-                "syntax error at line {}, column {}",
-                p.location().line(),
-                p.location().column()
-            ),
+            hcl::Error::Parse(p) => {
+                let (line, column) = (p.location().line(), p.location().column());
+                format!(
+                    "syntax error at line {}, column {}",
+                    lines.original(line),
+                    lines.column(line, column)
+                )
+            }
             _ => "syntax error".to_owned(),
         },
     })?;
