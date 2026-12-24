@@ -245,8 +245,9 @@
 //!   fail the build. A state over the ceiling, or a build that fails for another reason, such as a
 //!   full disk, logs an ERROR (`snapshot not built`) per threshold of entries, keeps the pair before
 //!   it, if there is one, and is tried again. Only when the failed pair's files cannot be removed (a
-//!   file system remounted read-only), Raft stops on that server, and only that ERROR shows it: no
-//!   halt reason is set. A user save (`0x05`) of a state over the ceiling fails.
+//!   file system remounted read-only), Raft stops on that server, without a halt reason, and the
+//!   node has to exit ([`ServerNode::fatal`]). A user save (`0x05`) of a state over the ceiling
+//!   fails.
 //! - **Installs hold the state in memory** (rulings M4d-Q75, Q101). Only builds, sends and saves
 //!   stream. A server that receives a snapshot or a user restore still needs memory for the archive
 //!   and the decoded state, and so does one that starts from its own pair: a server can build a

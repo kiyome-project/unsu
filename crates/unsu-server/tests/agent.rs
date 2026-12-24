@@ -569,3 +569,59 @@ fn a_halt_reaches_fatal() -> Result {
     }
     Ok(())
 }
+
+// req: RFT-004, FSM-2
+#[test]
+fn a_raft_that_stops_on_its_own_reaches_fatal() -> Result {
+    let mut sim = sim(60);
+    let opts = NodeOpts {
+        hcl: "raft_snapshot_threshold = 10".into(),
+        ..nodes(1)
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    sim.client("test", async move {
+        up(&c).await?;
+        let node = c.node(1).unwrap();
+        // Directories where the next pairs go: a pair that can neither be written nor removed
+        // stops Raft (lib.rs, "State size").
+        for n in 0..100 {
+            std::fs::create_dir(c.snapshots(1).join(format!("{n:020}.snap.tmp")))?;
+        }
+        let mut fatal = node.fatal();
+        for n in 0..20 {
+            // The last ones find Raft gone.
+            let _ = node
+                .server()
+                .propose(kv_set(&format!("k{n}"), b"v".to_vec()))
+                .await;
+        }
+        tokio::time::timeout(S, fatal.wait_for(Option::is_some)).await??;
+        assert_eq!(node.server().halted(), None);
+        let reason = fatal.borrow().clone().unwrap();
+        assert!(reason.starts_with("Raft stopped: "), "{reason}");
+        // The shutdown that follows keeps the reason.
+        drop(node);
+        c.shutdown_node(1, false).await?;
+        assert_eq!(fatal.borrow().as_deref(), Some(&*reason));
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004
+#[test]
+fn an_ordered_shutdown_is_not_fatal() -> Result {
+    for leave in [true, false] {
+        let mut sim = sim(60);
+        let c = Cluster::start_nodes(&mut sim, &nodes(3));
+        sim.client("test", async move {
+            let (l, _) = up(&c).await?;
+            let fatal = c.node(l).unwrap().fatal();
+            c.shutdown_node(l, leave).await?;
+            assert_eq!(*fatal.borrow(), None, "leave: {leave}");
+            Ok(())
+        });
+        sim.run()?;
+    }
+    Ok(())
+}

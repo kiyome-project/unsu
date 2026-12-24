@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use kiyome_core::{Env, IdGen, ShutdownError, Supervisor};
 use kiyome_gossip::Transport;
+use kiyome_raft::openraft::error::Fatal;
 use kiyome_rpc::Net;
 use tokio::sync::watch;
 use tracing::{error, warn};
@@ -19,7 +20,6 @@ use crate::health;
 use crate::join::retry_join;
 use crate::leader::{LeaderCtx, LeaderState, Members, REVOKE_GRACE, leader_loop};
 use crate::propose::ProposeError;
-use crate::raft::HaltCell;
 use crate::server::{Bootstrap, Server, ServerOptions, StartError};
 
 /// How long each supervisor step of [`ServerNode::shutdown`] waits (unsu value): one second
@@ -96,19 +96,28 @@ impl NodeOptions {
     }
 }
 
-/// The channel of [`ServerNode::fatal`], told of a halt by a task on `root`, which stops last, so a
-/// halt during a shutdown counts too (ruling M4d-Q106).
-fn fatal_on_halt(root: &Supervisor, halt: HaltCell) -> Arc<watch::Sender<Option<String>>> {
+/// The channel of [`ServerNode::fatal`], told by a task on `root` when Raft stops other than by
+/// [`Server::shutdown`], as it does after every halt (ruling M4d-Q106). `root` stops last, so
+/// during a shutdown too.
+fn fatal_on_stop(root: &Supervisor, server: &Server) -> Arc<watch::Sender<Option<String>>> {
     let fatal = Arc::new(watch::Sender::new(None));
-    let tx = Arc::clone(&fatal);
+    let (tx, halt) = (Arc::clone(&fatal), server.0.halt.clone());
+    let mut raft = server.metrics();
     drop(root.spawn(|stop| async move {
-        let mut halted = halt.watch();
-        drop(stop.run_until_cancelled(halted.wait_for(|h| *h)).await);
-        if let Some(reason) = halt.get() {
-            let e = ProposeError::Halted(reason.to_owned());
-            error!("{e}");
-            tx.send_replace(Some(e.to_string()));
-        }
+        let ended = raft.wait_for(|m| m.running_state.is_err());
+        drop(stop.run_until_cancelled(ended).await);
+        // A core that panics says nothing, but its sender is gone.
+        let gone = raft.has_changed().is_err();
+        let why = match (halt.get(), &raft.borrow().running_state) {
+            (Some(reason), _) => ProposeError::Halted(reason.to_owned()).to_string(),
+            (None, Err(Fatal::Stopped)) => return,
+            // unsu texts
+            (None, Err(e)) => format!("Raft stopped: {e}"),
+            (None, Ok(())) if gone => format!("Raft stopped: {}", Fatal::<u128>::Panicked),
+            (None, Ok(())) => return,
+        };
+        error!("{why}");
+        tx.send_replace(Some(why));
     }));
     fatal
 }
@@ -226,7 +235,7 @@ impl<T: Transport> ServerNode<T> {
             }));
         }
         let join = root.child("join");
-        let fatal = fatal_on_halt(&root, server.0.halt.clone());
+        let fatal = fatal_on_stop(&root, &server);
         let attempts = Arc::new(AtomicU64::new(0));
         if !opts.retry_join.is_empty() {
             let (pool, clock) = (Arc::clone(membership.lan()), Arc::clone(env.clock()));
@@ -271,8 +280,8 @@ impl<T: Transport> ServerNode<T> {
     }
 
     /// Why the node must exit, once it must: `retry_join` ran out of attempts (`config.md`
-    /// §9.2), or the state machine halted (ruling M4d-Q106), also during
-    /// [`ServerNode::shutdown`]; the reason stays readable after it.
+    /// §9.2), or the state machine halted or Raft stopped otherwise (ruling M4d-Q106), also
+    /// during [`ServerNode::shutdown`]; the reason stays readable after it. A shutdown is none.
     #[must_use]
     pub fn fatal(&self) -> watch::Receiver<Option<String>> {
         self.0.fatal.subscribe()
