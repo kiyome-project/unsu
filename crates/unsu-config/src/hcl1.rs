@@ -252,7 +252,12 @@ impl<'a> Reader<'a> {
         };
         i64::from_str_radix(&format!("{sign}{digits}"), radix)
             .map(Node::Int)
-            .or_else(|_| fault(start, "not a 64-bit integer"))
+            .or_else(|_| {
+                if radix == 8 && digits.contains(['8', '9']) {
+                    return fault(start, "not an octal number");
+                }
+                fault(start, "not a 64-bit integer")
+            })
     }
 
     /// §3.2, "Strings". Between `${` and its `}` the text stays as written, quotes and line
@@ -407,6 +412,7 @@ fn add(map: &mut Map, name: String, value: Node) -> bool {
             let earlier = std::mem::replace(first, Node::List(Vec::new()));
             *first = Node::List(vec![earlier, later]);
         }
+        // An empty list too, by unsu's own choice: §3.1 has it add and remove nothing.
         (first @ Node::Map(_), Node::List(mut later))
             if later.iter().all(|n| matches!(n, Node::Map(_))) =>
         {
@@ -462,6 +468,9 @@ mod tests {
             ("a=[", ","),
             ("a=", "["),
             ("a", "\n"),
+            ("", "a=[1]\n"),
+            ("", "a{}\n"),
+            ("a{}", "a=[{}]\n"),
         ] {
             let mut text = String::with_capacity(size);
             text.push_str(start);
@@ -471,9 +480,9 @@ mod tests {
                 fault.show(&text);
             }
             let took = began.elapsed();
-            // A quadratic pass takes hours.
+            // A quadratic pass takes minutes.
             assert!(
-                took < Duration::from_secs(300),
+                took < Duration::from_secs(30),
                 "{start:?} {part:?}: {took:?}"
             );
         }

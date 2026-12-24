@@ -88,7 +88,15 @@ fn json(text: &str, name: &str, strict: bool) -> Result<Map, ConfigError> {
             } else {
                 "syntax error"
             };
-            let detail = format!("{what} at line {}, column {}", e.line(), e.column());
+            // `serde_json` counts the bytes up to the wrong one, 0 behind a line end.
+            let line = text.split('\n').nth(e.line().saturating_sub(1));
+            let column = line
+                .unwrap_or_default()
+                .char_indices()
+                .take_while(|(i, _)| *i < e.column())
+                .count()
+                .max(1);
+            let detail = format!("{what} at line {}, column {column}", e.line());
             refused(name, detail)
         })?;
     match node {

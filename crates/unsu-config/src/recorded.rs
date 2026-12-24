@@ -28,10 +28,21 @@ const NOT_READ: [&str; 11] = [
     "Telemetry.PrometheusOpts.Name",
 ];
 
+/// What unsu does with a case where it differs from Consul.
+enum Unsu {
+    Refused,
+    /// Read without a look at the part that Consul refuses.
+    Accepted,
+    /// Read as these fields, a JSON object in the form of [`fields`].
+    Fields(&'static str),
+}
+use Unsu::{Accepted, Fields, Refused};
+
 /// The cases where unsu differs on purpose, by reason. Each must differ.
-const DIFFERENT: &[(&str, &[&str])] = &[
+const DIFFERENT: &[(&str, Unsu, &[&str])] = &[
     (
         "Q121: HCL that starts with `{` is strict JSON, without `null` and repeated names",
+        Refused,
         &[
             "braces-close-twice",
             "braces-comma-list-last",
@@ -53,15 +64,23 @@ const DIFFERENT: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "The same: `\\/` and a surrogate pair are JSON, although Consul refuses them there",
-        &["braces-string-surrogate", "file-json-escape"],
+        "The same: a surrogate pair is JSON, although Consul refuses it there",
+        Fields(r#"{"Logging.SyslogFacility": "\ud83d\ude00"}"#),
+        &["braces-string-surrogate"],
+    ),
+    (
+        "The same: `\\/` is JSON, although Consul refuses it there",
+        Fields(r#"{"Logging.SyslogFacility": "a/b\u00e9"}"#),
+        &["file-json-escape"],
     ),
     (
         "Q121: nothing after the last `=` of a file",
+        Refused,
         &["form-no-value", "form-no-value-dup", "form-no-value-last"],
     ),
     (
         "Q121: two scalars of another kind",
+        Refused,
         &[
             "mixed-float-int",
             "mixed-int-number-string",
@@ -73,6 +92,7 @@ const DIFFERENT: &[(&str, &[&str])] = &[
     ),
     (
         "Q121: a fraction or an overflow for an integer key",
+        Refused,
         &[
             "braces-float",
             "form-float-fraction",
@@ -89,6 +109,7 @@ const DIFFERENT: &[(&str, &[&str])] = &[
     ),
     (
         "Q121: the depth limit, 64 and in JSON 128. Consul refuses the name",
+        Refused,
         &[
             "braces-nested-lists",
             "json-nest-lists-9999",
@@ -102,6 +123,7 @@ const DIFFERENT: &[(&str, &[&str])] = &[
     ),
     (
         "Keys that unsu does not know",
+        Refused,
         &[
             "list-start-join",
             "list-start-join-once",
@@ -110,6 +132,7 @@ const DIFFERENT: &[(&str, &[&str])] = &[
     ),
     (
         "unsu does not read what a service holds, so it does not check it",
+        Accepted,
         &[
             "label-service",
             "label-service-name",
@@ -122,17 +145,24 @@ const DIFFERENT: &[(&str, &[&str])] = &[
     ),
     (
         "The same: the `service` of two files is merged, not a list",
-        &["two-service", "two-service-same-name"],
+        Fields(r#"{"Services": {"name": "b"}}"#),
+        &["two-service"],
+    ),
+    (
+        "The same, with one name",
+        Fields(r#"{"Services": {"name": "a", "port": 1001}}"#),
+        &["two-service-same-name"],
     ),
     (
         "Own: a block with and without a label gives two objects, which no key that unsu reads takes",
+        Accepted,
         &["opaque-label-then-plain", "opaque-plain-then-label"],
     ),
     (
-        "Own: a negative count of logs is out of range, and a negative duration is 0",
+        "Own: a negative count of logs is out of range",
+        Refused,
         &[
             "braces-minus",
-            "dur-string-negative",
             "file-json-true",
             "form-minus",
             "num-int-int64-min",
@@ -141,15 +171,23 @@ const DIFFERENT: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "Own: a negative `session_ttl_min` counts as unset",
+        Fields("{}"),
+        &["dur-string-negative"],
+    ),
+    (
         "Own: an escape for a byte above 0x7f is refused, as §3.2 leaves its value open",
+        Refused,
         &["str-esc-octal-high", "str-esc-x-high"],
     ),
     (
         "Own: a JSON file with a byte that is not UTF-8 or half a surrogate pair is refused; Consul reads U+FFFD",
+        Refused,
         &["json-string-escapes-all", "json-string-invalid-utf8"],
     ),
     (
         "Own: an integer in a JSON file is exact, not rounded to a float",
+        Fields(r#"{"RaftTrailingLogs": 9007199254740993}"#),
         &["json-num-large-int"],
     ),
 ];
@@ -231,7 +269,7 @@ fn runs(golden: &str) -> Vec<Run> {
 }
 
 /// The recorder's command line with `sources` (`start` in `record.sh`).
-fn load(sources: Vec<Source>) -> Result<BTreeMap<String, Value>, String> {
+fn load_all(sources: Vec<Source>) -> Result<BTreeMap<String, Value>, String> {
     let s = Sources {
         flags: Flags {
             server: Some(true),
@@ -248,6 +286,16 @@ fn load(sources: Vec<Source>) -> Result<BTreeMap<String, Value>, String> {
     let (tree, mut report) = merged(&s).map_err(|e| e.to_string())?;
     let config = config::build(tree.clone(), false, &mut report.warnings);
     Ok(fields(&config.map_err(|e| e.to_string())?, &tree))
+}
+
+/// As [`load_all`], but the fields alone that differ from `base`.
+fn load(
+    sources: Vec<Source>,
+    base: &BTreeMap<String, Value>,
+) -> Result<BTreeMap<String, Value>, String> {
+    let mut fields = load_all(sources)?;
+    fields.retain(|k, v| base.get(k) != Some(v));
+    Ok(fields)
 }
 
 fn at<'a>(tree: &'a Map, path: &str) -> Option<&'a Node> {
@@ -402,7 +450,6 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
 fn difference(
     run: &Run,
     got: &Result<BTreeMap<String, Value>, String>,
-    base: &BTreeMap<String, Value>,
     unread: &mut BTreeSet<String>,
 ) -> Option<(String, bool)> {
     match (run.status.as_str(), got) {
@@ -421,9 +468,7 @@ fn difference(
                     want.insert(name.to_owned(), if services { plain(v) } else { v });
                 }
             }
-            let mut got = got.clone();
-            got.retain(|k, v| base.get(k) != Some(v));
-            (got != want).then(|| (format!("got {got:?}, want {want:?}"), false))
+            (*got != want).then(|| (format!("got {got:?}, want {want:?}"), false))
         }
         (_, Ok(_)) => Some(("accepted".to_owned(), false)),
         (_, Err(e)) => {
@@ -441,13 +486,8 @@ fn difference(
     }
 }
 
-/// `found` against `table`: a case missing in the table, and an entry that is not needed.
-fn compare(found: &BTreeMap<String, String>, table: &[(&str, &[&str])], problems: &mut String) {
-    let known: BTreeSet<&str> = table
-        .iter()
-        .flat_map(|(_, cases)| *cases)
-        .copied()
-        .collect();
+/// `found` against the cases of a table: one missing in it, and one that is not needed.
+fn compare(found: &BTreeMap<String, String>, known: BTreeSet<&str>, problems: &mut String) {
     for (case, how) in found {
         if !known.contains(case.as_str()) {
             problems.extend([case, ": ", how, "\n"]);
@@ -464,9 +504,10 @@ fn compare(found: &BTreeMap<String, String>, table: &[(&str, &[&str])], problems
 #[test]
 fn every_recorded_case_agrees() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/config/hcl1");
-    let base = load(Vec::new()).unwrap();
+    let base = load_all(Vec::new()).unwrap();
     let (mut different, mut elsewhere) = (BTreeMap::new(), BTreeMap::new());
     let mut unread = BTreeSet::new();
+    let mut problems = String::new();
     let mut cases = 0;
     for entry in std::fs::read_dir(dir.join("golden")).unwrap() {
         let golden = entry.unwrap().path();
@@ -494,8 +535,21 @@ fn every_recorded_case_agrees() {
                 }
                 other => panic!("{case}: {other}"),
             };
-            let got = load(sources);
-            if let Some((how, position)) = difference(&run, &got, &base, &mut unread) {
+            let got = load(sources, &base);
+            if let Some((_, unsu, _)) = DIFFERENT.iter().find(|(.., c)| c.contains(&case)) {
+                let as_stated = match (unsu, &got) {
+                    (Refused, Err(_)) | (Accepted, Ok(_)) => true,
+                    (Fields(f), Ok(got)) => {
+                        *got == serde_json::from_str::<BTreeMap<_, _>>(f).unwrap()
+                    }
+                    _ => false,
+                };
+                if !as_stated {
+                    let got = format!("{got:?}");
+                    problems.extend([case, ": the table states another outcome than ", &got, "\n"]);
+                }
+            }
+            if let Some((how, position)) = difference(&run, &got, &mut unread) {
                 let list = if position {
                     &mut elsewhere
                 } else {
@@ -506,10 +560,11 @@ fn every_recorded_case_agrees() {
         }
     }
     assert_eq!(cases, 872);
-    let mut problems = String::new();
-    compare(&different, DIFFERENT, &mut problems);
+    let known = DIFFERENT.iter().flat_map(|(.., cases)| *cases).copied();
+    compare(&different, known.collect(), &mut problems);
     problems += "-- positions\n";
-    compare(&elsewhere, ELSEWHERE, &mut problems);
+    let known = ELSEWHERE.iter().flat_map(|(_, cases)| *cases).copied();
+    compare(&elsewhere, known.collect(), &mut problems);
     assert_eq!(problems, "-- positions\n", "{problems}");
     assert_eq!(unread, NOT_READ.map(str::to_owned).into());
 }

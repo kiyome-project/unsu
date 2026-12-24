@@ -217,7 +217,7 @@ fn non_regular_file_is_refused() {
 fn oversized_file_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("big.json");
-    let cap = 16 << 20;
+    let cap = 4 << 20;
     let mut text = " ".repeat(cap - 1);
     text.insert(0, '{');
     text.push('}');
@@ -229,7 +229,7 @@ fn oversized_file_is_refused() {
     assert_eq!(
         load(&s).unwrap_err().to_string(),
         format!(
-            "Error reading {}: larger than 16777216 bytes",
+            "Error reading {}: larger than 4194304 bytes",
             path.display()
         )
     );

@@ -91,6 +91,12 @@ fn duplicate_attribute_keeps_the_later_value() {
         dup.warnings
     );
 
+    // An empty list adds and removes nothing, behind an object too (unsu's own reading).
+    let c = load(&hcl("tls { defaults { ca_file = \"/a\" } } tls = []"))
+        .unwrap()
+        .config;
+    assert_eq!(c.tls.defaults.ca_file.unwrap().to_str(), Some("/a"));
+
     // One name in two blocks is no duplicate.
     let c = load(&server_hcl(
         "tls { defaults { ca_file = \"/a\" } internal_rpc { ca_file = \"/b\" ca_file = \"/c\" } }",
@@ -116,6 +122,18 @@ fn errors_name_line_and_column() {
             "{text}"
         );
     }
+    // Characters, not bytes, and never column 0.
+    for (text, line, column) in [("{\"é\": é}", 1, 7), ("{\n", 2, 1)] {
+        assert_eq!(
+            err(&hcl(text)),
+            format!("failed to parse -hcl: syntax error at line {line}, column {column}"),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        err(&hcl("ports { dns = 08600 }")),
+        "failed to parse -hcl: not an octal number at line 1, column 15"
+    );
     // ruling: M4d-Q121, strict JSON.
     for text in ["{\"ui\": null}", "{\"ui\":0,\"ui\":1}"] {
         let e = err(&hcl(text));
