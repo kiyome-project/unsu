@@ -36,7 +36,7 @@ Policy (D-11):
 | Mux | yamux | 0.14.1 |
 | Serialization | serde / serde_json / serde_with / serde_path_to_error | 1.0.230 / 1.0.154 / 3.24.0 / 0.1.20 |
 | msgpack | shared in-house codec (ronin ADR-0013) | — |
-| HCL (agent config, ACL rules, config entries) | hcl-rs / hcl-edit | 0.19.9 / 0.9.8 |
+| HCL (agent config, ACL rules, config entries) | in-house HCL1 reader, `crates/unsu-config/src/hcl1.rs` (M4d-Q121): hcl-rs reads HCL2, which takes some HCL1 files for something else | — |
 | Templates (UI) | askama | 0.16.1 |
 | Asset embed | rust-embed | 8.13.0 |
 | CLI | clap / comfy-table / owo-colors / rpassword | 4.6.7 / 8.0.1 / 4.4.0 / 7.5.4 |

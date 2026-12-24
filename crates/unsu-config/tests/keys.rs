@@ -72,19 +72,37 @@ fn wrong_type_names_the_path() {
     }
 }
 
-// req: AGT-001
+// req: AGT-001, SEC-004
 #[test]
-fn mixed_case_key_is_ignored_with_a_warning() {
-    let loaded = load(&hcl("DataCenter = \"x\"")).unwrap();
-    assert_eq!(loaded.config.datacenter, "dc1");
-    let named: Vec<_> = loaded
-        .warnings
-        .iter()
-        .filter(|w| w.contains("DataCenter"))
-        .collect();
-    assert_eq!(named.len(), 1, "{:?}", loaded.warnings);
-    let loaded = load(&hcl("Ports {\n  DNS = 1\n}")).unwrap();
-    assert_eq!(loaded.config.ports.dns, 8600);
+fn a_key_counts_in_any_case() {
+    // ruling: M4d-Q121, config.md §3.1, "Upper and lower case of names".
+    let loaded = load(&hcl(
+        "Verify_Incoming = true\nTLS {\n  Internal_RPC {\n    Key_File = \"/k\"\n  }\n}\nACL {\n  Enabled = true\n}",
+    ))
+    .unwrap();
+    assert!(loaded.config.acl_enabled);
+    let rpc = loaded.config.tls.internal_rpc;
+    assert!(rpc.verify_incoming);
+    assert_eq!(rpc.key_file.unwrap().to_str(), Some("/k"));
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+
+    for (fragment, path) in [
+        // Two spellings of one key.
+        ("tls {}\nTLS {}", "TLS"),
+        ("Server = true\nSERVER = true", "Server"),
+        (
+            "acl {\n  enabled = true\n  Enabled = false\n}",
+            "acl.Enabled",
+        ),
+        ("Foo = 1", "Foo"),
+        ("Ports {\n  Foo = 1\n}", "ports.Foo"),
+    ] {
+        assert_eq!(
+            err(&hcl(fragment)),
+            format!("invalid config key {path}"),
+            "{fragment}"
+        );
+    }
 }
 
 // req: AGT-001
@@ -124,45 +142,5 @@ fn dotted_key_is_rejected() {
         let mut s = hcl("");
         s.sources = vec![unsu_config::Source::File(file)];
         assert_eq!(err(&s), format!("invalid config key {path}"), "{json}");
-    }
-}
-
-// req: AGT-001, SEC-004
-#[test]
-fn mixed_case_security_key_is_refused() {
-    // ruling: M4c-Q23 (amended). Ignoring these would drop a security
-    // setting with only a warning.
-    for (fragment, path) in [
-        ("Verify_Incoming = true", "Verify_Incoming"),
-        ("VERIFY_server_hostname = true", "VERIFY_server_hostname"),
-        ("Encrypt = \"unsu-test-key-not-a-secret-00003\"", "Encrypt"),
-        ("Encrypt_Verify_Incoming = false", "Encrypt_Verify_Incoming"),
-        ("CA_File = \"/x\"", "CA_File"),
-        (
-            "TLS {\n  defaults {\n    verify_incoming = true\n  }\n}",
-            "TLS",
-        ),
-        (
-            "tls {\n  Internal_RPC {\n    verify_incoming = true\n  }\n}",
-            "tls.Internal_RPC",
-        ),
-        (
-            "tls {\n  defaults {\n    Key_File = \"/x\"\n  }\n}",
-            "tls.defaults.Key_File",
-        ),
-        // ruling: M4c-Q75 (amended): an ignored ACL key would start the server open.
-        ("ACL {\n  enabled = true\n}", "ACL"),
-        ("acl {\n  Enabled = true\n}", "acl.Enabled"),
-        (
-            "acl {\n  Default_Policy = \"deny\"\n}",
-            "acl.Default_Policy",
-        ),
-    ] {
-        let e = err(&hcl(fragment));
-        assert_eq!(
-            e,
-            format!("config key {path} is refused: security keys are case-sensitive"),
-            "{fragment}"
-        );
     }
 }

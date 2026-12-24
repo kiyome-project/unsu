@@ -12,6 +12,9 @@ mod flags;
 mod hcl1;
 mod keys;
 mod merge;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+mod recorded;
 mod runtime;
 mod secret;
 mod tls;
@@ -96,6 +99,17 @@ pub struct Loaded {
 /// # Errors
 /// The first problem found, as [`ConfigError`].
 pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
+    let (tree, mut report) = merged(s)?;
+    let config = config::build(tree, s.flags.dev, &mut report.warnings)?;
+    Ok(Loaded {
+        config,
+        warnings: report.warnings,
+        ignored: report.ignored.into_iter().collect(),
+    })
+}
+
+/// The sources of `s`, each key-checked, as one tree.
+fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
     let mut report = Report::default();
     let mut tree = if s.flags.dev {
         flags::dev_defaults()
@@ -136,12 +150,7 @@ pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
             add(tree::parse_hcl(text, "-hcl")?, Lists::Append, &mut report)?;
         }
     }
-    let config = config::build(tree, s.flags.dev, &mut report.warnings)?;
-    Ok(Loaded {
-        config,
-        warnings: report.warnings,
-        ignored: report.ignored.into_iter().collect(),
-    })
+    Ok((tree, report))
 }
 
 /// The format of `path`: `forced`, else by extension (config.md §3).

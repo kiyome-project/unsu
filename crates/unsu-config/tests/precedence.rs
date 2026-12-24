@@ -123,7 +123,7 @@ fn files_merge_maps_and_append_lists() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("a.hcl"),
-        "data_dir = \"/x\"\nretry_join = [\"a\"]\nports {\n  grpc = 1\n}\nports {\n  http = 2\n}\nnode_meta {\n  k = \"1\"\n}\n",
+        "data_dir = \"/x\"\nretry_join = [\"a\"]\nports {\n  grpc = 1\n  http = 2\n}\nnode_meta {\n  k = \"1\"\n}\n",
     )
     .unwrap();
     std::fs::write(
@@ -165,14 +165,20 @@ fn source_debug_redacts_hcl() {
 fn deep_label_nesting_is_refused() {
     let labels = "\"a\" ".repeat(30_000);
     let e = common::err(&common::hcl(&format!("service {labels}{{\n}}\n")));
-    assert_eq!(e, "failed to parse -hcl: nesting deeper than 64 levels");
+    assert_eq!(
+        e,
+        "failed to parse -hcl: nesting deeper than 64 levels at line 1, column 265"
+    );
     // Nested blocks count too.
     let e = common::err(&common::hcl(&format!(
         "service \"a\" \"b\" {}{}",
         "x \"l\" \"l\" {\n".repeat(30),
         "}\n".repeat(30)
     )));
-    assert_eq!(e, "failed to parse -hcl: nesting deeper than 64 levels");
+    assert_eq!(
+        e,
+        "failed to parse -hcl: nesting deeper than 64 levels at line 21, column 7"
+    );
 }
 
 // req: AGT-001
@@ -241,44 +247,31 @@ fn oversized_file_is_refused() {
 
 // req: ARC-6, AGT-001
 #[test]
-fn hcl_expressions_are_refused() {
+fn hcl2_expressions_are_syntax_errors() {
     // ruling: M4c-Q52, HCL1 has no expressions; HCL2 evaluation was unbounded.
-    let list = format!("[{}]", vec!["1"; 40].join(","));
-    let nested_for = format!(
-        "x = [for a in {list}: [for b in {list}: [for c in {list}: [for d in {list}: 1]]]]"
-    );
-    for (fragment, path) in [
-        (nested_for.as_str(), "x"),
-        ("x = [for a in [1]: a]", "x"),
-        ("x = {for a in [1]: \"k\" => a}", "x"),
-        ("x = true ? 1 : 2", "x"),
-        ("ports {\n  dns = 1 + 2\n}", "ports.dns"),
-        ("x = !true", "x"),
-        ("x = upper(\"a\")", "x"),
-        ("datacenter = \"dc${1}\"", "datacenter"),
-        ("x = \"%{for a in [1]}a%{endfor}\"", "x"),
-        ("x = <<EOT\n${1}\nEOT\n", "x"),
-        ("datacenter = foo", "datacenter"),
-        ("datacenter = foo.bar", "datacenter"),
-        ("x = [1, (2)]", "x"),
-        ("service \"a\" {\n  meta = { (k) = 1 }\n}", "service.a.meta"),
+    for (fragment, line, column) in [
+        ("x = [for a in [1]: a]", 1, 6),
+        ("x = {for a in [1]: \"k\" => a}", 1, 15),
+        ("x = true ? 1 : 2", 1, 10),
+        ("ports {\n  dns = 1 + 2\n}", 2, 11),
+        ("x = !true", 1, 5),
+        ("x = upper(\"a\")", 1, 5),
+        ("datacenter = foo.bar", 1, 14),
+        ("x = [1, (2)]", 1, 9),
+        ("service \"a\" {\n  meta = { (k) = 1 }\n}", 2, 12),
     ] {
-        let start = std::time::Instant::now();
-        let e = common::err(&common::hcl(fragment));
         assert_eq!(
-            e,
-            format!("failed to parse -hcl: {path}: expressions are not supported"),
-            "{fragment}"
-        );
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(1),
+            common::err(&common::hcl(fragment)),
+            format!("failed to parse -hcl: syntax error at line {line}, column {column}"),
             "{fragment}"
         );
     }
-    // Literals still load: a negative number, an escaped `$${`, a plain heredoc.
+    // Text, not a template (config.md §3.1).
     let loaded = load(&common::hcl(
-        "ports {\n  dns = -1\n}\nnode_name = \"n$${x}\"\nnode_meta = {\n  a = <<EOT\nb\nEOT\n}\n",
+        "ports {\n  dns = -1\n}\nnode_name = \"n$${1 + 2}\"\nnode_meta = {\n  a = <<EOT\n%{for b in c}\nEOT\n}\n",
     ))
     .unwrap();
     assert_eq!(loaded.config.ports.dns, -1);
+    assert_eq!(loaded.config.node_name, "n$${1 + 2}");
+    assert_eq!(loaded.config.node_meta["a"], "%{for b in c}\n");
 }

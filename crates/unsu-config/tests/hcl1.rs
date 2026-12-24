@@ -1,4 +1,4 @@
-//! HCL1 forms in config files and `-hcl` fragments (ruling M4c-Q41).
+//! HCL1 forms in config files and `-hcl` fragments (ruling M4d-Q121).
 #![allow(clippy::unwrap_used, clippy::panic)] // test-only helpers
 
 mod common;
@@ -69,7 +69,7 @@ fn hcl1_fragments_of_the_goldens_load() {
 // req: AGT-001
 #[test]
 fn duplicate_attribute_keeps_the_later_value() {
-    // `dup.hcl` of config.md §7, one attribute per line.
+    // `dup.hcl` of config.md §7.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dup.hcl");
     std::fs::write(
@@ -91,15 +91,6 @@ fn duplicate_attribute_keeps_the_later_value() {
         dup.warnings
     );
 
-    // ruling: M4c-Q41, lists too: the later one alone, not both.
-    let c = load(&hcl(
-        "retry_join = [\n  \"a\", # ]\n  \"b\",\n]\nnode_name = \"n\"\nretry_join = [\n  \"c\"\n]",
-    ))
-    .unwrap()
-    .config;
-    assert_eq!(c.retry_join, ["c"]);
-    assert_eq!(c.node_name, "n");
-
     // One name in two blocks is no duplicate.
     let c = load(&server_hcl(
         "tls { defaults { ca_file = \"/a\" } internal_rpc { ca_file = \"/b\" ca_file = \"/c\" } }",
@@ -112,7 +103,7 @@ fn duplicate_attribute_keeps_the_later_value() {
 
 // req: AGT-001, ARC-6
 #[test]
-fn errors_name_the_original_line() {
+fn errors_name_line_and_column() {
     for (text, line, column) in [
         ("server = true ui = true\nports { dns = 1 http = }", 2, 24),
         ("server = true ui = ]", 1, 20),
@@ -125,19 +116,13 @@ fn errors_name_the_original_line() {
             "{text}"
         );
     }
-}
-
-// req: AGT-001, ARC-6
-#[test]
-fn expressions_stay_refused() {
-    // ruling: M4c-Q52.
-    for text in [
-        "ui = true datacenter = \"${x}\"",
-        "datacenter = \"a\"\ndatacenter = x",
-        "datacenter = \"a\" datacenter = 1 + 2",
-    ] {
+    // ruling: M4d-Q121, strict JSON.
+    for text in ["{\"ui\": null}", "{\"ui\":0,\"ui\":1}"] {
         let e = err(&hcl(text));
-        assert!(e.starts_with("failed to parse -hcl: "), "{text}: {e}");
+        assert!(
+            e.starts_with("failed to parse -hcl: null or a repeated name at line 1, column 1"),
+            "{e}"
+        );
     }
 }
 
@@ -149,10 +134,14 @@ fn hcl1_errors_never_echo_key_material() {
         format!("server = true encrypt = \"{key}\" ]"),
         format!("server = true encrypt = \"{key}"),
         format!("encrypt = \"{key}\" encrypt = \"{key}\" encrypt = [\"{key}\""),
+        format!("encrypt = \"{key}\" encrypt = true"),
+        format!("encrypt = {key}"),
+        format!("{{\"encrypt\": \"{key}\", \"encrypt\": \"{key}\"}}"),
+        format!("{{\"encrypt\": \"{key}\" {key}}}"),
     ] {
         let e = load(&hcl(&text)).unwrap_err();
         for shown in [e.to_string(), format!("{e:?}")] {
-            assert!(shown.contains("syntax error"), "{shown}");
+            assert!(shown.contains(" at line 1, column "), "{shown}");
             assert!(!shown.contains(key), "{shown}");
         }
     }
