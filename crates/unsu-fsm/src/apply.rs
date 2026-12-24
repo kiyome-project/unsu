@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use unsu_state::{Reader, Snapshot, Store, Write, write};
 
+use crate::size::{SavedSize, saved_size, size_after};
 use crate::snapshot::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
 use unsu_structs::{
     AutopilotSetConfigRequest, Coordinates, DeregisterRequest, KVSRequest, PreparedQueryRequest,
@@ -226,12 +227,17 @@ pub struct Fsm {
     pub(crate) store: Store,
     /// Limits a restored archive must stay within.
     pub(crate) restore_limits: RestoreLimits,
+    /// See [`Fsm::saved_size`].
+    pub(crate) size: SavedSize,
 }
 
 impl Default for Fsm {
     fn default() -> Self {
+        let store = Store::default();
         Self {
-            store: Store::default(),
+            // The two small records of an empty state always encode.
+            size: saved_size(&store.snapshot(), u64::MAX).unwrap_or_default(),
+            store,
             restore_limits: DEFAULT_RESTORE_LIMITS,
         }
     }
@@ -261,6 +267,16 @@ impl Fsm {
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
         self.store.snapshot()
+    }
+
+    /// The size of the state as [`saved_size`] counts it with the longest header, tracked entry
+    /// by entry (ruling M4d-Q99).
+    ///
+    /// Replicated semantics, as [`saved_size`]: never corrected at run time, as servers would do
+    /// it at different moments.
+    #[must_use]
+    pub fn saved_size(&self) -> SavedSize {
+        self.size
     }
 
     /// A read handle that sees every later commit.
@@ -303,6 +319,7 @@ impl Fsm {
             M::RaftLogVerifierCheckpoint => return Ok(Applied::None),
             _ => return Err(ApplyError::Unsupported(kind)),
         }
+        let before = self.store.snapshot();
         let mut w = write(&mut self.store, index)?;
         w.set_now(now_unix_nanos);
         match run(kind, &mut w, body)? {
@@ -312,7 +329,14 @@ impl Fsm {
                 errors: Some(_), ..
             })) => Ok(applied),
             applied => {
+                let size = match size_after(self.size, &before, w.state()) {
+                    Ok(size) => size,
+                    // No entry that decodes is known to do this. An object that does not encode
+                    // cannot be saved, so its write is refused, alike on every server.
+                    Err(e) => return Ok(Applied::Error(e.to_string())),
+                };
                 w.commit();
+                self.size = size;
                 Ok(applied)
             }
         }

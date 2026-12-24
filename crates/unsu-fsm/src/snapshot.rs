@@ -19,12 +19,13 @@ use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinErro
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use unsu_state::{
-    KvRead, Restore, Snapshot, StateError, Store, check_copy_bytes, index_records, node_copy_bytes,
-    node_key, node_record, register_copy_bytes, service_copy_bytes,
+    Object, Restore, Snapshot, StateError, Store, index_records, register_copy_bytes,
+    register_record,
 };
-use unsu_structs::{Coordinates, IndexEntry};
+use unsu_structs::{Coordinates, HealthCheck, Node, NodeService};
 
 use crate::apply::{Fsm, MessageType};
+use crate::size::{SavedSize, State, header_len, saved_size};
 
 /// Opaque record types by their place in the persist order (§5): before the
 /// catalog (virtual IPs), after sessions (ACLs), after autopilot (legacy
@@ -297,19 +298,24 @@ pub fn restore_units(kind: u8, raw: &[u8]) -> Result<u64, SnapshotError> {
     Ok(u64::MAX - budget.remaining())
 }
 
-fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, SnapshotError> {
+pub(crate) fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, SnapshotError> {
     kiyome_codec::to_vec_with(value, Options::consul()).map_err(SnapshotError::Encode)
 }
 
 /// Where a save's records go: a `state.bin` (`Vec<u8>`), or the count of its size
-/// ([`SavedSize`]).
-trait Sink {
+/// ([`saved_size`]). `'a` is the state's.
+pub(crate) trait Sink<'a> {
     /// One record of type `kind` holding the msgpack value `raw`.
     fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError>;
 
-    /// The Register records of `snap`: per node, the node's, then one per service and one per
-    /// check, each repeating the node's fields (§6, §8.3).
-    fn registers(&mut self, snap: &Snapshot) -> Result<(), SnapshotError>;
+    /// The Register record of `node`, or of `service` or `check` on it, which repeats the node's
+    /// fields (§6, §8.3).
+    fn register(
+        &mut self,
+        node: &'a Node,
+        service: Option<&NodeService>,
+        check: Option<&HealthCheck>,
+    ) -> Result<(), SnapshotError>;
 
     /// One record of `kind` holding `value`.
     fn put<T: Serialize>(&mut self, kind: MessageType, value: &T) -> Result<(), SnapshotError> {
@@ -317,170 +323,102 @@ trait Sink {
     }
 }
 
-impl Sink for Vec<u8> {
+impl<'a> Sink<'a> for Vec<u8> {
     fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
         StateBin::write_record(self, kind, raw);
         Ok(())
     }
 
-    fn registers(&mut self, snap: &Snapshot) -> Result<(), SnapshotError> {
-        for r in snap.register_records() {
-            self.put(M::Register, &r)?;
-        }
-        Ok(())
+    fn register(
+        &mut self,
+        node: &'a Node,
+        service: Option<&NodeService>,
+        check: Option<&HealthCheck>,
+    ) -> Result<(), SnapshotError> {
+        self.put(M::Register, &register_record(node, service, check))
     }
 }
 
-/// The size of the `state.bin` a save writes: its records' restore units ([`restore_units`])
-/// and its bytes, header included (ruling M4d-Q75).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct SavedSize {
-    /// The sum of the records' [`restore_units`].
-    pub units: u64,
-    /// The length of `state.bin`.
-    pub bytes: u64,
-    /// The bytes of strings a restore of it copies beyond the records' own, which
-    /// [`prepare_restore`] holds to the byte limit too (`unsu_state::register_copy_bytes`;
-    /// rulings M4d-Q76, Q80).
-    pub copies: u64,
-}
-
-fn len(raw: &[u8]) -> u64 {
-    u64::try_from(raw.len()).unwrap_or(u64::MAX)
-}
-
-impl SavedSize {
-    // ruling: M4d-Q75: saturating, so a sum past u64 stays over every limit.
-    fn add(&mut self, units: u64, bytes: u64) {
-        self.units = self.units.saturating_add(units);
-        self.bytes = self.bytes.saturating_add(bytes);
-    }
-
-    /// Whether [`prepare_restore`] under `limits` would refuse the saved state.
-    fn over(&self, limits: RestoreLimits) -> bool {
-        self.units > limits.max_elements || self.bytes.max(self.copies) > limits.archive.state_bin
+/// Sends the record of `o` to `sink`.
+pub(crate) fn put_object<'a, S: Sink<'a>>(
+    o: &Object<'a>,
+    sink: &mut S,
+) -> Result<(), SnapshotError> {
+    match *o {
+        Object::Node(node) => sink.register(node, None, None),
+        Object::Service { node, service } => sink.register(node, Some(service), None),
+        Object::Check { node, check } => sink.register(node, None, Some(check)),
+        Object::Coordinate(c) => sink.put(M::CoordinateBatchUpdate, &[c]),
+        Object::Session(s) => sink.put(M::Session, s),
+        Object::Kv(e) => sink.put(M::Kvs, e),
+        Object::Tombstone(t) => sink.put(M::Tombstone, t),
+        Object::Query(q) => sink.put(M::PreparedQuery, q),
+        Object::Autopilot(a) => sink.put(M::Autopilot, a),
+        Object::Metadata(e) => sink.put(M::SystemMetadata, e),
     }
 }
 
-impl Sink for SavedSize {
-    fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
-        // The type byte, then the value.
-        self.add(restore_units(kind, raw)?, len(raw).saturating_add(1));
-        Ok(())
-    }
-
-    /// Counted without writing the records, which repeat each node's fields once per service
-    /// and check: a service or check record is the node's record with its `nil` `Service` or
-    /// `Check` replaced by the object (§6), so each node is encoded once.
-    fn registers(&mut self, snap: &Snapshot) -> Result<(), SnapshotError> {
-        let kind = M::Register.id();
-        let nil = encode(&None::<()>)?;
-        let nil_elements = restore_units(kind, &nil)?.saturating_sub(1);
-        for n in snap.nodes() {
-            let node = encode(&node_record(n))?;
-            let node_units = restore_units(kind, &node)?;
-            self.raw(kind, &node)?;
-            // Every record carries the node name and ID, so each copies them for the node again.
-            let node_copies = node_copy_bytes(&n.node, &n.id);
-            self.copies = self.copies.saturating_add(node_copies);
-            let key = node_key(&n.node);
-            let services = snap
-                .node_services(&n.node)
-                .map(|s| (service_copy_bytes(&key, s), encode(&**s)));
-            let checks = snap
-                .node_checks(&n.node)
-                .map(|c| (check_copy_bytes(&n.node, &key, c), encode(&**c)));
-            for (copies, object) in services.chain(checks) {
-                let object = object?;
-                self.copies = self
-                    .copies
-                    .saturating_add(node_copies)
-                    .saturating_add(copies);
-                let elements = restore_units(kind, &object)?.saturating_sub(1);
-                let units = node_units
-                    .saturating_sub(nil_elements)
-                    .saturating_add(elements);
-                let bytes = len(&node)
-                    .saturating_sub(len(&nil))
-                    .saturating_add(len(&object));
-                self.add(units, bytes.saturating_add(1));
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Sends the records of `snap` to `sink`, in the order of [`Fsm::save`].
-fn records<S: Sink>(snap: &Snapshot, sink: &mut S) -> Result<(), SnapshotError> {
+/// Sends the records of `state` to `sink`, in the order of [`Fsm::save`].
+pub(crate) fn records<'a, S: Sink<'a>>(
+    state: &'a State,
+    sink: &mut S,
+) -> Result<(), SnapshotError> {
     let opaque = |sink: &mut S, kinds: &[u8]| -> Result<(), SnapshotError> {
         for &kind in kinds {
-            for (_, raw) in snap.opaque_records().filter(|(k, _)| *k == kind) {
+            for (_, raw) in state.opaque_records().filter(|(k, _)| *k == kind) {
                 sink.raw(kind, raw)?;
             }
         }
         Ok(())
     };
     opaque(sink, &BEFORE_CATALOG)?;
-    sink.registers(snap)?;
-    for c in snap.coordinates() {
-        sink.put(M::CoordinateBatchUpdate, &[&**c])?;
+    for node in state.nodes() {
+        put_object(&Object::Node(node), sink)?;
+        for service in state.node_services(&node.node) {
+            put_object(&Object::Service { node, service }, sink)?;
+        }
+        for check in state.node_checks(&node.node) {
+            put_object(&Object::Check { node, check }, sink)?;
+        }
     }
-    for s in snap.sessions() {
-        sink.put(M::Session, &**s)?;
+    for c in state.coordinates() {
+        put_object(&Object::Coordinate(c), sink)?;
+    }
+    for s in state.sessions() {
+        put_object(&Object::Session(s), sink)?;
     }
     opaque(sink, &AFTER_SESSIONS)?;
-    for e in snap.kv_list("").0 {
-        sink.put(M::Kvs, &*e)?;
+    for e in state.kv_entries() {
+        put_object(&Object::Kv(e), sink)?;
     }
-    for t in snap.tombstones() {
-        sink.put(M::Tombstone, &**t)?;
+    for t in state.tombstones() {
+        put_object(&Object::Tombstone(t), sink)?;
     }
-    for q in snap.prepared_queries() {
-        sink.put(M::PreparedQuery, &**q)?;
+    for q in state.prepared_queries() {
+        put_object(&Object::Query(q), sink)?;
     }
-    if let Some(a) = snap.autopilot_config() {
-        sink.put(M::Autopilot, &**a)?;
+    if let Some(a) = state.autopilot_config() {
+        put_object(&Object::Autopilot(a), sink)?;
     }
-    let (early, metadata): (Vec<_>, Vec<_>) = snap
+    let (early, metadata): (Vec<_>, Vec<_>) = state
         .system_metadata_entries()
         .partition(|e| e.key == FEATURE_GATES_STATE);
     for e in early {
-        sink.put(M::SystemMetadata, &**e)?;
+        put_object(&Object::Metadata(e), sink)?;
     }
     opaque(sink, &AFTER_AUTOPILOT)?;
     for e in metadata {
-        sink.put(M::SystemMetadata, &**e)?;
+        put_object(&Object::Metadata(e), sink)?;
     }
-    for e in index_records(snap) {
-        sink.put::<IndexEntry>(M::Index, &e)?;
+    for e in index_records(state) {
+        sink.put(M::Index, &e)?;
     }
     opaque(sink, &AFTER_INDEX)?;
-    if snap.opaque_records().any(|(k, _)| k == CHUNKING) {
+    if state.opaque_records().any(|(k, _)| k == CHUNKING) {
         opaque(sink, &[CHUNKING])
     } else {
         sink.raw(CHUNKING, EMPTY_CHUNKING_STATE)
     }
-}
-
-/// The size of the `state.bin` [`save_snapshot`] writes for `snap` with `LastIndex`
-/// `last_index`, computed in one pass over the stored objects without writing it (ruling
-/// M4d-Q75).
-///
-/// Replicated semantics: every server decides by this size whether a `Restore` entry applies, so
-/// anything that changes it (a newly modelled field or index record, another encoding) needs a
-/// migration plan for mixed-version clusters, as a log-format change does (M4c-Q11).
-///
-/// # Errors
-/// [`SnapshotError::Encode`] if an object does not encode.
-pub fn saved_size(snap: &Snapshot, last_index: u64) -> Result<SavedSize, SnapshotError> {
-    let mut header = Vec::new();
-    StateBin::write_header(&mut header, last_index).map_err(SnapshotError::Encode)?;
-    let mut size = SavedSize {
-        bytes: len(&header),
-        ..SavedSize::default()
-    };
-    records(snap, &mut size)?;
-    Ok(size)
 }
 
 /// [`saved_size`] of `snap` with `LastIndex` `last_index`, refused when it is over `limits`:
@@ -495,7 +433,23 @@ pub fn check_save(
     last_index: u64,
     limits: RestoreLimits,
 ) -> Result<SavedSize, SnapshotError> {
-    let size = saved_size(snap, last_index)?;
+    check_counted(saved_size(snap, u64::MAX)?, last_index, limits)
+}
+
+/// [`check_save`] of a state whose [`saved_size`] with the longest header is `size`.
+///
+/// # Errors
+/// [`SnapshotError::SaveTooLarge`] over `limits`.
+pub fn check_counted(
+    size: SavedSize,
+    last_index: u64,
+    limits: RestoreLimits,
+) -> Result<SavedSize, SnapshotError> {
+    let shorter = header_len(u64::MAX)?.saturating_sub(header_len(last_index)?);
+    let size = SavedSize {
+        bytes: size.bytes.saturating_sub(shorter),
+        ..size
+    };
     if size.over(limits) {
         return Err(SnapshotError::SaveTooLarge {
             units: size.units,
@@ -612,6 +566,7 @@ impl Fsm {
         index: u64,
     ) -> Result<(), SnapshotError> {
         prepared.restore.install(&mut self.store, index)?;
+        self.size = prepared.size;
         Ok(())
     }
 }
@@ -622,6 +577,8 @@ impl Fsm {
 pub struct PreparedRestore {
     restore: Restore,
     meta: SnapshotMeta,
+    /// What the state saves as, with the longest header.
+    size: SavedSize,
 }
 
 impl PreparedRestore {
@@ -638,15 +595,9 @@ impl PreparedRestore {
     /// every server.
     ///
     /// # Errors
-    /// [`SnapshotError::SavesTooLarge`] over `limits`; [`SnapshotError::Encode`] if an object
-    /// does not encode.
+    /// [`SnapshotError::SavesTooLarge`] over `limits`.
     pub fn check_saved(&self, limits: RestoreLimits) -> Result<SavedSize, SnapshotError> {
-        // `Data` is persistent maps, so the clone is cheap; the scratch store is dropped.
-        let snap = self
-            .restore
-            .clone()
-            .install(&mut Store::new(), self.meta.index.max(1))?;
-        let size = saved_size(&snap, u64::MAX)?;
+        let size = self.size;
         if size.over(limits) {
             return Err(SnapshotError::SavesTooLarge {
                 units: size.units,
@@ -661,7 +612,7 @@ impl PreparedRestore {
 }
 
 /// Reads, checks and decodes an archive as [`Fsm::restore_within`] does,
-/// without installing it.
+/// without installing it, and counts what its state saves as.
 ///
 /// # Errors
 /// As [`Fsm::restore`], but for index 0, which only the install refuses.
@@ -702,7 +653,12 @@ pub fn prepare_restore<R: Read>(
         let rec = rec?;
         restore_record(&mut restore, rec.kind, rec.raw, &mut copies)?;
     }
+    // `Data` is persistent maps, so the clone is cheap; the scratch store is dropped.
+    let state = restore
+        .clone()
+        .install(&mut Store::new(), archive.meta.index.max(1))?;
     Ok(PreparedRestore {
+        size: saved_size(&state, u64::MAX)?,
         restore,
         meta: archive.meta,
     })

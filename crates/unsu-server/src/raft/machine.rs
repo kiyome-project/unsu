@@ -43,7 +43,7 @@ use kiyome_snapshot::{Configuration, EndError, Server, check_archive_end};
 use tokio::sync::watch;
 use unsu_fsm::{
     Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
-    check_save, prepare_restore, save_snapshot,
+    check_counted, check_save, prepare_restore, save_snapshot, saved_size,
 };
 use unsu_rpc::{GROUP_LEN, group_hex};
 use unsu_state::INSERTING_NODE;
@@ -235,6 +235,8 @@ struct Captured {
     /// The pair number.
     n: u64,
     snap: unsu_state::Snapshot,
+    /// The size of `snap` as the state machine tracked it.
+    tracked: SavedSize,
     meta: Meta,
     /// The open staging's file and length.
     stage: Option<(File, u64)>,
@@ -243,6 +245,26 @@ struct Captured {
 impl Captured {
     fn check(&self, limits: RestoreLimits) -> Result<SavedSize, SnapshotError> {
         check_save(&self.snap, self.snap.index(), limits)
+    }
+
+    /// The size of the state as a full count gives it, with the longest header. Another tracked
+    /// size is a bug, which is reported and left: servers that corrected it would do so at
+    /// different moments and then answer differently (ruling M4d-Q99).
+    fn count(&self) -> Result<SavedSize, SnapshotError> {
+        let (tracked, counted) = (self.tracked, saved_size(&self.snap, u64::MAX)?);
+        if tracked != counted {
+            // unsu text
+            tracing::error!(
+                ?tracked,
+                ?counted,
+                "tracked state size differs from the count"
+            );
+        }
+        debug_assert_eq!(
+            tracked, counted,
+            "tracked state size differs from the count"
+        );
+        Ok(counted)
     }
 }
 
@@ -759,13 +781,15 @@ impl Machine {
         Ok(Captured {
             n,
             snap: inner.fsm.snapshot(),
+            tracked: inner.fsm.saved_size(),
             meta,
             stage,
         })
     }
 
     /// Captures the state and checks that it saves within the snapshot limits; the next
-    /// build writes exactly that capture (ruling M4d-Q80). Encodes the whole state: call it
+    /// build writes exactly that capture (ruling M4d-Q80). Logs a tracked size that the count
+    /// does not confirm (ruling M4d-Q99). Encodes the whole state: call it
     /// off the async workers.
     ///
     /// # Errors
@@ -774,7 +798,8 @@ impl Machine {
     /// stays: it was within the limits.
     pub fn check_build(&self) -> Result<SavedSize, MachineError> {
         let captured = self.capture()?;
-        let size = captured.check(self.snapshot_limits)?;
+        let index = captured.snap.index();
+        let size = check_counted(captured.count()?, index, self.snapshot_limits)?;
         *lock(&self.pending) = Some(captured);
         Ok(size)
     }
@@ -824,6 +849,7 @@ impl Machine {
         let Captured {
             n,
             snap,
+            tracked: _,
             meta,
             stage,
         } = captured;
@@ -1463,6 +1489,35 @@ pub(crate) mod tests {
             .await
             .unwrap();
         m
+    }
+
+    // req: SNAP-001, ARC-6
+    #[tokio::test]
+    async fn a_tracked_size_that_differs_is_reported_and_not_corrected() {
+        // ruling: M4d-Q99.
+        let tmp = tempfile::tempdir().unwrap();
+        let m = applied_to(tmp.path(), 1).await;
+        let logs = capture::Logs::default();
+        tracing::subscriber::with_default(logs.clone(), || {
+            let mut captured = m.capture().unwrap();
+            let counted = captured.count().unwrap();
+            assert_eq!(counted, captured.tracked);
+            assert_eq!(logs.lines(), Vec::<String>::new());
+            captured.tracked.bytes += 1;
+            // The debug assertion, after the log line.
+            let count = std::panic::AssertUnwindSafe(|| captured.count());
+            assert!(std::panic::catch_unwind(count).is_err());
+            assert_eq!(captured.tracked.bytes, counted.bytes + 1);
+        });
+        let lines = logs.lines();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        for part in [
+            "tracked state size differs from the count",
+            "tracked=",
+            "counted=",
+        ] {
+            assert!(lines[0].contains(part), "{lines:?}");
+        }
     }
 
     // req: RFT-004, RFT-003

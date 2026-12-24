@@ -15,10 +15,12 @@
 //!   for the node's own snapshots and its leader's (ruling M4c-Q51).
 
 mod apply;
+mod size;
 mod snapshot;
 
 pub use apply::{Applied, ApplyError, Fsm, IGNORE_UNKNOWN_FLAG, MessageType};
+pub use size::{SavedSize, saved_size};
 pub use snapshot::{
-    DEFAULT_RESTORE_LIMITS, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize,
-    SnapshotError, check_save, prepare_restore, restore_units, save_snapshot, saved_size,
+    DEFAULT_RESTORE_LIMITS, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SnapshotError,
+    check_counted, check_save, prepare_restore, restore_units, save_snapshot,
 };
