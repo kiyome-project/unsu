@@ -30,6 +30,8 @@ kiyome-codec.workspace = true
 nix = { workspace = true, features = ["fs", "signal"] }
 predicates.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+unsu-rpc.workspace = true
 unsu-structs.workspace = true
 
 [lints]

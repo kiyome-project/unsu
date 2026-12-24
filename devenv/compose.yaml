@@ -23,6 +23,15 @@
 #               (NETWORK=unsu_gossip IP=10.89.244.50 ./dev ...). Each agent's HTTP is on its own :8500.
 #               One test run per `up`: the joiner's retry_join stops after its first success, so a
 #               rerun needs `down -v`, then `up -d`.
+#   mixed       WIRE-005, both ways (crates/unsu/tests/mixed.rs): three Consul 2.1.1 servers
+#               (mixed-go-1 to -3) and three `unsu agent -server` (mixed-unsu-1 to -3), all in
+#               datacenter mixed, one LAN pool and one Raft group per kind.
+#               First put the binary where the unsu servers mount it, read-only:
+#               ./dev sh -c 'cargo build -p unsu && install -D /cache/target/debug/unsu target/mixed/bin/unsu'
+#               Isolation: as `gossip`, on its own internal network `mixed` (unsu_mixed,
+#               10.89.253.0/24); the tests run at 10.89.253.50. Each unsu server keeps its data
+#               and its log in target/mixed/<service>/, where the tests read them; `up` starts
+#               them empty and `down -v` leaves the files there.
 
 name: unsu
 
@@ -150,6 +159,81 @@ services:
     networks:
       gossip:
         ipv4_address: 10.89.244.31
+
+  # The Go servers form one pool only when the tests join them (`PUT /v1/agent/join`): see go-server.hcl.
+  mixed-go-1: &mixed-go
+    profiles: ["mixed"]
+    image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 # 2.1.1
+    hostname: mixed-go-1
+    command: ["agent", "-node=mixed-go-1", "-node-id=00000000-0000-4000-8000-000000000041", "-bind=10.89.253.11", "-config-file=/consul/config/server.hcl"]
+    dns_search: ["."]
+    restart: always # an agent that leaves ends; the tests join it back
+    volumes:
+      - ./mixed/go-server.hcl:/consul/config/server.hcl:ro,z
+      - mixed-go-1-data:/consul/data
+    networks:
+      mixed:
+        ipv4_address: 10.89.253.11
+
+  mixed-go-2:
+    <<: *mixed-go
+    hostname: mixed-go-2
+    command: ["agent", "-node=mixed-go-2", "-node-id=00000000-0000-4000-8000-000000000042", "-bind=10.89.253.12", "-config-file=/consul/config/server.hcl"]
+    volumes:
+      - ./mixed/go-server.hcl:/consul/config/server.hcl:ro,z
+      - mixed-go-2-data:/consul/data
+    networks:
+      mixed:
+        ipv4_address: 10.89.253.12
+
+  mixed-go-3:
+    <<: *mixed-go
+    hostname: mixed-go-3
+    command: ["agent", "-node=mixed-go-3", "-node-id=00000000-0000-4000-8000-000000000043", "-bind=10.89.253.13", "-config-file=/consul/config/server.hcl"]
+    volumes:
+      - ./mixed/go-server.hcl:/consul/config/server.hcl:ro,z
+      - mixed-go-3-data:/consul/data
+    networks:
+      mixed:
+        ipv4_address: 10.89.253.13
+
+  mixed-unsu-1: &mixed-unsu
+    profiles: ["mixed"]
+    image: ghcr.io/kiyome-project/kiyome-dev@sha256:27ececd1a8f032bb319e2c5bebdc4eb83af9b9dab2c857c44c3a80234813e318 # devenv/image.lock
+    hostname: mixed-unsu-1
+    command: ["sh", "-c", "rm -rf /state/* && exec /opt/unsu/unsu agent -node=mixed-unsu-1 -bind=10.89.253.21 -config-file=/etc/unsu.hcl 2>/state/log"]
+    dns_search: ["."]
+    volumes:
+      - ../target/mixed/bin:/opt/unsu:ro,z
+      - ./mixed/unsu-server.hcl:/etc/unsu.hcl:ro,z
+      - ../target/mixed/mixed-unsu-1:/state:z
+    networks:
+      mixed:
+        ipv4_address: 10.89.253.21
+
+  mixed-unsu-2:
+    <<: *mixed-unsu
+    hostname: mixed-unsu-2
+    command: ["sh", "-c", "rm -rf /state/* && exec /opt/unsu/unsu agent -node=mixed-unsu-2 -bind=10.89.253.22 -config-file=/etc/unsu.hcl 2>/state/log"]
+    volumes:
+      - ../target/mixed/bin:/opt/unsu:ro,z
+      - ./mixed/unsu-server.hcl:/etc/unsu.hcl:ro,z
+      - ../target/mixed/mixed-unsu-2:/state:z
+    networks:
+      mixed:
+        ipv4_address: 10.89.253.22
+
+  mixed-unsu-3:
+    <<: *mixed-unsu
+    hostname: mixed-unsu-3
+    command: ["sh", "-c", "rm -rf /state/* && exec /opt/unsu/unsu agent -node=mixed-unsu-3 -bind=10.89.253.23 -config-file=/etc/unsu.hcl 2>/state/log"]
+    volumes:
+      - ../target/mixed/bin:/opt/unsu:ro,z
+      - ./mixed/unsu-server.hcl:/etc/unsu.hcl:ro,z
+      - ../target/mixed/mixed-unsu-3:/state:z
+    networks:
+      mixed:
+        ipv4_address: 10.89.253.23
 networks:
   ref:
     internal: true
@@ -161,6 +245,11 @@ networks:
     ipam:
       config:
         - subnet: 10.89.244.0/24
+  mixed:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.253.0/24
   default: {}
 volumes:
   consul-server-1-data:
@@ -171,3 +260,6 @@ volumes:
   gossip-server-heal-data:
   gossip-server-enc-data:
   gossip-joiner-data:
+  mixed-go-1-data:
+  mixed-go-2-data:
+  mixed-go-3-data:
