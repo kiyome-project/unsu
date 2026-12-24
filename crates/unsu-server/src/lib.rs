@@ -316,7 +316,9 @@
 //!   beyond the newest pair that loads refuses to start: the entries between are gone. The older
 //!   pair helps only while the log reaches back to it, which it may not after a refused, failed
 //!   or slow build or an install. Each pair that did not load is logged with its error and
-//!   kept, so a passing read error or a repaired file lets the server start again. Otherwise:
+//!   kept, so a passing read error or a repaired file lets the server start again. Do not mix the
+//!   files of two pairs, servers or backups: nothing binds a `.snap` to its `.json`, so a mixed
+//!   pair can load, with a wrong state. Otherwise:
 //!   - If it is one of several servers, start the others first: "no leader" often means only
 //!     "not yet", and they may hold newer writes than any snapshot. Once they have a leader,
 //!     remove the server (`operator raft remove-peer`), take `bootstrap` or
@@ -409,10 +411,13 @@
 //!   - The same node ID on an empty data directory *without* `bootstrap` joins again: the leader
 //!     refills it, also one that ran on meanwhile (M4d-Q120). Only a WARN of openraft on that
 //!     leader, `follower log is reverted`, tells of it, and nothing does if a new one leads by
-//!     then. Still give a rebuilt server a new node ID, or remove it from Raft before it starts
-//!     again. It has forgotten its vote, so it can vote twice in a term. It has also forgotten the
-//!     entries it had confirmed: if the leader dies before the refill, the others can elect a
-//!     server that lacks acknowledged writes.
+//!     then, or if the leader has purged its log past what the server held, as it then sends the
+//!     snapshot at once. Still give a rebuilt server a new node ID, or remove it from Raft before
+//!     it starts again. It has forgotten its vote, so it can vote twice in a term. It has also
+//!     forgotten the entries it had confirmed: if the leader dies before the refill, the others can
+//!     elect a server that lacks acknowledged writes. With six voters or more, if that server dies
+//!     again before its refill and just a majority is left, nothing is committed until a missing
+//!     voter returns or another leader is elected.
 //!   - A group formed by `bootstrap_expect` has no ID until its first leader's entry is applied,
 //!     which needs only a quorum.
 //!   - A leader that lost its `raft/group` file leads without an ID, and adds no server that has
