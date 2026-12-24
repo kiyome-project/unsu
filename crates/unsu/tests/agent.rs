@@ -574,11 +574,10 @@ fn unknown_flag_is_refused() {
         let out = unsu().arg(flag).output().unwrap();
         assert_eq!(out.status.code(), Some(0));
         assert_eq!(out.stderr, b"");
-        assert!(
-            String::from_utf8(out.stdout)
-                .unwrap()
-                .contains("-serf-lan-port")
-        );
+        let help = String::from_utf8(out.stdout).unwrap();
+        assert!(help.contains("-serf-lan-port"), "{help}");
+        // -client, -rejoin and -ui.
+        assert_eq!(help.matches("no effect yet").count(), 3, "{help}");
     }
 }
 

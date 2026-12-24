@@ -1,6 +1,7 @@
 //! The known-key table (ruling M4c-Q23): the keys of config.md §4, §5.1 to
-//! §5.7 and §9.2, and the block names of §6. A key in `used` is read into
-//! [`crate::Config`]; the others are accepted and listed as ignored.
+//! §5.7 and §9.2, and the block names of §6. A key marked `U` has an
+//! effect; the others are accepted and listed as ignored, though
+//! [`crate::Config`] holds some of them already.
 
 use std::collections::BTreeSet;
 
@@ -29,7 +30,7 @@ enum Ty {
     Objs,
 }
 
-/// A known key: its dotted path, its type and whether unsu reads it.
+/// A known key: its dotted path, its type and whether it has an effect in unsu.
 struct Key(&'static str, Ty, bool);
 
 const U: bool = true;
@@ -43,7 +44,7 @@ const KEYS: &[Key] = &[
     Key("server", Ty::Bool, U),
     Key("bootstrap_expect", Ty::Int, U),
     Key("bind_addr", Ty::Str, U),
-    Key("client_addr", Ty::Str, U),
+    Key("client_addr", Ty::Str, I),
     Key("retry_join", Ty::List, U),
     Key("log_level", Ty::Str, U),
     Key("enable_script_checks", Ty::Bool, I),
@@ -67,7 +68,7 @@ const KEYS: &[Key] = &[
     Key("retry_max", Ty::Int, U),
     Key("retry_join_wan", Ty::List, I),
     Key("retry_interval_wan", Ty::Dur, I),
-    Key("rejoin_after_leave", Ty::Bool, U),
+    Key("rejoin_after_leave", Ty::Bool, I),
     Key("bootstrap", Ty::Bool, U),
     Key("autopilot.cleanup_dead_servers", Ty::Bool, U),
     Key("autopilot.last_contact_threshold", Ty::Dur, U),
@@ -200,7 +201,7 @@ const KEYS: &[Key] = &[
     Key("connect.enable_mesh_gateway_wan_federation", Ty::Bool, I),
     Key("connect.ca_provider", Ty::Str, I),
     Key("connect.ca_config", Ty::Obj, I),
-    Key("ui_config.enabled", Ty::Bool, U),
+    Key("ui_config.enabled", Ty::Bool, I),
     Key("ui_config.dir", Ty::Str, I),
     Key("ui_config.content_path", Ty::Str, I),
     Key("ui_config.metrics_provider", Ty::Any, I),
@@ -247,7 +248,7 @@ const KEYS: &[Key] = &[
     Key("performance.grpc_keepalive_interval", Ty::Dur, I),
     Key("performance.grpc_keepalive_timeout", Ty::Dur, I),
     Key("performance.enable_xds_load_balancing", Ty::Bool, I),
-    Key("ui", Ty::Bool, U),
+    Key("ui", Ty::Bool, I),
     // §6: service, check and watch definitions
     Key("service", Ty::Obj, I),
     Key("services", Ty::Objs, I),
@@ -287,6 +288,7 @@ const KEYS: &[Key] = &[
 pub(crate) struct Report {
     pub(crate) warnings: Vec<String>,
     pub(crate) ignored: BTreeSet<String>,
+    pub(crate) exposed: Vec<String>,
 }
 
 /// Checks every key of `map` (below `prefix`) against the table and gives it the form that

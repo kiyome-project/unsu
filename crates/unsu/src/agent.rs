@@ -147,7 +147,7 @@ pub(crate) struct Args {
     /// The attempts to join before the agent gives up; 0 for no limit
     #[arg(long, value_name = "N")]
     retry_max: Option<i64>,
-    /// Rejoin the cluster after a leave
+    /// Rejoin the cluster after a leave; no effect yet
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
     rejoin: Option<bool>,
     /// The address the server and gossip ports listen on
@@ -159,7 +159,7 @@ pub(crate) struct Args {
     /// The address servers of other datacenters reach this one at
     #[arg(long, value_name = "ADDRESS")]
     advertise_wan: Option<String>,
-    /// The address clients use this agent at
+    /// The address clients use this agent at; no effect yet
     #[arg(long, value_name = "ADDRESS")]
     client: Option<String>,
     /// The port of the server RPC
@@ -186,7 +186,7 @@ pub(crate) struct Args {
     /// The Raft protocol version; 3 is the only one
     #[arg(long, value_name = "N")]
     raft_protocol: Option<i64>,
-    /// Serve the web UI
+    /// Serve the web UI; no effect yet
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
     ui: Option<bool>,
     /// The least severe lines to log: trace, debug, info, warn or error
@@ -436,12 +436,13 @@ fn report(loaded: &Loaded) {
         .warnings
         .iter()
         .chain(&start_warnings(&loaded.config))
+        .chain(&loaded.exposed)
     {
         warn!("{warning}");
     }
     if !loaded.ignored.is_empty() {
         info!(
-            "config keys that unsu does not use yet: {}",
+            "config keys that have no effect in unsu yet: {}",
             loaded.ignored.join(", ")
         );
     }
@@ -912,6 +913,67 @@ mod tests {
         assert_eq!(log.matches(" INFO ").count(), 1, "{log}");
         assert_eq!(lines("INFO", &loaded.ignored.join(", ")), 1, "{log}");
         assert!(!log.contains("a-value"), "{log}");
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_key_that_others_can_read_is_warned_about() {
+        const KEY: &str = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=";
+        let tmp = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: &str, mode| {
+            let path = tmp.path().join(name);
+            fs::write(&path, text).unwrap();
+            fs::set_permissions(&path, Permissions::from_mode(mode)).unwrap();
+            path.display().to_string()
+        };
+        let encrypt = format!("encrypt = \"{KEY}\"");
+        let sub = tmp.path().join("conf.d");
+        fs::create_dir(&sub).unwrap();
+        let open = file("open.hcl", &encrypt, 0o604);
+        // Read by a group on purpose, or without a key.
+        let group = file("group.hcl", &encrypt, 0o640);
+        let other = file("other.hcl", "log_level = \"warn\"", 0o644);
+        let listed = file(
+            "conf.d/a.json",
+            &format!("{{\"Encrypt\": \"{KEY}\"}}"),
+            0o644,
+        );
+        let (tls_open, tls_own) = (file("open.pem", "", 0o644), file("own.pem", "", 0o600));
+        let tls =
+            |key: &str| format!("tls {{\n  internal_rpc {{\n    key_file = \"{key}\"\n  }}\n}}");
+        let (tls_open_hcl, tls_own_hcl) = (tls(&tls_open), tls(&tls_own));
+        let sub = sub.display().to_string();
+        let line = "command line";
+        // The flags, and what each line names.
+        let rows: &[(&[&str], &[&str])] = &[
+            (&[], &[]),
+            (&["-encrypt", KEY], &[line]),
+            (&["-hcl", &encrypt], &[line]),
+            // One line, however often it is there.
+            (&["-hcl", &encrypt, "-encrypt", KEY], &[line]),
+            (&["-config-file", &open], &[&open]),
+            (&["-config-file", &group, "-config-file", &other], &[]),
+            (
+                &["-config-file", &open, "-config-dir", &sub, "-encrypt", KEY],
+                &[&open, &listed, line],
+            ),
+            (&["-hcl", &tls_open_hcl], &[&tls_open]),
+            (&["-hcl", &tls_own_hcl], &[]),
+        ];
+        for (args, want) in rows {
+            let args = [&["-server", "-data-dir=/x", "-bind=127.0.0.1"], *args].concat();
+            let loaded = load(&sources(&args)).unwrap();
+            let log = Log::of("info", || report(&loaded));
+            let warned: Vec<&str> = log.lines().filter(|l| l.contains(" WARN ")).collect();
+            assert_eq!(warned.len(), want.len(), "{args:?}: {log}");
+            for (l, want) in warned.iter().zip(*want) {
+                assert!(
+                    l.contains(want) && l.contains("every user of this host"),
+                    "{l}"
+                );
+            }
+            assert!(!log.contains(&KEY[..40]), "{log}");
+        }
     }
 
     // req: AGT-001

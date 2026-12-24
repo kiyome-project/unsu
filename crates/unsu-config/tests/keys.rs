@@ -122,6 +122,29 @@ fn known_unused_keys_are_listed() {
     assert!(!loaded.ignored.iter().any(|k| k == "server"));
 }
 
+// req: AGT-001
+#[test]
+fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
+    let mut s = hcl("client_addr = \"127.0.0.1\"\nui = true\nrejoin_after_leave = true");
+    let loaded = load(&s).unwrap();
+    assert_eq!(loaded.ignored, ["client_addr", "rejoin_after_leave", "ui"]);
+    // As flags; their values are read.
+    s = hcl("");
+    s.flags.client = Some("127.0.0.3".to_owned());
+    s.flags.ui = Some(false);
+    s.flags.rejoin = Some(true);
+    let loaded = load(&s).unwrap();
+    assert_eq!(
+        loaded.ignored,
+        ["client_addr", "rejoin_after_leave", "ui_config.enabled"]
+    );
+    assert!(!loaded.config.ui && loaded.config.rejoin_after_leave);
+    // Not what -dev sets by itself.
+    s = hcl("");
+    s.flags.dev = true;
+    assert_eq!(load(&s).unwrap().ignored, [""; 0]);
+}
+
 // req: AGT-001, ARC-6
 #[test]
 fn dotted_key_is_rejected() {

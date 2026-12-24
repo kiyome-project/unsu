@@ -20,6 +20,7 @@ mod secret;
 mod tls;
 mod tree;
 
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
@@ -89,8 +90,11 @@ pub struct Loaded {
     pub config: Config,
     /// Warnings, as `consul validate` prints them.
     pub warnings: Vec<String>,
-    /// Known keys that unsu does not use, as dotted paths (ruling M4c-Q23).
+    /// Known keys that have no effect in unsu, as dotted paths (ruling M4c-Q23).
     pub ignored: Vec<String>,
+    /// The secrets that every user of this host can read, never a key itself: one line for the
+    /// command line, one per config file and one for `tls.internal_rpc.key_file`.
+    pub exposed: Vec<String>,
 }
 
 /// Loads, merges and validates `s`: files and directories in command-line
@@ -101,11 +105,27 @@ pub struct Loaded {
 pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
     let (tree, mut report) = merged(s)?;
     let config = config::build(tree, s.flags.dev, &mut report.warnings)?;
+    if let Some(key) = &config.tls.internal_rpc.key_file {
+        expose(key, "the TLS key of the RPC port", &mut report);
+    }
     Ok(Loaded {
         config,
         warnings: report.warnings,
         ignored: report.ignored.into_iter().collect(),
+        exposed: report.exposed,
     })
+}
+
+/// Reports `path`, which holds `what`, when its mode lets others read it.
+fn expose(path: &Path, what: &str, report: &mut Report) {
+    let open = |m: std::fs::Metadata| m.permissions().mode() & 0o004 != 0;
+    if std::fs::metadata(path).is_ok_and(open) {
+        // unsu text
+        report.exposed.push(format!(
+            "every user of this host can read {}, which holds {what}: give it mode 0600",
+            path.display()
+        ));
+    }
 }
 
 /// The sources of `s`, each key-checked, as one tree.
@@ -116,12 +136,21 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
     } else {
         Map::new()
     };
+    // Whether the source sets the gossip key.
     let mut add = |mut later: Map, name: &str, lists: Lists, report: &mut Report| {
         keys::check(&mut later, "", report).map_err(|e| ConfigError::Key {
             source_name: name.to_owned(),
             error: Box::new(e),
         })?;
+        let key = later.contains_key("encrypt");
         merge(&mut tree, later, lists);
+        Ok::<_, ConfigError>(key)
+    };
+    let mut file = |path: &Path, format: Format, report: &mut Report| {
+        let name = path.display().to_string();
+        if add(read(path, &name, format)?, &name, Lists::Append, report)? {
+            expose(path, "the gossip key (encrypt)", report);
+        }
         Ok::<_, ConfigError>(())
     };
     for source in &s.sources {
@@ -129,24 +158,12 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
             Source::File(path) => {
                 let format = format_of(path, s.format)
                     .ok_or_else(|| ConfigError::UnknownExtension(path.clone()))?;
-                let name = path.display().to_string();
-                add(
-                    read(path, &name, format)?,
-                    &name,
-                    Lists::Append,
-                    &mut report,
-                )?;
+                file(path, format, &mut report)?;
             }
             Source::Dir(dir) => {
                 for path in dir_files(dir)? {
                     if let Some(format) = format_of(&path, s.format) {
-                        let name = path.display().to_string();
-                        add(
-                            read(&path, &name, format)?,
-                            &name,
-                            Lists::Append,
-                            &mut report,
-                        )?;
+                        file(&path, format, &mut report)?;
                     } else {
                         // config.md §3, observed
                         report.warnings.push(format!(
@@ -159,16 +176,24 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
             Source::Hcl(_) => {}
         }
     }
-    add(s.flags.tree(), "flags", Lists::Prepend, &mut report)?;
+    let mut typed = add(s.flags.tree(), "flags", Lists::Prepend, &mut report)?;
     for source in &s.sources {
         if let Source::Hcl(text) = source {
-            add(
+            typed |= add(
                 tree::parse_hcl(text, "-hcl")?,
                 "-hcl",
                 Lists::Append,
                 &mut report,
             )?;
         }
+    }
+    if typed {
+        // unsu text
+        report.exposed.push(
+            "every user of this host can read the command line, which holds the gossip key \
+             (-encrypt or -hcl): set encrypt in a file with mode 0600"
+                .to_owned(),
+        );
     }
     Ok((tree, report))
 }
