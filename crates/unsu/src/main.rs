@@ -48,7 +48,11 @@ fn parse(mut args: Vec<OsString>) -> Result<(Cli, ArgMatches), Usage> {
     let mut cmd = Cli::command();
     cmd.build();
     let name = args.get(1).and_then(|a| a.to_str()).unwrap_or_default();
-    let mut sub = cmd.find_subcommand(name).cloned();
+    // clap's own `help` takes the names of commands, and none of the Go way's `--` before them.
+    let mut sub = cmd
+        .find_subcommand(name)
+        .filter(|s| s.get_name() != "help")
+        .cloned();
     if let Some(sub) = &sub {
         let values = value_flags(sub);
         let values: Vec<&str> = values.iter().map(String::as_str).collect();

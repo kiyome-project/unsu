@@ -889,9 +889,17 @@ fn secrets_stay_out_of_the_output() {
         &["-dev", &file],
         &["-dev", &bad_hcl],
         &["-encrypt", KEY, "-bogus"],
+        &[&format!("-encrypt:{KEY}")],
     ] {
         let log = refused(args);
         clean(&log);
         assert!(!log.contains(&KEY[..40]), "{log}");
     }
+    // Without anything between: what follows the first `+`, `/` or `=` of the key is hidden, no more.
+    let log = refused(&["-encryptdW5z+dS10ZXN0/LWtleS1="]);
+    assert!(log.contains("not defined: -encryptdW5z\n"), "{log}");
+    assert!(
+        !log.contains("dS10ZXN0") && !log.contains("LWtleS1"),
+        "{log}"
+    );
 }

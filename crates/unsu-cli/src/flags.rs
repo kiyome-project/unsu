@@ -98,7 +98,9 @@ pub fn go_bool(value: &str) -> Result<bool, String> {
 
 /// The first line of a flag error for a clap error: the recorded text for an unknown flag and
 /// for a bad bool value (cli.md §4), else unsu's own. It repeats no word that is no flag: it may
-/// be a secret that a stray blank cut off from its flag.
+/// be a secret that a stray blank cut off from its flag. The name of an unknown flag ends at the
+/// first character that no flag has, so `-encrypt:KEY` shows no key; one that is glued on without
+/// a separator (`-encryptKEY`) still shows up to its first `+`, `/` or `=`.
 #[must_use]
 pub fn flag_error_text(e: &clap::Error) -> String {
     use clap::error::{ContextKind, ContextValue, ErrorKind};
@@ -110,7 +112,7 @@ pub fn flag_error_text(e: &clap::Error) -> String {
     let arg = text(ContextKind::InvalidArg);
     let name = arg
         .trim_start_matches('-')
-        .split(['=', ' ', '['])
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
         .next()
         .unwrap_or_default();
     match e.kind() {

@@ -37,3 +37,16 @@ fn help_exits_zero() {
         .success()
         .stdout(predicate::str::contains("version"));
 }
+
+#[test]
+// req: CLI-001
+fn help_of_a_command_works_both_ways() {
+    for args in [["help", "agent"], ["agent", "-help"]] {
+        Command::cargo_bin("unsu")
+            .unwrap()
+            .args(args)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("-serf-lan-port"));
+    }
+}
