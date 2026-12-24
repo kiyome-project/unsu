@@ -442,7 +442,9 @@
 //!     closes the Raft connections, answers its clients `No cluster leader`, and logs an ERROR,
 //!     `this server joins no Raft group`, that lists the servers of each group. It cannot tell
 //!     which group is the stray's, and nor does the number of servers. Look at the data: read a key
-//!     that you know, with `stale`, at a server of each group. The logs help: a server that founded
+//!     that was written before the trouble began and that no client writes again, with `stale`, at
+//!     every server of each group. The stray takes writes too, so a key in use proves nothing, and
+//!     a server that has just joined may not have the data yet. The logs help: a server that founded
 //!     a group says `new Raft group` with the ID (`bootstrap = true` or `bootstrap_expect = 1`), and
 //!     those that formed one together say `Found expected number of peers, attempting bootstrap`
 //!     (`bootstrap_expect` of 2 and more). The stray's is usually the later one, but not if clocks
@@ -451,7 +453,9 @@
 //!     Empty no data directory before you know which group has the data. Then the held server
 //!     joins by itself. If it does not and logs `follows another leader with a higher vote`, it
 //!     followed the stray before (the point on M4d-Q96 above): empty its data directory, and that
-//!     of no other held server. A stray that crashed holds up nobody once it is `failed`. If the
+//!     of no other held server. The ERROR lists the servers of the moment it was logged. To see the
+//!     present ones, restart a server that stays held: it has nothing to lose, and it logs them
+//!     anew. A stray that crashed holds up nobody once it is `failed`. If the
 //!     ERROR says that no server is of the leader's group, there is no stray to stop: the server
 //!     has not joined that leader's LAN pool.
 //!   - Without `encrypt`, a forged tag does the same as a stray: no new server joins for as long as
