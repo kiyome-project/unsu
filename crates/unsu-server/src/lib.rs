@@ -303,8 +303,10 @@
 //!   to the state machine before it is applied, openraft waits with the purge of the log: the
 //!   server answers no votes, heartbeats or appends, its metrics stand still, and a shutdown
 //!   waits too. It was behind the leader's log already, but it counts for no quorum meanwhile,
-//!   and there is no deadline. A server killed in between keeps its old pair and log and gets
-//!   the snapshot again.
+//!   and there is no deadline. A voter calls no election over it, however long it takes; if the
+//!   leader died meanwhile, the voter refuses its vote to others for up to one
+//!   `election_timeout_max` after the install (M4d-Q114). A server killed in between keeps its old
+//!   pair and log and gets the snapshot again.
 //! - **A lost snapshot pair can end a server** (ruling M4d-Q84). A server whose log is purged
 //!   beyond the newest pair that loads refuses to start: the entries between are gone. The older
 //!   pair helps only while the log reaches back to it, which it may not after a refused, failed

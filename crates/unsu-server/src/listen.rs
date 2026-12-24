@@ -623,8 +623,8 @@ async fn run(
                         || joining.is_some() && is_voter(members, me)
                 }
                 // openraft answers a snapshot that it skips, and each chunk, with success too.
-                // The vote says nothing here: after a long install this server may have voted for
-                // itself.
+                // The vote says nothing here: this server may have granted a vote request that
+                // waited for the install.
                 (None, Some(sent)) => {
                     st.snapshot_meta == sent && joining.is_some_and(|before| before != sent)
                 }
