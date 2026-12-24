@@ -26,12 +26,14 @@ kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "
 kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.1" }
 
 # workspace crates
+unsu-cli = { path = "crates/unsu-cli" }
 unsu-config = { path = "crates/unsu-config" }
 unsu-fsm = { path = "crates/unsu-fsm" }
 unsu-rpc = { path = "crates/unsu-rpc" }
 unsu-server = { path = "crates/unsu-server" }
 unsu-state = { path = "crates/unsu-state" }
 unsu-structs = { path = "crates/unsu-structs" }
+unsu-sys = { path = "crates/unsu-sys" }
 unsu-testkit = { path = "crates/unsu-testkit" }
 
 # runtime
@@ -55,7 +57,7 @@ regex-syntax = "=0.8.12"
 serde = { version = "1.0.230", features = ["derive"] }
 # kiyome-snapshot's hash
 sha2 = "0.11.3"
-# unsu-sys: interface addresses, with the flag that says whether the interface is up
+# unsu-sys: interface addresses, with the flag that says whether the interface is up; SO_RCVBUF
 nix = { version = "0.32.0", features = ["net"] }
 thiserror = "2.0.21"
 uuid = { version = "1.28.0", features = ["v4"] }
@@ -70,6 +72,10 @@ tokio = { version = "1.53.3", features = ["fs", "rt", "time", "macros", "io-util
 tokio-util = { version = "0.7.20", features = ["rt", "compat"] }
 # logging; openraft logs through it too (spec 09)
 tracing = "0.1.45"
+# the agent's log; no `env-filter`, `ansi` or `tracing-log` (ruling M4d-Q108)
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt"] }
+# the data directory of `-dev`, and tests
+tempfile = "3.27.0"
 
 # test
 dhat = "0.3.3"
@@ -80,7 +86,6 @@ assert_cmd = "2.2.2"
 predicates = "3.1.4"
 proptest = "1.12.0"
 serde_json = "1.0.157"
-tempfile = "3.27.0"
 toml = "1.1.8"
 
 [workspace.lints.rust]

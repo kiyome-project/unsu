@@ -1,9 +1,18 @@
-//! The `unsu` binary: argument dispatch only; see `docs/spec/03-architecture.md` section 2.
+//! The `unsu` binary: argument dispatch and the agent's runner; see
+//! `docs/spec/03-architecture.md` section 2.
 
-use std::io::Write;
+mod agent;
+mod logging;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+
+use std::ffi::OsString;
+use std::io::{self, Write};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
+use unsu_cli::flags::{flag_error_text, go_flags, value_flags};
 
 /// Consul API version this build is compatible with (spec README baseline, OQ-03).
 const CONSUL_COMPAT_VERSION: &str = "2.1.1";
@@ -17,29 +26,83 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Run a server.
+    Agent(Box<agent::Args>),
     /// Print the unsu and Consul compatibility versions.
     Version,
 }
 
-fn print_version() -> std::io::Result<()> {
-    writeln!(
-        std::io::stdout(),
-        "unsu v{}\nCompatible with Consul {CONSUL_COMPAT_VERSION}",
-        env!("CARGO_PKG_VERSION")
-    )
+/// Writes `text` and a newline: the way of every line on stdout and stderr that is no log line.
+fn say(mut out: impl Write, text: &str) -> io::Result<()> {
+    writeln!(out, "{text}")
 }
 
-fn main() -> anyhow::Result<ExitCode> {
-    let cli = match Cli::try_parse() {
-        Ok(cli) => cli,
-        Err(err) => {
-            err.print()?;
-            // Usage errors exit 1 (clap defaults to 2); --help and --version stay 0.
-            return Ok(ExitCode::from(u8::from(err.use_stderr())));
+/// A command line that is not run: a refusal, or a request for help.
+struct Usage {
+    text: String,
+    refused: bool,
+}
+
+/// Reads `args`, those after a command's name the Go way (cli.md §4).
+fn parse(mut args: Vec<OsString>) -> Result<(Cli, ArgMatches), Usage> {
+    let mut cmd = Cli::command();
+    cmd.build();
+    let name = args.get(1).and_then(|a| a.to_str()).unwrap_or_default();
+    let mut sub = cmd.find_subcommand(name).cloned();
+    if let Some(sub) = &sub {
+        let values = value_flags(sub);
+        let values: Vec<&str> = values.iter().map(String::as_str).collect();
+        let rest = args.split_off(2);
+        args.extend(go_flags(rest, &values));
+    }
+    let parsed = cmd
+        .try_get_matches_from(args)
+        .and_then(|m| Ok((Cli::from_arg_matches(&m)?, m)));
+    parsed.map_err(|e| match &mut sub {
+        Some(sub) if e.use_stderr() => Usage {
+            text: format!(
+                "{}\n{}",
+                agent::unsupported(&flag_error_text(&e)),
+                sub.render_help()
+            ),
+            refused: true,
+        },
+        _ => Usage {
+            text: e.render().to_string(),
+            refused: e.use_stderr(),
+        },
+    })
+}
+
+fn run() -> io::Result<ExitCode> {
+    let (cli, matches) = match parse(std::env::args_os().collect()) {
+        Ok(parsed) => parsed,
+        Err(usage) if usage.refused => {
+            say(io::stderr(), usage.text.trim_end())?;
+            return Ok(ExitCode::FAILURE);
+        }
+        Err(usage) => {
+            say(io::stdout(), usage.text.trim_end())?;
+            return Ok(ExitCode::SUCCESS);
         }
     };
     match cli.command {
-        Command::Version => print_version()?,
+        Command::Agent(args) => {
+            let given = matches.subcommand_matches("agent").unwrap_or(&matches);
+            Ok(agent::run(args.sources(given)))
+        }
+        Command::Version => {
+            let text = format!(
+                "unsu v{}\nCompatible with Consul {CONSUL_COMPAT_VERSION}",
+                env!("CARGO_PKG_VERSION")
+            );
+            say(io::stdout(), &text)?;
+            Ok(ExitCode::SUCCESS)
+        }
     }
-    Ok(ExitCode::SUCCESS)
+}
+
+fn main() -> ExitCode {
+    // Only a stdout or stderr that cannot be written to.
+    run().unwrap_or(ExitCode::FAILURE)
 }
