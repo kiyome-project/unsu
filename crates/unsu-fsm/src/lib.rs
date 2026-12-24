@@ -13,6 +13,8 @@
 //! - **Limits are the caller's.** [`Fsm::restore`] applies its own limits;
 //!   [`Fsm::restore_within`] with [`NO_RESTORE_LIMITS`] applies none, which `unsu-server` uses
 //!   for the node's own snapshots and its leader's (ruling M4c-Q51).
+//! - **Writes have a limit too** (rulings M4d-Q79, Q100). [`Fsm::apply`] answers [`STATE_FULL`] to a
+//!   write that grows the state past 3/4 of [`STATE_CEILING`] ([`Fsm::with_state_limits`]).
 
 mod apply;
 mod size;

@@ -172,8 +172,8 @@
 //!   `verify_server_hostname`); otherwise the install is held to the cluster-wide apply
 //!   ceiling (16 GiB of `state.bin`, 2^28 elements, and a staging of at most 4 GiB), not to the
 //!   node's own `limits.restore_*`, and its receive buffer to the archive's bound plus one
-//!   staging, about 20 GiB. A cluster without verified TLS whose state grows
-//!   past the ceiling cannot catch up a follower: a refused install halts it (M4c-Q26).
+//!   staging, about 20 GiB. No snapshot is built of a state past the ceiling, so a follower that
+//!   needs one waits until the state is back below it ("State size" below).
 //!   `limits.restore_*` are bounded by `RESTORE_USER_MAX_BYTES` (8 GiB) and
 //!   `RESTORE_USER_MAX_ELEMENTS` (2^23) (ruling M4d-Q58). Measured per restore unit, a
 //!   restored record saved again grows to at most 20.6 units and by at most 204 bytes
@@ -291,7 +291,8 @@
 //!   snapshot covers the `Restore` entry every restart stages and decodes the restore again.
 //!   A user save takes the size of its archive in the snapshot directory until it is sent, in a
 //!   file without a name, and a pair that is replaced while it is sent keeps its disk until the
-//!   send ends (M4d-Q101).
+//!   send ends (M4d-Q101). Keep room for one more archive for each save that runs at the same
+//!   time: the log is on the same disk as a rule, and a full one stops Raft on that server.
 //! - **An install blocks Raft on its server** (rulings M4d-Q84, Q86). While a snapshot from the
 //!   leader is decoded and written (seconds to minutes for a large state), and what was queued
 //!   to the state machine before it is applied, openraft waits with the purge of the log: the
@@ -347,7 +348,12 @@
 //!   `bootstrap_expect = 1`) neither takes that cluster over nor joins it: the leader logs `server
 //!   belongs to another Raft group, not adding it`, turns the `serfHealth` of its name critical,
 //!   and dead-server cleanup removes the Raft entry it stands in for. What is left:
-//!   - It is no authentication: a host that reads the gossip knows it.
+//!   - It is no authentication: a host that reads the gossip knows it, and one that reaches only
+//!     port 8300 needs none. A Raft frame with 16 zeros for the ID is served if it names the node
+//!     ID of a member, and `Operator.RaftGetConfiguration` lists those. Such a host can also give a
+//!     server that joins an ID of its choice, for good: its own cluster then refuses that server
+//!     until its data directory is emptied, and new servers with `bootstrap_expect` do not form a
+//!     group while it is there. TLS with `verify_server_hostname` is the defence.
 //!   - The tag has to last for 5 s before it costs a server anything but a delay of its promotion,
 //!     so a stale or forged one that is refuted at once does no harm. Without `encrypt`, a host
 //!     that forges the tag of a live server again and again turns its `serfHealth` critical and

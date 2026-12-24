@@ -19,7 +19,7 @@ use unsu_fsm::{
     Applied, Fsm, IGNORE_UNKNOWN_FLAG, MessageType as M, RestoreLimits, STATE_CEILING, STATE_FULL,
     SavedSize, saved_size,
 };
-use unsu_state::{KvRead, Snapshot, folds_equal, index_records};
+use unsu_state::{Data, KvRead, Snapshot, folds_equal, index_records};
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, Coordinate, CoordinateCoordinate,
@@ -1357,6 +1357,18 @@ fn above_the_ceiling_only_freeing_entries_pass() {
     assert!(accepts(&mut fsm, &(set, 1)));
 }
 
+/// Every table and secondary index, but for the lock delays (`Data`'s equality), and the index
+/// records.
+fn same_state(a: &Fsm, b: &Fsm) -> Result<(), TestCaseError> {
+    let (a, b) = (a.snapshot(), b.snapshot());
+    let data: (&Data, &Data) = (&a, &b);
+    prop_assert_eq!(data.0, data.1);
+    prop_assert_eq!(a.index(), b.index());
+    prop_assert!(a.table_indexes().eq(b.table_indexes()));
+    prop_assert_eq!(index_records(&a), index_records(&b));
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
@@ -1378,6 +1390,7 @@ proptest! {
         follower.restore(saved(&leader).as_slice()).unwrap();
         prop_assert_eq!(follower.saved_size(), leader.saved_size());
         prop_assert_eq!(follower.saved_size(), counted(&follower));
+        same_state(&follower, &leader)?;
         // With the write limit just above the state.
         let size = leader.saved_size();
         let over = |n: u64| (n + room) / 3 * 4;
@@ -1390,5 +1403,6 @@ proptest! {
             prop_assert_eq!(&answers.0, &answers.1, "entry {}", i);
             prop_assert_eq!(follower.saved_size(), leader.saved_size(), "entry {}", i);
         }
+        same_state(&follower, &leader)?;
     }
 }
