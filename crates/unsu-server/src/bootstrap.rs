@@ -135,11 +135,12 @@ async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut Told) -> Next {
         if asked.insert(addr) {
             let (server, clock) = (ctx.server.clone(), Arc::clone(&ctx.clock));
             let (name, addr) = (name.clone(), addr.clone());
-            answers.spawn(async move { reports_peers(&server, &*clock, &name, &addr).await });
+            answers.spawn(async move { (name, peers(&server, &*clock, &addr).await) });
         }
     }
     while let Some(answer) = answers.join_next().await {
-        if matches!(answer, Ok(Some(true))) {
+        // Logged here, not in the tasks: the first with peers ends the attempt, with one line.
+        if answer.is_ok_and(|(name, peers)| reports_peers(&name, peers) == Some(true)) {
             return Next::Done;
         }
     }
@@ -161,7 +162,7 @@ async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut Told) -> Next {
         if *id == me || grouped.iter().any(|(asked, ..)| asked == id) {
             continue;
         }
-        match reports_peers(&ctx.server, &*ctx.clock, name, addr).await {
+        match reports_peers(name, peers(&ctx.server, &*ctx.clock, addr).await) {
             Some(true) => return Next::Done,
             Some(false) => {}
             None => return Next::Timer,
@@ -202,10 +203,9 @@ fn grouped(members: &[MemberView], dc: &str, me: u128) -> Vec<(u128, String, Str
         .collect()
 }
 
-/// Step 4 for one server: whether it reports Raft peers, which is logged, as is no answer
-/// (`None`).
-async fn reports_peers(server: &Server, clock: &dyn Clock, name: &str, addr: &str) -> Option<bool> {
-    let peers = peers(server, clock, addr).await;
+/// Step 4 for the answer of one server: whether it reports Raft peers, which is logged, as is no
+/// answer (`None`).
+fn reports_peers(name: &str, peers: Option<Vec<String>>) -> Option<bool> {
     match &peers {
         Some(p) if !p.is_empty() => info!(
             server = name,
@@ -490,6 +490,57 @@ mod tests {
         let unanswered = |l: &&String| l.contains("no Status.Peers answer");
         // One address of the first attempt and three of the second.
         assert_eq!(logs.lines().iter().filter(unanswered).count(), 4);
+    }
+
+    /// Answers any call at 10 s into the simulation with one Raft peer.
+    #[derive(Clone)]
+    struct OnePeer;
+
+    impl kiyome_rpc::Router for OnePeer {
+        async fn call(&self, _: String, _: Vec<u8>, _: SocketAddr) -> kiyome_rpc::Reply {
+            crate::support::until(Duration::from_secs(10)).await;
+            Ok(kiyome_codec::to_vec_with(&["192.0.2.1:8300"], Options::consul()).unwrap())
+        }
+    }
+
+    // req: RFT-004
+    #[test]
+    fn answers_that_come_together_are_logged_once() {
+        let logs = capture::Logs::default();
+        let mut sim = sim(60);
+        let hosts = ["x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8"];
+        for name in hosts {
+            sim.host(name, || async {
+                let l = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+                let (mut io, peer) = l.accept().await?;
+                // The connection type byte (`rpc.md` §1).
+                tokio::io::AsyncReadExt::read_u8(&mut io).await?;
+                let session = kiyome_rpc::SessionConfig::default();
+                let served = kiyome_rpc::serve_session(Box::new(io), peer, OnePeer, session);
+                Ok(served.await?)
+            });
+        }
+        let opts = Opts {
+            no_bootstrap: true,
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 1, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let s = c.server(1).unwrap();
+            let members = (11..).zip(hosts).map(|(id, host)| {
+                let mut x = server(host, id, &turmoil::lookup(host).to_string());
+                x.tags
+                    .insert(crate::gossip::GROUP_TAG.into(), "a1".repeat(16));
+                x
+            });
+            let ctx = ctx(&s, 3, vec![members.collect()]);
+            assert_eq!(attempt(&ctx, "dc1", &mut Told::new()).await, Next::Done);
+            Ok(())
+        });
+        tracing::subscriber::with_default(logs.clone(), || sim.run()).unwrap();
+        let existing = |l: &&String| l.contains("Existing Raft peers reported by server");
+        assert_eq!(logs.lines().iter().filter(existing).count(), 1);
     }
 
     fn ctx(s: &Server, expect: u32, members: Vec<Vec<MemberView>>) -> ExpectCtx {
