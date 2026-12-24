@@ -377,7 +377,7 @@
 //!     server forwards, as that names its group and its leader (M4d-Q118): followers that still
 //!     name the rebuilt server as their leader answer `No cluster leader` until another one leads.
 //!     Two still forward to a stray: a follower that has lost its own ID, to one under the
-//!     leader's old node ID, and a server that joined the stray's group (last point of this list).
+//!     leader's old node ID, and a server that met only the stray (last point of this list).
 //!     The way out: first remove it from Raft (`operator raft remove-peer` on the live cluster, if
 //!     that lists it), then take either key out of the config, empty the data directory and start
 //!     it again. That deletes `node-id` too, so it comes back with a new node ID, unless `node_id`
@@ -414,11 +414,25 @@
 //!     before the 30 s began, or that replays its log for longer) is refused until it is wiped.
 //!   - A leader without an ID that removes itself from the voters while a stray's frame waits at
 //!     it can serve that frame.
-//!   - A server that starts empty while a stray is in the pool usually ends up in the stray's
-//!     group, also one rebuilt at its old address: the stray adds it before its own cluster does.
-//!     It then acknowledges its clients' writes, and they are not in the cluster. Start no server
-//!     while a leader logs `server belongs to another Raft group, not adding it`. The way out: once
-//!     the stray is gone, stop the server, empty its data directory and start it again.
+//!   - A server without an ID that is no voter, a new one or one that starts empty, follows a leader
+//!     only while the alive servers in its LAN pool are all of that leader's group (M4d-Q119); a
+//!     group that has no ID yet or lost it may have one other beside it. While a stray is there it
+//!     closes the Raft connections, answers its clients `No cluster leader`, and logs one ERROR,
+//!     `this server joins no Raft group`, that lists the servers of each group, the most likely
+//!     stray first. Stop the stray, and it joins by itself. One that crashed holds up nobody once
+//!     it is `failed`. Without `encrypt`, a forged tag keeps new servers out for as long as it is
+//!     there, and takes nothing from the cluster.
+//!   - A cluster whose quorum needs the vote of such a server has none while the stray is there
+//!     (M4d-Q119): a group that has just formed, when the stray took the place of one of its
+//!     servers before all had its log, and a cluster that had a voter rebuilt empty while another
+//!     voter is the stray, or is down. All its servers then answer `No cluster leader` and commit
+//!     nothing; the ERROR above, on the server that started empty, names the stray first. Stop the
+//!     stray: the others then elect a leader, and none needs a restart.
+//!   - That server goes by what it sees. If it has met only the stray (the one address in its
+//!     `retry_join`, or the next one does not answer within a second), or sees the cluster's servers
+//!     as failed, it takes the stray's ID. It then acknowledges its clients' writes, and they are
+//!     not in the cluster. The way out: once the stray is gone, stop the server, empty its data
+//!     directory and start it again.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the

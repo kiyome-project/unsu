@@ -76,6 +76,7 @@ impl NodeOptions {
             return Err(StartError::RetryJoinEntry);
         }
         let mut server = ServerOptions::from_config(cfg, ids)?;
+        server.pooled = true;
         let cfg = Arc::clone(&server.config);
         if cfg.bootstrap_expect == 1 {
             server.bootstrap = Bootstrap::Single; // config.md §3
@@ -162,6 +163,7 @@ impl<T: Transport> ServerNode<T> {
         let leader = root.child("leader");
         let state = Arc::new(LeaderState::default());
         let lan: Arc<dyn Members> = Arc::clone(membership.lan()) as _;
+        server.look_at(&lan);
         let ctx = LeaderCtx {
             server: server.clone(),
             lan,

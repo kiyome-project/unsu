@@ -42,7 +42,7 @@ use unsu_structs::go::quote;
 use crate::coordinates::Pending;
 use crate::endpoints::Transfers;
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
-use crate::group::{GroupFile, UNSET, is_voter};
+use crate::group::{GroupFile, Joining, UNSET, is_voter};
 use crate::health::HealthState;
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::propose::ProposeError;
@@ -91,6 +91,9 @@ pub struct ServerOptions {
     /// install is held to (ruling M4d-Q77). Lowered only by tests.
     #[doc(hidden)]
     pub snapshot_limits: RestoreLimits,
+    /// Whether it runs in a node with a LAN pool, which it looks at before it joins a group
+    /// ([`Server::may_join`]).
+    pub(crate) pooled: bool,
 }
 
 /// What to do with a server whose Raft data is lost; the crate docs explain it.
@@ -230,6 +233,7 @@ impl ServerOptions {
             propose_timeout: cfg.performance.rpc_hold_timeout,
             blocking_reply_budget: BLOCKING_REPLY_BUDGET,
             snapshot_limits: APPLY_RESTORE_LIMITS,
+            pooled: false,
             config: cfg,
         })
     }
@@ -455,6 +459,8 @@ pub(crate) struct Inner {
     /// The members that show another group's ID, and since when without a break
     /// ([`Server::groups`]).
     pub(crate) strangers: Mutex<BTreeMap<String, Duration>>,
+    /// With [`ServerOptions::pooled`]: what [`Server::may_join`] looks at.
+    pub(crate) joining: Option<Joining>,
     /// The leadership transfer that holds heartbeats paused, if one runs (rulings M4c-Q139,
     /// M4d-Q87).
     pub(crate) transfers: watch::Sender<Transfers>,
@@ -579,6 +585,7 @@ impl Server {
             raft_started,
             health: Mutex::default(),
             strangers: Mutex::default(),
+            joining: opts.pooled.then(Joining::default),
             transfers: watch::Sender::default(),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),

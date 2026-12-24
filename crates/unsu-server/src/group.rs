@@ -14,8 +14,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use kiyome_core::{Clock, Rng};
@@ -239,6 +240,74 @@ impl GroupTag {
 // ruling: M4d-Q97
 const SETTLED: Duration = Duration::from_secs(5);
 
+/// How long the group in the pool must have been the only one before a joining server follows its
+/// leader (unsu value): `retry_join` asks one server after the other, and the first may be a stray
+/// that has not met the others. Not for a leader without an ID ([`may_follow`]).
+// ruling: M4d-Q119
+const SAME: Duration = Duration::from_secs(1);
+
+/// What [`Server::may_join`] goes by.
+#[derive(Default)]
+pub(crate) struct Joining {
+    /// The LAN pool, once it runs. Weak: it must be the last to stop (ruling M4d-Q31).
+    lan: OnceLock<Weak<dyn Members>>,
+    seen: Mutex<Seen>,
+}
+
+/// The group tags in the pool at the last Raft frame, since when they are the same, and whether a
+/// refusal was logged.
+#[derive(Default)]
+struct Seen {
+    tags: Vec<String>,
+    since: Option<Duration>,
+    told: bool,
+}
+
+/// The group tags in the LAN pool, and who shows each: the name, and whether `bootstrap` is set.
+type Shown<'a> = BTreeMap<&'a str, Vec<(&'a str, bool)>>;
+
+/// What the alive unsu servers of `dc` among `members` show. Zeros are a group too: which one,
+/// nobody can tell.
+fn shown<'a>(members: &'a [MemberView], dc: &str) -> Shown<'a> {
+    let mut shown = BTreeMap::<_, Vec<_>>::new();
+    for m in members.iter().filter(|m| m.status == MemberStatus::Alive) {
+        if let Some(ServerMember::Unsu { bootstrap, .. }) = server_member(m, dc)
+            && let Some(tag) = m.tags.get(GROUP_TAG)
+        {
+            let who = shown.entry(&**tag).or_default();
+            who.push((&*m.name, bootstrap));
+        }
+    }
+    shown
+}
+
+/// `shown` for the log. First what is most likely the stray: the group of the fewest servers, one
+/// with `bootstrap` before others.
+fn listing(shown: &Shown<'_>) -> String {
+    let mut groups: Vec<_> = shown.iter().collect();
+    groups.sort_by_key(|(_, who)| (who.len(), !who.iter().any(|(_, bootstrap)| *bootstrap)));
+    let groups = groups.into_iter().map(|(tag, who)| {
+        let names: Vec<_> = who.iter().map(|(name, _)| format!("{name:?}")).collect();
+        format!("{} ({tag})", names.join(", "))
+    });
+    groups.collect::<Vec<_>>().join("; ")
+}
+
+/// Whether a joining server may follow a leader with the group tag `sender` while its pool shows
+/// `shown` (ruling M4d-Q119): only a group that an alive server shows, so none before the pool has
+/// any (this node ID may still be in the membership of any group), and only while no other one is
+/// there. But a leader without an ID need not show in the pool yet, and may have one ID beside it:
+/// a stray has its own from the first moment, so this is a group that forms or lost its ID, and
+/// may need this server's vote.
+fn may_follow(sender: &str, shown: &Shown<'_>) -> bool {
+    let others = shown.keys().filter(|tag| **tag != sender).count();
+    if sender == UNSET {
+        others <= 1
+    } else {
+        others == 0 && shown.contains_key(sender)
+    }
+}
+
 /// When to look again at a member whose tag names another group but is not [`SETTLED`].
 pub(crate) const LOOK_AGAIN: Duration = Duration::from_secs(6);
 
@@ -287,6 +356,45 @@ impl Server {
             }
         }
         groups
+    }
+
+    /// Makes `lan` the pool that [`Server::may_join`] looks at.
+    pub(crate) fn look_at(&self, lan: &Arc<dyn Members>) {
+        if let Some(joining) = &self.0.joining {
+            let _ = joining.lan.set(Arc::downgrade(lan));
+        }
+    }
+
+    /// Whether this server, which has no ID and is no voter, may serve a frame from `peer` that
+    /// carried `theirs` (ruling M4d-Q119), by what its LAN pool shows ([`may_follow`]). A stray's
+    /// leader usually reaches a joining server before its own does, and what clients write through
+    /// it is then acknowledged and lost. Also with Raft data: the first heartbeat leaves a vote,
+    /// long before the ID is known.
+    pub(crate) fn may_join(&self, theirs: Option<[u8; GROUP_LEN]>, peer: SocketAddr) -> bool {
+        let Some(joining) = &self.0.joining else {
+            return true;
+        };
+        let lan = joining.lan.get().and_then(Weak::upgrade);
+        let members = lan.map(|lan| lan.members()).unwrap_or_default();
+        let shown = shown(&members, &self.0.config.datacenter);
+        let sender = theirs.map_or_else(|| UNSET.to_owned(), |id| group_hex(&id));
+        let now = self.0.clock.monotonic();
+        let mut seen = joining.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if !shown.keys().eq(&seen.tags) {
+            seen.tags = shown.keys().map(|tag| (*tag).to_owned()).collect();
+            seen.since = None;
+        }
+        let same = now.saturating_sub(*seen.since.get_or_insert(now));
+        if may_follow(&sender, &shown) {
+            seen.told = false;
+            return sender == UNSET || same >= SAME;
+        }
+        // Not at once: a group that is just named shows two tags for a moment.
+        if same >= SETTLED && !std::mem::replace(&mut seen.told, true) {
+            // unsu text
+            error!(groups = %listing(&shown), %sender, %peer, "this server joins no Raft group: the servers alive in its LAN pool are not all of the group of the leader that reaches it. Stop the ones that do not belong here, most likely the first one listed, and it joins by itself");
+        }
+        false
     }
 
     /// Whether the member `name` of `members` may be forced out of the LAN pool: only one that
@@ -676,6 +784,72 @@ mod tests {
 
     fn alive(id: u128, tag: Option<String>) -> MemberView {
         view(id, MemberStatus::Alive, tag)
+    }
+
+    // req: RFT-004
+    #[test]
+    fn the_alive_servers_show_the_groups() {
+        // ruling: M4d-Q119: neither a server that failed or left nor one that joins, nor a server
+        // of another datacenter, a Go server or a client agent.
+        let (a, b) = (group_hex(&A), group_hex(&B));
+        let mut other_dc = alive(6, Some(b.clone()));
+        other_dc.tags.insert("dc".into(), "dc2".into());
+        let mut go = alive(7, Some(b.clone()));
+        go.tags.remove("unsu");
+        let mut client = alive(8, Some(b.clone()));
+        client.tags.insert("role".into(), "node".into());
+        let mut founder = alive(3, Some(a.clone()));
+        founder.tags.insert("bootstrap".into(), "1".into());
+        let members = [
+            alive(1, None),
+            alive(2, Some(a.clone())),
+            founder,
+            view(4, MemberStatus::Failed, Some(b.clone())),
+            view(5, MemberStatus::Left, Some(b.clone())),
+            other_dc,
+            go,
+            client,
+            alive(9, Some(UNSET.into())),
+            alive(10, Some("no ID".into())),
+        ];
+        let want = BTreeMap::from([
+            (UNSET, vec![("s9", false)]),
+            (&*a, vec![("s2", false), ("s3", true)]),
+        ]);
+        assert_eq!(shown(&members, "dc1"), want);
+        assert_eq!(
+            listing(&want),
+            format!("\"s9\" ({UNSET}); \"s2\", \"s3\" ({a})")
+        );
+        // Of two groups of one server the founder's comes first, whatever its ID.
+        for (founder, other) in [(&*a, &*b), (&*b, &*a)] {
+            let two = [(founder, vec![("s1", true)]), (other, vec![("s2", false)])];
+            let text = format!("\"s1\" ({founder}); \"s2\" ({other})");
+            assert_eq!(listing(&two.into()), text);
+        }
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_joiner_follows_the_one_group_there_is() {
+        // ruling: M4d-Q119.
+        let (a, b) = (&*group_hex(&A), &*group_hex(&B));
+        for (shown, follows) in [
+            // A leader without an ID forms its group, or lost the ID.
+            (&[][..], [false, false, true]),
+            (&[a], [true, false, true]),
+            (&[UNSET], [false, false, true]),
+            (&[a, b], [false; 3]),
+            (&[a, UNSET], [false, false, true]),
+            (&[a, b, UNSET], [false; 3]),
+        ] {
+            let pool = shown
+                .iter()
+                .map(|tag| (*tag, vec![("s1", false)]))
+                .collect();
+            let got = [a, b, UNSET].map(|sender| may_follow(sender, &pool));
+            assert_eq!(got, follows, "{shown:?}");
+        }
     }
 
     /// What server 1 does, in a membership of 1, 2 and 3.

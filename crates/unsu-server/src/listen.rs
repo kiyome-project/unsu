@@ -305,6 +305,13 @@ impl Serving {
             // unsu text
             return Err("not this server's leader, and its log is not applied yet".to_owned());
         }
+        if joining {
+            let server = self.server.upgrade().ok_or("server stopped")?;
+            if !Server(server).may_join(theirs, peer) {
+                // unsu text
+                return Err("joining, and not all servers here are of the sender's group".into());
+            }
+        }
         if serves(own, theirs, vote.leader_id.node_id, members, me) {
             return Ok(joining.then_some(snapshot));
         }
