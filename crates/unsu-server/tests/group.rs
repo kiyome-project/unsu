@@ -1359,10 +1359,8 @@ fn rebuilt_beside(beside: Beside, new_id: bool) {
         c.wait_leader(&[1]).await?;
         let foreign = group_of(&c, 1).unwrap();
         wait_until("one pool", || (1..=3).all(|i| alive(&c, i) == 3)).await?;
-        // The leader of a server that refuses it dials again at once, which is slow to simulate.
-        let watched = if beside == Beside::Forming { 40 } else { 120 };
         let mut gone = false;
-        for second in 0..watched {
+        for second in 0..120 {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let what = format!("{beside:?}, new ID {new_id}, {second} s");
             assert!(c.leader(&others).is_some(), "{what}");
