@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+DNSRecursors = ["192.0.2.1", "192.0.2.2"]
+## agent, -hcl
+running
+DNSRecursors = ["192.0.2.1", "192.0.2.2"]

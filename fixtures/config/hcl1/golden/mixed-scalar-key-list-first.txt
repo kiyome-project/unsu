@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/mixed-scalar-key-list-first.hcl: At 2:14: unknown slice type: *ast.LiteralType
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/mixed-scalar-key-list-first.hcl: At 2:14: unknown slice type: *ast.LiteralType
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 2:14: unknown slice type: *ast.LiteralType

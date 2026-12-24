@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: datacenter can only contain lowercase alphanumeric, - or _ characters. received: "dc2\n"
+## agent, file
+exit 1
+stderr: ==> datacenter can only contain lowercase alphanumeric, - or _ characters. received: "dc2\n"
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 3:4: heredoc not terminated

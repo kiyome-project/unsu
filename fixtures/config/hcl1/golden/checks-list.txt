@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+Checks = [{"Name": "a", "OutputMaxSize": 4096, "TTL": "10s"}, {"Name": "b", "OutputMaxSize": 4096, "TTL": "20s"}]
+## agent, -hcl
+running
+Checks = [{"Name": "a", "OutputMaxSize": 4096, "TTL": "10s"}, {"Name": "b", "OutputMaxSize": 4096, "TTL": "20s"}]

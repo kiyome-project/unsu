@@ -1,0 +1,11 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+Logging.SyslogFacility = "one\ntwo\n"
+RaftTrailingLogs = 101
+## agent, -hcl
+running
+Logging.SyslogFacility = "one\ntwo\n"
+RaftTrailingLogs = 101

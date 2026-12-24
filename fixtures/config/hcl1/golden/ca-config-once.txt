@@ -1,0 +1,13 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+ConnectCAConfig = absent
+ConnectCAConfig.CSRMaxPerSecond = 51
+ConnectCAConfig.LeafCertTTL = "71h"
+## agent, -hcl
+running
+ConnectCAConfig = absent
+ConnectCAConfig.CSRMaxPerSecond = 51
+ConnectCAConfig.LeafCertTTL = "71h"

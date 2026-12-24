@@ -1,0 +1,10 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-ports-list-of-objects.json: decoding failed due to the following error(s):
+stderr:
+stderr: 'ports' expected a map or struct, got "slice"
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-ports-list-of-objects.json: decoding failed due to the following error(s):
+stderr:
+stderr: 'ports' expected a map or struct, got "slice"

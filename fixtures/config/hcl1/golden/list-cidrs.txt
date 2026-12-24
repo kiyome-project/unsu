@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+SerfAllowedCIDRsLAN = ["127.0.0.0/8", "192.0.2.0/24"]
+## agent, -hcl
+running
+SerfAllowedCIDRsLAN = ["127.0.0.0/8", "192.0.2.0/24"]

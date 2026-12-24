@@ -1,6 +1,6 @@
 # Agent configuration
 
-Status: M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the advertise address with several interfaces) are new, observed on 2.1.1; section 11 updated. Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
+Status: 2026-12-24: section 3.1 (repeated names and unusual forms in one file or `-hcl` fragment) is new, observed on 2.1.1. M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the advertise address with several interfaces) are new, observed on 2.1.1; section 11 updated. Phase 0 draft (2026-12-20). Public documentation plus black-box `consul validate` observations. Gaps are marked *open*. The go-sockaddr template evaluator spec (spec 03 section 6) is *open* and not covered here.
 
 ## 1. Sources (CR-1)
 
@@ -13,6 +13,7 @@ Status: M4d task 1, 2026-12-23: sections 9.9 (leave on signals) and 9.10 (the ad
 | https://developer.hashicorp.com/consul/docs/register/health-check/vm (v2.1.x) | public documentation | check fields, `check`/`checks` |
 | https://developer.hashicorp.com/consul/docs/automate/watch (v2.1.x) | public documentation | `watches` |
 | `consul agent -h`, `consul validate` from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04` | black box (CR-2) | flag semantics, merge/validation behaviour, marked "observed" |
+| Runs of the same image by `fixtures/config/hcl1/record.sh`, 2026-12-24 | black box (CR-2) | section 3.1 |
 | `devenv/reference/*.hcl`, `fixtures/wire/capture/*.hcl`, `fixtures/wire/capture/service.json` | this repo | keys in use |
 
 No Consul source was read. Types marked "(inferred)" are not stated by the docs. "Not stated" in the Reloadable column means the docs page does not say; this is *open* unless a row says otherwise. No docs page states a type or reloadability for most keys.
@@ -22,9 +23,9 @@ No Consul source was read. Types marked "(inferred)" are not stated by the docs.
 - HCL and JSON. The agent decides by extension: `.hcl` or `.json`.
 - JSON is a single object with the same keys as HCL. HCL blocks such as `ports { }` are JSON objects.
 - Durations are strings with a unit (`"10s"`). A bad duration fails at startup (docs).
-- Keys are snake_case. Observed: `retry-join` is rejected as "invalid config key"; the unknown-key error names the key. Observed: a mixed-case key (`DataCenter`) was not rejected (one test; *open*: whether it is applied).
+- Keys are snake_case. Observed: `retry-join` is rejected as "invalid config key"; the unknown-key error names the key. Observed: a mixed-case key (`Datacenter`) is accepted and applied, unless the lower-case one is in the same file (section 3.1).
 - Observed: a value of the wrong type fails with a decode error naming the path (`'ports.dns' expected type 'int', got unconvertible type 'string'`).
-- Observed: an unknown key fails validation (tested with one unknown key per file; multi-key reporting *open*).
+- Observed: an unknown key fails validation; several are all reported (section 3.1).
 - Observed: `consul validate` reports "Configuration is valid!" on stdout and warnings on following lines (for example `bootstrap_expect = 2: A cluster with 2 servers will provide no failure tolerance`).
 
 ## 3. Sources and merge rules
@@ -38,14 +39,177 @@ CLI flags: `-config-file=<path>` (repeatable; JSON or HCL by extension), `-confi
 | Directory | `agent -h` | Every `.json` file in the directory is read, in alphabetical order (the help text says `.json`; `.hcl` is also read, see below). |
 | Directory, observed | observed | `consul validate <dir>` read both `.hcl` and `.json` files and printed `skipping file <path>, extension must be .hcl or .json, or config format must be set` for a `.txt` file; the run succeeded. |
 | Extension-less file | observed | `consul validate noext` fails: `file <path> has unknown extension; must be .hcl or .json, or config format must be set`. With `-config-format=hcl` it is valid. |
-| Duplicate scalar | observed | Within one HCL file `bootstrap_expect = 3` then `bootstrap_expect = 1` is accepted and the later value is used (warning text shows `BootstrapExpect is set to 1`). |
+| Duplicate scalar | observed | Within one HCL file `bootstrap_expect = 3` then `bootstrap_expect = 1` is accepted and the later value is used (the text `BootstrapExpect is set to 1` that follows is the usual warning for the value 1, not one about the duplicate). |
+| Duplicate list, object or mixed kinds in one file | observed | HCL: lists append, a second object is refused. JSON: the last value replaces the earlier. Section 3.1. |
 | Multiple files | observed | A directory with `a.hcl` (`retry_join`, `ports { grpc }`) and `b.json` (`retry_join`, `ports { dns }`, different `datacenter`) validates. The merged result is not shown by `validate`; a live agent shows it in `/v1/agent/self` `DebugConfig`: scalars take the later value, lists append, maps and the nested `ports` merge key by key (section 9.4). |
-| Required | observed | `data_dir` empty fails: `data_dir cannot be empty` (also reported for an HCL file with a syntax error such as `datacenter = ` with no value, i.e. parse failures can surface as this error; *open*). |
+| Required | observed | `data_dir` empty fails: `data_dir cannot be empty`. A file that holds only `datacenter = ` gives the same error: `=` at the end of the file with no value is no syntax error, and `data_dir` is missing (section 3.1, `form-no-value`). |
 | Exclusion | observed | `bootstrap = true` with `bootstrap_expect > 0` fails: `'bootstrap_expect > 0' and 'bootstrap = true' are mutually exclusive`. |
 | Warnings | observed | `bootstrap_expect = 1` warns "same as Bootstrap mode"; `bootstrap_expect = 2` warns about no failure tolerance. |
 | Both `service` and `services` | observed | Valid in one JSON file. |
 
 Reload: `SIGHUP`, `consul reload` and `PUT /v1/agent/reload` (spec 03) reload a subset; with `auto_reload_config = true` or `-auto-reload-config` the agent watches the files. Docs say not all changes are respected. Reloadable (docs, the reloadable-configurations section of the agent page, paraphrased): ACL tokens, bootstrapped config entries, global registry config, health check definitions, discard check output, HTTP client address, log level, metric prefix filter, node metadata, `raft_snapshot_threshold`, `raft_snapshot_interval`, `raft_trailing_logs`, RPC rate limits, reporting, HTTP max connections per client, service definitions, TLS configuration (only when TLS is already enabled; `verify_incoming`, `verify_outgoing`, `verify_server_hostname`, `ca_file`, `ca_path` are not applied by auto-reload), license, watches.
+
+### 3.1 One file or one `-hcl` fragment: repeated names and unusual forms (observed)
+
+Recorded by `fixtures/config/hcl1/record.sh`. Each file `fixtures/config/hcl1/cfg/CASE.{hcl,json}` is one case; `golden/CASE.txt` holds what `consul validate`, an agent with `-config-file` and, for `.hcl`, an agent with `-hcl` (the text of the file without its last newline) did with it. A running agent is described by the `DebugConfig` fields that differ from an agent without the file. The case names below are those files; JSON cases start with `json-`. All cases were recorded twice with the same result.
+
+**The three ways agree.** In every case `validate` refuses what the agent refuses, with the same text, and `-hcl` gives the values of the file. The differences:
+
+- Prefix: the agent prints `==> ` and `validate` prints `Config validation failed: ` before the message. Both write errors to stderr, with nothing on stdout, and exit with code 1.
+- Name of the source: `failed to parse <path>: ...` for a file, `failed to parse flags-0.hcl: ...` for a (single) `-hcl` fragment.
+- A fragment without a final newline: a heredoc that ends it is refused (below), and an error at the very end of the text names the last line, not the line after it (`form-name-only`, `string-dollar-open`).
+
+**A repeated name gives no warning**, neither from `validate` nor in the agent's log, when the file is accepted.
+
+#### Repeated name in HCL
+
+| Repeated | Result | Cases |
+|---|---|---|
+| scalar and scalar of the same type | the last value is used, on one line or several, at the top level and inside a block or an object | `scalar-lines`, `scalar-one-line`, `scalar-three`, `scalar-bool`, `scalar-bool-rev`, `scalar-client-addr`, `scalar-in-block`, `scalar-in-attr`, `meta-key-dup`, `meta-key-dup-attr`, `heredoc-dup` |
+| the same, last value `""` | `""` is used, it does not count as absent: `datacenter cannot be empty` | `scalar-empty-last` |
+| **list and list** | **appended** in the order of the text; equal elements stay (`[1, 2]` and `[2, 3]` give `1, 2, 2, 3`); an empty list adds and removes nothing | `list-lines`, `list-one-line`, `list-multiline`, `list-three`, `list-apart` (another key between them), `list-overlap`, `list-empty-first`, `list-empty-last`; other keys: `list-start-join`, `list-recursors`, `list-cidrs`; inside a block: `list-in-block` (`telemetry.prefix_filter`), `list-in-service` (`service.tags`) |
+| **object and object**, for a key that takes one object | **refused**: `'ports' expected a map or struct, got "slice"`. It makes no difference whether they are attributes (`ports = { }`), blocks (`ports { }`) or a mixture, whether the keys inside differ, whether one is empty, or whether they share a line | `ports-{attr,block}-{attr,block}-{diff,same}`, `ports-attr-block-attr`, `ports-block-one-line`, `ports-attr-one-line`, `ports-three`, `ports-empty-last`, `limits-block`, `limits-attr`, `performance-block`, `performance-attr`, `tls-outer`, `tls-outer-attr`, `tls-siblings` (`tls { https }` and `tls { grpc }`), `tls-list-outer`, `telemetry-list-outer`, `dns-ttl-outer`, `headers-outer` |
+| the same one level down | refused, the message names the path: `'tls.defaults' expected a map or struct, got "slice"` | `tls-inner` |
+| object and object, for a map of strings | refused: `'node_meta' expected type 'map[string]string', got unconvertible type '[]map[string]interface {}'` | `meta-block`, `meta-attr`, `meta-mixed`, `meta-empty-last`, `dns-ttl-inner` (`dns_config.service_ttl`), `service-meta-twice` (`service.meta`) |
+| `connect.ca_config` twice | refused: `'connect.ca_config' expected type 'map[string]interface {}', got unconvertible type '[]map[string]interface {}'` | `ca-config-inner` (`ca-config-once` is the control) |
+| `service { }` twice, `check { }` twice | **refused**, `'service' expected a map or struct, got "slice"`, with different names, the same name, or parts of one service; also as attributes; also `check` twice inside a service (`'service.check' ...`) | `service-block`, `service-attr`, `service-same-name`, `service-block-parts`, `check-block`, `service-check-twice` (`service-block-once` is the control) |
+| a key that takes a list of objects: `services`, `checks`, `watches`, `service.checks` | appended, as lists (`[{ }]`), as blocks (`services { }`), and as one of each in either order | `services-list`, `services-block`, `services-list-block`, `services-block-list`, `checks-list`, `watches-list`, `watches-block`, `service-checks-twice`, `service-checks-block` |
+| `service { }` and `services = [ ]` | both are registered; `DebugConfig` lists those of `services` first although `service` stands first in the file | `service-and-services` |
+
+The refusals for objects read, in full, on stderr (an empty line in the middle):
+
+```
+==> failed to parse /cfg/ports-block-block-diff.hcl: decoding failed due to the following error(s):
+
+'ports' expected a map or struct, got "slice"
+```
+
+This is about one file. Two files that both have `ports` merge key by key (section 9.4).
+
+A list of objects in place of one object follows the same line: `ports = [{ dns = 8601 }]` is accepted and used (`ports-list-of-one`), two elements are refused like two blocks (`ports-list-of-objects`, `ports-list-twice`). `tls "https" { ... }` is `tls { https { ... } }` (`tls-label-once`); two such blocks with different labels are refused, `'tls' expected a map or struct, got "slice"` (`tls-label`).
+
+#### Repeated name of mixed kinds in HCL
+
+"Decode" stands for `decoding failed due to the following error(s):`, an empty line and the text. All messages follow `failed to parse <source>: `.
+
+| First, then second | Result | Case |
+|---|---|---|
+| `retry_join`: string, list | refused: `At 2:14: root.retry_join: unknown type for string *ast.ListType` | `mixed-string-list` |
+| `retry_join`: list, string | refused: `At 2:14: unknown slice type: *ast.LiteralType` | `mixed-list-string` |
+| `retry_join`: string, string; or one string alone | refused, decode: `'retry_join' source data must be an array or slice, got string` | `mixed-string-string`, `mixed-string-once` |
+| `retry_join`: list of strings, list with an int | refused, decode: `'retry_join[1]' expected type 'string', got unconvertible type 'int'` | `mixed-list-types` |
+| `retry_join`: list, object | refused, decode: `'retry_join[1]' expected type 'string', got unconvertible type 'map[string]interface {}'` | `mixed-list-object` |
+| `retry_join`: object, list | refused: `At 2:15: root.retry_join[0]: not an object type for map (*ast.LiteralType)` | `mixed-object-list` |
+| `datacenter`: string, list | refused: `At 2:14: root.datacenter: unknown type for string *ast.ListType` | `mixed-scalar-key-list-last` |
+| `datacenter`: list, string | refused: `At 2:14: unknown slice type: *ast.LiteralType` | `mixed-scalar-key-list-first` |
+| `datacenter`: one list with one element | accepted, the element is the value | `mixed-scalar-key-list-once` |
+| `datacenter`: a list with two elements, or two lists with one | refused, decode: `'datacenter' expected type 'string', got unconvertible type '[]interface {}'` | `mixed-scalar-key-list-two`, `mixed-scalar-key-list-twice` |
+| `ports`: int, block | refused: `At 2:7: root.ports: unknown type *ast.ObjectType` | `mixed-int-object` |
+| `ports`: block, int | refused: `At 2:9: unknown slice type: *ast.LiteralType` | `mixed-object-int` |
+| `ports`: block with a value of the wrong type, good block | refused, for being two (text above) | `mixed-inner-type-first` |
+| `raft_trailing_logs`: `"x"`, 101 | refused although the last value is good, decode: `'raft_trailing_logs' expected type 'int', got unconvertible type 'string'` | `mixed-type-first` |
+| `raft_trailing_logs`: `"101"`, 102; or `"101"` alone | refused, the same text | `mixed-number-string-int`, `mixed-number-string-once` |
+| `raft_trailing_logs`: 101, `"x"` | refused: `strconv.ParseInt: parsing "x": invalid syntax` | `mixed-type-last` |
+| `raft_trailing_logs`: 101, `"102"` | **accepted, 102** | `mixed-int-number-string` |
+| `raft_trailing_logs`: 101, 102.5 | refused: `At 2:22: root.raft_trailing_logs: unknown type *ast.LiteralType` | `mixed-int-float` |
+| `raft_trailing_logs`: 101.5, 102 | accepted, 102 | `mixed-float-int` |
+| `datacenter`: `"dc2"`, 5 | **accepted, `"5"`** | `mixed-string-int` |
+| `datacenter`: 5, `"dc2"` | refused: `strconv.ParseInt: parsing "dc2": invalid syntax` | `mixed-int-string` |
+| `datacenter`: 5 alone | refused, decode: `'datacenter' expected type 'string', got unconvertible type 'int'` | `mixed-int-for-string-once` |
+| `leave_on_terminate`: `false`, `"true"` or 1 | refused: `At 2:22: root.leave_on_terminate: unknown type *ast.LiteralType` | `mixed-bool-string`, `mixed-bool-int` |
+| `leave_on_terminate`: `"false"`, `true` | refused: `At 2:22: root.leave_on_terminate: unknown type for string *ast.LiteralType` | `mixed-string-bool` |
+
+So for two scalars the kind of the first value decides how the second is read. The kinds were tried with these keys only.
+
+#### Repeated name in JSON
+
+In a `.json` file **the last value replaces every earlier one**, whatever its kind. Nothing is appended or merged, and there is no warning.
+
+| Repeated | Result | Cases |
+|---|---|---|
+| scalar, also inside an object | last | `json-scalar`, `json-scalar-in-object` |
+| list | last list alone; a last `[]` leaves none | `json-list`, `json-list-shorter`, `json-list-empty-last` |
+| object | last object alone, also one level down: the keys of the first are gone; a last `{}` leaves the defaults | `json-ports-diff`, `json-ports-same`, `json-ports-empty-last`, `json-meta`, `json-limits`, `json-tls` |
+| `service`, `services` | the last alone | `json-service`, `json-services` |
+| mixed kinds, last one good | last; an earlier value of a wrong type does no harm | `json-mixed-string-list`, `json-mixed-int-object`, `json-mixed-type-first` |
+| mixed kinds, last one bad | refused, decode: `'retry_join' source data must be an array or slice, got string`; `'ports' expected a map or struct, got "float64"` | `json-mixed-list-string`, `json-mixed-object-int` |
+| last value `null` | the default, not the earlier value | `json-mixed-null-last`, `json-ports-null-last` |
+
+A single `null` is the default (`json-null-once`). `{"datacenter": ["dc3"]}` and `{"ports": [{"dns": 8601}]}` are accepted as in HCL, two elements are refused (`json-scalar-key-list-once`, `json-ports-list-of-one`, `json-ports-list-of-objects`).
+
+**JSON text in a `.hcl` file or in `-hcl`** is read, but by the HCL rules: a repeated list is appended (`form-json-text-list`), a repeated `ports` refused (`form-json-text`). `form-json-text-once` is the control.
+
+#### Upper and lower case of names
+
+A name is matched without regard to case: `Datacenter`, `Retry_Join`, `Ports { DNS = 8601 }` alone are accepted and applied (`scalar-case-once`, `list-case-once`, `ports-case-once`, `json-case-once`). Together with the lower-case name in one file the other spelling is refused, in either order: `invalid config key Datacenter` (`scalar-case`, `scalar-case-rev`, `list-case`, `ports-case`, `json-case`, `json-case-rev`).
+
+#### Forms of HCL
+
+Accepted (the value is used):
+
+| Form | Cases |
+|---|---|
+| A comma after an attribute or block at the top level, before the next one on the same line or on the next, or as the last thing of the file | `form-comma-one-line`, `form-comma-newline`, `form-comma-after-block`, `form-comma-last` |
+| Items on one line with or without commas, in a block and in an object value; a comma after the last | `form-block-spaces`, `form-block-commas`, `form-object-spaces`, `form-object-commas`, `form-object-comma-last` |
+| Quoted names, of attributes and blocks, spaced or not; a quoted and a bare spelling are the same name | `form-quoted-name`, `form-quoted-unspaced`, `form-quoted-block`, `scalar-quoted-dup` |
+| No space between a value and the next name: after a string, a **number** (`101datacenter = "dc2"`), a list, a block; before a quoted name | `form-nospace-string`, `form-nospace-number`, `form-nospace-list`, `form-nospace-block`, `form-nospace-quoted` |
+| Line breaks between the name, `=` and the value (scalar, list, object), and before `{` of a block | `form-value-next-line`, `form-equals-next-line`, `form-list-next-line`, `form-object-next-line`, `form-brace-next-line` |
+| Comments `#`, `//`, `/* */` between the parts of an attribute | `form-comment-after-equals`, `form-comment-inline` |
+| **Nothing after `=` at the end of the file**: the attribute counts as absent. The attributes before it are kept, also an earlier one of the same name | `form-no-value`, `form-no-value-last`, `form-no-value-dup` |
+| Extra commas in a list: `["a", ]`, `[,]` (empty), `["a",, "b"]` | `form-list-comma-last`, `form-list-comma-only`, `form-list-comma-double` |
+| Integers `-1`, `0x65` (101), `0145` (octal, 101), `101.0`, `1e3`; `101.5` for an integer key gives 101, in JSON too | `form-minus`, `form-hex`, `form-octal`, `form-float`, `form-exponent`, `form-float-fraction`, `json-float-fraction` |
+
+Refused (each message after `failed to parse <source>: `):
+
+| Form | Message | Case |
+|---|---|---|
+| `a = - 1` | `At 1:22: Unknown token: 1:22 SUB -` | `form-minus-space` |
+| `a = +101` | `At 1:22: Unknown token: 1:22 ADD +` | `form-plus` |
+| `[1 2]`, `["a" "b"]`, two elements on two lines without a comma | `At 1:17: error parsing list, expected comma or list end, got: NUMBER` (`STRING`) | `bad-list-first`, `bad-list-first-one-line`, `bad-list-last`, `form-list-no-comma`, `form-list-newlines` |
+| the same in an EARLIER duplicate, with a good later one | the same: the file is refused | `bad-list-first`, `bad-string-list-first`; JSON: `invalid character '2' after array element` (`json-bad-list-first`) |
+| no space after a bool: `truedatacenter = "dc2"` | `At 1:22: Unknown token: 1:22 IDENT truedatacenter` | `form-nospace-bool` |
+| a bare word as value | `At 1:14: Unknown token: 1:14 IDENT dc2` | `form-bare-word` |
+| **`null`** as value, alone, before or after a good value, for a scalar, list or object | `At 1:14: Unknown token: 1:14 IDENT null` | `null-once`, `null-first`, `null-last`, `null-list-last`, `null-object-last` |
+| `null` in a list | `At 1:28: unexpected token while parsing list: IDENT` | `null-in-list` |
+| nothing after `=`, more attributes below | `At 2:1: Unknown token: 2:1 IDENT raft_trailing_logs` (the next name) | `form-no-value-then` |
+| `ports { dns = }` | `At 1:15: Unknown token: 1:15 RBRACE }` | `form-no-value-in-block` |
+| a name alone | `At 2:1: key 'datacenter' expected start of object ('{') or assignment ('=')` | `form-name-only` |
+| two commas at the top level; a comma as the first thing in a block | `At 1:20: expected: IDENT \| STRING \| ASSIGN \| LBRACE got: COMMA` | `form-comma-double`, `form-block-comma-first` |
+| `;`, single quotes, `:` in place of `=` after a bare name | `At 1:19: illegal char` | `form-semicolon`, `form-single-quotes`, `form-object-colon` |
+| a trailing comma in a JSON file | `invalid character '}' looking for beginning of object key string` | `json-comma-last` |
+
+#### Heredocs
+
+The key is `syslog_facility`, which takes any text.
+
+| Form | Result | Case |
+|---|---|---|
+| `<<EOT`, lines, `EOT` | the lines, each with its newline, the last one too: `"one\ntwo\n"`. A key that refuses a newline refuses it (`datacenter ... received: "dc2\n"`) | `heredoc-text`, `form-heredoc`, `form-heredoc-indent` |
+| empty: `EOT` right after `<<EOT` | `""`; what follows is read normally | `heredoc-empty` |
+| a second heredoc with the same delimiter later in the file | both are read | `heredoc-empty`, `heredoc-same-delimiter`, `heredoc-dup` (same key: the last value) |
+| a line that only begins with the delimiter (`EOT b = 1`, `EOTX`), as the first or a later line | text, not the end | `heredoc-delimiter-prefix`, `heredoc-delimiter-prefix-later`, `heredoc-delimiter-longer`, `heredoc-dash-delimiter-prefix` |
+| the delimiter with a space after it | text, so here `At 5:1: heredoc not terminated` | `heredoc-delimiter-space` |
+| `<<EOT`, closing delimiter indented | it ends the heredoc; its indentation becomes the end of the value: `"  text\n  "` | `heredoc-close-indented` |
+| `<<-EOT`, closing delimiter indented by n characters, every line by n or more | n characters are taken off each line; spaces and tabs alike | `heredoc-dash`, `heredoc-dash-close-some`, `heredoc-dash-tab`, `heredoc-dash-empty` |
+| `<<-EOT`, one or all lines indented by less than the closing delimiter | nothing is taken off any line | `heredoc-dash-text-less`, `heredoc-dash-close-more` |
+| **`<<-EOT`, closing delimiter at the start of its line** | **refused**: `heredoc not terminated`, whether the text is indented or not | `heredoc-dash-close-less`, `heredoc-dash-plain` |
+| as the last thing of the text, with a final newline | accepted | `heredoc-end`, `heredoc-end-dash` |
+| the same **without a final newline**, in a file or in `-hcl` | refused: `At 4:4: heredoc not terminated` | `heredoc-end-no-newline`, `heredoc-end-dash-no-newline`, and the `-hcl` part of `heredoc-end`, `heredoc-end-dash` |
+| in a list | accepted, the newline is part of the element | `heredoc-in-list` |
+| `<< EOT` | refused: `At 1:21: invalid characters in heredoc anchor` | `heredoc-space-before-delimiter` |
+
+#### `${...}` and `%{...}` in strings
+
+Taken literally, never evaluated and never refused as such: `"a ${b} c"`, `"${1 + 2}"`, `"a %{ if b } c"`, `"a %{b"` and, unchanged with both characters, `"a $${b} %%{c}"` (`string-dollar`, `string-dollar-expression`, `string-percent`, `string-percent-open`, `string-dollar-escaped`, `form-interpolation`; heredoc: `heredoc-interpolation`; JSON: `json-string-dollar`). Two effects of `${`: between `${` and `}` a `"` does not end the string, and it stays in the value (`"a ${b("c")} d"`, `string-dollar-quotes`), and a `${` without its `}` runs past the closing quote: `At 2:1: literal not terminated` (`string-dollar-open`). The escapes `\t`, `\"` and `\u00e9` are read (`string-escapes`).
+
+#### Several errors in one file
+
+- Two unknown names are both reported: `2 errors occurred:` and one line `* invalid config key NAME` (after a tab) for each. The same unknown name twice, as attribute or block, is reported once (`unknown-two`, `unknown-twice`, `unknown-block-twice`, `json-unknown-two`, `json-unknown-twice`). The order of the lines is not fixed: it differed between two loads of the same text. The recorder sorts them.
+- Two values of a wrong type are both reported, one line each (`decode-two`).
+- With a value of a wrong type and an unknown name, only the first kind is reported (`decode-and-unknown`); likewise a repeated `ports` hides unknown names inside it (`unknown-nested-dup`).
+- A syntax error is reported with its line and column. A file with two syntax errors was not tried.
+
+Deprecated `start_join` is accepted and its addresses appear in `RetryJoinLAN`. `validate` prints `The 'start_join' field is deprecated. Use the 'retry_join' field instead.` on stderr; the agent logs the same text at WARN on stdout, once from `agent` and once from `agent.auto_config` (`list-start-join-once`; the same once each for a repeated key, `list-start-join`).
 
 ## 4. Keys used by the reference and capture configs
 
@@ -223,6 +387,7 @@ Each file is written into a directory `<dir>` and run as `podman run --rm -v <di
 | `noext` (copy of a.hcl without `tags`) | `validate /cfg/noext`; then `validate -config-format=hcl /cfg/noext` | unknown-extension error; then valid |
 | `bad2.hcl`: `datacenter = ` | `validate /cfg/bad2.hcl` | `data_dir cannot be empty` |
 | `dup.hcl`: `server=true`, `bootstrap_expect=3`, `data_dir="/x"`, `bootstrap_expect=1` (one per line) | `validate /cfg/dup.hcl` | valid; warning `BootstrapExpect is set to 1` |
+| section 3.1 | `fixtures/config/hcl1/record.sh [OUTDIR]` (one container with `--network none`; two runs, `diff -r` empty) | `fixtures/config/hcl1/golden/` |
 | `s.json`: `{"data_dir":"/x","services":[{"name":"a","check":{"ttl":"10s"}}],"service":{"name":"b"}}` | `validate /cfg/s.json` | valid |
 | `be.json`: `{"data_dir":"/x","server":true,"bootstrap_expect":2,"retry_join":["a"]}` | `validate /cfg/be.json` | valid; no-failure-tolerance warning |
 | `bb.json`: `{"data_dir":"/x","server":true,"bootstrap":true,"bootstrap_expect":3}` | `validate /cfg/bb.json` | mutual-exclusion error |
@@ -233,7 +398,8 @@ Each file is written into a directory `<dir>` and run as `podman run --rm -v <di
 
 - Per-key reloadability beyond the docs list in section 3.
 - Merge semantics across files are answered for the keys tested in section 9.4; the remaining keys are *open*.
-- Unknown-key behaviour in `-hcl` fragments and in nested blocks; whether warnings versus errors differ by key (observed only: top-level unknown key is an error).
+- Whether warnings versus errors differ by unknown key (observed: errors, at the top level, in a block (section 9.8) and in `-hcl` (section 3.1)).
+- Section 3.1, not tried: two `-hcl` fragments with the same list or object, and the names of the second in errors; repeated objects under keys other than those listed (among them `acl.tokens`, `autopilot`, `addresses`, `ui_config`, `config_entries`, `proxy` and `connect` of a service); repeated keys more than two levels deep; the first value of a mixed pair a heredoc; CRLF line ends, a byte order mark, characters outside ASCII; a file of a wrong format forced by `-config-format`. Not visible: the contents of `watches`, which `DebugConfig` shows as `{}` (the number of entries is the evidence).
 - Enterprise-only keys, including `acl.tokens.managed_service_provider`, `autopilot.redundancy_zone_tag`, `autopilot.disable_upgrade_migration`, `autopilot.upgrade_version_tag`, `audit.*`, `locality.*`, `prefer_namespace`.
 - xDS and global-registry parameter pages (not read), `config_entries`, `enable_central_service_config`, and all Enterprise-only keys. The gossip, raft, serf and encryption pages were read for the server subset (section 9); the gossip tuning keys (`gossip_lan.*`, `gossip_wan.*`) are only compared with `DebugConfig` there.
 - go-sockaddr template functions and the in-house evaluator specification.
@@ -401,7 +567,7 @@ Exit code 1 in every row (`golden/fail-*.{code,log}`, timestamps removed).
 | unknown key, HCL or JSON | `==> failed to parse /c/unknown.hcl: 1 error occurred:` (the file's name), then a tab and `* invalid config key foo_bar`, then two empty lines |
 | unknown key in a block | the same, with `* invalid config key ports.nope` |
 
-With a good file before the bad one the message names the bad file alone. Several errors in one file were not tried.
+With a good file before the bad one the message names the bad file alone. Several errors in one file: section 3.1.
 
 **`log_level`** (`loglevel-{1,2}.txt`). `-log-level=DEBUG`, `-log-level=Warn` and `log_level = "DEBUG"` in a file start and filter by that level. `-log-level=nonsense` and `log_level = "nonsense"` exit with code 1, nothing on stdout, and on stderr the one line `==> Invalid log level: nonsense. Valid log levels are: [TRACE DEBUG INFO WARN ERR ERROR]`.
 
@@ -467,6 +633,8 @@ Every refusal exits with code 1. So `100.64.0.0/10` counts as private; with `0.0
 `fixtures/config/record.sh [OUTDIR]` (needs podman and python3) writes, per case: `NAME.cmd` (arguments after `consul`), and `NAME.json` (whole `DebugConfig`, `dev` and `server`), `NAME.fields` (chosen fields) or `NAME.{code,log}` (a start that exits), plus `validate-NAME.{cmd,stdout,stderr,code}` for each file in `fixtures/config/cfg/validate/` and `keyring.txt`. Recorded twice from scratch (`diff -r` empty; three earlier runs, made before four cases were added, were also identical). `validate` and the agents run in `--network none` containers; only the `server` case uses the `--internal` network `unsu_cfgrec` (10.89.241.0/24), which has no route out. A `.log` file holds only the filtered lines of section 9.8.
 
 `cfg/validate/` holds one file per case; the `-hcl` fragments are in the `.cmd` files.
+
+Section 3.1: `fixtures/config/hcl1/record.sh [OUTDIR]`.
 
 Section 9.8, config files and `log_level`: `fixtures/server/m4d3-nodeid/run.sh config RUN` and `run.sh loglevel RUN`.
 

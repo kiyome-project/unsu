@@ -1,0 +1,6 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-bad-list-first.json: invalid character '2' after array element
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-bad-list-first.json: invalid character '2' after array element

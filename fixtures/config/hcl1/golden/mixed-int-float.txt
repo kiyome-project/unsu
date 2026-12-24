@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/mixed-int-float.hcl: At 2:22: root.raft_trailing_logs: unknown type *ast.LiteralType
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/mixed-int-float.hcl: At 2:22: root.raft_trailing_logs: unknown type *ast.LiteralType
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 2:22: root.raft_trailing_logs: unknown type *ast.LiteralType

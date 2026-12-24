@@ -1,0 +1,17 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+Logging.SyslogFacility = ""
+RaftTrailingLogs = 101
+Telemetry.BlockedPrefixes = ["two\n.rpc.server.call"]
+Telemetry.MetricsPrefix = "two\n"
+Telemetry.PrometheusOpts.Name = "two\n"
+## agent, -hcl
+running
+Logging.SyslogFacility = ""
+RaftTrailingLogs = 101
+Telemetry.BlockedPrefixes = ["two\n.rpc.server.call"]
+Telemetry.MetricsPrefix = "two\n"
+Telemetry.PrometheusOpts.Name = "two\n"

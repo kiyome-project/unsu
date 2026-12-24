@@ -1,0 +1,15 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/dns-ttl-outer.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'dns_config' expected a map or struct, got "slice"
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/dns-ttl-outer.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'dns_config' expected a map or struct, got "slice"
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'dns_config' expected a map or struct, got "slice"

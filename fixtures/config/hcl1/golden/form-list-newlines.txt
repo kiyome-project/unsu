@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/form-list-newlines.hcl: At 3:3: error parsing list, expected comma or list end, got: STRING
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/form-list-newlines.hcl: At 3:3: error parsing list, expected comma or list end, got: STRING
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 3:3: error parsing list, expected comma or list end, got: STRING

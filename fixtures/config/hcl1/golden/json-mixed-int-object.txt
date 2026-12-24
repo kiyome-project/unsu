@@ -1,0 +1,7 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+DNSAddrs = ["tcp://127.0.0.1:8601", "udp://127.0.0.1:8601"]
+DNSPort = 8601

@@ -1,0 +1,15 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+ACLResolverSettings.Datacenter = "dc2"
+Datacenter = "dc2"
+PrimaryDatacenter = "dc2"
+RetryJoinLAN = ["192.0.2.1"]
+## agent, -hcl
+running
+ACLResolverSettings.Datacenter = "dc2"
+Datacenter = "dc2"
+PrimaryDatacenter = "dc2"
+RetryJoinLAN = ["192.0.2.1"]

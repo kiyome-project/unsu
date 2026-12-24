@@ -1,0 +1,10 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+Logging.SyslogFacility = "one\n"
+RaftTrailingLogs = 101
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 4:4: heredoc not terminated

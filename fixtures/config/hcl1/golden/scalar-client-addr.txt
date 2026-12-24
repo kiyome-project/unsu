@@ -1,0 +1,15 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+ClientAddrs = ["127.0.0.1", "127.0.0.3"]
+DNSAddrs = ["tcp://127.0.0.1:8600", "tcp://127.0.0.3:8600", "udp://127.0.0.1:8600", "udp://127.0.0.3:8600"]
+GRPCTLSAddrs = ["tcp://127.0.0.1:8503", "tcp://127.0.0.3:8503"]
+HTTPAddrs = ["tcp://127.0.0.1:8500", "tcp://127.0.0.3:8500"]
+## agent, -hcl
+running
+ClientAddrs = ["127.0.0.1", "127.0.0.3"]
+DNSAddrs = ["tcp://127.0.0.1:8600", "tcp://127.0.0.3:8600", "udp://127.0.0.1:8600", "udp://127.0.0.3:8600"]
+GRPCTLSAddrs = ["tcp://127.0.0.1:8503", "tcp://127.0.0.3:8503"]
+HTTPAddrs = ["tcp://127.0.0.1:8500", "tcp://127.0.0.3:8500"]
