@@ -23,7 +23,7 @@ use unsu_state::{
 };
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    Coordinate, DeregisterRequest, DirEntry, HealthCheck, IndexEntry, KVSRequest, Node,
+    Coordinate, DeregisterRequest, DirEntry, HealthCheck, IndexEntry, KVSRequest, Locality, Node,
     NodeService, PreparedQuery, PreparedQueryRequest, RegisterRequest, ServiceQuery, Session,
     SessionRequest, TxnCheckOp, TxnError, TxnNodeOp, TxnOp, TxnRequest, TxnResult, TxnServiceOp,
 };
@@ -100,6 +100,11 @@ fn register_node_service_and_check() {
         datacenter: "unsu-ref".into(),
         node_meta: map(&[("rack", "r1")]),
         tagged_addresses: map(&[("lan", "192.0.2.51")]),
+        locality: Some(Box::new(Locality {
+            region: "r1".into(),
+            zone: "z1".into(),
+        })),
+        peer_name: "peer1".into(),
         service: service("web1", "web", &["v1", "primary"]),
         check: Some(Box::new(check("web1-check", "web1", "passing"))),
         checks: Some(vec![check("disk", "", "warning")]),
@@ -112,6 +117,9 @@ fn register_node_service_and_check() {
     assert_eq!(node.id, "a1b2");
     assert_eq!(node.datacenter, "unsu-ref");
     assert_eq!(node.meta, map(&[("rack", "r1")]));
+    assert_eq!(node.tagged_addresses, req.tagged_addresses);
+    assert_eq!(node.locality, req.locality);
+    assert_eq!(node.peer_name, "peer1");
     assert_eq!((node.create_index, node.modify_index), (7, 7));
     assert_eq!(ids(snap.nodes(), |n| &n.node), ["ext-1"]);
 
@@ -231,6 +239,16 @@ fn reregister_replaces_node_fields() {
     };
     let snap = register(&mut store, 4, &unnamed);
     assert_eq!(snap.service_nodes("db").next().unwrap().1.id, "db");
+
+    // A check that names another service leaves the one it was bound to.
+    let bind = |sid: &str| RegisterRequest {
+        check: Some(Box::new(check("c1", sid, "passing"))),
+        ..node_req("ext-1")
+    };
+    register(&mut store, 5, &bind("web1"));
+    let snap = register(&mut store, 6, &bind("api1"));
+    assert_eq!(snap.service_checks("web").count(), 0);
+    assert_eq!(ids(snap.service_checks("api2"), |c| &c.check_id), ["c1"]);
 }
 
 // req: CAT-001
