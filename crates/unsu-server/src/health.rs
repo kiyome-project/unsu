@@ -80,14 +80,25 @@ pub(crate) struct Stats {
     pub(crate) last_term: u64,
 }
 
-/// A `Status.RaftStats` reply decoded within [`STATS_MAX_ELEMENTS`]; `None` when it does not
-/// decode or its `LastContact` is not a Go duration (ruling M4d-Q53): `"never"` is none.
-pub(crate) fn parse_stats(body: &[u8]) -> Option<Stats> {
+// unsu texts: why a reply gives no figures.
+const UNPARSABLE: &str = "unparsable Status.RaftStats reply";
+const UNHEARD: &str = "it has not heard from a leader yet";
+
+/// A `Status.RaftStats` reply decoded within [`STATS_MAX_ELEMENTS`]: its figures (ruling
+/// M4d-Q53).
+///
+/// # Errors
+/// [`UNHEARD`] when its `LastContact` is `never` (`rpc.md` §9.19), as before a server's first frame
+/// from a leader; [`UNPARSABLE`] when it is no Go duration, or the reply does not decode.
+pub(crate) fn parse_stats(body: &[u8]) -> Result<Stats, &'static str> {
     let mut opts = Options::consul();
     opts.max_elements = Some(STATS_MAX_ELEMENTS);
-    let r: RaftStats = kiyome_codec::from_slice_with(body, opts).ok()?;
-    Some(Stats {
-        last_contact_ns: parse_go_signed(&r.last_contact).ok()?,
+    let r: RaftStats = kiyome_codec::from_slice_with(body, opts).map_err(|_| UNPARSABLE)?;
+    if r.last_contact == "never" {
+        return Err(UNHEARD);
+    }
+    Ok(Stats {
+        last_contact_ns: parse_go_signed(&r.last_contact).map_err(|_| UNPARSABLE)?,
         last_index: r.last_index,
         last_term: r.last_term,
     })
@@ -205,6 +216,7 @@ fn answered_by_another(
 
 /// One server's health (`rpc.md` §9.17 w).
 #[derive(Debug, Clone)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts")]
 pub(crate) struct ServerHealth {
     pub(crate) id: u128,
     /// Its LAN member name; empty when there is none (ruling M4d-Q53).
@@ -216,6 +228,8 @@ pub(crate) struct ServerHealth {
     /// This tick's figures, which its health is judged on; `None` when its poll failed or its
     /// reply did not parse (ruling M4d-Q53).
     pub(crate) stats: Option<Stats>,
+    /// It answered this tick's poll, but has not heard from a leader yet, so it has no `stats`.
+    pub(crate) unheard: bool,
     /// The last figures it answered with, which the replies show: a dead server keeps them; 0
     /// before any (`fixtures/server/m4d2/logs/bc-1.txt`, `bc-2.txt`).
     pub(crate) last: Stats,
@@ -447,6 +461,7 @@ async fn tick(
     let mut servers = Vec::with_capacity(view.nodes.len());
     for n in &view.nodes {
         let (serf, name) = serf_state(members, dc, groups, n.id, &n.addr);
+        let mut unheard = false;
         let stats = if n.id == view.me {
             Some(view.own)
         } else {
@@ -455,10 +470,10 @@ async fn tick(
                     // unsu text
                     Err("another server answers at its address".into())
                 }
-                Some(Ok(body)) => {
-                    // unsu text
-                    parse_stats(&body).ok_or_else(|| "unparsable Status.RaftStats reply".into())
-                }
+                Some(Ok(body)) => parse_stats(&body).map_err(|e| {
+                    unheard = e == UNHEARD;
+                    e.to_owned()
+                }),
                 Some(Err(e)) => Err(e.to_string()),
                 // Its task did not finish (it does not panic).
                 None => Err(CallError::Timeout.to_string()),
@@ -485,6 +500,7 @@ async fn tick(
             leader: view.leader == Some(n.id),
             serf,
             stats,
+            unheard,
             last: Stats::default(),
             healthy: false,
             stable_since: GoTime::default(),
@@ -558,6 +574,7 @@ mod tests {
     use unsu_structs::go::duration::parse_go;
 
     use super::*;
+    use crate::autopilot::{Steps, removals};
     use crate::endpoints::autopilot_defaults;
     use crate::server::last_contact_text;
     use crate::support::capture;
@@ -606,6 +623,7 @@ mod tests {
             leader: false,
             serf: SerfState::Alive,
             stats,
+            unheard: false,
             last: Stats::default(),
             healthy: false,
             stable_since: GoTime::default(),
@@ -796,9 +814,9 @@ mod tests {
         // rpc.md §9.19: the last reply of run a-2 is the follower's, `6.747239ms`.
         let replies = recorded("m4d/logs/a-2.txt");
         let follower = replies.last().unwrap().clone();
-        assert_eq!(parse_stats(&follower), Some(stats(6_747_239, 26, 2)));
+        assert_eq!(parse_stats(&follower), Ok(stats(6_747_239, 26, 2)));
         // Every recorded reply parses.
-        assert!(replies.iter().all(|r| parse_stats(r).is_some()));
+        assert!(replies.iter().all(|r| parse_stats(r).is_ok()));
         let poll = Arc::new(Scripted::default());
         poll.answer("10.0.0.2:8300", vec![Ok(follower)]);
         let members = [
@@ -853,7 +871,7 @@ mod tests {
         let unbounded: RaftStats = kiyome_codec::from_slice_with(&wide, Options::consul()).unwrap();
         assert_eq!(unbounded.last_contact, "0");
         for reply in [soon, integer, wide] {
-            assert_eq!(parse_stats(&reply), None, "{reply:x?}");
+            assert_eq!(parse_stats(&reply), Err(UNPARSABLE), "{reply:x?}");
             let poll = Arc::new(Scripted::default());
             poll.answer("10.0.0.2:8300", vec![Ok(reply)]);
             let members = [
@@ -1342,6 +1360,65 @@ mod tests {
         let (servers, _) = task.await.unwrap();
         assert_eq!(servers[1].stats, None);
         assert_eq!(poll.called().len(), 1);
+    }
+
+    // req: RFT-005, RFT-004
+    #[tokio::test]
+    async fn a_server_that_heard_from_no_leader_answers_and_is_unhealthy() {
+        // A voter that just restarted, before the leader's first frame and before gossip shows it
+        // alive again: rulings M4d-Q72, Q83 keep a voter that answers.
+        let nodes = (1..=3).map(|id| {
+            let status = if id == 3 {
+                MemberStatus::Failed
+            } else {
+                MemberStatus::Alive
+            };
+            member(&format!("s{id}"), id, &format!("10.0.0.{id}"), status)
+        });
+        let members: Vec<_> = nodes.collect();
+        let own = stats(0, 26, 2);
+        let v = view(3, 1, Some(1), own);
+        let ok = recorded("m4d/logs/a-2.txt").pop().unwrap();
+        // rpc.md §9.19: the reply of a server that has never heard from a leader.
+        let mut never = b"\x83\xabLastContact\xa5never\xa9LastIndex\x00\xa8LastTerm\x00".to_vec();
+        for (kept, reply) in [
+            (true, never.clone()),
+            (false, {
+                never[13] = 0xa4;
+                never.remove(14);
+                never
+            }),
+        ] {
+            let poll = Arc::new(Scripted::default());
+            poll.answer("10.0.0.2:8300", vec![Ok(ok.clone())]);
+            poll.answer("10.0.0.3:8300", vec![Ok(reply)]);
+            let logs = capture::Logs::default();
+            let guard = tracing::subscriber::set_default(logs.clone());
+            let (servers, lead) = tick_once(&v, &members, &poll, &mut BTreeSet::new()).await;
+            drop(guard);
+            let config = autopilot_defaults();
+            let state = assess(
+                &HealthState::default(),
+                servers,
+                lead,
+                &config,
+                at(0),
+                Duration::ZERO,
+            );
+            let healthy: Vec<_> = state.servers.iter().map(|s| s.healthy).collect();
+            assert_eq!(healthy, [true, true, false]);
+            let voters = BTreeSet::from([1, 2, 3]);
+            let gone = removals(&state, 1, &voters, &config, Steps::All).remove;
+            assert_eq!(gone.is_empty(), kept, "{gone:?}");
+            let lines = logs.lines();
+            let said = |text: &str| lines.iter().any(|l| l.contains(text));
+            assert_eq!(
+                said("it has not heard from a leader yet"),
+                kept,
+                "{lines:?}"
+            );
+            assert_eq!(said("unparsable"), !kept, "{lines:?}");
+        }
     }
 
     // req: RFT-005

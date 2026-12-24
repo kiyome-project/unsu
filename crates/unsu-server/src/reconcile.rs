@@ -363,7 +363,9 @@ impl Reconciler {
                     });
                     return self.stranger(m).await;
                 }
-                if bootstrap && self.another_bootstrap(m) {
+                // One that shows this group's ID founded this one, or joined it.
+                let ours = own.is_some_and(|own| group == GroupTag::Id(own));
+                if bootstrap && !ours && self.another_bootstrap(m) {
                     self.warn_once(m, ADD, "bootstrap", || {
                         // server.md §3
                         warn!(
@@ -467,6 +469,7 @@ impl Reconciler {
         if let Some(old) = replaced {
             self.mark_critical(m, &old).await?;
         }
+        let mut given_up = None;
         let written = self.write(MessageType::Register, |snap| {
             if current(snap) {
                 return None;
@@ -486,10 +489,9 @@ impl Reconciler {
                 if self.withheld(m, snap, &members, &groups) {
                     return None;
                 }
-                if let Some(old) = old.filter(|old| !held(m, old, &members, &groups)) {
-                    // unsu text
-                    info!(member = ?m.name, old = ?logged(old), new = ?id_tag(m), "node has a new ID, replacing its catalog entry");
-                }
+                given_up = old
+                    .filter(|old| !held(m, old, &members, &groups))
+                    .map(str::to_owned);
             }
             // The node's own fields as they are now: its agent may have written them since.
             let (node_meta, tagged_addresses) = match node {
@@ -515,6 +517,10 @@ impl Reconciler {
             })
         });
         if written.await? {
+            if let Some(old) = given_up {
+                // unsu text
+                info!(member = ?m.name, old = ?logged(&old), new = ?id_tag(m), "node has a new ID, replacing its catalog entry");
+            }
             info!(member = ?m.name, "member joined, marking health alive"); // server.md §5.1
         }
         Ok(())
@@ -998,6 +1004,7 @@ fn consul_service(m: &MemberView, version: String) -> NodeService {
 
 #[cfg(test)]
 mod tests {
+    use crate::raft::MAX_ENTRY;
     use std::collections::BTreeMap;
     use std::sync::atomic::AtomicUsize;
 
@@ -2153,6 +2160,31 @@ mod tests {
         let line = line.unwrap();
         assert!(line.contains(&uuid_text(7)) && line.contains(&uuid_text(8)));
         assert_eq!(count(&logs, REFUSED), 0);
+    }
+
+    // req: RFT-004, CAT-001
+    #[test]
+    fn a_refused_replacement_is_not_logged_as_done() {
+        // ruling: M4d-Q100
+        let logs = with_reconciler(
+            vec![client("c1", MemberStatus::Alive, 8)],
+            async move |r, s| {
+                let mut node = sync("c1", &uuid_text(7));
+                node.service = None;
+                let mut meta = |len: usize| {
+                    let value = "x".repeat(len);
+                    node.node_meta = Some(IndexMap::from([("m".to_owned(), value)]));
+                    entry(MessageType::Register, &node).unwrap().len()
+                };
+                // As large as an entry can be: the leader's, with `serfHealth`, is too large.
+                let head = meta(1 << 20) - (1 << 20);
+                assert_eq!(meta(MAX_ENTRY - head), MAX_ENTRY);
+                put(&s, &node).await;
+                r.reconcile_all().await;
+                assert_eq!(entry_of(&s, "c1").unwrap().1, 7);
+            },
+        );
+        assert_eq!((count(&logs, REFUSED), count(&logs, REPLACED)), (1, 0));
     }
 
     // req: RFT-004, KV-001

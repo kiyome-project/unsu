@@ -87,10 +87,11 @@ pub(crate) enum Steps {
 }
 
 /// Whether the health loop shows `s` failing: no stats from its last poll, or a `LastContact`
-/// past the threshold (ruling M4d-Q72 (d)).
+/// past the threshold (ruling M4d-Q72 (d)). One that has not heard from a leader yet answers.
 fn failing(s: &ServerHealth, config: &AutopilotConfig) -> bool {
-    s.stats
-        .is_none_or(|st| !(0..=config.last_contact_threshold).contains(&st.last_contact_ns))
+    !s.unheard
+        && s.stats
+            .is_none_or(|st| !(0..=config.last_contact_threshold).contains(&st.last_contact_ns))
 }
 
 /// `server.md` §9.6's three steps, in order (rulings M4d-Q57, Q72, Q83): learners `failed` or
@@ -445,6 +446,7 @@ mod tests {
             leader: false,
             serf,
             stats: healthy.then(Stats::default),
+            unheard: false,
             last: Stats::default(),
             healthy,
             stable_since: GoTime::default(),

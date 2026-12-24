@@ -307,7 +307,9 @@ impl Server {
 pub(crate) enum Naming {
     /// Propose an ID; without proof only once this was the answer for [`QUIET`].
     Propose,
-    /// Not yet: the members that carry an ID, with it, or else those not seen alive.
+    /// Not yet: the members that carry an ID, with it.
+    Lost(String),
+    /// Not yet: the members not seen alive.
     Wait(String),
 }
 
@@ -359,7 +361,7 @@ pub(crate) fn name_group(
     }
     let carriers = carriers(me, nodes, members, dc);
     if !carriers.is_empty() {
-        return Naming::Wait(carriers);
+        return Naming::Lost(carriers);
     }
     let alive = |id| servers_of(id, members, dc).any(|(m, _)| m.status == MemberStatus::Alive);
     let missing = nodes.iter().filter(|(id, _)| **id != me && !alive(**id));
@@ -386,7 +388,7 @@ pub(crate) async fn run_naming(
 ) {
     let dc = server.0.config.datacenter.clone();
     let naming = async {
-        let mut waited = false;
+        let (mut waited, mut refused) = (false, false);
         let (mut quiet, mut lost): (Option<Duration>, Option<Duration>) = (None, None);
         loop {
             // ruling: M4d-Q82: before what it reads.
@@ -404,18 +406,25 @@ pub(crate) async fn run_naming(
                 {
                     // Applied, it names the group. One that timed out may still be.
                     let id = server.0.group.proposal(&*server.0.rng);
-                    if let Err(e) = server.propose_group(id).await {
-                        warn!(error = %e, "Raft group ID not proposed"); // unsu text
+                    match server.propose_group(id).await {
+                        Ok(_) => refused = false,
+                        // Once: a leader without a quorum fails every time.
+                        Err(e) if !std::mem::replace(&mut refused, true) => {
+                            warn!(error = %e, "Raft group ID not proposed"); // unsu text
+                        }
+                        Err(_) => {}
                     }
                 }
                 Naming::Propose => {}
                 Naming::Wait(who) => {
                     quiet = None;
-                    if carriers(me, &nodes, &members, &dc).is_empty() {
-                        if !std::mem::replace(&mut waited, true) {
-                            warn!("Raft group ID not set: waiting for {who}"); // unsu text
-                        }
-                    } else if lost.is_none_or(|at| now.saturating_sub(at) >= LOST_EVERY) {
+                    if !std::mem::replace(&mut waited, true) {
+                        warn!("Raft group ID not set: waiting for {who}"); // unsu text
+                    }
+                }
+                Naming::Lost(who) => {
+                    quiet = None;
+                    if lost.is_none_or(|at| now.saturating_sub(at) >= LOST_EVERY) {
                         lost = Some(now);
                         // unsu text
                         error!(others = %who, "this server lost its Raft group ID, and others in the group have theirs: transfer leadership, or stop this server until another one leads");
@@ -678,7 +687,7 @@ mod tests {
     /// Whom server 1 waits for.
     fn waits(members: &[MemberView]) -> String {
         match naming(false, members) {
-            Naming::Wait(who) => who,
+            Naming::Lost(who) | Naming::Wait(who) => who,
             Naming::Propose => String::new(),
         }
     }
@@ -822,7 +831,11 @@ mod tests {
             for i in c.all().into_iter().filter(|i| *i != leader) {
                 c.crash(i);
             }
+            let last = || s.metrics().borrow().last_log_index.unwrap();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let first = last();
             tokio::time::sleep(Duration::from_secs(20)).await;
+            assert!(last() >= first + 2);
             assert_eq!(s.group(), None);
             for i in c.all().into_iter().filter(|i| *i != leader) {
                 c.restart(i);
@@ -841,7 +854,7 @@ mod tests {
         });
         let lines = logs.lines();
         let count = |text: &str| lines.iter().filter(|l| l.contains(text)).count();
-        assert!(count("Raft group ID not proposed") >= 2, "{lines:?}");
+        assert_eq!(count("Raft group ID not proposed"), 1, "{lines:?}");
         assert_eq!(count("differs"), 0, "{lines:?}");
     }
 

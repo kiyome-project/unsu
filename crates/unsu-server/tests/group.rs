@@ -1721,6 +1721,72 @@ fn a_follower_forwards_nothing_to_a_stray_under_the_old_id() {
     forwarded_to_a_stray(false);
 }
 
+/// The founder, whose config still says `bootstrap = true`, fails, is cleaned up and comes back
+/// beside a stray, which may have died meanwhile.
+fn founder_beside_a_stray(dies: bool) {
+    let mut sim = sim(600);
+    let join = (1..=5).map(|i| format!("\"{}\"", sim.lookup(support::host(i))));
+    let hcl = format!("retry_join = [{}]", join.collect::<Vec<_>>().join(", "));
+    let opts = NodeOpts {
+        n: 5,
+        hcl,
+        host_hcl: vec!["bootstrap = true".into()],
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    let logs = Logs::default();
+    let lines = logs.clone();
+    sim.client("test", async move {
+        let mut l = c.wait_leader(&c.all()).await?;
+        one_group(&c, &c.all()).await?;
+        while l == 1 {
+            transfer_leader(l).await?;
+            l = c.wait_leader(&c.all()).await?;
+        }
+        let stray = if l == 5 { 4 } else { 5 };
+        let health = |node: &str| serf_health(&c, l, node);
+        let gone = |i: usize| {
+            health(&format!("s{i}")).as_deref() != Some("passing")
+                && !membership(&c, l).0.contains(&node_uuid(i).as_u128())
+        };
+        let limit = Duration::from_secs(120);
+        c.replace_node_bootstrapping(stray, uuid::Uuid::from_u128(0xbeef));
+        within(limit, "the stray to go", || gone(stray)).await?;
+        if dies {
+            c.crash(stray);
+        }
+        c.crash(1);
+        within(limit, "server 1 to go", || gone(1)).await?;
+        c.restart(1);
+        within(limit, "server 1 to be a voter again", || {
+            membership(&c, l).1.contains(&node_uuid(1).as_u128())
+        })
+        .await?;
+        assert_eq!(health("s1").as_deref(), Some("passing"));
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
+    assert!(
+        !lines
+            .lines()
+            .iter()
+            .any(|l| l.contains("Two nodes are in bootstrap mode"))
+    );
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_founder_comes_back_beside_a_stray() {
+    founder_beside_a_stray(false);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_founder_comes_back_beside_a_dead_stray() {
+    founder_beside_a_stray(true);
+}
+
 /// What becomes of the stray server 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Then {
