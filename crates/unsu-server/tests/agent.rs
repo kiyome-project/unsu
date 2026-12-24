@@ -687,6 +687,7 @@ fn a_server_that_nobody_can_remove_does_not_wait() -> Result {
             ..nodes(1)
         };
         let c = Cluster::start_nodes(&mut sim, &opts);
+        let logs = support::capture::Logs::default();
         sim.client("test", async move {
             c.started().await?;
             tokio::time::sleep(5 * S).await;
@@ -696,7 +697,10 @@ fn a_server_that_nobody_can_remove_does_not_wait() -> Result {
             assert!(took < DRAIN, "{took:?}");
             Ok(())
         });
-        sim.run()?;
+        tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+        let lines = logs.lines();
+        let warned = lines.iter().any(|l| l.contains("not seen its removal"));
+        assert_eq!(warned, last == "still a member", "{lines:?}");
     }
     Ok(())
 }

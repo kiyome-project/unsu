@@ -1094,7 +1094,11 @@ impl Drop for Inner {
             }
             requests.close();
             requests.wait().await;
-            let _ = raft.shutdown().await;
+            // openraft warns of a second shutdown. Not `stop`: a `shutdown` dropped halfway has
+            // set that, and Raft still runs.
+            if raft.metrics().borrow().running_state.is_ok() {
+                let _ = raft.shutdown().await;
+            }
         });
     }
 }
