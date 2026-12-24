@@ -518,7 +518,7 @@ impl Server {
         let raft_dir = data_dir.join("raft");
         // First: its file lock keeps a second process from changing the running server's files.
         let mut log = open_log(&raft_dir)?;
-        let empty = log_is_empty(&mut log, &raft_dir).await?;
+        let group = open_group(&mut log, &raft_dir, &opts.bootstrap).await?;
         keep_node_id(data_dir, &opts)?;
         let halt = HaltCell::default();
         let machine = Machine::open(
@@ -529,9 +529,8 @@ impl Server {
         )?
         // ruling: M4c-Q53: peers are authenticated servers only with TLS and verify_server_hostname.
         .with_verified_peers(opts.tls.as_ref().is_some_and(|t| t.verify_server_hostname))
-        .with_snapshot_limits(opts.snapshot_limits);
-        let group = open_group(&raft_dir, empty)?;
-        let machine = machine.with_group(group.clone());
+        .with_snapshot_limits(opts.snapshot_limits)
+        .with_group(group.clone());
         // Raft relies on the node ID, the log, the vote and the pairs, so on the entries that lead
         // to them outlasting a power loss, once all of them exist. Before anything stores a group
         // ID: `open_log` relies on it.
@@ -950,35 +949,32 @@ fn open_log(raft_dir: &Path) -> Result<RedbLogStore<TypeConfig>, StartError> {
     Ok(RedbLogStore::open(log)?)
 }
 
-/// Whether the Raft log holds nothing: no vote, no entry and no purge mark.
+/// The Raft group ID that the log goes with: unknown beside a log that holds nothing, so no vote,
+/// no entry and no purge mark.
 ///
 /// # Errors
 /// [`StartError::LogLost`] when there is a snapshot pair beside it (ruling M4d-Q113):
 /// Raft saves its vote before it installs a snapshot, and its log before it builds one, so only
-/// a lost log leaves that. Called before anything there is changed.
-async fn log_is_empty(
+/// a lost log leaves that. Also when there is a group ID (ruling M4d-Q95), except for
+/// [`Bootstrap::Single`]: a founder that died before it initialised Raft leaves one, and draws
+/// another. Called before anything there is changed. Also when the group file cannot be read.
+async fn open_group(
     log: &mut RedbLogStore<TypeConfig>,
     raft_dir: &Path,
-) -> Result<bool, StartError> {
+    bootstrap: &Bootstrap,
+) -> Result<GroupFile, StartError> {
     let raft_error = |e: StorageError<u128>| StartError::Raft(e.to_string());
     let vote = log.read_vote().await.map_err(raft_error)?;
     // Its last log ID is the purge mark when the log is empty.
     let state = log.get_log_state().await.map_err(raft_error)?;
-    let empty = vote.unwrap_or_default() == Vote::default() && state.last_log_id.is_none();
-    if empty && has_pair(&raft_dir.join("snapshots"))? {
+    if vote.unwrap_or_default() != Vote::default() || state.last_log_id.is_some() {
+        return GroupFile::open(raft_dir);
+    }
+    let named = *bootstrap != Bootstrap::Single && raft_dir.join("group").try_exists()?;
+    if named || has_pair(&raft_dir.join("snapshots"))? {
         return Err(StartError::LogLost);
     }
-    Ok(empty)
-}
-
-/// The group ID in `raft_dir`. One beside a Raft that is `empty` is removed: a start that died left
-/// it (ruling M4d-Q95).
-fn open_group(raft_dir: &Path, empty: bool) -> Result<GroupFile, StartError> {
-    let mut group = GroupFile::open(raft_dir)?;
-    if empty {
-        group.discard()?;
-    }
-    Ok(group)
+    Ok(GroupFile::unknown(raft_dir))
 }
 
 /// Initialises an empty log with the members of `opts.bootstrap` (ruling M4c-Q17).
@@ -1691,7 +1687,7 @@ mod tests {
     #[test]
     fn a_founder_whose_start_failed_behind_its_id_starts_again() {
         // ruling: M4d-Q95: the ID is on disk and Raft holds nothing, as after a failed
-        // `initialize`. The founder draws another one, any other start removes it.
+        // `initialize`. The founder draws another one; any other start may have forgotten its vote.
         let mut sim = sim(60);
         sim.client("s1", async move {
             for bootstrap in [true, false] {
@@ -1711,12 +1707,17 @@ mod tests {
                 let left = std::fs::read_to_string(&file)?;
                 // The dropped Raft lets go of its log.
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                let s = start(bootstrap, 2).await?;
-                assert_eq!(s.raft_data().await, bootstrap);
-                let now = std::fs::read_to_string(&file).ok();
-                assert_ne!(now.as_ref(), Some(&left));
-                assert_eq!(now.is_some(), bootstrap);
-                assert_eq!(s.group().is_some(), bootstrap);
+                let next = start(bootstrap, 2).await;
+                let now = std::fs::read_to_string(&file)?;
+                if !bootstrap {
+                    assert!(matches!(next, Err(StartError::LogLost)), "{next:?}");
+                    assert_eq!(now, left);
+                    return Ok(());
+                }
+                let s = next?;
+                assert!(s.raft_data().await);
+                assert_ne!(now, left);
+                assert_eq!(now, format!("{}\n", group_hex(&s.group().unwrap())));
                 s.shutdown().await;
             }
             Ok(())

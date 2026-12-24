@@ -353,10 +353,14 @@ impl Reconciler {
                     // ruling: M4d-Q97: this leader cannot tell whether that is its own group. The
                     // next full reconcile after it has the ID can.
                     _ if own.is_none() && matches!(group, GroupTag::Id(_)) => {}
-                    None if group == GroupTag::Unset => self.warn_once(m, ADD, "unset", || {
-                        // ruling: M4d-Q97. unsu text
-                        warn!(member = ?m.name, "server is in a Raft group without an ID, not adding it: remove its data directory to let it join");
-                    }),
+                    // ruling: M4d-Q97: nor registered, as a server of another group.
+                    None if group == GroupTag::Unset => {
+                        self.warn_once(m, ADD, "unset", || {
+                            // unsu text
+                            warn!(member = ?m.name, "server is in a Raft group without an ID, not adding it: remove its data directory to let it join");
+                        });
+                        return Ok(());
+                    }
                     // ruling: M4d-Q95: `run` looks at it again once the group is named.
                     None if self.server.group_open() => {}
                     None => self.add(m, id, &addr).await?,
@@ -2680,6 +2684,7 @@ mod tests {
             r.reconcile_all().await;
             r.reconcile_all().await;
             assert_eq!(addr_of(&s, 0x101), None);
+            assert!(s.reader().snapshot().node("x").is_none());
             // A member of this group is one like any other.
             s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
             let zeros = "0".repeat(32);

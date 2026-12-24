@@ -58,7 +58,7 @@ impl GroupFile {
         let stored = match fs::read_to_string(&path) {
             Ok(text) => group_id(text.trim()).is_some_and(|id| group.set(id)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Ok(Self::new(path, group, false));
+                return Ok(Self::unknown(raft_dir));
             }
             Err(e) => return Err(refused(e.kind(), e.to_string())),
         };
@@ -68,6 +68,11 @@ impl GroupFile {
             return Err(refused(io::ErrorKind::InvalidData, why));
         }
         Ok(Self::new(path, group, true))
+    }
+
+    /// No ID known, whatever the file in `raft_dir` holds: for a Raft that holds nothing.
+    pub(crate) fn unknown(raft_dir: &Path) -> Self {
+        Self::new(raft_dir.join("group"), Group::default(), false)
     }
 
     fn new(path: PathBuf, group: Group, stored: bool) -> Self {
@@ -104,7 +109,7 @@ impl GroupFile {
     ///
     /// # Errors
     /// The write's; also when an ID is known already, so no group is founded under the ID of
-    /// another ([`GroupFile::discard`] comes first).
+    /// another.
     pub(crate) fn create(&self, rng: &dyn Rng) -> io::Result<()> {
         let id = draw(rng);
         if self.group.get().is_some() || !self.group.set(id) {
@@ -113,24 +118,6 @@ impl GroupFile {
         }
         self.store()?;
         tracing::info!(group = %group_hex(&id), "new Raft group"); // unsu text
-        Ok(())
-    }
-
-    /// Forgets the ID and removes its file: for a Raft that holds nothing, before anything
-    /// has the [`Group`]. The ID is left from a start that died; with it the server could join no
-    /// cluster (ruling M4d-Q95).
-    ///
-    /// # Errors
-    /// The removal's.
-    pub(crate) fn discard(&mut self) -> io::Result<()> {
-        let Some(id) = self.group.get() else {
-            return Ok(());
-        };
-        fs::remove_file(&self.path)?;
-        self.sync()?;
-        // unsu text
-        tracing::warn!(group = %group_hex(&id), "Raft group ID removed: Raft holds no data");
-        *self = Self::new(self.path.to_path_buf(), Group::default(), false);
         Ok(())
     }
 
@@ -363,7 +350,7 @@ pub(crate) async fn run_naming(
                     } else if lost.is_none_or(|at| now.saturating_sub(at) >= LOST_EVERY) {
                         lost = Some(now);
                         // unsu text
-                        error!(others = %who, "this server lost its Raft group ID, and others in the group have theirs: restart it or transfer leadership");
+                        error!(others = %who, "this server lost its Raft group ID, and others in the group have theirs: transfer leadership, or stop this server until another one leads");
                     }
                 }
             }
@@ -389,6 +376,8 @@ pub(crate) async fn announce<T: Transport>(
             let seen = metrics.borrow_and_update().clone();
             // The first failure is logged (`GroupFile::keep`).
             let _ = server.0.group.store();
+            // Read before the tag: an ID that comes while the tag is asked for is not in it.
+            let stored = server.0.group.stored();
             let mut tags = lan.local_member().tags;
             let announced = tags.remove(GROUP_TAG);
             // A Raft that stopped changes nothing: the tag stays.
@@ -403,7 +392,7 @@ pub(crate) async fn announce<T: Transport>(
                 {
                     error!(error = %e, "Raft group ID not announced"); // unsu text
                 }
-            } else if server.0.group.stored() {
+            } else if stored {
                 return;
             }
             // Not at each report: `group_tag` causes one, and the loop would never rest.
@@ -499,17 +488,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("group"), "a1".repeat(16)).unwrap();
         let rng = SeededRng::new(1);
-        let mut g = GroupFile::open(dir.path()).unwrap();
-        // Still known: refused, and the file stays.
+        let g = GroupFile::open(dir.path()).unwrap();
+        // Known: refused, and the file stays.
         assert!(g.create(&rng).is_err());
         assert_eq!(text(dir.path()), Some("a1".repeat(16)));
-        g.discard().unwrap();
+        let g = GroupFile::unknown(dir.path());
         assert_eq!((g.group().get(), g.stored()), (None, false));
-        assert_eq!(text(dir.path()), None);
-        // Without a file it changes nothing.
-        g.discard().unwrap();
-        // Also over a file that came back meanwhile.
-        fs::write(dir.path().join("group"), "a1".repeat(16)).unwrap();
         g.create(&rng).unwrap();
         let id = g.group().get().unwrap();
         assert_ne!(id, A);
@@ -697,7 +681,7 @@ mod tests {
             .filter(|l| {
                 l.contains(
                     "this server lost its Raft group ID, and others in the group have theirs: \
-                     restart it or transfer leadership",
+                     transfer leadership, or stop this server until another one leads",
                 )
             })
             .collect();

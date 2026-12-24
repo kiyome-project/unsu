@@ -202,34 +202,6 @@ fn a_founder_replaces_an_id_beside_an_empty_log_and_keeps_its_own() {
 
 // req: RFT-004
 #[test]
-fn an_id_beside_an_empty_raft_does_not_stop_a_join() {
-    // ruling: M4d-Q95: any other start removes it.
-    let mut sim = sim(120);
-    let opts = NodeOpts {
-        n: 1,
-        ..NodeOpts::default()
-    };
-    let c = Cluster::start_nodes(&mut sim, &opts);
-    c.add_node(&mut sim, &opts);
-    leave_file(&c.dir(2), H);
-    let cc = c.clone();
-    let logs = Logs::default();
-    let lines = logs.clone();
-    sim.client("test", async move {
-        wait_until("both servers", || c.running().len() == 2).await?;
-        let own = c.server(1).unwrap().group().unwrap();
-        wait_group(&c, &[1, 2], own).await?;
-        let voters = || c.server(2).unwrap().peers().len();
-        wait_until("the promotion", || voters() == 2).await
-    });
-    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
-    let lines = lines.lines();
-    let removed = |l: &&String| l.contains("Raft group ID removed") && l.contains(&group_hex(&H));
-    assert_eq!(lines.iter().filter(removed).count(), 1);
-}
-
-// req: RFT-004
-#[test]
 fn first_applied_group_entry_wins() {
     // ruling: M4d-Q95 (b).
     let mut sim = sim(120);
@@ -528,10 +500,8 @@ fn joiner_takes_the_id_from_its_leader_only() {
         unknown("a leader that is no member").await;
 
         let old = append(lead(2), Some(LogId::default()), Vec::new());
-        assert!(matches!(
-            ask(1, me, H, old).await,
-            Some(Response::Append(Ok(AppendEntriesResponse::HigherVote(_))))
-        ));
+        // ruling: M4d-Q96 (amended): it may lead another group, so it hears of no higher vote.
+        assert!(ask(1, me, H, old).await.is_none());
         unknown("an append of an old leader").await;
 
         // openraft's first heartbeat names no log ID, so its success shows no match.
@@ -1019,18 +989,20 @@ fn an_install_that_changes_nothing_gives_no_id() {
                 .is_some()
         );
         assert_eq!(group(), None);
-        // Answered with success, but skipped: older than what is here, the same, of an older term.
-        for (term, index) in [(5, 8), (5, 9), (4, 20)] {
+        // Answered with success, but skipped: older than what is here, the same.
+        for (term, index) in [(5, 8), (5, 9)] {
             let mut snapshot = install(LEADER, term, index, &[LEADER, OTHER]);
-            if term == 5 {
-                snapshot.vote = Vote::new_committed(6, LEADER);
-            }
+            snapshot.vote = Vote::new_committed(6, LEADER);
             // Another group can have built it at the same log ID.
             snapshot.meta.snapshot_id = format!("0-{term}-{index}-2");
             let answer = ask(1, me, H, Request::Snapshot(snapshot)).await;
             assert!(matches!(answer, Some(Response::Snapshot(Ok(_)))), "{index}");
             assert_eq!(group(), None, "{term} {index}");
         }
+        // ruling: M4d-Q96 (amended): an older leader is told of no higher vote.
+        let old = install(LEADER, 4, 20, &[LEADER, OTHER]);
+        assert!(ask(1, me, H, Request::Snapshot(old)).await.is_none());
+        assert_eq!(group(), None);
         // Refused: the archive does not read. Raft stops, as after every failed install.
         let mut snapshot = install(LEADER, 7, 30, &[LEADER, OTHER]);
         snapshot.data = b"no archive".to_vec();
@@ -1088,7 +1060,7 @@ fn a_voter_without_an_id_takes_none_from_an_install() {
 }
 
 const LOST: &str = "this server lost its Raft group ID, and others in the group have theirs: \
-                    restart it or transfer leadership";
+                    transfer leadership, or stop this server until another one leads";
 /// Every log is purged soon ([`Cluster::purge`]).
 const PURGES: &str = "raft_snapshot_threshold = 10\nraft_trailing_logs = 0";
 
@@ -1200,10 +1172,12 @@ fn expect_3_agrees_on_one_group_id() {
 // req: RFT-004
 #[test]
 fn a_joining_server_takes_the_id() {
-    for leader_changes in [false, true] {
+    // Through the log, also with a leader change; and through a snapshot.
+    for (leader_changes, purged) in [(false, false), (true, false), (false, true)] {
         let mut sim = sim(200);
         let opts = NodeOpts {
             n: 3,
+            hcl: if purged { PURGES } else { "" }.into(),
             start_after: [0, 0, 0, 20].map(Duration::from_secs).to_vec(),
             ..NodeOpts::default()
         };
@@ -1213,6 +1187,9 @@ fn a_joining_server_takes_the_id() {
         sim.client("test", async move {
             let l = c.wait_leader(&[1, 2, 3]).await?;
             let id = one_group(&c, &[1, 2, 3]).await?;
+            if purged {
+                c.purge(&[1, 2, 3]).await?;
+            }
             let s4 = node_uuid(4).as_u128();
             wait_until("the join", || membership(&c, l).0.contains(&s4)).await?;
             if leader_changes {
@@ -1445,6 +1422,12 @@ fn a_raft_log_deleted_beside_its_group_file_is_refused() {
                 assert!(!dir.join(file).exists(), "{file}");
             }
         }
+        // ruling: M4d-Q95 (amended): as after a repair that emptied it.
+        std::fs::write(dir.join("raft/raft.redb"), b"")?;
+        let e = start_on(dir, false).await.unwrap_err();
+        assert!(matches!(e, StartError::LogLost), "{e:?}");
+        assert_eq!(raft_files(dir), before);
+        assert!(!dir.join("node-id").exists());
         std::fs::remove_dir_all(dir.join("raft"))?;
         let s = start_on(dir, true).await?;
         assert!(s.raft_data().await);
@@ -1495,6 +1478,114 @@ fn a_learner_cut_off_before_it_has_the_id_is_added_again() {
         })
         .await?;
         one_group(&c, &[1, 2]).await?;
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_server_that_two_groups_add_deposes_neither_leader() {
+    // ruling: M4d-Q96 (amended): it answered the live leader with the vote of a server rebuilt
+    // under a member's node ID, whom that leader then followed.
+    let mut sim = sim(300);
+    let join = ["s2", "s3"].map(|h| format!("\"{}\"", sim.lookup(h)));
+    let opts = NodeOpts {
+        n: 3,
+        hcl: PURGES.into(),
+        start_after: [0, 0, 0, 60].map(Duration::from_secs).to_vec(),
+        host_hcl: vec![format!("retry_join = [{}]", join.join(", "))],
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let others = [2, 3];
+        c.wait_leader(&[1, 2, 3]).await?;
+        let id = one_group(&c, &[1, 2, 3]).await?;
+        c.replace_node_bootstrapping(1, node_uuid(1));
+        wait_until("the new start", || c.starts(1) == 2).await?;
+        let l = c.wait_leader(&others).await?;
+        c.wait_leader(&[1]).await?;
+        write_keys(&c, &others).await?;
+        write_keys(&c, &[1]).await?;
+        let (live, stray) = (
+            vote_of(&c.server(l).unwrap()),
+            vote_of(&c.server(1).unwrap()),
+        );
+        assert!(stray < live);
+        let now = |i: usize| c.server(i).map(|s| vote_of(&s));
+        // Both add server 4. The live leader's snapshot is slow, and so is the stray's later.
+        until_vote(&c, 4, live.leader_id.node_id, Duration::from_secs(90)).await;
+        assert_eq!((now(4), group_of(&c, 4)), (Some(live), None));
+        turmoil::hold("s4", support::host(l));
+        // Time for an election by the stray; dials wait too, and turmoil queues 64 at most.
+        until_vote(&c, 4, stray.leader_id.node_id, Duration::from_secs(5)).await;
+        turmoil::hold("s4", "s1");
+        turmoil::release("s4", support::host(l));
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(now(l), Some(live), "the live leader");
+        c.propose(&others, kv_set("later", b"v".to_vec())).await?;
+        turmoil::release("s4", "s1");
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(now(l), Some(live), "the live leader");
+        assert_eq!(now(1), Some(stray), "the stray");
+        assert_eq!(one_group(&c, &[2, 3, 4]).await?, id);
+        let state = c.converged(&[2, 3, 4]).await?;
+        let mut keys = (0..100).map(|i| format!("key{i}"));
+        assert!(keys.all(|k| state.kv_get(&k).0.is_some()));
+        assert!(state.kv_get("later").0.is_some());
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+/// Waits at most `limit` until host `i` follows `leader`, to the tick.
+async fn until_vote(c: &Cluster, i: usize, leader: u128, limit: Duration) {
+    let end = tokio::time::Instant::now() + limit;
+    let follows = || {
+        let vote = c.server(i).map(|s| vote_of(&s));
+        vote.is_some_and(|v| v.leader_id.node_id == leader)
+    };
+    while tokio::time::Instant::now() < end && !follows() {
+        tokio::time::sleep(TICK).await;
+    }
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_joining_server_is_caught_up_across_a_leader_change_without_an_id() {
+    // ruling: M4d-Q96 (amended): its refusals leave out no leader of its own group.
+    let mut sim = sim(300);
+    let opts = NodeOpts {
+        n: 3,
+        hcl: PURGES.into(),
+        start_after: [0, 0, 0, 60].map(Duration::from_secs).to_vec(),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let first = [1, 2, 3];
+        c.wait_leader(&first).await?;
+        let id = one_group(&c, &first).await?;
+        c.purge(&first).await?;
+        support::until(Duration::from_secs(55)).await;
+        lose_files(&c, &first, Duration::ZERO).await?;
+        let l = c.wait_leader(&first).await?;
+        until_vote(&c, 4, node_uuid(l).as_u128(), Duration::from_secs(20)).await;
+        transfer_leader(l).await?;
+        wait_until("another leader", || {
+            c.leader(&first).is_some_and(|now| now != l)
+        })
+        .await?;
+        c.propose(&first, kv_set("later", b"v".to_vec())).await?;
+        let state = c.converged(&c.all()).await?;
+        assert!(state.kv_get("later").0.is_some());
+        assert!(c.all().iter().all(|i| group_of(&c, *i).is_none()));
+        assert_ne!(one_group(&c, &c.all()).await?, id);
         Ok(())
     });
     cc.run(&mut sim);

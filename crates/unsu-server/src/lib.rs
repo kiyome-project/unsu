@@ -300,10 +300,10 @@
 //!
 //!   A server that has a snapshot but whose `raft.redb` holds no vote and no log (a deleted
 //!   file) refuses to start in the same way (M4d-Q113), and the same steps lead out. So does one
-//!   that has a group ID (`raft/group`) but no `raft.redb`, with `bootstrap = true` too: under its
-//!   old node ID it has forgotten its vote. Never remove a single file of `raft/`. Without a
-//!   snapshot there is nothing to keep: once the server is removed from the cluster, remove
-//!   `raft/` as a whole and start it.
+//!   that has a group ID (`raft/group`) but no `raft.redb`, or, without `bootstrap = true`, one
+//!   that holds nothing: under its old node ID it has forgotten its vote. Never remove a single
+//!   file of `raft/`. Without a snapshot there is nothing to keep: once the server is removed from
+//!   the cluster, remove `raft/` as a whole and start it.
 //! - **A data directory put back from a copy** (ruling M4d-Q113). Never put a copy of a server's
 //!   data directory (a file copy, a volume or VM snapshot) back while the cluster it belongs to
 //!   runs. It rolls the vote and the log back, which no Raft survives, and unsu cannot see it:
@@ -328,21 +328,38 @@
 //!   belongs to another Raft group, not adding it`. What is left:
 //!   - It is no authentication: a host that reads the gossip knows it.
 //!   - The stray server still leads its own empty state in the same pool: it answers whoever asks
-//!     it, and what is written there is not in the cluster. Take either key out of the config,
-//!     empty the data directory and start it again.
+//!     it, and what is written there is not in the cluster. The way out: first remove it from Raft
+//!     (`operator raft remove-peer` on the live cluster, if that lists it), then take either key
+//!     out of the config, empty the data directory and start it again. That deletes `node-id` too,
+//!     so it comes back with a new node ID, unless `node_id` is configured.
 //!   - For the gossip round after a group forms, others can still see its servers without the tag,
-//!     so a stray leader that starts in it can add one to its own Raft. That server refuses every
-//!     frame and is never promoted there; the stray leader keeps trying until it is emptied.
+//!     so a stray leader that starts in it can add one to its own Raft (M4d-Q117). A server that
+//!     knows its ID refuses the stray's frames and is never promoted there; the stray leader keeps
+//!     trying until it is emptied.
+//!   - The ID protects a server only while that server knows it. A voter without one serves a stray
+//!     that has the node ID of a member it knows, and a stray that has added the live leader
+//!     serves that leader once it has lost its ID.
+//!   - A joining server without an ID that follows one leader closes the connections of a leader
+//!     with a lower vote, and tells it nothing (M4d-Q96). If the leader it follows was a stray's
+//!     that is gone, it stays out until the live cluster's term is higher, or until its data
+//!     directory is emptied.
 //!   - The same node ID on an empty data directory *without* `bootstrap` can still vote twice in a
 //!     term, and its vote can help elect a server that lacks acknowledged writes. Give a rebuilt
 //!     server a new node ID, or remove it from Raft before it starts again.
 //!   - A group formed by `bootstrap_expect` has no ID until its first leader's entry is applied,
 //!     which needs only a quorum.
 //!   - A leader that lost its `raft/group` file leads without an ID, and adds no server that has
-//!     one, until another server leads (M4d-Q95); it logs an ERROR every 60 s. If no log proves
+//!     one, until another server leads (M4d-Q95); it logs an ERROR every 60 s. A restart of it
+//!     alone may not help, as it can lead on. Transfer the leadership; if transfers never reach a
+//!     server that has the ID, stop those that have none until one that has it leads. The
+//!     servers it does not add are in the catalog all the same. If no log proves
 //!     that the group had none, it names the group anew only after every member was seen alive
 //!     without an ID for 30 s, so a member that stays away, or without `encrypt` a forged one,
 //!     holds that up. Its servers announce that they are in a group, so no other leader adds them.
+//!     After a new name, a server that still holds the old ID (one that was removed before the
+//!     30 s began, or that replays its log for longer) is refused until it is wiped.
+//!   - A leader without an ID that removes itself from the voters while a stray's frame waits at
+//!     it can serve that frame.
 //!   - A new server that joins while two groups share a pool can end up in the wrong one.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
@@ -411,10 +428,11 @@
 //!   `expect`, or a node ID or address that aliases another server's or this server's own RPC
 //!   address each end the whole attempt, not only the member's part in it, and the attempt is
 //!   tried again only on the next join of a valid unsu server, not when the member leaves; a
-//!   non-empty `Status.Peers` answer, or a member that announces a Raft group (M4d-Q97), ends
-//!   bootstrap mode for good; and a member that never answers `Status.Peers` ends every sweep. Each crafted join makes every server dial the
-//!   address the member chooses (at most 4 calls per server and sweep), and after a sweep a
-//!   member did not answer the dials repeat every `retry_interval` with no new join. A reply
+//!   non-empty `Status.Peers` answer ends bootstrap mode for good; a member that announces a Raft
+//!   group holds it up for as long as it is there (M4d-Q97); and a member that never answers
+//!   `Status.Peers` ends every sweep. Each crafted join makes every server dial the address the
+//!   member chooses (at most 4 calls per server and sweep), and after a sweep a member did not
+//!   answer the dials repeat every `retry_interval` with no new join. A reply
 //!   is read only up to 64 KiB and 256 elements.
 //! - **Plaintext gossip writes the catalog** (ruling M4d-Q47; `server.md` §5, §6.4). Without
 //!   `encrypt`, gossip is unauthenticated and, as in Consul, the catalog follows it: any host that

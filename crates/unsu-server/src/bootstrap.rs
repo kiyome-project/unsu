@@ -56,23 +56,22 @@ enum Next {
     /// Try again on the next LAN join of a valid unsu server.
     Join,
     /// Try again on that join or after `retry_interval`, whichever comes first: a server did not
-    /// answer `Status.Peers` (ruling M4d-Q46).
+    /// answer `Status.Peers` (ruling M4d-Q46), or is in a group (ruling M4d-Q97).
     Timer,
 }
 
 /// The valid unsu servers counted toward `expect`: node ID to (member name, Raft address).
 type Servers = BTreeMap<u128, (String, String)>;
 
-// server.md §3
-const EXISTING: &str = "Existing Raft peers reported by server, disabling bootstrap mode";
-
 /// Runs `server.md` §3 steps 1 to 5 now and on each LAN join of a valid unsu server, and after a
-/// failed `Status.Peers` sweep also every `retry_interval` (ruling M4d-Q46), until one attempt
-/// bootstraps or a server reports a cluster or announces its group. A lost event counts as a join.
+/// failed `Status.Peers` sweep, or while a server announces its group, also every
+/// `retry_interval` (rulings M4d-Q46, Q97), until one attempt bootstraps or a server reports a
+/// cluster. A lost event counts as a join.
 pub(crate) async fn expect(mut ctx: ExpectCtx) {
     let dc = ctx.server.0.config.datacenter.clone();
+    let mut told = false;
     loop {
-        let timer = match attempt(&ctx, &dc).await {
+        let timer = match attempt(&ctx, &dc, &mut told).await {
             Next::Done => return,
             Next::Join => None,
             Next::Timer => Some(ctx.clock.sleep(ctx.interval)),
@@ -107,8 +106,8 @@ async fn next_join(events: &mut broadcast::Receiver<GossipEvent>, dc: &str) -> b
     }
 }
 
-/// One pass of `server.md` §3.
-async fn attempt(ctx: &ExpectCtx, dc: &str) -> Next {
+/// One pass of `server.md` §3. `told`: whether a server of a group was logged.
+async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut bool) -> Next {
     // Step 1.
     if ctx.server.raft_data().await {
         info!("Raft data found, disabling bootstrap mode"); // server.md §3
@@ -117,9 +116,16 @@ async fn attempt(ctx: &ExpectCtx, dc: &str) -> Next {
     let me = ctx.server.metrics().borrow().id;
     let members = ctx.lan.members();
     if let Some(name) = grouped(&members, dc, me) {
-        // ruling: M4d-Q97: its tag reports what `Status.Peers` would.
-        info!(server = name, "{EXISTING}");
-        return Next::Done;
+        // ruling: M4d-Q97: not for good, as the member may be stale or forged. The leader of a
+        // real group adds this server.
+        if !std::mem::replace(told, true) {
+            // unsu text
+            info!(
+                server = name,
+                "server is in a Raft group: not bootstrapping while it is there"
+            );
+        }
+        return Next::Timer;
     }
     let Some(servers) = known(members, dc, ctx.expect, me, &ctx.server.0.rpc_addr) else {
         return Next::Join;
@@ -135,7 +141,11 @@ async fn attempt(ctx: &ExpectCtx, dc: &str) -> Next {
         }
         match peers(ctx, dc, addr).await {
             Some(p) if !p.is_empty() => {
-                info!(server = name, "{EXISTING}");
+                // server.md §3
+                info!(
+                    server = name,
+                    "Existing Raft peers reported by server, disabling bootstrap mode"
+                );
                 return Next::Done;
             }
             Some(_) => {}
@@ -348,8 +358,8 @@ mod tests {
 
     // req: RFT-004
     #[test]
-    fn a_server_in_a_group_ends_bootstrap_mode() {
-        // ruling: M4d-Q97: as reported Raft peers do (server.md §3 step 4).
+    fn a_server_in_a_group_ends_the_attempt() {
+        // ruling: M4d-Q97 (amended): and is tried again on the timer.
         let mut sim = sim(60);
         let opts = Opts {
             no_bootstrap: true,
@@ -361,8 +371,8 @@ mod tests {
             let s = c.server(1).unwrap();
             let me = s.metrics().borrow().id;
             for (tag, status, next) in [
-                (Some("a1".repeat(16)), MemberStatus::Alive, Next::Done),
-                (Some("0".repeat(32)), MemberStatus::Alive, Next::Done),
+                (Some("a1".repeat(16)), MemberStatus::Alive, Next::Timer),
+                (Some("0".repeat(32)), MemberStatus::Alive, Next::Timer),
                 (Some("0".repeat(32)), MemberStatus::Failed, Next::Join),
                 (None, MemberStatus::Alive, Next::Join),
             ] {
@@ -380,7 +390,7 @@ mod tests {
                     interval: Duration::from_secs(30),
                     clock: Arc::new(SimClock::new(0)),
                 };
-                assert_eq!(attempt(&ctx, "dc1").await, next);
+                assert_eq!(attempt(&ctx, "dc1", &mut false).await, next);
             }
             assert!(!s.raft_data().await);
             Ok(())

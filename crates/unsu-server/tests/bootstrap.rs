@@ -40,6 +40,9 @@ const BOOTSTRAP_MEMBER: &str = "Member has bootstrap mode. Expect disabled.";
 const EXISTING: &str = "Existing Raft peers reported by server, disabling bootstrap mode";
 const FOUND: &str = "Found expected number of peers, attempting bootstrap";
 
+/// unsu text (ruling M4d-Q97).
+const GROUPED: &str = "server is in a Raft group: not bootstrapping while it is there";
+
 const S: Duration = Duration::from_secs(1);
 
 /// `n` servers with `bootstrap_expect` `expect`, hosts 2.. retry-joining host 1 every second.
@@ -101,14 +104,14 @@ enum Then {
     /// Serves an empty unsu `Server` on the RPC port from this time on, so it answers
     /// `Status.Peers` with `[]`.
     Serve(Duration),
-    /// Answers every RPC call on the RPC port with an array of 1 Mi empty strings until this
+    /// Answers every RPC call on the RPC port with an array of so many empty strings until this
     /// time, and with an empty array from then on.
-    Crafted(Duration),
+    Crafted(u32, Duration),
 }
 
 /// The RPC router of [`Then::Crafted`].
 #[derive(Clone, Copy)]
-struct Crafted(Duration);
+struct Crafted(u32, Duration);
 
 impl kiyome_rpc::Router for Crafted {
     fn call(
@@ -117,10 +120,10 @@ impl kiyome_rpc::Router for Crafted {
         _: Vec<u8>,
         _: SocketAddr,
     ) -> impl Future<Output = kiyome_rpc::Reply> + Send {
-        let n: u32 = if turmoil::sim_elapsed().unwrap_or_default() >= self.0 {
+        let n: u32 = if turmoil::sim_elapsed().unwrap_or_default() >= self.1 {
             0
         } else {
-            1 << 20
+            self.0
         };
         let mut v = vec![0xdd];
         v.extend(n.to_be_bytes());
@@ -130,14 +133,14 @@ impl kiyome_rpc::Router for Crafted {
 }
 
 /// Serves [`Crafted`] on the RPC port: the multiplex byte, then a session.
-async fn crafted(until: Duration) -> Result {
+async fn crafted(n: u32, until: Duration) -> Result {
     let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
     loop {
         let (mut io, peer) = listener.accept().await?;
         tokio::spawn(async move {
             if io.read_u8().await.is_ok() {
                 let session = SessionConfig::default();
-                let _ = serve_session(Box::new(io), peer, Crafted(until), session).await;
+                let _ = serve_session(Box::new(io), peer, Crafted(n, until), session).await;
             }
         });
     }
@@ -188,7 +191,7 @@ fn member(
                     until(t).await;
                     pool.leave().await?;
                 }
-                Then::Crafted(t) => crafted(t).await?,
+                Then::Crafted(n, t) => crafted(n, t).await?,
                 Then::Serve(t) => {
                     until(t).await;
                     let opts = ServerOptions::from_config(cfg, &SeqIdGen::default())?;
@@ -321,7 +324,7 @@ fn server_joining_a_running_cluster_does_not_bootstrap() -> Result {
         let leader = c.wait_leader(&c.all()).await?;
         // The first three may have logged it while forming the cluster.
         until(19 * S).await;
-        let seen = count(&l, EXISTING);
+        let seen = count(&l, GROUPED);
         let id = node_uuid(4).as_u128();
         let s = c.server(leader).unwrap();
         within(60 * S, "s4 is a learner", || {
@@ -331,7 +334,8 @@ fn server_joining_a_running_cluster_does_not_bootstrap() -> Result {
             members.learner_ids().any(|i| i == id)
         })
         .await?;
-        assert_eq!(count(&l, EXISTING), seen + 1);
+        // ruling: M4d-Q97: it sees their tags before it asks for their peers.
+        assert_eq!(count(&l, GROUPED), seen + 1);
         assert!(!s.peers().contains(&ip_addr(4)));
         // server.md §3: it joins as a non-voter and is promoted (§9.5).
         within(30 * S, "s4 is a voter", || s.peers().contains(&ip_addr(4))).await?;
@@ -403,6 +407,46 @@ fn expect_disabled_skips_only_that_attempt() -> Result {
 
 // req: RFT-004
 #[test]
+fn a_server_of_a_group_that_leaves_does_not_stop_expect() -> Result {
+    // ruling: M4d-Q97 (amended): a stale entry of an old server is enough to see the tag once.
+    let logs = capture::Logs::default();
+    let mut sim = sim(90);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            // The old server is in the pool that the others join.
+            start_after: vec![Duration::ZERO, 5 * S, 5 * S],
+            ..expecting(3, 3)
+        },
+    );
+    let tags = server_tags(50, |t| {
+        t.remove("bootstrap");
+        t.insert("unsu".into(), "0.1.0".into());
+        t.insert("unsu_group".into(), "a1".repeat(16));
+    });
+    member(&mut sim, "old", 50, tags, Then::Leave(30 * S));
+    let l = logs.clone();
+    sim.client("test", async move {
+        wait_until("four members", || {
+            c.all().iter().all(|i| alive(&c, *i) == 4)
+        })
+        .await?;
+        until(29 * S).await;
+        assert!(leaderless(&c, &c.all()));
+        assert_eq!((count(&l, FOUND), count(&l, EXISTING)), (0, 0));
+        // No join follows.
+        within(30 * S, "a leader", || leaders(&c, &c.all()).len() == 1).await?;
+        assert_eq!(c.server(1).unwrap().peers().len(), 3);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    // Once on each server.
+    assert_eq!(count(&logs, GROUPED), 3);
+    Ok(())
+}
+
+// req: RFT-004
+#[test]
 fn a_failed_peers_sweep_is_tried_again_on_the_timer() -> Result {
     let logs = capture::Logs::default();
     let mut sim = sim(90);
@@ -457,7 +501,7 @@ fn a_huge_peers_answer_is_refused() -> Result {
         t.insert("unsu".into(), "0.1.0".into());
         t.insert("expect".into(), "3".into());
     });
-    member(&mut sim, "x1", 50, tags, Then::Crafted(40 * S));
+    member(&mut sim, "x1", 50, tags, Then::Crafted(1 << 20, 40 * S));
     let l = logs.clone();
     sim.client("test", async move {
         wait_until("three members", || alive(&c, 1) == 3 && alive(&c, 2) == 3).await?;
@@ -471,6 +515,37 @@ fn a_huge_peers_answer_is_refused() -> Result {
     tracing::subscriber::with_default(logs.clone(), || sim.run())?;
     assert_eq!(count(&logs, EXISTING), 0);
     assert!(count(&logs, FOUND) > 0);
+    Ok(())
+}
+
+// req: RFT-004
+#[test]
+fn reported_peers_end_bootstrap_mode() -> Result {
+    let logs = capture::Logs::default();
+    let mut sim = sim(90);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            start_after: vec![Duration::ZERO, 5 * S],
+            ..expecting(2, 3)
+        },
+    );
+    let tags = server_tags(50, |t| {
+        t.remove("bootstrap");
+        t.insert("unsu".into(), "0.1.0".into());
+        t.insert("expect".into(), "3".into());
+    });
+    member(&mut sim, "x1", 50, tags, Then::Crafted(1, 40 * S));
+    let l = logs.clone();
+    sim.client("test", async move {
+        wait_until("both", || count(&l, EXISTING) == 2).await?;
+        // For good: it reports none any more.
+        until(80 * S).await;
+        assert!(leaderless(&c, &[1, 2]));
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    assert_eq!(count(&logs, FOUND), 0);
     Ok(())
 }
 

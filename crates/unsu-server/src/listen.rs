@@ -234,7 +234,7 @@ impl Serving {
                 let _held = (slot, permits, alone);
                 run(raft, group, theirs, conn.peer, request, joining).await
             };
-            let response = requests.spawn(run).await.map_err(|e| e.to_string())?;
+            let response = requests.spawn(run).await.map_err(|e| e.to_string())??;
             let written = write_frame(&mut write, &response).await;
             written.map_err(|e| e.to_string())
         };
@@ -556,6 +556,11 @@ type Meta = SnapshotMeta<u128, BasicNode>;
 /// replaced it, or after entries that made it a voter. Such a server lets that leader replace all
 /// it has. The leader need be no member yet, if it joined later than what it sent: without the ID
 /// it would be refused from then on.
+///
+/// # Errors
+/// Why the connection is closed without an answer: a server that was `joining` when the frame came
+/// tells no leader of a higher vote. Two groups may be adding it, and a leader follows the leader
+/// that such a vote names. One that was replaced in its own group learns it from the voters.
 async fn run(
     raft: Raft<TypeConfig>,
     group: GroupFile,
@@ -563,16 +568,17 @@ async fn run(
     peer: SocketAddr,
     request: RaftRequest<TypeConfig>,
     joining: Option<Meta>,
-) -> Response<TypeConfig> {
+) -> Result<Response<TypeConfig>, String> {
     let me = raft.metrics().borrow().id;
+    let joins = joining.is_some();
     // The vote of an append that can match: a heartbeat without a log ID succeeds on any log.
-    let (append, sent) = match &request {
+    let (append, sent, vote) = match &request {
         RaftRequest::Append(rpc) => {
             let matches = rpc.prev_log_id.is_some() || !rpc.entries.is_empty();
-            (matches.then_some(rpc.vote), None)
+            (matches.then_some(rpc.vote), None, rpc.vote)
         }
-        RaftRequest::Vote(_) => (None, None),
-        RaftRequest::Snapshot(rpc) => (None, Some(rpc.meta.clone())),
+        RaftRequest::Vote(rpc) => (None, None, rpc.vote),
+        RaftRequest::Snapshot(rpc) => (None, Some(rpc.meta.clone()), rpc.vote),
     };
     let response: Response<TypeConfig> = match request {
         RaftRequest::Append(rpc) => Response::Append(raft.append_entries(rpc).await),
@@ -612,7 +618,17 @@ async fn run(
             tracing::info!(group = %group_hex(&id), source = "leader", %peer, "Raft group ID taken");
         }
     }
-    response
+    // Not for a vote request: a candidate takes the term from the answer, and no leader.
+    let higher = match &response {
+        Response::Append(Ok(AppendEntriesResponse::HigherVote(_))) => true,
+        Response::Snapshot(Ok(r)) => r.vote > vote,
+        _ => false,
+    };
+    if higher && joins {
+        // unsu text
+        return Err("this server is joining, and follows another leader".to_owned());
+    }
+    Ok(response)
 }
 
 #[cfg(test)]
