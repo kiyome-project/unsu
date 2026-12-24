@@ -367,12 +367,14 @@ fn bad_key(e: KeyError) -> StartError {
 
 /// The LAN merge check (`gossip.md` §2, §13.8; rulings M4d-Q33, Q41): refuses a member of
 /// another datacenter, one with a network segment, one whose `id` is not a canonical UUID, and
-/// one whose node ID another name holds in `ids`. It only reads `ids`: a member it passes may
-/// still be dropped by memberlist, so the event pump records the accepted ones. It runs under
-/// the memberlist core lock, so it never calls into the pool.
+/// one whose node ID another name holds in `ids` or in the same join. A member that left holds no
+/// ID; the other rules apply to it too. It only reads `ids`: a member it passes may still be
+/// dropped by memberlist, so the event pump records the accepted ones. It runs under the
+/// memberlist core lock, so it never calls into the pool.
 fn lan_check(dc: String, ids: Ids) -> MergeCheck {
     Arc::new(move |members: &[SerfMember]| {
         let held = ids.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut joining = BTreeMap::new();
         for m in members {
             let tag = |k: &str| m.tags.get(k).map_or("", String::as_str);
             let (name, theirs, id) = (&m.name, tag("dc"), tag("id"));
@@ -396,7 +398,12 @@ fn lan_check(dc: String, ids: Ids) -> MergeCheck {
                     "member {name} has node ID {id:?}, not a lowercase hyphenated UUID"
                 ));
             };
-            if let Some(other) = held.get(&key).filter(|n| *n != name) {
+            if m.status == MemberStatus::Left {
+                continue;
+            }
+            let first = *joining.entry(key).or_insert(name);
+            let other = held.get(&key).unwrap_or(first);
+            if other != name {
                 return Err(format!(
                     "member {name} has node ID {id}, which member {other} holds"
                 ));
@@ -996,6 +1003,47 @@ mod tests {
         );
         assert!(check(&[dc1("s2", S2)]).is_ok());
         assert!(check(&[member("s4", &[("dc", "dc1")])]).is_ok());
+    }
+
+    // req: WIRE-001
+    #[test]
+    fn a_member_that_left_holds_no_id_in_a_join() {
+        // gossip.md §13.8: left members are excepted from the ID rule, and from it alone.
+        let (_, check) = held();
+        let left = |mut m: SerfMember| {
+            m.status = MemberStatus::Left;
+            m
+        };
+        let old = left(dc1("old", S2));
+        assert_eq!(check(std::slice::from_ref(&old)), Ok(()));
+        let id = "00000000-0000-4000-8000-000000000003";
+        let (old, new) = (left(dc1("old", id)), dc1("new", id));
+        assert_eq!(check(&[old.clone(), new.clone()]), Ok(()));
+        assert_eq!(check(&[new, old]), Ok(()));
+        for m in [
+            member("old", &[("dc", "dc2"), ("id", id)]),
+            member("old", &[("dc", "dc1"), ("id", id), ("segment", "a")]),
+            dc1("old", &S2.to_uppercase()),
+        ] {
+            assert!(check(&[left(m)]).is_err());
+        }
+    }
+
+    // req: WIRE-001, SEC-004
+    #[test]
+    fn two_members_of_one_join_with_one_id_are_refused() {
+        // gossip.md §2, §13.8
+        let (_, check) = held();
+        let id = "00000000-0000-4000-8000-000000000003";
+        let (a, b) = (dc1("a", id), dc1("b", id));
+        assert_eq!(
+            check(&[a.clone(), dc1("s2", S2), b]).unwrap_err(),
+            format!("member b has node ID {id}, which member a holds")
+        );
+        assert_eq!(check(&[a.clone(), a]), Ok(()));
+        // Members without an ID share none.
+        let none = |name| member(name, &[("dc", "dc1")]);
+        assert_eq!(check(&[none("a"), none("b")]), Ok(()));
     }
 
     // req: WIRE-001
