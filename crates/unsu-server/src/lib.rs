@@ -53,6 +53,11 @@
 //!   the leadership around move it again and again, and as each new leader starts its work anew
 //!   (a session gets its whole 2 × TTL again), that work can wait for as long as the calls go
 //!   on. With an `ID`, any other server may win.
+//! - **A slow link between servers** (rulings M4c-Q29, M4d-Q69). One `AppendEntries` has
+//!   `performance.raft_multiplier` × 100 ms for a frame of up to 4 MiB, so at the default of 5
+//!   (500 ms) the link needs about 70 Mbit/s (calculated). Below that a large entry, such as a
+//!   part of a user restore, times out and is sent again without end, and the follower gets
+//!   nothing after it. A higher multiplier gives each more time.
 //! - **`TransferLeader` relays** (ruling M4c-Q147). A follower relays at most 4 calls at once,
 //!   each on its own `0x08` connection to the leader. They count against the follower's per-IP
 //!   cap at the leader (`limits.rpc_max_conns_per_client`), which its Raft and forwarding dials

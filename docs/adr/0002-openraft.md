@@ -19,6 +19,7 @@ Use openraft 0.9.x through the raft crate shared with ronin (ADR-0006). Raft tra
 - A Go server that tries to join is rejected with a clear error (WIRE-005).
 - openraft upgrades happen together with ronin, each with its own ADR and the chaos suite.
 - openraft 0.9.26 has no leadership transfer (M4c-Q139): `TransferLeader` (`rpc.md` §9.14) pauses the leader's heartbeats until another server is elected, for at most 3 × `election_timeout_max`. With `?id`, any other server may win, and under steady writes, whose replication renews the followers' leases, a transfer can run into the bound.
+- `heartbeat_interval` is also the deadline of each `AppendEntries` (M4d-Q69): `performance.raft_multiplier` × 100 ms, for a frame of up to 4 MiB. At the default of 5 the link between two servers needs about 70 Mbit/s (calculated: 4 MiB in 500 ms); below that a large entry is sent again without end.
 
 ## Evidence
 
