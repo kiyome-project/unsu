@@ -791,8 +791,22 @@ fn an_unusable_data_dir_ends_the_start() {
     assert!(first.has(&warned), "{}", first.log());
     assert_eq!(mode(&used.join("raft")), 0o700);
 
-    // It cannot be created; nothing can be created in it, by root either; it is in use.
-    for dir in [&file.join("data"), Path::new("/proc"), &used] {
+    // Not a directory, and a link to nothing.
+    let (serf, raft) = (tmp.path().join("serf-file"), tmp.path().join("raft-link"));
+    fs::create_dir(&serf).unwrap();
+    fs::write(serf.join("serf"), "").unwrap();
+    fs::create_dir(&raft).unwrap();
+    std::os::unix::fs::symlink("none", raft.join("raft")).unwrap();
+
+    // It cannot be created; nothing can be created in it, by root either; it is in use; what is in
+    // it cannot be used, and is named.
+    for (dir, what) in [
+        (&*file.join("data"), String::new()),
+        (Path::new("/proc"), String::new()),
+        (&used, String::new()),
+        (&serf, format!("{}/serf: ", serf.display())),
+        (&raft, format!("{}/raft is a symlink", raft.display())),
+    ] {
         let args = on(dir);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let named = (0..20).any(|_| {
@@ -801,7 +815,9 @@ fn an_unusable_data_dir_ends_the_start() {
             assert_eq!(code, Some(1), "{log}");
             assert!(!log.contains("unsu server started"), "{log}");
             let named = |l: &str| {
-                l.contains(" ERROR ") && l.contains(&format!("data directory {}: ", dir.display()))
+                l.contains(" ERROR ")
+                    && l.contains(&format!("data directory {}: ", dir.display()))
+                    && l.contains(&what)
             };
             log.lines().any(named) || !log.contains("Address already in use") && panic!("{log}")
         });

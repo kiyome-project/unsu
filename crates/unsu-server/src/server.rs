@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write as _};
 use std::net::{IpAddr, SocketAddr};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::{
+    DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
+};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -491,20 +493,23 @@ pub(crate) fn write_aside(file: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// Creates `dir` and its missing parents with mode 0700: the Raft log holds user archives, CA
 /// key included, as the snapshot files do (SEC-004, final review M6). An existing `dir` is
-/// tightened to that mode; a symlink is refused, so no mode change reaches its target.
+/// tightened to that mode; a symlink is refused, so no mode change reaches its target. One of
+/// another user gets a WARN.
 pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
+    let made = fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(dir)?;
-    let meta = fs::symlink_metadata(dir)?;
-    if meta.file_type().is_symlink() {
+        .create(dir);
+    // Also for a link to nothing, which `create` calls a file that exists.
+    if fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
         // unsu text
         return Err(io::Error::other(format!(
             "{} is a symlink: make it a directory owned by this user",
             dir.display()
         )));
     }
+    made.map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", dir.display())))?;
+    let meta = fs::symlink_metadata(dir)?;
     if meta.permissions().mode() & 0o077 != 0 {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
             // unsu text
@@ -513,6 +518,11 @@ pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
                 format!("{}: cannot set mode 0700: {e}", dir.display()),
             )
         })?;
+    }
+    // The owner of this directory is the user of this process.
+    let me = fs::metadata("/proc/self").map(|m| m.uid());
+    if let Some(warning) = me.ok().and_then(|me| of_another(dir, meta.uid(), me)) {
+        tracing::warn!("{warning}");
     }
     Ok(())
 }
@@ -1639,6 +1649,18 @@ mod tests {
             Ok(())
         });
         sim.run().unwrap();
+    // req: SEC-004
+    #[test]
+    fn a_directory_of_another_user_is_warned_about() {
+        let dir = Path::new("/d/raft");
+        for (owner, me, warned) in [(0, 0, false), (7, 7, false), (7, 0, true), (0, 7, true)] {
+            let text = of_another(dir, owner, me);
+            assert_eq!(text.is_some(), warned, "{owner} {me}");
+            let want = format!("/d/raft belongs to user {owner}, ");
+            assert!(text.is_none_or(|t| t.starts_with(&want)));
+        }
+    }
+
     }
 
     // req: RFT-003, FSM-3

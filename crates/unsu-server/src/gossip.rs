@@ -733,7 +733,7 @@ fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(),
     let dir = cfg.snapshot_path.as_deref().or(cfg.keyring_path.as_deref());
     if let Some(dir) = dir.and_then(Path::parent) {
         // `serf/`, mode 0700 (config.md §9.6).
-        private_dir(dir).map_err(gossip)?;
+        private_dir(dir)?;
     }
     let Some(path) = cfg.keyring_path.as_deref() else {
         return Ok(());
@@ -1118,6 +1118,15 @@ mod tests {
         let e = private_dir(&serf).unwrap_err();
         assert!(e.to_string().contains("is a symlink"), "{e}");
         assert_eq!(mode(&target), 0o755);
+        // Its target is gone, and is not made.
+        fs::remove_dir(&target).unwrap();
+        let e = private_dir(&serf).unwrap_err().to_string();
+        let want = format!("{} is a symlink", serf.display());
+        assert!(e.starts_with(&want) && !target.exists(), "{e}");
+        let file = dir.path().join("file");
+        fs::write(&file, "").unwrap();
+        let e = private_dir(&file).unwrap_err().to_string();
+        assert!(e.starts_with(&format!("{}: ", file.display())), "{e}");
         // A real directory that is too wide is tightened.
         let real = dir.path().join("real");
         fs::create_dir(&real).unwrap();
