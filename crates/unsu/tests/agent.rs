@@ -422,6 +422,67 @@ fn a_closed_stderr_does_not_end_the_agent() {
     assert_eq!(entries(tmp.path()).len(), 0);
 }
 
+/// Fills the pipe behind `to`.
+fn fill(mut to: &std::io::PipeWriter) {
+    use nix::fcntl::{FcntlArg, OFlag, fcntl};
+    use std::io::Write as _;
+    fcntl(to, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).unwrap();
+    // The last bytes one by one: a longer write needs room for all of it.
+    for len in [4096, 1] {
+        while to.write(&vec![b'x'; len]).is_ok() {}
+    }
+    fcntl(to, FcntlArg::F_SETFL(OFlag::empty())).unwrap();
+}
+
+// req: ARC-6, RFT-004
+#[test]
+fn a_stderr_that_nobody_reads_stops_neither_the_agent_nor_its_signals() {
+    // Each connection logs a line at `debug`.
+    let leave = ["-dev", "-hcl=leave_on_terminate = true"];
+    for (args, signals) in [
+        (&["-dev", "-log-level=debug"][..], &[Signal::SIGTERM][..]),
+        (&leave, &[Signal::SIGTERM, Signal::SIGINT]),
+    ] {
+        let tmp = tmp();
+        // Held, not read.
+        let (_read, write) = std::io::pipe().unwrap();
+        fill(&write);
+        let start = || {
+            let ports = [port(), port(), port()];
+            let mut cmd = command(ports, args, tmp.path());
+            let stderr = write.try_clone().unwrap();
+            let mut agent = Agent {
+                child: cmd.stdout(Stdio::null()).stderr(stderr).spawn().unwrap(),
+                stdout: Arc::default(),
+                stderr: Arc::default(),
+                ports,
+            };
+            wait_until("the start", BOUND, || {
+                agent.exited().is_some() || std::net::TcpStream::connect(agent.rpc_addr()).is_ok()
+            });
+            // On a taken port it ends, and cannot say so here.
+            agent.exited().is_none().then_some(agent)
+        };
+        let mut agent = (0..20).find_map(|_| start()).unwrap();
+        agent.wait_leader();
+        for i in 0..20 {
+            agent.set(&format!("k{i}"));
+        }
+        for (i, s) in signals.iter().enumerate() {
+            if i > 0 {
+                // Into the leave, which takes 3 s and would end with 0.
+                std::thread::sleep(Duration::from_millis(500));
+                assert_eq!(agent.exited(), None);
+            }
+            agent.signal(*s);
+        }
+        let at = Instant::now();
+        assert_eq!(agent.ended().0, Some(1));
+        assert!(at.elapsed() < Duration::from_secs(10), "{:?}", at.elapsed());
+        assert_eq!(entries(tmp.path()).len(), 0);
+    }
+}
+
 // req: CLI-002, AGT-001
 #[test]
 fn an_exhausted_retry_join_ends_the_agent() {

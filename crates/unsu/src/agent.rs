@@ -25,7 +25,8 @@ use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_config::{Config, ConfigError, Flags, Format, Loaded, Secret, Source, Sources, load};
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, ServerNode, StartError, start_warnings};
 
-use crate::{logging, say};
+use crate::logging::{self, Stderr};
+use crate::say;
 
 /// How long a `-dev` agent that ends at once waits for its tasks before it removes its directory
 /// (unsu value).
@@ -291,21 +292,26 @@ async fn ending(signals: &mut mpsc::Receiver<Signal>) -> Signal {
     }
 }
 
-/// Tells why the agent does not start, before there is a log.
-fn refuse(why: &str) {
-    // config.md §9.8. A stderr that is closed changes nothing.
-    let _ = say(io::stderr(), &format!("==> {why}"));
+/// Why the agent does not start, as it is told without a log (config.md §9.8).
+fn refused(why: &str) -> String {
+    format!("==> {why}\n")
 }
 
 /// Runs the agent of `sources` until it ends.
 pub(crate) fn run(sources: Sources) -> ExitCode {
-    run_dev_or_server(sources).unwrap_or_else(|e| {
-        refuse(&format!("{e:#}"));
-        ExitCode::FAILURE
-    })
+    let err = match Stderr::new(io::stderr()) {
+        Ok(err) => err,
+        Err(e) => {
+            let _ = say(io::stderr(), &format!("==> cannot start a thread: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let ended = run_dev_or_server(sources, &err);
+    err.end(ended.as_ref().err().map(|e| refused(&format!("{e:#}"))));
+    ended.unwrap_or(ExitCode::FAILURE)
 }
 
-fn run_dev_or_server(sources: Sources) -> anyhow::Result<ExitCode> {
+fn run_dev_or_server(sources: Sources, err: &Stderr) -> anyhow::Result<ExitCode> {
     let rt = Runtime::new().context("cannot start the runtime")?;
     let signals = {
         let _in_rt = rt.enter();
@@ -322,7 +328,7 @@ fn run_dev_or_server(sources: Sources) -> anyhow::Result<ExitCode> {
         .transpose()
         .context("cannot create the temporary directory of -dev")?;
     let path = dev.as_ref().map(|d| d.path().to_owned());
-    let code = rt.block_on(serve(sources, path, signals));
+    let code = rt.block_on(serve(sources, path, signals, err.clone()));
     if let Some(dir) = dev {
         rt.shutdown_timeout(DEV_GRACE);
         dir.close()
@@ -339,6 +345,7 @@ async fn serve(
     sources: Sources,
     dev: Option<PathBuf>,
     mut signals: mpsc::Receiver<Signal>,
+    err: Stderr,
 ) -> ExitCode {
     let (rt, is_dev) = (Handle::current(), dev.is_some());
     let (starting, cut_short) = oneshot::channel::<()>();
@@ -347,7 +354,7 @@ async fn serve(
     let mut start = tokio::task::spawn_blocking(move || {
         rt.block_on(async {
             tokio::select! {
-                agent = start(sources, dev) => agent,
+                agent = start(sources, dev, err) => agent,
                 _ = cut_short => None,
             }
         })
@@ -373,13 +380,16 @@ async fn serve(
 
 /// Reads the config, begins the log and starts the agent; `None`, with the reason on stderr, when
 /// one of them fails.
-async fn start(sources: Sources, dev: Option<PathBuf>) -> Option<Agent> {
+async fn start(sources: Sources, dev: Option<PathBuf>, err: Stderr) -> Option<Agent> {
+    let out = err.clone();
     let ready = configure(&sources, dev).and_then(|loaded| {
-        logging::init(&loaded.config.log_level, io::stderr)?;
+        logging::init(&loaded.config.log_level, move |line| out.push(line))?;
         Ok((loaded, Env::system().map_err(|e| e.to_string())?))
     });
     drop(sources);
-    let (loaded, env) = ready.map_err(|why| refuse(&why)).ok()?;
+    let (loaded, env) = ready
+        .map_err(|why| err.push(refused(&why).into_bytes()))
+        .ok()?;
     let agent = Agent::start(loaded, env).await;
     agent
         .map_err(|e| error!("the agent does not start: {e}"))
