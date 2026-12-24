@@ -33,7 +33,8 @@ enum Command {
     Version,
 }
 
-/// Writes `text` and a newline: the way of every line on stdout and stderr that is no log line.
+/// Writes `text` and a newline: the way of all output but that of a running agent, which goes
+/// through [`logging::Stderr`].
 fn say(mut out: impl Write, text: &str) -> io::Result<()> {
     writeln!(out, "{text}")
 }
@@ -60,8 +61,8 @@ fn parse(mut args: Vec<OsString>) -> Result<(Cli, ArgMatches), Usage> {
         let rest = args.split_off(2);
         args.extend(go_flags(rest, &values));
     }
-    let parsed = cmd
     let mut shown = sub.unwrap_or_else(|| cmd.clone());
+    let parsed = cmd
         .try_get_matches_from(args)
         .and_then(|m| Ok((Cli::from_arg_matches(&m)?, m)));
     parsed.map_err(|e| {

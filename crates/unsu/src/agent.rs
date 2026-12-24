@@ -5,6 +5,7 @@ use std::fs::{self, Permissions};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::PermissionsExt as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -330,7 +331,7 @@ fn run_dev_or_server(sources: Sources, err: &Stderr) -> anyhow::Result<ExitCode>
         .transpose()
         .context("cannot create the temporary directory of -dev")?;
     let path = dev.as_ref().map(|d| d.path().to_owned());
-    let code = rt.block_on(serve(sources, path, signals, err.clone()));
+    let code = until_end(&rt, serve(sources, path, signals, err.clone()));
     if let Some(dir) = dev {
         remove(rt, dir).context("cannot remove the temporary directory of -dev")?;
     } else {
@@ -338,6 +339,12 @@ fn run_dev_or_server(sources: Sources, err: &Stderr) -> anyhow::Result<ExitCode>
         std::mem::forget(rt);
     }
     Ok(code)
+}
+
+/// Runs `agent` on `rt`. After a panic, which its hook has logged, the process ends in order too, so
+/// the log is written and the directory of `-dev` goes.
+fn until_end(rt: &Runtime, agent: impl Future<Output = ExitCode>) -> ExitCode {
+    catch_unwind(AssertUnwindSafe(|| rt.block_on(agent))).unwrap_or(ExitCode::FAILURE)
 }
 
 /// Removes `dir`, the directory of `-dev`, once the tasks of `rt` have ended, which can still write
@@ -954,6 +961,20 @@ mod tests {
     }
 
     // req: SEC-004
+    // req: RFT-004
+    #[test]
+    fn a_panic_of_the_main_thread_ends_with_exit_1() {
+        let rt = Runtime::new().unwrap();
+        assert_eq!(
+            until_end(&rt, async { ExitCode::SUCCESS }),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            until_end(&rt, async { panic!("on purpose") }),
+            ExitCode::FAILURE
+        );
+    }
+
     #[test]
     fn a_key_that_others_can_read_is_warned_about() {
         const KEY: &str = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=";

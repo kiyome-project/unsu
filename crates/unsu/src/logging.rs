@@ -1,6 +1,7 @@
 //! The agent's log (rulings M4d-Q108, Q123): plain lines, without colours, through a queue to
 //! stderr, so that nothing in the agent waits for whoever reads them.
 
+use std::backtrace::{Backtrace, BacktraceStatus};
 use std::io::{self, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -9,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tracing::level_filters::LevelFilter;
-use tracing::{Subscriber, error, warn};
+use tracing::{Subscriber, error};
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt::layer;
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -50,7 +51,8 @@ impl Stderr {
                     if seen.waiting.load(Ordering::SeqCst) == 1 {
                         let lost = seen.lost.swap(0, Ordering::SeqCst);
                         if lost > 0 {
-                            warn!(lost, "log lines were lost, as nobody read stderr"); // unsu text
+                            // At every `log_level`: they can have been errors. unsu text
+                            error!(lost, "log lines were lost, as nobody read stderr");
                         }
                     }
                     seen.waiting.fetch_sub(1, Ordering::SeqCst);
@@ -94,7 +96,15 @@ pub(crate) fn init(
 ) -> Result<(), String> {
     tracing::subscriber::set_global_default(subscriber(level, out)?).map_err(|e| e.to_string())?;
     // The default hook writes to stderr itself, and would wait for it.
-    std::panic::set_hook(Box::new(|panic| error!("{panic}")));
+    std::panic::set_hook(Box::new(|panic| {
+        let (thread, trace) = (thread::current(), Backtrace::capture());
+        let thread = thread.name().unwrap_or("<unnamed>");
+        if trace.status() == BacktraceStatus::Captured {
+            error!(thread, "{panic}\n{trace}");
+        } else {
+            error!(thread, "{panic}");
+        }
+    }));
     Ok(())
 }
 
@@ -262,13 +272,42 @@ mod tests {
         assert_eq!(log.matches(r"s2\nFORGED ").count(), 2, "{log:?}");
     }
 
+    /// Runs the test `name` of this module in a process of its own, as it sets what is one per
+    /// process; whether this is that process. With `backtrace` for `RUST_BACKTRACE`.
+    fn alone(name: &str, backtrace: &str) -> bool {
+        const ALONE: &str = "UNSU_TEST_ALONE";
+        if std::env::var_os(ALONE).is_some() {
+            return true;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("logging::tests::{name}"), "--nocapture"])
+            .env(ALONE, "1")
+            .env("RUST_BACKTRACE", backtrace)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("1 passed"), "{text}");
+        false
+    }
+
     // req: ARC-6
     #[test]
     fn a_reader_that_stops_loses_lines_and_holds_nobody_up() {
+        const NAME: &str = "a_reader_that_stops_loses_lines_and_holds_nobody_up";
+        for backtrace in ["0", "1"] {
+            if alone(NAME, backtrace) {
+                return a_reader_that_stops();
+            }
+        }
+    }
+
+    fn a_reader_that_stops() {
         let (mut read, write) = io::pipe().unwrap();
         let err = Stderr::new(write).unwrap();
         let out = err.clone();
-        init("info", move |line| out.push(line)).unwrap();
+        // At every level: each line lost here was an ERROR.
+        init("error", move |line| out.push(line)).unwrap();
         // Only for the panic below: it would swallow what this test says.
         let hook = std::panic::take_hook();
         // More than a pipe holds, so the thread waits in this write.
@@ -276,11 +315,13 @@ mod tests {
         err.push(vec![b'x'; long]);
         read.read_exact(&mut [0]).unwrap();
         for i in 0..QUEUE + 7 {
-            info!("line {i};");
+            error!("line {i};");
         }
         let at = Instant::now();
         err.end(Some("==> lost, too\n".to_owned()));
-        assert!(at.elapsed() >= LAST && at.elapsed() < 5 * LAST);
+        let took = at.elapsed();
+        assert!(took >= LAST, "{took:?}");
+        assert!(took < 5 * LAST, "{took:?}");
 
         // The reader is back.
         let all = Arc::<Mutex<Vec<u8>>>::default();
@@ -301,7 +342,8 @@ mod tests {
         has("log lines were lost");
         // A panic goes the same way.
         std::panic::set_hook(hook);
-        let panicked = thread::spawn(|| panic!("it\nbroke")).join();
+        let thread = thread::Builder::new().name("a thread".to_owned());
+        let panicked = thread.spawn(|| panic!("it\nbroke")).unwrap().join();
         drop(std::panic::take_hook());
         assert!(panicked.is_err());
         err.end(Some("the end\n".to_owned()));
@@ -314,14 +356,14 @@ mod tests {
         }
         // The seven, and the text of the first end.
         let (told, panic) = (lines[QUEUE], lines[QUEUE + 1]);
-        assert!(
-            told.contains(" WARN ") && told.ends_with("stderr lost=8"),
-            "{told}"
-        );
-        assert!(
-            panic.contains(" ERROR ") && panic.ends_with(r"it\nbroke"),
-            "{panic}"
-        );
+        assert!(told.contains(" ERROR "), "{told}");
+        assert!(told.ends_with("stderr lost=8"), "{told}");
+        assert!(panic.contains(" ERROR "), "{panic}");
+        assert!(panic.contains(r"it\nbroke"), "{panic}");
+        assert!(panic.contains(r#"thread="a thread""#), "{panic}");
+        // Only when it is asked for.
+        let asked = std::env::var("RUST_BACKTRACE").unwrap() == "1";
+        assert_eq!(panic.contains("a_reader_that_stops"), asked, "{panic}");
     }
 
     // req: AGT-001
