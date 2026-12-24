@@ -38,7 +38,7 @@ use kiyome_raft::openraft::{
 use kiyome_snapshot::Limits;
 use kiyome_testkit::FakeClock;
 use serde::Serialize;
-use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, oneshot};
 use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, Fsm, RestoreLimits, SnapshotError};
 use unsu_server::raft::{
@@ -205,7 +205,7 @@ fn pairs(dir: &Path) -> Vec<String> {
 }
 
 fn snapshot_bytes(snap: Snapshot<TypeConfig>) -> Vec<u8> {
-    snap.snapshot.into_inner()
+    snap.snapshot.into_inner().unwrap()
 }
 
 // req: RFT-003
@@ -530,7 +530,7 @@ async fn snapshot_receive_over_the_limit_fails() {
     let err = buf.write_all(&[4; 2]).await.unwrap_err();
     assert_eq!(err.kind(), ErrorKind::FileTooLarge);
     buf.shutdown().await.unwrap();
-    let data = buf.into_inner();
+    let data = buf.into_inner().unwrap();
     assert_eq!(data.len(), 1024);
     assert!(data[1000..].iter().all(|&b| b == 3));
 }
@@ -759,7 +759,7 @@ async fn snapshot_buf_bounds_relative_seeks() {
     invalid(buf.seek(SeekFrom::Current(91)).await.unwrap_err());
     invalid(buf.seek(SeekFrom::Current(-11)).await.unwrap_err());
     assert_eq!(buf.seek(SeekFrom::Current(90)).await.unwrap(), 100);
-    assert_eq!(buf.into_inner().len(), 100);
+    assert_eq!(buf.into_inner().unwrap().len(), 100);
 }
 
 // req: RFT-003
@@ -948,7 +948,7 @@ async fn snapshot_buf_refuses_gaps() {
     assert_eq!(buf.seek(SeekFrom::Start(3)).await.unwrap(), 3);
     buf.write_all(&[3; 2]).await.unwrap();
     assert_eq!(
-        buf.into_inner(),
+        buf.into_inner().unwrap(),
         [1, 1, 1, 3, 3, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2]
     );
 }
@@ -983,7 +983,7 @@ async fn one_frame_with_a_huge_offset_is_refused() {
     let err = buf
         .write_all(&[0; 100])
         .await
-        .map(|()| buf.into_inner().capacity());
+        .map(|()| buf.into_inner().unwrap().capacity());
     assert!(matches!(err, Ok(c) if c < 1 << 20), "{err:?}");
     assert!(start.elapsed() < Duration::from_secs(1));
 }
@@ -1186,6 +1186,100 @@ async fn snapshot_during_staging_carries_the_parts() {
     assert_eq!(**a.reader().snapshot(), **restored(&archive).snapshot());
 }
 
+/// What openraft 0.9.26 sends of `snap` from `offset` on, `size` bytes at most.
+async fn chunk(snap: &mut Snapshot<TypeConfig>, offset: usize, size: usize) -> Vec<u8> {
+    let file = &mut snap.snapshot;
+    file.seek(SeekFrom::Start(offset as u64)).await.unwrap();
+    let mut chunk = Vec::with_capacity(size);
+    while chunk.len() < chunk.capacity() && file.read_buf(&mut chunk).await.unwrap() > 0 {}
+    chunk
+}
+
+// req: RFT-003, SNAP-001
+#[tokio::test]
+async fn follower_installs_from_a_streamed_pair() {
+    // ruling: M4d-Q101: with a staging, so that both files are sent.
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = open(a_dir.path(), clock());
+    let (_, p) = big_parts();
+    a.apply(vec![
+        membership(1),
+        kv_set(2, "a"),
+        part(3, ID, &p, 0),
+        part(4, ID, &p, 1),
+    ])
+    .await
+    .unwrap();
+    a.build_snapshot().await.unwrap();
+    let mut snap = a.get_current_snapshot().await.unwrap().unwrap();
+    let mut b = open(b_dir.path(), clock());
+    let mut buf = b.begin_receiving_snapshot().await.unwrap();
+    let end = snap.snapshot.seek(SeekFrom::End(0)).await.unwrap();
+    // The archive ends inside a chunk.
+    let mut sent = 0;
+    while sent < end {
+        let chunk = chunk(&mut snap, usize::try_from(sent).unwrap(), 100_000).await;
+        buf.seek(SeekFrom::Start(sent)).await.unwrap();
+        buf.write_all(&chunk).await.unwrap();
+        sent += chunk.len() as u64;
+    }
+    b.install_snapshot(&snap.meta, buf).await.unwrap();
+    assert_eq!(**b.reader().snapshot(), **a.reader().snapshot());
+    assert_eq!(b.staged(), Some((ID, 2 * RESTORE_PART as u64)));
+    for ext in [".snap", ".stage"] {
+        let file = |dir: &Path| std::fs::read(dir.join(&ends(dir, ext)[0])).unwrap();
+        assert!(file(a_dir.path()) == file(b_dir.path()), "{ext}");
+    }
+}
+
+// req: RFT-003
+#[tokio::test]
+async fn a_pair_removed_while_it_is_sent_is_sent_whole() {
+    // ruling: M4d-Q101.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let p = thirds(&small_archive());
+    m.apply(vec![membership(1), kv_set(2, "a"), part(3, ID, &p, 0)])
+        .await
+        .unwrap();
+    let mut built = m.build_snapshot().await.unwrap();
+    let mut current = m.get_current_snapshot().await.unwrap().unwrap();
+    let read = |ext| std::fs::read(tmp.path().join(&ends(tmp.path(), ext)[0])).unwrap();
+    let first = [".snap", ".stage"]
+        .map(|ext| ends(tmp.path(), ext))
+        .concat();
+    let whole = [read(".snap"), read(".stage")].concat();
+    let half = whole.len() / 2;
+    let halves = [
+        chunk(&mut built, 0, half).await,
+        chunk(&mut current, 0, half).await,
+    ];
+    for i in 4..6 {
+        m.apply(vec![kv_set(i, "b")]).await.unwrap();
+        m.build_snapshot().await.unwrap();
+    }
+    assert!(first.iter().all(|file| !tmp.path().join(file).exists()));
+    for (mut snap, half) in [built, current].into_iter().zip(halves) {
+        let rest = chunk(&mut snap, half.len(), whole.len()).await;
+        assert_eq!([half, rest].concat(), whole);
+    }
+}
+
+// req: SNAP-001, ARC-6
+#[tokio::test]
+async fn a_user_save_is_a_file_of_mode_0600_open_at_its_start() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    let (mut file, len, index) = m.save_user().unwrap();
+    assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    let mut archive = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut archive).unwrap();
+    assert_eq!((archive.len() as u64, index), (len, 2));
+    assert_eq!(**restored(&archive).snapshot(), **m.reader().snapshot());
+}
+
 // req: RFT-003
 #[tokio::test]
 async fn pair_with_staging_reopens_with_it() {
@@ -1340,7 +1434,7 @@ async fn build_writes_the_checked_state_and_not_a_later_write() {
         .unwrap();
     let first = m.build_snapshot().await.unwrap();
     assert_eq!(first.meta.last_log_id, Some(log_id(2)));
-    let archive = first.snapshot.into_inner();
+    let archive = first.snapshot.into_inner().unwrap();
     assert_eq!(**restored(&archive).snapshot(), **checked);
 
     // The trigger's check refuses the state now, and a build without a capture answers the
@@ -1355,7 +1449,7 @@ async fn build_writes_the_checked_state_and_not_a_later_write() {
     );
     let again = m.build_snapshot().await.unwrap();
     assert_eq!(again.meta, first.meta);
-    assert_eq!(again.snapshot.into_inner(), archive);
+    assert_eq!(again.snapshot.into_inner().unwrap(), archive);
     // Under limits it fits, the next build moves on.
     let mut m = m.with_snapshot_limits(APPLY_RESTORE_LIMITS);
     let newer = m.build_snapshot().await.unwrap();

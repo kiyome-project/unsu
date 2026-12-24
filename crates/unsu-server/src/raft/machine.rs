@@ -13,7 +13,9 @@
 //!   directory holds `<n>.snap` (the archive, mode 0600) and `<n>.json`
 //!   (openraft's metadata, written last); `n` counts up and the two newest
 //!   pairs are kept. Opening removes leftovers of an interrupted write and
-//!   loads the newest pair that reads, falling back to the older one.
+//!   loads the newest pair that reads, falling back to the older one. An
+//!   archive is written while the state is encoded, and openraft reads a pair
+//!   from its files, so neither is held in memory (ruling M4d-Q101).
 //! - **User restores (M4c-Q91, Q104).** `RestorePart` entries stage an
 //!   archive in the file `staging`, up to a cluster-wide ceiling; a `Restore`
 //!   entry decodes it under the cluster-wide apply limits (M4c-Q115), not the
@@ -28,7 +30,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _, Seek as _, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -62,6 +64,10 @@ const KEEP: usize = 2;
 
 /// The file of the open staging, in the snapshot directory (ruling M4c-Q104).
 const STAGING: &str = "staging";
+
+/// The name a user save's file has for a moment; [`tidy`] removes it after a crash in between.
+const USER_SAVE: &str = "user-save.tmp";
+
 /// The characters of a refused registration's text that are logged: more than two IDs, names and
 /// addresses of usual length.
 const REFUSAL_LOGGED: usize = 512; // unsu value
@@ -523,13 +529,15 @@ impl Machine {
         raw_bound(self.limits).min(raw_ceiling())
     }
 
-    /// A Consul archive of the latest state and its store index, which is the archive's
-    /// `Index` (ruling M4c-Q93, `rpc.md` §6). The state is taken under the lock and written
-    /// outside it; call it off the async workers. It builds no Raft snapshot.
+    /// A Consul archive of the latest state, its length and its store index, which is the
+    /// archive's `Index` (ruling M4c-Q93, `rpc.md` §6). The archive is in a file without a name in
+    /// the snapshot directory, open at its start, which is gone once it is closed (ruling
+    /// M4d-Q101). The state is taken under the lock and written outside it; call it off the async
+    /// workers. It builds no Raft snapshot.
     ///
     /// # Errors
-    /// [`MachineError::Snapshot`] when the archive cannot be written.
-    pub fn save_user(&self) -> Result<(Vec<u8>, u64), MachineError> {
+    /// [`MachineError::Io`] and [`MachineError::Snapshot`] when the archive cannot be written.
+    pub fn save_user(&self) -> Result<(File, u64, u64), MachineError> {
         let (snap, meta) = {
             let inner = lock(&self.inner);
             let meta = Meta {
@@ -543,16 +551,27 @@ impl Machine {
         let millis = u64::try_from(self.clock.now().as_millisecond()).unwrap_or(0);
         let archive = archive_meta(&meta, index, millis);
         // The tar mtime is the ID's time, as for the node's own snapshots (M4c-Q31).
-        Ok((
-            save_snapshot(
-                &snap,
-                Vec::new(),
-                &archive,
-                millis / 1000,
-                APPLY_RESTORE_LIMITS,
-            )?,
-            index,
-        ))
+        let (file, mtime) = (self.unnamed_file()?, millis / 1000);
+        let mut file = save_snapshot(&snap, file, &archive, mtime, APPLY_RESTORE_LIMITS)?;
+        let len = file.stream_position()?;
+        file.rewind()?;
+        Ok((file, len, index))
+    }
+
+    /// A new file in the snapshot directory (mode 0600) whose name is removed at once.
+    fn unnamed_file(&self) -> io::Result<File> {
+        let path = self.dir.join(USER_SAVE);
+        // Two saves share the name.
+        let _files = lock(&self.files);
+        remove_if_exists(&path)?;
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        fs::remove_file(&path)?;
+        Ok(file)
     }
 
     /// Counts the user `Restore` entries installed since the open, a replay of the log
@@ -811,7 +830,7 @@ impl Machine {
     /// Writes `pending`, or the current state if it fits the limits, as the next pair; see
     /// [`write_pair`](Self::write_pair). A build that fails answers the newest pair before it,
     /// if there is one, and leaves no files.
-    fn build(&self, pending: Option<Captured>) -> Result<(Meta, Vec<u8>), MachineError> {
+    fn build(&self, pending: Option<Captured>) -> Result<(Meta, SnapshotBuf), MachineError> {
         let mut n = None;
         let built = pending
             .map_or_else(
@@ -848,8 +867,9 @@ impl Machine {
     }
 
     /// Writes and publishes `captured` as its pair; returns its metadata and its data, the
-    /// archive and then any staged bytes.
-    fn write_pair(&self, captured: Captured) -> Result<(Meta, Vec<u8>), MachineError> {
+    /// archive and then any staged bytes. The files are opened before they get their names, so
+    /// the data stays readable when newer pairs replace this one.
+    fn write_pair(&self, captured: Captured) -> Result<(Meta, SnapshotBuf), MachineError> {
         let Captured {
             n,
             snap,
@@ -861,19 +881,19 @@ impl Machine {
         let archive = archive_meta(&meta, snap.index(), millis);
         let file = tmp(&path(&self.dir, n, "snap"));
         write_synced(&file, |f| Ok(self.writer.write(&snap, &archive, f)?))?;
-        let mut data = fs::read(&file)?;
+        let archive = File::open(&file)?;
+        let mut staged = None;
         if let Some((staging, len)) = stage {
-            let start = data.len();
-            data.reserve_exact(usize::try_from(len).unwrap_or(0));
-            staging.take(len).read_to_end(&mut data)?;
-            let staged = data.get(start..).unwrap_or_default();
-            if u64::try_from(staged.len()).ok() != Some(len) {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
-            }
-            write_synced(&tmp(&path(&self.dir, n, "stage")), |f| {
-                Ok(f.write_all(staged)?)
+            let file = tmp(&path(&self.dir, n, "stage"));
+            write_synced(&file, |f| {
+                if io::copy(&mut staging.take(len), f)? != len {
+                    return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+                }
+                Ok(())
             })?;
+            staged = Some(File::open(&file)?);
         }
+        let data = SnapshotBuf::from_files(archive, staged)?;
         self.publish(n, &meta)?;
         Ok((meta, data))
     }
@@ -914,12 +934,13 @@ impl Machine {
         Ok(())
     }
 
-    /// The newest snapshot pair on disk, but for those the open skipped.
-    fn newest(&self) -> Result<Option<(Meta, Vec<u8>)>, MachineError> {
+    /// The newest snapshot pair on disk, but for those the open skipped. Its files are opened
+    /// under the files lock, so it stays readable when newer pairs replace it.
+    fn newest(&self) -> Result<Option<(Meta, SnapshotBuf)>, MachineError> {
         let _files = lock(&self.files);
         let mut pairs = pairs(&self.dir)?;
         pairs.retain(|n| self.skipped.iter().all(|(skipped, _)| skipped != n));
-        pairs.pop().map(|n| read_pair(&self.dir, n)).transpose()
+        pairs.pop().map(|n| open_pair(&self.dir, n)).transpose()
     }
 }
 
@@ -1052,14 +1073,30 @@ fn install(inner: &mut Inner, r: u64, prepared: PreparedRestore) -> Result<Appli
 }
 
 /// The snapshot pair `n` in `dir`: its metadata, and its archive followed by
-/// its staging if it has one.
-fn read_pair(dir: &Path, n: u64) -> Result<(Meta, Vec<u8>), MachineError> {
+/// its staging if it has one, to read from the files.
+fn open_pair(dir: &Path, n: u64) -> Result<(Meta, SnapshotBuf), MachineError> {
     let meta: Meta = serde_json::from_slice(&fs::read(path(dir, n, "json"))?)?;
-    let mut data = fs::read(path(dir, n, "snap"))?;
-    if parse_id(&meta.snapshot_id).is_some_and(|(_, s)| s.is_some()) {
-        data.extend(fs::read(path(dir, n, "stage"))?);
-    }
-    Ok((meta, data))
+    let archive = File::open(path(dir, n, "snap"))?;
+    let staged = parse_id(&meta.snapshot_id).is_some_and(|(_, s)| s.is_some());
+    let stage = staged
+        .then(|| File::open(path(dir, n, "stage")))
+        .transpose()?;
+    Ok((meta, SnapshotBuf::from_files(archive, stage)?))
+}
+
+/// [`open_pair`] with its data in memory.
+fn read_pair(dir: &Path, n: u64) -> Result<(Meta, Vec<u8>), MachineError> {
+    let (meta, data) = open_pair(dir, n)?;
+    Ok((meta, data.into_inner()?))
+}
+
+/// Runs `f` off the async workers.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, MachineError> + Send + 'static,
+) -> Result<T, MachineError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| MachineError::Io(io::Error::other(e)))?
 }
 
 /// The longest raw archive under `limits`: `state.bin`, both small members and 1 MiB (ruling
@@ -1242,14 +1279,12 @@ impl RaftSnapshotBuilder<TypeConfig> for Machine {
         let pending = lock(&self.pending).take();
         let this = self.clone();
         // Off the apply path, outside every lock until the pair is published.
-        let (meta, data) = tokio::task::spawn_blocking(move || this.build(pending))
+        let (meta, data) = blocking(move || this.build(pending))
             .await
-            .map_err(|e| MachineError::Io(io::Error::other(e)))
-            .and_then(|r| r)
             .map_err(|e| write_error(&e))?;
         Ok(Snapshot {
             meta,
-            snapshot: Box::new(SnapshotBuf::from_vec(data)),
+            snapshot: Box::new(data),
         })
     }
 }
@@ -1309,12 +1344,14 @@ impl RaftStateMachine<TypeConfig> for Machine {
         meta: &Meta,
         snapshot: Box<SnapshotBuf>,
     ) -> Result<(), StorageError<u128>> {
-        let data = snapshot.into_inner();
         // ruling: M4c-Q26; openraft stops on either error, so both halt.
         let halt = |what: &str, e: MachineError| {
             self.halt.set(format!("snapshot install {what}: {e}"));
             write_error(&e)
         };
+        let data = blocking(move || Ok(snapshot.into_inner()?))
+            .await
+            .map_err(|e| halt("failed", e))?;
         let n = self
             .load(meta, &data, self.install_limits())
             .map_err(|e| halt("refused", e))?;
@@ -1338,11 +1375,14 @@ impl RaftStateMachine<TypeConfig> for Machine {
     async fn get_current_snapshot(
         &mut self,
     ) -> Result<Option<Snapshot<TypeConfig>>, StorageError<u128>> {
-        let newest = self.newest().map_err(|e| read_error(&e))?;
-        Ok(newest.map(|(meta, data)| Snapshot {
-            meta,
-            snapshot: Box::new(SnapshotBuf::from_vec(data)),
-        }))
+        let this = self.clone();
+        let newest = blocking(move || this.newest()).await;
+        Ok(newest
+            .map_err(|e| read_error(&e))?
+            .map(|(meta, data)| Snapshot {
+                meta,
+                snapshot: Box::new(data),
+            }))
     }
 }
 
@@ -1572,7 +1612,9 @@ pub(crate) mod tests {
 
         // The archive of another machine.
         let other = tempfile::tempdir().unwrap();
-        let (bytes, _) = applied_to(other.path(), 1).await.save_user().unwrap();
+        let (mut file, ..) = applied_to(other.path(), 1).await.save_user().unwrap();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
         let len = u64::try_from(bytes.len()).unwrap();
         let part = LogEntry::RestorePart {
             id: 7,

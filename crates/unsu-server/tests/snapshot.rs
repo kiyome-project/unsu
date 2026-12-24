@@ -11,6 +11,7 @@
 mod support;
 
 use std::io::{Read as _, Write as _};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -19,7 +20,7 @@ use serde::de::DeserializeOwned;
 use support::{
     Cluster, Opts, TICK, addr, archive_with, enc, kv_set, random, read_all, register, rpc,
     session_create, sim, snapshot_call, snapshot_header, snapshot_open, snapshot_raw,
-    snapshot_reply,
+    snapshot_reply, wait_until, within,
 };
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::time::Instant;
@@ -883,6 +884,118 @@ fn relay_whose_upload_fails_answers_the_forwarded_error() {
             "rpc error making call: the peer read nothing within the timeout",
         );
         assert_eq!(rest, [] as [u8; 0]);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The names in `dir`, and how many files of it that have no name are still open.
+fn files(dir: &Path) -> (Vec<String>, usize) {
+    let mut names: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    let unnamed = std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter_map(|fd| std::fs::read_link(fd.unwrap().path()).ok())
+        .filter(|to| to.starts_with(dir) && to.to_string_lossy().ends_with(" (deleted)"));
+    (names, unnamed.count())
+}
+
+// req: WIRE-004, SNAP-001, ARC-6
+#[test]
+fn user_save_leaves_no_file() {
+    // ruling: M4d-Q101.
+    let mut sim = sim(120);
+    let opts = Opts {
+        hcl: "limits {\n  rpc_client_timeout = \"5s\"\n}".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        // More than the network holds for a client that does not read.
+        for i in 0..4 {
+            c.propose(&[1], kv_set(&format!("pad{i}"), random(i, 512 << 10)))
+                .await?;
+        }
+        let dir = c.snapshots(1);
+        let (names, _) = files(&dir);
+        let clean = (names.clone(), 0);
+        let header = snapshot_header(SAVE, false, DC);
+        let whole = async || {
+            let (reply, archive) = snapshot_call(&addr(1), &header, None, false).await?;
+            assert_eq!(reply.error, "");
+            assert_eq!(restored(&archive), c.data(1).unwrap());
+            support::Result::Ok(())
+        };
+        whole().await?;
+        assert_eq!(files(&dir), clean);
+
+        // The connection of a client that read half.
+        let half = async || {
+            let mut s = snapshot_open(&addr(1), &header, None).await?;
+            s.read_exact(&mut vec![0; 1 << 20]).await?;
+            assert_eq!(files(&dir), (names.clone(), 1));
+            support::Result::Ok(s)
+        };
+        // It goes away.
+        drop(half().await?);
+        within(Duration::from_secs(1), "the file closed", || {
+            files(&dir) == clean
+        })
+        .await?;
+        whole().await?;
+        // It stops reading.
+        let start = Instant::now();
+        let stalled = half().await?;
+        wait_until("the file closed", || files(&dir) == clean).await?;
+        let took = start.elapsed();
+        assert!(took >= Duration::from_secs(5), "{took:?}");
+        assert!(took <= Duration::from_secs(6), "{took:?}");
+        whole().await?;
+        drop(stalled);
+        // The server stops during the save; and between the file's creation and its unlink.
+        let _cut = half().await?;
+        c.crash(1);
+        wait_until("crash", || c.running().is_empty()).await?;
+        std::fs::write(dir.join("user-save.tmp"), b"part")?;
+        c.restart(1);
+        c.started().await?;
+        assert_eq!(files(&dir), clean);
+        c.wait_leader(&[1]).await?;
+        whole().await?;
+        assert_eq!(files(&dir), clean);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-004, SNAP-001, FSM-2
+#[test]
+fn a_full_disk_fails_only_the_save() {
+    // ruling: M4d-Q101. No file can be created in a directory that is gone, also as root.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        c.propose(&[1], kv_set("a", b"1".to_vec())).await?;
+        let dir = c.snapshots(1);
+        let away = dir.with_extension("away");
+        std::fs::rename(&dir, &away)?;
+        let header = snapshot_header(SAVE, false, DC);
+        let (reply, rest) = snapshot_call(&addr(1), &header, None, false).await?;
+        assert!(reply.error.contains("No such file"), "{}", reply.error);
+        assert_eq!(rest, [] as [u8; 0]);
+        c.propose(&[1], kv_set("b", b"2".to_vec())).await?;
+        std::fs::rename(&away, &dir)?;
+        let (reply, archive) = snapshot_call(&addr(1), &header, None, false).await?;
+        assert_eq!(reply.error, "");
+        assert_eq!(restored(&archive), c.data(1).unwrap());
         Ok(())
     });
     sim.run().unwrap();

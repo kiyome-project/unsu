@@ -11,11 +11,13 @@
 //! Register record that repeats its node with the node's maps in another
 //! Go map order (`rpc.md` §4): unsu keeps one node, the last record's.
 
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 
 use MessageType as M;
 use kiyome_codec::{Budget, Options};
-use kiyome_snapshot::{ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError};
+use kiyome_snapshot::{
+    ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError, write_archive_with,
+};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use unsu_state::{
@@ -338,7 +340,7 @@ pub(crate) fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, SnapshotError> 
     kiyome_codec::to_vec_with(value, Options::consul()).map_err(SnapshotError::Encode)
 }
 
-/// Where a save's records go: a `state.bin` (`Vec<u8>`), or the count of its size
+/// Where a save's records go: a `state.bin` ([`Bin`]), or the count of its size
 /// ([`saved_size`]). `'a` is the state's.
 pub(crate) trait Sink<'a> {
     /// One record of type `kind` holding the msgpack value `raw`.
@@ -359,10 +361,18 @@ pub(crate) trait Sink<'a> {
     }
 }
 
-impl<'a> Sink<'a> for Vec<u8> {
+/// A [`Sink`] that writes `state.bin` record by record (ruling M4d-Q101).
+struct Bin<'w> {
+    out: &'w mut dyn Write,
+    /// The record being written, so that each is one write.
+    record: Vec<u8>,
+}
+
+impl<'a> Sink<'a> for Bin<'_> {
     fn raw(&mut self, kind: u8, raw: &[u8]) -> Result<(), SnapshotError> {
-        StateBin::write_record(self, kind, raw);
-        Ok(())
+        self.record.clear();
+        StateBin::write_record(&mut self.record, kind, raw);
+        Ok(self.out.write_all(&self.record).map_err(ArchiveError::Io)?)
     }
 
     fn register(
@@ -500,11 +510,13 @@ pub fn check_counted(
 
 /// Writes `snap` as a snapshot archive to `out`; [`Fsm::save`] with the point-in-time state
 /// given, so a caller can take the [`Snapshot`] on the apply path and write it elsewhere.
-/// A state over `limits` ([`check_save`]) is refused before `state.bin` is built (ruling
-/// M4d-Q75).
+/// A state over `limits` ([`check_save`]) is refused before anything is written (ruling
+/// M4d-Q75). `state.bin` goes into the archive record by record and is never held whole (ruling
+/// M4d-Q101).
 ///
 /// # Errors
-/// As [`Fsm::save`], and [`SnapshotError::SaveTooLarge`] over `limits`.
+/// As [`Fsm::save`], and [`SnapshotError::SaveTooLarge`] over `limits`. After an error `out` holds
+/// a partial archive that must be thrown away.
 pub fn save_snapshot<W: Write>(
     snap: &Snapshot,
     out: W,
@@ -513,10 +525,39 @@ pub fn save_snapshot<W: Write>(
     limits: RestoreLimits,
 ) -> Result<W, SnapshotError> {
     let size = check_save(snap, meta.index, limits)?;
-    let mut bin = Vec::with_capacity(usize::try_from(size.bytes).unwrap_or(0));
-    StateBin::write_header(&mut bin, meta.index).map_err(SnapshotError::Encode)?;
-    records(snap, &mut bin)?;
-    Ok(kiyome_snapshot::write_archive(out, meta, &bin, mtime)?)
+    write_sized(snap, out, meta, mtime, size.bytes)
+}
+
+/// [`save_snapshot`] of a state whose `state.bin` was counted as `bytes` long. The archive names
+/// that length before the records are written, so another one fails the save
+/// ([`ArchiveError::Size`]): the count is wrong then.
+fn write_sized<W: Write>(
+    snap: &Snapshot,
+    out: W,
+    meta: &SnapshotMeta,
+    mtime: u64,
+    bytes: u64,
+) -> Result<W, SnapshotError> {
+    let mut header = Vec::new();
+    StateBin::write_header(&mut header, meta.index).map_err(SnapshotError::Encode)?;
+    // The archive's writer takes only I/O errors, so another one is kept here.
+    let mut failed = None;
+    let written = write_archive_with(out, meta, bytes, mtime, |out| {
+        out.write_all(&header)?;
+        let record = Vec::new();
+        records(snap, &mut Bin { out, record }).map_err(|e| match e {
+            SnapshotError::Archive(ArchiveError::Io(e)) => e,
+            e => {
+                let text = e.to_string();
+                failed = Some(e);
+                io::Error::other(text)
+            }
+        })
+    });
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(written?),
+    }
 }
 
 impl Fsm {
@@ -713,6 +754,24 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/wire/rpc/consul-2.1.1-phase1/snapshot.snap"
     ));
+
+    // req: FSM-3, SNAP-001
+    #[test]
+    fn a_save_of_another_size_than_counted_fails() {
+        // ruling: M4d-Q101.
+        let mut fsm = Fsm::new();
+        let meta = fsm.restore(PHASE1).unwrap();
+        let snap = fsm.snapshot();
+        let bytes = saved_size(&snap, meta.index).unwrap().bytes;
+        write_sized(&snap, Vec::new(), &meta, 0, bytes).unwrap();
+        for wrong in [bytes - 1, bytes + 1] {
+            let e = write_sized(&snap, Vec::new(), &meta, 0, wrong).unwrap_err();
+            assert!(
+                matches!(&e, SnapshotError::Archive(ArchiveError::Size { meta, .. }) if *meta == wrong),
+                "{e}"
+            );
+        }
+    }
 
     // req: RFT-003, SNAP-001
     #[test]

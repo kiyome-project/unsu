@@ -217,15 +217,15 @@
 //!   it and is tried again. Without a pair before it that reads, or when the failed pair's files
 //!   cannot be removed (a file system remounted read-only), Raft stops on that server, and only that
 //!   ERROR shows it: no halt reason is set. A user save (`0x05`) of a state over the ceiling fails.
-//! - **Snapshot builds hold the whole state** (rulings M4d-Q75, Q80). A build, and a user save
-//!   (`0x05`), write the uncompressed `state.bin` in memory before they compress it: up to the
-//!   ceiling of 16 GiB, for a state that fits it. Records repeat their node's fields, so one
-//!   `Catalog.Register` of about 3 MiB (2 MiB of `NodeMeta` and several thousand checks) is
-//!   enough for a `state.bin` near the ceiling, and until ACLs exist any host that reaches port
-//!   8300 can send it, or ask for saves. Every server builds at about the same entry, so all of
-//!   them can be killed by the OOM killer together, and again when they replay the log. The size
-//!   limit above does not help a server with less memory than that. M4d-3 streams `state.bin` into
-//!   the archive; until then, TLS with `verify_incoming` is the defence.
+//! - **Installs hold the state in memory** (rulings M4d-Q75, Q101). Only builds, sends and saves
+//!   stream. A server that receives a snapshot or a user restore still needs memory for the archive
+//!   and the decoded state, and so does one that starts from its own pair: a server can build a
+//!   snapshot that it has not the memory to start from. Records repeat their node's fields, so one
+//!   `Catalog.Register` of about 3 MiB (2 MiB of `NodeMeta` and several thousand checks) is enough
+//!   for a `state.bin` near the ceiling of 16 GiB, and until ACLs exist any host that reaches port
+//!   8300 can send it. The OOM killer can then stop every server that restarts or installs, again
+//!   and again. The size limit above does not help a server with less memory than that; TLS with
+//!   `verify_incoming` is the defence.
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
@@ -287,6 +287,9 @@
 //!   state fits the apply ceiling (M4d-Q77). So the parts stay until
 //!   that many later entries are in a snapshot, on a quiet cluster indefinitely, and until a
 //!   snapshot covers the `Restore` entry every restart stages and decodes the restore again.
+//!   A user save takes the size of its archive in the snapshot directory until it is sent, in a
+//!   file without a name, and a pair that is replaced while it is sent keeps its disk until the
+//!   send ends (M4d-Q101).
 //! - **An install blocks Raft on its server** (rulings M4d-Q84, Q86). While a snapshot from the
 //!   leader is decoded and written (seconds to minutes for a large state), and what was queued
 //!   to the state machine before it is applied, openraft waits with the purge of the log: the
@@ -400,9 +403,9 @@
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
 //!   struct's size, whatever their encoded length: a one-byte `{}` can become a few hundred
-//!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. Snapshot builds and sends
-//!   hold a pair's archive and staging in memory, and a build the whole `state.bin` too (the row
-//!   above). Up to four versions of the state exist at once (M4d-Q80): the current one, one a
+//!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. Snapshot builds, sends and saves
+//!   hold neither archive nor `state.bin` in memory (M4d-Q101).
+//!   Up to four versions of the state exist at once (M4d-Q80): the current one, one a
 //!   build writes, one captured for the next build, and one being checked. They share what has
 //!   not changed between them, which after a user restore is nothing. A captured one can stay
 //!   while the state is over the ceiling, and its open staging then keeps up to 4 GiB of disk.

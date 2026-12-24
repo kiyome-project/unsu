@@ -408,6 +408,46 @@ fn opaque_records_keep_their_place_in_the_persist_order() {
     );
 }
 
+/// `fsm` saved at `index`, which must be the bytes of `tests/saved/<name>.snap`: written before the
+/// save streamed (ruling M4d-Q101), when it held the whole `state.bin` in memory.
+fn saves_as(fsm: &Fsm, index: u64, name: &str) -> Vec<u8> {
+    let saved = fsm.save(Vec::new(), &meta(index), 7).unwrap();
+    let kept = root().join(format!("crates/unsu-fsm/tests/saved/{name}.snap"));
+    let kept = std::fs::read(kept).unwrap();
+    assert!(state_bin(&saved) == state_bin(&kept), "{name}: state.bin");
+    assert!(saved == kept, "{name}: the archive");
+    saved
+}
+
+// req: FSM-3, SNAP-001, SNAP-002
+#[test]
+fn streamed_save_is_byte_identical() {
+    saves_as(&restored(PHASE1), 55, "phase1");
+
+    // Every kind of record: the modelled ones of Phase 1, and two of each other type that a
+    // snapshot keeps (`snapshot.md` §5).
+    let mut recs = records(&state_bin(&archive(PHASE1)));
+    recs.retain(|(kind, _)| *kind != 29);
+    for i in 0..2 {
+        for kind in [
+            32, 33, 17, 19, 23, 25, 27, 12, 13, 14, 15, 22, 30, 35, 38, 40, 42, 29,
+        ] {
+            recs.push((kind, enc(&format!("opaque {kind} {i}"))));
+        }
+    }
+    let mut fsm = Fsm::new();
+    fsm.restore(archive_of(55, &recs).as_slice()).unwrap();
+    let saved = saves_as(&fsm, 55, "every-kind");
+    let mut kinds: Vec<u8> = records(&state_bin(&saved)).iter().map(|r| r.0).collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    let kept = [
+        0, 2, 3, 5, 6, 7, 9, 12, 13, 14, 15, 16, 17, 19, 22, 23, 25, 27, 29, 30, 31, 32, 33, 35,
+        38, 40, 42,
+    ];
+    assert_eq!(kinds, kept);
+}
+
 /// An archive at `index` holding `records`.
 fn archive_of(index: u64, records: &[(u8, Vec<u8>)]) -> Vec<u8> {
     let mut bin = Vec::new();
