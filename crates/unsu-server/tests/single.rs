@@ -952,8 +952,6 @@ fn a_log_purged_beyond_the_snapshots_refuses_start() {
 #[test]
 fn a_first_snapshot_that_cannot_be_written_costs_no_write() {
     // ruling: M4d-Q80 (amended)
-    use std::os::unix::fs::PermissionsExt;
-
     let mut sim = sim(120);
     let opts = Opts {
         hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
@@ -963,15 +961,16 @@ fn a_first_snapshot_that_cannot_be_written_costs_no_write() {
     sim.client("test", async move {
         c.started().await?;
         c.wait_leader(&[1]).await?;
-        let mode = |m| std::fs::set_permissions(c.snapshots(1), PermissionsExt::from_mode(m));
-        mode(0o500)?;
+        // Moved away, as a mode does not stop root.
+        let (dir, away) = (c.snapshots(1), c.snapshots(1).with_extension("away"));
+        std::fs::rename(&dir, &away)?;
         for i in 0..40 {
             c.propose(&[1], kv_set(&format!("k{i}"), b"v".to_vec()))
                 .await?;
         }
         let metrics = c.server(1).unwrap().metrics();
         assert_eq!(metrics.borrow().snapshot, None);
-        mode(0o700)?;
+        std::fs::rename(&away, &dir)?;
         for i in 40..80 {
             c.propose(&[1], kv_set(&format!("k{i}"), b"v".to_vec()))
                 .await?;

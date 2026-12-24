@@ -376,11 +376,12 @@
 //!     ask it, and what they write there is not in the cluster. It takes nothing that another
 //!     server forwards, as that names its group and its leader (M4d-Q118): followers that still
 //!     name the rebuilt server as their leader answer `No cluster leader` until another one leads.
-//!     Only a follower that has lost its own ID still forwards to a stray under the leader's old
-//!     node ID. The way out: first remove it from Raft
-//!     (`operator raft remove-peer` on the live cluster, if that lists it), then take either key
-//!     out of the config, empty the data directory and start it again. That deletes `node-id` too,
-//!     so it comes back with a new node ID, unless `node_id` is configured.
+//!     Two still forward to a stray: a follower that has lost its own ID, to one under the
+//!     leader's old node ID, and a server that joined the stray's group (last point of this list).
+//!     The way out: first remove it from Raft (`operator raft remove-peer` on the live cluster, if
+//!     that lists it), then take either key out of the config, empty the data directory and start
+//!     it again. That deletes `node-id` too, so it comes back with a new node ID, unless `node_id`
+//!     is configured.
 //!   - For the gossip round after a group forms, others can still see its servers without the tag,
 //!     so a stray leader that starts in it can add one to its own Raft (M4d-Q117). A server that
 //!     knows its ID refuses the stray's frames and is never promoted there; the stray's own cleanup
@@ -403,9 +404,9 @@
 //!     server that had it, and keeps that one's entry and its passing `serfHealth`. Transfer the
 //!     leadership: until then every server that has the ID answers its clients
 //!     `No cluster leader`, as the leader takes no call that such a one forwards (M4d-Q118),
-//!     only the transfer; stale reads and the leader's own clients are served. If transfers never reach a
-//!     server that has the ID, stop those that have none
-//!     until one that has it leads. The servers it does not add are in the catalog all the same. If
+//!     only the transfer; stale reads and the leader's own clients are served. If transfers never
+//!     reach a server that has the ID, stop those that have none until one that has it leads. The
+//!     servers it does not add are in the catalog all the same. If
 //!     no log proves that the group had none, it names the group anew only after every member was
 //!     seen alive without an ID for 30 s, so a member that stays away, or without `encrypt` a
 //!     forged one, holds that up. Its servers announce that they are in a group, so no other leader
@@ -413,7 +414,11 @@
 //!     before the 30 s began, or that replays its log for longer) is refused until it is wiped.
 //!   - A leader without an ID that removes itself from the voters while a stray's frame waits at
 //!     it can serve that frame.
-//!   - A new server that joins while two groups share a pool can end up in the wrong one.
+//!   - A server that starts empty while a stray is in the pool usually ends up in the stray's
+//!     group, also one rebuilt at its old address: the stray adds it before its own cluster does.
+//!     It then acknowledges its clients' writes, and they are not in the cluster. Start no server
+//!     while a leader logs `server belongs to another Raft group, not adding it`. The way out: once
+//!     the stray is gone, stop the server, empty its data directory and start it again.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the

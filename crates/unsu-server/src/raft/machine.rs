@@ -14,8 +14,9 @@
 //!   (openraft's metadata, written last); `n` counts up and the two newest
 //!   pairs are kept. Opening removes leftovers of an interrupted write and
 //!   loads the newest pair that reads, falling back to the older one, but
-//!   refuses a whole archive with a state this version refuses. An archive is written while the state is encoded, and openraft reads a pair
-//!   from its files, so neither is held in memory (ruling M4d-Q101).
+//!   refuses a whole archive with a state this version refuses. An archive
+//!   is written while the state is encoded, and openraft reads a pair from
+//!   its files, so neither is held in memory (ruling M4d-Q101).
 //! - **User restores (M4c-Q91, Q104).** `RestorePart` entries stage an
 //!   archive in the file `staging`, up to a cluster-wide ceiling; a `Restore`
 //!   entry decodes it under the cluster-wide apply limits (M4c-Q115), not the
