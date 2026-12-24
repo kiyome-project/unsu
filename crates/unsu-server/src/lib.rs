@@ -345,7 +345,9 @@
 //!   - A dead voter's Raft entry, such as the one a stray stands in for, stays with
 //!     `cleanup_dead_servers` off, with `min_quorum` at the cluster size, in a group of two voters,
 //!     and while a Go server at its address answers the polls; also after the stray has left.
-//!     Remove it with `operator raft remove-peer`.
+//!     Remove it with `operator raft remove-peer`, but not in a group of two voters: the removal
+//!     needs both, so it never commits and stays pending. There nothing can be removed until the
+//!     dead voter is back with its data.
 //!   - The stray server still leads its own empty state in the same pool: it answers whoever asks
 //!     it, and what is written there is not in the cluster. The way out: first remove it from Raft
 //!     (`operator raft remove-peer` on the live cluster, if that lists it), then take either key
@@ -452,12 +454,15 @@
 //!   tried again only on the next join of a valid unsu server, not when the member leaves; a
 //!   non-empty `Status.Peers` answer ends bootstrap mode for good; a member that announces a Raft
 //!   group holds it up for as long as it is there (M4d-Q97); and a member that never answers
-//!   `Status.Peers` ends every sweep. Do not start new servers with `bootstrap_expect` beside an
-//!   old cluster: if its last server does not answer on its RPC port, or is gone before the last
-//!   new one starts, the new ones form a second group once it has failed. Each crafted join makes
-//!   every server dial the address the member chooses (at most 4 calls per server and sweep), and
-//!   after a sweep a member did not answer the dials repeat every `retry_interval` with no new
-//!   join. A reply is read only up to 64 KiB and 256 elements.
+//!   `Status.Peers` ends every sweep. Do not start new servers with `bootstrap_expect` beside a
+//!   cluster that has no leader: if its last server does not answer on its RPC port, or is gone
+//!   before the last new one starts, the new ones form a second group once it has failed. That
+//!   group is empty, and clients will use it: keys are missing, and locks are granted again. Each
+//!   crafted join makes every server dial the address the member chooses (at most 4 calls per
+//!   server and sweep), and after a sweep a member did not answer the dials repeat every
+//!   `retry_interval` with no new join. A member that announces a Raft group is asked at every
+//!   `retry_interval` as well, also when it answers `[]` and while fewer than `expect` servers are
+//!   there. A reply is read only up to 64 KiB and 256 elements.
 //! - **Plaintext gossip writes the catalog** (ruling M4d-Q47; `server.md` §5, §6.4). Without
 //!   `encrypt`, gossip is unauthenticated and, as in Consul, the catalog follows it: any host that
 //!   reaches port 8301 can join under the name of any catalog node, one registered through

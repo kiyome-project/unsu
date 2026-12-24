@@ -11,6 +11,7 @@ use kiyome_codec::Options;
 use kiyome_core::Clock;
 use kiyome_gossip::MemberStatus;
 use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::task::JoinSet;
 use tracing::{error, info, warn};
 use unsu_structs::DCSpecificRequest;
 
@@ -122,13 +123,23 @@ async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut Told) -> Next {
     told.retain(|(name, _)| members.iter().any(|m| m.name == *name));
     // ruling: M4d-Q97: the servers that announce a group come first, before a check can end the
     // attempt: they can be gone at the next. The tag alone ends nothing for good, as it may be
-    // stale or forged. The Raft peers they report do.
+    // stale or forged. The Raft peers they report do. They are asked together, each address once,
+    // so silent ones cost one timeout.
     let grouped = grouped(&members, dc, me);
+    let mut asked = BTreeSet::new();
+    let mut answers = JoinSet::new();
     for (_, name, addr) in &grouped {
         if told.insert((name.clone(), GROUPED)) {
             info!(server = name, "{GROUPED}");
         }
-        if reports_peers(ctx, dc, name, addr).await == Some(true) {
+        if asked.insert(addr) {
+            let (server, clock) = (ctx.server.clone(), Arc::clone(&ctx.clock));
+            let (name, addr) = (name.clone(), addr.clone());
+            answers.spawn(async move { reports_peers(&server, &*clock, &name, &addr).await });
+        }
+    }
+    while let Some(answer) = answers.join_next().await {
+        if matches!(answer, Ok(Some(true))) {
             return Next::Done;
         }
     }
@@ -150,7 +161,7 @@ async fn attempt(ctx: &ExpectCtx, dc: &str, told: &mut Told) -> Next {
         if *id == me || grouped.iter().any(|(asked, ..)| asked == id) {
             continue;
         }
-        match reports_peers(ctx, dc, name, addr).await {
+        match reports_peers(&ctx.server, &*ctx.clock, name, addr).await {
             Some(true) => return Next::Done,
             Some(false) => {}
             None => return Next::Timer,
@@ -193,8 +204,8 @@ fn grouped(members: &[MemberView], dc: &str, me: u128) -> Vec<(u128, String, Str
 
 /// Step 4 for one server: whether it reports Raft peers, which is logged, as is no answer
 /// (`None`).
-async fn reports_peers(ctx: &ExpectCtx, dc: &str, name: &str, addr: &str) -> Option<bool> {
-    let peers = peers(ctx, dc, addr).await;
+async fn reports_peers(server: &Server, clock: &dyn Clock, name: &str, addr: &str) -> Option<bool> {
+    let peers = peers(server, clock, addr).await;
     match &peers {
         Some(p) if !p.is_empty() => info!(
             server = name,
@@ -281,24 +292,20 @@ fn known(
 /// The Raft peers the server at `addr` reports, asked up to four times with the pauses of
 /// [`PEERS_PAUSES`], each call within `performance.rpc_hold_timeout` (ruling M4d-Q24); `None`
 /// when it never answered.
-async fn peers(ctx: &ExpectCtx, dc: &str, addr: &str) -> Option<Vec<String>> {
+async fn peers(server: &Server, clock: &dyn Clock, addr: &str) -> Option<Vec<String>> {
     let req = DCSpecificRequest {
-        datacenter: dc.to_owned(),
+        datacenter: server.0.config.datacenter.clone(),
         ..DCSpecificRequest::default()
     };
     let body = kiyome_codec::to_vec_with(&req, Options::consul()).ok()?;
-    let hold = ctx.server.0.config.performance.rpc_hold_timeout;
+    let hold = server.0.config.performance.rpc_hold_timeout;
     let mut pauses = PEERS_PAUSES.iter();
     loop {
-        let reply = ctx
-            .server
-            .0
-            .forward
-            .call_to(addr, "Status.Peers", &body, hold);
+        let reply = server.0.forward.call_to(addr, "Status.Peers", &body, hold);
         if let Ok(r) = reply.await {
             return decode_peers(&r);
         }
-        ctx.clock.sleep(*pauses.next()?).await;
+        clock.sleep(*pauses.next()?).await;
     }
 }
 
@@ -317,7 +324,7 @@ mod tests {
     use kiyome_gossip::{PoolError, Vsn};
 
     use super::*;
-    use crate::support::{Cluster, Opts, SimClock, sim};
+    use crate::support::{Cluster, Opts, PORT, SimClock, capture, sim};
 
     const ME: u128 = 1;
     const OWN: &str = "192.0.2.1:8300";
@@ -434,6 +441,55 @@ mod tests {
             Ok(())
         });
         sim.run().unwrap();
+    }
+
+    // req: RFT-004
+    #[test]
+    fn silent_servers_of_a_group_hold_the_attempt_for_one_timeout() {
+        let logs = capture::Logs::default();
+        let mut sim = sim(200);
+        for name in ["x1", "x2", "x3"] {
+            sim.host(name, || async {
+                let l = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+                let mut open = Vec::new();
+                loop {
+                    open.push(l.accept().await?);
+                }
+            });
+        }
+        let opts = Opts {
+            no_bootstrap: true,
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 1, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let s = c.server(1).unwrap();
+            // Two members share the address of x3.
+            let tagged = |id, host: &str| {
+                let ip = turmoil::lookup(host).to_string();
+                let mut x = server(&format!("m{id}"), id, &ip);
+                x.tags
+                    .insert(crate::gossip::GROUP_TAG.into(), "a1".repeat(16));
+                x
+            };
+            let members = [(11, "x1"), (12, "x2"), (13, "x3"), (14, "x3")];
+            let members = members.map(|(id, host)| tagged(id, host)).to_vec();
+            let mut took = Vec::new();
+            for members in [members[..1].to_vec(), members] {
+                let start = turmoil::elapsed();
+                let ctx = ctx(&s, 3, vec![members]);
+                assert_eq!(attempt(&ctx, "dc1", &mut Told::new()).await, Next::Timer);
+                took.push(turmoil::elapsed().saturating_sub(start));
+            }
+            assert!(took[0] > Duration::from_secs(7), "{took:?}");
+            assert!(took[1] < took[0] + Duration::from_secs(1), "{took:?}");
+            Ok(())
+        });
+        tracing::subscriber::with_default(logs.clone(), || sim.run()).unwrap();
+        let unanswered = |l: &&String| l.contains("no Status.Peers answer");
+        // One address of the first attempt and three of the second.
+        assert_eq!(logs.lines().iter().filter(unanswered).count(), 4);
     }
 
     fn ctx(s: &Server, expect: u32, members: Vec<Vec<MemberView>>) -> ExpectCtx {
