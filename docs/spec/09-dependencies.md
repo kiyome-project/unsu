@@ -45,7 +45,7 @@ Policy (D-11):
 | Time / IDs | jiff / uuid | 0.2.38 / 1.28.0 |
 | Docker checks | bollard | 0.21.1 |
 | OS service checks (Linux) | zbus (systemd D-Bus) | **new** |
-| Linux | nix / procfs / sysinfo | 0.31.3 / 0.18.0 / 0.39.6 |
+| Linux | nix / procfs / sysinfo | 0.32.0 (`net` only, in `unsu-sys`: `getifaddrs` for the advertise address, config.md §9.10; `if-addrs` reports whether an interface has a link, not whether it is up) / 0.18.0 / 0.39.6 |
 | Misc | regex / globset / semver / ipnet / url / bytes / rand / moka / backon / governor | 1.13.1 / 0.4.20 / 1.0.28 / 2.12.2 / 2.5.8 / 1.12.1 / 0.10.3 / 0.12.16 / 1.6.0 / 0.10.4 |
 | OpenAPI | utoipa | 6.0.0 |
 | systemd | sd-notify | 0.5.0 |
