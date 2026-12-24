@@ -18,6 +18,8 @@ use crate::group::announce;
 use crate::health;
 use crate::join::retry_join;
 use crate::leader::{LeaderCtx, LeaderState, Members, REVOKE_GRACE, leader_loop};
+use crate::propose::ProposeError;
+use crate::raft::HaltCell;
 use crate::server::{Bootstrap, Server, ServerOptions, StartError};
 
 /// How long each supervisor step of [`ServerNode::shutdown`] waits (unsu value): one second
@@ -92,6 +94,23 @@ impl NodeOptions {
             retry_max: cfg.retry_max,
         })
     }
+}
+
+/// The channel of [`ServerNode::fatal`], told of a halt by a task on `root`, which stops last, so a
+/// halt during a shutdown counts too (ruling M4d-Q106).
+fn fatal_on_halt(root: &Supervisor, halt: HaltCell) -> Arc<watch::Sender<Option<String>>> {
+    let fatal = Arc::new(watch::Sender::new(None));
+    let tx = Arc::clone(&fatal);
+    drop(root.spawn(|stop| async move {
+        let mut halted = halt.watch();
+        drop(stop.run_until_cancelled(halted.wait_for(|h| *h)).await);
+        if let Some(reason) = halt.get() {
+            let e = ProposeError::Halted(reason.to_owned());
+            error!("{e}");
+            tx.send_replace(Some(e.to_string()));
+        }
+    }));
+    fatal
 }
 
 /// A running server node. Clones share it.
@@ -207,7 +226,7 @@ impl<T: Transport> ServerNode<T> {
             }));
         }
         let join = root.child("join");
-        let fatal = Arc::new(watch::Sender::new(None));
+        let fatal = fatal_on_halt(&root, server.0.halt.clone());
         let attempts = Arc::new(AtomicU64::new(0));
         if !opts.retry_join.is_empty() {
             let (pool, clock) = (Arc::clone(membership.lan()), Arc::clone(env.clock()));
@@ -252,7 +271,8 @@ impl<T: Transport> ServerNode<T> {
     }
 
     /// Why the node must exit, once it must: `retry_join` ran out of attempts (`config.md`
-    /// §9.2).
+    /// §9.2), or the state machine halted (ruling M4d-Q106), also during
+    /// [`ServerNode::shutdown`]; the reason stays readable after it.
     #[must_use]
     pub fn fatal(&self) -> watch::Receiver<Option<String>> {
         self.0.fatal.subscribe()
@@ -299,10 +319,14 @@ impl<T: Transport> ServerNode<T> {
     }
 
     /// Stops the node one child at a time (ruling M4d-Q31): the leader loop and its
-    /// subsystems; `bootstrap_expect` and `retry_join`; with `leave`, a graceful leave of both
-    /// pools; the server (drain, then Raft); the pools; then the root supervisor with whatever
-    /// is left. The pools are waited for only when this is the last handle; otherwise they are
-    /// only stopped.
+    /// subsystems; `bootstrap_expect` and `retry_join`; the server (drain, then Raft); the pools;
+    /// then the root supervisor with whatever is left. The pools are waited for only when this is
+    /// the last handle; otherwise they are only stopped.
+    ///
+    /// With `leave` a leader hands over first, and before the server stops, the node leaves both
+    /// pools and waits until it is out of the Raft membership (ruling M4d-Q107). A step
+    /// that fails is logged and holds up no other. Each is bounded, except that the server waits
+    /// for an install of a snapshot that runs (ruling M4d-Q84).
     pub async fn shutdown(self, leave: bool) {
         let steps = Arc::clone(&self.0.log);
         let log = |step: String| {
@@ -318,6 +342,16 @@ impl<T: Transport> ServerNode<T> {
                 format!("{name}: {e}")
             }
         };
+        if leave {
+            log(match self.0.server.hand_over().await {
+                Ok(()) => "hand-over".into(),
+                Err(e) => {
+                    // unsu text
+                    warn!(error = %e, "leaving without another leader");
+                    format!("hand-over: {e}")
+                }
+            });
+        }
         let (clock, root) = (Arc::clone(self.0.env.clock()), self.0.root.clone());
         let stopped = self.0.leader.shutdown(&*clock, SHUTDOWN_GRACE).await;
         log(supervisor("leader", stopped));
@@ -330,6 +364,8 @@ impl<T: Transport> ServerNode<T> {
         if leave {
             self.0.membership.leave().await;
             log("leave".into());
+            let removed = self.0.server.removed().await;
+            log(if removed { "removed" } else { "still a member" }.into());
         }
         self.0.server.clone().shutdown().await;
         log("server".into());

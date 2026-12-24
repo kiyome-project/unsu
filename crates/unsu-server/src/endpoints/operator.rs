@@ -168,19 +168,57 @@ impl Server {
                 _ => {}
             }
         }
-        let bound = self.transfer_bound();
         let _transfer = Transfer::begin(self)?;
-        let moved = self.wait_for(Instant::now() + bound, |m| {
-            m.current_leader.filter(|l| *l != m.id)
-        });
-        match moved.await {
-            Some(_) => Ok(()),
-            // unsu text
-            None => Err(format!(
-                "leadership transfer did not complete within {}",
-                format_go(bound)
-            )),
-        }
+        self.another_leads(Instant::now() + self.transfer_bound())
+            .await
+    }
+
+    /// Waits until `deadline`, one [`Server::transfer_bound`] after the start, for another leader.
+    async fn another_leads(&self, deadline: Instant) -> Result<(), String> {
+        let moved = self.wait_for(deadline, |m| m.current_leader.filter(|l| *l != m.id));
+        moved
+            .await
+            .map(|_| ())
+            .ok_or_else(|| self.not_transferred())
+    }
+
+    fn not_transferred(&self) -> String {
+        // unsu text
+        format!(
+            "leadership transfer did not complete within {}",
+            format_go(self.transfer_bound())
+        )
+    }
+
+    /// Steps down because this server is going away (`server.md` §9.7; ruling M4d-Q107), as
+    /// [`Server::transfer_leader`] without an `id` does, but it waits for a running transfer and
+    /// ignores the cooldown after a failed one. One [`Server::transfer_bound`] covers that wait
+    /// too: heartbeats are paused during it as well. `Ok` without a transfer when this server does
+    /// not lead or is the only voter.
+    ///
+    /// # Errors
+    /// No other server leads within the bound.
+    pub(crate) async fn hand_over(&self) -> Result<(), String> {
+        let deadline = Instant::now() + self.transfer_bound();
+        let _transfer = loop {
+            {
+                let m = self.0.raft.metrics();
+                let m = m.borrow();
+                let mut voters = m.membership_config.membership().voter_ids();
+                if m.state != ServerState::Leader || voters.all(|v| v == m.id) {
+                    return Ok(());
+                }
+            }
+            // ruling: M4d-Q107
+            self.0.transfers.send_modify(|t| t.refused_until = None);
+            // Refused only while one runs; another can begin again before this one does.
+            if let Ok(transfer) = Transfer::begin(self) {
+                break transfer;
+            }
+            let ended = tokio::time::timeout_at(deadline, self.unpaused()).await;
+            ended.map_err(|_| self.not_transferred())?;
+        };
+        self.another_leads(deadline).await
     }
 
     /// The membership in its order, with this server's `last_log_index` and name (ruling

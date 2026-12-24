@@ -152,10 +152,13 @@ fn shutdown_stops_the_leader_loop_first() -> Result {
         assert_eq!(
             *log.lock().unwrap(),
             [
+                "hand-over",
                 "leader: drained",
                 "bootstrap: drained",
                 "join: drained",
                 "leave",
+                // The entry that removes it does not reach it (ruling M4d-Q107).
+                "still a member",
                 "server",
                 "pools",
                 "root: drained"

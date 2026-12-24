@@ -452,7 +452,7 @@ pub(crate) struct Inner {
     pub(crate) machine: Machine,
     /// The Raft group ID (ruling M4d-Q94).
     pub(crate) group: GroupFile,
-    halt: HaltCell,
+    pub(crate) halt: HaltCell,
     pub(crate) clock: Arc<dyn Clock>,
     /// The jitter of blocking reads (ruling M4c-Q58, ARC-7).
     pub(crate) rng: Arc<dyn Rng>,
@@ -1299,6 +1299,20 @@ impl Server {
         let membership = m.membership_config.membership();
         let voter = membership.voter_ids().any(|v| v == id);
         (membership.get_node(&id).is_some(), voter)
+    }
+
+    /// Waits for at most `performance.leave_drain_time` until this server, which has left the
+    /// gossip pools, is out of the membership, and serves Raft meanwhile: with two servers its
+    /// vote commits its removal (ruling M4d-Q107). Whether it is out; the entry that removes it
+    /// may never reach it. While it leads nobody removes it, so that ends the wait.
+    pub(crate) async fn removed(&self) -> bool {
+        let wait = self.0.config.performance.leave_drain_time;
+        self.wait_for(tokio::time::Instant::now() + wait, |m| {
+            let member = m.membership_config.membership().get_node(&m.id).is_some();
+            (!member || m.state == ServerState::Leader).then_some(!member)
+        })
+        .await
+        .unwrap_or(false)
     }
 
     /// The membership lock (ruling M4d-Q61), for the tests.

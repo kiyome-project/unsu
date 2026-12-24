@@ -53,6 +53,19 @@
 //!   the leadership around move it again and again, and as each new leader starts its work anew
 //!   (a session gets its whole 2 × TTL again), that work can wait for as long as the calls go
 //!   on. With an `ID`, any other server may win.
+//! - **A leave** (`server.md` §9.7; ruling M4d-Q107). A leader that leaves
+//!   ([`ServerNode::shutdown`]) hands over as above first; for it alone the wait after a failed
+//!   transfer does not hold. The server then leaves gossip, and serves Raft until it is out of the
+//!   membership, for at most `performance.leave_drain_time`. As a rule it waits all of that, since
+//!   the entry that removes it does not reach it. What is left:
+//!   - Under the load of the row above no other server takes over within the bound. The leader then
+//!     leaves all the same, and the others elect one only once it has stopped. Of two servers the
+//!     other one then has no quorum, and no leader until the first is back: stop the load before the
+//!     leader of two leaves. The same can happen when two of three leave at once, and does when the
+//!     only voter leaves before autopilot has promoted the others.
+//!   - A server that is out calls elections once it has heard no leader for long enough, which at a
+//!     low `performance.raft_multiplier` is within that wait. It wins none, but its term rises, so
+//!     when it comes back with its data directory it deposes the leader once.
 //! - **A slow link between servers** (rulings M4c-Q29, M4d-Q69). One `AppendEntries` has
 //!   `performance.raft_multiplier` × 100 ms for a frame of up to 4 MiB, so at the default of 5
 //!   (500 ms) the link needs about 70 Mbit/s (calculated). Below that a large entry, such as a
