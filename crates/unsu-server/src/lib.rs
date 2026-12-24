@@ -444,11 +444,17 @@
 //!     rebuilt empty while another voter is the stray, or is down. All its servers then answer `No
 //!     cluster leader` and commit nothing; the ERROR above is on the server that started empty.
 //!     Stop the stray: the others then elect a leader, and none needs a restart.
-//!   - That server goes by what it sees. If it has met only the stray (the one address in its
-//!     `retry_join`, or the next one does not answer within a second), or sees the cluster's servers
-//!     as failed, it takes the stray's ID. It then acknowledges its clients' writes, and they are
-//!     not in the cluster. The way out: once the stray is gone, stop the server, empty its data
-//!     directory and start it again.
+//!   - **A `retry_join` that names only the founder loses writes when the founder is rebuilt.** A
+//!     server that joins goes by what it sees. If it has met only the stray, as its `retry_join`
+//!     names no other server or the next one does not answer within a second, or if it sees the
+//!     cluster's servers as failed, it takes the stray's ID, for good. It then acknowledges its
+//!     clients' writes, and they are not in the cluster. This is the usual configuration: a
+//!     founder that comes back empty with `bootstrap = true` was alone in its pool for 14 to 44 s
+//!     (measured in simulation), until the others' gossip found it again, and a server that starts
+//!     in that time and knows only the founder joins the new group. So name several servers in
+//!     every `retry_join`, take `bootstrap` out of the configuration once the cluster stands, and
+//!     never start a rebuilt server with it. The way out: once the stray is gone, stop the server
+//!     that joined it, empty its data directory and start it again.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
