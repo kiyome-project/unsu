@@ -3,9 +3,11 @@
 use std::collections::BTreeSet;
 use std::io;
 use std::net::Ipv4Addr;
+use std::os::fd::AsFd;
 
 use nix::ifaddrs::{InterfaceAddress, getifaddrs};
 use nix::net::if_::InterfaceFlags;
+use nix::sys::socket::{setsockopt, sockopt};
 
 /// The private IPv4 addresses of this host's interfaces that are up (`IFF_UP`, so also one
 /// without a link), sorted, each once: RFC 1918 and `100.64.0.0/10` (config.md §9.10).
@@ -14,6 +16,15 @@ use nix::net::if_::InterfaceFlags;
 /// When the system does not list its interfaces.
 pub fn private_ipv4() -> io::Result<Vec<Ipv4Addr>> {
     Ok(private(getifaddrs()?.filter_map(|i| ipv4(&i))))
+}
+
+/// Asks for a kernel receive buffer of `bytes` for `socket`. The system gives less, without an
+/// error, when its own limit is lower.
+///
+/// # Errors
+/// When the system refuses.
+pub fn receive_buffer(socket: &impl AsFd, bytes: usize) -> io::Result<()> {
+    Ok(setsockopt(socket, sockopt::RcvBuf, &bytes)?)
 }
 
 /// The IPv4 address `i` stands for, if any, and whether its interface is up.
@@ -38,7 +49,7 @@ fn private(addrs: impl Iterator<Item = (bool, Ipv4Addr)>) -> Vec<Ipv4Addr> {
 mod tests {
     use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
-    use nix::sys::socket::SockaddrStorage;
+    use nix::sys::socket::{SockaddrStorage, getsockopt};
 
     use super::*;
 
@@ -77,6 +88,17 @@ mod tests {
             ]
             .map(ip)
         );
+    }
+
+    // req: AGT-001
+    #[test]
+    fn the_receive_buffer_is_as_asked_for() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        for bytes in [8 << 10, 16 << 10] {
+            receive_buffer(&socket, bytes).unwrap();
+            // Linux doubles it for its own bookkeeping.
+            assert_eq!(getsockopt(&socket, sockopt::RcvBuf).unwrap(), 2 * bytes);
+        }
     }
 
     // req: AGT-001
