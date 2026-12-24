@@ -63,9 +63,11 @@ fn as_file(id: Id) -> String {
     format!("{}\n", group_hex(&id))
 }
 
-/// Puts a file with `id` into `dir`, as an earlier start left it.
+/// Puts a file with `id` into `dir`, beside the log there or an empty one, as a start that died
+/// left it.
 fn leave_file(dir: &Path, id: Id) {
     std::fs::create_dir_all(dir.join("raft")).unwrap();
+    drop(RedbLogStore::<TypeConfig>::open(dir.join("raft/raft.redb")).unwrap());
     std::fs::write(group_file(dir), as_file(id)).unwrap();
 }
 
@@ -173,8 +175,8 @@ fn bootstrap_founds_a_group_before_it_votes() {
 
 // req: RFT-004
 #[test]
-fn a_founder_replaces_the_id_of_a_deleted_log_and_keeps_its_own() {
-    // ruling: M4d-Q95 (a): with the file's ID, the new group would pass for the live cluster's.
+fn a_founder_replaces_an_id_beside_an_empty_log_and_keeps_its_own() {
+    // ruling: M4d-Q95 (a): the ID of a start that died before it initialised Raft.
     let mut sim = sim(60);
     let c = Cluster::start(&mut sim, 1, &Opts::default());
     leave_file(&c.dir(1), H);
@@ -1418,57 +1420,37 @@ fn rebuilt_bootstrap_server_cannot_take_over_the_cluster_without_an_id() {
     rebuilt_beside(Beside::Unnamed, false);
 }
 
-// req: RFT-004
+// req: RFT-004, RFT-003
 #[test]
-fn a_raft_log_deleted_beside_its_group_file_founds_a_new_group() {
-    // ruling: M4d-Q95 (a).
-    let mut sim = sim(400);
-    let opts = NodeOpts {
-        n: 1,
-        start_after: vec![
-            Duration::ZERO,
-            Duration::from_secs(5),
-            Duration::from_secs(5),
-        ],
-        ..NodeOpts::default()
-    };
-    let c = Cluster::start_nodes(&mut sim, &opts);
-    c.add_node(&mut sim, &opts);
-    c.add_node(&mut sim, &opts);
-    let cc = c.clone();
-    sim.client("test", async move {
-        let all = [1, 2, 3];
-        wait_until("three voters", || {
-            all.iter().all(|i| membership(&c, *i).1.len() == 3)
-        })
-        .await?;
-        let id = one_group(&c, &all).await?;
-        c.propose(&all, kv_set("acked", b"v".to_vec())).await?;
-        c.converged(&all).await?;
-        gone(&c, 1).await?;
-        std::fs::remove_file(c.dir(1).join("raft/raft.redb"))?;
-        assert_eq!(stored(&c.dir(1)), Some(as_file(id)));
-        c.restart(1);
-        wait_until("the start", || c.server(1).is_some()).await?;
-        c.wait_leader(&[1]).await?;
-        assert_ne!(group_of(&c, 1), Some(id));
-        c.wait_leader(&[2, 3]).await?;
-        wait_until("one pool", || (2..=3).all(|i| alive(&c, i) == 3)).await?;
-        for _ in 0..90 {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            assert!(c.leader(&[2, 3]).is_some());
-            assert_eq!(
-                membership(&c, 1).0,
-                BTreeSet::from([node_uuid(1).as_u128()])
-            );
+fn a_raft_log_deleted_beside_its_group_file_is_refused() {
+    // ruling: M4d-Q113: under its old node ID it could vote a second time in a term.
+    let mut sim = sim(60);
+    sim.client("s1", async move {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let s = start_on(dir, true).await?;
+        s.shutdown().await;
+        std::fs::remove_file(dir.join("raft/raft.redb"))?;
+        std::fs::remove_file(dir.join("node-id"))?;
+        std::fs::write(dir.join("raft/snapshots/staging"), b"stray")?;
+        let before = raft_files(dir);
+        assert!(before.contains_key(&group_file(dir)));
+        for bootstrap in [true, false] {
+            let e = start_on(dir, bootstrap).await.unwrap_err();
+            assert!(matches!(e, StartError::LogLost), "{e:?}");
+            let text = e.to_string();
+            assert!(text.contains("raft/group") && text.contains("raft/ as a whole"));
+            assert_eq!(raft_files(dir), before);
+            for file in ["raft/raft.redb", "node-id"] {
+                assert!(!dir.join(file).exists(), "{file}");
+            }
         }
-        c.propose(&[2, 3], kv_set("later", b"v".to_vec())).await?;
-        let state = c.converged(&[2, 3]).await?;
-        assert!(state.kv_get("acked").0.is_some());
-        assert_eq!(one_group(&c, &[2, 3]).await?, id);
+        std::fs::remove_dir_all(dir.join("raft"))?;
+        let s = start_on(dir, true).await?;
+        assert!(s.raft_data().await);
         Ok(())
     });
-    cc.run(&mut sim);
+    sim.run().unwrap();
 }
 
 // req: RFT-004, RFT-005

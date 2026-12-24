@@ -299,7 +299,11 @@
 //!     be newer than the saved one. The writes after it are lost.
 //!
 //!   A server that has a snapshot but whose `raft.redb` holds no vote and no log (a deleted
-//!   file) refuses to start in the same way (M4d-Q113), and the same steps lead out.
+//!   file) refuses to start in the same way (M4d-Q113), and the same steps lead out. So does one
+//!   that has a group ID (`raft/group`) but no `raft.redb`, with `bootstrap = true` too: under its
+//!   old node ID it has forgotten its vote. Never remove a single file of `raft/`. Without a
+//!   snapshot there is nothing to keep: once the server is removed from the cluster, remove
+//!   `raft/` as a whole and start it.
 //! - **A data directory put back from a copy** (ruling M4d-Q113). Never put a copy of a server's
 //!   data directory (a file copy, a volume or VM snapshot) back while the cluster it belongs to
 //!   runs. It rolls the vote and the log back, which no Raft survives, and unsu cannot see it:

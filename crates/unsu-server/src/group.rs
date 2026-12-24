@@ -117,8 +117,8 @@ impl GroupFile {
     }
 
     /// Forgets the ID and removes its file: for a Raft that holds nothing, before anything
-    /// has the [`Group`]. The ID is left from a start that died or from a deleted Raft log; with
-    /// it the server could join no cluster (ruling M4d-Q95).
+    /// has the [`Group`]. The ID is left from a start that died; with it the server could join no
+    /// cluster (ruling M4d-Q95).
     ///
     /// # Errors
     /// The removal's.
@@ -495,7 +495,7 @@ mod tests {
     // req: RFT-004
     #[test]
     fn a_founder_never_uses_an_id_that_is_there() {
-        // ruling: M4d-Q95 (a): the file outlived a deleted Raft log.
+        // ruling: M4d-Q95 (a): a start that died left the file.
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("group"), "a1".repeat(16)).unwrap();
         let rng = SeededRng::new(1);

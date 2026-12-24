@@ -136,14 +136,16 @@ pub enum StartError {
     // unsu text
     #[error("raft: {0}; this server cannot continue from its data. {WAY_OUT}")]
     LogPurged(String),
-    /// There is a snapshot, but the Raft log holds neither a vote nor an entry nor a purge mark:
-    /// `raft.redb` was deleted or replaced (ruling M4d-Q113). Raft would go on from the
-    /// snapshot's membership, vote a second time in a term, or lead itself if it was the only
-    /// voter then.
+    /// There is a snapshot, but the Raft log holds neither a vote nor an entry nor a purge mark;
+    /// or there is a group ID (`raft/group`) and no `raft.redb`, which was deleted or replaced
+    /// (ruling M4d-Q113). Raft would go on from the snapshot's membership, vote a second time in a
+    /// term, or lead itself if it was the only voter then.
     // unsu text
     #[error(
-        "raft: there is a snapshot, but raft/raft.redb holds neither a vote nor a log entry; this \
-         server cannot continue from its data. {WAY_OUT}"
+        "raft: there is a snapshot or a group ID (raft/group), but raft/raft.redb is gone or holds \
+         neither a vote nor a log entry; this server cannot continue from its data. {WAY_OUT}. \
+         Never remove a single file of it: without a snapshot, and once the server is removed from \
+         the cluster, it is enough to remove raft/ as a whole"
     )]
     LogLost,
     /// openraft refused the config, did not start or did not initialise.
@@ -514,9 +516,8 @@ impl Server {
         }
         let data_dir = cfg.data_dir.as_deref().ok_or(StartError::NoDataDir)?;
         let raft_dir = data_dir.join("raft");
-        private_dir(&raft_dir)?;
         // First: its file lock keeps a second process from changing the running server's files.
-        let mut log = RedbLogStore::<TypeConfig>::open(raft_dir.join("raft.redb"))?;
+        let mut log = open_log(&raft_dir)?;
         let empty = log_is_empty(&mut log, &raft_dir).await?;
         keep_node_id(data_dir, &opts)?;
         let halt = HaltCell::default();
@@ -532,7 +533,8 @@ impl Server {
         let group = open_group(&raft_dir, empty)?;
         let machine = machine.with_group(group.clone());
         // Raft relies on the node ID, the log, the vote and the pairs, so on the entries that lead
-        // to them outlasting a power loss, once all of them exist.
+        // to them outlasting a power loss, once all of them exist. Before anything stores a group
+        // ID: `open_log` relies on it.
         sync_dir(&raft_dir)?;
         sync_dir(data_dir)?;
         let raft_started = tokio::time::Instant::now();
@@ -932,6 +934,22 @@ impl Drop for Inner {
     }
 }
 
+/// Opens the Raft log in `raft_dir`, or creates both.
+///
+/// # Errors
+/// [`StartError::LogLost`] when there is a group ID but no log (ruling M4d-Q113): the log is
+/// created, and its directory synced, before an ID is stored, so only a deleted log leaves that.
+/// Nothing is changed then.
+fn open_log(raft_dir: &Path) -> Result<RedbLogStore<TypeConfig>, StartError> {
+    let log = raft_dir.join("raft.redb");
+    // The ID first: another process may be starting here, and it creates the log first.
+    if raft_dir.join("group").try_exists()? && !log.try_exists()? {
+        return Err(StartError::LogLost);
+    }
+    private_dir(raft_dir)?;
+    Ok(RedbLogStore::open(log)?)
+}
+
 /// Whether the Raft log holds nothing: no vote, no entry and no purge mark.
 ///
 /// # Errors
@@ -953,8 +971,8 @@ async fn log_is_empty(
     Ok(empty)
 }
 
-/// The group ID in `raft_dir`. One beside a Raft that is `empty` is removed: a start that died or a
-/// deleted Raft directory left it (ruling M4d-Q95).
+/// The group ID in `raft_dir`. One beside a Raft that is `empty` is removed: a start that died left
+/// it (ruling M4d-Q95).
 fn open_group(raft_dir: &Path, empty: bool) -> Result<GroupFile, StartError> {
     let mut group = GroupFile::open(raft_dir)?;
     if empty {
