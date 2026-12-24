@@ -201,10 +201,12 @@
 //!     coordinates and the autopilot configuration. Crafted upkeep entries can use it up, after
 //!     which members can no longer be registered.
 //!   - Deletes, deregistrations and the end of sessions always apply. A delete near the ceiling
-//!     can exceed it by its tombstone until the reap. Deletes can take a state that is full to the
-//!     ceiling up by at most a fifth more, with crafted service names; above the ceiling only
-//!     deletes, deregistrations and the end of sessions are accepted, no snapshot is built, and
-//!     the log grows, by refused writes too, until the state is back below it.
+//!     can exceed it by its tombstone until the reap. Freeing entries can take a state that is
+//!     full to the ceiling up by at most a fifth more, with crafted service names, and once more by
+//!     about the size of a restored archive that lacked its index records
+//!     (`limits.restore_max_bytes`); above the ceiling only deletes, deregistrations and the end
+//!     of sessions are accepted, no snapshot is built, and the log grows, by refused writes too,
+//!     until the state is back below it.
 //!
 //!   Each server logs one ERROR (`state size limit reached, refusing writes`), and an INFO once the
 //!   state is down to 7/8 of the write limit. unsu triggers snapshots itself (openraft's policy is

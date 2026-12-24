@@ -293,8 +293,9 @@ impl Reconciler {
         }
     }
 
-    /// As [`handle`](Self::handle), for the caller to log, and with what a full reconcile saw of the pool: copying it for each
-    /// member would cost the square of their number, and [`Server::groups`] wants the pool now.
+    /// As [`handle`](Self::handle), but the caller logs the error. `seen` is what a full reconcile
+    /// saw of the pool: copying the pool for each member would cost the square of their number.
+    /// Without it the pool is read now, as [`Server::groups`] wants it.
     async fn reconcile(
         &self,
         m: &MemberView,
@@ -466,7 +467,7 @@ impl Reconciler {
         if let Some(old) = replaced {
             self.mark_critical(m, &old).await?;
         }
-        self.write(MessageType::Register, |snap| {
+        let written = self.write(MessageType::Register, |snap| {
             if current(snap) {
                 return None;
             }
@@ -501,7 +502,6 @@ impl Reconciler {
                     None,
                 ),
             };
-            info!(member = ?m.name, "member joined, marking health alive"); // server.md §5.1
             Some(RegisterRequest {
                 node: m.name.clone(),
                 id: id_tag(m).to_owned(),
@@ -513,8 +513,11 @@ impl Reconciler {
                 service: service.clone().map(Box::new),
                 ..RegisterRequest::default()
             })
-        })
-        .await
+        });
+        if written.await? {
+            info!(member = ?m.name, "member joined, marking health alive"); // server.md §5.1
+        }
+        Ok(())
     }
 
     /// Whether the registration of alive member `m` is left out: `members` show it otherwise by
@@ -576,27 +579,21 @@ impl Reconciler {
     /// else another member of that name with the node's ID, or `m` when the node took its ID. Nor
     /// for an `m` of another group that shows no such ID any more.
     async fn mark_critical(&self, m: &MemberView, id: &str) -> Result<(), String> {
-        self.write(MessageType::Register, |snap| {
+        let written = self.write(MessageType::Register, |snap| {
             let node = snap.node(&m.name).filter(|_| markable(snap, &m.name))?;
-            // unsu text
             if m.status == MemberStatus::Failed {
                 if self.keeps_node(m, snap) {
                     return None;
                 }
-                info!(member = ?m.name, "member failed, marking health critical");
             } else {
                 // Its agent may have registered it with `m`'s own ID by now.
                 let own = same_id(&node.id, id_tag(m)) && !same_id(&node.id, id);
                 let members = self.lan.members();
                 let groups = self.server.groups(&members);
                 let foreign = GroupTag::of(m).is_some_and(|tag| groups.other(tag));
-                if own
-                    || held(m, &node.id, &members, &groups)
-                    || foreign && !groups.stranger(m)
-                {
+                if own || held(m, &node.id, &members, &groups) || foreign && !groups.stranger(m) {
                     return None;
                 }
-                info!(member = ?m.name, id = ?logged(id), "node is another member's, marking health critical");
             }
             Some(RegisterRequest {
                 node: m.name.clone(),
@@ -607,8 +604,18 @@ impl Reconciler {
                 skip_node_update: true,
                 ..RegisterRequest::default()
             })
-        })
-        .await
+        });
+        // unsu text
+        match (written.await?, m.status) {
+            (false, _) => {}
+            (true, MemberStatus::Failed) => {
+                info!(member = ?m.name, "member failed, marking health critical");
+            }
+            (true, _) => {
+                info!(member = ?m.name, id = ?logged(id), "node is another member's, marking health critical");
+            }
+        }
+        Ok(())
     }
 
     /// `server.md` §5.3: a server leaves the Raft membership first (ruling M4d-Q21), then the
@@ -807,19 +814,20 @@ impl Reconciler {
             })
         })
         .await
+        .map(drop)
     }
 
-    /// Proposes the request that `build` makes of the state behind every earlier entry, if any; a
-    /// refusal by the state is an error too.
+    /// Proposes the request that `build` makes of the state behind every earlier entry, if any,
+    /// and returns whether there was one; a refusal by the state is an error too.
     async fn write<T: Serialize>(
         &self,
         kind: MessageType,
         build: impl FnOnce(&Data) -> Option<T> + Send,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         // ruling: M4d-Q82
         self.server.unpaused().await;
         let written = Box::pin(self.server.propose_built(|snap, _| {
-            let request = build(snap).ok_or(Ok(()))?;
+            let request = build(snap).ok_or(Ok(false))?;
             let entry = entry(kind, &request).map_err(|e| Err(e.text))?;
             #[cfg(test)]
             self.proposed
@@ -831,7 +839,7 @@ impl Reconciler {
         match written.await.map_err(|e| e.to_string())? {
             Ok(c) => match c.applied {
                 Applied::Error(text) => Err(text),
-                _ => Ok(()),
+                _ => Ok(true),
             },
             Err(nothing_or_error) => nothing_or_error,
         }
@@ -1738,6 +1746,8 @@ mod tests {
         let failed = |l: &&String| l.contains("failed to reconcile member");
         // One for each full reconcile, and one for the event.
         assert_eq!(logs.lines().iter().filter(failed).count(), 3);
+        // Only what was written.
+        assert_eq!(count(&logs, "member joined, marking health alive"), 3);
     }
 
     // req: RFT-004

@@ -476,7 +476,12 @@ mod tests {
             let members = [(11, "x1"), (12, "x2"), (13, "x3"), (14, "x3")];
             let members = members.map(|(id, host)| tagged(id, host)).to_vec();
             let mut took = Vec::new();
-            for members in [members[..1].to_vec(), members] {
+            // The third attempt knows three servers, as many as it expects, and asks none again.
+            for members in [
+                members[..1].to_vec(),
+                members.clone(),
+                members[..3].to_vec(),
+            ] {
                 let start = turmoil::elapsed();
                 let ctx = ctx(&s, 3, vec![members]);
                 assert_eq!(attempt(&ctx, "dc1", &mut Told::new()).await, Next::Timer);
@@ -484,12 +489,13 @@ mod tests {
             }
             assert!(took[0] > Duration::from_secs(7), "{took:?}");
             assert!(took[1] < took[0] + Duration::from_secs(1), "{took:?}");
+            assert!(took[2] < took[0] + Duration::from_secs(1), "{took:?}");
             Ok(())
         });
         tracing::subscriber::with_default(logs.clone(), || sim.run()).unwrap();
         let unanswered = |l: &&String| l.contains("no Status.Peers answer");
-        // One address of the first attempt and three of the second.
-        assert_eq!(logs.lines().iter().filter(unanswered).count(), 4);
+        // One address of the first attempt and three of each other.
+        assert_eq!(logs.lines().iter().filter(unanswered).count(), 7);
     }
 
     /// Answers any call at 10 s into the simulation with one Raft peer.
