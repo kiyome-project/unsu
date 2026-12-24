@@ -294,6 +294,8 @@ fn dev_agent_starts_leads_and_serves_rpc() {
     // config.md §9.9
     assert_eq!(code, Some(1), "{log}");
     assert!(log.contains("leaving=\"no\""), "{log}");
+    // openraft's WARN lines mean something (ruling M4d-Q120).
+    assert!(!log.contains("Double call"), "{log}");
     assert_eq!(entries(tmp.path()), [""; 0].map(std::path::PathBuf::from));
 }
 
@@ -353,7 +355,12 @@ fn leave_settings_make_sigterm_leave() {
         let (code, log) = agent.ended();
         assert_eq!(code, Some(0), "{log}");
         assert!(log.contains("leaving=\"yes\""), "{log}");
-        assert!(log.contains("left the cluster"), "{log}");
+        assert!(
+            log.contains("the server has stopped after a leave"),
+            "{log}"
+        );
+        // Nobody removes the only voter, so the last line must not say that it is out.
+        assert!(log.contains("not seen its removal"), "{log}");
         assert_eq!(entries(tmp.path()).len(), 0);
     }
 }
@@ -376,7 +383,7 @@ fn second_signal_ends_at_once() {
     let took = at.elapsed();
     assert_eq!(code, Some(1), "{log}");
     assert!(took < AT_ONCE, "{took:?}");
-    assert!(!log.contains("left the cluster"), "{log}");
+    assert!(!log.contains("after a leave"), "{log}");
     assert_eq!(entries(tmp.path()).len(), 0);
 }
 
@@ -639,6 +646,7 @@ fn unknown_flag_is_refused() {
         assert!(help.contains("-serf-lan-port"), "{help}");
         // -client, -rejoin and -ui.
         assert_eq!(help.matches("no effect yet").count(), 3, "{help}");
+        assert!(help.contains("SIGKILL"), "{help}");
     }
 }
 

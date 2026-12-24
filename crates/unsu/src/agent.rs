@@ -16,6 +16,7 @@ use clap::builder::{PathBufValueParser, StringValueParser, TypedValueParser as _
 use kiyome_core::Env;
 use kiyome_gossip::TokioTransport;
 use kiyome_rpc::TokioNet;
+use tempfile::TempDir;
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::runtime::{Handle, Runtime};
 use tokio::signal::unix::{SignalKind, signal};
@@ -103,7 +104,8 @@ pub(crate) struct Args {
     /// Run as a server
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
     server: Option<bool>,
-    /// Run one development server on loopback, with a data directory that is removed at the end
+    /// Run one development server on loopback, with a data directory in the temporary directory that
+    /// is removed at the end, but not after a kill (SIGKILL, SIGQUIT) or a crash
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
     dev: Option<bool>,
     /// A config file, JSON or HCL by its extension; repeatable
@@ -330,14 +332,19 @@ fn run_dev_or_server(sources: Sources, err: &Stderr) -> anyhow::Result<ExitCode>
     let path = dev.as_ref().map(|d| d.path().to_owned());
     let code = rt.block_on(serve(sources, path, signals, err.clone()));
     if let Some(dir) = dev {
-        rt.shutdown_timeout(DEV_GRACE);
-        dir.close()
-            .context("cannot remove the temporary directory of -dev")?;
+        remove(rt, dir).context("cannot remove the temporary directory of -dev")?;
     } else {
         // The process ends now. What a signal cut short must not see its runtime go before.
         std::mem::forget(rt);
     }
     Ok(code)
+}
+
+/// Removes `dir`, the directory of `-dev`, once the tasks of `rt` have ended, which can still write
+/// there, or after [`DEV_GRACE`].
+fn remove(rt: Runtime, dir: TempDir) -> io::Result<()> {
+    rt.shutdown_timeout(DEV_GRACE);
+    dir.close()
 }
 
 /// Starts the agent and runs it until it ends; `dev` is the data directory of `-dev`.
@@ -583,11 +590,13 @@ impl Agent {
             }
         }
         if let Some(reason) = fatal.borrow().as_deref() {
-            error!("the agent had to end: {reason}");
+            // It can quote a peer.
+            error!("the agent had to end: {reason:?}");
             return ExitCode::FAILURE;
         }
         if leave {
-            info!("the server has left the cluster and stopped");
+            // Whether it is out of the cluster, `ServerNode::shutdown` says.
+            info!("the server has stopped after a leave");
             ExitCode::SUCCESS
         } else {
             info!("the server has stopped without a leave");
@@ -923,6 +932,25 @@ mod tests {
         assert_eq!(log.matches(" INFO ").count(), 1, "{log}");
         assert_eq!(lines("INFO", &loaded.ignored.join(", ")), 1, "{log}");
         assert!(!log.contains("a-value"), "{log}");
+    }
+
+    // req: SEC-004
+    #[test]
+    fn the_dev_directory_goes_after_the_tasks_that_write_there() {
+        let (rt, dir) = (Runtime::new().unwrap(), tempfile::tempdir().unwrap());
+        let path = dir.path().to_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let raft = path.join("raft");
+        rt.spawn_blocking(move || {
+            tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = fs::create_dir_all(raft);
+            tx.send(()).unwrap();
+        });
+        rx.recv().unwrap();
+        remove(rt, dir).unwrap();
+        rx.recv().unwrap();
+        assert!(!path.exists());
     }
 
     // req: SEC-004
