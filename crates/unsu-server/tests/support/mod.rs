@@ -930,6 +930,34 @@ pub fn kv_set(key: &str, value: Vec<u8>) -> Vec<u8> {
     raw(2, &body)
 }
 
+/// A gzip of a tar of `entries` (name, tar type, data), with its two end blocks.
+pub fn tar_gz(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut tar = Vec::new();
+    for (name, kind, data) in entries {
+        let mut h = [0_u8; 512];
+        h[..name.len()].copy_from_slice(name.as_bytes());
+        h[100..108].copy_from_slice(b"0000600\0");
+        h[108..116].copy_from_slice(b"0000000\0");
+        h[116..124].copy_from_slice(b"0000000\0");
+        h[124..136].copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
+        h[136..148].copy_from_slice(b"00000000000\0");
+        h[148..156].copy_from_slice(b"        ");
+        h[156] = *kind;
+        h[257..263].copy_from_slice(b"ustar\0");
+        h[263..265].copy_from_slice(b"00");
+        let sum: u32 = h.iter().map(|&b| u32::from(b)).sum();
+        h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        tar.extend_from_slice(&h);
+        tar.extend_from_slice(data);
+        tar.resize(tar.len().next_multiple_of(512), 0);
+    }
+    tar.resize(tar.len() + 1024, 0);
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar).unwrap();
+    gz.finish().unwrap()
+}
+
 /// A Consul archive of an `Fsm` that holds the `kv` entries, the last at `index`, saved at
 /// `index` (`snapshot.md` §1).
 pub fn archive_with(index: u64, kv: &[(String, Vec<u8>)]) -> Vec<u8> {

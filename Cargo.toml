@@ -53,6 +53,8 @@ regex = "=1.13.2"
 regex-automata = "=0.4.19"
 regex-syntax = "=0.8.12"
 serde = { version = "1.0.230", features = ["derive"] }
+# kiyome-snapshot's hash
+sha2 = "0.11.3"
 thiserror = "2.0.21"
 hcl-rs = "0.19.9"
 uuid = { version = "1.28.0", features = ["v4"] }
