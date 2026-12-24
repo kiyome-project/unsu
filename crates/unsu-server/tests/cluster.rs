@@ -17,8 +17,8 @@ use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::CallError;
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, ELECTION_MIN, Opts, Pki, Raw, TICK, addr, call, enc, heal, isolate, kv_set, raw,
-    register, rpc, sim, wait_until,
+    Cluster, ELECTION_MAX, ELECTION_MIN, Opts, Pki, Raw, TICK, addr, call, enc, heal, isolate,
+    kv_set, random, raw, register, rpc, sim, wait_until,
 };
 use unsu_fsm::{Applied, STATE_FULL};
 use unsu_server::ProposeError;
@@ -165,6 +165,68 @@ fn lagging_follower_catches_up_from_a_consul_format_snapshot() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+// req: RFT-002, RFT-003
+#[test]
+fn a_long_snapshot_to_a_returning_voter_costs_no_election() {
+    // ruling: M4d-Q114: openraft sends a server no heartbeat while a snapshot to it is in flight.
+    let mut sim = sim(300);
+    let opts = Opts {
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        // Many round trips, not many bytes, make the transfer long.
+        chunk_bytes: Some(256),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let back = follower(&c, leader);
+        let rest = but(&c, back);
+        let last = c.server(back).unwrap().metrics().borrow().last_log_index;
+        c.crash(back);
+        wait_until("crash", || !c.running().contains(&back)).await?;
+        c.propose(&rest, kv_set("pad", random(1, 512 << 10)))
+            .await?;
+        for i in 0..50 {
+            c.propose(&rest, kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        wait_until("a purge past the log of the server that is down", || {
+            let purged = |i: &usize| c.server(*i).unwrap().metrics().borrow().purged;
+            rest.iter().all(|i| purged(i).map(|p| p.index) > last)
+        })
+        .await?;
+        // The term and the leader that host `i` sees.
+        let state = |i: usize| {
+            let m = c.server(i).unwrap().metrics();
+            let m = m.borrow();
+            (m.current_term, m.current_leader)
+        };
+        let before = state(leader);
+        c.restart(back);
+        c.started().await?;
+        let start = turmoil::elapsed();
+        let installed = || {
+            let s = c.server(back).unwrap();
+            s.reader().snapshot().kv_get("k49").0.is_some()
+        };
+        wait_until("the install or an election", || {
+            installed() || state(leader) != before
+        })
+        .await?;
+        let took = turmoil::elapsed().checked_sub(start).unwrap();
+        for i in c.all() {
+            assert_eq!(state(i), before, "server {i} after {took:?}");
+        }
+        // openraft's leader lease is the largest election timeout, and the timer comes on top.
+        assert!(took > 2 * ELECTION_MAX, "{took:?}");
+        c.converged(&c.all()).await?;
+        Ok(())
+    });
+    cc.run(&mut sim);
 }
 
 // req: RFT-003, FSM-2

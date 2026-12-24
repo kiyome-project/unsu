@@ -269,6 +269,8 @@ pub struct Opts {
     pub blocking_reply_budget: Option<usize>,
     /// Overrides `ServerOptions::snapshot_limits`.
     pub snapshot_limits: Option<unsu_fsm::RestoreLimits>,
+    /// Overrides `RaftTimings::chunk_bytes`, for a snapshot of many chunks that is small.
+    pub chunk_bytes: Option<u64>,
     /// Servers advertise [`ip_addr`] rather than [`addr`], so a peer's address names its IP.
     pub ip_addrs: bool,
     /// Further `performance` lines of host `i` at `i - 1`.
@@ -357,7 +359,7 @@ impl Cluster {
             let cfg = config(&cluster.dir(i), &performance, &extra);
             let (c, members, timeout) = (cluster.clone(), members.clone(), opts.propose_timeout);
             let reply_budget = opts.blocking_reply_budget;
-            let snapshot_limits = opts.snapshot_limits;
+            let (snapshot_limits, chunk_bytes) = (opts.snapshot_limits, opts.chunk_bytes);
             let ip_addrs = opts.ip_addrs;
             let ids = opts.ids.unwrap_or(|| Arc::new(SeqIdGen::default()));
             let tap = Some((
@@ -385,6 +387,9 @@ impl Cluster {
                     }
                     if let Some(l) = snapshot_limits {
                         opts.snapshot_limits = l;
+                    }
+                    if let Some(b) = chunk_bytes {
+                        opts.timings.chunk_bytes = b;
                     }
                     let env = Env::new(
                         Arc::new(c.clocks[i - 1].clone()),
@@ -619,6 +624,8 @@ pub struct NodeOpts {
     pub start_after: Vec<Duration>,
     /// Overrides `ServerOptions::snapshot_limits`.
     pub snapshot_limits: Option<unsu_fsm::RestoreLimits>,
+    /// Overrides `RaftTimings::chunk_bytes`, for a snapshot of many chunks that is small.
+    pub chunk_bytes: Option<u64>,
 }
 
 /// The node ID of `ServerNode` host `i`.
@@ -732,6 +739,9 @@ impl Cluster {
         let mut opts = NodeOptions::from_config(cfg, &SeqIdGen::default())?;
         if let Some(l) = o.snapshot_limits {
             opts.server.snapshot_limits = l;
+        }
+        if let Some(b) = o.chunk_bytes {
+            opts.server.timings.chunk_bytes = b;
         }
         if o.expect == 0 && o.n > 1 && i <= o.n && replaced.is_none() {
             let voters = (1..=o.n).map(|j| {

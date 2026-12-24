@@ -589,11 +589,9 @@ async fn run(
         RaftRequest::Vote(rpc) => (None, None, rpc.vote),
         RaftRequest::Snapshot(rpc) => (None, Some(rpc.meta.clone()), rpc.vote),
     };
-    let response: Response<TypeConfig> = match request {
-        RaftRequest::Append(rpc) => Response::Append(raft.append_entries(rpc).await),
-        RaftRequest::Vote(rpc) => Response::Vote(raft.vote(rpc).await),
-        RaftRequest::Snapshot(rpc) => Response::Snapshot(raft.install_snapshot(rpc).await),
-    };
+    // ruling: M4d-Q114: a chunk comes behind a heartbeat with its vote. That names no log ID, so
+    // it takes no group ID either, as `append` above.
+    let response = kiyome_raft::respond(&raft, request).await;
     let succeeded = matches!(
         response,
         Response::Append(Ok(

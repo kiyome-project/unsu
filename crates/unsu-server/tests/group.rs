@@ -1182,13 +1182,16 @@ fn expect_3_agrees_on_one_group_id() {
 // req: RFT-004
 #[test]
 fn a_joining_server_takes_the_id() {
-    // Through the log, also with a leader change; and through a snapshot.
+    // Through the log, also with a leader change; and through a snapshot of several chunks, each
+    // behind a heartbeat (ruling M4d-Q114).
+    const CHUNK: u64 = 256;
     for (leader_changes, purged) in [(false, false), (true, false), (false, true)] {
         let mut sim = sim(200);
         let opts = NodeOpts {
             n: 3,
             hcl: if purged { PURGES } else { "" }.into(),
             start_after: [0, 0, 0, 20].map(Duration::from_secs).to_vec(),
+            chunk_bytes: Some(CHUNK),
             ..NodeOpts::default()
         };
         let c = Cluster::start_nodes(&mut sim, &opts);
@@ -1211,7 +1214,20 @@ fn a_joining_server_takes_the_id() {
             }
             wait_group(&c, &[1, 2, 3, 4], id).await?;
             wait_until("its tag", || tag_of(&c, 1, 4) == Some(group_hex(&id))).await?;
-            wait_until("the promotion", || membership(&c, 4).1.contains(&s4)).await
+            wait_until("the promotion", || membership(&c, 4).1.contains(&s4)).await?;
+            if purged {
+                let sizes = std::fs::read_dir(c.snapshots(4))?.map(|e| {
+                    let path = e.unwrap().path();
+                    let snap = path.extension().is_some_and(|x| x == "snap");
+                    if snap {
+                        path.metadata().unwrap().len()
+                    } else {
+                        0
+                    }
+                });
+                assert!(sizes.max().unwrap() > 3 * CHUNK);
+            }
+            Ok(())
         });
         cc.run(&mut sim);
     }
