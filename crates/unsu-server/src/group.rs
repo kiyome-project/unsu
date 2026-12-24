@@ -264,7 +264,7 @@ struct Seen {
     refused: BTreeMap<&'static str, Refused>,
 }
 
-/// Frames refused without a pause of [`SETTLED`]: the first, the last, and whether it was logged.
+/// Frames refused in one hold: the first, the last, and whether it was logged.
 struct Refused {
     first: Duration,
     last: Duration,
@@ -407,7 +407,10 @@ impl Server {
             told: false,
         };
         let refused = seen.refused.entry(text).or_insert(new);
-        if now.saturating_sub(refused.last) >= SETTLED {
+        // The longest wait between two vote requests of one openraft candidate: its lease, its
+        // timeout, and twice the longest one when another has the longer log.
+        let pause = 4 * unsu_config::raft_timings(&self.0.config).0.election_max_ms;
+        if now.saturating_sub(refused.last) >= Duration::from_millis(pause) {
             (refused.first, refused.told) = (now, false);
         }
         refused.last = now;

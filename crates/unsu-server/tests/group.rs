@@ -3033,6 +3033,56 @@ fn a_voter_rebuilt_empty_beside_a_stray_waits_for_its_end() {
     held_once(&logs);
 }
 
+// req: RFT-004
+#[test]
+fn a_voter_held_while_there_is_no_leader_says_so_once() {
+    // ruling: M4d-Q119: the leader is dead and a forged tag holds the voter that was rebuilt
+    // empty, so only the vote requests of the third reach it, at the default timings.
+    let mut sim = sim(400);
+    let join = ["s1", "s2", "s3"].map(|h| format!("\"{}\"", sim.lookup(h)));
+    let opts = NodeOpts {
+        n: 3,
+        performance: "raft_multiplier = 5".into(),
+        hcl: format!("retry_join = [{}]", join.join(", ")),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    shows(&mut sim, "g1", 9, H);
+    let (cc, logs) = (c.clone(), Logs::default());
+    let lines = logs.clone();
+    sim.client("test", async move {
+        let mut l = c.wait_leader(&c.all()).await?;
+        // Host 1 is the one the forged member joins.
+        while l == 1 {
+            transfer_leader(l).await?;
+            l = c.wait_leader(&c.all()).await?;
+        }
+        one_group(&c, &c.all()).await?;
+        let follower = 5 - l;
+        c.replace_node(1, node_uuid(1));
+        c.shutdown_node(l, false).await?;
+        wait_until("the new start", || c.starts(1) == 2).await?;
+        wait_until("the pool", || alive(&c, 1) == 3).await?;
+        let me = node_uuid(follower).as_u128();
+        let vote = || vote_of(&c.server(follower).unwrap());
+        within(Duration::from_secs(60), "the first election", || {
+            vote().leader_id().voted_for() == Some(me)
+        })
+        .await?;
+        let first = vote();
+        for _ in 0..120 {
+            // A candidate, which sends no appends.
+            assert!(!vote().committed && vote().leader_id().voted_for() == Some(me));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        assert!(vote() > first);
+        assert_eq!(group_of(&c, 1), None);
+        assert_eq!(count(&lines, HELD), 1);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
+}
+
 // req: RFT-004, RFT-002
 #[test]
 fn a_voter_rebuilt_empty_under_its_node_id_is_refilled_by_its_leader() {
