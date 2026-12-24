@@ -31,7 +31,9 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use unsu_config::{Config, ConfigError, RaftTimings, RpcTls, raft_timings, rpc_tls};
 use unsu_fsm::{DEFAULT_RESTORE_LIMITS, RestoreLimits};
-use unsu_rpc::{Endpoints, GROUP_LEN, LISTENER_BUDGET, RaftConnector, Request, dispatch_table};
+use unsu_rpc::{
+    Endpoints, GROUP_LEN, LISTENER_BUDGET, RaftConnector, Request, dispatch_table, group_hex,
+};
 use unsu_structs::RaftStats;
 use unsu_structs::go::duration::format_go;
 use unsu_structs::go::quote;
@@ -39,7 +41,7 @@ use unsu_structs::go::quote;
 use crate::coordinates::Pending;
 use crate::endpoints::Transfers;
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
-use crate::group::GroupFile;
+use crate::group::{GroupFile, UNSET, is_voter};
 use crate::health::HealthState;
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
 use crate::propose::ProposeError;
@@ -742,6 +744,48 @@ impl Server {
     #[must_use]
     pub fn group(&self) -> Option<[u8; GROUP_LEN]> {
         self.0.group.group().get()
+    }
+
+    /// The LAN tag `unsu_group` of this server now (ruling M4d-Q97): its group ID; zeros while it
+    /// is a voter in its own effective membership and knows none; or no tag. A learner without an
+    /// ID has none: cut off and pruned before it had the ID, it must be addable again.
+    ///
+    /// # Errors
+    /// [`StartError::Raft`] when Raft stopped.
+    pub(crate) async fn group_tag(&self) -> Result<Option<String>, StartError> {
+        if let Some(id) = self.group() {
+            return Ok(Some(group_hex(&id)));
+        }
+        let me = self.0.raft.metrics().borrow().id;
+        // Not the metrics: they are empty until Raft's first round.
+        let voter = self.0.raft.with_raft_state(move |st| {
+            let members = st.membership_state.effective().membership();
+            is_voter(members, me)
+        });
+        let voter = voter.await.map_err(|e| StartError::Raft(e.to_string()))?;
+        Ok(voter.then(|| UNSET.to_owned()))
+    }
+
+    /// Whether the log proves that the group this server leads was never given an ID (ruling
+    /// M4d-Q95): nothing is purged, there is no snapshot, and the machine, which has applied
+    /// everything before the leader's own first entry, has met no `Group` entry. Once false it
+    /// stays so. No server is added while it holds.
+    pub(crate) fn group_open(&self) -> bool {
+        // Before the metrics are borrowed (final review I1).
+        if self.0.machine.group_entry_seen() {
+            return false;
+        }
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        m.purged.is_none() && m.snapshot.is_none()
+    }
+
+    /// This server's node ID and the nodes of its effective membership.
+    pub(crate) fn nodes(&self) -> (u128, BTreeMap<u128, BasicNode>) {
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        let nodes = m.membership_config.membership().nodes();
+        (m.id, nodes.map(|(id, n)| (*id, n.clone())).collect())
     }
 
     /// The session TTL timers armed here; 0 on followers (ruling M4d-Q49).

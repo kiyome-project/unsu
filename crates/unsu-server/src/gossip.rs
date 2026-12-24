@@ -26,10 +26,14 @@ use tracing::warn;
 use unsu_config::{Config, Secret};
 use zeroize::Zeroizing;
 
+use crate::group::UNSET;
 use crate::server::{StartError, private_dir};
 
 /// The Serf tag that carries the unsu version on every unsu server (ruling M4d-Q10).
 pub const UNSU_TAG: &str = "unsu"; // ruling: M4d-Q10
+/// The LAN tag that carries a server's Raft group ID, or zeros for "in a group, ID unknown"
+/// (rulings M4d-Q94, Q97).
+pub const GROUP_TAG: &str = "unsu_group"; // ruling: M4d-Q94
 /// The capacity of the event fan-out (ruling M4d-Q15).
 pub const EVENT_BUFFER: usize = 256; // ruling: M4d-Q15
 
@@ -326,7 +330,14 @@ fn pool_config(
     )
     .map_err(gossip)?;
     let timings = serf_timings(reconnect.unwrap_or(RECONNECT_TIMEOUT));
-    let mut serf = SerfConfig::new(server_tags(cfg, node_id, wan), timings).map_err(gossip)?;
+    let mut tags = server_tags(cfg, node_id, wan);
+    if !wan {
+        // Room for the group ID: a server that could not announce it later would pass for one
+        // that is joining, and a leader of another group would add it (ruling M4d-Q97).
+        tags.insert(GROUP_TAG.to_owned(), UNSET.to_owned());
+    }
+    let mut serf = SerfConfig::new(tags, timings).map_err(gossip)?;
+    serf.tags.remove(GROUP_TAG);
     serf.name_conflict_resolution = false; // gossip.md §3: off for servers
     let mut p = PoolConfig::new(ml, serf);
     // gossip.md §5: `serf/{local,remote}.{snapshot,keyring}`; rulings M4d-Q12, Q13
@@ -1150,5 +1161,34 @@ mod tests {
         fs::write(path.join("x"), "").unwrap();
         assert!(write_first_keyring(&path, "a2V5").is_err());
         assert!(!dir.path().join("local.keyring.tmp").exists());
+    }
+
+    // req: WIRE-001, RFT-004
+    #[test]
+    fn tags_with_the_group_id_fit_the_meta_limit() {
+        // ruling: M4d-Q97: a server whose ID does not fit would pass for one that is joining.
+        let options = |dc: &str| {
+            let hcl = format!(
+                "node_name = \"{}\"\ndatacenter = \"{dc}\"\nbootstrap_expect = 2147483647\n\
+                 ports {{\n  server = 65535\n  grpc = 65534\n  grpc_tls = 65533\n  serf_wan = 65532\n}}\n\
+                 tls {{\n  internal_rpc {{\n    ca_file = \"ca.pem\"\n  }}\n}}",
+                "n".repeat(63)
+            );
+            let cfg = crate::support::config(Path::new("/nowhere"), "", &hcl);
+            let id = uuid::Uuid::from_u128(u128::MAX);
+            gossip_options(&cfg, id, "192.0.2.1".parse().unwrap())
+        };
+        // gossip.md §8.7: 512 bytes.
+        let mut lan = options(&"d".repeat(63)).unwrap().lan.serf;
+        assert_eq!(lan.tags.get(GROUP_TAG), None);
+        lan.tags.insert(GROUP_TAG.into(), "f".repeat(32));
+        lan.validate().unwrap();
+        let used = encode_tags(&lan.tags, 512).unwrap().len();
+        // Tags that leave no room for it refuse the start; without it they would fit.
+        let long = "d".repeat(63 + 512 - used + 1);
+        let e = options(&long).unwrap_err();
+        assert!(matches!(e, StartError::Gossip(_)), "{e:?}");
+        let fits = "d".repeat(63 + 512 - used);
+        assert!(options(&fits).is_ok());
     }
 }

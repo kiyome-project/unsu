@@ -13,7 +13,8 @@ use tracing::{error, warn};
 use unsu_config::Config;
 
 use crate::bootstrap::{ExpectCtx, expect};
-use crate::gossip::{GossipOptions, Membership, gossip_options};
+use crate::gossip::{GROUP_TAG, GossipOptions, Membership, gossip_options};
+use crate::group::announce;
 use crate::health;
 use crate::join::retry_join;
 use crate::leader::{LeaderCtx, LeaderState, Members, REVOKE_GRACE, leader_loop};
@@ -130,22 +131,28 @@ impl<T: Transport> ServerNode<T> {
         net: N,
         rpc: N::Listener,
         gossip: GossipSockets<T>,
-        opts: NodeOptions,
+        mut opts: NodeOptions,
         env: Env,
     ) -> Result<Self, StartError> {
         let server = Server::start(net, rpc, opts.server, env.clone()).await?;
         let root = Supervisor::new("node");
         let pools = root.child("membership");
-        let membership = match Membership::start(
-            gossip.transport,
-            gossip.lan,
-            gossip.wan,
-            opts.gossip,
-            env.clone(),
-            pools.token(),
-        )
-        .await
-        {
+        let started = Box::pin(async {
+            // ruling: M4d-Q97: from the first moment of the pool.
+            let group = server.group_tag().await?;
+            let tags = &mut opts.gossip.lan.serf.tags;
+            tags.extend(group.map(|g| (GROUP_TAG.to_owned(), g)));
+            Membership::start(
+                gossip.transport,
+                gossip.lan,
+                gossip.wan,
+                opts.gossip,
+                env.clone(),
+                pools.token(),
+            )
+            .await
+        });
+        let membership = match started.await {
             Ok(m) => m,
             Err(e) => {
                 server.shutdown().await;
@@ -176,6 +183,10 @@ impl<T: Transport> ServerNode<T> {
                 health::health_loop(s.clone(), Arc::new(s), lan, clock, interval, stop)
             }),
         );
+        // As the health loop: in no term, and it drops its pool clone when it ends.
+        let (s, lan) = (server.clone(), Arc::clone(membership.lan()));
+        let clock = Arc::clone(env.clock());
+        drop(leader.spawn(|stop| announce(s, lan, clock, stop)));
         let bootstrap = root.child("bootstrap");
         if opts.expect >= 2 {
             let ctx = ExpectCtx {

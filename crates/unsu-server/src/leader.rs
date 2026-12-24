@@ -108,6 +108,15 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
             let lan = Arc::clone(&ctx.lan);
             async move { new_leader_event(&*lan) }
         });
+        spawn(&ctx.state, &l, t, "group-naming", {
+            let s = &ctx.server;
+            crate::group::run_naming(
+                s.clone(),
+                Arc::clone(&ctx.lan),
+                Arc::clone(&s.0.clock),
+                t.token.clone(),
+            )
+        });
         spawn(&ctx.state, &l, t, "contact-ticker", {
             let s = &ctx.server;
             let tick = unsu_config::raft_timings(&s.0.config).0.contact_tick_ms;

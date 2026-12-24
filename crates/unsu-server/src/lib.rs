@@ -112,12 +112,10 @@
 //!   its address is gone, which dead-server cleanup sees to. Nothing removes that entry with
 //!   `cleanup_dead_servers` off, with `min_quorum` at the cluster size, or when the rebuilt
 //!   server leads a cluster of its own and so answers the health polls as a healthy leader: it
-//!   then stays out of Raft until `operator raft remove-peer`. With the *same* node ID on an
-//!   empty data directory the frames are meant for it, so it can vote a second time in a term
-//!   and has lost log entries it acknowledged. Remove the server from Raft before it starts
-//!   again. The catalog does not wait for Raft: the leader gives a live member with a new node ID
-//!   its name's entry at once, a client agent's too (ruling M4d-Q92), where Consul keeps the old
-//!   one while its `serfHealth` passes (`server.md` §5.6). `serfHealth` is critical for one write,
+//!   then stays out of Raft until `operator raft remove-peer`. For the *same*
+//!   node ID see "Group ID" below. The catalog does not wait for Raft: the leader gives a live
+//!   member with a new node ID its name's entry at once, a client agent's too (ruling M4d-Q92),
+//!   where Consul keeps the old one while its `serfHealth` passes (`server.md` §5.6). `serfHealth` is critical for one write,
 //!   and the old node's sessions end. Without `encrypt`, a forged member that takes over a name
 //!   and address so takes over the catalog entry too.
 //! - **Development clusters from before M4d-3.** Reset the cluster before the upgrade: a log
@@ -291,8 +289,8 @@
 //!     remove the server (`operator raft remove-peer`), take `bootstrap` or
 //!     `bootstrap_expect = 1` out of its config, move its data directory away and start it
 //!     again, so that it joins. The removal comes first: emptied but still a member under its
-//!     node ID, it could vote a second time in a term. With either key left in, it takes over
-//!     the live cluster (the next row).
+//!     node ID, it could vote a second time in a term. With either key left in, it founds
+//!     a group of its own and does not join ("Group ID" below).
 //!   - Only if it is the only server, or the others can never elect a leader again, give the
 //!     cluster up as a whole: stop every server, keep every data directory, start a new cluster
 //!     on empty ones, with `bootstrap` or `bootstrap_expect` set (without either it gets no
@@ -319,14 +317,29 @@
 //!   or give it a new node ID. Until a voter without an ID has applied its committed log, which
 //!   can hold the ID, it stays exposed to frames of another group that name a member it knows or
 //!   carry no ID; a server that is no voter serves only its leader in that time.
-//! - **A rebuilt server that bootstraps takes over the live cluster** (ruling M4d-Q88). A server
-//!   started on an empty data directory with `bootstrap = true` or `bootstrap_expect = 1` elects
-//!   itself (`server.md` §3). While its old cluster lives it does not stay beside it: it adds the
-//!   real servers to its own Raft and can take them over. Acknowledged writes can then be lost,
-//!   or the servers' states can differ for good. A new server set up from a copy of the first
-//!   server's config does the same. Never start a server that joins a live cluster with either
-//!   key: take it out of the config first, also on the server that once bootstrapped the
-//!   cluster. The fix is in M4d-3: a Raft group ID that every frame carries.
+//! - **Group ID** (rulings M4d-Q88, Q94 to Q98). A random ID names each Raft group, in front of
+//!   every Raft frame and in the LAN tag [`GROUP_TAG`], so a server that founds a group of its own
+//!   beside a live cluster (an empty data directory with `bootstrap = true` or
+//!   `bootstrap_expect = 1`) neither takes that cluster over nor joins it: the leader logs `server
+//!   belongs to another Raft group, not adding it`. What is left:
+//!   - It is no authentication: a host that reads the gossip knows it.
+//!   - The stray server still leads its own empty state in the same pool: it answers whoever asks
+//!     it, and what is written there is not in the cluster. Take either key out of the config,
+//!     empty the data directory and start it again.
+//!   - For the gossip round after a group forms, others can still see its servers without the tag,
+//!     so a stray leader that starts in it can add one to its own Raft. That server refuses every
+//!     frame and is never promoted there; the stray leader keeps trying until it is emptied.
+//!   - The same node ID on an empty data directory *without* `bootstrap` can still vote twice in a
+//!     term, and its vote can help elect a server that lacks acknowledged writes. Give a rebuilt
+//!     server a new node ID, or remove it from Raft before it starts again.
+//!   - A group formed by `bootstrap_expect` has no ID until its first leader's entry is applied,
+//!     which needs only a quorum.
+//!   - A leader that lost its `raft/group` file leads without an ID, and adds no server that has
+//!     one, until another server leads (M4d-Q95); it logs an ERROR every 60 s. If no log proves
+//!     that the group had none, it names the group anew only after every member was seen alive
+//!     without an ID for 30 s, so a member that stays away, or without `encrypt` a forged one,
+//!     holds that up. Its servers announce that they are in a group, so no other leader adds them.
+//!   - A new server that joins while two groups share a pool can end up in the wrong one.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
@@ -358,8 +371,8 @@
 //!   server restarts.
 //! - **Gossip drives Raft membership** (rulings M4d-Q20, Q36, Q43, Q44, Q47; WIRE-006). The
 //!   leader adds every LAN member that claims to be an unsu server (`role=consul`, the local
-//!   `dc`, an `unsu` tag, a free node ID and a `port`) as a learner, dials the address the
-//!   member advertises and replicates the whole state to it: KV, sessions and the Connect CA
+//!   `dc`, an `unsu` tag, a free node ID, a `port` and no other Raft group) as a learner,
+//!   dials the address the member advertises and replicates the whole state to it: KV, sessions and the Connect CA
 //!   private key. Without `encrypt`, any host that reaches port 8301 can make that claim.
 //!   Learners are not capped, and a member that leaves and joins again costs two membership
 //!   changes each time, during which an operator's `RaftRemovePeer` may answer that a change is
@@ -394,8 +407,8 @@
 //!   `expect`, or a node ID or address that aliases another server's or this server's own RPC
 //!   address each end the whole attempt, not only the member's part in it, and the attempt is
 //!   tried again only on the next join of a valid unsu server, not when the member leaves; a
-//!   non-empty `Status.Peers` answer ends bootstrap mode for good; and a member that never
-//!   answers `Status.Peers` ends every sweep. Each crafted join makes every server dial the
+//!   non-empty `Status.Peers` answer, or a member that announces a Raft group (M4d-Q97), ends
+//!   bootstrap mode for good; and a member that never answers `Status.Peers` ends every sweep. Each crafted join makes every server dial the
 //!   address the member chooses (at most 4 calls per server and sweep), and after a sweep a
 //!   member did not answer the dials repeat every `retry_interval` with no new join. A reply
 //!   is read only up to 64 KiB and 256 elements.
@@ -467,8 +480,8 @@ mod support;
 mod tombstone_gc;
 
 pub use gossip::{
-    EVENT_BUFFER, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG, gossip_options,
-    lan_timings, serf_timings, server_tags, wan_timings,
+    EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG,
+    gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
 };
 pub use node::{GossipSockets, NodeOptions, ServerNode};
 pub use propose::ProposeError;

@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
+use std::pin::pin;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -16,11 +17,13 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 use unsu_fsm::{Applied, MessageType};
+use unsu_rpc::group_hex;
 use unsu_state::{Data, folds_equal, node_key};
 use unsu_structs::{DeregisterRequest, HealthCheck, NodeService, RegisterRequest, Weights};
 
 use crate::endpoints::entry;
-use crate::gossip::{GossipEvent, MemberView, UNSU_TAG};
+use crate::gossip::{GROUP_TAG, GossipEvent, MemberView, UNSU_TAG};
+use crate::group::GroupTag;
 use crate::health::{SerfState, serf_state};
 use crate::leader::{LeaderState, Members};
 use crate::raft::logged;
@@ -60,6 +63,8 @@ pub(crate) enum ServerMember {
         expect: Option<u32>,
         /// The version of the `build` tag.
         version: String,
+        /// The `unsu_group` tag.
+        group: GroupTag,
     },
     /// No `unsu` tag: a Consul (Go) server (ruling M4d-Q10).
     Go,
@@ -92,12 +97,16 @@ pub(crate) fn server_member(m: &MemberView, dc: &str) -> Option<ServerMember> {
     let Ok(expect) = expect.transpose() else {
         return bad("expect");
     };
+    let Some(group) = GroupTag::of(m) else {
+        return bad(GROUP_TAG);
+    };
     Some(ServerMember::Unsu {
         id: id.as_u128(),
         addr: SocketAddr::new(m.addr.ip(), port).to_string(),
         bootstrap: tag("bootstrap").is_some(),
         expect,
         version: build_version(m),
+        group,
     })
 }
 
@@ -134,8 +143,9 @@ impl Reconciler {
         }
     }
 
-    /// Reconciles every member now and every [`RECONCILE_INTERVAL`] after, and each LAN event
-    /// as it comes (`server.md` §4 step 5), until `stop`. Each handler is awaited before the
+    /// Reconciles every member now, once the group is named (ruling M4d-Q95) and every
+    /// [`RECONCILE_INTERVAL`] after, and each LAN event as it comes (`server.md` §4 step 5),
+    /// until `stop`. Each handler is awaited before the
     /// next, so membership changes are made one at a time (ruling M4d-Q34). Lost events are
     /// logged; the next reconcile repairs them.
     pub(crate) async fn run(
@@ -147,13 +157,17 @@ impl Reconciler {
     ) {
         stop.run_until_cancelled(async move {
             loop {
+                // Read before the pass, which adds no server while it holds.
+                let open = self.server.group_open();
                 self.reconcile_all().await;
                 state.reconciles.fetch_add(1, Ordering::SeqCst);
                 let mut tick = clock.sleep(RECONCILE_INTERVAL);
+                let mut named = pin!(self.named());
                 loop {
                     let e = tokio::select! {
                         biased;
                         () = &mut tick => break,
+                        () = &mut named, if open => break,
                         e = events.recv() => e,
                     };
                     match e {
@@ -179,6 +193,17 @@ impl Reconciler {
             }
         })
         .await;
+    }
+
+    /// Waits until the group has an ID in the log ([`Server::group_open`]).
+    async fn named(&self) {
+        let mut metrics = self.server.metrics();
+        while self.server.group_open() {
+            if metrics.changed().await.is_err() {
+                // Raft stopped, and `stop` follows.
+                std::future::pending::<()>().await;
+            }
+        }
     }
 
     /// `server.md` §5.5: every LAN member by its status, then every node with a `serfHealth`
@@ -299,8 +324,21 @@ impl Reconciler {
                 addr,
                 bootstrap,
                 version,
+                group,
                 ..
             }) => {
+                let own = self.server.group();
+                if let (Some(own), GroupTag::Id(theirs)) = (own, group)
+                    && own != theirs
+                {
+                    // ruling: M4d-Q97, also for a member of this group's membership: a server
+                    // rebuilt under its old node ID. Before the check below, which returns too.
+                    self.warn_once(m, ADD, "group", || {
+                        // unsu text
+                        warn!(member = ?m.name, own = %group_hex(&own), other = %group_hex(&theirs), "server belongs to another Raft group, not adding it");
+                    });
+                    return Ok(());
+                }
                 if bootstrap && self.another_bootstrap(m) {
                     self.warn_once(m, ADD, "bootstrap", || {
                         // server.md §3
@@ -312,6 +350,15 @@ impl Reconciler {
                 }
                 let raft = self.raft(id);
                 match &raft.addr {
+                    // ruling: M4d-Q97: this leader cannot tell whether that is its own group. The
+                    // next full reconcile after it has the ID can.
+                    _ if own.is_none() && matches!(group, GroupTag::Id(_)) => {}
+                    None if group == GroupTag::Unset => self.warn_once(m, ADD, "unset", || {
+                        // ruling: M4d-Q97. unsu text
+                        warn!(member = ?m.name, "server is in a Raft group without an ID, not adding it: remove its data directory to let it join");
+                    }),
+                    // ruling: M4d-Q95: `run` looks at it again once the group is named.
+                    None if self.server.group_open() => {}
                     None => self.add(m, id, &addr).await?,
                     Some(old) if *old != addr => self.readdress(m, id, &addr, &raft).await?,
                     // ruling: M4d-Q44 (c): first seen at the learner's address.
@@ -866,11 +913,15 @@ mod tests {
 
     use super::*;
     use crate::server::MembershipError;
-    use crate::support::{Cluster, Opts, capture, sim};
+    use crate::support::{Cluster, Opts, SimClock, capture, sim, wait_until, within};
 
     /// `GET /v1/agent/members` of a 2.1.1 client, LAN pool (`gossip.md` §4).
     const CLIENT_TAGS: &str =
         include_str!("../../../fixtures/wire/gossip/consul-2.1.1-lan-client-tags.json");
+
+    /// The group ID of a cluster that has none of its own, and one of another group.
+    const OURS: [u8; 16] = [0x61; 16];
+    const THEIRS: [u8; 16] = [0x72; 16];
 
     /// A LAN pool of `members`, the local node `s1`, and how often they were copied.
     struct Fake(Mutex<Vec<MemberView>>, AtomicUsize);
@@ -944,6 +995,8 @@ mod tests {
             let l = c.wait_leader(&c.all()).await?;
             c.converged(&c.all()).await?;
             let s = c.server(l).unwrap();
+            // No server is added before (ruling M4d-Q95).
+            s.propose_group(s.group().unwrap_or(OURS)).await?;
             test(Reconciler::new(s.clone(), Arc::new(Fake::from(members))), s).await;
             Ok(())
         });
@@ -2489,5 +2542,245 @@ mod tests {
             }
             assert_eq!(n, 2);
         });
+    }
+
+    /// Unsu server `name` with node ID `id` at `192.0.2.<ip>`, whose `unsu_group` tag is `tag`.
+    fn grouped(name: &str, id: u128, ip: u8, tag: Option<&str>) -> MemberView {
+        let mut m = unsu(name, MemberStatus::Alive, ip);
+        m.tags
+            .insert("id".into(), uuid::Uuid::from_u128(id).to_string());
+        m.tags
+            .extend(tag.map(|t| (GROUP_TAG.to_owned(), t.to_owned())));
+        m
+    }
+
+    // req: RFT-004
+    #[test]
+    fn malformed_group_tag_is_not_a_server() {
+        // ruling: M4d-Q97.
+        let bad = [
+            "",
+            "nope",
+            &"0".repeat(31),
+            &"0".repeat(33),
+            &"A1".repeat(16),
+        ]
+        .map(|t| {
+            grouped(
+                &format!("m{}", t.len()),
+                0x100 + t.len() as u128,
+                9,
+                Some(t),
+            )
+        });
+        let group = |tag: Option<&str>| match server_member(&grouped("x", 7, 7, tag), "dc1") {
+            Some(ServerMember::Unsu { group, .. }) => group,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(group(None), GroupTag::Absent);
+        assert_eq!(group(Some(&"0".repeat(32))), GroupTag::Unset);
+        assert_eq!(group(Some(&"72".repeat(16))), GroupTag::Id(THEIRS));
+        let logs = with_reconciler(bad.to_vec(), async move |r, s| {
+            r.reconcile_all().await;
+            r.reconcile_all().await;
+            let snap = s.reader().snapshot();
+            for m in &bad {
+                assert!(
+                    matches!(server_member(m, "dc1"), Some(ServerMember::Malformed(_))),
+                    "{m:?}"
+                );
+                assert!(snap.node(&m.name).is_some(), "{}", m.name);
+                assert_eq!(snap.node_services(&m.name).count(), 0, "{}", m.name);
+                let id = uuid::Uuid::parse_str(&m.tags["id"]).unwrap().as_u128();
+                assert_eq!(addr_of(&s, id), None);
+            }
+        });
+        let lines = logs.lines();
+        let warned = |l: &&String| l.contains("do not parse") && l.contains(GROUP_TAG);
+        assert_eq!(lines.iter().filter(warned).count(), 5, "{lines:?}");
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_server_of_another_group_is_not_added() {
+        // ruling: M4d-Q97.
+        let theirs = "72".repeat(16);
+        let mut x = grouped("x", 0x101, 11, Some(&theirs));
+        // A founder that still has the setting, beside another: the group is asked first.
+        x.tags.insert("bootstrap".into(), "1".into());
+        let mut b = grouped("b", 0x102, 12, None);
+        b.tags.insert("bootstrap".into(), "1".into());
+        // Rebuilt with its old node ID, at another address: a learner of this very group.
+        let moved = grouped("moved", 7, 8, Some(&theirs));
+        let logs = with_reconciler(vec![x, b, moved], async move |r, s| {
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            // This term saw it at its Raft address before.
+            r.handle(&grouped("moved", 7, 7, None), false).await;
+            let written = r.proposed.lock().unwrap().len();
+            for _ in 0..2 {
+                r.reconcile_all().await;
+            }
+            assert_eq!(addr_of(&s, 0x101), None);
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
+            // Nor is it registered.
+            assert!(s.reader().snapshot().node("x").is_none());
+            assert_eq!(r.proposed.lock().unwrap().len(), written);
+            // One of this group is added.
+            let own = group_hex(&s.group().unwrap());
+            r.handle(&grouped("y", 0x103, 13, Some(&own)), false).await;
+            assert!(addr_of(&s, 0x103).is_some());
+        });
+        let lines = logs.lines();
+        let warned = |l: &&String| {
+            l.contains("server belongs to another Raft group, not adding it") && l.contains(&theirs)
+        };
+        // Once each.
+        assert_eq!(lines.iter().filter(warned).count(), 2, "{lines:?}");
+        let twice = |l: &&String| l.contains("Two nodes are in bootstrap mode");
+        assert_eq!(lines.iter().filter(twice).count(), 1, "{lines:?}");
+    }
+
+    const UNSET_TEXT: &str = "server is in a Raft group without an ID, not adding it: remove its \
+                              data directory to let it join";
+
+    /// Runs `test` over the leader of three servers that know no group ID, and whose logs do not
+    /// prove that they never had one.
+    fn unnamed(
+        members: Vec<MemberView>,
+        test: impl AsyncFnOnce(Reconciler, Server) + 'static,
+    ) -> capture::Logs {
+        let mut sim = sim(60);
+        let opts = Opts {
+            ip_addrs: true,
+            hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 3, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            c.purge(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            assert_eq!((s.group(), s.group_open()), (None, false));
+            test(Reconciler::new(s.clone(), Arc::new(Fake::from(members))), s).await;
+            Ok(())
+        });
+        let logs = capture::Logs::default();
+        tracing::subscriber::with_default(logs.clone(), || sim.run()).unwrap();
+        logs
+    }
+
+    // req: RFT-004
+    #[test]
+    fn an_unset_group_is_never_added_from_outside() {
+        // ruling: M4d-Q97: whatever the leader knows.
+        let zeros = "0".repeat(32);
+        let outside = grouped("x", 0x101, 11, Some(&zeros));
+        let test = async |r: Reconciler, s: Server| {
+            r.reconcile_all().await;
+            r.reconcile_all().await;
+            assert_eq!(addr_of(&s, 0x101), None);
+            // A member of this group is one like any other.
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            let zeros = "0".repeat(32);
+            r.handle(&grouped("y", 7, 7, Some(&zeros)), false).await;
+            r.handle(&grouped("y", 7, 8, Some(&zeros)), false).await;
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.8:8300"));
+        };
+        for logs in [
+            with_reconciler(vec![outside.clone()], test),
+            unnamed(vec![outside.clone()], test),
+        ] {
+            let lines = logs.lines();
+            let warned = |l: &&String| l.contains(UNSET_TEXT);
+            assert_eq!(lines.iter().filter(warned).count(), 1, "{lines:?}");
+        }
+    }
+
+    // req: RFT-004
+    #[test]
+    fn grouped_servers_are_withheld_while_the_leader_has_no_id() {
+        // ruling: M4d-Q97.
+        let theirs = "72".repeat(16);
+        let members = vec![
+            grouped("x", 0x101, 11, Some(&theirs)),
+            grouped("joins", 0x102, 12, None),
+        ];
+        let logs = unnamed(members, async move |r, s| {
+            r.reconcile_all().await;
+            assert_eq!(addr_of(&s, 0x101), None);
+            // One without a tag is joining.
+            assert!(addr_of(&s, 0x102).is_some());
+            // A member keeps its place in the catalog; its address waits for the ID.
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
+            let y = |ip, tag| grouped("y", 7, ip, tag);
+            r.handle(&y(7, None), false).await;
+            r.handle(&y(8, Some(&theirs)), false).await;
+            assert_eq!(addr_of(&s, 7).as_deref(), Some("192.0.2.7:8300"));
+            let snap = s.reader().snapshot();
+            assert_eq!(snap.node("y").unwrap().address, "192.0.2.8");
+            // Once the leader has the ID, one of its own group is added.
+            s.propose_group(THEIRS).await.unwrap();
+            r.reconcile_all().await;
+            assert!(addr_of(&s, 0x101).is_some());
+        });
+        let lines = logs.lines();
+        assert!(!lines.iter().any(|l| l.contains("not adding")), "{lines:?}");
+    }
+
+    // req: RFT-004
+    #[test]
+    fn no_server_is_added_until_the_entry_is_applied() {
+        // ruling: M4d-Q95: a founder knows its ID, but a server that took it from a connection
+        // would hold one that the log never names.
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            assert!(s.group().is_some());
+            let joiner = grouped("joins", 0x102, 12, None);
+            let lan = Arc::new(Fake::from(vec![joiner]));
+            let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
+            let (stop, state) = (CancellationToken::new(), Arc::new(LeaderState::default()));
+            let (_events, rx) = broadcast::channel(8);
+            // The first proposal ends at `propose_timeout`, 7 s, for want of the lane.
+            let lane = s.0.lane.write().await;
+            let naming = crate::group::run_naming(
+                s.clone(),
+                Arc::clone(&lan) as _,
+                Arc::clone(&clock),
+                stop.clone(),
+            );
+            let r = Reconciler::new(s.clone(), lan);
+            let running = [
+                tokio::spawn(naming),
+                tokio::spawn(r.run(stop.clone(), rx, clock, Arc::clone(&state))),
+            ];
+            tokio::time::sleep(Duration::from_millis(7500)).await;
+            assert!(s.group_open());
+            assert_eq!(addr_of(&s, 0x102), None);
+            // The write of the catalog has failed too, so the first full reconcile is over.
+            wait_until("the first pass", || {
+                state.reconciles.load(Ordering::SeqCst) == 1
+            })
+            .await?;
+            assert_eq!(addr_of(&s, 0x102), None);
+            drop(lane);
+            // At once, and not at the next full reconcile.
+            within(Duration::from_secs(2), "the server is added", || {
+                addr_of(&s, 0x102).is_some()
+            })
+            .await?;
+            assert!(!s.group_open());
+            stop.cancel();
+            for r in running {
+                r.await?;
+            }
+            assert_eq!(state.reconciles.load(Ordering::SeqCst), 2);
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 }

@@ -42,8 +42,8 @@ const SERVER_TAGS: &str =
 const ORACLE: &str = include_str!("../../../fixtures/snapshot/consul-2.1.1/oracle.json");
 /// The WIRE-005 reason (ruling M4d-Q10).
 const GO_REFUSED: &str = "not adding Consul (Go) server g1: unsu servers run openraft on type byte 0x55 and cannot share a Raft group with Go servers (WIRE-005)";
-/// `server.md` §3.
-const TWO_BOOTSTRAP: &str = "Two nodes are in bootstrap mode. Only one node should be in bootstrap mode, not adding Raft peer.";
+/// unsu text (ruling M4d-Q97).
+const OTHER_GROUP: &str = "server belongs to another Raft group, not adding it";
 const MINUTE: Duration = Duration::from_secs(60);
 
 fn three() -> NodeOpts {
@@ -704,6 +704,7 @@ fn go_server_is_not_added_with_the_wire005_reason() -> Result {
 // req: RFT-004
 #[test]
 fn second_bootstrap_server_is_refused() -> Result {
+    // ruling: M4d-Q97: each founded a group, and the group is checked before the `bootstrap` tag.
     let mut sim = sim(60);
     let one = NodeOpts {
         n: 1,
@@ -733,7 +734,7 @@ fn second_bootstrap_server_is_refused() -> Result {
         Ok(())
     });
     tracing::subscriber::with_default(logs.clone(), || sim.run())?;
-    assert!(logs.lines().iter().any(|l| l.contains(TWO_BOOTSTRAP)));
+    assert!(logs.lines().iter().any(|l| l.contains(OTHER_GROUP)));
     Ok(())
 }
 

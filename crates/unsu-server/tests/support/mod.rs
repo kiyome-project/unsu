@@ -300,8 +300,8 @@ pub struct Cluster {
     starts: Arc<Mutex<BTreeMap<usize, u64>>>,
     /// Each node host's shutdown requests (turmoil drops a socket only on its own host).
     stops: Arc<Mutex<BTreeMap<usize, Stops>>>,
-    /// The node ID of each host [`Cluster::replace_node`] replaced.
-    replaced: Arc<Mutex<BTreeMap<usize, uuid::Uuid>>>,
+    /// The node ID of each host [`Cluster::replace_node`] replaced, and whether it bootstraps.
+    replaced: Arc<Mutex<BTreeMap<usize, (uuid::Uuid, bool)>>>,
     requests: Arc<Mutex<Vec<Request>>>,
     /// The Raft frames each host received.
     frames: Vec<Frames>,
@@ -527,6 +527,23 @@ impl Cluster {
         .await
     }
 
+    /// Writes until each of `among` has purged all that its log holds now, so that no log proves
+    /// whether the group was named; quick with a `raft_snapshot_threshold` of 10 and no trailing
+    /// logs.
+    pub async fn purge(&self, among: &[usize]) -> Result {
+        let index = |i: &usize| self.server(*i).unwrap().metrics().borrow().last_log_index;
+        let last = among.iter().map(index).max().flatten();
+        let purged = |i: &usize| self.server(*i).unwrap().metrics().borrow().purged;
+        for n in 0.. {
+            if among.iter().all(|i| purged(i).map(|p| p.index) >= last) {
+                break;
+            }
+            self.propose(among, kv_set(&format!("purge{n}"), b"v".to_vec()))
+                .await?;
+        }
+        Ok(())
+    }
+
     pub fn crash(&self, i: usize) {
         self.requests.lock().unwrap().push(Request::Crash(i));
     }
@@ -542,9 +559,10 @@ impl Cluster {
             for r in requests {
                 match r {
                     Request::Crash(i) => {
-                        sim.crash(host(i));
+                        // First, so that the node's sockets are dropped on its own host.
                         self.servers.lock().unwrap().remove(&i);
                         self.nodes.lock().unwrap().remove(&i);
+                        sim.crash(host(i));
                     }
                     Request::Restart(i) => sim.bounce(host(i)),
                     Request::RestartNode(i) => {
@@ -650,6 +668,10 @@ impl Cluster {
                 let elapsed = turmoil::sim_elapsed().unwrap_or_default();
                 tokio::time::sleep(delay.saturating_sub(elapsed)).await;
                 let node = Box::pin(c.run_node(i, &o)).await?;
+                // ruling: M4d-Q97: from the first moment of the pool.
+                let tags = node.membership().lan().local_member().tags;
+                let named = node.server().group().is_some();
+                assert!(!named || tags.contains_key(unsu_server::GROUP_TAG));
                 let (tx, mut stops) = tokio::sync::mpsc::unbounded_channel();
                 c.stops.lock().unwrap().insert(i, tx);
                 c.servers.lock().unwrap().insert(i, node.server().clone());
@@ -680,14 +702,17 @@ impl Cluster {
     async fn run_node(&self, i: usize, o: &NodeOpts) -> Result<Node> {
         let ip = turmoil::lookup(host(i));
         let replaced = self.replaced.lock().unwrap().get(&i).copied();
+        let bootstraps = replaced.is_some_and(|(_, b)| b);
         let mut extra = format!(
             "node_name = \"{}\"\nnode_id = \"{}\"\nbind_addr = \"{ip}\"\nadvertise_addr = \"{ip}\"\n",
             host(i),
-            replaced.unwrap_or_else(|| node_uuid(i))
+            replaced.map_or_else(|| node_uuid(i), |(id, _)| id)
         );
         let added = i > o.n;
         let hcl = o.host_hcl.get(i - 1).map_or("", String::as_str);
-        if hcl.contains("bootstrap_expect") {
+        if bootstraps {
+            extra.push_str("bootstrap = true\n");
+        } else if hcl.contains("bootstrap_expect") {
             // The host's own value; HCL refuses a duplicate attribute.
         } else if o.expect > 1 || (o.expect == 1 && !added) {
             writeln!(extra, "bootstrap_expect = {}", o.expect)?;
@@ -713,7 +738,8 @@ impl Cluster {
         let off = o.offsets.get(i - 1).copied().unwrap_or(0);
         let env = Env::new(
             Arc::new(SimClock::new(off)),
-            Arc::new(SeededRng::new(i as u64)),
+            // Another seed for each start: a replaced server must not draw its old group ID.
+            Arc::new(SeededRng::new(i as u64 + 1000 * self.starts(i))),
             Arc::new(SeqIdGen::default()),
         );
         let bind = |port: u16| async move {
@@ -744,7 +770,13 @@ impl Cluster {
     /// same address and under the same name but on a new empty data directory with node ID
     /// `new_id`: a new server that never bootstraps.
     pub fn replace_node(&self, i: usize, new_id: uuid::Uuid) {
-        self.replaced.lock().unwrap().insert(i, new_id);
+        self.replaced.lock().unwrap().insert(i, (new_id, false));
+        self.requests.lock().unwrap().push(Request::ReplaceNode(i));
+    }
+
+    /// As [`Cluster::replace_node`], with `bootstrap = true`: it founds a group of its own.
+    pub fn replace_node_bootstrapping(&self, i: usize, new_id: uuid::Uuid) {
+        self.replaced.lock().unwrap().insert(i, (new_id, true));
         self.requests.lock().unwrap().push(Request::ReplaceNode(i));
     }
 
@@ -1271,14 +1303,15 @@ pub async fn snapshot_call(
     Ok((reply, rest))
 }
 
-/// A `tracing` subscriber that keeps each event as `message key=value ...`.
+/// A `tracing` subscriber that keeps each event from INFO up (openraft and turmoil write GiB
+/// below it) as `message key=value ...`.
 pub mod capture {
     use std::fmt::Write as _;
     use std::sync::{Arc, Mutex};
 
     use tracing::field::{Field, Visit};
     use tracing::span::{Attributes, Id, Record};
-    use tracing::{Event, Metadata, Subscriber};
+    use tracing::{Event, Level, Metadata, Subscriber};
 
     #[derive(Clone, Default)]
     pub struct Logs(Arc<Mutex<Vec<String>>>);
@@ -1302,8 +1335,8 @@ pub mod capture {
     }
 
     impl Subscriber for Logs {
-        fn enabled(&self, _: &Metadata<'_>) -> bool {
-            true
+        fn enabled(&self, m: &Metadata<'_>) -> bool {
+            *m.level() <= Level::INFO
         }
         fn new_span(&self, _: &Attributes<'_>) -> Id {
             Id::from_u64(1)
