@@ -63,6 +63,9 @@
 //!   others from winning: it holds them as a server without a leader does, and passes them on once
 //!   another one leads. One that a follower forwards it refuses at once, and the follower holds it.
 //!   It ends no session, since it refuses the renewals. What is left:
+//!   - An election that is already under way as the leave begins can still be won. The server that
+//!     leaves then sends no heartbeats, so about one more election passes before another one leads:
+//!     6.5 to 7.8 s without a write were measured at a `raft_multiplier` of 1.
 //!   - Until another server leads, writes and consistent reads fail with `No cluster leader` after
 //!     their hold, which is shorter than an election at the default timings.
 //!   - A user restore that runs when the leave begins is finished first. If it takes longer than

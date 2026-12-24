@@ -639,6 +639,45 @@ fn a_leaving_leader_of_two_does_not_strand_the_other() -> Result {
 
 // req: RFT-004, RFT-005
 #[test]
+fn a_leave_at_the_default_multiplier() -> Result {
+    for leader in [false, true] {
+        let mut sim = sim(240);
+        let opts = NodeOpts {
+            performance: "raft_multiplier = 5".into(), // config.md §9.7
+            ..nodes(3)
+        };
+        let c = Cluster::start_nodes(&mut sim, &opts);
+        sim.client("test", async move {
+            let (l, followers) = up(&c).await?;
+            c.propose(&c.all(), kv_set("before", b"v".to_vec())).await?;
+            let leaving = if leader { l } else { followers[0] };
+            let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != leaving).collect();
+            let (steps, ended) = stop(&c, leaving, true);
+            let took = ended.await?;
+            assert!(
+                has(&steps, "hand-over") && has(&steps, "leave"),
+                "{steps:?}"
+            );
+            // ruling M4c-Q139: at most 3 × 10 s for the transfer; the rest as at multiplier 1.
+            assert!(took <= 5 * BOUND + 11 * S + 2 * DRAIN, "{took:?}");
+            wait_until("the rest to drop the server", || gone(&c, &rest, leaving)).await?;
+            c.wait_leader(&rest).await?;
+            c.propose(&rest, kv_set("after", b"v".to_vec())).await?;
+            assert!(
+                rest.iter()
+                    .all(|i| status(&c, *i, leaving) == Some(MemberStatus::Left))
+            );
+            let snap = c.converged(&rest).await?;
+            assert!(snap.kv_get("before").0.is_some());
+            Ok(())
+        });
+        sim.run()?;
+    }
+    Ok(())
+}
+
+// req: RFT-004, RFT-005
+#[test]
 fn a_server_that_nobody_can_remove_does_not_wait() -> Result {
     // The only voter of a cluster, and a server that is in none.
     for (hcl, last) in [("", "still a member"), ("bootstrap_expect = 3", "removed")] {

@@ -98,9 +98,18 @@ impl NodeOptions {
     }
 }
 
+/// Tells `fatal` why the node must exit, unless it knows a reason already: the first one stays.
+fn report(fatal: &watch::Sender<Option<String>>, why: String) {
+    fatal.send_if_modified(|first| {
+        let none = first.is_none();
+        first.get_or_insert(why);
+        none
+    });
+}
+
 /// The channel of [`ServerNode::fatal`], told by a task on `root` when Raft stops other than by
-/// [`Server::shutdown`], as it does after every halt (ruling M4d-Q106). The first reason stays;
-/// each is logged. `root` stops last, so during a shutdown too.
+/// [`Server::shutdown`], as it does after every halt (ruling M4d-Q106). Each reason is logged.
+/// `root` stops last, so during a shutdown too.
 fn fatal_on_stop(
     root: &Supervisor,
     mut raft: watch::Receiver<RaftMetrics<u128, BasicNode>>,
@@ -111,11 +120,7 @@ fn fatal_on_stop(
     drop(root.spawn(|stop| async move {
         let report = |why: String| {
             error!("{why}");
-            tx.send_if_modified(|first| {
-                let none = first.is_none();
-                first.get_or_insert(why);
-                none
-            });
+            report(&tx, why);
         };
         let ended = raft.wait_for(|m| m.running_state.is_err());
         drop(stop.run_until_cancelled(ended).await);
@@ -261,7 +266,7 @@ impl<T: Transport> ServerNode<T> {
                 };
                 if let Err(e) = joined {
                     error!(error = %e, "Retry join failed"); // config.md §9.2
-                    fatal.send_replace(Some(e));
+                    report(&fatal, e);
                 }
             }));
         }
@@ -349,6 +354,9 @@ impl<T: Transport> ServerNode<T> {
     /// pools and waits until it is out of the Raft membership (ruling M4d-Q107). A step
     /// that fails is logged and holds up no other. Each is bounded, except that the server waits
     /// for an install of a snapshot that runs (ruling M4d-Q84).
+    ///
+    /// A caller that drops `shutdown(true)` before it ends must end the process: the server runs
+    /// on, but never stands for election again, and refuses work if it leads.
     pub async fn shutdown(self, leave: bool) {
         let steps = Arc::clone(&self.0.log);
         let log = |step: String| {
@@ -412,6 +420,17 @@ mod tests {
     use kiyome_testkit::FakeClock;
 
     use super::*;
+
+    // req: RFT-004
+    #[test]
+    fn the_first_fatal_reason_stays() {
+        let (tx, mut rx) = watch::channel(None);
+        report(&tx, "first".into());
+        assert_eq!(rx.borrow_and_update().as_deref(), Some("first"));
+        report(&tx, "second".into());
+        assert_eq!(rx.borrow().as_deref(), Some("first"));
+        assert!(!rx.has_changed().unwrap());
+    }
 
     // req: RFT-004, FSM-2
     #[tokio::test]

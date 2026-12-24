@@ -1166,6 +1166,10 @@ fn another_node_id_on_old_raft_data_refuses_start() {
             keeps_the_data(
                 &node_id_refusal(r),
                 &format!("node_id {NEW} is configured, but the file {file} says {OWN}"),
+                &format!(
+                    "Set node_id to {OWN}; change the file only if a WARN said that its ID could \
+                     not be checked"
+                ),
             );
             assert!(kept(dir) == before, "{what:?}: a file changed");
 
@@ -1177,8 +1181,11 @@ fn another_node_id_on_old_raft_data_refuses_start() {
                 let r = start_with(with_node_id(dir, Some(NEW))?, &logs).await?;
                 let e = with_node_id(dir, None).unwrap_err().to_string();
                 for text in [node_id_refusal(r), e] {
-                    keeps_the_data(text.trim_start_matches("node ID: "), &none);
-                    assert!(text.contains("write that ID into the file"), "{text}");
+                    keeps_the_data(
+                        text.trim_start_matches("node ID: "),
+                        &none,
+                        "Write the ID this server had into the file, do not delete it",
+                    );
                 }
                 assert_eq!(std::fs::read(&file)?, bytes);
             }
@@ -1190,6 +1197,7 @@ fn another_node_id_on_old_raft_data_refuses_start() {
             keeps_the_data(
                 &node_id_refusal(r),
                 &format!("there is Raft data, but the file {file} is missing"),
+                "Set node_id to the ID this server had",
             );
             assert!(kept(dir) == before, "{what:?}: a file changed");
 
@@ -1221,12 +1229,16 @@ fn another_node_id_on_old_raft_data_refuses_start() {
     sim.run().unwrap();
 }
 
-/// Checks a refusal that starts with `start`: it says where the ID this server had is found, and
-/// never to delete what may be the only copy of the data.
-fn keeps_the_data(text: &str, start: &str) {
+/// Checks a refusal that starts with `start`: it says what to do first, where the ID this server
+/// had is found, and never to delete what may be the only copy of the data.
+fn keeps_the_data(text: &str, start: &str, first: &str) {
     assert!(text.starts_with(start), "{text}");
+    let place = "The ID this server had is in the log lines of the last start after which it had a \
+                 leader, not of a refused start and not of one that logged that its node ID could \
+                 not be checked";
+    let (first, place) = (text.find(first), text.find(place));
+    assert!(first.is_some() && first < place, "{text}");
     for part in [
-        "log lines of its last start",
         "catalog of the other servers",
         "Keep the data directory",
         "the only copy",

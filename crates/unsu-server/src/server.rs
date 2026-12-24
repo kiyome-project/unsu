@@ -330,17 +330,18 @@ fn parse_node_id(text: &str) -> Result<u128, uuid::Error> {
     uuid::Uuid::parse_str(text.trim()).map(|u| u.as_u128())
 }
 
-/// The refusal of a start whose node ID and data do not go together: `why`, and what to do
-/// `then`, with the ID this server had. It never advises to delete the data (ruling M4d-Q104,
-/// amended).
-fn node_id_refusal(why: &str, then: &str) -> StartError {
+/// The refusal of a start whose node ID and data do not go together: `why`, what to do `first`,
+/// and where the ID this server had is found: not in the lines of a start whose ID was wrong or
+/// freshly drawn. It never advises to delete the data (ruling M4d-Q104, amended).
+fn node_id_refusal(why: &str, first: &str) -> StartError {
     // unsu text
     StartError::NodeId(format!(
-        "{why}. The ID this server had is in the log lines of its last start and in the catalog \
-         of the other servers: {then}. Keep the data directory, it can hold the only copy of the \
-         cluster's data. Move it away only when the other servers have a leader and this one is \
-         out of the cluster (operator raft remove-peer), and take bootstrap or bootstrap_expect = \
-         1 out of its config before it starts empty"
+        "{why}. {first}. The ID this server had is in the log lines of the last start after which \
+         it had a leader, not of a refused start and not of one that logged that its node ID could \
+         not be checked, and in the catalog of the other servers. Keep the data directory, it can \
+         hold the only copy of the cluster's data. Move it away only when the other servers have a \
+         leader and this one is out of the cluster (operator raft remove-peer), and take bootstrap \
+         or bootstrap_expect = 1 out of its config before it starts empty"
     ))
 }
 
@@ -352,7 +353,7 @@ fn stored_node_id(data_dir: &Path) -> Result<Option<u128>, StartError> {
             Ok(id) => Ok(Some(id)),
             Err(e) => Err(node_id_refusal(
                 &format!("the file {} holds no node ID ({e})", file.display()),
-                "write that ID into the file, do not delete it",
+                "Write the ID this server had into the file, do not delete it",
             )),
         },
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -377,14 +378,17 @@ fn keep_node_id(data_dir: &Path, opts: &ServerOptions, raft_data: bool) -> Resul
         // Whatever the file holds: nothing depends on it.
         _ if configured && !raft_data => {}
         Ok(Some(id)) if configured => {
+            let id = uuid::Uuid::from_u128(id);
             return Err(node_id_refusal(
                 &format!(
-                    "node_id {own} is configured, but the file {} says {}, and there is Raft data, \
-                     which belongs to the ID this server had",
-                    file.display(),
-                    uuid::Uuid::from_u128(id)
+                    "node_id {own} is configured, but the file {} says {id}, and there is Raft \
+                     data, which belongs to the ID this server had",
+                    file.display()
                 ),
-                "set node_id to that one, and correct the file if it says another",
+                &format!(
+                    "Set node_id to {id}; change the file only if a WARN said that its ID could \
+                     not be checked"
+                ),
             ));
         }
         Ok(Some(_)) => {
@@ -398,7 +402,7 @@ fn keep_node_id(data_dir: &Path, opts: &ServerOptions, raft_data: bool) -> Resul
                     "there is Raft data, but the file {} is missing and no node_id is configured",
                     file.display()
                 ),
-                "set node_id to that one",
+                "Set node_id to the ID this server had",
             ));
         }
         Ok(None) => {}
