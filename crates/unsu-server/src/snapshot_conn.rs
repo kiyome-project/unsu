@@ -389,7 +389,7 @@ async fn save(
         .map_err(|e| e.to_string())?;
     #[cfg(test)]
     tokio::time::sleep(tests::save_delay()).await;
-    let (archive, _, index) = match saved {
+    let (archive, index) = match saved {
         Ok(saved) => saved,
         Err(e) => return answer(io, &failure(e.to_string())?, idle).await,
     };

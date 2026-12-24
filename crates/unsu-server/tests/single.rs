@@ -948,6 +948,41 @@ fn a_log_purged_beyond_the_snapshots_refuses_start() {
     cc.run(&mut sim);
 }
 
+// req: RFT-003, FSM-2
+#[test]
+fn a_first_snapshot_that_cannot_be_written_costs_no_write() {
+    // ruling: M4d-Q80 (amended)
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut sim = sim(120);
+    let opts = Opts {
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let mode = |m| std::fs::set_permissions(c.snapshots(1), PermissionsExt::from_mode(m));
+        mode(0o500)?;
+        for i in 0..40 {
+            c.propose(&[1], kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        let metrics = c.server(1).unwrap().metrics();
+        assert_eq!(metrics.borrow().snapshot, None);
+        mode(0o700)?;
+        for i in 40..80 {
+            c.propose(&[1], kv_set(&format!("k{i}"), b"v".to_vec()))
+                .await?;
+        }
+        support::wait_until("a pair", || metrics.borrow().snapshot.is_some()).await?;
+        assert!(files(&c.snapshots(1)).keys().any(|n| n.ends_with(".json")));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: RFT-003, FSM-3
 #[test]
 fn a_second_server_on_a_data_directory_changes_nothing_in_it() {

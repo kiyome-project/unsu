@@ -123,8 +123,10 @@
 //!   refused when it is replayed, and one with another node ID, or with a node name, a node,
 //!   service or check ID or a service name in another case, does something else (M4d-Q90, Q91,
 //!   Q93, Q111), so the servers' states could differ; a snapshot with two such nodes, or two such
-//!   services or checks on a node, is refused (M4d-Q109, Q111). All servers upgrade together, as
-//!   the Raft frames and the forwarded calls changed (M4d-Q70, Q94, Q118).
+//!   services or checks on a node, is refused (M4d-Q109, Q111): the server does not start and
+//!   keeps every pair. Such nodes or services that are only in the log are merged without a line.
+//!   All servers upgrade together, as the Raft frames and the forwarded calls changed (M4d-Q70,
+//!   Q94, Q118).
 //! - **A node ID on two members** (rulings M4d-Q91, Q92, Q112). The catalog has one node for each
 //!   ID: a registration of the ID under another name removes the node that had it, with its
 //!   services, checks and sessions (`server.md` §5.6). A client that may register nodes can take a
@@ -214,9 +216,9 @@
 //!   it saves as, and builds that capture if it fits the ceiling, so a write after the check cannot
 //!   fail the build. A state over the ceiling, or a build that fails for another reason, such as a
 //!   full disk, logs an ERROR (`snapshot not built`) per threshold of entries, keeps the pair before
-//!   it and is tried again. Without a pair before it that reads, or when the failed pair's files
-//!   cannot be removed (a file system remounted read-only), Raft stops on that server, and only that
-//!   ERROR shows it: no halt reason is set. A user save (`0x05`) of a state over the ceiling fails.
+//!   it, if there is one, and is tried again. Only when the failed pair's files cannot be removed (a
+//!   file system remounted read-only), Raft stops on that server, and only that ERROR shows it: no
+//!   halt reason is set. A user save (`0x05`) of a state over the ceiling fails.
 //! - **Installs hold the state in memory** (rulings M4d-Q75, Q101). Only builds, sends and saves
 //!   stream. A server that receives a snapshot or a user restore still needs memory for the archive
 //!   and the decoded state, and so does one that starts from its own pair: a server can build a

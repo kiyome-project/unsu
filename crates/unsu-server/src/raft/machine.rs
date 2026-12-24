@@ -13,8 +13,8 @@
 //!   directory holds `<n>.snap` (the archive, mode 0600) and `<n>.json`
 //!   (openraft's metadata, written last); `n` counts up and the two newest
 //!   pairs are kept. Opening removes leftovers of an interrupted write and
-//!   loads the newest pair that reads, falling back to the older one. An
-//!   archive is written while the state is encoded, and openraft reads a pair
+//!   loads the newest pair that reads, falling back to the older one, but
+//!   refuses a whole archive with a state this version refuses. An archive is written while the state is encoded, and openraft reads a pair
 //!   from its files, so neither is held in memory (ruling M4d-Q101).
 //! - **User restores (M4c-Q91, Q104).** `RestorePart` entries stage an
 //!   archive in the file `staging`, up to a cluster-wide ceiling; a `Restore`
@@ -187,6 +187,14 @@ pub enum MachineError {
     /// A snapshot shorter than the staged length its ID names.
     #[error("snapshot {0:?} is shorter than its staged length")]
     ShortStage(String),
+    /// The state in one of this server's own pairs, whose archive is whole: not corrupt, so the
+    /// older pair is no way out (ruling M4d-Q93).
+    // unsu text
+    #[error(
+        "snapshot pair {0} is whole, but this version refuses the state in it: {1}. If an older \
+         version of unsu wrote it, reset the data directory of every server of the cluster"
+    )]
+    RefusedState(u64, SnapshotError),
     /// No snapshot pair number is left: a pair is numbered `u64::MAX`.
     #[error("snapshot pair numbers are exhausted")]
     PairsExhausted,
@@ -320,8 +328,9 @@ impl Machine {
     /// caller syncs the directory that holds `dir`.
     ///
     /// # Errors
-    /// [`MachineError`] when the directory cannot be read or synced, or no
-    /// pair in it loads.
+    /// [`MachineError`] when the directory cannot be read or synced, no pair
+    /// in it loads, or the newest whose archive reads holds a state that this
+    /// version refuses.
     pub fn open(
         dir: &Path,
         limits: RestoreLimits,
@@ -372,6 +381,10 @@ impl Machine {
             loaded = read_pair(dir, n)
                 .and_then(|(meta, data)| machine.load(&meta, &data, NO_RESTORE_LIMITS).map(drop));
             let Err(e) = &loaded else { break };
+            // Its checksums hold, so this version would lose what the older pair lacks.
+            if let Err(MachineError::Snapshot(e @ SnapshotError::State(_))) = loaded {
+                return Err(MachineError::RefusedState(n, e));
+            }
             tracing::error!("snapshot pair {n} not loaded: {e}"); // unsu text
             skipped.push((n, is_corrupt(e)));
         }
@@ -529,15 +542,15 @@ impl Machine {
         raw_bound(self.limits).min(raw_ceiling())
     }
 
-    /// A Consul archive of the latest state, its length and its store index, which is the
-    /// archive's `Index` (ruling M4c-Q93, `rpc.md` §6). The archive is in a file without a name in
-    /// the snapshot directory, open at its start, which is gone once it is closed (ruling
-    /// M4d-Q101). The state is taken under the lock and written outside it; call it off the async
-    /// workers. It builds no Raft snapshot.
+    /// A Consul archive of the latest state and its store index, which is the archive's `Index`
+    /// (ruling M4c-Q93, `rpc.md` §6). The archive is in a file without a name in the snapshot
+    /// directory, open at its start, which is gone once it is closed (ruling M4d-Q101). The state
+    /// is taken under the lock and written outside it; call it off the async workers. It builds no
+    /// Raft snapshot.
     ///
     /// # Errors
     /// [`MachineError::Io`] and [`MachineError::Snapshot`] when the archive cannot be written.
-    pub fn save_user(&self) -> Result<(File, u64, u64), MachineError> {
+    pub fn save_user(&self) -> Result<(File, u64), MachineError> {
         let (snap, meta) = {
             let inner = lock(&self.inner);
             let meta = Meta {
@@ -553,9 +566,8 @@ impl Machine {
         // The tar mtime is the ID's time, as for the node's own snapshots (M4c-Q31).
         let (file, mtime) = (self.unnamed_file()?, millis / 1000);
         let mut file = save_snapshot(&snap, file, &archive, mtime, APPLY_RESTORE_LIMITS)?;
-        let len = file.stream_position()?;
         file.rewind()?;
-        Ok((file, len, index))
+        Ok((file, index))
     }
 
     /// A new file in the snapshot directory (mode 0600) whose name is removed at once.
@@ -828,8 +840,9 @@ impl Machine {
     }
 
     /// Writes `pending`, or the current state if it fits the limits, as the next pair; see
-    /// [`write_pair`](Self::write_pair). A build that fails answers the newest pair before it,
-    /// if there is one, and leaves no files.
+    /// [`write_pair`](Self::write_pair). A build that fails leaves no files and answers the newest
+    /// pair before it, or else an empty snapshot (ruling M4d-Q80 (amended)): openraft ignores
+    /// both, as neither is newer than what it has, while an error would stop it.
     fn build(&self, pending: Option<Captured>) -> Result<(Meta, SnapshotBuf), MachineError> {
         let mut n = None;
         let built = pending
@@ -857,6 +870,9 @@ impl Machine {
             return Ok(newest);
         }
         tracing::error!("snapshot not built: {e}"); // unsu text
+        if discarded {
+            return Ok((Meta::default(), SnapshotBuf::new(0)));
+        }
         Err(e)
     }
 
@@ -1741,20 +1757,31 @@ pub(crate) mod tests {
         // The failed pair's rename may not be on disk, so the log must not be purged up to it.
         let tmp = tempfile::tempdir().unwrap();
         let mut m = applied_to(tmp.path(), 2).await;
+        let failed = |m: &Machine| {
+            set_sync_dir_fails(Some(""));
+            let logs = capture::Logs::default();
+            let answered = tracing::subscriber::with_default(logs.clone(), || m.build(None));
+            set_sync_dir_fails(None);
+            let [line] = &logs.lines()[..] else {
+                panic!("one line: {:?}", logs.lines())
+            };
+            (answered.unwrap().0, line.clone())
+        };
+        let text = "snapshot not built: snapshot directory: sync refused";
+        // ruling: M4d-Q80 (amended): the first one.
+        let (none, line) = failed(&m);
+        assert!(none == Meta::default() && line.ends_with(text), "{line}");
+        assert!(m.newest().unwrap().is_none());
         let (first, _) = m.build(None).unwrap();
         let next = Entry {
             log_id: LogId::new(CommittedLeaderId::new(1, 1), 3),
             payload: EntryPayload::Blank,
         };
         m.apply(vec![next]).await.unwrap();
-        set_sync_dir_fails(Some(""));
-        let logs = capture::Logs::default();
-        let answered = tracing::subscriber::with_default(logs.clone(), || m.build(None));
-        set_sync_dir_fails(None);
-        assert_eq!(answered.unwrap().0, first);
-        let text = "snapshot not built: snapshot directory: sync refused; keeping the one before";
-        let lines = logs.lines();
-        assert!(matches!(&lines[..], [l] if l.contains(text)), "{lines:?}");
+        let (kept, line) = failed(&m);
+        assert_eq!(kept, first);
+        let text = format!("{text}; keeping the one before");
+        assert!(line.ends_with(&text), "{line}");
         assert_eq!(m.newest().unwrap().unwrap().0, first);
         assert_eq!(m.build(None).unwrap().0.last_log_id.unwrap().index, 3);
     }

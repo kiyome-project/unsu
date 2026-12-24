@@ -1271,12 +1271,15 @@ async fn a_user_save_is_a_file_of_mode_0600_open_at_its_start() {
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock());
     m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
-    let (mut file, len, index) = m.save_user().unwrap();
+    let (mut file, index) = m.save_user().unwrap();
     assert_eq!(pairs(tmp.path()), Vec::<String>::new());
     assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     let mut archive = Vec::new();
     std::io::Read::read_to_end(&mut file, &mut archive).unwrap();
-    assert_eq!((archive.len() as u64, index), (len, 2));
+    assert_eq!(
+        (archive.len() as u64, index),
+        (file.metadata().unwrap().len(), 2)
+    );
     assert_eq!(**restored(&archive).snapshot(), **m.reader().snapshot());
 }
 
@@ -1458,8 +1461,8 @@ async fn build_writes_the_checked_state_and_not_a_later_write() {
 
 // req: RFT-003, ARC-6
 #[tokio::test]
-async fn oversize_build_without_a_pair_before_is_an_error() {
-    // ruling: M4d-Q80: there is nothing to answer instead.
+async fn oversize_build_without_a_pair_before_answers_nothing_newer() {
+    // ruling: M4d-Q80 (amended)
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock()).with_snapshot_limits(RestoreLimits {
         archive: Limits {
@@ -1469,9 +1472,17 @@ async fn oversize_build_without_a_pair_before_is_an_error() {
         max_elements: 1,
     });
     m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
-    let err = m.build_snapshot().await.unwrap_err();
-    assert!(err.to_string().contains("over the save limit"), "{err}");
+    answers_nothing_newer(&mut m).await;
     assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+}
+
+/// A failed build of `m` answers a snapshot that openraft ignores: it is not newer than none.
+async fn answers_nothing_newer(m: &mut Machine) {
+    let snap = m.build_snapshot().await.unwrap();
+    assert_eq!(
+        (snap.meta.last_log_id, snapshot_bytes(snap)),
+        (None, vec![])
+    );
 }
 
 /// No peer: a network for one voter.
@@ -1637,13 +1648,63 @@ async fn a_build_that_cannot_write_answers_the_pair_before() {
 
 // req: RFT-003, FSM-2
 #[tokio::test]
-async fn a_build_that_cannot_write_without_a_pair_before_is_an_error() {
+async fn a_build_that_cannot_write_without_a_pair_before_answers_nothing_newer() {
+    // ruling: M4d-Q80 (amended): an error would stop Raft.
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock()).with_writer(Arc::new(FullDisk));
     m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
-    let err = m.build_snapshot().await.unwrap_err();
-    assert!(err.to_string().contains("no storage space"), "{err}");
+    answers_nothing_newer(&mut m).await;
     assert_eq!(pairs(tmp.path()), Vec::<String>::new());
+}
+
+// req: RFT-003, FSM-2
+#[tokio::test]
+async fn a_failed_build_that_cannot_be_discarded_is_an_error() {
+    // What is left of it could be served as a pair.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    m.apply(vec![membership(1), kv_set(2, "a")]).await.unwrap();
+    // The archive cannot take the name of a directory, which is not removed as a file.
+    std::fs::create_dir(tmp.path().join(format!("{:020}.snap", 1))).unwrap();
+    m.build_snapshot().await.unwrap_err();
+}
+
+// req: RFT-003, FSM-3
+#[tokio::test]
+async fn a_pair_with_a_state_this_version_refuses_is_kept_and_refuses_the_start() {
+    // ruling: M4d-Q93: its archive is whole, so it is no corrupt pair: an older version wrote it.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    for i in 1..=2 {
+        m.apply(vec![kv_set(i, "a")]).await.unwrap();
+        m.build_snapshot().await.unwrap();
+    }
+    drop(m);
+    let node = |name: &str, id: &str| RegisterRequest {
+        node: name.into(),
+        id: id.into(),
+        ..RegisterRequest::default()
+    };
+    let names = pairs(tmp.path());
+    let newest = names.iter().rfind(|n| n.ends_with(".snap")).unwrap();
+    let archive = archive_of(&[node("n1", "i1"), node("N1", "i2")]);
+    std::fs::write(tmp.path().join(newest), &archive).unwrap();
+    let limits = DEFAULT_RESTORE_LIMITS;
+    let refused = Machine::open(tmp.path(), limits, HaltCell::default(), clock());
+    let text = refused.map(drop).unwrap_err().to_string();
+    for part in [
+        newest
+            .strip_suffix(".snap")
+            .unwrap()
+            .trim_start_matches('0'),
+        "have names that differ only in case",
+        "an older version of unsu",
+        "reset the data directory",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    assert_eq!(pairs(tmp.path()), names);
+    assert_eq!(std::fs::read(tmp.path().join(newest)).unwrap(), archive);
 }
 
 /// Builds `m`'s kept capture and returns the snapshot's log index.
@@ -1857,20 +1918,25 @@ async fn an_archive_with_an_id_twice_or_folded_names_is_refused_at_apply() {
     }
 }
 
+/// A Consul archive of `records` with `Index` 30.
+fn archive_of(records: &[RegisterRequest]) -> Vec<u8> {
+    let mut bin = Vec::new();
+    kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
+    for record in records {
+        // `snapshot.md` §5: type 0 is Register.
+        kiyome_snapshot::StateBin::write_record(&mut bin, 0, &enc(record));
+    }
+    let meta =
+        kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
+    kiyome_snapshot::write_archive(Vec::new(), &meta, &bin, 0).unwrap()
+}
+
 /// An archive of `records` is refused with `text`.
 async fn refused_at_apply(records: [RegisterRequest; 2], text: &str) {
     // rulings: M4d-Q109, Q111: forced past the proposer's check, every server refuses it the same.
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock());
-    let mut bin = Vec::new();
-    kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
-    for record in records {
-        // `snapshot.md` §5: type 0 is Register.
-        kiyome_snapshot::StateBin::write_record(&mut bin, 0, &enc(&record));
-    }
-    let meta =
-        kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
-    let archive = kiyome_snapshot::write_archive(Vec::new(), &meta, &bin, 0).unwrap();
+    let archive = archive_of(&records);
     assert_eq!(m.check_user(&archive).unwrap_err().to_string(), text);
     m.apply(vec![membership(1), kv_set(2, "old")])
         .await
