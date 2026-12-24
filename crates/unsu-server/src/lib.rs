@@ -322,8 +322,9 @@
 //!     remove the server (`operator raft remove-peer`), take `bootstrap` or
 //!     `bootstrap_expect = 1` out of its config, move its data directory away and start it
 //!     again, so that it joins. The removal comes first: emptied but still a member under its
-//!     node ID, it could vote a second time in a term. With either key left in, it founds
-//!     a group of its own and does not join ("Group ID" below).
+//!     node ID, it could vote a second time in a term, and acknowledged writes can be lost (the
+//!     point on the same node ID in "Group ID" below). With either key left in, it founds a group
+//!     of its own and does not join.
 //!   - Only if it is the only server, or the others can never elect a leader again, give the
 //!     cluster up as a whole: stop every server, keep every data directory, start a new cluster
 //!     on empty ones, with `bootstrap` or `bootstrap_expect` set (without either it gets no
@@ -334,9 +335,9 @@
 //!   A server that has a snapshot but whose `raft.redb` holds no vote and no log (a deleted
 //!   file) refuses to start in the same way (M4d-Q113), and the same steps lead out. So does one
 //!   that has a group ID (`raft/group`) but no `raft.redb`, or, without `bootstrap = true`, one
-//!   that holds nothing: under its old node ID it has forgotten its vote. Never remove a single
-//!   file of `raft/`. Without a snapshot there is nothing to keep: once the server is removed from
-//!   the cluster, remove `raft/` as a whole and start it.
+//!   that holds nothing: under its old node ID it has forgotten its vote and the entries it had
+//!   confirmed. Never remove a single file of `raft/`. Without a snapshot there is nothing to
+//!   keep: once the server is removed from the cluster, remove `raft/` as a whole and start it.
 //! - **A data directory put back from a copy** (ruling M4d-Q113). Never put a copy of a server's
 //!   data directory (a file copy, a volume or VM snapshot) back while the cluster it belongs to
 //!   runs. It rolls the vote and the log back, which no Raft survives, and unsu cannot see it:
@@ -405,9 +406,13 @@
 //!     with a lower vote, and tells it nothing (M4d-Q96). If the leader it follows was a stray's
 //!     that is gone, it stays out until the live cluster's term is higher, or until its data
 //!     directory is emptied.
-//!   - The same node ID on an empty data directory *without* `bootstrap` can still vote twice in a
-//!     term, and its vote can help elect a server that lacks acknowledged writes. Give a rebuilt
-//!     server a new node ID, or remove it from Raft before it starts again.
+//!   - The same node ID on an empty data directory *without* `bootstrap` joins again: the leader
+//!     refills it, also one that ran on meanwhile (M4d-Q120). Only a WARN of openraft on that
+//!     leader, `follower log is reverted`, tells of it, and nothing does if a new one leads by
+//!     then. Still give a rebuilt server a new node ID, or remove it from Raft before it starts
+//!     again. It has forgotten its vote, so it can vote twice in a term. It has also forgotten the
+//!     entries it had confirmed: if the leader dies before the refill, the others can elect a
+//!     server that lacks acknowledged writes.
 //!   - A group formed by `bootstrap_expect` has no ID until its first leader's entry is applied,
 //!     which needs only a quorum.
 //!   - A leader that lost its `raft/group` file leads without an ID, and adds no server that has
