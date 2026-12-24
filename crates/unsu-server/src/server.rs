@@ -1457,6 +1457,33 @@ impl Server {
         self.0.autopilot_kick.notify_one();
     }
 
+    /// Says what the operator has to know when [`Server::removed`] was false: a leader stops
+    /// sending to a server that it has removed, but the entry often does not reach that server.
+    pub(crate) fn log_unseen_removal(&self) {
+        let (leads, alone) = {
+            let m = self.0.raft.metrics();
+            let m = m.borrow();
+            let mut voters = m.membership_config.membership().voter_ids();
+            (m.state == ServerState::Leader, voters.all(|v| v == m.id))
+        };
+        if alone {
+            return; // Nobody could remove it.
+        }
+        let late = 4 * raft_timings(&self.0.config).0.heartbeat_ms;
+        // unsu texts
+        if leads || self.contact_age() < Duration::from_millis(late) {
+            tracing::warn!(
+                "this server has left, but is probably still in the Raft configuration: ask \
+                 another server (operator raft list-peers) before its data is deleted"
+            );
+        } else {
+            tracing::info!(
+                "this server cannot tell whether it is out of the Raft configuration: ask another \
+                 server (operator raft list-peers) before its data is deleted"
+            );
+        }
+    }
+
     /// Waits for the end of a leadership transfer (ruling M4d-Q82) and for the membership lock,
     /// then runs `make`'s check and its change under it; `None` changes nothing. The wait for
     /// the lock counts toward the propose timeout (ruling M4d-Q61), the one for the transfer

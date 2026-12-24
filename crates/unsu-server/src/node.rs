@@ -397,11 +397,7 @@ impl<T: Transport> ServerNode<T> {
             log("leave".into());
             let removed = self.0.server.removed().await;
             if !removed {
-                // The entry that removes it may never reach it. unsu text
-                warn!(
-                    "this server has not seen its removal from the Raft configuration: ask another \
-                     server (operator raft list-peers) before its data is deleted"
-                );
+                self.0.server.log_unseen_removal();
             }
             log(if removed { "removed" } else { "still a member" }.into());
         }

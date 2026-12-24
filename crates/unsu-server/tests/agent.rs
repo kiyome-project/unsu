@@ -21,6 +21,7 @@ use support::{
     rpc, sim, snapshot_call, snapshot_header, transfer_leader, wait_until, within,
 };
 use tokio::time::Instant;
+use tracing::Level;
 use unsu_rpc::NO_LEADER;
 use unsu_state::KvRead as _;
 use unsu_structs::{DirEntry, KVSRequest, KeyRequest};
@@ -36,6 +37,11 @@ const DRAIN: Duration = Duration::from_secs(5);
 const HELD: Duration = Duration::from_millis(14_500);
 
 type Steps = Arc<Mutex<Vec<String>>>;
+
+/// How many WARN and INFO lines say that a leave has not seen its removal.
+fn unseen(logs: &support::capture::Logs) -> [usize; 2] {
+    [Level::WARN, Level::INFO].map(|l| logs.count(l, "operator raft list-peers"))
+}
 
 fn nodes(n: usize) -> NodeOpts {
     NodeOpts {
@@ -273,6 +279,7 @@ fn shutdown_leaves_the_pool() -> Result {
         let mut sim = sim(120);
         // Four, so that dead-server cleanup removes one at once, as in config.md §9.9.
         let c = Cluster::start_nodes(&mut sim, &nodes(4));
+        let logs = support::capture::Logs::default();
         sim.client("test", async move {
             let (l, followers) = up(&c).await?;
             let f = followers[0];
@@ -302,8 +309,32 @@ fn shutdown_leaves_the_pool() -> Result {
             c.propose(&rest, kv_set("after", b"v".to_vec())).await?;
             Ok(())
         });
-        sim.run()?;
+        tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+        // Its leader stops sending to a server once it has removed it: no reason for a WARN.
+        assert_eq!(unseen(&logs), [0, usize::from(leave)]);
     }
+    Ok(())
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_leave_whose_removal_cannot_commit_warns() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &nodes(3));
+    let logs = support::capture::Logs::default();
+    sim.client("test", async move {
+        let (l, followers) = up(&c).await?;
+        let (f, cut) = (followers[0], followers[1]);
+        // The leader has a majority with the leaving server, and none without it.
+        isolate(cut, &[l, f]);
+        let (steps, ended) = stop(&c, f, true);
+        ended.await?;
+        assert!(has(&steps, "still a member"), "{steps:?}");
+        assert!(!gone(&c, &[l], f));
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    assert_eq!(unseen(&logs), [1, 0]);
     Ok(())
 }
 
@@ -698,9 +729,7 @@ fn a_server_that_nobody_can_remove_does_not_wait() -> Result {
             Ok(())
         });
         tracing::subscriber::with_default(logs.clone(), || sim.run())?;
-        let lines = logs.lines();
-        let warned = lines.iter().any(|l| l.contains("not seen its removal"));
-        assert_eq!(warned, last == "still a member", "{lines:?}");
+        assert_eq!(unseen(&logs), [0, 0]);
     }
     Ok(())
 }
@@ -709,6 +738,7 @@ fn a_server_that_nobody_can_remove_does_not_wait() -> Result {
 #[test]
 fn a_leader_that_cannot_hand_over_leaves_after_the_bound() -> Result {
     let mut sim = sim(120);
+    let logs = support::capture::Logs::default();
     let c = Cluster::start_nodes(&mut sim, &nodes(3));
     sim.client("test", async move {
         let (l, others) = up(&c).await?;
@@ -733,7 +763,10 @@ fn a_leader_that_cannot_hand_over_leaves_after_the_bound() -> Result {
         assert!(snap.kv_get("before").0.is_some());
         Ok(())
     });
-    sim.run()
+    tracing::subscriber::with_default(logs.clone(), || sim.run())?;
+    // It still led the others when it went.
+    assert_eq!(unseen(&logs), [1, 0]);
+    Ok(())
 }
 
 // req: RFT-004, FSM-2

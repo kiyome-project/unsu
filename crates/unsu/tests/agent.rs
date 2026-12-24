@@ -359,8 +359,8 @@ fn leave_settings_make_sigterm_leave() {
             log.contains("the server has stopped after a leave"),
             "{log}"
         );
-        // Nobody removes the only voter, so the last line must not say that it is out.
-        assert!(log.contains("not seen its removal"), "{log}");
+        // Nobody could remove the only voter: nothing to look at.
+        assert!(!log.contains("Raft configuration"), "{log}");
         assert_eq!(entries(tmp.path()).len(), 0);
     }
 }

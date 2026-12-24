@@ -1357,11 +1357,21 @@ pub mod capture {
     use tracing::{Event, Level, Metadata, Subscriber};
 
     #[derive(Clone, Default)]
-    pub struct Logs(Arc<Mutex<Vec<String>>>);
+    pub struct Logs(Arc<Mutex<Vec<(Level, String)>>>);
 
     impl Logs {
         pub fn lines(&self) -> Vec<String> {
-            self.0.lock().unwrap().clone()
+            let lines = self.0.lock().unwrap();
+            lines.iter().map(|(_, l)| l.clone()).collect()
+        }
+
+        /// How many events at `level` contain `text`.
+        pub fn count(&self, level: Level, text: &str) -> usize {
+            let lines = self.0.lock().unwrap();
+            let found = lines
+                .iter()
+                .filter(|(l, t)| *l == level && t.contains(text));
+            found.count()
         }
     }
 
@@ -1389,7 +1399,7 @@ pub mod capture {
         fn event(&self, e: &Event<'_>) {
             let mut line = Line(String::new());
             e.record(&mut line);
-            self.0.lock().unwrap().push(line.0);
+            self.0.lock().unwrap().push((*e.metadata().level(), line.0));
         }
         fn enter(&self, _: &Id) {}
         fn exit(&self, _: &Id) {}
