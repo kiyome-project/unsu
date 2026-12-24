@@ -294,7 +294,7 @@ mod tests {
             ("--encrypt:c2Vj", "-encrypt"),
             ("--encryptc2Vj", "-encrypt…"),
             ("--encrypt-c2Vj=", "-encrypt…"),
-            ("--encryp", "-encryp"),
+            ("--encode", "-encode"),
         ] {
             assert_eq!(
                 flag_error_text(&clap_error(&[flag])),
