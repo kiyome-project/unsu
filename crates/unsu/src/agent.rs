@@ -665,7 +665,8 @@ mod tests {
         assert!(!leaves(&cfg, Signal::Hangup));
         // The defaults of a server (config.md §9.2).
         let cfg = config(&["-dev"]);
-        assert!(!leaves(&cfg, Signal::Terminate) && !leaves(&cfg, Signal::Interrupt));
+        assert!(!leaves(&cfg, Signal::Terminate));
+        assert!(!leaves(&cfg, Signal::Interrupt));
     }
 
     // req: CLI-002
@@ -960,7 +961,6 @@ mod tests {
         assert!(!path.exists());
     }
 
-    // req: SEC-004
     // req: RFT-004
     #[test]
     fn a_panic_of_the_main_thread_ends_with_exit_1() {
@@ -975,6 +975,7 @@ mod tests {
         );
     }
 
+    // req: SEC-004
     #[test]
     fn a_key_that_others_can_read_is_warned_about() {
         const KEY: &str = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=";
@@ -1026,10 +1027,8 @@ mod tests {
             let warned: Vec<&str> = log.lines().filter(|l| l.contains(" WARN ")).collect();
             assert_eq!(warned.len(), want.len(), "{args:?}: {log}");
             for (l, want) in warned.iter().zip(*want) {
-                assert!(
-                    l.contains(want) && l.contains("every user of this host"),
-                    "{l}"
-                );
+                assert!(l.contains(want), "{l}");
+                assert!(l.contains("every user of this host"), "{l}");
             }
             assert!(!log.contains(&KEY[..40]), "{log}");
         }
