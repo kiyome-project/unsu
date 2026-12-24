@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write as _};
 use std::net::SocketAddr;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -420,28 +420,66 @@ fn keep_node_id(data_dir: &Path, opts: &ServerOptions, raft_data: bool) -> Resul
     Ok(())
 }
 
-/// Writes `bytes` to `file` (mode 0600) aside, as `<file>.tmp`, and renames it, so a crash never
-/// leaves a short file; the caller syncs the directory.
+/// Writes `bytes` to `file` (mode 0600) aside, as a new `<file>.tmp` (never an existing file or a
+/// symlink), and renames it, so a crash never leaves a short file; the caller syncs the directory.
+/// On an error the temporary file is removed.
 pub(crate) fn write_aside(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    let tmp = file.with_extension("tmp");
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    fs::rename(&tmp, file)
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = Path::new(&tmp);
+    let create = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(tmp)
+    };
+    // A stale temporary file (or a symlink) is removed once: `mode` applies only on creation,
+    // and `create_new` never follows a symlink.
+    let mut f = match create() {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            fs::remove_file(tmp)?;
+            create()?
+        }
+        other => other?,
+    };
+    let written = f
+        .write_all(bytes)
+        .and_then(|()| f.sync_all())
+        .and_then(|()| fs::rename(tmp, file));
+    if written.is_err() {
+        // Best effort: the error that matters is the write's.
+        let _ = fs::remove_file(tmp);
+    }
+    written
 }
 
 /// Creates `dir` and its missing parents with mode 0700: the Raft log holds user archives, CA
-/// key included, as the snapshot files do (SEC-004, final review M6). An existing one is kept.
+/// key included, as the snapshot files do (SEC-004, final review M6). An existing `dir` is
+/// tightened to that mode; a symlink is refused, so no mode change reaches its target.
 pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(dir)
+        .create(dir)?;
+    let meta = fs::symlink_metadata(dir)?;
+    if meta.file_type().is_symlink() {
+        // unsu text
+        return Err(io::Error::other(format!(
+            "{} is a symlink: make it a directory owned by this user",
+            dir.display()
+        )));
+    }
+    if meta.permissions().mode() & 0o077 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
+            // unsu text
+            io::Error::new(
+                e.kind(),
+                format!("{}: cannot set mode 0700: {e}", dir.display()),
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// The dialer of outgoing Raft connections.
@@ -1494,6 +1532,52 @@ mod tests {
         Cluster, Opts, PORT, addr, config, env, heal, install, isolate, kv_set, read_all, sim,
         wait_until,
     };
+
+    fn mode(path: &Path) -> u32 {
+        fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_file_is_written_aside_without_following_a_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let elsewhere = tmp.path().join("elsewhere");
+        fs::write(&elsewhere, "untouched").unwrap();
+        for name in ["node-id", "group"] {
+            let file = tmp.path().join(name);
+            let aside = tmp.path().join(format!("{name}.tmp"));
+            std::os::unix::fs::symlink(&elsewhere, &aside).unwrap();
+            write_aside(&file, b"first").unwrap();
+            assert_eq!(fs::read(&elsewhere).unwrap(), b"untouched");
+            assert!(!file.is_symlink());
+            // Left by a crash, with a mode of its own.
+            fs::write(&aside, "stale").unwrap();
+            fs::set_permissions(&aside, fs::Permissions::from_mode(0o644)).unwrap();
+            write_aside(&file, b"second").unwrap();
+            assert_eq!(fs::read(&file).unwrap(), b"second");
+            assert_eq!(mode(&file), 0o600);
+            assert!(!aside.exists());
+        }
+    }
+
+    // req: SEC-004
+    #[test]
+    fn an_existing_raft_directory_is_tightened() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [raft, target, link] = ["raft", "target", "link"].map(|n| tmp.path().join(n));
+        for dir in [&raft, &target] {
+            fs::create_dir(dir).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        drop(open_log(&raft).unwrap());
+        assert_eq!(mode(&raft), 0o700);
+        // As for `serf/`: no mode change reaches the target of a link.
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let e = open_log(&link).err().unwrap();
+        assert!(e.to_string().contains("is a symlink"), "{e}");
+        assert_eq!(mode(&target), 0o755);
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    }
 
     // req: RFT-003, FSM-3
     #[test]

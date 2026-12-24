@@ -5,9 +5,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -27,7 +26,7 @@ use unsu_config::{Config, Secret};
 use zeroize::Zeroizing;
 
 use crate::group::UNSET;
-use crate::server::{StartError, private_dir};
+use crate::server::{StartError, private_dir, write_aside};
 
 /// The Serf tag that carries the unsu version on every unsu server (ruling M4d-Q10).
 pub const UNSU_TAG: &str = "unsu"; // ruling: M4d-Q10
@@ -726,7 +725,8 @@ async fn leave<T: Transport>(p: &Pool<T>, name: &str) {
 fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(), StartError> {
     let dir = cfg.snapshot_path.as_deref().or(cfg.keyring_path.as_deref());
     if let Some(dir) = dir.and_then(Path::parent) {
-        serf_dir(dir)?;
+        // `serf/`, mode 0700 (config.md §9.6).
+        private_dir(dir).map_err(gossip)?;
     }
     let Some(path) = cfg.keyring_path.as_deref() else {
         return Ok(());
@@ -755,64 +755,16 @@ fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(),
     Ok(())
 }
 
-/// Makes `dir` (`serf/`) with mode 0700 (`config.md` §9.6), or tightens an existing one. A
-/// symlink is refused, so no mode change reaches its target.
-fn serf_dir(dir: &Path) -> Result<(), StartError> {
-    private_dir(dir)?;
-    let meta = fs::symlink_metadata(dir)?;
-    if meta.file_type().is_symlink() {
-        // unsu text
-        return Err(StartError::Gossip(format!(
-            "{} is a symlink: make it a directory owned by this user",
-            dir.display()
-        )));
-    }
-    // An existing directory keeps its mode, so a wider one is tightened.
-    if meta.permissions().mode() & 0o077 != 0 {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
-            // unsu text
-            StartError::Gossip(format!("{}: cannot set mode 0700: {e}", dir.display()))
-        })?;
-    }
-    Ok(())
-}
-
 /// Writes `["<key>"]` on one line without a newline, mode 0600, as Consul's first start does
-/// (`gossip.md` §8.5, `config.md` §9.6; ruling M4d-Q32), as kiyome's `write_keyring_file` does:
-/// a new `<path>.tmp` (never an existing file or a symlink), synced, renamed over `path`, then
-/// the directory synced. On an error before the rename the temporary file is removed.
+/// (`gossip.md` §8.5, `config.md` §9.6; ruling M4d-Q32), through [`write_aside`], then syncs the
+/// directory.
 fn write_first_keyring(path: &Path, key: &str) -> io::Result<()> {
     // Standard base64 needs no JSON escape; one buffer, sized up front, so no unzeroized copy.
     let mut body = Zeroizing::new(String::with_capacity(key.len() + 4));
     body.push_str("[\"");
     body.push_str(key);
     body.push_str("\"]");
-    let tmp = path.with_extension("keyring.tmp");
-    let create = || {
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-    };
-    // A stale temporary file (or a symlink) is removed once: `mode` applies only on creation,
-    // and `create_new` never follows a symlink.
-    let mut f = match create() {
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            fs::remove_file(&tmp)?;
-            create()?
-        }
-        other => other?,
-    };
-    let written = f
-        .write_all(body.as_bytes())
-        .and_then(|()| f.sync_all())
-        .and_then(|()| fs::rename(&tmp, path));
-    if let Err(e) = written {
-        // Best effort: the error that matters is the write's.
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
+    write_aside(path, body.as_bytes())?;
     if let Some(dir) = path.parent() {
         fs::File::open(dir)?.sync_all()?;
     }
@@ -892,6 +844,8 @@ async fn drain(mut rx: EventStream, stop: CancellationToken) {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use std::time::Duration;
 
     use kiyome_gossip::internals::serf::{Serf, SerfDelegate, encode_tags};
@@ -1147,21 +1101,21 @@ mod tests {
 
     // req: SEC-004
     #[test]
-    fn a_symlinked_serf_dir_is_refused_and_its_target_kept() {
+    fn a_symlinked_private_dir_is_refused_and_its_target_kept() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("target");
         fs::create_dir(&target).unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
         let serf = dir.path().join("serf");
         std::os::unix::fs::symlink(&target, &serf).unwrap();
-        let e = serf_dir(&serf).unwrap_err();
+        let e = private_dir(&serf).unwrap_err();
         assert!(e.to_string().contains("is a symlink"), "{e}");
         assert_eq!(mode(&target), 0o755);
         // A real directory that is too wide is tightened.
         let real = dir.path().join("real");
         fs::create_dir(&real).unwrap();
         fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
-        serf_dir(&real).unwrap();
+        private_dir(&real).unwrap();
         assert_eq!(mode(&real), 0o700);
     }
 
