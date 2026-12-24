@@ -398,7 +398,7 @@ impl Machine {
                 other => other,
             };
             let Err(e) = &loaded else { break };
-            tracing::error!("snapshot pair {n} not loaded: {e}"); // unsu text
+            tracing::error!("snapshot pair {n} not loaded: {:?}", logged(&e.to_string())); // unsu text
             skipped.push((n, is_corrupt(e)));
         }
         loaded?;

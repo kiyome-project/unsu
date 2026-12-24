@@ -21,7 +21,7 @@ use crate::health;
 use crate::join::retry_join;
 use crate::leader::{LeaderCtx, LeaderState, Members, REVOKE_GRACE, leader_loop};
 use crate::propose::ProposeError;
-use crate::raft::HaltCell;
+use crate::raft::{HaltCell, logged};
 use crate::server::{Bootstrap, Server, ServerOptions, StartError, stopped};
 
 /// How long each supervisor step of [`ServerNode::shutdown`] waits (unsu value): one second
@@ -119,7 +119,8 @@ fn fatal_on_stop(
     let tx = Arc::clone(&fatal);
     drop(root.spawn(|stop| async move {
         let report = |why: String| {
-            error!("{why}");
+            // It can quote an entry or a snapshot of a peer.
+            error!("{:?}", logged(&why));
             report(&tx, why);
         };
         let ended = raft.wait_for(|m| m.running_state.is_err());

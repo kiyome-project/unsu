@@ -662,7 +662,7 @@ fn refused(prefix: &str, e: ProposeError) -> Refusal {
         // Final review m2: a halt reason or a Raft error can carry paths and I/O errors, so the
         // client gets a fixed text and the log the detail.
         ProposeError::Halted(_) | ProposeError::Raft(_) => {
-            tracing::warn!("write refused: {e}");
+            tracing::warn!("write refused: {:?}", crate::raft::logged(&e.to_string()));
             // unsu text
             let text = if matches!(e, ProposeError::Halted(_)) {
                 "internal error: the server cannot apply writes"

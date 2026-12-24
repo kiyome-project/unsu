@@ -502,7 +502,7 @@ pub(crate) fn name_group(
     let missing = nodes.iter().filter(|(id, _)| **id != me && !alive(**id));
     let missing = missing.map(|(id, node)| {
         let known = servers_of(*id, members, dc).next();
-        known.map_or_else(|| node.addr.clone(), |(m, _)| format!("{:?}", m.name))
+        format!("{:?}", known.map_or(&node.addr, |(m, _)| &m.name))
     });
     let missing = missing.collect::<Vec<_>>().join(", ");
     if missing.is_empty() {

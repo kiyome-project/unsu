@@ -24,7 +24,7 @@ use unsu_structs::go::quote;
 use unsu_structs::{SnapshotRequest, SnapshotResponse};
 
 use crate::forward::{Leader, Peer};
-use crate::raft::{MachineError, RESTORE_PART};
+use crate::raft::{MachineError, RESTORE_PART, logged};
 use crate::{RestoreError, Server};
 
 // rpc.md §6: `Op` 0 saves, 1 restores.
@@ -75,7 +75,7 @@ pub(crate) async fn serve_snapshot(server: Server, conn: Conn<Route>) {
         Err(_) => Err("no header within the client timeout".to_owned()),
     };
     if let Err(why) = outcome {
-        tracing::debug!("snapshot connection from {}: {why}", conn.peer);
+        tracing::debug!("snapshot connection from {}: {:?}", conn.peer, logged(&why));
     }
 }
 

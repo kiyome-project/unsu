@@ -18,6 +18,7 @@ use crate::Server;
 use crate::endpoints::{autopilot_defaults, entry};
 use crate::health::{HealthState, SerfState, ServerHealth, serf_state};
 use crate::leader::Members;
+use crate::raft::logged;
 use crate::reconcile::{ServerMember, server_member};
 
 /// How often autopilot promotes and prunes (`server.md` §10, the membership interval).
@@ -202,7 +203,7 @@ pub(crate) async fn run(
             let began = clock.monotonic();
             if let Err(e) = server.finish_joint().await {
                 // unsu text
-                warn!(error = %e, "failed to finish a membership change");
+                warn!(error = ?logged(&e.to_string()), "failed to finish a membership change");
             }
             promote(&server, &*lan, &*clock, started).await;
             prune(&server, &*lan, Steps::All).await;
@@ -269,14 +270,14 @@ async fn promote(server: &Server, lan: &dyn Members, clock: &dyn Clock, started:
         let due = due_now(server, lan, clock, started).into_iter();
         due.map(|s| {
             let id = uuid::Uuid::from_u128(s.id);
-            info!(id = %id, name = %s.name, address = %s.addr, "Promoting server"); // server.md §9.5
+            info!(id = %id, name = ?logged(&s.name), address = ?logged(&s.addr), "Promoting server"); // server.md §9.5
             (s.id, s.addr)
         })
         .collect()
     };
     if let Err(e) = server.promote(judged).await {
         // unsu text
-        warn!(error = %e, "failed to promote servers");
+        warn!(error = ?logged(&e.to_string()), "failed to promote servers");
     }
 }
 
@@ -339,18 +340,18 @@ async fn prune(server: &Server, lan: &dyn Members, steps: Steps) {
         };
         let id = uuid::Uuid::from_u128(s.id);
         // server.md §9.6
-        info!(id = %id, name = %s.name, address = %s.addr, "Attempting removal of failed server node");
+        info!(id = %id, name = ?logged(&s.name), address = ?logged(&s.addr), "Attempting removal of failed server node");
         if matches!(s.serf, SerfState::Failed | SerfState::Left)
             && server.may_force_out(&lan.members(), &s.name)
             && let Err(e) = lan.force_leave(&s.name).await
         {
             // unsu text
-            warn!(name = %s.name, error = %e, "failed to force the dead server out");
+            warn!(name = ?logged(&s.name), error = ?logged(&e.to_string()), "failed to force the dead server out");
         }
         let still = || dead_now(server, lan, steps).1.remove.contains(&s.id);
         if let Err(e) = server.remove_server_if(s.id, still).await {
             // unsu text
-            warn!(id = %id, error = %e, "failed to remove the dead server");
+            warn!(id = %id, error = ?logged(&e.to_string()), "failed to remove the dead server");
             return;
         }
     }

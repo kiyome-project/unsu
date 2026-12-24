@@ -25,7 +25,7 @@ use unsu_rpc::{
 use crate::Server;
 use crate::group::{GroupFile, follows_member, is_voter, serves};
 use crate::grpc_conn::serve_grpc;
-use crate::raft::{Machine, TypeConfig, UNSU_RAFT_FRAME};
+use crate::raft::{Machine, TypeConfig, UNSU_RAFT_FRAME, logged};
 use crate::server::Inner;
 use crate::snapshot_conn::serve_snapshot;
 
@@ -132,13 +132,14 @@ impl Handler<Route> for Serving {
                 cfg.draining = Some(conn.draining.clone());
                 let router = RpcRouter(Endpoint(self.server.clone()));
                 if let Err(e) = serve_session(conn.io, conn.peer, router, cfg).await {
-                    tracing::debug!("RPC session from {}: {e}", conn.peer);
+                    let e = logged(&e.to_string());
+                    tracing::debug!("RPC session from {}: {e:?}", conn.peer);
                 }
             }
             Route::Raft => {
                 let peer = conn.peer;
                 if let Err(why) = self.raft(conn).await {
-                    tracing::debug!("Raft connection from {peer}: {why}");
+                    tracing::debug!("Raft connection from {peer}: {:?}", logged(&why));
                 }
             }
             Route::Snapshot | Route::ForwardedSnapshot => {
