@@ -16,13 +16,14 @@ use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
 use kiyome_xtask::fixtures::Scenario;
 use regex::Regex;
-use serde::de::IgnoredAny;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::Value;
 use tokio::task::JoinHandle;
 use tower::ServiceExt as _;
 use unsu_http::{Api, ConnInfo, router};
 use unsu_server::Server;
-use unsu_structs::RegisterRequest;
+use unsu_structs::go::Bytes as GoBytes;
+use unsu_structs::{DirEntry, KVSRequest, RegisterRequest};
 
 #[path = "../../../unsu-server/tests/support/mod.rs"]
 pub mod support;
@@ -134,9 +135,30 @@ pub async fn register(server: &Server, body: Value) {
     let mut r: RegisterRequest = serde_json::from_value(body).unwrap();
     r.datacenter = "unsu-ref".into();
     let request = unsu_rpc::Request::CatalogRegister(Box::new(r));
+    call::<IgnoredAny>(server, request).await;
+}
+
+/// The server's answer to `request`.
+pub async fn call<T: DeserializeOwned>(server: &Server, request: unsu_rpc::Request) -> T {
     let client = "127.0.0.1:40000".parse().unwrap();
-    let done = server.call::<IgnoredAny>(request, client).await;
-    done.unwrap();
+    server.call(request, client).await.unwrap()
+}
+
+/// Sets `key`; an empty value is stored as nil (snapshot.md §8.3, type 2).
+pub async fn put(server: &Server, key: &str, flags: u64, value: &[u8]) {
+    let dir_ent = DirEntry {
+        key: key.into(),
+        flags,
+        value: (!value.is_empty()).then(|| GoBytes(value.to_vec())),
+        ..DirEntry::default()
+    };
+    let request = unsu_rpc::Request::KvsApply(Box::new(KVSRequest {
+        datacenter: "unsu-ref".into(),
+        op: "set".into(),
+        dir_ent,
+        ..KVSRequest::default()
+    }));
+    call::<bool>(server, request).await;
 }
 
 /// Registers the bodies of these steps of `scenario`.
@@ -228,6 +250,13 @@ pub struct Step {
 }
 
 impl Step {
+    /// With the captured `value` for `${name}` in the path.
+    #[must_use]
+    pub fn with(mut self, name: &str, value: &str) -> Self {
+        self.path = self.path.replace(&format!("${{{name}}}"), value);
+        self
+    }
+
     pub fn request(&self) -> Request<Body> {
         let mut r = request(&self.method, &self.path);
         r.headers_mut().extend(self.headers.clone());
@@ -329,8 +358,12 @@ pub fn assert_step(step: &Step, status: StatusCode, headers: &HeaderMap, body: &
 /// Sends each step of `scenario` named in `steps` and compares its answer.
 pub async fn assert_steps(app: &Router, scenario: &str, steps: &[&str]) {
     for step in steps {
-        let step = recorded(scenario, step);
-        let a = send(app, step.request()).await;
-        assert_step(&step, a.status, &a.headers, &a.body);
+        assert_answer(app, &recorded(scenario, step)).await;
     }
+}
+
+/// Sends `step` and compares its answer.
+pub async fn assert_answer(app: &Router, step: &Step) {
+    let a = send(app, step.request()).await;
+    assert_step(step, a.status, &a.headers, &a.body);
 }

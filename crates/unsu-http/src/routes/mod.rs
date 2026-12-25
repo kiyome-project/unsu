@@ -1,7 +1,10 @@
 //! The routes, one file for each group.
 
 mod catalog;
+mod coordinate;
 mod health;
+mod kv;
+mod session;
 mod status;
 
 use axum::extract::State;
@@ -30,6 +33,9 @@ pub(crate) fn router() -> Router<Api> {
         .merge(status::router())
         .merge(catalog::router())
         .merge(health::router())
+        .merge(kv::router())
+        .merge(session::router())
+        .merge(coordinate::router())
 }
 
 /// `X-Cache` for `?cached`, on the routes that send it; an error has none (http-api.md §9.5).

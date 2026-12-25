@@ -7,10 +7,15 @@ mod common;
 use std::time::Duration;
 
 use axum::http::{HeaderValue, Uri, header};
-use common::support::{Cluster, Opts, host, isolate, kv_set, sim, wait_until, within};
-use common::{Answer, DC, Host, Three, blocked, get, on_host, on_three, register, request, send};
+use common::support::{
+    Cluster, Opts, coordinate_batch, host, isolate, kv_set, sim, wait_until, within,
+};
+use common::{
+    Answer, DC, Host, Three, blocked, get, on_host, on_three, put, register, request, send,
+};
 use serde_json::{Value, json};
 use tokio::time::Instant;
+use unsu_structs::CoordinateCoordinate;
 
 const NODES: &str = "/v1/catalog/nodes";
 const WEB: &str = "/v1/health/service/web";
@@ -502,6 +507,107 @@ fn errors_carry_the_headers_of_their_kind() {
                     assert_eq!(a.header("x-consul-effective-consistency"), None);
                 }
             }
+        }
+    });
+}
+
+/// The reads of the server that have no bound and name no consistency.
+const PLAIN: [&str; 8] = [
+    "/v1/kv/a",
+    "/v1/kv/?recurse",
+    "/v1/kv/?keys",
+    "/v1/session/list",
+    "/v1/session/info/00000000-0000-4000-8000-0000000000ff",
+    "/v1/session/node/ext-1",
+    "/v1/coordinate/nodes",
+    "/v1/coordinate/node/ext-1",
+];
+
+/// Each of [`PLAIN`] is a 200 after this.
+async fn with_plain(host: &Host) {
+    register(&host.server, web("ext-1")).await;
+    put(&host.server, "a", 0, b"old").await;
+    let coord = CoordinateCoordinate {
+        vec: Some(vec![0.0; 8]),
+        ..CoordinateCoordinate::default()
+    };
+    let entry = coordinate_batch(&[("ext-1", coord)]);
+    host.server.propose(entry).await.unwrap();
+}
+
+fn with_query(path: &str, query: &str) -> String {
+    let separator = if path.contains('?') { '&' } else { '?' };
+    format!("{path}{separator}{query}")
+}
+
+// req: API-004, API-006
+#[test]
+fn plain_reads_name_no_consistency() {
+    on_three("", async |t| {
+        with_plain(&t.leader).await;
+        t.converged().await;
+        for host in [&t.leader, &t.follower] {
+            for path in PLAIN {
+                // `pretty`: a default read.
+                for mode in [
+                    "pretty",
+                    "stale",
+                    "consistent",
+                    "cached",
+                    "index=1&wait=10ms",
+                ] {
+                    let path = with_query(path, mode);
+                    let a = ok(host, &path).await;
+                    // http-api.md §3.2.
+                    for header in ["x-consul-effective-consistency", "x-cache"] {
+                        assert_eq!(a.header(header), None, "{path}");
+                    }
+                    assert_eq!(backend(&a), ("blocking-query", "true"), "{path}");
+                }
+            }
+            let a = ok(host, "/v1/coordinate/datacenters?cached").await;
+            assert_eq!(a.header("x-cache"), None);
+        }
+    });
+}
+
+// req: API-006
+#[test]
+fn max_stale_and_discovery_max_stale_are_ignored() {
+    on_three("discovery_max_stale = \"1ns\"\n", async |t| {
+        with_plain(&t.leader).await;
+        t.converged().await;
+        // ruling: M5-Q9: the leader answers a default read, on the follower too.
+        put(&t.leader.server, "a", 0, b"new").await;
+        assert_eq!(ok(&t.follower, "/v1/kv/a?raw").await.text(), "new");
+        t.converged().await;
+
+        let [leader, follower, third] = t.numbers;
+        isolate(follower, &[leader, third]);
+        no_leader(&t.follower).await;
+        put(&t.leader.server, "a", 0, b"newer").await;
+        for path in PLAIN {
+            let a = ok(&t.follower, &with_query(path, "stale&max_stale=1ns")).await;
+            assert!(contact(&a) > 0, "{path}");
+            let a = get(&t.follower.app, path).await;
+            assert_eq!((a.status.as_u16(), a.text()), (500, "No cluster leader"));
+        }
+        let a = ok(&t.follower, "/v1/kv/a?raw&max_stale=1ns").await;
+        assert_eq!(a.text(), "new");
+    });
+}
+
+// req: API-003, API-004
+#[test]
+fn session_and_coordinate_errors_carry_an_index() {
+    on_host("", async |host| {
+        for path in PLAIN {
+            // http-api.md §9.6.
+            let index = (!path.starts_with("/v1/kv/")).then_some("1");
+            let a = get(&host.app, &with_query(path, "dc=nope")).await;
+            let text = "No path to datacenter";
+            assert_eq!((a.status.as_u16(), a.text()), (500, text), "{path}");
+            assert_eq!(a.header("x-consul-index"), index, "{path}");
         }
     });
 }

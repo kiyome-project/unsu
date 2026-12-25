@@ -66,10 +66,8 @@ pub(crate) enum Kind {
     Catalog,
     /// `health/service`.
     Service,
-    #[allow(dead_code, reason = "Task 7")]
     Kv,
     /// Session and coordinate.
-    #[allow(dead_code, reason = "Task 7")]
     Plain,
 }
 

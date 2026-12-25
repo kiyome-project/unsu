@@ -1,6 +1,8 @@
 //! What every route shares: the checks of `Host` and the path, methods, the standard headers,
 //! `?pretty`, compression and `response_headers`.
 
+use std::io;
+
 use axum::Router;
 use axum::body::{Bytes, HttpBody as _, to_bytes};
 use axum::extract::Request;
@@ -12,6 +14,7 @@ use axum::routing::MethodRouter;
 use kiyome_http::{Coding, indent};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde::Serialize;
+use serde_json::ser::{CompactFormatter, Formatter, Serializer};
 use tokio::sync::Semaphore;
 use unsu_config::{Config, HttpConfig};
 
@@ -20,13 +23,30 @@ use crate::params::{Query, decode};
 
 /// 200 with `body` as JSON (http-api.md §3.1).
 pub(crate) fn json<T: Serialize>(body: &T) -> Response {
-    match serde_json::to_vec(body) {
-        Ok(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
+    let mut out = Vec::new();
+    let mut encoder = Serializer::with_formatter(&mut out, Numbers);
+    match body.serialize(&mut encoder) {
+        Ok(()) => ([(header::CONTENT_TYPE, "application/json")], out).into_response(),
         // unsu text
         Err(_) => text(
             StatusCode::INTERNAL_SERVER_ERROR,
             "unsu: cannot encode the answer",
         ),
+    }
+}
+
+/// JSON whose floats are written as recorded, `0` and `0.0001`, where `serde_json` writes `0.0`
+/// (http-api.md §7.1; `fixtures/api/recorded-server/coordinate.json`).
+struct Numbers;
+
+impl Formatter for Numbers {
+    fn write_f64<W: ?Sized + io::Write>(&mut self, out: &mut W, value: f64) -> io::Result<()> {
+        // unsu value: outside this range `Display` would write up to 300 zeros.
+        if value == 0.0 || (1e-6..1e21).contains(&value.abs()) {
+            write!(out, "{value}")
+        } else {
+            CompactFormatter.write_f64(out, value)
+        }
     }
 }
 
@@ -368,6 +388,14 @@ mod tests {
 
     async fn body(res: Response) -> Vec<u8> {
         to_bytes(res.into_body(), usize::MAX).await.unwrap().into()
+    }
+
+    // req: API-002
+    #[tokio::test]
+    async fn floats_are_written_as_recorded() {
+        let res = json(&[0.0, 1.0, 1.5, 0.0001, -0.25, 0.1 + 0.2, 1e300, f64::NAN]);
+        let want = "[0,1,1.5,0.0001,-0.25,0.30000000000000004,1e+300,null]";
+        assert_eq!(body(res).await, want.as_bytes());
     }
 
     // req: API-001, API-004
