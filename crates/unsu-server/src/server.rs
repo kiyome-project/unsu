@@ -1239,7 +1239,7 @@ async fn is_initialized(raft: &Raft<TypeConfig>) -> Result<bool, StartError> {
 }
 
 /// The leadership signal of [`Server::leadership`], following `raft`'s metrics until Raft
-/// stops or the machine halts (ruling M4d-Q16); then `None`.
+/// stops or the machine halts (ruling M4d-Q16); then `None`. Logs each new leader meanwhile.
 fn leadership(
     raft: &Raft<TypeConfig>,
     mut halted: watch::Receiver<bool>,
@@ -1247,8 +1247,13 @@ fn leadership(
     let (tx, rx) = watch::channel(None);
     let mut metrics = raft.metrics();
     tokio::spawn(async move {
+        let mut known = None;
         while !*halted.borrow() {
-            let now = leading(&metrics.borrow_and_update());
+            let now = {
+                let m = metrics.borrow_and_update();
+                log_leader(&m, &mut known);
+                leading(&m)
+            };
             tx.send_if_modified(|was| std::mem::replace(was, now) != now);
             tokio::select! {
                 changed = metrics.changed() => if changed.is_err() { break },
@@ -1259,6 +1264,19 @@ fn leadership(
         tx.send_replace(None);
     });
     rx
+}
+
+/// Logs the leader of `m`, once its address is known, when it is another one than `known`, the last
+/// that was logged. After a start that can be the leader of the saved vote, who may be gone.
+fn log_leader(m: &RaftMetrics<u128, BasicNode>, known: &mut Option<u128>) {
+    let members = m.membership_config.membership();
+    if let Some(id) = m.current_leader.filter(|id| Some(*id) != *known)
+        && let Some(node) = members.get_node(&id)
+    {
+        *known = Some(id);
+        // unsu text
+        tracing::info!(leader = %uuid::Uuid::from_u128(id), address = ?logged(&node.addr), "new Raft leader");
+    }
 }
 
 /// `LastContact` of `Status.RaftStats` (`rpc.md` §9.19): `0` on the leader, `never` before any
@@ -1764,6 +1782,47 @@ mod tests {
         assert!(e.to_string().contains("is a symlink"), "{e}");
         assert_eq!(mode(&target), 0o755);
         assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    }
+
+    // req: RFT-001
+    #[test]
+    fn a_leader_is_logged_once_until_another_leads() {
+        let nodes = |ids: &[u128]| {
+            let nodes = ids.iter().map(|&i| (i, BasicNode::new(format!("s{i}"))));
+            let nodes: BTreeMap<_, _> = nodes.collect();
+            let voters = nodes.keys().copied().collect();
+            StoredMembership::new(None, Membership::new(vec![voters], nodes))
+        };
+        let logs = crate::support::capture::Logs::default();
+        let seen = logs.clone();
+        tracing::subscriber::with_default(logs, || {
+            let mut known = None;
+            // The leader and the members, and whether that is a line.
+            for (leader, members, line) in [
+                (None, &[1, 2][..], false),
+                // Its address comes with the log.
+                (Some(1), &[], false),
+                (Some(1), &[1, 2], true),
+                (Some(1), &[1, 2, 3], false),
+                (None, &[1, 2], false),
+                (Some(1), &[1, 2], false),
+                (Some(2), &[1, 2], true),
+                (Some(1), &[1, 2], true),
+            ] {
+                let before = seen.lines().len();
+                let mut m = RaftMetrics::new_initial(9);
+                m.current_leader = leader;
+                m.membership_config = Arc::new(nodes(members));
+                log_leader(&m, &mut known);
+                let new = seen.lines().split_off(before);
+                assert_eq!(new.len(), usize::from(line), "{leader:?} {members:?}");
+                if let (Some(l), Some(id)) = (new.first(), leader) {
+                    let id = uuid::Uuid::from_u128(id);
+                    assert!(l.contains(&format!("leader={id}")), "{l}");
+                    assert!(l.contains(&format!("address=\"s{}\"", id.as_u128())), "{l}");
+                }
+            }
+        });
     }
 
     // req: RFT-004
