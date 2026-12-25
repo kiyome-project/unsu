@@ -1649,7 +1649,7 @@ fn a_native_service_needs_a_port() {
 #[test]
 fn ports_are_checked() {
     on_reference(async |s| {
-        // http-api.md §9.20, `w14`
+        // http-api.md §9.20, `w14` and `w16`
         let port = |name: &str, port: i64, default: bool| json!({"Default": default, "Name": name, "Port": port});
         let (a, b) = (port("a", 80, true), port("b", 81, false));
         for (i, (service, want)) in [
@@ -1660,8 +1660,6 @@ fn ports_are_checked() {
                 70000,
             ),
             (json!({"Ports": [], "Port": 70}), 70),
-            // Not recorded: a client agent holds both (fixtures/feature-delta/).
-            (json!({"Ports": [a, b], "Port": 80}), 80),
         ]
         .into_iter()
         .enumerate()
@@ -1705,34 +1703,58 @@ fn ports_are_checked() {
                 json!({"Ports": [a], "Port": 70}),
                 "Cannot set both Port and Ports",
             ),
+            (
+                json!({"Ports": [b, a], "Port": 80}),
+                "Cannot set both Port and Ports",
+            ),
+            (
+                json!({"Ports": [a, b], "Port": 81}),
+                "Cannot set both Port and Ports",
+            ),
         ] {
             let mut service = service;
             service["Service"] = "s".into();
             refuses(&s, "n", json!({"Service": service}), &one(text)).await;
         }
-        let proxy = json!({"DestinationServiceName": "x", "LocalServicePorts": [a]});
-        let proxy = json!({"Service": "s", "Kind": "connect-proxy", "Ports": [a], "Proxy": proxy});
-        let text = "2 errors occurred:\n\t* Ports cannot be set for a connect-proxy\n\
-                    \t* Port or SocketPath must be set for a connect-proxy\n\n";
-        refuses(&s, "n", json!({"Service": proxy}), text).await;
-        // Not recorded with a `Port`: the first of the two holds as before.
-        let mut with_port = proxy;
-        with_port["Port"] = 1.into();
-        let text = one("Ports cannot be set for a connect-proxy");
-        refuses(&s, "n", json!({"Service": with_port}), &text).await;
-        // A nil entry on the RPC port.
+        let two = |a: &str, b: &str| format!("2 errors occurred:\n\t* {a}\n\t* {b}\n\n");
+        for (ports, text) in [
+            (json!([b]), "One of the Ports must be marked as Default"),
+            (
+                json!([a, port("a", 81, true)]),
+                "Ports.Name \"a\" has to be unique",
+            ),
+            (
+                json!([a, port("b", 81, true)]),
+                "Only one port can be marked as default",
+            ),
+            (json!([a, {"Port": 81}]), "Ports.Name cannot be empty"),
+            (
+                json!([a, {"Name": "b"}]),
+                "Ports.Port must be greater than zero",
+            ),
+        ] {
+            let service = json!({"Service": "s", "Port": 80, "Ports": ports});
+            let text = two("Cannot set both Port and Ports", text);
+            refuses(&s, "n", json!({"Service": service}), &text).await;
+        }
+        // On the RPC port, with a nil entry.
         let r = RegisterRequest {
             node: "n".into(),
             address: "192.0.2.1".into(),
             service: Some(Box::new(NodeService {
                 service: "s".into(),
+                port: 80,
                 ports: Opaque::Array(vec![Opaque::Nil]),
                 ..NodeService::default()
             })),
             ..RegisterRequest::default()
         };
         let got = refused(1, "Catalog.Register", &enc(&r)).await;
-        assert_eq!(got, one("Ports.Name cannot be empty"));
+        let text = two(
+            "Cannot set both Port and Ports",
+            "Ports.Name cannot be empty",
+        );
+        assert_eq!(got, text);
         // unsu text; over `0x04` any value can come.
         let text = one("Ports is not a list of ports");
         refuses(
@@ -1751,6 +1773,82 @@ fn ports_are_checked() {
             assert_eq!((got.port, got.proxy.local_service_port), (0, 70));
             assert_eq!(serde_json::to_value(got.proxy.local_service_ports)?, sent);
         }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_connect_proxy_needs_a_port_and_a_destination() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w16`
+        let ports = json!([{"Name": "a", "Port": 80, "Default": true}]);
+        let proxy = |to: &str, key: &str, value: &Value| {
+            let proxy = json!({"DestinationServiceName": to});
+            let mut service = json!({"Service": "s", "Kind": "connect-proxy", "Proxy": proxy});
+            service[key] = value.clone();
+            json!({"Service": service})
+        };
+        let (no_ports, no_port, no_destination) = (
+            "Ports cannot be set for a connect-proxy",
+            "Port or SocketPath must be set for a connect-proxy",
+            "Proxy.DestinationServiceName must be non-empty for Connect proxy services",
+        );
+        let one = |a: &str| format!("1 error occurred:\n\t* {a}\n\n");
+        let two = |a: &str, b: &str| format!("2 errors occurred:\n\t* {a}\n\t* {b}\n\n");
+        let mut with_port = proxy("x", "Ports", &ports);
+        with_port["Service"]["Port"] = 80.into();
+        for (sent, text) in [
+            (proxy("x", "Port", &json!(0)), one(no_port)),
+            (proxy("x", "Ports", &json!([])), one(no_port)),
+            (proxy("x", "Ports", &ports), two(no_ports, no_port)),
+            (with_port, one(no_ports)),
+            (proxy("", "Port", &json!(0)), two(no_port, no_destination)),
+            (proxy("", "Port", &json!(1)), one(no_destination)),
+        ] {
+            refuses(&s, "n", sent, &text).await;
+        }
+        for (key, value, port) in [("SocketPath", json!("/s"), 0), ("Port", json!(1), 1)] {
+            put(&s, key, proxy("x", key, &value)).await?;
+            assert_eq!(stored_service(&s, key).await.port, port);
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn an_agent_that_repeats_its_ports_changes_nothing() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w16`: about once a minute, with `Port` 0.
+        let r = RegisterRequest {
+            datacenter: "unsu-ref".into(),
+            id: "00000000-0000-4000-8000-000000000004".into(),
+            node: "client-1".into(),
+            address: "192.0.2.31".into(),
+            skip_node_update: true,
+            service: Some(Box::new(NodeService {
+                id: "client-two".into(),
+                service: "client-two".into(),
+                ports: serde_json::from_value(json!([
+                    {"Default": false, "Name": "b", "Port": 81},
+                    {"Default": true, "Name": "a", "Port": 80}
+                ]))?,
+                weights: Some(Box::new(Weights {
+                    passing: 1,
+                    warning: 1,
+                })),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        };
+        let index = || s.reader().snapshot().table_index_for(&[Table::Services]);
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        let (first, at) = (stored_service(&s, "client-1").await, index());
+        assert_eq!(first.port, 80);
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        assert_eq!(stored_service(&s, "client-1").await, first);
+        assert_eq!(index(), at);
         Ok(())
     });
 }

@@ -225,63 +225,77 @@ fn checks(r: &RegisterRequest) -> impl Iterator<Item = &HealthCheck> {
     one.chain(r.checks.iter().flatten())
 }
 
-/// Checks the ports of `s` as `http-api.md` §9.20 has it, and makes the port of the default entry
-/// of `Ports` its `Port`. `Err` is the recorded text.
+/// The port of the default entry of `ports`, or the text for the first fault in them
+/// (`http-api.md` §9.20).
+fn default_port(ports: &[ServicePort]) -> Result<i64, String> {
+    let mut names = HashSet::new();
+    let mut default = None;
+    for p in ports {
+        if p.name.is_empty() {
+            return Err("Ports.Name cannot be empty".into());
+        }
+        if p.port <= 0 {
+            return Err("Ports.Port must be greater than zero".into());
+        }
+        if !names.insert(&p.name) {
+            return Err(format!("Ports.Name {} has to be unique", quote(&p.name)));
+        }
+        if p.default && default.replace(p.port).is_some() {
+            return Err("Only one port can be marked as default".into());
+        }
+    }
+    default.ok_or_else(|| "One of the Ports must be marked as Default".into())
+}
+
+/// Checks the ports of `s`, and the destination of a `connect-proxy`, as `http-api.md` §9.20 has
+/// it, and makes the port of the default entry of `Ports` its `Port`. `Err` is the recorded text,
+/// with a line for each fault.
 fn set_port(s: &mut NodeService) -> Result<(), String> {
-    let one = |text: &str| Err(format!("1 error occurred:\n\t* {text}\n\n"));
     let ports = kiyome_codec::to_vec(&s.ports)
         .and_then(|b| kiyome_codec::from_slice::<Option<Vec<Option<ServicePort>>>>(&b));
     let Ok(ports) = ports else {
         // unsu text
-        return one("Ports is not a list of ports");
+        return Err("1 error occurred:\n\t* Ports is not a list of ports\n\n".into());
     };
     let ports = ports.unwrap_or_default();
     let ports: Vec<_> = ports.into_iter().map(Option::unwrap_or_default).collect();
     let no_port = s.port == 0 && s.socket_path.is_empty();
-    if ports.is_empty() {
-        if s.connect.native && no_port {
-            return one("Port or SocketPath must be set for a Connect native service.");
+    let proxy = s.kind == "connect-proxy";
+    let mut port = s.port;
+    let mut faults = Vec::new();
+    if !ports.is_empty() && proxy {
+        faults.push("Ports cannot be set for a connect-proxy".to_owned());
+    } else if !ports.is_empty() {
+        if s.port != 0 {
+            faults.push("Cannot set both Port and Ports".into());
         }
-        // A `connect-proxy` without either is not recorded, so it is stored.
+        match default_port(&ports) {
+            Ok(default) => port = default,
+            Err(text) => faults.push(text),
+        }
+    }
+    if proxy && no_port {
+        faults.push("Port or SocketPath must be set for a connect-proxy".into());
+    }
+    if proxy && s.proxy.destination_service_name.is_empty() {
+        faults.push(
+            "Proxy.DestinationServiceName must be non-empty for Connect proxy services".into(),
+        );
+    }
+    // Beside `Ports` it is not recorded; the default entry gives it a port.
+    if s.connect.native && no_port && ports.is_empty() {
+        faults.push("Port or SocketPath must be set for a Connect native service.".into());
+    }
+    if faults.is_empty() {
+        s.port = port;
         return Ok(());
     }
-    if s.kind == "connect-proxy" {
-        let text = "Ports cannot be set for a connect-proxy";
-        if no_port {
-            return Err(format!(
-                "2 errors occurred:\n\t* {text}\n\
-                 \t* Port or SocketPath must be set for a connect-proxy\n\n"
-            ));
-        }
-        return one(text);
-    }
-    let mut names = HashSet::new();
-    let mut default = None;
-    for p in &ports {
-        if p.name.is_empty() {
-            return one("Ports.Name cannot be empty");
-        }
-        if p.port <= 0 {
-            return one("Ports.Port must be greater than zero");
-        }
-        if !names.insert(&p.name) {
-            return one(&format!("Ports.Name {} has to be unique", quote(&p.name)));
-        }
-        if p.default && default.replace(p.port).is_some() {
-            return one("Only one port can be marked as default");
-        }
-    }
-    let Some(port) = default else {
-        return one("One of the Ports must be marked as Default");
-    };
-    // Consul refuses the same number too, recorded over HTTP alone. It passes here: a client agent
-    // holds both once it has registered such a service (`fixtures/feature-delta/consul-2.1.1.txt`,
-    // `GET /v1/agent/service/mp`), and what its sync then sends is not recorded.
-    if s.port != 0 && s.port != port {
-        return one("Cannot set both Port and Ports");
-    }
-    s.port = port;
-    Ok(())
+    let errors = if faults.len() == 1 { "error" } else { "errors" };
+    Err(format!(
+        "{} {errors} occurred:\n\t* {}\n\n",
+        faults.len(),
+        faults.join("\n\t* ")
+    ))
 }
 
 /// The text for a check of `r` that names another node (`http-api.md` §9.14, §9.24).
