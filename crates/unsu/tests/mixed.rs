@@ -214,7 +214,11 @@ fn go_cluster() -> String {
     }
     let all = voters((1..=3).map(go_id));
     until("three Go voters", || go_raft(GO[0]), |r| *r == all);
-    until("a Go leader", || go_leader(GO[0]), |l| !l.is_empty())
+    let leader = until("a Go leader", || go_leader(GO[0]), |l| !l.is_empty());
+    for host in &GO[1..] {
+        until("the same Go leader", || go_leader(host), |l| *l == leader);
+    }
+    leader
 }
 
 /// Waits until `mixed-go-3` is alone in its pool, as after an `up` or a leave (`compose.yaml`).
