@@ -1,0 +1,151 @@
+# item f4, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== text/plain, ?raw of a KV value of N bytes, Accept-Encoding: gzip
+GET ?raw 0                                                 200 body 0 | Content-Length: 0; Content-Type: application/json; charset=utf-8; Vary: Accept-Encoding
+GET ?raw 1                                                 200 body 1 | Content-Length: 1; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+GET ?raw 100                                               200 body 100 | Content-Length: 100; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+GET ?raw 1000                                              200 body 1000 | Content-Length: 1000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+GET ?raw 1399                                              200 body 1399 | Content-Length: 1399; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+GET ?raw 1400                                              200 body 35, 1400 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 35
+GET ?raw 1401                                              200 body 35, 1401 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 35
+GET ?raw 1500                                              200 body 35, 1500 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 35
+GET ?raw 10000                                             200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+GET ?raw 100000                                            200 body 137, 100000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 137
+== the smallest compressed ?raw body (bisected)
+not compressed at 1399, compressed at 1400
+== ?raw with a value that does not compress (bytes of a counter hash)
+GET ?raw noise 1000                                        200 body 1000 | Content-Length: 1000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+GET ?raw noise 1500                                        200 body 1528, 1500 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 1528
+GET ?raw noise 10000                                       200 body 10028, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Transfer-Encoding: chunked
+== JSON of exactly N bytes
+GET kv JSON 1000                                           200 body 1000 | Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 1000
+GET kv JSON 1023                                           200 body 1023 | Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 1023
+GET kv JSON 1024                                           200 body 1024 | Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 1024
+GET kv JSON 1025                                           200 body 1025 | Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 1025
+GET kv JSON 1399                                           200 body 1399 | Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 1399
+GET kv JSON 1400                                           200 body 109, 1400 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 109
+GET kv JSON 1401                                           200 body 111, 1401 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 111
+GET kv JSON 1500                                           200 body 114, 1500 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 114
+GET kv JSON 10000                                          200 body 141, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 141
+PUT kv (true)                                              200 body 4 | Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 4
+GET /v1/catalog/datacenters                                200 body 12 | Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 12
+GET /v1/agent/self                                         200 body 4137, 12133 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: application/json; Vary: Accept-Encoding; Transfer-Encoding: chunked
+GET /v1/agent/self?pretty                                  200 body 4530, 19693 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: application/json; Vary: Accept-Encoding; Transfer-Encoding: chunked
+GET /v1/snapshot                                           200 body 15904, 16654 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: application/x-gzip; Vary: Accept-Encoding; Transfer-Encoding: chunked
+GET /v1/snapshot, no Accept-Encoding                       200 body 16673 | Vary: Accept-Encoding; Content-Type: application/x-gzip; Transfer-Encoding: chunked
+== what a request without the header gets
+GET raw/1500?raw, no Accept-Encoding                       200 body 1500 | Content-Length: 1500; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+GET raw/10000?raw, no Accept-Encoding                      200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+GET /v1/agent/self, no Accept-Encoding                     200 body 12135 | Content-Type: application/json; Vary: Accept-Encoding; Transfer-Encoding: chunked
+== Accept-Encoding values, 10000 byte ?raw body
+Accept-Encoding: 'gzip'                                    200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'GZIP'                                    200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'x-gzip'                                  200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'deflate'                                 200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'br'                                      200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'zstd'                                    200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'identity'                                200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: '*'                                       200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: '*;q=0'                                   200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip;q=0'                                200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip;q=0.0'                              200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip;q=0.000'                            200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip;q=0.001'                            200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'gzip;q=1'                                200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'gzip; q=0.5'                             200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'gzip;q=1.5'                              200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'gzip;q=-1'                               200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip;q=abc'                              200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip;q='                                 200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip;level=1'                            200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'deflate, gzip'                           200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'gzip, deflate, br'                       200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'gzip;q=0, *'                             200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip;q=0.1, identity;q=1'                200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: 'identity;q=0'                            200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip;q=0, identity;q=0'                  200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: ''                                        200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+Accept-Encoding: 'gzip,'                                   200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+Accept-Encoding: '  gzip  '                                200 body 49, 10000 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 49
+two header lines, deflate and gzip                         200 body 10000 | Content-Length: 10000; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding
+== errors, Accept-Encoding: gzip; the long ID is echoed in the text
+404 check pass, ID of 10                                   404 body 86 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 86
+404 check pass, ID of 1000                                 404 body 1076 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 1076
+404 check pass, ID of 1300                                 404 body 1376 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 1376
+404 check pass, ID of 1400                                 404 body 94, 1476 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 94
+404 check pass, ID of 1500                                 404 body 94, 1576 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 94
+404 check pass, ID of 5000                                 404 body 106, 5076 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 106
+404 unknown path                                           404 body 53 | Content-Length: 53; Content-Type: text/plain; charset=utf-8
+404 unknown path of 5000                                   404 body 53 | Content-Length: 53; Content-Type: text/plain; charset=utf-8
+404 KV read                                                404 body 0 | Vary: Accept-Encoding; Content-Length: 0
+405                                                        405 body 23 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 23
+400 ?wait=abc                                              400 body 17 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 17
+500 session list, bad filter of 5000                       500 body 135 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 135
+409 txn, key of 5000                                       409 body 205, 5202 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: application/json; charset=utf-8; Vary: Accept-Encoding; Content-Length: 205
+409 txn, short                                             409 body 203 | Content-Type: application/json; charset=utf-8; Vary: Accept-Encoding; Content-Length: 203
+413 kv                                                     413 body 147 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 147
+GET /                                                      200 body 104 | Content-Length: 104; Content-Type: text/plain; charset=utf-8
+HEAD kv                                                    405 body 0 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 23
+OPTIONS kv                                                 200 body 0 | Content-Type: application/json; charset=utf-8; Vary: Accept-Encoding; Content-Length: 0
+== Content-Length or chunked, no Accept-Encoding
+GET kv JSON 2047                                           200 body 2047 | Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 2047
+GET kv JSON 2048                                           200 body 2048 | Content-Type: application/json; Vary: Accept-Encoding; Content-Length: 2048
+GET kv JSON 2049                                           200 body 2049 | Content-Type: application/json; Vary: Accept-Encoding; Transfer-Encoding: chunked
+404 check pass, text of 2047                               404 body 2047 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 2047
+404 check pass, text of 2048                               404 body 2048 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 2048
+404 check pass, text of 2049                               404 body 2049 | Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Transfer-Encoding: chunked
+== the same for a compressed body: noise of N bytes, ?raw, gzip
+GET ?raw noise 2018                                        200 body 2046, 2018 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 2046
+GET ?raw noise 2019                                        200 body 2047, 2019 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 2047
+GET ?raw noise 2020                                        200 body 2048, 2020 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Content-Length: 2048
+GET ?raw noise 2021                                        200 body 2049, 2021 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Transfer-Encoding: chunked
+GET ?raw noise 2022                                        200 body 2050, 2022 decoded, gzip header 1f8b08000000000000ff | Content-Encoding: gzip; Content-Type: text/plain; charset=utf-8; Vary: Accept-Encoding; Transfer-Encoding: chunked
+== whole answers
+--- GET ?raw 10000, gzip
+    HTTP/1.1 200 OK
+    Content-Encoding: gzip
+    Content-Security-Policy: sandbox
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    X-Content-Type-Options: nosniff
+    Content-Length: 49
+    body 49: '\x1f\\x8b\x08\x00\x00\x00\x00\x00\x00\\xff\\xec\\xc0\\x81\x10\x00\x00\x00\x021\\xd6\\x... (91 chars)'
+--- GET ?raw 1000, gzip
+    HTTP/1.1 200 OK
+    Content-Length: 1000
+    Content-Security-Policy: sandbox
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    X-Content-Type-Options: nosniff
+    body 1000: '<a*1000>'
+--- 404 of 5000, gzip
+    HTTP/1.1 404 Not Found
+    Content-Encoding: gzip
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 106
+    body 106: '\x1f\\x8b\x08\x00\x00\x00\x00\x00\x00\\xff\\xecر\r\\xc20\x10F\\xe1U~\\xb9F... (218 chars)'
+--- blocking read, gzip, wait=1s
+    HTTP/1.1 200 OK
+    Content-Encoding: gzip
+    Content-Security-Policy: sandbox
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    X-Content-Type-Options: nosniff
+    Content-Length: 49
+    body 49: '\x1f\\x8b\x08\x00\x00\x00\x00\x00\x00\\xff\\xec\\xc0\\x81\x10\x00\x00\x00\x021\\xd6\\x... (91 chars)'

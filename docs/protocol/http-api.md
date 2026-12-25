@@ -522,3 +522,92 @@ So the ecosystem inventory is **one route**: `PUT /v1/internal/service-virtual-i
 - *open:* Other internal route names that the reference serves are not inventoried. No permitted source names them, and per 8.3 they answer 404 in unsu.
 - *open:* ecosystem tools not in the task list (consul-esm, consul-replicate, consul-api-gateway, consul-dataplane, `consul` CLI itself, Nomad) were not searched. Consul's own agents (BUSL) were not read.
 - *open:* whether the licences hold at other tags of the four repositories (only the tags above were opened).
+
+## 9. A server agent (M5 task 1)
+
+Status: 2026-12-25. Sections 2 to 7 were recorded through a **client agent**. This section is what a **server agent** answers, plus facts the HTTP milestone lacked. Where it differs from an earlier section, it says so and the earlier text is corrected.
+
+### 9.1 Method
+
+`fixtures/api/server-agent/` (`run.sh`, `probe.py`, `conf/`, `logs/`, `PROVENANCE`): one or three 2.1.1 servers with default `limits` and no ACLs on a podman `--internal` network, asked by a Python probe over raw sockets, so paths, headers and bodies are what went over the wire. Each item was run twice, each time on fresh servers; `logs/ITEM-RUN.txt` holds the runs. Item names are given in brackets below. Unless a section says otherwise, the two runs agree.
+
+### 9.2 Compression [`f4`]
+
+| Condition | Answer |
+|---|---|
+| `Accept-Encoding` accepts `gzip` and the body has **1400 bytes or more** | `Content-Encoding: gzip`. Bodies of 0 to 1399 bytes go out as they are (bisected on `?raw`: 1399 no, 1400 yes; the same for JSON of exactly 1399 and 1400 bytes). |
+| Any other request | the plain body, no `Content-Encoding` |
+
+- The size alone decides. `application/json`, `text/plain`, `?raw`, `?pretty`, the 404 of an agent check (text) and the 409 of `PUT /v1/txn` are all compressed from 1400 bytes on, also when that makes them longer (1500 bytes of noise became 1528). `GET /v1/snapshot` is compressed a second time: `Content-Encoding: gzip` around the `application/x-gzip` body.
+- `Vary: Accept-Encoding` is in every answer, compressed or not, with the exceptions of 3.6 (unknown path, `/`) and 9.3 (redirects, the empty 400). An unknown path is 404 with 53 bytes, so it is never compressed.
+- `Content-Type` does not change. `Content-Length` is the length of the compressed body. **A body of up to 2048 bytes, counted as sent, has a `Content-Length`; a longer one is `Transfer-Encoding: chunked`** (2048 and 2049 tried for JSON, for an error text and for a compressed body). Exception: `?raw` sets `Content-Length` itself, so an uncompressed `?raw` body of any size has one.
+
+`Accept-Encoding` values, on a 10 000 byte body:
+
+| Compressed | Not compressed |
+|---|---|
+| `gzip`, `GZIP`, `gzip;q=1`, `gzip; q=0.5`, `gzip;q=0.001`, `gzip;q=1.5`, `gzip;level=1`, `deflate, gzip`, `gzip, deflate, br`, `gzip;q=0.1, identity;q=1`, `gzip,`, surrounding spaces | no header, empty, `identity`, `deflate`, `br`, `zstd`, `x-gzip`, **`*`**, `*;q=0`, `gzip;q=0`, `gzip;q=0.0`, `gzip;q=0.000`, `gzip;q=-1`, `gzip;q=abc`, `gzip;q=`, `gzip;q=0, *`, `identity;q=0`, `gzip;q=0, identity;q=0` |
+
+So `gzip` must be named, with a `q` above 0; an unreadable `q` counts as 0; no answer is ever 406. Of two `Accept-Encoding` lines only the first counts (`deflate`, then `gzip`: not compressed). `deflate` is never sent.
+
+A `?raw` answer also carries `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`. With an **empty** value its `Content-Type` is `application/json; charset=utf-8`, not `text/plain`.
+
+### 9.3 Paths and KV keys [`f13`, `f13-nofilter`]
+
+Four steps, in this order. All four are the same for `GET`, `PUT` and `DELETE`.
+
+| Step | Request | Answer |
+|---|---|---|
+| 1. The request line must parse | `%zz`, `%2` at the end, a raw space | 400, `Content-Type: text/plain; charset=utf-8`, `Connection: close`, body `400 Bad Request` |
+| 2. The decoded path must be printable | `%0A`, `%00`, `%09`, `%1F`, `%7F`, `%C2%85`, `%E2%80%8B` (zero width space), `%C2%A0` (no-break space), on any route | **400 with an empty body**: `Content-Length: 0` and `Date` are the only headers |
+| 3. The path as sent must be clean | `//`, `/./`, `/../` written literally, on any route | **307**, `Location:` the cleaned path with the query string. `GET` has the body `<a href="/v1/kv/a">Temporary Redirect</a>.` and two newlines (`text/html; charset=utf-8`, `&` written `&amp;`); `PUT` and `DELETE` have no body and no `Content-Type`. No `Vary`, no `X-Consul-*`. Nothing is written. |
+| 4. The key: everything after `/v1/kv/`, decoded once, is checked and cleaned | see the next table | |
+
+- Step 2: an ordinary space, any letter, sign or emoji passes, and so do bytes that are not UTF-8. The query string is not checked (`?filter=%0A...` works), nor is a key in a txn body. **`disable_http_unprintable_char_filter = true`** (top level) removes step 2 and nothing else: all these keys are then written, read and deleted, `%00` included.
+- Step 3 examples: `/v1/kv//a` and `//v1/kv/a` to `/v1/kv/a`; `/v1/kv/a/../b` to `/v1/kv/b`; `/v1/kv/..` to `/v1`. A client that follows a 307 sends the method and body again, so `PUT /v1/kv//a` ends up at the key `a`. `Location` is built from the **decoded** path and encoded again, with a fault: `/v1/kv//a%2Fb` goes to `/v1/kv/a%252Fb`, which is the key `a%2Fb`.
+
+| Path after `/v1/kv/` | Key |
+|---|---|
+| `a%2Fb`, `a%2fb` | `a/b` |
+| `a%20b`; `a+b`; `a%2Bb` | `a b`; `a+b`; `a+b` (a plus is a plus) |
+| `a%252Fb` | `a%2Fb` (decoded once) |
+| `a/`, `a/b/` | kept, with the slash at the end |
+| `%ff`, or the raw byte | the one byte `ff`, stored as sent. JSON shows it as `\ufffd`, but `/v1/kv/%fe` and `/v1/kv/%EF%BF%BD` do not find it, and `KVS.List` returns the byte (`a1 ff`). |
+| `a#b`, `a;b`, `a"b`, `a<b`, `a\b`, `a\|b`, `a:b@c`, unescaped | taken literally, `#` too |
+| `a%2F%2E%2E%2Fb`; `a%2F%2Fb`; `a%2F%2E%2Fb`; `%2E/a` | cleaned **after** decoding: `b`; `a/b`; `a/b`; `a`. A slash at the end stays (`a%2F%2F` is `a/`). |
+| `a/%2E%2E`, `%2E` | `.` (what cleaning leaves of an empty path) |
+| `..a`, `a/..b`, `...` | kept |
+| `%2F`, `%2Fa`, `%2F%2E%2E%2Fb` | 500 `invalid key name, must not begin with '/'` |
+| `%2E%2E`, `%2E%2E/b`, `a%2F%2E%2E%2F%2E%2E%2Fb` (the cleaned key begins with `..`) | 500 `invalid key name, path traversal is not allowed` |
+
+- **`PUT /v1/txn` does not clean a key; it refuses some**, all 400: `Invalid key in transaction: ` and `invalid key name, must not begin with '/'` (`/a`), `invalid key name, path traversal is not allowed` (`../b`, and `a/../b`, which the KV route would clean) or `empty key name is not allowed`. `a//b` and a key with a newline are stored as sent, and the KV route cannot reach them (with the filter on, for the second).
+- Other routes: a parameter is the rest of the path, decoded once and **not** cleaned: `/v1/catalog/node/%2E%2E`, `/v1/catalog/node/a%2Fb` and `/v1/catalog/node/a/b` all look for a node of that name (200 `null`), `/v1/health/service/a/b` for a service (200 `[]`). An empty parameter is 400: `Missing node name`, `Missing service name`, `Missing session`. Route names match exactly: `/v1/KV/a`, `/v1/catalog/nodes/` and `/v1/status%2Fleader` are unknown paths (3.6); `/v1/%6Bv/a` is the KV route. An absolute target (`GET http://other.example/v1/status/leader`) works.
+
+### 9.4 Checks with a `Definition`, and absent fields [`f19`]
+
+A check registered over `PUT /v1/catalog/register` with `Definition` `{"Interval":"10s","Timeout":"1s","HTTP":"http://x"}` is the same object on `/v1/health/node/:n`, `/v1/health/service/:s`, `/v1/health/checks/:s` and `/v1/health/state/:s`:
+
+`{"Node":"d1","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"http","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N}`
+
+- **Durations in `Definition` are strings** in Go's form: `Interval`, `Timeout` and `DeregisterCriticalServiceAfter` (`1m30s`, `500ms` for `0.5s`, `72h0m0s`). **`TTL` alone is a number** of nanoseconds (`10000000000`). In a request each may be a string or a number of nanoseconds. A string that is not a duration, `""` included, is 400 `Request decode failed: time: invalid duration "abc"`.
+- **Every field with a zero value is left out**, `"0s"` and an empty `Header` included. Without a definition it is `"Definition":{}`. All keys, in the order sent: `Interval`, `Timeout`, `DeregisterCriticalServiceAfter`, `HTTP`, `TLSServerName`, `TLSSkipVerify`, `Header`, `Method`, `Body`, `DisableRedirects`, `TCP`, `TCPUseTLS`, `UDP`, `H2PING`, `OSService`, `H2PingUseTLS`, `ScriptArgs`, `DockerContainerID`, `Shell`, `GRPC`, `GRPCUseTLS`, `AliasNode`, `AliasService`, `TTL`. Unknown keys, `IntervalDuration`, `TimeoutDuration` and `DeregisterCriticalServiceAfterDuration` are ignored.
+- The top-level `Interval` and `Timeout` are fields of their own: strings, stored as sent, `""` when absent, not filled from `Definition`.
+- **`Status` absent is stored as `critical`.**
+- **`Type` absent is filled in** by the catalog route: `ttl` with `TTL`, `alias` with `AliasNode` or `AliasService`, `script` with `ScriptArgs`; and only if `Interval` is there too, `http`, `tcp`, `udp`, `grpc`, `h2ping`, `os_service` for the field of that name. Otherwise it is `""` (also for `DockerContainerID` alone). With several fields: `grpc` before `http`, `http` before `tcp` and `ttl` (each with `Interval`), `tcp` before `udp`. Other pairs were not tried. A `Type` that is sent is kept. `PUT /v1/txn` does not fill it in (`""`).
+- **`"Definition": null` breaks the request**: the server closes the connection without an answer, writes no log line, stores nothing and runs on. An implementation should take it as an absent definition; the reference is no model here.
+
+Absent, `null` and empty values of a catalog registration, as the reads show them:
+
+| Field | Sent absent or `null` | Sent empty |
+|---|---|---|
+| `Tags` (`ServiceTags` on `/v1/catalog/service/:s` and in checks) | `[]` | `[]` |
+| Service `Meta` on `/v1/catalog/service/:s` (`ServiceMeta`) | **`{}`** | `{}` |
+| Service `Meta` on `/v1/catalog/node/:n`, `/v1/catalog/node-services/:n`, `/v1/health/service/:s` | **`null`** | `{}` |
+| Node `Meta` and `TaggedAddresses`, all routes (`NodeMeta` on `/v1/catalog/service/:s`) | `null` | `{}` |
+| Service `TaggedAddresses` | key left out | key left out |
+| `Weights` | `{"Passing":1,"Warning":1}` | the same |
+| Service `Port` 0 | key left out; `"ServicePort":0` on `/v1/catalog/service/:s` | |
+| `ID` of the service | the service's name | |
+
+- In a txn result, `Tags` and `ServiceTags` stay `null` (`fixtures/api/recorded/txn.json` and this run).
+- A node without services: `/v1/catalog/node/:n` has `"Services":{}`, `/v1/catalog/node-services/:n` has `"Services":null`. `/v1/health/node/:n` without checks is `[]`.

@@ -1,0 +1,207 @@
+# item f19, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+--- PUT register {"Node": "d1", "Address": "192.0.2.1", "Check": {"Node": "d1", "CheckID": "c", "Name": "c", "Status": "passing", "Definition": {"Interval": "10s", "Timeout": "1s", "HTTP": "http://x"}}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/health/node/d1
+    HTTP/1.1 200 OK
+    body 287: '[{"Node":"d1","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"http","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N}]'
+--- PUT register {"Node": "d2", "Address": "192.0.2.1", "Check": {"Node": "d2", "CheckID": "c", "Name": "c", "Status": "passing", "Definition": {"Interval": 10000000000, "Timeout": 1000000000, "HTTP": "http://x"}}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/health/node/d2
+    HTTP/1.1 200 OK
+    body 287: '[{"Node":"d2","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"http","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N}]'
+--- PUT register {"Node": "d3", "Address": "192.0.2.1", "Check": {"Node": "d3", "CheckID": "c", "Name": "c", "Status": "passing", "Definition": {}}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/health/node/d3
+    HTTP/1.1 200 OK
+    body 234: '[{"Node":"d3","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]'
+--- PUT register {"Node": "d4", "Address": "192.0.2.1", "Check": {"Node": "d4", "CheckID": "c", "Name": "c", "Status": "passing", "Definition": null}}
+    no answer, connection closed, b''
+    body 0: ''
+--- GET /v1/health/node/d4
+    HTTP/1.1 200 OK
+    body 2: '[]'
+--- PUT register {"Node": "d5", "Address": "192.0.2.1", "Check": {"Node": "d5", "CheckID": "c", "Name": "c", "Status": "passing", "Definition": {"IntervalDuration": "10s", "TimeoutDuration": "1500ms", "DeregisterCriticalServiceAfterDuration": "90m", "TCP": "h:1"}}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/health/node/d5
+    HTTP/1.1 200 OK
+    body 245: '[{"Node":"d5","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"TCP":"h:1"},"CreateIndex":N,"ModifyIndex":N}]'
+--- PUT register {"Node": "d6", "Address": "192.0.2.1", "Check": {"Node": "d6", "CheckID": "c", "Name": "c", "Status": "passing", "Definition": {"HTTP": "https://x", "TLSServerName": "sn", "TLSSkipVerify": true, "Header": {"B": ["b1", "b2"], "A": ["a"]}, "Method": "POST", "Body": "b", "DisableRedirects": true, "TCP": "h:1", "TCPUseTLS": true, "UDP": "h:2", "GRPC": "h:3", "GRPCUseTLS": true, "OSService": "o", "H2PING": "h:4", "H2PingUseTLS": true, "Interval": "1m30s", "Timeout": "0.5s", "DeregisterCriticalServiceAfter": "72h", "ScriptArgs": ["a"], "DockerContainerID": "dc", "Shell": "sh", "AliasNode": "an", "AliasService": "as", "TTL": "10s", "Unknown": 1}}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/health/node/d6
+    HTTP/1.1 200 OK
+    body 701: '[{"Node":"d6","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"grpc","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"1m30s","Timeout":"500ms","DeregisterCriticalServiceAfter":"72h0m0s","HTTP":"https://x","TLSServerName":"sn","TLSSkipVerify":true,"Header":{"A":["a"],"B":["b1","b2"]},"Method":"POST","Body":"b","DisableRedirects":true,"TCP":"h:1","TCPUseTLS":true,"UDP":"h:2","H2PING":"h:4","OSService":"o","H2PingUseTLS":true,"ScriptArgs":["a"],"DockerContainerID":"dc","Shell":"sh","GRPC":"h:3","GRPCUseTLS":true,"AliasNode":"an","AliasService":"as","TTL":10000000000},"CreateIndex":N,"ModifyIndex":N}]'
+--- PUT register {"Node": "d7", "Address": "192.0.2.1", "Check": {"Node": "d7", "CheckID": "c", "Name": "c", "Status": "passing", "Definition": {"Interval": "abc"}}}
+    HTTP/1.1 400 Bad Request
+    body 51: 'Request decode failed: time: invalid duration "abc"'
+--- GET /v1/health/node/d7
+    HTTP/1.1 200 OK
+    body 2: '[]'
+--- PUT register {"Node": "d8", "Address": "192.0.2.1", "Check": {"Node": "d8", "CheckID": "c", "Name": "c", "Status": "passing", "Definition": {"Interval": ""}}}
+    HTTP/1.1 400 Bad Request
+    body 48: 'Request decode failed: time: invalid duration ""'
+--- GET /v1/health/node/d8
+    HTTP/1.1 200 OK
+    body 2: '[]'
+--- PUT register {"Node": "d9", "Address": "192.0.2.1", "Check": {"Node": "d9", "CheckID": "c", "Name": "c", "Status": "passing", "Definition": {"Header": {}, "Interval": "0s"}}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/health/node/d9
+    HTTP/1.1 200 OK
+    body 234: '[{"Node":"d9","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]'
+--- PUT register {"Node": "e1", "Address": "192.0.2.1", "Check": {"Node": "e1", "CheckID": "c", "Name": "c", "Status": "passing", "Interval": "10s", "Timeout": "1s", "Type": "http", "ExposedPort": 7, "Notes": "n", "Output": "o", "ServiceTags": ["t"]}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/health/node/e1
+    HTTP/1.1 200 OK
+    body 248: '[{"Node":"e1","CheckID":"c","Name":"c","Status":"passing","Notes":"n","Output":"o","ServiceID":"","ServiceName":"","ServiceTags":["t"],"Type":"http","Interval":"10s","Timeout":"1s","ExposedPort":7,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]'
+== Type of the answer by the one field of Definition (no Type sent)
+  {"HTTP": "http://x"}: Type '', Status 'critical', Definition {"HTTP": "http://x"}
+  {"TCP": "h:1"}: Type '', Status 'critical', Definition {"TCP": "h:1"}
+  {"UDP": "h:1"}: Type '', Status 'critical', Definition {"UDP": "h:1"}
+  {"GRPC": "h:1"}: Type '', Status 'critical', Definition {"GRPC": "h:1"}
+  {"H2PING": "h:1"}: Type '', Status 'critical', Definition {"H2PING": "h:1"}
+  {"OSService": "o"}: Type '', Status 'critical', Definition {"OSService": "o"}
+  {"ScriptArgs": ["a"]}: Type 'script', Status 'critical', Definition {"ScriptArgs": ["a"]}
+  {"DockerContainerID": "d"}: Type '', Status 'critical', Definition {"DockerContainerID": "d"}
+  {"AliasNode": "a"}: Type 'alias', Status 'critical', Definition {"AliasNode": "a"}
+  {"AliasService": "a"}: Type 'alias', Status 'critical', Definition {"AliasService": "a"}
+  {"TTL": "10s"}: Type 'ttl', Status 'critical', Definition {"TTL": 10000000000}
+  {"HTTP": "http://x", "TCP": "h:1"}: Type '', Status 'critical', Definition {"HTTP": "http://x", "TCP": "h:1"}
+  {"HTTP": "http://x", "GRPC": "h:1"}: Type '', Status 'critical', Definition {"HTTP": "http://x", "GRPC": "h:1"}
+  {"HTTP": "http://x", "TTL": "10s"}: Type 'ttl', Status 'critical', Definition {"HTTP": "http://x", "TTL": 10000000000}
+  {"HTTP": "http://x", "Interval": "10s"}: Type 'http', Status 'critical', Definition {"Interval": "10s", "HTTP": "http://x"}
+  {"TCP": "h:1", "Interval": "10s"}: Type 'tcp', Status 'critical', Definition {"Interval": "10s", "TCP": "h:1"}
+  {"UDP": "h:1", "Interval": "10s"}: Type 'udp', Status 'critical', Definition {"Interval": "10s", "UDP": "h:1"}
+  {"GRPC": "h:1", "Interval": "10s"}: Type 'grpc', Status 'critical', Definition {"Interval": "10s", "GRPC": "h:1"}
+  {"H2PING": "h:1", "Interval": "10s"}: Type 'h2ping', Status 'critical', Definition {"Interval": "10s", "H2PING": "h:1"}
+  {"OSService": "o", "Interval": "10s"}: Type 'os_service', Status 'critical', Definition {"Interval": "10s", "OSService": "o"}
+  {"ScriptArgs": ["a"], "Interval": "10s"}: Type 'script', Status 'critical', Definition {"Interval": "10s", "ScriptArgs": ["a"]}
+  {"DockerContainerID": "d", "Interval": "10s"}: Type '', Status 'critical', Definition {"Interval": "10s", "DockerContainerID": "d"}
+  {"AliasNode": "a", "Interval": "10s"}: Type 'alias', Status 'critical', Definition {"Interval": "10s", "AliasNode": "a"}
+  {"AliasService": "a", "Interval": "10s"}: Type 'alias', Status 'critical', Definition {"Interval": "10s", "AliasService": "a"}
+  {"TTL": "10s", "Interval": "10s"}: Type 'ttl', Status 'critical', Definition {"Interval": "10s", "TTL": 10000000000}
+  {"HTTP": "http://x", "TCP": "h:1", "Interval": "10s"}: Type 'http', Status 'critical', Definition {"Interval": "10s", "HTTP": "http://x", "TCP": "h:1"}
+  {"HTTP": "http://x", "GRPC": "h:1", "Interval": "10s"}: Type 'grpc', Status 'critical', Definition {"Interval": "10s", "HTTP": "http://x", "GRPC": "h:1"}
+  {"HTTP": "http://x", "TTL": "10s", "Interval": "10s"}: Type 'http', Status 'critical', Definition {"Interval": "10s", "HTTP": "http://x", "TTL": 10000000000}
+  {"HTTP": "http://x", "Timeout": "1s"}: Type '', Status 'critical', Definition {"Timeout": "1s", "HTTP": "http://x"}
+  {"TCP": "h:1", "UDP": "h:1", "Interval": "10s"}: Type 'tcp', Status 'critical', Definition {"Interval": "10s", "TCP": "h:1", "UDP": "h:1"}
+  {"Interval": "10s"}: Type '', Status 'critical', Definition {"Interval": "10s"}
+  Type ttl sent with HTTP: Type 'ttl'
+== a definition on a service check: every route that shows it
+--- PUT register {"Node": "s1", "Address": "192.0.2.1", "Check": {"Node": "s1", "CheckID": "c", "Name": "c", "Status": "passing", "ServiceID": "web1", "Definition": {"Interval": "10s", "Timeout": "1s", "HTTP": "http://x"}}, "Service": {"ID": "web1", "Service": "web", "Port": 80}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/health/service/web
+    HTTP/1.1 200 OK
+    body 708: '[{"Node":{"ID":"","Node":"s1","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"web1","Service":"web","Tags":[],"Address":"","Meta":null,"Port":80,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"s1","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"web1","ServiceName":"web","ServiceTags":[],"Type":"http","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N}]}]'
+--- GET /v1/health/checks/web
+    HTTP/1.1 200 OK
+    body 294: '[{"Node":"s1","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"web1","ServiceName":"web","ServiceTags":[],"Type":"http","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/health/state/passing?filter=Node==%22s1%22
+    HTTP/1.1 200 OK
+    body 294: '[{"Node":"s1","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"web1","ServiceName":"web","ServiceTags":[],"Type":"http","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N}]'
+== the same through a transaction
+--- txn check set
+    HTTP/1.1 200 OK
+    body 615: '{"Results":[{"Check":{"Node":"s1","CheckID":"t","Name":"t","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N}},{"Check":{"Node":"s1","CheckID":"t","Name":"t","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+--- GET /v1/health/node/s1
+    HTTP/1.1 200 OK
+    body 576: '[{"Node":"s1","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"web1","ServiceName":"web","ServiceTags":[],"Type":"http","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N},{"Node":"s1","CheckID":"t","Name":"t","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{"Interval":"10s","Timeout":"1s","HTTP":"http://x"},"CreateIndex":N,"ModifyIndex":N}]'
+== absent, null and empty Tags, Meta, Weights, TaggedAddresses, NodeMeta
+--- PUT register {"Node": "a-absent", "Address": "192.0.2.1", "Check": {"Node": "a-absent", "CheckID": "c", "Name": "c", "Status": "passing"}, "Service": {"Service": "a-absent"}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/catalog/service/a-absent
+    HTTP/1.1 200 OK
+    body 518: '[{"ID":"","Node":"a-absent","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"NodeMeta":null,"ServiceKind":"","ServiceID":"a-absent","ServiceName":"a-absent","ServiceTags":[],"ServiceAddress":"","ServiceWeights":{"Passing":1,"Warning":1},"ServiceMeta":{},"ServicePort":0,"ServicePorts":null,"ServiceSocketPath":"","ServiceEnableTagOverride":false,"ServiceProxy":{"Mode":"","MeshGateway":{},"Expose":{}},"ServiceConnect":{},"ServiceAI":null,"ServiceLocality":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/catalog/node/a-absent
+    HTTP/1.1 200 OK
+    body 421: '{"Node":{"ID":"","Node":"a-absent","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Services":{"a-absent":{"ID":"a-absent","Service":"a-absent","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}}'
+--- GET /v1/catalog/node-services/a-absent
+    HTTP/1.1 200 OK
+    body 410: '{"Node":{"ID":"","Node":"a-absent","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Services":[{"ID":"a-absent","Service":"a-absent","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}]}'
+--- GET /v1/catalog/nodes?filter=Node==%22a-absent%22
+    HTTP/1.1 200 OK
+    body 144: '[{"ID":"","Node":"a-absent","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/health/service/a-absent
+    HTTP/1.1 200 OK
+    body 659: '[{"Node":{"ID":"","Node":"a-absent","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"a-absent","Service":"a-absent","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"a-absent","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]}]'
+--- GET /v1/health/checks/a-absent
+    HTTP/1.1 200 OK
+    body 2: '[]'
+--- GET /v1/health/node/a-absent
+    HTTP/1.1 200 OK
+    body 240: '[{"Node":"a-absent","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]'
+--- PUT register {"Node": "b-null", "Address": "192.0.2.1", "NodeMeta": null, "TaggedAddresses": null, "Check": {"Node": "b-null", "CheckID": "c", "Name": "c", "Status": "passing"}, "Service": {"Service": "b-null", "Tags": null, "Meta": null, "TaggedAddresses": null, "Weights": null}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/catalog/service/b-null
+    HTTP/1.1 200 OK
+    body 512: '[{"ID":"","Node":"b-null","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"NodeMeta":null,"ServiceKind":"","ServiceID":"b-null","ServiceName":"b-null","ServiceTags":[],"ServiceAddress":"","ServiceWeights":{"Passing":1,"Warning":1},"ServiceMeta":{},"ServicePort":0,"ServicePorts":null,"ServiceSocketPath":"","ServiceEnableTagOverride":false,"ServiceProxy":{"Mode":"","MeshGateway":{},"Expose":{}},"ServiceConnect":{},"ServiceAI":null,"ServiceLocality":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/catalog/node/b-null
+    HTTP/1.1 200 OK
+    body 413: '{"Node":{"ID":"","Node":"b-null","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Services":{"b-null":{"ID":"b-null","Service":"b-null","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}}'
+--- GET /v1/catalog/node-services/b-null
+    HTTP/1.1 200 OK
+    body 404: '{"Node":{"ID":"","Node":"b-null","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Services":[{"ID":"b-null","Service":"b-null","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}]}'
+--- GET /v1/catalog/nodes?filter=Node==%22b-null%22
+    HTTP/1.1 200 OK
+    body 142: '[{"ID":"","Node":"b-null","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/health/service/b-null
+    HTTP/1.1 200 OK
+    body 651: '[{"Node":{"ID":"","Node":"b-null","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"b-null","Service":"b-null","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"b-null","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]}]'
+--- GET /v1/health/checks/b-null
+    HTTP/1.1 200 OK
+    body 2: '[]'
+--- GET /v1/health/node/b-null
+    HTTP/1.1 200 OK
+    body 238: '[{"Node":"b-null","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]'
+--- PUT register {"Node": "c-empty", "Address": "192.0.2.1", "NodeMeta": {}, "TaggedAddresses": {}, "Check": {"Node": "c-empty", "CheckID": "c", "Name": "c", "Status": "passing"}, "Service": {"Service": "c-empty", "Tags": [], "Meta": {}, "TaggedAddresses": {}, "Weights": {}}}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/catalog/service/c-empty
+    HTTP/1.1 200 OK
+    body 511: '[{"ID":"","Node":"c-empty","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{},"NodeMeta":{},"ServiceKind":"","ServiceID":"c-empty","ServiceName":"c-empty","ServiceTags":[],"ServiceAddress":"","ServiceWeights":{"Passing":1,"Warning":1},"ServiceMeta":{},"ServicePort":0,"ServicePorts":null,"ServiceSocketPath":"","ServiceEnableTagOverride":false,"ServiceProxy":{"Mode":"","MeshGateway":{},"Expose":{}},"ServiceConnect":{},"ServiceAI":null,"ServiceLocality":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/catalog/node/c-empty
+    HTTP/1.1 200 OK
+    body 411: '{"Node":{"ID":"","Node":"c-empty","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{},"Meta":{},"CreateIndex":N,"ModifyIndex":N},"Services":{"c-empty":{"ID":"c-empty","Service":"c-empty","Tags":[],"Address":"","Meta":{},"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}}}'
+--- GET /v1/catalog/node-services/c-empty
+    HTTP/1.1 200 OK
+    body 401: '{"Node":{"ID":"","Node":"c-empty","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{},"Meta":{},"CreateIndex":N,"ModifyIndex":N},"Services":[{"ID":"c-empty","Service":"c-empty","Tags":[],"Address":"","Meta":{},"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N}]}'
+--- GET /v1/catalog/nodes?filter=Node==%22c-empty%22
+    HTTP/1.1 200 OK
+    body 139: '[{"ID":"","Node":"c-empty","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{},"Meta":{},"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/health/service/c-empty
+    HTTP/1.1 200 OK
+    body 649: '[{"Node":{"ID":"","Node":"c-empty","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":{},"Meta":{},"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"c-empty","Service":"c-empty","Tags":[],"Address":"","Meta":{},"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"c-empty","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]}]'
+--- GET /v1/health/checks/c-empty
+    HTTP/1.1 200 OK
+    body 2: '[]'
+--- GET /v1/health/node/c-empty
+    HTTP/1.1 200 OK
+    body 239: '[{"Node":"c-empty","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/catalog/services
+    HTTP/1.1 200 OK
+    body 61: '{"a-absent":[],"b-null":[],"c-empty":[],"consul":[],"web":[]}'
+== a node without service and without check
+--- PUT register {"Node": "only", "Address": "192.0.2.1"}
+    HTTP/1.1 200 OK
+    body 4: 'true'
+--- GET /v1/catalog/node/only
+    HTTP/1.1 200 OK
+    body 161: '{"Node":{"ID":"","Node":"only","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Services":{}}'
+--- GET /v1/catalog/node-services/only
+    HTTP/1.1 200 OK
+    body 163: '{"Node":{"ID":"","Node":"only","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Services":null}'
+--- GET /v1/health/node/only
+    HTTP/1.1 200 OK
+    body 2: '[]'
+== the ERROR lines of agent.http in the server's log, and whether the server still runs
+[ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.22x.50 error="Request decode failed: time: invalid duration \"abc\""
+[ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=10.89.22x.50 error="Request decode failed: time: invalid duration \"\""
+running

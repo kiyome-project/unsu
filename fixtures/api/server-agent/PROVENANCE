@@ -1,0 +1,24 @@
+M5 task 1 observations of Consul 2.1.1 server agents over HTTP, recorded for docs/protocol/http-api.md section 9 (and the
+sections of config.md and rpc.md it names) on 2026-12-25 by the protocol team. Black-box runs only: no Consul source, release
+notes or changelogs were read, and the binary was not inspected.
+
+Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (as devenv/compose.yaml)
+Probe image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d (3.15-slim; python -I,
+  standard library only)
+Build: none.
+Network: per slot n (0 to 9) one podman --internal network unsu_m5f<n>, 10.89.22<n>.0/24, static addresses, joins by IP, nothing
+  published, no container on a network with egress: servers s1 to s3 at .11 to .13, the probe at .50. run.sh stops before creating it
+  if another podman network holds the range. Logs show the prefix as 10.89.22x.
+Containers: m5f<n>-s1 to -s3, m5f<n>-probe.
+Configuration: conf/common.hcl; run.sh adds -node, -node-id, -bind, -bootstrap-expect and what the item names.
+Certificates: made for each run with `consul tls` in a --network none container, in a temporary directory, removed after it.
+
+[SLOT=n] run.sh ITEM RUN   writes logs/ITEM-RUN.txt
+probe.py        the probe; one function per item, raw sockets. Prints <c*N> for N equal characters and N for a Raft index
+teardown.sh n   removes the containers m5f<n>-* with their anonymous volumes and the network unsu_m5f<n>, and nothing else
+
+Items, each run twice (-1, -2) on fresh servers, equal apart from what is named here:
+  f4             compression: sizes, Accept-Encoding values, errors, Content-Length. Differs: the sizes of the snapshot and of agent/self
+  f13            KV paths and keys, paths of other routes
+  f13-nofilter   the same with disable_http_unprintable_char_filter = true
+  f19            check definitions, absent, null and empty fields
