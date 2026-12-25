@@ -18,13 +18,14 @@ use kiyome_core::Env;
 use kiyome_gossip::TokioTransport;
 use kiyome_rpc::TokioNet;
 use tempfile::TempDir;
-use tokio::net::{TcpListener, UdpSocket};
+use tokio::net::{TcpListener, TcpSocket, UdpSocket};
 use tokio::runtime::{Handle, Runtime};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{error, info, warn};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_config::{Config, ConfigError, Flags, Format, Loaded, Secret, Source, Sources, load};
+use unsu_http::{Api, HttpServer, Listener};
 use unsu_server::{Bootstrap, GossipSockets, NodeOptions, ServerNode, StartError, start_warnings};
 
 use crate::logging::{self, Stderr};
@@ -51,8 +52,6 @@ const UNSUPPORTED: &[&str] = &[
     "enable-script-checks",
     "grpc-port",
     "grpc-tls-port",
-    "http-port",
-    "https-port",
     "join",
     "join-wan",
     "log-file",
@@ -163,9 +162,15 @@ pub(crate) struct Args {
     /// The address servers of other datacenters reach this one at
     #[arg(long, value_name = "ADDRESS")]
     advertise_wan: Option<String>,
-    /// The address clients use this agent at; no effect yet
+    /// The address the HTTP and HTTPS API listens on, or several, separated by spaces
     #[arg(long, value_name = "ADDRESS")]
     client: Option<String>,
+    /// The port of the HTTP API; -1 turns it off
+    #[arg(long, value_name = "PORT")]
+    http_port: Option<i64>,
+    /// The port of the HTTPS API, which needs a certificate; off by default
+    #[arg(long, value_name = "PORT")]
+    https_port: Option<i64>,
     /// The port of the server RPC
     #[arg(long, value_name = "PORT")]
     server_port: Option<i64>,
@@ -232,6 +237,8 @@ impl Args {
                 serf_lan_port: self.serf_lan_port,
                 serf_wan_port: self.serf_wan_port,
                 server_port: self.server_port,
+                http_port: self.http_port,
+                https_port: self.https_port,
                 client: self.client,
                 datacenter: self.datacenter,
                 encrypt: self.encrypt,
@@ -492,7 +499,52 @@ fn at(key: &str, ip: IpAddr, port: i32) -> anyhow::Result<SocketAddr> {
 
 async fn listen(key: &str, addr: SocketAddr) -> anyhow::Result<TcpListener> {
     let bound = TcpListener::bind(addr).await;
-    bound.map_err(|e| anyhow!("ports.{key}: cannot listen on {addr} (TCP): {e}"))
+    bound.map_err(|e| not_bound(key, addr, &e))
+}
+
+fn not_bound(key: &str, addr: SocketAddr, e: &io::Error) -> anyhow::Error {
+    anyhow!("ports.{key}: cannot listen on {addr} (TCP): {e}")
+}
+
+/// Listens on `addr` for IPv6 only, otherwise as `TcpListener::bind` does.
+fn listen_v6_only(addr: SocketAddr) -> io::Result<TcpListener> {
+    let socket = TcpSocket::new_v6()?;
+    unsu_sys::v6_only(&socket)?;
+    socket.set_reuseaddr(true)?;
+    socket.bind(addr)?;
+    socket.listen(1024)
+}
+
+/// Listens on `port` of each of `ips`, the addresses of the HTTP or HTTPS API; on none when that is
+/// off, with a port of 0 or below (config.md §5.2).
+async fn listen_api(key: &str, ips: &[IpAddr], port: i32) -> anyhow::Result<Vec<TcpListener>> {
+    let mut bound = Vec::new();
+    if port <= 0 {
+        return Ok(bound);
+    }
+    let ips: Vec<IpAddr> = ips.iter().map(IpAddr::to_canonical).collect();
+    // ruling: M5-Q18: `::` takes the IPv4 port too, unless an IPv4 address is there as well.
+    let both = ips.iter().any(IpAddr::is_ipv4);
+    for ip in ips {
+        let addr = at(key, ip, port)?;
+        bound.push(if both && ip.is_ipv6() {
+            listen_v6_only(addr).map_err(|e| not_bound(key, addr, &e))?
+        } else {
+            listen(key, addr).await?
+        });
+    }
+    Ok(bound)
+}
+
+/// Where `bound` listens, for the log.
+fn addresses(bound: &[TcpListener]) -> String {
+    let addrs = bound.iter().filter_map(|l| l.local_addr().ok());
+    let addrs: Vec<String> = addrs.map(|a| a.to_string()).collect();
+    if addrs.is_empty() {
+        "off".to_owned()
+    } else {
+        addrs.join(",")
+    }
 }
 
 /// The sockets of a gossip pool.
@@ -527,10 +579,12 @@ fn named(e: StartError, dir: Option<&Path>) -> anyhow::Error {
 pub(crate) struct Agent {
     config: Arc<Config>,
     node: ServerNode<TokioTransport>,
+    http: HttpServer,
 }
 
 impl Agent {
-    /// Listens on the server's ports, then starts it. An error leaves nothing running.
+    /// Listens on the ports of the server and the API, then starts both. An error leaves nothing
+    /// running.
     pub(crate) async fn start(loaded: Loaded, env: Env) -> anyhow::Result<Self> {
         report(&loaded);
         // Each client connection holds a file, and Raft and gossip need some, too.
@@ -539,6 +593,8 @@ impl Agent {
         }
         let config = Arc::new(loaded.config);
         let dir = config.data_dir.as_deref();
+        // Before anything is written or a port is bound.
+        let tls = unsu_config::https_tls(&config)?;
         let mut opts = NodeOptions::from_config(Arc::clone(&config), &**env.ids())
             .map_err(|e| named(e, dir))?;
         if config.dev {
@@ -560,6 +616,8 @@ impl Agent {
             let addr = wan.insert(at("serf_wan", ip, ports.serf_wan)?);
             sockets.wan = Some(gossip("serf_wan", *addr).await?);
         }
+        let http = listen_api("http", &config.addresses.http, ports.http).await?;
+        let https = listen_api("https", &config.addresses.https, ports.https).await?;
         let (id, advertise) = (opts.server.node_id, opts.server.rpc_addr.clone());
         let node = ServerNode::start(TokioNet, listener, sockets, opts, env)
             .await
@@ -576,13 +634,22 @@ impl Agent {
             %rpc,
             serf_lan = %lan,
             serf_wan = %wan.map_or_else(|| "off".to_owned(), |a| a.to_string()),
+            http = %addresses(&http),
+            https = %addresses(&https),
             "unsu server started"
         );
-        Ok(Self { config, node })
+        let plain = http.into_iter().map(|tcp| Listener { tcp, tls: None });
+        let secure = https.into_iter().map(|tcp| Listener {
+            tcp,
+            tls: tls.clone(),
+        });
+        let api = Api::new(node.server().clone(), Arc::clone(&config));
+        let http = HttpServer::start(plain.chain(secure).collect(), api);
+        Ok(Self { config, node, http })
     }
 
-    /// Runs until a signal or [`ServerNode::fatal`] ends the agent, then stops the server in order;
-    /// its exit code (config.md §9.9; ruling M4d-Q106). A second signal cuts the stop short.
+    /// Runs until a signal or [`ServerNode::fatal`] ends the agent, then stops the API and the
+    /// server; its exit code (config.md §9.9; ruling M4d-Q106). A second signal cuts the stop short.
     pub(crate) async fn run_until(self, mut signals: mpsc::Receiver<Signal>) -> ExitCode {
         let mut fatal = self.node.fatal();
         let leave = tokio::select! {
@@ -593,8 +660,14 @@ impl Agent {
             }
             _ = fatal.wait_for(Option::is_some) => false,
         };
+        // ruling: M5-Q15: the API first, so that open requests get their answer. The server ends no
+        // blocked read.
+        let stop = async {
+            self.http.shutdown().await;
+            self.node.shutdown(leave).await;
+        };
         tokio::select! {
-            () = self.node.shutdown(leave) => {}
+            () = stop => {}
             s = ending(&mut signals) => {
                 warn!(signal = ?s, "ending at once, before the server has stopped");
                 return ExitCode::FAILURE;
@@ -800,6 +873,20 @@ mod tests {
                 &[],
                 |c| c.ports.server.to_string(),
                 "1001",
+            ),
+            (
+                "http-port",
+                "1004",
+                &[],
+                |c| c.ports.http.to_string(),
+                "1004",
+            ),
+            (
+                "https-port",
+                "1005",
+                &[],
+                |c| c.ports.https.to_string(),
+                "1005",
             ),
             (
                 "serf-lan-bind",
@@ -1056,10 +1143,48 @@ mod tests {
         }
     }
 
+    /// The API on the addresses of `list` and a free port. Only sockets, no agent behind them.
+    async fn listeners(list: &str) -> Vec<TcpListener> {
+        let ips = config(&["-dev", "-client", list]).addresses.http;
+        let mut bound = None;
+        for _ in 0..20 {
+            // Another test can take the port.
+            let tried = listen_api("http", &ips, support::port().into()).await;
+            bound = bound.or(tried.ok());
+        }
+        bound.expect("no free port")
+    }
+
+    // req: AGT-001
+    #[tokio::test]
+    async fn the_api_listens_on_the_addresses_it_is_given() {
+        let ips = |bound: &[TcpListener]| -> Vec<String> {
+            let ips = bound.iter().map(|l| l.local_addr().unwrap().ip());
+            ips.map(|ip| ip.to_string()).collect()
+        };
+        assert_eq!(ips(&listeners("::ffff:127.0.0.1").await), ["127.0.0.1"]);
+        // config.md §5.2: off.
+        for port in [0, -1] {
+            let bound = listen_api("http", &[[127, 0, 0, 1].into()], port).await;
+            assert_eq!(bound.unwrap().len(), 0);
+        }
+        if std::net::TcpListener::bind("[::1]:0").is_err() {
+            return; // This host has no IPv6.
+        }
+        // ruling: M5-Q18
+        assert_eq!(ips(&listeners("0.0.0.0 ::").await), ["0.0.0.0", "::"]);
+        let any = listeners("::").await;
+        let port = any[0].local_addr().unwrap().port();
+        for to in ["127.0.0.1", "::1"] {
+            let to = (to.parse::<IpAddr>().unwrap(), port);
+            assert!(std::net::TcpStream::connect(to).is_ok(), "{to:?}");
+        }
+    }
+
     /// A development agent on loopback, with data in `dir`.
     async fn dev(dir: &Path, hcl: &str) -> Agent {
         for _ in 0..20 {
-            let ports = ["server", "serf-lan", "serf-wan"]
+            let ports = ["server", "serf-lan", "serf-wan", "http"]
                 .map(|name| format!("-{name}-port={}", support::port()));
             let mut args: Vec<&str> = ports.iter().map(String::as_str).collect();
             args.extend(["-dev", "-hcl", hcl]);
@@ -1084,6 +1209,15 @@ mod tests {
             let mut leads = server.leadership();
             let led = tokio::time::timeout(BOUND, leads.wait_for(Option::is_some)).await;
             drop(led.unwrap().unwrap());
+            // The API is open until the agent ends, and closes before the server stops.
+            let port = u16::try_from(agent.config.ports.http).unwrap();
+            let api = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            api.set_nonblocking(true).unwrap();
+            let closed = || {
+                let read = std::io::Read::read(&mut &api, &mut [0]);
+                read.map_err(|e| e.kind()) != Err(io::ErrorKind::WouldBlock)
+            };
+            assert!(!closed());
             let (tx, rx) = mpsc::channel(1);
             let ended = tokio::spawn(agent.run_until(rx));
             if leaving {
@@ -1094,16 +1228,18 @@ mod tests {
                     }
                 };
                 tokio::time::timeout(BOUND, begun).await.unwrap();
+                assert!(closed());
             }
             // Without its senders the agent waits for what else can end it.
             drop(tx);
+            assert!(!ended.is_finished());
             // Type 127 without the ignore flag is unknown: FSM-2 halts.
             assert!(server.propose(vec![0x7f, 0x80]).await.is_err());
             assert!(server.halted().is_some());
-            assert!(!ended.is_finished());
             drop(server);
             let code = tokio::time::timeout(BOUND, ended).await.unwrap().unwrap();
             assert_eq!(code, ExitCode::FAILURE, "leaving: {leaving}");
+            assert!(closed());
             let left = steps.lock().unwrap().iter().any(|s| s == "leave");
             assert_eq!(left, leaving);
         }

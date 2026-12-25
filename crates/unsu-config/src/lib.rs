@@ -31,15 +31,15 @@ use crate::tree::Map;
 
 pub use advertise::resolve_advertise;
 pub use config::{
-    Autopilot, Config, Limits, Performance, Ports, REENCODE_EXTRA_BYTES_PER_UNIT,
-    REENCODE_UNIT_GROWTH, RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING,
-    RESTORE_USER_MAX_BYTES, RESTORE_USER_MAX_ELEMENTS, Tls, TlsKeys,
+    Addresses, Autopilot, Config, HttpConfig, Limits, Performance, Ports,
+    REENCODE_EXTRA_BYTES_PER_UNIT, REENCODE_UNIT_GROWTH, RESTORE_MAX_BYTES_CEILING,
+    RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, RESTORE_USER_MAX_ELEMENTS, Tls, TlsKeys,
 };
 pub use error::ConfigError;
 pub use flags::Flags;
 pub use runtime::{RaftTimings, RestoreSettings, raft_timings};
 pub use secret::Secret;
-pub use tls::{RpcTls, rpc_tls};
+pub use tls::{RpcTls, https_tls, rpc_tls};
 
 /// One config source, in command-line order (config.md §3). `Debug` prints
 /// only the length of an `-hcl` fragment, which may hold `encrypt` (SEC-004).
@@ -93,7 +93,7 @@ pub struct Loaded {
     /// Known keys that have no effect in unsu, as dotted paths (ruling M4c-Q23).
     pub ignored: Vec<String>,
     /// The secrets that every user of this host can read, never a key itself: one line for the
-    /// command line, one per config file and one for `tls.internal_rpc.key_file`.
+    /// command line, one per config file and one per TLS key file.
     pub exposed: Vec<String>,
 }
 
@@ -105,8 +105,18 @@ pub struct Loaded {
 pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
     let (tree, mut report) = merged(s)?;
     let config = config::build(tree, s.flags.dev, &mut report.warnings)?;
-    if let Some(key) = &config.tls.internal_rpc.key_file {
+    config::check_response_headers(&config.http_config)?;
+    let (rpc, https) = (
+        &config.tls.internal_rpc.key_file,
+        &config.tls.https.key_file,
+    );
+    if let Some(key) = rpc {
         expose(key, "the TLS key of the RPC port", &mut report);
+    }
+    if let Some(key) = https
+        && https != rpc
+    {
+        expose(key, "the TLS key of the HTTPS port", &mut report);
     }
     Ok(Loaded {
         config,

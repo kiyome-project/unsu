@@ -5,9 +5,10 @@
 mod common;
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::time::Duration;
 
 use common::{err, golden, hcl, server_hcl, sources_from_cmd};
-use unsu_config::{Config, Flags, Secret, Source, Sources, load, resolve_advertise};
+use unsu_config::{Config, ConfigError, Flags, Secret, Source, Sources, load, resolve_advertise};
 
 const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -396,6 +397,7 @@ fn zero_and_negative_timeouts_are_refused() {
     // These bound every RPC connection and propose in M4c-1: zero would
     // close or time out each at once.
     for (block, key) in [
+        ("limits", "https_handshake_timeout"),
         ("limits", "rpc_handshake_timeout"),
         ("limits", "rpc_client_timeout"),
         ("performance", "leave_drain_time"),
@@ -529,4 +531,349 @@ fn a_set_advertise_address_is_never_replaced() {
         assert_eq!(c.advertise_addr, Some(PRIVATE.into()));
         assert_eq!(c.advertise_addr_wan, Some([192, 0, 2, 8].into()));
     }
+}
+
+// req: AGT-001
+#[test]
+fn http_addresses_follow_client_addr() {
+    let addresses = |hcl: &str| load(&server_hcl(hcl)).unwrap().config.addresses;
+    let both: [IpAddr; 2] = [LOCALHOST, "::1".parse().unwrap()];
+    let ten: IpAddr = [10, 0, 0, 1].into();
+
+    let a = addresses("");
+    assert_eq!((a.http, a.https), (vec![LOCALHOST], vec![LOCALHOST]));
+    let a = addresses("client_addr = \"127.0.0.1 ::1\"");
+    assert_eq!((a.http, a.https), (both.to_vec(), both.to_vec()));
+    // config.md §5.2
+    let a = addresses("client_addr = \"127.0.0.1 ::1\"\naddresses {\n  http = \"10.0.0.1\"\n}");
+    assert_eq!((a.http, a.https), (vec![ten], both.to_vec()));
+    let a = addresses("addresses {\n  https = \"10.0.0.1 ::1\"\n}");
+    assert_eq!((a.http, a.https), (vec![LOCALHOST], vec![ten, both[1]]));
+    // config.md §5.2
+    for hcl in [
+        "client_addr = \"[::]\"",
+        "addresses {\n  http = \"[::]\"\n  https = \"[::]\"\n}",
+    ] {
+        let a = addresses(hcl);
+        let any: IpAddr = "::".parse().unwrap();
+        assert_eq!((a.http, a.https), (vec![any], vec![any]));
+    }
+    // An address given twice is one listener; its IPv4-mapped form takes the same port.
+    let a = addresses("client_addr = \"::1 127.0.0.1 ::1 ::ffff:127.0.0.1 127.0.0.1\"");
+    assert_eq!(a.http, [both[1], both[0]]);
+}
+
+// req: AGT-001, ARC-6
+#[test]
+fn unix_and_template_addresses_are_refused() {
+    // ruling: M5-Q18
+    for (value, why) in [
+        (
+            "unix:///run/x.sock",
+            "unix sockets are not supported: unix:///run/x.sock",
+        ),
+        (
+            "127.0.0.1 unix:///run/x.sock",
+            "unix sockets are not supported: unix:///run/x.sock",
+        ),
+        (
+            "{{ GetPrivateIP }}",
+            "go-sockaddr templates are not supported: {{ GetPrivateIP }}",
+        ),
+        ("127.0.0.1:8500", "invalid ip address: 127.0.0.1:8500"),
+        // config.md §5.2
+        ("[::1]", "invalid ip address: [::1]"),
+        (" ", "at least one ip address is needed"),
+    ] {
+        for key in ["http", "https"] {
+            let s = server_hcl(&format!("addresses {{\n  {key} = \"{value}\"\n}}"));
+            let e = load(&s).unwrap_err();
+            assert!(matches!(e, ConfigError::Invalid(_)), "{e:?}");
+            assert_eq!(e.to_string(), format!("addresses.{key}: {why}"));
+        }
+        let e = err(&server_hcl(&format!("client_addr = \"{value}\"")));
+        assert_eq!(e, format!("client_addr: {why}"));
+    }
+}
+
+// req: AGT-001
+#[test]
+fn http_limits_have_the_documented_defaults() {
+    // config.md §5.7
+    let limits = |hcl: &str| load(&server_hcl(hcl)).unwrap().config.limits;
+    let l = limits("");
+    assert_eq!(l.http_max_conns_per_client, 200);
+    assert_eq!(l.https_handshake_timeout, Duration::from_secs(5));
+    let l =
+        limits("limits {\n  http_max_conns_per_client = 0\n  https_handshake_timeout = \"2s\"\n}");
+    // ruling: M5-Q13, no limit
+    assert_eq!(l.http_max_conns_per_client, 0);
+    assert_eq!(l.https_handshake_timeout, Duration::from_secs(2));
+    // http-api.md §9.8
+    let l = limits("limits {\n  http_max_conns_per_client = -1\n}");
+    assert_eq!(l.http_max_conns_per_client, 0);
+    assert_eq!(
+        err(&server_hcl(
+            "limits {\n  http_max_conns_per_client = 4294967296\n}"
+        )),
+        "limits.http_max_conns_per_client: 4294967296 is out of range"
+    );
+}
+
+// req: AGT-001
+#[test]
+fn response_headers_keep_their_case_and_take_strings_only() {
+    let headers =
+        |inner: &str| server_hcl(&format!("http_config {{ response_headers {{ {inner} }} }}"));
+    let c = load(&headers("X-A = \"1\", x-b = \"2 é\\t\""))
+        .unwrap()
+        .config;
+    let pairs = [("X-A", "1"), ("x-b", "2 é\t")].map(|(k, v)| (k.to_owned(), v.to_owned()));
+    assert_eq!(c.http_config.response_headers, pairs.into());
+    // config.md §3.2, row "string"
+    assert_eq!(
+        err(&headers("x-b = 2")),
+        "'http_config.response_headers.x-b' expected type 'string', got unconvertible type 'int'"
+    );
+}
+
+// req: AGT-001, ARC-6
+#[test]
+fn invalid_response_headers_refuse_the_start() {
+    // ruling: M5-Q19
+    for (header, why) in [
+        ("\"a b\" = \"v\"", "\"a b\" is not a header name"),
+        ("\"\" = \"v\"", "\"\" is not a header name"),
+        ("é = \"v\"", "\"é\" is not a header name"),
+        (
+            "X-A = \"secret\\nX-B: 1\"",
+            "the value of \"X-A\" is not a header value",
+        ),
+        (
+            "X-A = \"\\u0000\"",
+            "the value of \"X-A\" is not a header value",
+        ),
+    ] {
+        let s = server_hcl(&format!(
+            "http_config {{ response_headers {{ {header} }} }}"
+        ));
+        assert_eq!(err(&s), format!("http_config.response_headers: {why}"));
+    }
+}
+
+// req: AGT-001, ARC-6
+#[test]
+fn framing_response_headers_refuse_the_start() {
+    // ruling: M5-Q35
+    for name in [
+        "Content-Length",
+        "transfer-encoding",
+        "CONNECTION",
+        "Keep-Alive",
+        "TE",
+        "Trailer",
+        "Upgrade",
+        "Proxy-Connection",
+    ] {
+        let s = server_hcl(&format!(
+            "http_config {{ response_headers {{ {name} = \"1\" }} }}"
+        ));
+        assert_eq!(
+            err(&s),
+            format!(
+                "http_config.response_headers: \"{name}\" cannot be set, it frames the message"
+            )
+        );
+    }
+}
+
+// req: AGT-001, SEC-010
+#[test]
+fn an_unused_https_ca_warns() {
+    let warnings = |port: i32, block: &str, keys: &str| {
+        let s = server_hcl(&format!(
+            "ports {{\n  https = {port}\n}}\ntls {{\n  {block} {{\n    {keys}\n  }}\n}}"
+        ));
+        load(&s).unwrap().warnings
+    };
+    let ca = "ca_file = \"/ca.pem\"";
+    for keys in [ca, "ca_path = \"/ca\""] {
+        assert_eq!(
+            warnings(8501, "https", keys),
+            [
+                "tls.https names a CA, but verify_incoming is off: the HTTPS port does not check \
+                 its clients"
+            ]
+        );
+    }
+    let verified = format!("{ca}\n    verify_incoming = true");
+    for (port, block, keys) in [
+        (-1, "https", ca),
+        (0, "https", ca),
+        (8501, "defaults", ca),
+        (8501, "https", &verified),
+    ] {
+        assert_eq!(
+            warnings(port, block, keys),
+            [""; 0],
+            "{port} {block} {keys}"
+        );
+    }
+}
+
+// req: AGT-001
+#[test]
+fn the_unprintable_filter_is_on_by_default() {
+    // http-api.md §9.3
+    let off = |hcl: &str| {
+        let c = load(&server_hcl(hcl)).unwrap().config;
+        c.disable_http_unprintable_char_filter
+    };
+    assert!(!off(""));
+    assert!(off("disable_http_unprintable_char_filter = true"));
+}
+
+// req: SEC-010
+#[test]
+fn compat_mode_is_off_by_default() {
+    // ruling: M5-Q11
+    assert!(!load(&server_hcl("")).unwrap().config.compat_mode);
+    let c = load(&server_hcl("compat_mode = true")).unwrap().config;
+    assert!(c.compat_mode);
+}
+
+/// The HCL that sets the dotted `key` to `value`.
+fn nested(key: &str, value: bool) -> String {
+    let mut parts = key.rsplit('.');
+    let last = format!("{} = {value}", parts.next().unwrap());
+    parts.fold(last, |inner, block| format!("{block} {{\n{inner}\n}}"))
+}
+
+// req: AGT-001, SEC-010
+#[test]
+fn contradicting_verify_keys_refuse_the_start() {
+    // ruling: M5-Q34
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.hcl");
+    for (old, new) in [
+        ("verify_incoming", "tls.defaults.verify_incoming"),
+        ("verify_outgoing", "tls.defaults.verify_outgoing"),
+        (
+            "verify_server_hostname",
+            "tls.defaults.verify_server_hostname",
+        ),
+        ("verify_incoming_rpc", "tls.internal_rpc.verify_incoming"),
+        ("verify_incoming_https", "tls.https.verify_incoming"),
+    ] {
+        for value in [true, false] {
+            let want = format!(
+                "{old} = {value} contradicts {new} = {}: remove {old}, which is deprecated",
+                !value
+            );
+            let both = |other| format!("{}\n{}", nested(old, value), nested(new, other));
+            assert_eq!(err(&server_hcl(&both(!value))), want);
+            load(&server_hcl(&both(value))).unwrap();
+            // From two sources, whichever is the stronger.
+            let (old, new) = (nested(old, value), nested(new, !value));
+            for (file, fragment) in [(&old, &new), (&new, &old)] {
+                std::fs::write(&path, file).unwrap();
+                let mut s = server_hcl(fragment);
+                s.sources.insert(0, Source::File(path.clone()));
+                assert_eq!(err(&s), want);
+            }
+        }
+    }
+}
+
+// req: AGT-001
+#[test]
+fn an_exception_for_one_port_is_no_contradiction() {
+    // ruling: M5-Q34
+    for general in ["verify_incoming", "tls.defaults.verify_incoming"] {
+        for (rpc, https) in [
+            ("verify_incoming_rpc", "verify_incoming_https"),
+            (
+                "tls.internal_rpc.verify_incoming",
+                "tls.https.verify_incoming",
+            ),
+        ] {
+            for value in [true, false] {
+                let tls = |special: &str| {
+                    let mut s = server_hcl(&nested(general, value));
+                    s.sources.push(Source::Hcl(nested(special, !value)));
+                    load(&s).unwrap().config.tls
+                };
+                let t = tls(https);
+                assert_eq!(t.https.verify_incoming, !value, "{https}");
+                assert_eq!(t.internal_rpc.verify_incoming, value, "{https}");
+                let t = tls(rpc);
+                assert_eq!(t.internal_rpc.verify_incoming, !value, "{rpc}");
+                assert_eq!(t.https.verify_incoming, value, "{rpc}");
+            }
+        }
+    }
+}
+
+// req: AGT-001
+#[test]
+fn rpc_can_be_the_exception_to_verify_server_hostname() {
+    // ruling: M5-Q34: the old key maps to `tls.defaults`.
+    let s = server_hcl(&format!(
+        "{}\n{}",
+        nested("verify_server_hostname", true),
+        nested("tls.internal_rpc.verify_server_hostname", false)
+    ));
+    let tls = load(&s).unwrap().config.tls;
+    assert!(tls.defaults.verify_server_hostname);
+    assert!(!tls.internal_rpc.verify_server_hostname);
+}
+
+// req: AGT-001, SEC-010
+#[test]
+fn contradicting_tls_min_versions_refuse_the_start() {
+    // ruling: M5-Q34
+    let both = |old: &str, new: &str| {
+        server_hcl(&format!(
+            "tls_min_version = \"{old}\"\n\
+             tls {{\n  defaults {{\n    tls_min_version = \"{new}\"\n  }}\n}}"
+        ))
+    };
+    for (old, new) in [("TLSv1_3", "TLSv1_2"), ("TLSv1_2", "TLSv1_3")] {
+        assert_eq!(
+            err(&both(old, new)),
+            format!(
+                "tls_min_version = \"{old}\" contradicts tls.defaults.tls_min_version = \"{new}\": \
+                 remove tls_min_version, which is deprecated"
+            )
+        );
+    }
+    let tls = load(&both("TLSv1_3", "TLSv1_3")).unwrap().config.tls;
+    assert_eq!(tls.https.tls_min_version, "TLSv1_3");
+    // An exception for one block stays.
+    let s = server_hcl(
+        "tls_min_version = \"TLSv1_3\"\ntls {\n  https {\n    tls_min_version = \"TLSv1_2\"\n  }\n}",
+    );
+    let tls = load(&s).unwrap().config.tls;
+    assert_eq!(tls.internal_rpc.tls_min_version, "TLSv1_3");
+    assert_eq!(tls.https.tls_min_version, "TLSv1_2");
+}
+
+// req: AGT-001
+#[test]
+fn discovery_max_stale_is_off_by_default() {
+    // http-api.md §9.10
+    let bound = |hcl: &str| {
+        let loaded = load(&server_hcl(hcl)).unwrap();
+        assert_eq!(loaded.ignored, [""; 0]);
+        loaded.config.discovery_max_stale
+    };
+    assert!(bound("").is_zero());
+    for (v, want) in [("0s", 0), ("-1s", 0), ("10s", 10)] {
+        let got = bound(&format!("discovery_max_stale = \"{v}\""));
+        assert_eq!(got.as_secs(), want, "{v}");
+    }
+    assert_eq!(
+        err(&server_hcl("discovery_max_stale = 10")),
+        "'discovery_max_stale' expected type 'string', got unconvertible type 'int'"
+    );
 }

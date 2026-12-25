@@ -17,8 +17,9 @@ use std::time::Duration;
 use kiyome_gossip::MemberStatus;
 use kiyome_rpc::CallError;
 use support::{
-    Cluster, NodeOpts, Result, addr, archive_with, enc, heal, host, isolate, kv_set, node_uuid,
-    rpc, sim, snapshot_call, snapshot_header, transfer_leader, wait_until, within,
+    Cluster, NodeOpts, Result, addr, archive_with, enc, heal, host, isolate, kv_set,
+    longest_default_read, node_uuid, rpc, sim, snapshot_call, snapshot_header, transfer_leader,
+    wait_until, within,
 };
 use tokio::time::Instant;
 use tracing::Level;
@@ -599,6 +600,101 @@ fn a_leaving_leader_answers_as_a_server_without_one() -> Result {
         }
         // rpc.md §9.3: the hold.
         assert!(start.elapsed() >= 7 * S && start.elapsed() < 8 * S);
+        ended.await?;
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn a_leave_does_not_hold_default_reads() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            performance: "raft_multiplier = 5".into(),
+            ..nodes(3)
+        },
+    );
+    sim.client("test", async move {
+        let (l, others) = up(&c).await?;
+        let (steps, ended) = stop(&c, l, true);
+        // ruling: M5-Q38. On the leader until another one leads, on the other to the end.
+        let handed = || !steps.lock().unwrap().is_empty();
+        let (here, through) = tokio::try_join!(
+            longest_default_read(l, handed),
+            longest_default_read(others[0], || ended.is_finished())
+        )?;
+        assert!(has(&steps, "hand-over"), "{steps:?}");
+        assert!(here <= S / 5 && through <= S / 5, "{here:?} {through:?}");
+        Ok(())
+    });
+    sim.run()
+}
+
+/// A leader begins to leave `leave` after the start of a transfer whose client goes away at
+/// `reset`; default reads through a follower meanwhile. One simulation per test, for `rpc`'s pool.
+fn leaves_after_a_transfer(leave: Duration, reset: Duration) -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            performance: "raft_multiplier = 5".into(),
+            ..nodes(3)
+        },
+    );
+    sim.client("test", async move {
+        let (l, others) = up(&c).await?;
+        let start = Instant::now();
+        let transfer = tokio::spawn(async move { transfer_leader(l).await.is_ok() });
+        tokio::time::sleep_until(start + leave).await;
+        let (steps, ended) = stop(&c, l, true);
+        let early = async {
+            tokio::time::sleep_until(start + reset).await;
+            transfer.abort();
+            Result::Ok(())
+        };
+        // ruling: M5-Q38. The last answer is older than the lease of 10 s when the leave's own
+        // transfer begins.
+        let (longest, ()) = tokio::try_join!(
+            longest_default_read(others[0], || ended.is_finished()),
+            early
+        )?;
+        assert!(has(&steps, "hand-over"), "{steps:?}");
+        assert!(longest <= S / 5, "{longest:?}");
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn a_late_leave_during_a_transfer_that_ends_early_holds_no_reads() -> Result {
+    leaves_after_a_transfer(S * 21 / 2, S * 11)
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn an_early_leave_during_a_transfer_that_ends_early_holds_no_reads() -> Result {
+    leaves_after_a_transfer(S / 2, S * 12)
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn a_leader_that_leaves_without_its_quorum_is_none() -> Result {
+    let mut sim = sim(60);
+    let c = Cluster::start_nodes(&mut sim, &nodes(3));
+    sim.client("test", async move {
+        let (l, others) = up(&c).await?;
+        isolate(l, &others);
+        tokio::time::sleep(5 * S / 2).await;
+        let (steps, ended) = stop(&c, l, true);
+        // ruling: M5-Q38. The pause of the heartbeats is not why it hears nobody.
+        tokio::time::sleep(S).await;
+        assert!(steps.lock().unwrap().is_empty(), "{steps:?}");
+        let named: String = support::call(&addr(l), "Status.Leader").await;
+        assert_eq!(named, "");
         ended.await?;
         Ok(())
     });

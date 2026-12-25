@@ -1,0 +1,15 @@
+# item f6, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+200 idle connections to 8500, the first: open, nothing sent within 1 s, the 200th: open, nothing sent within 1 s
+connection 201: accepted by TCP; read b'HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/plain\r\nContent-Length: 81\r\nConnection: close\r\n\r\nYour IP is issuing too many concurrent connections, please rate limit your calls\n'
+connection 201 with a request: read b'HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/plain\r\nContent-Length: 81\r\nConnection: close\r\n\r\nYour IP is issuing too many concurrent connections, please rate limit your calls\n'
+connection 202: accepted by TCP; read b'HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/plain\r\nContent-Length: 81\r\nConnection: close\r\n\r\nYour IP is issuing too many concurrent connections, please rate limit your calls\n'
+connection 202 with a request: read b'HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/plain\r\nContent-Length: 81\r\nConnection: close\r\n\r\nYour IP is issuing too many concurrent connections, please rate limit your calls\n'
+a request on the 200th: HTTP/1.1 200 OK
+HTTPS while HTTP holds 200: before the handshake closed by the server without a byte
+HTTPS while HTTP holds 200: handshake SSLEOFError: [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1148)
+one closed, a new one: HTTP/1.1 200 OK
+200 idle connections to 8501, the 201st: closed by the server without a byte
+40 tries of a 201st to 8501 with a handshake at once: handshake done, then HTTP/1.1 429 Too Many Requests; handshake refused: SSLEOFError
+10 silent ones: closed after at most 10 ms
+  of the 200 idle ones the server has closed 0
+HTTP while HTTPS holds 200: HTTP/1.1 429 Too Many Requests

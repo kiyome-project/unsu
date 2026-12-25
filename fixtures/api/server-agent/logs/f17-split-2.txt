@@ -1,0 +1,5 @@
+# item f17-split, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  header in two parts 3 s apart, no body: stream ended 5.0 s after the first byte
+  header in two parts 3 s apart, the body 3 s later: stream ended 5.0 s after the first byte
+  header in two parts 3 s apart, the body 3 s later in two parts 1 s apart: stream ended 5.0 s after the first byte
+  header in two parts 4 s apart with half the body, the rest 4 s later: stream ended 5.0 s after the first byte

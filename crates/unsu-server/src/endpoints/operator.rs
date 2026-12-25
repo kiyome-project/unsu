@@ -81,6 +81,12 @@ fn gates(index: u64) -> Vec<FeatureGate> {
 pub(crate) struct Transfers {
     /// One runs, and holds the heartbeats paused (ruling M4c-Q139).
     pub(crate) running: bool,
+    /// Until then this server leads whatever the age of its quorum's last answer
+    /// ([`Server::leads`]), while the heartbeats are paused: this server pauses them itself, so an
+    /// old answer says nothing about a cut (ruling M5-Q38). It is one [`Server::transfer_bound`]
+    /// from the start of a transfer that began with a quorum, and ends with that transfer. Only a
+    /// leave that waited for it keeps it, also for its own transfer, which may begin without one.
+    pub(crate) exempt_until: Option<Instant>,
     /// The next is refused until then.
     refused_until: Option<Instant>,
 }
@@ -95,6 +101,7 @@ impl Transfer {
     /// Refused while one runs or the last failed one is too recent (unsu texts).
     fn begin(server: &Server) -> Result<Self, String> {
         let now = Instant::now();
+        let had_quorum = server.has_quorum(&server.0.raft.metrics().borrow());
         let mut refused = None;
         // Inside the closure, so a transfer that ends at the same time does not undo it.
         server.0.transfers.send_if_modified(|t| {
@@ -112,6 +119,9 @@ impl Transfer {
                 ));
             } else {
                 t.running = true;
+                if had_quorum {
+                    t.exempt_until = Some(now + server.transfer_bound());
+                }
                 server.0.raft.runtime_config().heartbeat(false);
             }
             refused.is_none()
@@ -131,6 +141,9 @@ impl Drop for Transfer {
         let inner = &self.0.0;
         inner.transfers.send_modify(|t| {
             t.running = false;
+            if !inner.leaving.load(Ordering::SeqCst) {
+                t.exempt_until = None;
+            }
             t.refused_until = until;
             inner.raft.runtime_config().heartbeat(true);
         });
@@ -142,6 +155,14 @@ impl Server {
     /// `election_timeout_max` (ruling M4c-Q139).
     pub(crate) fn transfer_bound(&self) -> Duration {
         Duration::from_millis(self.0.raft.config().election_timeout_max).saturating_mul(3)
+    }
+
+    /// Whether this server, leading, refuses each transfer because the last one has just failed
+    /// (ruling M4d-Q87).
+    pub(crate) fn cools_down(&self) -> bool {
+        let leads = self.0.raft.metrics().borrow().state == ServerState::Leader;
+        let until = self.0.transfers.borrow().refused_until;
+        leads && until.is_some_and(|until| until > Instant::now())
     }
 
     /// Steps down from the leadership as `TransferLeader` asks (ruling M4c-Q139): refuses with
@@ -348,7 +369,7 @@ impl Server {
     /// blocking on table `SystemMetadata` (ruling M4c-Q40).
     pub(super) async fn feature_gate_get(&self, r: &FeatureGateGetRequest) -> Reply {
         let ((), meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::SystemMetadata);
                 (
                     (),

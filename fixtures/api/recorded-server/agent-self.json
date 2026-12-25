@@ -1,0 +1,386 @@
+{
+  "scenario": "agent-self",
+  "steps": [
+    {
+      "name": "self",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/self"
+      },
+      "response": {
+        "body": {
+          "Config": {
+            "BindAddr": "0.0.0.0",
+            "BuildDate": "2026-11-30T11:31:51Z",
+            "Datacenter": "unsu-ref",
+            "NodeID": "<uuid:1>",
+            "NodeName": "server-1",
+            "PrimaryDatacenter": "unsu-ref",
+            "Revision": "294ca169",
+            "Server": true,
+            "Version": "2.1.1"
+          },
+          "Coord": {
+            "Adjustment": "<volatile>",
+            "Error": "<volatile>",
+            "Height": "<volatile>",
+            "Vec": "<volatile>"
+          },
+          "DebugConfig": "<volatile>",
+          "Member": {
+            "Addr": "10.89.240.11",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "server-1",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": {
+              "acls": "0",
+              "build": "2.1.1:294ca169",
+              "dc": "unsu-ref",
+              "expect": "3",
+              "ft_fs": "1",
+              "ft_si": "1",
+              "grpc_tls_port": "8503",
+              "id": "<uuid:1>",
+              "port": "8300",
+              "raft_vsn": "3",
+              "role": "consul",
+              "segment": "",
+              "vsn": "2",
+              "vsn_max": "3",
+              "vsn_min": "2",
+              "wan_join_port": "8302"
+            }
+          },
+          "Meta": {
+            "consul-network-segment": "",
+            "consul-version": "2.1.1"
+          },
+          "Stats": {
+            "agent": {
+              "check_monitors": "0",
+              "check_ttls": "0",
+              "checks": "0",
+              "services": "0"
+            },
+            "build": {
+              "prerelease": "",
+              "revision": "294ca169",
+              "version": "2.1.1",
+              "version_metadata": ""
+            },
+            "consul": {
+              "acl": "disabled",
+              "bootstrap": "false",
+              "known_datacenters": "1",
+              "leader": "true",
+              "leader_addr": "10.89.240.11:8300",
+              "server": "true"
+            },
+            "raft": {
+              "applied_index": "<volatile>",
+              "commit_index": "<volatile>",
+              "fsm_pending": "0",
+              "last_contact": "0",
+              "last_log_index": "<volatile>",
+              "last_log_term": "<volatile>",
+              "last_snapshot_index": "0",
+              "last_snapshot_term": "0",
+              "latest_configuration": "[{Suffrage:Voter ID:<uuid:1> Address:10.89.240.11:8300} {Suffrage:Voter ID:<uuid:2> Address:10.89.240.12:8300} {Suffrage:Voter ID:<uuid:3> Address:10.89.240.13:8300}]",
+              "latest_configuration_index": "0",
+              "num_peers": "2",
+              "protocol_version": "3",
+              "protocol_version_max": "3",
+              "protocol_version_min": "0",
+              "snapshot_version_max": "1",
+              "snapshot_version_min": "0",
+              "state": "Leader",
+              "term": "<volatile>"
+            },
+            "runtime": {
+              "arch": "amd64",
+              "cpu_count": "<volatile>",
+              "goroutines": "<volatile>",
+              "max_procs": "<volatile>",
+              "os": "linux",
+              "version": "go1.26.11"
+            },
+            "serf_lan": {
+              "coordinate_resets": "0",
+              "encrypted": "false",
+              "event_queue": "<volatile>",
+              "event_time": "<volatile>",
+              "failed": "0",
+              "health_score": "<volatile>",
+              "intent_queue": "<volatile>",
+              "left": "0",
+              "member_time": "<volatile>",
+              "members": "4",
+              "query_queue": "<volatile>",
+              "query_time": "<volatile>"
+            },
+            "serf_wan": {
+              "coordinate_resets": "0",
+              "encrypted": "false",
+              "event_queue": "<volatile>",
+              "event_time": "<volatile>",
+              "failed": "0",
+              "health_score": "<volatile>",
+              "intent_queue": "<volatile>",
+              "left": "0",
+              "member_time": "<volatile>",
+              "members": "3",
+              "query_queue": "<volatile>",
+              "query_time": "<volatile>"
+            }
+          },
+          "xDS": {
+            "Port": 8503,
+            "Ports": {
+              "Plaintext": -1,
+              "TLS": 8503
+            },
+            "SupportedProxies": {
+              "envoy": [
+                "1.40.2",
+                "1.39.1",
+                "1.38.7",
+                "1.37.9",
+                "1.36.13"
+              ]
+            }
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "members-client",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/members?filter=Name%20%3D%3D%20%22client-1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Addr": "10.89.240.31",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "client-1",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": {
+              "build": "2.1.1:294ca169",
+              "dc": "unsu-ref",
+              "id": "<uuid:4>",
+              "role": "node",
+              "segment": "",
+              "vsn": "2",
+              "vsn_max": "3",
+              "vsn_min": "2"
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "members-server",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/members?filter=Name%20%3D%3D%20%22server-1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Addr": "10.89.240.11",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "server-1",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": {
+              "acls": "0",
+              "build": "2.1.1:294ca169",
+              "dc": "unsu-ref",
+              "expect": "3",
+              "ft_fs": "1",
+              "ft_si": "1",
+              "grpc_tls_port": "8503",
+              "id": "<uuid:1>",
+              "port": "8300",
+              "raft_vsn": "3",
+              "role": "consul",
+              "segment": "",
+              "vsn": "2",
+              "vsn_max": "3",
+              "vsn_min": "2",
+              "wan_join_port": "8302"
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "members-segment-all",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/members?segment=_all&filter=Name%20%3D%3D%20%22client-1%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Addr": "10.89.240.31",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "client-1",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": {
+              "build": "2.1.1:294ca169",
+              "dc": "unsu-ref",
+              "id": "<uuid:4>",
+              "role": "node",
+              "segment": "",
+              "vsn": "2",
+              "vsn_max": "3",
+              "vsn_min": "2"
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "members-filter-none",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/members?filter=Name%20%3D%3D%20%22nope%22"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "members-filter-bad",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/members?filter=Nope%20%3D%3D%201"
+      },
+      "response": {
+        "body": {
+          "text": "Failed to create boolean expression evaluator: Selector \"Nope\" is not valid"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "host",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/host"
+      },
+      "response": {
+        "body": {
+          "CPU": "<volatile>",
+          "CollectionTime": "<volatile>",
+          "Disk": "<volatile>",
+          "Errors": null,
+          "Host": "<volatile>",
+          "Memory": "<volatile>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "host-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/host"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "self-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/agent/self"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    }
+  ]
+}

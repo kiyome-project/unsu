@@ -1,0 +1,280 @@
+# item f9, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== PUT /v1/catalog/register
+  register {"Node": "$N", "Address": "192.0.2.1", "Nope": 1}: 400 'Request decode failed: json: unknown field "Nope"'
+  register {"node": "$N", "address": "192.0.2.9"}: 200 'true'; {"Node": {"ID": "", "Node": "r2", "Address": "192.0.2.9", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register {"NODE": "$N", "aDDress": "192.0.2.9", "service": {"service": "s", "PORT": 7}}: 200 'true'; {"Node": {"ID": "", "Node": "r3", "Address": "192.0.2.9", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {"s": {"Service": "s", "Tags": [], "Meta": null, "Port": 7}}}
+  register {"Node": "other", "Node": "$N", "Address": "192.0.2.1"}: 200 'true'; {"Node": {"ID": "", "Node": "r4", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register {"Node": "$N", "node": "other", "Address": "192.0.2.1"}: 200 'true'; no such node
+  register {"node": "other", "Node": "$N", "Address": "192.0.2.1"}: 200 'true'; {"Node": {"ID": "", "Node": "r6", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register {"Node": "$N", "Address": "192.0.2.1"} x: 200 'true'; {"Node": {"ID": "", "Node": "r7", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register {"Node": "$N", "Address": "192.0.2.1"}{"Node": "z"}: 200 'true'; {"Node": {"ID": "", "Node": "r8", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register {"Node": "$N", "Address": "192.0.2.1"}
+
+: 200 'true'; {"Node": {"ID": "", "Node": "r9", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register   {"Node": "$N", "Address": "192.0.2.1"}: 200 'true'; {"Node": {"ID": "", "Node": "r10", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register {"Node": "$N", "Address": "192.0.2.1",}: 400 "Request decode failed: invalid character '}' looking for beginning of object key string"
+  register {'Node': '$N', "Address": "192.0.2.1"}: 400 "Request decode failed: invalid character '\\'' looking for beginning of object key string"
+  register {"Node": null, "Address": "192.0.2.1"}: 500 'Must provide node'
+  register {"Node": "$N", "Address": null}: 500 'Must provide address if SkipNodeUpdate is not set'
+  register {"Node": 5, "Address": "192.0.2.1"}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field RegisterRequest.Node of type string'
+  register {"Node": true, "Address": "192.0.2.1"}: 400 'Request decode failed: json: cannot unmarshal bool into Go struct field RegisterRequest.Node of type string'
+  register {"Node": "$N", "Address": "192.0.2.1", "ID": null, "NodeMeta": null, "Service": null, "Check": null, "Checks": null}: 200 'true'; {"Node": {"ID": "", "Node": "r17", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register {"Node": "$N", "Address": "192.0.2.1", "NodeMeta": {"a": 1}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field RegisterRequest.NodeMeta of type string'
+  register {"Node": "$N", "Address": "192.0.2.1", "NodeMeta": {"a": null}}: 200 'true'; {"Node": {"ID": "", "Node": "r19", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": {"a": ""}}, "Services": {}}
+  register {"Node": "$N", "Address": "192.0.2.1", "NodeMeta": [1]}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field RegisterRequest.NodeMeta of type map[string]string'
+  register {"Node": "$N", "Address": "192.0.2.1", "NodeMeta": {"a": "1", "a": "2"}}: 200 'true'; {"Node": {"ID": "", "Node": "r21", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": {"a": "2"}}, "Services": {}}
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "Port": "80"}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Port of type int'
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "Port": 80.0}}: 400 'Request decode failed: json: cannot unmarshal number 80.0 into Go struct field NodeService.Service.Port of type int'
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "Port": 80.5}}: 400 'Request decode failed: json: cannot unmarshal number 80.5 into Go struct field NodeService.Service.Port of type int'
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "Port": 8e1}}: 400 'Request decode failed: json: cannot unmarshal number 8e1 into Go struct field NodeService.Service.Port of type int'
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "Port": 99999999999999999999}}: 400 'Request decode failed: json: cannot unmarshal number 99999999999999999999 into Go struct field NodeService.Service.Port of type int'
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "Port": -1}}: 200 'true'; {"Node": {"ID": "", "Node": "r27", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {"s": {"Service": "s", "Tags": [], "Meta": null, "Port": -1}}}
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "Port": 70000}}: 200 'true'; {"Node": {"ID": "", "Node": "r28", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {"s": {"Service": "s", "Tags": [], "Meta": null, "Port": 70000}}}
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "Tags": "a"}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.Tags of type []string'
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "Tags": [null, "b"]}}: 200 'true'; {"Node": {"ID": "", "Node": "r30", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {"s": {"Service": "s", "Tags": ["", "b"], "Meta": null}}}
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "EnableTagOverride": "true"}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field NodeService.Service.EnableTagOverride of type bool'
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": {"Service": "s", "EnableTagOverride": 1}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field NodeService.Service.EnableTagOverride of type bool'
+  register {"Node": "$N", "Address": "192.0.2.1", "Service": []}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field RegisterRequest.Service of type structs.NodeService'
+  register {"Node": "$N", "Address": "192.0.2.1", "SkipNodeUpdate": "true"}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field RegisterRequest.SkipNodeUpdate of type bool'
+  register {"Node": "$N", "Address": "192.0.2.1", "Check": {"Name": "c", "Status": null}}: 200 'true'; {"Node": {"ID": "", "Node": "r35", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register {"Node": "$N", "Address": "192.0.2.1", "Checks": [null]}: no answer, connection closed, b'' ''
+  register {"Node": "$N", "Address": "192.0.2.1", "Node\u0061": 1, "\u004eodeMeta": {"k": "\u00e9\ud83d"}}: 400 'Request decode failed: json: unknown field "Nodea"'
+  register null: 500 'Must provide node'
+  register []: 400 'Request decode failed: json: cannot unmarshal array into Go value of type structs.RegisterRequest'
+  register "x": 400 'Request decode failed: json: cannot unmarshal string into Go value of type structs.RegisterRequest'
+  register 1: 400 'Request decode failed: json: cannot unmarshal number into Go value of type structs.RegisterRequest'
+  register : 400 'Request decode failed: EOF'
+  register    : 400 'Request decode failed: EOF'
+  register {: 400 'Request decode failed: unexpected EOF'
+  register {}: 500 'Must provide node'
+  register ﻿{}: 400 "Request decode failed: invalid character 'ï' looking for beginning of value"
+  register true: 400 'Request decode failed: json: cannot unmarshal bool into Go value of type structs.RegisterRequest'
+  register {"Node": "$N", "Address": "192.0.2.1", "Datacenter": "nope"}: 500 'No path to datacenter'
+  register?dc=nope {"Node": "$N", "Address": "192.0.2.1", "Datacenter": "unsu-ref"}: 200 'true'; {"Node": {"ID": "", "Node": "r49", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register?dc=unsu-ref {"Node": "$N", "Address": "192.0.2.1", "Datacenter": "nope"}: 500 'No path to datacenter'
+  register?dc=nope {"Node": "$N", "Address": "192.0.2.1"}: 200 'true'; {"Node": {"ID": "", "Node": "r51", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register?dc=nope {"Node": "$N", "Address": "192.0.2.1", "Datacenter": ""}: 200 'true'; {"Node": {"ID": "", "Node": "r52", "Address": "192.0.2.1", "Datacenter": "unsu-ref", "TaggedAddresses": null, "Meta": null}, "Services": {}}
+  register {"Node": "$N", "Address": "192.0.2.1", "WriteRequest": {"Token": "x"}, "Token": "x", "EnterpriseMeta": {}, "Namespace": "default", "Partition": "default", "PeerName": "p"}: 400 'Request decode failed: json: unknown field "WriteRequest"'
+  register {"Node": "$N", "Address": "192.0.2.1", "Namespace": "other"}: 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'
+  register {"Node": "$N", "Address": "192.0.2.1", "Partition": "other"}: 400 'Request decode failed: json: unknown field "Partition"'
+== PUT /v1/catalog/deregister
+  PUT /v1/catalog/deregister {"Node": "none"}: 200 'true'
+  PUT /v1/catalog/deregister {"Node": "none", "Nope": 1}: 400 'Request decode failed: json: unknown field "Nope"'
+  PUT /v1/catalog/deregister {"node": "none"}: 200 'true'
+  PUT /v1/catalog/deregister {"Node": "none"} x: 200 'true'
+  PUT /v1/catalog/deregister {"Node": "none"}{}: 200 'true'
+  PUT /v1/catalog/deregister {"Node": null}: 500 'Must provide node'
+  PUT /v1/catalog/deregister {"Node": [1]}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field .Alias.Node of type string'
+  PUT /v1/catalog/deregister null: 500 'Must provide node'
+  PUT /v1/catalog/deregister []: 400 'Request decode failed: json: cannot unmarshal array into Go value of type struct { Address string; *structs.Alias }'
+  PUT /v1/catalog/deregister "x": 400 'Request decode failed: json: cannot unmarshal string into Go value of type struct { Address string; *structs.Alias }'
+  PUT /v1/catalog/deregister : 400 'Request decode failed: EOF'
+  PUT /v1/catalog/deregister   : 400 'Request decode failed: EOF'
+  PUT /v1/catalog/deregister {bad: 400 "Request decode failed: invalid character 'b' looking for beginning of object key string"
+  PUT /v1/catalog/deregister?dc=nope {"Node": "none", "Datacenter": "unsu-ref"}: 200 'true'
+  PUT /v1/catalog/deregister {"Node": "none", "Datacenter": "nope"}: 500 'No path to datacenter'
+== PUT /v1/session/create
+  PUT /v1/session/create {"Node": "base", "NodeChecks": []}: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create {"Node": "base", "NodeChecks": [], "Nope": 1}: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create {"node": "base", "NodeChecks": []}: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create {"Node": "base", "NodeChecks": []} x: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create {"Node": "base", "NodeChecks": []}{}: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create {"Node": null,  "NodeChecks": []}: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create {"Node": [1],  "NodeChecks": []}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field .Alias.Node of type string'
+  PUT /v1/session/create null: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create []: 400 'Request decode failed: json: cannot unmarshal array into Go value of type struct { LockDelay interface {}; *structs.Alias }'
+  PUT /v1/session/create "x": 400 'Request decode failed: json: cannot unmarshal string into Go value of type struct { LockDelay interface {}; *structs.Alias }'
+  PUT /v1/session/create : 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create   : 400 'Request decode failed: EOF'
+  PUT /v1/session/create {bad: 400 "Request decode failed: invalid character 'b' looking for beginning of object key string"
+  PUT /v1/session/create?dc=nope {"Node": "base", "NodeChecks": [], "Datacenter": "unsu-ref"}: 500 'No path to datacenter'
+  PUT /v1/session/create {"Node": "base", "NodeChecks": [], "Datacenter": "nope"}: 200 '{"ID":"<uuid>"}'
+== PUT /v1/coordinate/update
+  PUT /v1/coordinate/update {"Node": "none", "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}}: 200 ''
+  PUT /v1/coordinate/update {"Node": "none", "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}, "Nope": 1}: 400 'Request decode failed: json: unknown field "Nope"'
+  PUT /v1/coordinate/update {"node": "none", "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}}: 200 ''
+  PUT /v1/coordinate/update {"Node": "none", "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}} x: 200 ''
+  PUT /v1/coordinate/update {"Node": "none", "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}}{}: 200 ''
+  PUT /v1/coordinate/update {"Node": null,  "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}}: 200 ''
+  PUT /v1/coordinate/update {"Node": [1],  "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field CoordinateUpdateRequest.Node of type string'
+  PUT /v1/coordinate/update null: no answer, connection closed, b'' ''
+  PUT /v1/coordinate/update []: 400 'Request decode failed: json: cannot unmarshal array into Go value of type structs.CoordinateUpdateRequest'
+  PUT /v1/coordinate/update "x": 400 'Request decode failed: json: cannot unmarshal string into Go value of type structs.CoordinateUpdateRequest'
+  PUT /v1/coordinate/update : 400 'Request decode failed: EOF'
+  PUT /v1/coordinate/update   : 400 'Request decode failed: EOF'
+  PUT /v1/coordinate/update {bad: 400 "Request decode failed: invalid character 'b' looking for beginning of object key string"
+  PUT /v1/coordinate/update?dc=nope {"Node": "none", "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}, "Datacenter": "unsu-ref"}: 500 'No path to datacenter'
+  PUT /v1/coordinate/update {"Node": "none", "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}, "Datacenter": "nope"}: 500 'No path to datacenter'
+== PUT /v1/query/QID
+  PUT /v1/query/QID {"Name": "upd", "Service": {"Service": "s"}}: 200 ''
+  PUT /v1/query/QID {"Name": "upd", "Service": {"Service": "s"}, "Nope": 1}: 400 'Request decode failed: json: unknown field "Nope"'
+  PUT /v1/query/QID {"name": "upd", "Service": {"Service": "s"}}: 200 ''
+  PUT /v1/query/QID {"Name": "upd", "Service": {"Service": "s"}} x: 200 ''
+  PUT /v1/query/QID {"Name": "upd", "Service": {"Service": "s"}}{}: 200 ''
+  PUT /v1/query/QID {"Name": null,  "Service": {"Service": "s"}}: 500 'Invalid prepared query: Must be bound to a session'
+  PUT /v1/query/QID {"Name": [1],  "Service": {"Service": "s"}}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field PreparedQuery.Name of type string'
+  PUT /v1/query/QID null: 500 'Invalid prepared query: Must be bound to a session'
+  PUT /v1/query/QID []: 400 'Request decode failed: json: cannot unmarshal array into Go value of type structs.PreparedQuery'
+  PUT /v1/query/QID "x": 400 'Request decode failed: json: cannot unmarshal string into Go value of type structs.PreparedQuery'
+  PUT /v1/query/QID : 500 'Invalid prepared query: Must be bound to a session'
+  PUT /v1/query/QID   : 400 'Request decode failed: EOF'
+  PUT /v1/query/QID {bad: 400 "Request decode failed: invalid character 'b' looking for beginning of object key string"
+  PUT /v1/query/QID?dc=nope {"Name": "upd", "Service": {"Service": "s"}, "Datacenter": "unsu-ref"}: 400 'Request decode failed: json: unknown field "Datacenter"'
+  PUT /v1/query/QID {"Name": "upd", "Service": {"Service": "s"}, "Datacenter": "nope"}: 400 'Request decode failed: json: unknown field "Datacenter"'
+== PUT /v1/operator/autopilot/configuration
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": 300}: 200 'true'
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": 300, "Nope": 1}: 400 'Error parsing autopilot config: json: unknown field "Nope"'
+  PUT /v1/operator/autopilot/configuration {"maxtrailinglogs": 300}: 200 'true'
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": 300} x: 200 'true'
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": 300}{}: 200 'true'
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": null}: 200 'true'
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": [1]}: 400 'Error parsing autopilot config: json: cannot unmarshal array into Go struct field AutopilotConfiguration.MaxTrailingLogs of type uint64'
+  PUT /v1/operator/autopilot/configuration null: 200 'true'
+  PUT /v1/operator/autopilot/configuration []: 400 'Error parsing autopilot config: json: cannot unmarshal array into Go value of type api.AutopilotConfiguration'
+  PUT /v1/operator/autopilot/configuration "x": 400 'Error parsing autopilot config: json: cannot unmarshal string into Go value of type api.AutopilotConfiguration'
+  PUT /v1/operator/autopilot/configuration : 400 'Error parsing autopilot config: EOF'
+  PUT /v1/operator/autopilot/configuration   : 400 'Error parsing autopilot config: EOF'
+  PUT /v1/operator/autopilot/configuration {bad: 400 "Error parsing autopilot config: invalid character 'b' looking for beginning of object key string"
+  PUT /v1/operator/autopilot/configuration?dc=nope {"MaxTrailingLogs": 300, "Datacenter": "unsu-ref"}: 400 'Error parsing autopilot config: json: unknown field "Datacenter"'
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": 300, "Datacenter": "nope"}: 400 'Error parsing autopilot config: json: unknown field "Datacenter"'
+== PUT /v1/internal/service-virtual-ip
+  PUT /v1/internal/service-virtual-ip {"Service": "none"}: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip {"Service": "none", "Nope": 1}: 400 'Request decode failed: json: unknown field "Nope"'
+  PUT /v1/internal/service-virtual-ip {"service": "none"}: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip {"Service": "none"} x: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip {"Service": "none"}{}: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip {"Service": null}: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip {"Service": [1]}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field AssignServiceManualVIPsRequest.Service of type string'
+  PUT /v1/internal/service-virtual-ip null: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip []: 400 'Request decode failed: json: cannot unmarshal array into Go value of type structs.AssignServiceManualVIPsRequest'
+  PUT /v1/internal/service-virtual-ip "x": 400 'Request decode failed: json: cannot unmarshal string into Go value of type structs.AssignServiceManualVIPsRequest'
+  PUT /v1/internal/service-virtual-ip : 400 'Request decode failed: EOF'
+  PUT /v1/internal/service-virtual-ip   : 400 'Request decode failed: EOF'
+  PUT /v1/internal/service-virtual-ip {bad: 400 "Request decode failed: invalid character 'b' looking for beginning of object key string"
+  PUT /v1/internal/service-virtual-ip?dc=nope {"Service": "none", "Datacenter": "unsu-ref"}: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip {"Service": "none", "Datacenter": "nope"}: 500 'No path to datacenter'
+== PUT /v1/agent/service/register
+  PUT /v1/agent/service/register {"Name": "s"}: 200 ''
+  PUT /v1/agent/service/register {"Name": "s", "Nope": 1}: 400 'Request decode failed: json: unknown field "Nope"'
+  PUT /v1/agent/service/register {"name": "s"}: 200 ''
+  PUT /v1/agent/service/register {"Name": "s"} x: 200 ''
+  PUT /v1/agent/service/register {"Name": "s"}{}: 200 ''
+  PUT /v1/agent/service/register {"Name": null}: 400 'Missing service name'
+  PUT /v1/agent/service/register {"Name": [1]}: 400 'Request decode failed: json: cannot unmarshal array into Go struct field .Alias.Name of type string'
+  PUT /v1/agent/service/register null: 400 'Missing service name'
+  PUT /v1/agent/service/register []: 400 'Request decode failed: json: cannot unmarshal array into Go value of type struct { EnableTagOverrideSnake bool "json:\\"enable_tag_override\\""; TaggedAddressesSnake map[string]structs.ServiceAddress "json:\\"tagged_addresses\\""; *structs.Alias }'
+  PUT /v1/agent/service/register "x": 400 'Request decode failed: json: cannot unmarshal string into Go value of type struct { EnableTagOverrideSnake bool "json:\\"enable_tag_override\\""; TaggedAddressesSnake map[string]structs.ServiceAddress "json:\\"tagged_addresses\\""; *structs.Alias }'
+  PUT /v1/agent/service/register : 400 'Request decode failed: EOF'
+  PUT /v1/agent/service/register   : 400 'Request decode failed: EOF'
+  PUT /v1/agent/service/register {bad: 400 "Request decode failed: invalid character 'b' looking for beginning of object key string"
+  PUT /v1/agent/service/register?dc=nope {"Name": "s", "Datacenter": "unsu-ref"}: 400 'Request decode failed: json: unknown field "Datacenter"'
+  PUT /v1/agent/service/register {"Name": "s", "Datacenter": "nope"}: 400 'Request decode failed: json: unknown field "Datacenter"'
+== PUT /v1/session/create: LockDelay, TTL, Behavior, Checks
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": "5s"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 5000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": 5}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 5000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": 0}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 0, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": "0"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 0, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": "0s"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 0, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": 5000000000}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 5000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": 999}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 999000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": 1000}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 1000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": 1001}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 1001, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": "5"}: 400 'Request decode failed: time: missing unit in duration "5"'
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": ""}: 400 'Request decode failed: time: invalid duration ""'
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": null}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": 1.5}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 1000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": 5e9}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 5000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": -1}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay -1000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": "-1s"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay -1000000000000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": "60s"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 60000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": "61s"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 61000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": 61}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 61000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": true}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 0, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "LockDelay": [1]}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 0, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "lockdelay": "5s"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 5000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "TTL": 15}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Alias.TTL of type string'
+  PUT /v1/session/create {"NodeChecks": [], "TTL": "15s"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "15s", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "TTL": "15000ms"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "15000ms", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "TTL": "15"}: 500 'Session TTL \'15\' invalid: time: missing unit in duration "15"'
+  PUT /v1/session/create {"NodeChecks": [], "TTL": "0s"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "0s", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "TTL": null}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "TTL": "24h"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "24h", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "TTL": "24h1s"}: 500 "Invalid Session TTL '86401000000000', must be between [10s=24h0m0s]"
+  PUT /v1/session/create {"NodeChecks": [], "Behavior": ""}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "Behavior": "Release"}: 500 "Invalid Behavior setting 'Release'"
+  PUT /v1/session/create {"NodeChecks": [], "Behavior": "delete"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "delete", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": null}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "", NodeChecks null, ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": ["none"]}: 500 "apply failed: Missing check 'none' registration"
+  PUT /v1/session/create {"Checks": []}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"Checks": null}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"Checks": ["none"]}: 500 "apply failed: Missing check 'none' registration"
+  PUT /v1/session/create {"NodeChecks": [], "ServiceChecks": [{"ID": "none"}]}: 500 "apply failed: Missing check 'none' registration"
+  PUT /v1/session/create {"NodeChecks": [], "ServiceChecks": ["none"]}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field .Alias.ServiceChecks of type structs.ServiceCheck'
+  PUT /v1/session/create {"NodeChecks": [], "ServiceChecks": []}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks []
+  PUT /v1/session/create {"NodeChecks": [], "ID": "x"}: 200 '{"ID":"<uuid>"}'; Name "", Node "server-1", LockDelay 15000000000, Behavior "release", TTL "", NodeChecks [], ServiceChecks null
+  PUT /v1/session/create {"NodeChecks": [], "Name": 1}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field .Alias.Name of type string'
+  PUT /v1/session/create {"NodeChecks": [], "Node": "base", "Node": "none"}: 500 'apply failed: Missing node registration'
+== POST /v1/query
+  POST /v1/query {"Name": "a", "Service": {"Service": "s"}, "Nope": 1}: 400 'Request decode failed: json: unknown field "Nope"'
+  POST /v1/query {"name": "a", "service": {"SERVICE": "s"}}: 200 '{"ID":"<uuid>"}'; ID made, {"Name":"a","Service":{"Service":"s","SamenessGroup":"","Failover":{"NearestN":0,"Datacenters":null,"Targets":null},"OnlyPassing":false,"IgnoreCheckIDs":null,"Near":"","Tags":null,"NodeMeta":null,"ServiceMeta":null,"Connect":false,"Peer":""},"DNS":{"TTL":""}}
+  POST /v1/query {"Name": "a", "Service": {"Service": "s"}, "DNS": {"TTL": "10s"}}: 200 '{"ID":"<uuid>"}'; ID made, {"Name":"a","Service":{"Service":"s","SamenessGroup":"","Failover":{"NearestN":0,"Datacenters":null,"Targets":null},"OnlyPassing":false,"IgnoreCheckIDs":null,"Near":"","Tags":null,"NodeMeta":null,"ServiceMeta":null,"Connect":false,"Peer":""},"DNS":{"TTL":"10s"}}
+  POST /v1/query {"Name": "a", "Service": {"Service": "s"}, "DNS": {"TTL": 10}}: 400 'Request decode failed: json: cannot unmarshal number into Go struct field QueryDNSOptions.DNS.TTL of type string'
+  POST /v1/query {"Name": "a", "Service": {"Service": "s"}, "DNS": {"TTL": "abc"}}: 500 'Invalid prepared query: Bad DNS TTL \'abc\': time: invalid duration "abc"'
+  POST /v1/query {"Name": "a", "Service": {"Service": "s"}, "DNS": {"TTL": "-1s"}}: 500 "Invalid prepared query: DNS TTL '-1000000000', must be >=0"
+  POST /v1/query {"Name": "a", "Service": {"Service": "s"}, "DNS": null}: 200 '{"ID":"<uuid>"}'; ID made, {"Name":"a","Service":{"Service":"s","SamenessGroup":"","Failover":{"NearestN":0,"Datacenters":null,"Targets":null},"OnlyPassing":false,"IgnoreCheckIDs":null,"Near":"","Tags":null,"NodeMeta":null,"ServiceMeta":null,"Connect":false,"Peer":""},"DNS":{"TTL":""}}
+  POST /v1/query {"Name": "a", "Service": null}: 500 'Invalid prepared query: Must provide a Service name to query'
+  POST /v1/query {"Name": "a", "Service": {"Service": "s", "Tags": "x"}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field ServiceQuery.Service.Tags of type []string'
+  POST /v1/query {"Name": "a", "Service": {"Service": "s", "Failover": {"NearestN": "1"}}}: 400 'Request decode failed: json: cannot unmarshal string into Go struct field QueryFailoverOptions.Service.Failover.NearestN of type int'
+  POST /v1/query {"ID": "00000000-0000-4000-8000-0000000000ff", "Name": "a", "Service": {"Service": "s"}}: 500 'ID must be empty when creating a new prepared query'
+  POST /v1/query {"Name": "a", "Service": {"Service": "s"}} x: 200 '{"ID":"<uuid>"}'; ID made, {"Name":"a","Service":{"Service":"s","SamenessGroup":"","Failover":{"NearestN":0,"Datacenters":null,"Targets":null},"OnlyPassing":false,"IgnoreCheckIDs":null,"Near":"","Tags":null,"NodeMeta":null,"ServiceMeta":null,"Connect":false,"Peer":""},"DNS":{"TTL":""}}
+  POST /v1/query {"Name": null, "Service": {"Service": "s"}}: 500 'Invalid prepared query: Must be bound to a session'
+  POST /v1/query null: no answer, connection closed, b'' ''
+  POST /v1/query []: 400 'Request decode failed: json: cannot unmarshal array into Go value of type structs.PreparedQuery'
+  POST /v1/query : 400 'Request decode failed: EOF'
+  POST /v1/query {bad: 400 "Request decode failed: invalid character 'b' looking for beginning of object key string"
+  POST /v1/query?dc=nope {"Name": "a", "Service": {"Service": "s"}, "Datacenter": "unsu-ref"}: 400 'Request decode failed: json: unknown field "Datacenter"'
+  POST /v1/query {"Name": "a", "Service": {"Service": "s"}, "Datacenter": "nope"}: 400 'Request decode failed: json: unknown field "Datacenter"'
+== PUT /v1/operator/autopilot/configuration
+  PUT /v1/operator/autopilot/configuration {"LastContactThreshold": 1000000000}: 200 'true'; CleanupDeadServers true, LastContactThreshold "1s", MaxTrailingLogs 250, MinQuorum 0, ServerStabilizationTime "10s"
+  PUT /v1/operator/autopilot/configuration {"LastContactThreshold": "1s"}: 200 'true'; CleanupDeadServers true, LastContactThreshold "1s", MaxTrailingLogs 250, MinQuorum 0, ServerStabilizationTime "10s"
+  PUT /v1/operator/autopilot/configuration {"LastContactThreshold": 5}: 200 'true'; CleanupDeadServers true, LastContactThreshold "5ns", MaxTrailingLogs 250, MinQuorum 0, ServerStabilizationTime "10s"
+  PUT /v1/operator/autopilot/configuration {"LastContactThreshold": "5"}: 400 'Error parsing autopilot config: time: missing unit in duration "5"'
+  PUT /v1/operator/autopilot/configuration {"LastContactThreshold": null}: 200 'true'; CleanupDeadServers true, LastContactThreshold "0s", MaxTrailingLogs 250, MinQuorum 0, ServerStabilizationTime "10s"
+  PUT /v1/operator/autopilot/configuration {"lastcontactthreshold": "3s"}: 200 'true'; CleanupDeadServers true, LastContactThreshold "3s", MaxTrailingLogs 250, MinQuorum 0, ServerStabilizationTime "10s"
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": "5"}: 400 'Error parsing autopilot config: json: cannot unmarshal string into Go struct field AutopilotConfiguration.MaxTrailingLogs of type uint64'
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": -1}: 400 'Error parsing autopilot config: json: cannot unmarshal number -1 into Go struct field AutopilotConfiguration.MaxTrailingLogs of type uint64'
+  PUT /v1/operator/autopilot/configuration {"MaxTrailingLogs": 1.5}: 400 'Error parsing autopilot config: json: cannot unmarshal number 1.5 into Go struct field AutopilotConfiguration.MaxTrailingLogs of type uint64'
+  PUT /v1/operator/autopilot/configuration {"MinQuorum": -1}: 400 'Error parsing autopilot config: json: cannot unmarshal number -1 into Go struct field AutopilotConfiguration.MinQuorum of type uint'
+  PUT /v1/operator/autopilot/configuration {"CleanupDeadServers": "false"}: 400 'Error parsing autopilot config: json: cannot unmarshal string into Go struct field AutopilotConfiguration.CleanupDeadServers of type bool'
+  PUT /v1/operator/autopilot/configuration {"CleanupDeadServers": null}: 200 'true'; CleanupDeadServers true, LastContactThreshold "200ms", MaxTrailingLogs 250, MinQuorum 0, ServerStabilizationTime "10s"
+  PUT /v1/operator/autopilot/configuration {"ServerStabilizationTime": -1}: 200 'true'; CleanupDeadServers true, LastContactThreshold "200ms", MaxTrailingLogs 250, MinQuorum 0, ServerStabilizationTime "-1ns"
+  PUT /v1/operator/autopilot/configuration {"ServerStabilizationTime": "-1s"}: 200 'true'; CleanupDeadServers true, LastContactThreshold "200ms", MaxTrailingLogs 250, MinQuorum 0, ServerStabilizationTime "-1s"
+== PUT /v1/txn
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Value": "dg==", "Nope": 1}}]: 400 'Failed to parse body: json: unknown field "Nope"'
+  PUT /v1/txn [{"kv": {"verb": "set", "key": "a", "value": "dg=="}}]: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"a","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  PUT /v1/txn [{"KV": {"Verb": "SET", "Key": "a"}}]: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"unknown KV operation: SET"}],"Index":N,"LastContact":0,"KnownLeader":false,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a"}}]: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"a","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Value": null}}]: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"a","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Value": ""}}]: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"a","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Value": "dg"}}]: 400 'Failed to parse body: illegal base64 data at input byte 0'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Value": "d g="}}]: 400 'Failed to parse body: illegal base64 data at input byte 1'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Value": "-_8="}}]: 400 'Failed to parse body: illegal base64 data at input byte 0'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Value": "+/8="}}]: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"a","Flags":0,"Value":null,"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Value": 5}}]: 400 'Failed to parse body: json: cannot unmarshal number into Go struct field KVTxnOp.KV.Value of type []uint8'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Flags": "5"}}]: 400 'Failed to parse body: json: cannot unmarshal string into Go struct field KVTxnOp.KV.Flags of type uint64'
+  PUT /v1/txn [{"KV": {"Verb": "set", "Key": "a", "Flags": -5}}]: 400 'Failed to parse body: json: cannot unmarshal number -5 into Go struct field KVTxnOp.KV.Flags of type uint64'
+  PUT /v1/txn [{"KV": {"Verb": null, "Key": "a"}}]: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"unknown KV operation: "}],"Index":N,"LastContact":0,"KnownLeader":false,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn [{"KV": {"Key": "a"}}]: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"unknown KV operation: "}],"Index":N,"LastContact":0,"KnownLeader":false,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn [{}]: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn [null]: no answer, connection closed, b'' ''
+  PUT /v1/txn [{"KV": null}]: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn [{"Nope": {}}]: 400 'Failed to parse body: json: unknown field "Nope"'
+  PUT /v1/txn [{"KV": {"Verb": "get", "Key": "a"}, "Node": {"Verb": "get", "Node": {"Node": "base"}}}]: 200 '{"Results":[{"KV":{"LockIndex":N,"Key":"a","Flags":0,"Value":"+/8=","CreateIndex":N,"ModifyIndex":N}}],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn [] x: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn null: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn {}: 400 'Failed to parse body: json: cannot unmarshal object into Go value of type api.TxnOps'
+  PUT /v1/txn "x": 400 'Failed to parse body: json: cannot unmarshal string into Go value of type api.TxnOps'
+  PUT /v1/txn : 400 'Failed to parse body: EOF'
+  PUT /v1/txn   : 400 'Failed to parse body: EOF'
+  PUT /v1/txn [bad: 400 "Failed to parse body: invalid character 'b' looking for beginning of value"
+  PUT /v1/txn?dc=nope []: 500 'No path to datacenter'

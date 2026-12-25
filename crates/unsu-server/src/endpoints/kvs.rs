@@ -12,6 +12,7 @@ use unsu_structs::{
 
 use super::{RAFT_APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
 use crate::Server;
+use crate::offload::{LARGE, offload};
 
 /// `None` for an empty list (ruling M4c-Q67).
 fn non_empty<T>(list: Vec<T>) -> Option<Vec<T>> {
@@ -24,11 +25,20 @@ fn owned(entries: Option<Vec<Arc<DirEntry>>>) -> Option<Vec<DirEntry>> {
     entries.map(|list| list.iter().map(|e| (**e).clone()).collect())
 }
 
+/// About what an entry takes in a reply beside its key and value: the names of its fields.
+const ENTRY: usize = 80;
+
+/// Whether these sizes make a [`LARGE`] reply; looks at no more than it needs.
+fn are_large(mut sizes: impl Iterator<Item = usize>) -> bool {
+    let room = sizes.try_fold(LARGE, usize::checked_sub);
+    room.is_none()
+}
+
 impl Server {
     /// The entry at `Key`: `Entries` nil when missing.
     pub(super) async fn kvs_get(&self, r: &KeyRequest) -> Reply {
         let (entries, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 let (entry, index) = s.kv_get(&r.key);
                 // unsu-state watch.rs: the key when present, else the table.
                 match entry {
@@ -48,33 +58,45 @@ impl Server {
     /// The entries under `Key`, in key order.
     pub(super) async fn kvs_list(&self, r: &KeyRequest) -> Reply {
         let (entries, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, true, |s, set| {
                 set.table(Table::Kvs);
                 let (entries, index) = s.kv_list(&r.key);
                 (non_empty(entries), index)
             })
             .await;
-        let reply = IndexedDirEntries {
-            entries: owned(entries),
-            ..IndexedDirEntries::default()
-        };
-        encode_reply(Method::KvsList, &reply.with_meta(&meta))
+        let sizes = entries.iter().flatten().map(|e| {
+            let value = e.value.as_ref().map_or(0, |v| v.0.len());
+            e.key.len() + value + ENTRY
+        });
+        // The copies are as long work as their encoding.
+        offload(are_large(sizes), move || {
+            let reply = IndexedDirEntries {
+                entries: owned(entries),
+                ..IndexedDirEntries::default()
+            };
+            encode_reply(Method::KvsList, &reply.with_meta(&meta))
+        })
+        .await
     }
 
     /// The keys under `Prefix`, cut after `Seperator`.
     pub(super) async fn kvs_list_keys(&self, r: &KeyListRequest) -> Reply {
         let (keys, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, true, |s, set| {
                 set.table(Table::Kvs);
                 let (keys, index) = s.kv_keys(&r.prefix, &r.seperator);
                 (non_empty(keys), index)
             })
             .await;
-        let reply = IndexedKeyList {
-            keys,
-            ..IndexedKeyList::default()
-        };
-        encode_reply(Method::KvsListKeys, &reply.with_meta(&meta))
+        let sizes = keys.iter().flatten().map(String::len);
+        offload(are_large(sizes), move || {
+            let reply = IndexedKeyList {
+                keys,
+                ..IndexedKeyList::default()
+            };
+            encode_reply(Method::KvsListKeys, &reply.with_meta(&meta))
+        })
+        .await
     }
 
     /// The state's bool for `cas`, `delete-cas`, `lock` and `unlock`, `false` for the rest

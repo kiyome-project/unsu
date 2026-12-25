@@ -1,0 +1,346 @@
+# item f11-discovery, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  leader DebugConfig DiscoveryMaxStale: 10s
+  leader /v1/catalog/datacenters: ['200 -'], contact 0
+  leader /v1/catalog/datacenters?consistent: ['200 -'], contact 0
+  leader /v1/catalog/datacenters?stale: ['200 -'], contact 0
+  leader /v1/catalog/datacenters?cached: ['200 -'], contact 0
+  leader /v1/catalog/datacenters?max_stale=0s: ['200 -'], contact 0
+  leader /v1/catalog/datacenters?max_stale=1ns: ['200 -'], contact 0
+  leader /v1/catalog/datacenters?index=1&wait=1s: ['200 -'], contact 0
+  leader /v1/catalog/nodes: ['200 stale'], contact 0
+  leader /v1/catalog/nodes?consistent: ['200 consistent'], contact 0
+  leader /v1/catalog/nodes?stale: ['200 stale'], contact 0
+  leader /v1/catalog/nodes?cached: ['200 leader'], contact 0
+  leader /v1/catalog/nodes?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/catalog/nodes?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/catalog/nodes?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/catalog/services: ['200 stale'], contact 0
+  leader /v1/catalog/services?consistent: ['200 consistent'], contact 0
+  leader /v1/catalog/services?stale: ['200 stale'], contact 0
+  leader /v1/catalog/services?cached: ['200 leader'], contact 0
+  leader /v1/catalog/services?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/catalog/services?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/catalog/services?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/catalog/service/web: ['200 stale'], contact 0
+  leader /v1/catalog/service/web?consistent: ['200 consistent'], contact 0
+  leader /v1/catalog/service/web?stale: ['200 stale'], contact 0
+  leader /v1/catalog/service/web?cached: ['200 leader'], contact 0
+  leader /v1/catalog/service/web?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/catalog/service/web?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/catalog/service/web?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/catalog/connect/web: ['200 stale'], contact 0
+  leader /v1/catalog/connect/web?consistent: ['200 consistent'], contact 0
+  leader /v1/catalog/connect/web?stale: ['200 stale'], contact 0
+  leader /v1/catalog/connect/web?cached: ['200 leader'], contact 0
+  leader /v1/catalog/connect/web?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/catalog/connect/web?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/catalog/connect/web?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/catalog/node/n: ['200 stale'], contact 0
+  leader /v1/catalog/node/n?consistent: ['200 consistent'], contact 0
+  leader /v1/catalog/node/n?stale: ['200 stale'], contact 0
+  leader /v1/catalog/node/n?cached: ['200 leader'], contact 0
+  leader /v1/catalog/node/n?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/catalog/node/n?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/catalog/node/n?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/catalog/node-services/n: ['200 stale'], contact 0
+  leader /v1/catalog/node-services/n?consistent: ['200 consistent'], contact 0
+  leader /v1/catalog/node-services/n?stale: ['200 stale'], contact 0
+  leader /v1/catalog/node-services/n?cached: ['200 leader'], contact 0
+  leader /v1/catalog/node-services/n?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/catalog/node-services/n?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/catalog/node-services/n?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/health/node/n: ['200 stale'], contact 0
+  leader /v1/health/node/n?consistent: ['200 consistent'], contact 0
+  leader /v1/health/node/n?stale: ['200 stale'], contact 0
+  leader /v1/health/node/n?cached: ['200 leader'], contact 0
+  leader /v1/health/node/n?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/health/node/n?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/health/node/n?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/health/checks/web: ['200 stale'], contact 0
+  leader /v1/health/checks/web?consistent: ['200 consistent'], contact 0
+  leader /v1/health/checks/web?stale: ['200 stale'], contact 0
+  leader /v1/health/checks/web?cached: ['200 leader'], contact 0
+  leader /v1/health/checks/web?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/health/checks/web?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/health/checks/web?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/health/service/web: ['200 stale'], contact 0
+  leader /v1/health/service/web?consistent: ['200 consistent'], contact 0
+  leader /v1/health/service/web?stale: ['200 stale'], contact 0
+  leader /v1/health/service/web?cached: ['200 leader'], contact 0
+  leader /v1/health/service/web?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/health/service/web?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/health/service/web?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/health/connect/web: ['200 stale'], contact 0
+  leader /v1/health/connect/web?consistent: ['200 consistent'], contact 0
+  leader /v1/health/connect/web?stale: ['200 stale'], contact 0
+  leader /v1/health/connect/web?cached: ['200 leader'], contact 0
+  leader /v1/health/connect/web?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/health/connect/web?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/health/connect/web?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/health/state/any: ['200 stale'], contact 0
+  leader /v1/health/state/any?consistent: ['200 consistent'], contact 0
+  leader /v1/health/state/any?stale: ['200 stale'], contact 0
+  leader /v1/health/state/any?cached: ['200 leader'], contact 0
+  leader /v1/health/state/any?max_stale=0s: ['200 stale'], contact 0
+  leader /v1/health/state/any?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/health/state/any?index=1&wait=1s: ['200 stale'], contact 0
+  leader /v1/query: ['200 leader'], contact 0
+  leader /v1/query?consistent: ['200 consistent'], contact 0
+  leader /v1/query?stale: ['200 stale'], contact 0
+  leader /v1/query?cached: ['200 leader'], contact 0
+  leader /v1/query?max_stale=0s: ['200 leader'], contact 0
+  leader /v1/query?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/query?index=1&wait=1s: ['200 leader'], contact 0
+  leader /v1/query/q/execute: ['200 leader'], contact 0
+  leader /v1/query/q/execute?consistent: ['200 consistent'], contact 0
+  leader /v1/query/q/execute?stale: ['200 stale'], contact 0
+  leader /v1/query/q/execute?cached: ['200 leader'], contact 0
+  leader /v1/query/q/execute?max_stale=0s: ['200 leader'], contact 0
+  leader /v1/query/q/execute?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/query/q/execute?index=1&wait=1s: ['200 leader'], contact 0
+  leader /v1/query/q/explain: ['200 leader'], contact 0
+  leader /v1/query/q/explain?consistent: ['200 consistent'], contact 0
+  leader /v1/query/q/explain?stale: ['200 stale'], contact 0
+  leader /v1/query/q/explain?cached: ['200 leader'], contact 0
+  leader /v1/query/q/explain?max_stale=0s: ['200 leader'], contact 0
+  leader /v1/query/q/explain?max_stale=1ns: ['200 stale'], contact 0
+  leader /v1/query/q/explain?index=1&wait=1s: ['200 leader'], contact 0
+  leader /v1/kv/a: ['200 -'], contact 0
+  leader /v1/kv/a?consistent: ['200 -'], contact 0
+  leader /v1/kv/a?stale: ['200 -'], contact 0
+  leader /v1/kv/a?cached: ['200 -'], contact 0
+  leader /v1/kv/a?max_stale=0s: ['200 -'], contact 0
+  leader /v1/kv/a?max_stale=1ns: ['200 -'], contact 0
+  leader /v1/kv/a?index=1&wait=1s: ['200 -'], contact 0
+  leader /v1/kv/?keys: ['200 -'], contact 0
+  leader /v1/kv/?keys&consistent: ['200 -'], contact 0
+  leader /v1/kv/?keys&stale: ['200 -'], contact 0
+  leader /v1/kv/?keys&cached: ['200 -'], contact 0
+  leader /v1/kv/?keys&max_stale=0s: ['200 -'], contact 0
+  leader /v1/kv/?keys&max_stale=1ns: ['200 -'], contact 0
+  leader /v1/kv/?keys&index=1&wait=1s: ['200 -'], contact 0
+  leader /v1/session/list: ['200 -'], contact 0
+  leader /v1/session/list?consistent: ['200 -'], contact 0
+  leader /v1/session/list?stale: ['200 -'], contact 0
+  leader /v1/session/list?cached: ['200 -'], contact 0
+  leader /v1/session/list?max_stale=0s: ['200 -'], contact 0
+  leader /v1/session/list?max_stale=1ns: ['200 -'], contact 0
+  leader /v1/session/list?index=1&wait=1s: ['200 -'], contact 0
+  leader /v1/session/node/n: ['200 -'], contact 0
+  leader /v1/session/node/n?consistent: ['200 -'], contact 0
+  leader /v1/session/node/n?stale: ['200 -'], contact 0
+  leader /v1/session/node/n?cached: ['200 -'], contact 0
+  leader /v1/session/node/n?max_stale=0s: ['200 -'], contact 0
+  leader /v1/session/node/n?max_stale=1ns: ['200 -'], contact 0
+  leader /v1/session/node/n?index=1&wait=1s: ['200 -'], contact 0
+  leader /v1/coordinate/nodes: ['200 -'], contact 0
+  leader /v1/coordinate/nodes?consistent: ['200 -'], contact 0
+  leader /v1/coordinate/nodes?stale: ['200 -'], contact 0
+  leader /v1/coordinate/nodes?cached: ['200 -'], contact 0
+  leader /v1/coordinate/nodes?max_stale=0s: ['200 -'], contact 0
+  leader /v1/coordinate/nodes?max_stale=1ns: ['200 -'], contact 0
+  leader /v1/coordinate/nodes?index=1&wait=1s: ['200 -'], contact 0
+  leader /v1/coordinate/node/n: ['404 -'], contact 0
+  leader /v1/coordinate/node/n?consistent: ['404 -'], contact 0
+  leader /v1/coordinate/node/n?stale: ['404 -'], contact 0
+  leader /v1/coordinate/node/n?cached: ['404 -'], contact 0
+  leader /v1/coordinate/node/n?max_stale=0s: ['404 -'], contact 0
+  leader /v1/coordinate/node/n?max_stale=1ns: ['404 -'], contact 0
+  leader /v1/coordinate/node/n?index=1&wait=1s: ['404 -'], contact 0
+  leader /v1/operator/raft/configuration: ['200 -'], contact 0
+  leader /v1/operator/raft/configuration?consistent: ['200 -'], contact 0
+  leader /v1/operator/raft/configuration?stale: ['200 -'], contact 0
+  leader /v1/operator/raft/configuration?cached: ['200 -'], contact 0
+  leader /v1/operator/raft/configuration?max_stale=0s: ['200 -'], contact 0
+  leader /v1/operator/raft/configuration?max_stale=1ns: ['200 -'], contact 0
+  leader /v1/operator/raft/configuration?index=1&wait=1s: ['200 -'], contact 0
+  leader /v1/status/leader: ['200 -'], contact 0
+  leader /v1/status/leader?consistent: ['200 -'], contact 0
+  leader /v1/status/leader?stale: ['200 -'], contact 0
+  leader /v1/status/leader?cached: ['200 -'], contact 0
+  leader /v1/status/leader?max_stale=0s: ['200 -'], contact 0
+  leader /v1/status/leader?max_stale=1ns: ['200 -'], contact 0
+  leader /v1/status/leader?index=1&wait=1s: ['200 -'], contact 0
+  leader read-only txn: 200, KnownLeader true, contact 0
+  follower DebugConfig DiscoveryMaxStale: 10s
+  follower /v1/catalog/datacenters: ['200 -'], contact 0
+  follower /v1/catalog/datacenters?consistent: ['200 -'], contact 0
+  follower /v1/catalog/datacenters?stale: ['200 -'], contact 0
+  follower /v1/catalog/datacenters?cached: ['200 -'], contact 0
+  follower /v1/catalog/datacenters?max_stale=0s: ['200 -'], contact 0
+  follower /v1/catalog/datacenters?max_stale=1ns: ['200 -'], contact 0
+  follower /v1/catalog/datacenters?index=1&wait=1s: ['200 -'], contact 0
+  follower /v1/catalog/nodes: ['200 stale'], contact above 0
+  follower /v1/catalog/nodes?consistent: ['200 consistent'], contact 0
+  follower /v1/catalog/nodes?stale: ['200 stale'], contact above 0
+  follower /v1/catalog/nodes?cached: ['200 leader'], contact 0
+  follower /v1/catalog/nodes?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/catalog/nodes?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/catalog/nodes?index=1&wait=1s: ['200 stale'], contact above 0
+  follower /v1/catalog/services: ['200 stale'], contact above 0
+  follower /v1/catalog/services?consistent: ['200 consistent'], contact 0
+  follower /v1/catalog/services?stale: ['200 stale'], contact above 0
+  follower /v1/catalog/services?cached: ['200 leader'], contact above 0
+  follower /v1/catalog/services?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/catalog/services?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/catalog/services?index=1&wait=1s: ['200 stale'], contact above 0
+  follower /v1/catalog/service/web: ['200 stale'], contact above 0
+  follower /v1/catalog/service/web?consistent: ['200 consistent'], contact 0
+  follower /v1/catalog/service/web?stale: ['200 stale'], contact above 0
+  follower /v1/catalog/service/web?cached: ['200 leader'], contact above 0
+  follower /v1/catalog/service/web?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/catalog/service/web?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/catalog/service/web?index=1&wait=1s: ['200 stale'], contact above 0
+  follower /v1/catalog/connect/web: ['200 stale'], contact above 0
+  follower /v1/catalog/connect/web?consistent: ['200 consistent'], contact 0
+  follower /v1/catalog/connect/web?stale: ['200 stale'], contact above 0
+  follower /v1/catalog/connect/web?cached: ['200 leader'], contact above 0
+  follower /v1/catalog/connect/web?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/catalog/connect/web?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/catalog/connect/web?index=1&wait=1s: ['200 stale'], contact above 0
+  follower /v1/catalog/node/n: ['200 stale'], contact above 0
+  follower /v1/catalog/node/n?consistent: ['200 consistent'], contact 0
+  follower /v1/catalog/node/n?stale: ['200 stale'], contact above 0
+  follower /v1/catalog/node/n?cached: ['200 leader'], contact 0
+  follower /v1/catalog/node/n?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/catalog/node/n?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/catalog/node/n?index=1&wait=1s: ['200 stale'], contact above 0
+  follower /v1/catalog/node-services/n: ['200 stale'], contact above 0
+  follower /v1/catalog/node-services/n?consistent: ['200 consistent'], contact 0
+  follower /v1/catalog/node-services/n?stale: ['200 stale'], contact above 0
+  follower /v1/catalog/node-services/n?cached: ['200 leader'], contact 0
+  follower /v1/catalog/node-services/n?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/catalog/node-services/n?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/catalog/node-services/n?index=1&wait=1s: ['200 stale'], contact above 0
+  follower /v1/health/node/n: ['200 stale'], contact above 0
+  follower /v1/health/node/n?consistent: ['200 consistent'], contact 0
+  follower /v1/health/node/n?stale: ['200 stale'], contact above 0
+  follower /v1/health/node/n?cached: ['200 leader'], contact 0
+  follower /v1/health/node/n?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/health/node/n?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/health/node/n?index=1&wait=1s: ['200 stale'], contact above 0
+  follower /v1/health/checks/web: ['200 stale'], contact above 0
+  follower /v1/health/checks/web?consistent: ['200 consistent'], contact 0
+  follower /v1/health/checks/web?stale: ['200 stale'], contact above 0
+  follower /v1/health/checks/web?cached: ['200 leader'], contact 0
+  follower /v1/health/checks/web?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/health/checks/web?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/health/checks/web?index=1&wait=1s: ['200 stale'], contact above 0
+  follower /v1/health/service/web: ['200 stale'], contact above 0
+  follower /v1/health/service/web?consistent: ['200 consistent'], contact 0
+  follower /v1/health/service/web?stale: ['200 stale'], contact above 0
+  follower /v1/health/service/web?cached: ['200 leader'], contact 0
+  follower /v1/health/service/web?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/health/service/web?max_stale=1ns: ['200 stale'], contact 0
+  follower /v1/health/service/web?index=1&wait=1s: ['200 stale'], contact 0
+  follower /v1/health/connect/web: ['200 stale'], contact above 0
+  follower /v1/health/connect/web?consistent: ['200 consistent'], contact 0
+  follower /v1/health/connect/web?stale: ['200 stale'], contact above 0
+  follower /v1/health/connect/web?cached: ['200 leader'], contact 0
+  follower /v1/health/connect/web?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/health/connect/web?max_stale=1ns: ['200 stale'], contact 0
+  follower /v1/health/connect/web?index=1&wait=1s: ['200 stale'], contact 0
+  follower /v1/health/state/any: ['200 stale'], contact above 0
+  follower /v1/health/state/any?consistent: ['200 consistent'], contact 0
+  follower /v1/health/state/any?stale: ['200 stale'], contact above 0
+  follower /v1/health/state/any?cached: ['200 leader'], contact 0
+  follower /v1/health/state/any?max_stale=0s: ['200 stale'], contact above 0
+  follower /v1/health/state/any?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/health/state/any?index=1&wait=1s: ['200 stale'], contact above 0
+  follower /v1/query: ['200 leader'], contact 0
+  follower /v1/query?consistent: ['200 consistent'], contact 0
+  follower /v1/query?stale: ['200 stale'], contact above 0
+  follower /v1/query?cached: ['200 leader'], contact 0
+  follower /v1/query?max_stale=0s: ['200 leader'], contact 0
+  follower /v1/query?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/query?index=1&wait=1s: ['200 leader'], contact 0
+  follower /v1/query/q/execute: ['200 leader'], contact 0
+  follower /v1/query/q/execute?consistent: ['200 consistent'], contact 0
+  follower /v1/query/q/execute?stale: ['200 stale'], contact above 0
+  follower /v1/query/q/execute?cached: ['200 leader'], contact above 0
+  follower /v1/query/q/execute?max_stale=0s: ['200 leader'], contact 0
+  follower /v1/query/q/execute?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/query/q/execute?index=1&wait=1s: ['200 leader'], contact 0
+  follower /v1/query/q/explain: ['200 leader'], contact 0
+  follower /v1/query/q/explain?consistent: ['200 consistent'], contact 0
+  follower /v1/query/q/explain?stale: ['200 stale'], contact above 0
+  follower /v1/query/q/explain?cached: ['200 leader'], contact 0
+  follower /v1/query/q/explain?max_stale=0s: ['200 leader'], contact 0
+  follower /v1/query/q/explain?max_stale=1ns: ['200 leader'], contact 0
+  follower /v1/query/q/explain?index=1&wait=1s: ['200 leader'], contact 0
+  follower /v1/kv/a: ['200 -'], contact 0
+  follower /v1/kv/a?consistent: ['200 -'], contact 0
+  follower /v1/kv/a?stale: ['200 -'], contact above 0
+  follower /v1/kv/a?cached: ['200 -'], contact 0
+  follower /v1/kv/a?max_stale=0s: ['200 -'], contact 0
+  follower /v1/kv/a?max_stale=1ns: ['200 -'], contact above 0
+  follower /v1/kv/a?index=1&wait=1s: ['200 -'], contact 0
+  follower /v1/kv/?keys: ['200 -'], contact 0
+  follower /v1/kv/?keys&consistent: ['200 -'], contact 0
+  follower /v1/kv/?keys&stale: ['200 -'], contact above 0
+  follower /v1/kv/?keys&cached: ['200 -'], contact 0
+  follower /v1/kv/?keys&max_stale=0s: ['200 -'], contact 0
+  follower /v1/kv/?keys&max_stale=1ns: ['200 -'], contact above 0
+  follower /v1/kv/?keys&index=1&wait=1s: ['200 -'], contact 0
+  follower /v1/session/list: ['200 -'], contact 0
+  follower /v1/session/list?consistent: ['200 -'], contact 0
+  follower /v1/session/list?stale: ['200 -'], contact above 0
+  follower /v1/session/list?cached: ['200 -'], contact 0
+  follower /v1/session/list?max_stale=0s: ['200 -'], contact 0
+  follower /v1/session/list?max_stale=1ns: ['200 -'], contact above 0
+  follower /v1/session/list?index=1&wait=1s: ['200 -'], contact 0
+  follower /v1/session/node/n: ['200 -'], contact 0
+  follower /v1/session/node/n?consistent: ['200 -'], contact 0
+  follower /v1/session/node/n?stale: ['200 -'], contact above 0
+  follower /v1/session/node/n?cached: ['200 -'], contact 0
+  follower /v1/session/node/n?max_stale=0s: ['200 -'], contact 0
+  follower /v1/session/node/n?max_stale=1ns: ['200 -'], contact above 0
+  follower /v1/session/node/n?index=1&wait=1s: ['200 -'], contact 0
+  follower /v1/coordinate/nodes: ['200 -'], contact 0
+  follower /v1/coordinate/nodes?consistent: ['200 -'], contact 0
+  follower /v1/coordinate/nodes?stale: ['200 -'], contact above 0
+  follower /v1/coordinate/nodes?cached: ['200 -'], contact 0
+  follower /v1/coordinate/nodes?max_stale=0s: ['200 -'], contact 0
+  follower /v1/coordinate/nodes?max_stale=1ns: ['200 -'], contact above 0
+  follower /v1/coordinate/nodes?index=1&wait=1s: ['200 -'], contact 0
+  follower /v1/coordinate/node/n: ['404 -'], contact 0
+  follower /v1/coordinate/node/n?consistent: ['404 -'], contact 0
+  follower /v1/coordinate/node/n?stale: ['404 -'], contact 0
+  follower /v1/coordinate/node/n?cached: ['404 -'], contact 0
+  follower /v1/coordinate/node/n?max_stale=0s: ['404 -'], contact 0
+  follower /v1/coordinate/node/n?max_stale=1ns: ['404 -'], contact 0
+  follower /v1/coordinate/node/n?index=1&wait=1s: ['404 -'], contact 0
+  follower /v1/operator/raft/configuration: ['200 -'], contact 0
+  follower /v1/operator/raft/configuration?consistent: ['200 -'], contact 0
+  follower /v1/operator/raft/configuration?stale: ['200 -'], contact 0
+  follower /v1/operator/raft/configuration?cached: ['200 -'], contact 0
+  follower /v1/operator/raft/configuration?max_stale=0s: ['200 -'], contact 0
+  follower /v1/operator/raft/configuration?max_stale=1ns: ['200 -'], contact 0
+  follower /v1/operator/raft/configuration?index=1&wait=1s: ['200 -'], contact 0
+  follower /v1/status/leader: ['200 -'], contact 0
+  follower /v1/status/leader?consistent: ['200 -'], contact 0
+  follower /v1/status/leader?stale: ['200 -'], contact 0
+  follower /v1/status/leader?cached: ['200 -'], contact 0
+  follower /v1/status/leader?max_stale=0s: ['200 -'], contact 0
+  follower /v1/status/leader?max_stale=1ns: ['200 -'], contact 0
+  follower /v1/status/leader?index=1&wait=1s: ['200 -'], contact 0
+  follower read-only txn: 200, KnownLeader true, contact 0
+=== start -hcl discovery_max_stale = 10
+    exit code 1
+    ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+    'discovery_max_stale' expected type 'string', got unconvertible type 'int'
+=== start -hcl discovery_max_stale = "x"
+    exit code 1
+    ==> 1 error occurred:
+    	* discovery_max_stale: invalid duration: "x": time: invalid duration "x"
+=== start -hcl discovery_max_stale = "-1s"
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+=== start -hcl dns_config { discovery_max_stale = "10s" }
+    exit code 1
+    ==> failed to parse flags-0.hcl: 1 error occurred:
+    	* invalid config key dns_config.discovery_max_stale
+=== start -hcl http_config { discovery_max_stale = "10s" }
+    exit code 1
+    ==> failed to parse flags-0.hcl: 1 error occurred:
+    	* invalid config key http_config.discovery_max_stale

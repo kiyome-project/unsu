@@ -1,0 +1,213 @@
+{
+  "scenario": "status",
+  "steps": [
+    {
+      "name": "leader",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/leader"
+      },
+      "response": {
+        "body": "<addr>",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "peers",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/peers"
+      },
+      "response": {
+        "body": [
+          "<addr>",
+          "<addr>",
+          "<addr>"
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "catalog-nodes",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "<volatile>",
+            "CreateIndex": "<volatile>",
+            "Datacenter": "unsu-ref",
+            "ID": "<uuid:1>",
+            "Meta": "<volatile>",
+            "ModifyIndex": "<volatile>",
+            "Node": "client-1",
+            "TaggedAddresses": "<volatile>"
+          },
+          {
+            "Address": "<volatile>",
+            "CreateIndex": "<volatile>",
+            "Datacenter": "unsu-ref",
+            "ID": "<uuid:2>",
+            "Meta": "<volatile>",
+            "ModifyIndex": "<volatile>",
+            "Node": "server-1",
+            "TaggedAddresses": "<volatile>"
+          },
+          {
+            "Address": "<volatile>",
+            "CreateIndex": "<volatile>",
+            "Datacenter": "unsu-ref",
+            "ID": "<uuid:3>",
+            "Meta": "<volatile>",
+            "ModifyIndex": "<volatile>",
+            "Node": "server-2",
+            "TaggedAddresses": "<volatile>"
+          },
+          {
+            "Address": "<volatile>",
+            "CreateIndex": "<volatile>",
+            "Datacenter": "unsu-ref",
+            "ID": "<uuid:4>",
+            "Meta": "<volatile>",
+            "ModifyIndex": "<volatile>",
+            "Node": "server-3",
+            "TaggedAddresses": "<volatile>"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-knownleader": "true"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "members",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/members"
+      },
+      "response": {
+        "body": [
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          },
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          },
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          },
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "leader-own-dc",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/leader?dc=unsu-ref"
+      },
+      "response": {
+        "body": "<addr>",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "leader-unknown-dc",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/leader?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "leader-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/status/leader"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "status": 405
+      }
+    }
+  ]
+}

@@ -10,7 +10,7 @@ use std::os::unix::fs::{
 };
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use kiyome_core::{Clock, Env, IdGen, Rng};
@@ -43,7 +43,7 @@ use unsu_structs::go::quote;
 
 use crate::coordinates::Pending;
 use crate::endpoints::Transfers;
-use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
+use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, QuorumAck, forwarder};
 use crate::gossip::keyring_file;
 use crate::group::{GroupFile, Joining, UNSET, is_voter};
 use crate::health::HealthState;
@@ -305,9 +305,10 @@ fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
     )))
 }
 
-/// What the operator of a server with `cfg` should know at its start: which of its RPC and gossip
-/// ports any host can use (WIRE-006, SEC-002; the accepted risks in the crate docs), and which
-/// gossip pool does not listen where it is announced.
+/// What the operator of a server with `cfg` should know at its start: which of its RPC, gossip and
+/// API ports any host can use (WIRE-006, SEC-002, M5-Q29; the accepted risks in the crate docs),
+/// which gossip pool does not listen where it is announced, and whether the API is open to the web
+/// pages of other sites.
 #[must_use]
 pub fn start_warnings(cfg: &Config) -> Vec<String> {
     let mut all = Vec::new();
@@ -361,6 +362,45 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
                  the pool, as a server too"
             ));
         }
+    }
+    // ruling: M5-Q29
+    let (ports, addrs) = (&cfg.ports, &cfg.addresses);
+    for (api, port, ips, verified) in [
+        ("HTTP", ports.http, &addrs.http, false),
+        (
+            "HTTPS",
+            ports.https,
+            &addrs.https,
+            cfg.tls.https.verify_incoming,
+        ),
+    ] {
+        let ips = ips.iter().filter(|ip| port > 0 && open(**ip));
+        let ips: Vec<String> = ips.map(ToString::to_string).collect();
+        if ips.is_empty() {
+            continue;
+        }
+        let who = if verified {
+            "any client with a certificate of the CA"
+        } else {
+            "any host that reaches it"
+        };
+        // unsu text
+        all.push(format!(
+            "the {api} API listens on {}, and unsu has no ACLs yet: {who} can read and write all \
+             data",
+            ips.join(", ")
+        ));
+    }
+    let mut own = cfg.http_config.response_headers.keys();
+    let name = "Access-Control-Allow-Origin";
+    // ruling: M5-Q42
+    if (ports.http > 0 || ports.https > 0) && own.any(|n| n.eq_ignore_ascii_case(name)) {
+        // unsu text
+        all.push(format!(
+            "http_config.response_headers sets {name}: the web pages it names can read all data \
+             through any browser that reaches the API, and pages of every other site learn which \
+             keys, nodes and services exist"
+        ));
     }
     all
 }
@@ -594,6 +634,9 @@ fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
 #[derive(Clone)]
 pub struct Server(pub(crate) Arc<Inner>);
 
+/// See [`Server::wan_coordinates_from`].
+type WanCoordinates = Box<dyn Fn() -> Vec<(String, kiyome_gossip::Coordinate)> + Send + Sync>;
+
 pub(crate) struct Inner {
     pub(crate) raft: Raft<TypeConfig>,
     pub(crate) machine: Machine,
@@ -634,8 +677,10 @@ pub(crate) struct Inner {
     pub(crate) blocking_reads: AtomicUsize,
     /// The read budget of `0x04` sessions (ruling M4c-Q33).
     pub(crate) listener_budget: Arc<Semaphore>,
-    /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
+    /// When a request of a leader was last accepted (rulings M4c-Q62, Q71, M5-Q9).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
+    /// When a quorum last answered this server as the leader (ruling M5-Q38).
+    pub(crate) quorum_ack: Arc<QuorumAck>,
     /// When the Raft server started (ruling M4d-Q62).
     pub(crate) raft_started: tokio::time::Instant,
     /// The servers' health after the health loop's last tick (ruling M4d-Q53).
@@ -660,6 +705,8 @@ pub(crate) struct Inner {
     pub(crate) session_expiries: AtomicU64,
     /// The coordinate updates waiting for the leader's next flush (ruling M4d-Q51).
     pub(crate) coordinates: Arc<Mutex<Pending>>,
+    /// See [`Server::wan_coordinates_from`]; unset without a WAN pool.
+    pub(crate) wan_coordinates: OnceLock<WanCoordinates>,
     /// Held around the check and the change of every membership change unsu makes on its own
     /// (ruling M4d-Q61).
     membership_lock: tokio::sync::Mutex<()>,
@@ -756,8 +803,10 @@ impl Server {
 
         let replies = Arc::new(Semaphore::new(opts.blocking_reply_budget));
         let forward = forwarder(net.clone(), &cfg, opts.tls.as_ref(), Arc::clone(&replies));
+        let quorum_ack = Arc::new(QuorumAck::new(raft.metrics()));
         let server = Self(Arc::new(Inner {
-            leadership: leadership(&raft, halt.watch()),
+            leadership: leadership(&raft, halt.watch(), Arc::clone(&quorum_ack)),
+            quorum_ack,
             raft,
             machine,
             group,
@@ -783,6 +832,7 @@ impl Server {
             session_timers: SessionTimers::default(),
             session_expiries: AtomicU64::new(0),
             coordinates: Arc::default(),
+            wan_coordinates: OnceLock::new(),
             membership_lock: tokio::sync::Mutex::new(()),
             autopilot_kick: Notify::new(),
             reconcile_kick: Notify::new(),
@@ -841,12 +891,16 @@ impl Server {
         self.0.raft.metrics()
     }
 
-    /// The leader's RPC address, if a leader is known (ruling M4c-Q27).
+    /// The leader's RPC address, if a leader is known (ruling M4c-Q27); a leader without its
+    /// quorum knows none (ruling M5-Q38).
     #[must_use]
     pub fn leader_addr(&self) -> Option<String> {
         let m = self.0.raft.metrics();
         let m = m.borrow();
         let leader = m.current_leader?;
+        if leader == m.id && !self.leads(&m) {
+            return None;
+        }
         let node = m.membership_config.membership().get_node(&leader)?;
         Some(node.addr.clone())
     }
@@ -1016,8 +1070,9 @@ impl Server {
         crate::coordinates::lock(&self.0.coordinates).len()
     }
 
-    /// The time since the last served `0x55` request; `None` before any (ruling M4c-Q62).
-    fn last_contact_age(&self) -> Option<Duration> {
+    /// The time since the last accepted request of a leader; `None` before any (rulings M4c-Q62,
+    /// M5-Q9).
+    pub(crate) fn last_contact_age(&self) -> Option<Duration> {
         let last = *self
             .0
             .last_contact
@@ -1026,7 +1081,7 @@ impl Server {
         last.map(|t| t.elapsed())
     }
 
-    /// The time since the last served `0x55` request, or since the Raft server started when
+    /// The time since the last accepted request of a leader, or since the Raft server started when
     /// there was none (ruling M4d-Q62).
     pub(crate) fn contact_age(&self) -> Duration {
         self.last_contact_age()
@@ -1034,20 +1089,16 @@ impl Server {
     }
 
     /// The `Status.RaftStats` reply (`rpc.md` §9.19; ruling M4d-Q52): openraft's
-    /// `last_log_index` (0 when none) and `current_term`, and [`last_contact_text`].
+    /// `last_log_index` (0 when none) and `current_term`, and [`last_contact_text`]; from a leader
+    /// without its quorum the time since that last answered (ruling M5-Q38).
     pub(crate) fn raft_stats(&self) -> RaftStats {
-        // Before the metrics are borrowed (final review I1).
-        let age = self.last_contact_age();
-        let (leads, last_index, last_term) = {
-            let m = self.0.raft.metrics();
-            let m = m.borrow();
-            let leads = m.state == ServerState::Leader;
-            (leads, m.last_log_index.unwrap_or(0), m.current_term)
-        };
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        let (leads, age) = self.heard(&m);
         RaftStats {
             last_contact: last_contact_text(leads, age),
-            last_index,
-            last_term,
+            last_index: m.last_log_index.unwrap_or(0),
+            last_term: m.current_term,
         }
     }
 
@@ -1239,10 +1290,12 @@ async fn is_initialized(raft: &Raft<TypeConfig>) -> Result<bool, StartError> {
 }
 
 /// The leadership signal of [`Server::leadership`], following `raft`'s metrics until Raft
-/// stops or the machine halts (ruling M4d-Q16); then `None`. Logs each new leader meanwhile.
+/// stops or the machine halts (ruling M4d-Q16); then `None`. Logs each new leader meanwhile, and
+/// takes the time of each answer of a quorum.
 fn leadership(
     raft: &Raft<TypeConfig>,
     mut halted: watch::Receiver<bool>,
+    quorum_ack: Arc<QuorumAck>,
 ) -> watch::Receiver<Option<u64>> {
     let (tx, rx) = watch::channel(None);
     let mut metrics = raft.metrics();
@@ -1251,6 +1304,7 @@ fn leadership(
         while !*halted.borrow() {
             let now = {
                 let m = metrics.borrow_and_update();
+                quorum_ack.age(&m);
                 log_leader(&m, &mut known);
                 leading(&m)
             };
@@ -2206,7 +2260,7 @@ mod tests {
             c.wait_leader(&[1]).await?;
             let s = c.server(1).unwrap();
             let (halt, halted) = watch::channel(false);
-            let lead = leadership(&s.0.raft, halted);
+            let lead = leadership(&s.0.raft, halted, Arc::clone(&s.0.quorum_ack));
             wait_until("leadership", || lead.borrow().is_some()).await?;
             halt.send_replace(true);
             wait_until("no leadership", || lead.borrow().is_none()).await?;

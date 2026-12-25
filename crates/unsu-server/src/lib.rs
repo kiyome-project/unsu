@@ -7,9 +7,10 @@
 //!
 //! # Accepted risks
 //!
-//! The `unsu` binary has only `agent` and `version` yet: the commands that these rows and some
-//! errors and warnings name, `operator raft remove-peer` and `list-peers`, come with M7 and their
-//! HTTP routes with M5; until then only the RPC methods behind them serve.
+//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API of the agent only reads:
+//! the commands that these rows and some errors and warnings name, `operator raft remove-peer` and
+//! `list-peers`, come with M7 and their HTTP routes later in M5; until then only the RPC methods
+//! behind them serve.
 //!
 //! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
 //!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
@@ -40,6 +41,13 @@
 //!   the `min_quorum` advice below holds only while port 8300 is authenticated. Looped
 //!   `TransferLeader` calls delay the leader's own work (the next row). TLS with
 //!   `verify_incoming` is the defence.
+//! - **Unauthenticated HTTP API** (rulings M5-Q10, Q29, Q39). Until ACLs exist, whoever can connect
+//!   to `ports.http` can use every route, and to `ports.https` whoever has a certificate of the CA,
+//!   or everyone without `tls.https.verify_incoming`. That is only this machine at the default
+//!   `client_addr`; an address that others reach is a start warning. A web page in a browser that
+//!   reaches such an address can read there too, by DNS rebinding. Three client addresses can use up
+//!   the connections of the API at a limit of 1024 open files, but not those of the other ports.
+//!   `docs/operating.md` says what an operator can do.
 //! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82, Q87). openraft 0.9.26 has no
 //!   transfer: the leader pauses its heartbeats until another leader shows, for at most 3 ×
 //!   `election_timeout_max` (30 s by default). Client writes still send entries, and
@@ -97,7 +105,8 @@
 //!   answers its streaming health reads (`/v1/health/service/:name` with `?index=` or
 //!   `?cached`) with HTTP 500, and from about 65 s on with HTTP 200 `[]` after the full wait:
 //!   a wrong "no instances". It never falls back to `Health.ServiceNodes`. Go client agents
-//!   must not use unsu servers until Phase 2 serves `Subscribe`.
+//!   beside unsu servers need `use_streaming_backend = false` (`rpc.md` §9.21) until Phase 2
+//!   serves `Subscribe`.
 //! - **Health polls** (ruling M4d-Q53). Every server polls every other Raft member with
 //!   `Status.RaftStats` every 2 s, N × (N − 1) calls per interval. A member that never answers
 //!   costs each server one of 16 call slots for up to 2 s per tick until autopilot removes it,
@@ -202,10 +211,22 @@
 //!   decoded (seconds to minutes for a large archive) is logged behind it and removes the
 //!   restored tombstones up to its index, up to 15 min early, so a prefix's index falls early
 //!   (`server.md` §7).
-//! - **Filter cost** (rulings M4c-Q126, Q141). A read's `Filter` is at most 64 KiB, 256 terms,
-//!   64 levels deep and 16 distinct regular expressions. It is evaluated on every instance or
-//!   entry the read lists, again on every wake of a blocking read, so many blocked reads with
-//!   large filters on a large service cost CPU at each write that wakes them.
+//! - **Filter cost** (rulings M4c-Q126, Q141, M5-Q40). A read's `Filter` is at most 64 KiB, 256
+//!   terms and 64 levels deep, with at most 16 `matches` or `not matches` among them. It is
+//!   evaluated on every instance or entry the read lists, again on every rerun of a blocking read.
+//!   One evaluation takes at most 5 s, looked at before each item: the item then in work is still
+//!   finished, so an item with a very long field can add minutes to that.
+//! - **Long reads** (ruling M5-Q40). Filters, all KV lists, reruns whose last run took 1 ms and the
+//!   encoding and decoding of replies from 64 KiB on run off the runtime's threads, four at a time
+//!   in the process, first come, first served. At most two of the four are filters, those of all
+//!   clients together, so other lists wait only for each other. There is no share for each client:
+//!   one that sends slow filters on its 200 connections can make the filtered reads of the others
+//!   wait for minutes, and one that asks for very long lists the other lists for some 15 s. Through
+//!   a follower such a read fails after 14 s with `RPC call timed out`. A blocked read runs again
+//!   ten times the length of its last run after that at the earliest, at most 1 s, so under steady
+//!   writes it hears of a change that much later. The first run of an unfiltered catalog or health
+//!   read, whatever its size, is on the runtime's threads; of a long list it copies only the names
+//!   and tags of `Catalog.ListServices`, the rest under a permit (ruling M5-Q43).
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
@@ -303,6 +324,23 @@
 //!   by default, 0 for no cap), with no cap on sessions per server. A forwarded reply is at most
 //!   64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a read served here is as large as
 //!   what it answers and holds no budget.
+//! - **In-process calls** (rulings M5-Q2, Q3). [`Server::call`] takes the path of an RPC client and
+//!   counts against the same write slots and forwarded blocking reads per IP, with these
+//!   differences, which its caller must bound:
+//!   - Nothing bounds the number of calls. On the RPC port the reads served here are bounded too, by
+//!     1024 streams per session times `limits.rpc_max_conns_per_client` (M5-Q13). The HTTP API has
+//!     at most one per connection, and bounds those (M5-Q39).
+//!   - The request and the reply are each encoded and decoded once more. A large list takes up to
+//!     about three times its size in memory while it is decoded.
+//!   - What a reply holds until written (the row above) goes when the call returns. What the caller
+//!     then holds counts against no IP, and against no budget here. The HTTP API has one of its own
+//!     (M5-Q43).
+//!   - The request holds no listener budget, and the 4 MiB limit of a request body does not apply:
+//!     the leader refuses a larger write by the size of its entry, but a call that a follower
+//!     forwards fails with `rpc error making call: stream closed before the reply`.
+//!   - The RPC port ends its calls at [`Server::shutdown`] by closing its sessions; nothing ends a
+//!     read served here, and a new read is still served or forwarded. The caller must stop calling
+//!     and drop its calls.
 //! - **Write slots** (rulings M4c-Q110 (amended), Q113). A server serves at most 64 writes at
 //!   once per client IP, 256 for the IP of a Raft member, and 1024 in all; up to 256 more per
 //!   IP wait, and a write past those is refused. Clients behind one NAT address share its 64
@@ -646,9 +684,19 @@
 //! - **Dropped member events** (ruling M4d-Q15). Past 256 queued events ([`EVENT_BUFFER`]),
 //!   events are dropped, as Consul's full channel drops them. The catalog can then be stale for
 //!   up to 60 s, until the next full reconcile.
-//! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
-//!   isolated leader, its default reads answer from its own state, as Consul's default mode
-//!   allows. `RequireConsistent` is the defence.
+//! - **Default reads on an isolated leader** (rulings M4c-Q59, M5-Q38, Q41). It answers them from
+//!   its own state until a quorum has not answered for openraft's lease, `raft_multiplier` × 2 s;
+//!   no other server can lead before that. Then it answers as a server without a leader does. If
+//!   the followers of a healthy leader all stall for that long, its calls are held too. A blocked
+//!   read is asked for this again when its wait ends: it then goes to the new leader, with the
+//!   rest of its wait, or fails after the hold. While a leadership transfer or a leave pauses its
+//!   heartbeats, the lease is not asked: a leader cut off in that time answers from its own state
+//!   until the pause ends, `raft_multiplier` × 6 s at most.
+//! - **Bounded stale reads beside an isolated leader** (ruling M5-Q38). With four or more servers,
+//!   a follower on its side still gets its heartbeats. A stale read there says that a leader is
+//!   known and was heard just now, so it passes every `max_stale` for as long as the partition
+//!   lasts, though the majority has moved on. Its default reads go to that leader, which refuses
+//!   them.
 //! - **An isolated leader keeps its subsystems** (ruling M4d-Q16). openraft 0.9 has no
 //!   check-quorum step-down, so an isolated leader runs its subsystems until it hears a higher
 //!   term. Its proposals and membership changes end at `propose_timeout` (M4c-Q30) and change
@@ -661,6 +709,7 @@ extern crate self as unsu_server;
 
 mod autopilot;
 mod bootstrap;
+mod call;
 mod coordinates;
 mod endpoints;
 mod forward;
@@ -672,6 +721,7 @@ mod join;
 mod leader;
 mod listen;
 mod node;
+mod offload;
 mod propose;
 pub mod raft;
 mod reconcile;
@@ -685,11 +735,13 @@ mod snapshots;
 mod support;
 mod tombstone_gc;
 
+pub use call::RawReply;
 pub use gossip::{
     EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG,
     gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
 };
 pub use node::{GossipSockets, NodeOptions, ServerNode};
+pub use offload::{LARGE, Permit};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
 pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError, start_warnings};

@@ -220,7 +220,14 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
     };
     // ruling: M4c-Q138: held as a write (Q61).
     let hold = server.0.config.performance.rpc_hold_timeout;
-    match server.await_leader(hold).await {
+    let leader = if server.cools_down() {
+        // A transfer often fails because no quorum answers, and such a leader counts as none
+        // (ruling M5-Q38). It refuses the next one at once all the same.
+        Some(Leader::Me)
+    } else {
+        server.await_leader(hold).await
+    };
+    match leader {
         // ruling: M4c-Q146: status 2 with the rpc.md §9.3 text.
         None => refused(UNKNOWN, NO_LEADER),
         Some(Leader::Me) => match server.transfer_leader(Some(&id)).await {

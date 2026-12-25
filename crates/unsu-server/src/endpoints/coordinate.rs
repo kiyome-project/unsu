@@ -2,17 +2,19 @@
 //! `Coordinate.Node` (`rpc.md` §5.1, §9.17 o; `http-api.md` §7.1; `server.md` §8.1). The reads
 //! watch table `Coordinates` and report its index.
 
+use std::sync::Arc;
+
 use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
 use unsu_fsm::{Applied, IGNORE_UNKNOWN_FLAG, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{Snapshot, Table, TableIndexFor as _, folds_equal};
 use unsu_structs::go::quote;
 use unsu_structs::{
-    Coordinate, CoordinateUpdateRequest, DCSpecificRequest, DatacenterMap, IndexedCoordinates,
-    NodeSpecificRequest,
+    Coordinate, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest, DatacenterMap,
+    IndexedCoordinates, NodeSpecificRequest, QueryMeta,
 };
 
-use super::{Served, WithMeta as _, entry, refused, unexpected};
+use super::{Served, WithMeta as _, copied, encode_list, entry, refused, unexpected};
 use crate::Server;
 use crate::coordinates::{BATCH_SIZE, MAX_UPDATE, lock};
 
@@ -25,13 +27,28 @@ const DIMENSIONS: usize = 8;
 /// `Coordinates` index.
 fn listed<'a>(
     s: &Snapshot,
-    found: impl Iterator<Item = &'a std::sync::Arc<Coordinate>>,
-) -> (Option<Vec<Coordinate>>, u64) {
-    let list: Vec<Coordinate> = found.map(|c| (**c).clone()).collect();
+    found: impl Iterator<Item = &'a Arc<Coordinate>>,
+) -> (Option<Vec<Arc<Coordinate>>>, u64) {
+    let list: Vec<_> = found.cloned().collect();
     (
         (!list.is_empty()).then_some(list),
         s.table_index_for(&[Table::Coordinates]),
     )
+}
+
+async fn coordinates_reply(
+    method: Method,
+    coordinates: Option<Vec<Arc<Coordinate>>>,
+    meta: &QueryMeta,
+) -> Reply {
+    encode_list(method, coordinates, copied, |coordinates| {
+        let reply = IndexedCoordinates {
+            coordinates,
+            ..IndexedCoordinates::default()
+        };
+        reply.with_meta(meta)
+    })
+    .await
 }
 
 /// The entry of `slice`: `0x80 | 6`, a `CoordinateBatchUpdate` older servers skip
@@ -137,47 +154,62 @@ impl Server {
         }
     }
 
-    /// One `DatacenterMap`: the local datacenter, `AreaID` `wan`, `Coordinates` nil.
-    // ruling: M4c-Q96
+    /// One `DatacenterMap`: the local datacenter, `AreaID` `wan`, and its servers in the WAN pool
+    /// (http-api.md §7.1); `Coordinates` nil on a server without that pool.
+    // ruling: M4c-Q96, but for the coordinates: there was no WAN pool then.
     pub(super) fn coordinate_datacenters(&self) -> Reply {
+        let servers = self.0.wan_coordinates.get().map(|servers| servers());
+        let servers = servers.unwrap_or_default().into_iter();
+        let coordinates: Vec<Coordinate> = servers
+            .map(|(node, c)| Coordinate {
+                coord: Some(Box::new(CoordinateCoordinate {
+                    adjustment: c.adjustment,
+                    error: c.error,
+                    height: c.height,
+                    vec: Some(c.vec),
+                })),
+                node,
+                ..Coordinate::default()
+            })
+            .collect();
         let map = DatacenterMap {
             area_id: "wan".to_owned(),
-            coordinates: None,
+            coordinates: Some(coordinates).filter(|c| !c.is_empty()),
             datacenter: self.0.config.datacenter.clone(),
         };
         encode_reply(Method::CoordinateListDatacenters, &[map])
     }
 
+    /// Makes `source` what [`Server::coordinate_datacenters`] lists: node names and coordinates.
+    pub(crate) fn wan_coordinates_from(
+        &self,
+        source: impl Fn() -> Vec<(String, kiyome_gossip::Coordinate)> + Send + Sync + 'static,
+    ) {
+        let _ = self.0.wan_coordinates.set(Box::new(source));
+    }
+
     /// Every coordinate, by node then segment.
     pub(super) async fn coordinate_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
         let (coordinates, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::Coordinates);
                 listed(s, s.coordinates())
             })
             .await;
-        let reply = IndexedCoordinates {
-            coordinates,
-            ..IndexedCoordinates::default()
-        };
-        encode_reply(Method::CoordinateListNodes, &reply.with_meta(&meta))
+        coordinates_reply(Method::CoordinateListNodes, coordinates, &meta).await
     }
 
     /// The coordinates of `Node`, in any spelling (`server.md` §5.6), every segment.
     pub(super) async fn coordinate_node(&self, r: &NodeSpecificRequest) -> Reply {
         let (coordinates, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::Coordinates);
                 // shortcut: a scan of every coordinate; use a range by node if the table grows
                 // large enough for reads to show it.
                 listed(s, s.coordinates().filter(|c| folds_equal(&c.node, &r.node)))
             })
             .await;
-        let reply = IndexedCoordinates {
-            coordinates,
-            ..IndexedCoordinates::default()
-        };
-        encode_reply(Method::CoordinateNode, &reply.with_meta(&meta))
+        coordinates_reply(Method::CoordinateNode, coordinates, &meta).await
     }
 }
 

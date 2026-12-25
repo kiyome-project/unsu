@@ -14,20 +14,21 @@ mod read;
 mod session;
 mod txn;
 
+use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kiyome_codec::Options;
-use kiyome_rpc::{Body, CallError, ChargedReply, ErrorReply, HeldReply, ReadError};
+use kiyome_rpc::{Body, CallError, ChargedReply, ErrorReply, HeldReply, ReadError, Reply};
 use kiyome_state::WatchSet;
-use serde::Serialize;
+use serde::{Serialize, Serializer as _};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{
-    Class, FORWARDED, LEAVING, Method, NO_LEADER, NO_PATH, Request, encode_reply,
+    Class, FORWARDED, LEAVING, Method, NO_LEADER, NO_PATH, ReadOptions, Request, encode_reply,
     status_leader_reply, status_peers_reply,
 };
 use unsu_state::{Snapshot, Table};
@@ -35,10 +36,11 @@ use unsu_structs::QueryMeta;
 
 use crate::forward::{Leader, Peer};
 use crate::listen::{IpSlot, NoSlot, WriteSlot};
+use crate::offload::{Kind, LARGE, offload};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use operator::{Transfers, autopilot_defaults};
-use read::{WithMeta, block, longest_wait, query_meta, wait_time};
+use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};
 
 /// Why an endpoint did not answer:
 /// - `NotLeader`: unsu's own check found no leadership before proposing, so the call is
@@ -140,6 +142,27 @@ const DETACHED_BODY_MAX: usize = 64 << 10;
 // unsu text
 const LEADER_CHANGED: &str = "the leader changed during the call";
 
+/// When the wait of a read with `options` ends at the earliest, if it begins now.
+fn wait_from_now(options: ReadOptions) -> Instant {
+    Instant::now() + least_wait(options.max_query_time)
+}
+
+/// Leaves `request`, a read with `options` that is routed again, only the rest of its wait until
+/// `ends`; gives its new body.
+// ruling: M5-Q41
+fn rest_of(
+    request: &mut Arc<Request>,
+    options: &mut ReadOptions,
+    ends: Instant,
+) -> Result<Body, ErrorReply> {
+    let rest = ends.saturating_duration_since(Instant::now()).as_nanos();
+    // rpc.md §9.5: 0 would be the default wait.
+    options.max_query_time = i64::try_from(rest).unwrap_or(i64::MAX).max(1);
+    let request = Arc::make_mut(request);
+    request.set_max_query_time(options.max_query_time);
+    request.encode().map(Body::new)
+}
+
 fn leader_changed() -> ChargedReply {
     Err(ErrorReply::from(format!("{FORWARDED}{LEADER_CHANGED}")))
 }
@@ -154,6 +177,7 @@ impl Server {
     /// Dropped when the client resets the stream (ruling M4c-Q89): a write served here runs in
     /// a task of its own (ruling M4c-Q109), so it keeps its lane guard until its entry applied
     /// or the hold or `propose_timeout` ends, whichever comes first; a detached read is aborted.
+    #[allow(clippy::too_many_lines, reason = "one step after the other")]
     pub(crate) async fn handle(
         &self,
         request: Request,
@@ -166,7 +190,7 @@ impl Server {
         if !dc.is_empty() && dc != self.0.config.datacenter {
             return Err(ErrorReply::from(NO_PATH.to_owned()));
         }
-        let request = Arc::new(request);
+        let mut request = Arc::new(request);
         // ruling: M4c-Q61, Q72: the hold runs from the call's arrival.
         let hold = self.0.config.performance.rpc_hold_timeout;
         let mut deadline = Instant::now() + hold;
@@ -184,10 +208,20 @@ impl Server {
             return no_leader();
         }
         let consistent = options.is_some_and(|o| o.require_consistent);
-        let blocking = options.filter(|o| o.min_query_index > 0);
+        let mut blocking = options.filter(|o| o.min_query_index > 0);
+        // When the wait of a blocking read ends, once it has been served or forwarded, and its
+        // first body while that is charged.
+        let mut wait_ends = None;
+        let mut _charged = None;
         // Each renews the followers' leases (ruling M4d-Q107).
         let renews = consistent || class == Class::Write;
         loop {
+            if let (Some(ends), Some(options)) = (wait_ends, &mut blocking) {
+                let first = std::mem::replace(&mut body, rest_of(&mut request, options, ends)?);
+                if first.charged() > 0 {
+                    _charged = Some(first);
+                }
+            }
             // ruling: M4d-Q107: the follower holds it. Were it held here, the follower would drop
             // it once the leadership moves, and could not know that nothing applied.
             if forwarded && self.defers(renews) {
@@ -203,6 +237,7 @@ impl Server {
                     Some(Leader::Other(leader)) => {
                         let slot = blocking.map(|_| self.blocking_slot(body.len(), peer.ip()));
                         let slot = slot.transpose()?;
+                        wait_ends = wait_ends.or(blocking.map(wait_from_now));
                         // ruling: M4c-Q82: the call's own deadline.
                         let extra = blocking
                             .map_or(self.0.propose_timeout, |o| longest_wait(o.max_query_time));
@@ -236,6 +271,10 @@ impl Server {
                             // call without a leader.
                             Some(Err(e)) if e.text.strip_prefix(FORWARDED) == Some(LEAVING) => {
                                 drop(write_slot);
+                                if blocking.is_some() {
+                                    // The leader can say so after the wait (ruling M5-Q41).
+                                    deadline = Instant::now() + hold;
+                                }
                                 if !self.led_by_other(&leader, deadline).await {
                                     return no_leader();
                                 }
@@ -262,9 +301,21 @@ impl Server {
                 // ruling: M4c-Q111 (partial): answered here, so the raw bytes of a released
                 // body go. A body still charged keeps its bytes too: `Body` cannot keep a
                 // charge without them, and M4c-Q88 keeps the charge until the call ends.
-                let _charged = (body.charged() > 0).then_some(body);
+                if body.charged() == 0 {
+                    body = Body::new(Vec::new());
+                }
+                if !local {
+                    wait_ends = wait_ends.or(blocking.map(wait_from_now));
+                }
                 // Only a write proposes, so no other call is routed again.
                 let served = self.serve(&request).await;
+                // ruling: M5-Q41: the leadership may have gone while it waited, and with it the
+                // right to answer: as on a server without a leader, under a new hold.
+                let leader = || self.leader_of(&self.0.raft.metrics().borrow());
+                if served.is_ok() && wait_ends.is_some() && leader() != Some(Leader::Me) {
+                    deadline = Instant::now() + hold;
+                    continue;
+                }
                 return served.map(Body::new).map_err(|r| match r {
                     Refusal::Timeout(e) | Refusal::Reply(e) => e,
                     Refusal::NotLeader | Refusal::Changed => ErrorReply::from(NO_LEADER),
@@ -545,7 +596,7 @@ impl Server {
             Request::SessionGet(r) => Ok(self.session_get(r).await?),
             Request::SessionList(r) => Ok(self.session_list(r).await?),
             Request::SessionNodeSessions(r) => Ok(self.node_sessions(r).await?),
-            Request::SessionRenew(r) => Ok(self.session_renew(r)?),
+            Request::SessionRenew(r) => Ok(self.session_renew(r).await?),
             Request::SessionApply(r) => self.session_apply((**r).clone()).await,
             Request::TxnApply(r) => self.txn_apply(r).await,
             Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
@@ -574,23 +625,40 @@ impl Server {
     }
 
     /// Runs a read with the blocking of `min_index` and `max_query_time` (ruling M4c-Q58),
-    /// and gives its answer with the query meta.
+    /// and gives its answer with the query meta. Each run of a `long` one goes off the runtime's
+    /// threads ([`block`]).
     async fn read<T>(
         &self,
         min_index: u64,
         max_query_time: i64,
+        long: bool,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64),
+    ) -> (T, QueryMeta) {
+        self.read_until(min_index, max_query_time, long, |s, set| {
+            let (answer, index) = run(s, set);
+            (answer, index, false)
+        })
+        .await
+    }
+
+    /// [`read`](Self::read) of a `run` that also says whether to answer at once.
+    async fn read_until<T>(
+        &self,
+        min_index: u64,
+        max_query_time: i64,
+        kind: impl Into<Kind>,
+        mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64, bool),
     ) -> (T, QueryMeta) {
         let wait = wait_time(max_query_time, &*self.0.rng);
         // ruling: M4c-Q57 (amended): at least 1, as a fresh cluster shows (http-api.md
         // §3.4.2), so a read blocked on a table never written waits instead of spinning.
         let at_least_1 = |s: &Snapshot, set: &mut WatchSet<Table>| {
-            let (answer, index) = run(s, set);
-            (answer, index.max(1))
+            let (answer, index, now) = run(s, set);
+            (answer, index.max(1), now)
         };
         let (answer, index) = {
             let _blocking = Counted::new(&self.0.blocking_reads);
-            block(&self.reader(), min_index, wait, at_least_1).await
+            block(&self.reader(), min_index, wait, kind, at_least_1).await
         };
         let (known_leader, last_contact) = self.contact_meta();
         // rpc.md §9.16 g: `ConsistencyLevel` "" in every mode; ruling: M4c-Q62.
@@ -600,19 +668,21 @@ impl Server {
 
 impl Server {
     /// [`read`](Self::read) of an answer that can fail, such as a `Filter` that fails while
-    /// matching: a failure answers at once, without the blocking wait (review m1).
+    /// matching: a failure answers at once, without the blocking wait (review m1). `filter` says
+    /// whether there is one.
     async fn read_or_fail<T>(
         &self,
         min_index: u64,
         max_query_time: i64,
+        filter: bool,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (Result<T, ErrorReply>, u64),
     ) -> Result<(T, QueryMeta), ErrorReply> {
+        let kind = if filter { Kind::Filter } else { Kind::Short };
         let (answer, meta) = self
-            .read(min_index, max_query_time, |s, set| {
+            .read_until(min_index, max_query_time, kind, |s, set| {
                 let (answer, index) = run(s, set);
-                // Above any `MinQueryIndex`; an error reply carries no query meta.
-                let index = if answer.is_err() { u64::MAX } else { index };
-                (answer, index)
+                let failed = answer.is_err();
+                (answer, index, failed)
             })
             .await;
         Ok((answer?, meta))
@@ -648,6 +718,57 @@ pub(crate) fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<
         .map_err(|e| ErrorReply::from(e.to_string()))?;
     entry.extend(body);
     Ok(entry)
+}
+
+/// `method`'s reply body; a large one is encoded off the runtime's threads (ruling M5-Q40).
+async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
+    offload(is_large(|out| reply.serialize(out)), move || {
+        encode_reply(method, &reply)
+    })
+    .await
+}
+
+/// [`encode`] of a list: `reply` of the `item` of each of `rows`, which hold the store's `Arc`s.
+/// The copies are made with the permit, so what waits for one is small (ruling M5-Q43).
+async fn encode_list<R, T: Serialize, U: Serialize>(
+    method: Method,
+    rows: Option<Vec<R>>,
+    item: impl Fn(&R) -> T,
+    reply: impl FnOnce(Option<Vec<T>>) -> U,
+) -> Reply {
+    let long = is_large(|out| out.collect_seq(rows.iter().flatten().map(&item)));
+    offload(long, move || {
+        let list = rows.map(|rows| rows.iter().map(&item).collect());
+        encode_reply(method, &reply(list))
+    })
+    .await
+}
+
+/// A copy of what the store holds: the `item` of a list of it.
+fn copied<T: Clone>(row: &Arc<T>) -> T {
+    (**row).clone()
+}
+
+/// Whether what `write` writes has [`LARGE`] bytes, as JSON, of which no more than those are made.
+fn is_large(
+    write: impl FnOnce(&mut serde_json::Serializer<Room>) -> Result<(), serde_json::Error>,
+) -> bool {
+    write(&mut serde_json::Serializer::new(Room(LARGE))).is_err()
+}
+
+/// Takes this many bytes, then fails.
+struct Room(usize);
+
+impl io::Write for Room {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let left = self.0.checked_sub(bytes.len());
+        self.0 = left.ok_or(io::ErrorKind::WriteZero)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// A failed proposal, answered with `prefix` (ruling M4c-Q65) unless [`handle`] routes it
@@ -740,6 +861,253 @@ mod tests {
         assert_eq!(holding::<()>(Body::new(vec![1]), None).charged(), 0);
     }
 
+    // req: ARC-3
+    #[tokio::test(start_paused = true)]
+    async fn a_large_reply_waits_for_a_permit() {
+        use std::time::Duration;
+
+        use crate::offload::all_permits;
+
+        // ruling: M5-Q40
+        let _held = all_permits().await;
+        for (len, waits) in [(LARGE - 2, false), (LARGE - 1, true)] {
+            // Two bytes are the quotes.
+            let reply = encode(Method::CatalogListNodes, "x".repeat(len));
+            let done = tokio::time::timeout(Duration::from_secs(1), reply).await;
+            assert_eq!(done.is_err(), waits, "{len}");
+        }
+    }
+
+    // req: ARC-3, WIRE-004
+    #[test]
+    fn filtered_reads_and_kv_lists_wait_for_a_permit() {
+        use std::time::Duration;
+
+        use unsu_structs::{
+            ChecksInStateRequest, DCSpecificRequest, KeyListRequest, KeyRequest,
+            NodeSpecificRequest, ServiceSpecificRequest,
+        };
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        const FILTERED: [Method; 9] = [
+            Method::CatalogListNodes,
+            Method::CatalogListServices,
+            Method::CatalogServiceNodes,
+            Method::CatalogNodeServices,
+            Method::CatalogNodeServiceList,
+            Method::HealthNodeChecks,
+            Method::HealthServiceChecks,
+            Method::HealthServiceNodes,
+            Method::HealthChecksInState,
+        ];
+
+        fn body(method: Method, filter: &str) -> Vec<u8> {
+            // `NodeService` names no node.
+            let services = [Method::CatalogNodeServices, Method::CatalogNodeServiceList];
+            let filter = if services.contains(&method) {
+                filter.replace("Node", "ID")
+            } else {
+                filter.to_owned()
+            };
+            match method {
+                Method::CatalogListNodes | Method::CatalogListServices => enc(&DCSpecificRequest {
+                    filter,
+                    ..DCSpecificRequest::default()
+                }),
+                Method::CatalogServiceNodes
+                | Method::HealthServiceChecks
+                | Method::HealthServiceNodes => enc(&ServiceSpecificRequest {
+                    service_name: "web".into(),
+                    filter,
+                    ..ServiceSpecificRequest::default()
+                }),
+                Method::HealthChecksInState => enc(&ChecksInStateRequest {
+                    state: "any".into(),
+                    filter,
+                    ..ChecksInStateRequest::default()
+                }),
+                Method::KvsGet | Method::KvsList => enc(&KeyRequest {
+                    key: "a".into(),
+                    ..KeyRequest::default()
+                }),
+                Method::KvsListKeys => enc(&KeyListRequest::default()),
+                _ => enc(&NodeSpecificRequest {
+                    node: "n1".into(),
+                    filter,
+                    ..NodeSpecificRequest::default()
+                }),
+            }
+        }
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            // ruling: M5-Q40
+            let held = all_permits().await;
+            let filtered = FILTERED.map(|m| (m, "Node != x", true));
+            let plain = FILTERED.map(|m| (m, "", false));
+            let kv = [
+                (Method::KvsGet, "", false),
+                (Method::KvsList, "", true),
+                (Method::KvsListKeys, "", true),
+            ];
+            for (method, filter, waits) in filtered.into_iter().chain(plain).chain(kv) {
+                let request = body(method, filter);
+                let at = addr(1);
+                let call = rpc(&at, method.name(), &request);
+                let done = tokio::time::timeout(Duration::from_secs(2), call).await;
+                assert_eq!(done.is_err(), waits, "{} {filter}", method.name());
+            }
+            drop(held);
+            for method in [FILTERED[0], Method::KvsList, Method::KvsListKeys] {
+                rpc(&addr(1), method.name(), &body(method, "Node != x")).await?;
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-3, ARC-6
+    #[test]
+    fn waiting_filters_hold_up_no_list() {
+        use std::time::Duration;
+
+        use unsu_structs::{DCSpecificRequest, KeyListRequest, KeyRequest};
+
+        use crate::offload::all_filters;
+        use crate::support::{Cluster, Opts, addr, enc, register, rpc, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let filtered = |min_query_index| {
+                let request = enc(&DCSpecificRequest {
+                    filter: "Node != x".into(),
+                    min_query_index,
+                    ..DCSpecificRequest::default()
+                });
+                let method = Method::CatalogListNodes.name();
+                tokio::spawn(async move { rpc(&addr(1), method, &request).await })
+            };
+            // This one waits for a change, its filter compiled already; the others for a place.
+            let mut waiting = vec![filtered(1)];
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let held = all_filters().await;
+            waiting.extend((0..6).map(|_| filtered(0)));
+            c.propose(&[1], register("n1")).await?;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            // ruling: M5-Q40
+            for (method, request) in [
+                (Method::KvsListKeys, enc(&KeyListRequest::default())),
+                (Method::KvsList, enc(&KeyRequest::default())),
+                (Method::CatalogListNodes, enc(&DCSpecificRequest::default())),
+            ] {
+                let at = addr(1);
+                let call = rpc(&at, method.name(), &request);
+                tokio::time::timeout(Duration::from_secs(1), call).await??;
+            }
+            assert!(waiting.iter().all(|w| !w.is_finished()));
+            drop(held);
+            for w in waiting {
+                w.await??;
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-3
+    #[test]
+    fn a_list_that_waits_for_a_permit_holds_no_copies() {
+        use std::time::Duration;
+
+        use unsu_structs::{
+            ChecksInStateRequest, DCSpecificRequest, HealthCheck, NodeService, NodeSpecificRequest,
+            RegisterRequest, ServiceSpecificRequest,
+        };
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            // Six bytes each as JSON.
+            let long = "\u{1}".repeat(LARGE / 5);
+            let register = RegisterRequest {
+                node: "n1".into(),
+                address: long.clone(),
+                service: Some(Box::new(NodeService {
+                    service: "web".into(),
+                    address: long.clone(),
+                    ..NodeService::default()
+                })),
+                check: Some(Box::new(HealthCheck {
+                    check_id: "c".into(),
+                    service_id: "web".into(),
+                    output: long.clone(),
+                    ..HealthCheck::default()
+                })),
+                ..RegisterRequest::default()
+            };
+            let method = Method::CatalogRegister.name();
+            rpc(&addr(1), method, &enc(&register)).await?;
+            let state = c.server(1).unwrap().reader().snapshot();
+            let node = state.node("n1").unwrap();
+            let service = state.node_services("n1").next().unwrap();
+            let check = state.node_checks("n1").next().unwrap();
+            let kept = || {
+                let service = Arc::strong_count(service);
+                [Arc::strong_count(node), service, Arc::strong_count(check)]
+            };
+
+            let of_node = enc(&NodeSpecificRequest {
+                node: "n1".into(),
+                ..NodeSpecificRequest::default()
+            });
+            let of_service = enc(&ServiceSpecificRequest {
+                service_name: "web".into(),
+                ..ServiceSpecificRequest::default()
+            });
+            let of_state = enc(&ChecksInStateRequest {
+                state: "any".into(),
+                ..ChecksInStateRequest::default()
+            });
+            let of_all = enc(&DCSpecificRequest::default());
+            // ruling: M5-Q43: what waits has the store's own node, service and check.
+            let before = kept();
+            let _held = all_permits().await;
+            for (method, request, more) in [
+                (Method::CatalogListNodes, &of_all, [1, 0, 0]),
+                (Method::CatalogServiceNodes, &of_service, [1, 1, 0]),
+                (Method::CatalogNodeServices, &of_node, [1, 1, 0]),
+                (Method::CatalogNodeServiceList, &of_node, [1, 1, 0]),
+                (Method::HealthNodeChecks, &of_node, [0, 0, 1]),
+                (Method::HealthServiceChecks, &of_service, [0, 0, 1]),
+                (Method::HealthServiceNodes, &of_service, [1, 1, 1]),
+                (Method::HealthChecksInState, &of_state, [0, 0, 1]),
+            ] {
+                let at = addr(1);
+                let call = rpc(&at, method.name(), request);
+                let mut call = std::pin::pin!(call);
+                let waits = tokio::time::timeout(Duration::from_secs(1), &mut call).await;
+                assert!(waits.is_err(), "{}", method.name());
+                let want: Vec<_> = before.iter().zip(more).map(|(b, m)| b + m).collect();
+                assert_eq!(kept().to_vec(), want, "{}", method.name());
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
     // req: FSM-2
     #[test]
     fn internal_failures_answer_a_fixed_text() {
@@ -813,6 +1181,221 @@ mod tests {
             };
             assert_eq!(e, NO_LEADER);
             assert!(s.reader().snapshot().kv_get("k").0.is_none());
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004, WIRE-004
+    #[test]
+    fn a_leader_cut_off_while_it_hands_over_is_none_after_it() {
+        use std::time::Duration;
+
+        use crate::support::{Cluster, Opts, isolate, sim, wait_until};
+
+        let mut sim = sim(60);
+        // No leader subsystem runs here, whose calls would make openraft publish its metrics.
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let s = c.server(l).unwrap();
+            isolate(l, &others);
+            s.hand_over().await.unwrap_err();
+            // ruling: M5-Q38
+            wait_until("no leader", || s.leader_addr().is_none()).await?;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(s.leader_addr(), None);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004, WIRE-004
+    #[test]
+    fn a_leave_fails_no_blocked_consistent_read() {
+        use std::time::Duration;
+
+        use unsu_structs::KeyRequest;
+
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            wait_until("all to know it", || {
+                let known = |i: usize| c.server(i).and_then(|s| s.leader_addr());
+                c.all().into_iter().all(|i| known(i) == Some(addr(l)))
+            })
+            .await?;
+            let mut reads = Vec::new();
+            for i in c.all() {
+                for wait_ms in (2_500..4_500).step_by(40) {
+                    let read = enc(&KeyRequest {
+                        key: "a".into(),
+                        min_query_index: 1_000,
+                        max_query_time: wait_ms * 1_000_000,
+                        require_consistent: true,
+                        ..KeyRequest::default()
+                    });
+                    let read = async move { rpc(&addr(i), "KVS.Get", &read).await };
+                    reads.push((i, wait_ms, tokio::spawn(read)));
+                    // turmoil's hosts take few connections at once.
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }
+            s.hand_over().await?;
+            for (i, wait_ms, read) in reads {
+                // ruling: M5-Q41
+                read.await?.unwrap_or_else(|e| panic!("{i} {wait_ms}: {e}"));
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: WIRE-004, ARC-7
+    #[test]
+    fn a_leader_stops_when_its_lease_ends_not_at_the_next_metrics() {
+        use std::time::Duration;
+
+        use tokio::time::Instant;
+
+        use crate::support::{Cluster, ELECTION_MAX, Opts, isolate, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let s = c.server(l).unwrap();
+            wait_until("it to lead", || s.leader_addr().is_some()).await?;
+            // As a core that stalls: without the tick openraft publishes nothing more.
+            s.0.raft.runtime_config().tick(false);
+            isolate(l, &others);
+            let cut = Instant::now();
+            let metrics = s.metrics();
+            wait_until("the end of the lease", || s.leader_addr().is_none()).await?;
+            // ruling: M5-Q38. The last answer is up to a tick of 150 ms older than the cut, and
+            // counts as up to another one older.
+            let took = cut.elapsed();
+            assert!(
+                took + Duration::from_millis(350) >= ELECTION_MAX
+                    && took <= ELECTION_MAX + Duration::from_millis(20),
+                "{took:?}"
+            );
+            let figure = metrics.borrow().millis_since_quorum_ack;
+            assert!(figure < Some(200), "{figure:?}");
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: WIRE-004, ARC-7
+    #[test]
+    fn a_single_server_leads_without_new_metrics() {
+        use std::time::Duration;
+
+        use crate::support::{Cluster, ELECTION_MAX, Opts, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let s = c.server(1).unwrap();
+            wait_until("it to lead", || s.leader_addr().is_some()).await?;
+            s.0.raft.runtime_config().tick(false);
+            tokio::time::sleep(2 * ELECTION_MAX + Duration::from_secs(1)).await;
+            // ruling: M5-Q38
+            assert!(s.leader_addr().is_some());
+            assert_eq!(s.contact_meta(), (true, 0));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004, WIRE-004
+    #[test]
+    fn a_leave_does_not_prolong_what_a_transfer_allows() {
+        use std::time::Duration;
+
+        use tokio::time::Instant;
+
+        use crate::support::{Cluster, Opts, isolate, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let s = c.server(l).unwrap();
+            wait_until("it to lead", || s.leader_addr().is_some()).await?;
+            let start = Instant::now();
+            let (moving, leaving) = (s.clone(), s.clone());
+            let transfer = tokio::spawn(async move { moving.transfer_leader(None).await });
+            wait_until("the pause", || s.heartbeats_paused()).await?;
+            isolate(l, &others);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let leave = tokio::spawn(async move { leaving.hand_over().await });
+            // Past the lease. Its client goes away, and the leave's own transfer begins.
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            transfer.abort();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(s.leader_addr().is_some());
+            wait_until("no leader", || s.leader_addr().is_none()).await?;
+            // ruling: M5-Q38: one bound from the start of the first.
+            let took = start.elapsed();
+            let bound = s.transfer_bound();
+            assert!(
+                took >= bound && took <= bound + Duration::from_millis(50),
+                "{took:?}"
+            );
+            assert!(!leave.is_finished());
+            leave.await?.unwrap_err();
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004, WIRE-004
+    #[test]
+    fn a_leave_does_not_revive_what_an_ended_transfer_allowed() {
+        use std::time::Duration;
+
+        use tokio::time::Instant;
+
+        use crate::support::{Cluster, Opts, isolate, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let s = c.server(l).unwrap();
+            wait_until("it to lead", || s.leader_addr().is_some()).await?;
+            let start = Instant::now();
+            let (moving, leaving) = (s.clone(), s.clone());
+            let transfer = tokio::spawn(async move { moving.transfer_leader(None).await });
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            transfer.abort();
+            wait_until("the end of the pause", || !s.heartbeats_paused()).await?;
+            isolate(l, &others);
+            wait_until("no leader", || s.leader_addr().is_none()).await?;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let leave = tokio::spawn(async move { leaving.hand_over().await });
+            // ruling: M5-Q38. Within one bound of the start of that transfer.
+            while start.elapsed() < s.transfer_bound() {
+                assert_eq!(s.leader_addr(), None, "{:?}", start.elapsed());
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            leave.await?.unwrap_err();
             Ok(())
         });
         sim.run().unwrap();

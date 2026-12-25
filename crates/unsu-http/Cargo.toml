@@ -8,5 +8,55 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+axum.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+indexmap.workspace = true
+kiyome-gotypes.workspace = true
+kiyome-http.workspace = true
+percent-encoding.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-util.workspace = true
+tower.workspace = true
+tracing.workspace = true
+unsu-config.workspace = true
+unsu-rpc.workspace = true
+unsu-server.workspace = true
+unsu-structs.workspace = true
+unsu-sys.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+kiyome-xtask.workspace = true
+nix.workspace = true
+proptest.workspace = true
+regex.workspace = true
+tracing-subscriber.workspace = true
+# What `unsu-server/tests/support` needs, which the tests include (ruling M5-Q21).
+bytes.workspace = true
+flate2.workspace = true
+h2.workspace = true
+http.workspace = true
+jiff.workspace = true
+kiyome-codec.workspace = true
+kiyome-core.workspace = true
+kiyome-gossip = { workspace = true, features = ["turmoil"] }
+kiyome-raft.workspace = true
+kiyome-rpc = { workspace = true, features = ["turmoil"] }
+kiyome-snapshot.workspace = true
+kiyome-testkit.workspace = true
+rcgen = { workspace = true, features = ["pem"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+turmoil.workspace = true
+unsu-fsm.workspace = true
+unsu-state.workspace = true
+uuid.workspace = true
+yamux.workspace = true
+
 [lints]
 workspace = true

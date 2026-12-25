@@ -1,0 +1,247 @@
+# item f8, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  PUT /v1/catalog/register, 524288 bytes: 200 'true'
+  PUT /v1/catalog/register, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/catalog/deregister, 524288 bytes: 200 'true'
+  PUT /v1/catalog/deregister, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/create, 524288 bytes: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/coordinate/update, 524288 bytes: 200 ''
+  PUT /v1/coordinate/update, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  POST /v1/query, 524288 bytes: 200 '{"ID":"<uuid>"}'
+  POST /v1/query, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/query/QID, 524288 bytes: 200 ''
+  PUT /v1/query/QID, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/operator/autopilot/configuration, 524288 bytes: 200 'true'
+  PUT /v1/operator/autopilot/configuration, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/internal/service-virtual-ip, 524288 bytes: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/agent/service/register, 524288 bytes: 200 ''
+  PUT /v1/agent/service/register, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/txn, 524288 bytes: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn, 524289 bytes: 413 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.'
+  PUT /v1/kv/k, 524288 bytes: 200 'true'
+  PUT /v1/kv/k, 524289 bytes: 413 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 524288 bytes: 404 "Session id '00000000-0000-4000-8000-0000000000ff' not found"
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 524288 bytes: 200 'true'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  DELETE /v1/kv/none, 524288 bytes: 200 'true'
+  DELETE /v1/kv/none, 524289 bytes: 200 'true'
+  PUT /v1/snapshot, 524288 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+  PUT /v1/snapshot, 524289 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+== the KV value of the cap is stored whole
+  524288 bytes
+== one byte too many: whole answers
+--- PUT /v1/kv/k
+    HTTP/1.1 413 Request Entity Too Large
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 147
+    Connection: close
+    body 147: 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'
+--- PUT /v1/txn
+    HTTP/1.1 413 Request Entity Too Large
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 145
+    Connection: close
+    body 145: 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.'
+--- PUT /v1/session/create
+    HTTP/1.1 413 Request Entity Too Large
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    Content-Length: 46
+    Connection: close
+    body 46: 'Request body too large, max size: 524288 bytes'
+== is the connection kept after a 413, is the body read
+  524289 bytes: HTTP/1.1 413 Request Entity Too Large, Connection: close; a second request on it: no answer, connection closed, b''
+  5242880 bytes: HTTP/1.1 413 Request Entity Too Large, Connection: close; a second request on it: no answer, connection closed, b''
+== a header that promises too much, no body sent
+  /v1/kv/k: 'HTTP/1.1 413 Request Entity Too Large\r\nContent-Type: text/plain; charset=utf-8\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Fri, 25 Dec 2026 04:32:55 GMT\r\nContent-Length: 147\r\nConnection: close\r\n\r\nRequest body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'
+  /v1/txn: 'HTTP/1.1 413 Request Entity Too Large\r\nContent-Type: text/plain; charset=utf-8\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Fri, 25 Dec 2026 04:32:55 GMT\r\nContent-Length: 145\r\nConnection: close\r\n\r\nRequest body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.'
+  /v1/catalog/register: 'HTTP/1.1 413 Request Entity Too Large\r\nContent-Type: text/plain; charset=utf-8\r\nVary: Accept-Encoding\r\nDate: Fri, 25 Dec 2026 04:32:55 GMT\r\nContent-Length: 46\r\nConnection: close\r\n\r\nRequest body too large, max size: 524288 bytes'
+== chunked, no Content-Length
+  /v1/kv/k, 524288 bytes: 200 'true'
+  /v1/kv/k, 524289 bytes: 413 'Request body too large. Max allowed is 524288 bytes.'
+  /v1/txn, 524289 bytes: 413 'Request body too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.'
+  /v1/catalog/register, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+== Expect: 100-continue: HTTP/1.1 100 Continue, then HTTP/1.1 200 OK
+== the cap against other checks
+  POST /v1/kv/k with 524289 bytes that are no JSON: 405 'method POST not allowed'
+  PUT /v1/kv/ with 524289 bytes that are no JSON: 400 'Missing key name'
+  PUT /v1/kv/k?cas=abc with 524289 bytes that are no JSON: 500 'strconv.ParseUint: parsing "abc": invalid syntax'
+  PUT /v1/kv/k?dc=nope with 524289 bytes that are no JSON: 413 'Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'
+  PUT /v1/catalog/register with 524289 bytes that are no JSON: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/nope with 524289 bytes that are no JSON: 404 'Invalid URL path: not a recognized HTTP API endpoint\n'
+== operations in a transaction, by kind
+  128 x Node set: 200 128 results
+  129 x Node set: 413 Transaction contains too many operations (129 > 128)
+  128 x Service set: 200 128 results
+  129 x Service set: 413 Transaction contains too many operations (129 > 128)
+  128 x Check set: 200 128 results
+  129 x Check set: 413 Transaction contains too many operations (129 > 128)
+  128 x KV get: 200 128 results
+  129 x KV get: 413 Transaction contains too many operations (129 > 128)
+  128 x Service get: 200 128 results
+  129 x Service get: 413 Transaction contains too many operations (129 > 128)
+=== start -hcl limits { http_max_request_body_size = 1000, kv_max_value_size = 2000, txn_max_req_len = 3000 }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/catalog/register, 1000 bytes: 200 'true'
+  PUT /v1/catalog/register, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/catalog/register, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/catalog/register, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/catalog/register, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/catalog/register, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/catalog/deregister, 1000 bytes: 200 'true'
+  PUT /v1/catalog/deregister, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/catalog/deregister, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/catalog/deregister, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/catalog/deregister, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/catalog/deregister, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/create, 1000 bytes: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/create, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/create, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/create, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/create, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/coordinate/update, 1000 bytes: 200 ''
+  PUT /v1/coordinate/update, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/coordinate/update, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/coordinate/update, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/coordinate/update, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/coordinate/update, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  POST /v1/query, 1000 bytes: 200 '{"ID":"<uuid>"}'
+  POST /v1/query, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  POST /v1/query, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  POST /v1/query, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  POST /v1/query, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  POST /v1/query, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/query/QID, 1000 bytes: 200 ''
+  PUT /v1/query/QID, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/query/QID, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/query/QID, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/query/QID, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/query/QID, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/operator/autopilot/configuration, 1000 bytes: 200 'true'
+  PUT /v1/operator/autopilot/configuration, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/operator/autopilot/configuration, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/operator/autopilot/configuration, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/operator/autopilot/configuration, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/operator/autopilot/configuration, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/internal/service-virtual-ip, 1000 bytes: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/internal/service-virtual-ip, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/internal/service-virtual-ip, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/internal/service-virtual-ip, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/internal/service-virtual-ip, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/agent/service/register, 1000 bytes: 200 ''
+  PUT /v1/agent/service/register, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/agent/service/register, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/agent/service/register, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/agent/service/register, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/agent/service/register, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/txn, 1000 bytes: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn, 1001 bytes: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn, 2000 bytes: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn, 2001 bytes: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn, 3000 bytes: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn, 3001 bytes: 413 'Request body(3001 bytes) too large, max size: 3000 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.'
+  PUT /v1/kv/k, 1000 bytes: 200 'true'
+  PUT /v1/kv/k, 1001 bytes: 200 'true'
+  PUT /v1/kv/k, 2000 bytes: 200 'true'
+  PUT /v1/kv/k, 2001 bytes: 413 'Request body(2001 bytes) too large, max size: 2000 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'
+  PUT /v1/kv/k, 3000 bytes: 413 'Request body(3000 bytes) too large, max size: 2000 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'
+  PUT /v1/kv/k, 3001 bytes: 413 'Request body(3001 bytes) too large, max size: 2000 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 1000 bytes: 404 "Session id '00000000-0000-4000-8000-0000000000ff' not found"
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 1000 bytes: 200 'true'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 1001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 2000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 2001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 3000 bytes: 413 'Request body too large, max size: 1000 bytes'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 3001 bytes: 413 'Request body too large, max size: 1000 bytes'
+  DELETE /v1/kv/none, 1000 bytes: 200 'true'
+  DELETE /v1/kv/none, 1001 bytes: 200 'true'
+  DELETE /v1/kv/none, 2000 bytes: 200 'true'
+  DELETE /v1/kv/none, 2001 bytes: 200 'true'
+  DELETE /v1/kv/none, 3000 bytes: 200 'true'
+  DELETE /v1/kv/none, 3001 bytes: 200 'true'
+  PUT /v1/snapshot, 1000 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+  PUT /v1/snapshot, 1001 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+  PUT /v1/snapshot, 2000 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+  PUT /v1/snapshot, 2001 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+  PUT /v1/snapshot, 3000 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+  PUT /v1/snapshot, 3001 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+=== start -hcl limits { kv_max_value_size = 600000 }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/catalog/register, 524288 bytes: 200 'true'
+  PUT /v1/catalog/register, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/catalog/register, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/catalog/register, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/catalog/deregister, 524288 bytes: 200 'true'
+  PUT /v1/catalog/deregister, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/catalog/deregister, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/catalog/deregister, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/create, 524288 bytes: 200 '{"ID":"<uuid>"}'
+  PUT /v1/session/create, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/create, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/create, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/coordinate/update, 524288 bytes: 200 ''
+  PUT /v1/coordinate/update, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/coordinate/update, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/coordinate/update, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  POST /v1/query, 524288 bytes: 200 '{"ID":"<uuid>"}'
+  POST /v1/query, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  POST /v1/query, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  POST /v1/query, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/query/QID, 524288 bytes: 200 ''
+  PUT /v1/query/QID, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/query/QID, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/query/QID, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/operator/autopilot/configuration, 524288 bytes: 200 'true'
+  PUT /v1/operator/autopilot/configuration, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/operator/autopilot/configuration, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/operator/autopilot/configuration, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/internal/service-virtual-ip, 524288 bytes: 200 '{"Found":false,"UnassignedFrom":null}'
+  PUT /v1/internal/service-virtual-ip, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/internal/service-virtual-ip, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/internal/service-virtual-ip, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/agent/service/register, 524288 bytes: 200 ''
+  PUT /v1/agent/service/register, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/agent/service/register, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/agent/service/register, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/txn, 524288 bytes: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn, 524289 bytes: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn, 600000 bytes: 200 '{"Results":[],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  PUT /v1/txn, 600001 bytes: 413 'Request body(600001 bytes) too large, max size: 600000 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#txn_max_req_len.'
+  PUT /v1/kv/k, 524288 bytes: 200 'true'
+  PUT /v1/kv/k, 524289 bytes: 200 'true'
+  PUT /v1/kv/k, 600000 bytes: 200 'true'
+  PUT /v1/kv/k, 600001 bytes: 413 'Request body(600001 bytes) too large, max size: 600000 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 524288 bytes: 404 "Session id '00000000-0000-4000-8000-0000000000ff' not found"
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/renew/00000000-0000-4000-8000-0000000000ff, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 524288 bytes: 200 'true'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 524289 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 600000 bytes: 413 'Request body too large, max size: 524288 bytes'
+  PUT /v1/session/destroy/00000000-0000-4000-8000-0000000000ff, 600001 bytes: 413 'Request body too large, max size: 524288 bytes'
+  DELETE /v1/kv/none, 524288 bytes: 200 'true'
+  DELETE /v1/kv/none, 524289 bytes: 200 'true'
+  DELETE /v1/kv/none, 600000 bytes: 200 'true'
+  DELETE /v1/kv/none, 600001 bytes: 200 'true'
+  PUT /v1/snapshot, 524288 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+  PUT /v1/snapshot, 524289 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+  PUT /v1/snapshot, 600000 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+  PUT /v1/snapshot, 600001 bytes: 500 'failed to decompress snapshot: gzip: invalid header'
+=== start -hcl limits { http_max_request_body_size = 0 }
+    exit code 1
+    ==> limits.http_max_request_body_size must be strictly positive, was: 0

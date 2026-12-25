@@ -1,6 +1,7 @@
 //! Every case of `fixtures/config/hcl1/` (config.md §3.1, §3.2) against its golden.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use kiyome_gotypes::duration::format_go;
@@ -10,7 +11,7 @@ use crate::tree::{Map, Node};
 use crate::{Config, Flags, Source, Sources, config, merged};
 
 /// Recorded fields that say nothing about the file which another field does not say.
-const NOT_READ: [&str; 11] = [
+const NOT_READ: [&str; 10] = [
     // Follow `datacenter`.
     "ACLResolverSettings.Datacenter",
     "PrimaryDatacenter",
@@ -18,7 +19,6 @@ const NOT_READ: [&str; 11] = [
     "DNSAddrs",
     "GRPCAddrs",
     "GRPCTLSAddrs",
-    "HTTPAddrs",
     // Follow `tls_min_version`.
     "TLS.GRPC.ECDHCurves",
     "TLS.HTTPS.ECDHCurves",
@@ -284,6 +284,8 @@ fn load_all(sources: Vec<Source>) -> Result<BTreeMap<String, Value>, String> {
         ..Sources::default()
     };
     let (tree, mut report) = merged(&s).map_err(|e| e.to_string())?;
+    // Without the check of `load` for headers (M5-Q19): Consul takes the names of these cases,
+    // which are there to test how HCL reads a name.
     let config = config::build(tree.clone(), false, &mut report.warnings);
     Ok(fields(&config.map_err(|e| e.to_string())?, &tree))
 }
@@ -350,6 +352,7 @@ fn plain(v: Value) -> Value {
 }
 
 /// The recorded fields that unsu can name, from the config and the checked tree.
+#[allow(clippy::too_many_lines)]
 fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
     let mut f = BTreeMap::new();
     let mut set = |name: &str, v: Value| f.insert(name.to_owned(), v);
@@ -359,6 +362,26 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
     set("ClientAddrs", json!(c.client_addr));
     set("DNSPort", json!(c.ports.dns));
     set("GRPCPort", json!(c.ports.grpc));
+    let url = |ip: &IpAddr| {
+        let port = u16::try_from(c.ports.http).unwrap();
+        format!("tcp://{}", SocketAddr::new(*ip, port))
+    };
+    set("HTTPAddrs", c.addresses.http.iter().map(url).collect());
+    set("HTTPPort", json!(c.ports.http));
+    set("HTTPSPort", json!(c.ports.https));
+    set(
+        "HTTPMaxConnsPerClient",
+        json!(c.limits.http_max_conns_per_client),
+    );
+    set(
+        "HTTPSHandshakeTimeout",
+        json!(format_go(c.limits.https_handshake_timeout)),
+    );
+    set(
+        "DisableHTTPUnprintableCharFilter",
+        json!(c.disable_http_unprintable_char_filter),
+    );
+    set("DiscoveryMaxStale", json!(format_go(c.discovery_max_stale)));
     set("LeaveOnTerm", json!(c.leave_on_terminate));
     set(
         "RPCMaxConnsPerClient",
@@ -372,10 +395,13 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
         "TLS.InternalRPC.TLSMinVersion",
         json!(c.tls.internal_rpc.tls_min_version),
     );
+    set(
+        "TLS.HTTPS.TLSMinVersion",
+        json!(c.tls.https.tls_min_version),
+    );
     for (k, v) in &c.node_meta {
         set(&format!("NodeMeta.{k}"), json!(v));
     }
-    let tls = at(tree, "tls.defaults.tls_min_version");
     for (name, node) in [
         ("Logging.SyslogFacility", at(tree, "syslog_facility")),
         ("RPCRateLimit", at(tree, "limits.rpc_rate")),
@@ -386,12 +412,8 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
             at(tree, "telemetry.metrics_prefix"),
         ),
         (
-            "TLS.HTTPS.TLSMinVersion",
-            at(tree, "tls.https.tls_min_version").or(tls),
-        ),
-        (
             "TLS.GRPC.TLSMinVersion",
-            at(tree, "tls.grpc.tls_min_version").or(tls),
+            at(tree, "tls.grpc.tls_min_version").or(at(tree, "tls.defaults.tls_min_version")),
         ),
         (
             "AutoConfig.Authorizer.AuthMethod.Config.BoundIssuer",
@@ -413,12 +435,10 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
             set(name, value(node, true));
         }
     }
-    if let Some(Node::Map(m)) = at(tree, "http_config.response_headers") {
-        for (k, v) in m {
-            // As the recorder prints NUL.
-            let k = k.replace('\0', "\\x00");
-            set(&format!("HTTPResponseHeaders.{k}"), value(v, true));
-        }
+    for (k, v) in &c.http_config.response_headers {
+        // As the recorder prints NUL.
+        let k = k.replace('\0', "\\x00");
+        set(&format!("HTTPResponseHeaders.{k}"), json!(v));
     }
     if let Some(Node::List(l)) = at(tree, "telemetry.prefix_filter") {
         let allowed = l.iter().filter_map(|n| match n {
@@ -497,6 +517,28 @@ fn compare(found: &BTreeMap<String, String>, known: BTreeSet<&str>, problems: &m
         if !found.contains_key(case) {
             problems.extend([case, ": in the table, but it agrees\n"]);
         }
+    }
+}
+
+// req: AGT-001
+#[test]
+fn http_settings_agree_with_the_recorded_server() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/config");
+    // The file has `bootstrap_expect`, which `-bootstrap` excludes.
+    let alone = Source::Hcl("bootstrap = false".to_owned());
+    let got = load_all(vec![Source::File(dir.join("cfg/server.hcl")), alone]).unwrap();
+    let golden = std::fs::read_to_string(dir.join("golden/server.json")).unwrap();
+    let golden: Value = serde_json::from_str(&golden).unwrap();
+    for name in [
+        "HTTPAddrs",
+        "HTTPPort",
+        "HTTPSPort",
+        "HTTPMaxConnsPerClient",
+        "HTTPSHandshakeTimeout",
+        "DisableHTTPUnprintableCharFilter",
+        "DiscoveryMaxStale",
+    ] {
+        assert_eq!(got[name], golden[name], "{name}");
     }
 }
 

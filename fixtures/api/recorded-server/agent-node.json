@@ -1,0 +1,209 @@
+{
+  "scenario": "agent-node",
+  "steps": [
+    {
+      "name": "self",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/self"
+      },
+      "response": {
+        "body": {
+          "Config": {
+            "BindAddr": "<volatile>",
+            "BuildDate": "2026-11-30T11:31:51Z",
+            "Datacenter": "unsu-ref",
+            "NodeID": "<uuid:1>",
+            "NodeName": "server-1",
+            "PrimaryDatacenter": "unsu-ref",
+            "Revision": "294ca169",
+            "Server": true,
+            "Version": "2.1.1"
+          },
+          "Coord": "<volatile>",
+          "DebugConfig": "<volatile>",
+          "Member": {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          },
+          "Meta": "<volatile>",
+          "Stats": "<volatile>",
+          "xDS": {
+            "Port": 8503,
+            "Ports": {
+              "Plaintext": -1,
+              "TLS": 8503
+            },
+            "SupportedProxies": {
+              "envoy": [
+                "1.40.2",
+                "1.39.1",
+                "1.38.7",
+                "1.37.9",
+                "1.36.13"
+              ]
+            }
+          }
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "members",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/members"
+      },
+      "response": {
+        "body": [
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          },
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          },
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          },
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8301,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "members-wan",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/members?wan=true"
+      },
+      "response": {
+        "body": [
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8302,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          },
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8302,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          },
+          {
+            "Addr": "<volatile>",
+            "DelegateCur": 4,
+            "DelegateMax": 5,
+            "DelegateMin": 2,
+            "Name": "<volatile>",
+            "Port": 8302,
+            "ProtocolCur": 2,
+            "ProtocolMax": 5,
+            "ProtocolMin": 1,
+            "Status": 1,
+            "Tags": "<volatile>"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "members-post",
+      "request": {
+        "body": null,
+        "method": "POST",
+        "path": "/v1/agent/members"
+      },
+      "response": {
+        "body": {
+          "text": "method POST not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    }
+  ]
+}

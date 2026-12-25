@@ -127,7 +127,7 @@ fn known_unused_keys_are_listed() {
 fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
     let mut s = hcl("client_addr = \"127.0.0.1\"\nui = true\nrejoin_after_leave = true");
     let loaded = load(&s).unwrap();
-    assert_eq!(loaded.ignored, ["client_addr", "rejoin_after_leave", "ui"]);
+    assert_eq!(loaded.ignored, ["rejoin_after_leave", "ui"]);
     // Read, for a listener or a limit that is not there yet. `domain` is in the name of a server's
     // certificate.
     let loaded = load(&hcl(
@@ -140,9 +140,7 @@ fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
         [
             "limits.kv_max_value_size",
             "limits.txn_max_req_len",
-            "ports.dns",
-            "ports.http",
-            "ports.https"
+            "ports.dns"
         ]
     );
     let ports = &loaded.config.ports;
@@ -153,15 +151,83 @@ fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
     s.flags.ui = Some(false);
     s.flags.rejoin = Some(true);
     let loaded = load(&s).unwrap();
-    assert_eq!(
-        loaded.ignored,
-        ["client_addr", "rejoin_after_leave", "ui_config.enabled"]
-    );
+    assert_eq!(loaded.ignored, ["rejoin_after_leave", "ui_config.enabled"]);
     assert!(!loaded.config.ui && loaded.config.rejoin_after_leave);
     // Not what -dev sets by itself.
     s = hcl("");
     s.flags.dev = true;
     assert_eq!(load(&s).unwrap().ignored, [""; 0]);
+}
+
+// req: AGT-001
+#[test]
+fn http_keys_have_an_effect() {
+    let text = r#"
+verify_incoming_https = true
+compat_mode = true
+disable_http_unprintable_char_filter = true
+ports { http = 1 https = 2 }
+addresses { http = "127.0.0.1" https = "127.0.0.1" }
+limits { http_max_conns_per_client = 1 https_handshake_timeout = "1s" }
+http_config { response_headers { X-A = "1" } }
+tls {
+  https {
+    ca_file = "/a"
+    ca_path = "/a"
+    cert_file = "/a"
+    key_file = "/a"
+    tls_min_version = "TLSv1_3"
+    verify_incoming = true
+    verify_outgoing = true
+    tls_cipher_suites = "a"
+    tls_ecdh_curves = "a"
+  }
+}
+"#;
+    assert_eq!(
+        load(&hcl(text)).unwrap().ignored,
+        [
+            "tls.https.tls_cipher_suites",
+            "tls.https.tls_ecdh_curves",
+            "tls.https.verify_outgoing"
+        ]
+    );
+}
+
+// req: AGT-001
+#[test]
+fn http_config_takes_the_keys_of_consul() {
+    // config.md §5.8
+    let block = |inner: &str| hcl(&format!("http_config {{ {inner} }}"));
+    let loaded = load(&block(
+        "use_cache = false max_header_bytes = 1 read_timeout = \"1s\" write_timeout = \"1s\" \
+         read_header_timeout = \"1s\" idle_timeout = \"10s\"",
+    ))
+    .unwrap();
+    assert_eq!(
+        loaded.ignored,
+        [
+            "http_config.idle_timeout",
+            "http_config.max_header_bytes",
+            "http_config.read_header_timeout",
+            "http_config.read_timeout",
+            "http_config.use_cache",
+            "http_config.write_timeout"
+        ]
+    );
+    // ruling: M5-Q19. Both close the API to someone, so they are not passed over.
+    for (inner, key) in [
+        (
+            "allow_write_http_from = [\"127.0.0.0/8\"]",
+            "allow_write_http_from",
+        ),
+        ("block_endpoints = [\"/v1/kv\"]", "block_endpoints"),
+    ] {
+        assert_eq!(
+            err(&block(inner)),
+            format!("invalid config key http_config.{key}")
+        );
+    }
 }
 
 // req: AGT-001, ARC-6

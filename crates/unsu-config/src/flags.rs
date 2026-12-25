@@ -44,6 +44,10 @@ pub struct Flags {
     pub serf_wan_port: Option<i64>,
     /// `-server-port`.
     pub server_port: Option<i64>,
+    /// `-http-port`.
+    pub http_port: Option<i64>,
+    /// `-https-port`.
+    pub https_port: Option<i64>,
     /// `-client`.
     pub client: Option<String>,
     /// `-datacenter`.
@@ -90,6 +94,8 @@ impl Flags {
         put("ports.serf_lan", self.serf_lan_port.map(Node::Int));
         put("ports.serf_wan", self.serf_wan_port.map(Node::Int));
         put("ports.server", self.server_port.map(Node::Int));
+        put("ports.http", self.http_port.map(Node::Int));
+        put("ports.https", self.https_port.map(Node::Int));
         put("client_addr", text(&self.client));
         put("datacenter", text(&self.datacenter));
         put(

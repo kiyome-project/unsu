@@ -1,0 +1,278 @@
+//! The API on sockets, over a server that runs for real (rulings M5-Q10, Q15).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)] // test-only crate
+
+mod common;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::{DC, put, support};
+use kiyome_core::Env;
+use kiyome_rpc::TokioNet;
+use kiyome_testkit::SeqIdGen;
+use nix::sys::resource::{Resource, getrlimit, setrlimit};
+use support::wait_until;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::{Instant, sleep, timeout};
+use unsu_config::https_tls;
+use unsu_http::{Api, HttpServer, Listener};
+use unsu_server::{Server, ServerOptions};
+
+struct Running {
+    server: Server,
+    http: HttpServer,
+    addr: SocketAddr,
+    _dir: tempfile::TempDir,
+}
+
+/// A single server without a leader, and its API on `on`.
+async fn start(on: &str) -> Running {
+    start_with(-1, "", on).await
+}
+
+/// As [`start`], with `hcl`; the API is on HTTPS when `https`, its port in the config, is above 0.
+async fn start_with(https: i32, hcl: &str, on: &str) -> Running {
+    let dir = tempfile::tempdir().unwrap();
+    let rpc = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = rpc.local_addr().unwrap().port();
+    let config = support::config(
+        dir.path(),
+        "",
+        &format!(
+            "{DC}bind_addr = \"127.0.0.1\"\nports {{\n  server = {port}\n  https = {https}\n}}\n{hcl}"
+        ),
+    );
+    let opts = ServerOptions::from_config(Arc::clone(&config), &SeqIdGen::default()).unwrap();
+    let env = Env::system().unwrap();
+    let server = Server::start(TokioNet, rpc, opts, env).await.unwrap();
+    let tcp = TcpListener::bind(on).await.unwrap();
+    let addr = ([127, 0, 0, 1], tcp.local_addr().unwrap().port()).into();
+    let tls = https_tls(&config).unwrap();
+    let api = Api::new(server.clone(), config);
+    let http = HttpServer::start(vec![Listener { tcp, tls }], api);
+    Running {
+        server,
+        http,
+        addr,
+        _dir: dir,
+    }
+}
+
+/// Sends `request` on a new connection.
+async fn send(to: SocketAddr, request: &str) -> TcpStream {
+    let mut io = TcpStream::connect(to).await.unwrap();
+    io.write_all(request.as_bytes()).await.unwrap();
+    io
+}
+
+/// What the server sends until it closes; `request` must ask for that.
+async fn read(io: &mut TcpStream) -> String {
+    let mut all = String::new();
+    let read = timeout(Duration::from_secs(20), io.read_to_string(&mut all));
+    read.await.expect("still open").unwrap();
+    all
+}
+
+// req: SEC-010, API-001
+#[tokio::test]
+async fn foreign_host_on_loopback_is_refused_on_every_listener() {
+    // ruling: M5-Q10: the address of the connection counts, not that of the listener.
+    for on in ["127.0.0.1:0", "0.0.0.0:0"] {
+        let s = start(on).await;
+        for (host, status) in [("evil.example", "403"), ("127.0.0.1", "404")] {
+            let request =
+                format!("GET /v1/nope HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+            let got = read(&mut send(s.addr, &request).await).await;
+            assert!(got.starts_with(&format!("HTTP/1.1 {status} ")), "{got}");
+        }
+    }
+}
+
+// req: API-001
+#[tokio::test]
+async fn refusals_of_a_host_say_why_in_the_status_line() {
+    let s = start("127.0.0.1:0").await;
+    // `fixtures/api/server-agent/logs/f10-1.txt`; http-api.md §9.9.
+    for (hosts, why) in [
+        ("", "400 Bad Request: missing required Host header"),
+        ("Host: a b\r\n", "400 Bad Request: malformed Host header"),
+        ("Host: a\r\nHost: a\r\n", "400 Bad Request"),
+    ] {
+        let request = format!("GET /v1/kv/?keys HTTP/1.1\r\n{hosts}\r\n");
+        let got = read(&mut send(s.addr, &request).await).await;
+        assert!(got.starts_with(&format!("HTTP/1.1 {why}\r\n")), "{got}");
+        assert!(got.ends_with(&format!("\r\n\r\n{why}")), "{got}");
+        assert!(got.contains("\r\nConnection: close\r\n"), "{got}");
+    }
+}
+
+// req: API-003, KV-001
+#[tokio::test]
+async fn a_raw_number_sign_names_no_other_key() {
+    let s = start("127.0.0.1:0").await;
+    let request = "PUT /v1/kv/config#1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\n\r\nx";
+    let got = read(&mut send(s.addr, request).await).await;
+    let why = "400 Bad Request: a # in the URL must be sent as %23";
+    assert!(got.starts_with(&format!("HTTP/1.1 {why}\r\n")), "{got}");
+    assert!(got.ends_with(&format!("\r\n\r\n{why}")), "{got}");
+}
+
+/// The status line and the body of the next answer.
+async fn answer(io: &mut TcpStream) -> (String, String) {
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        let byte = timeout(Duration::from_secs(20), io.read_u8()).await;
+        head.push(char::from(byte.expect("no answer").unwrap()));
+    }
+    let mut lines = head.lines();
+    let status = lines.next().unwrap().to_owned();
+    let length = lines.find_map(|l| l.strip_prefix("Content-Length: "));
+    let mut body = vec![0; length.unwrap().parse().unwrap()];
+    io.read_exact(&mut body).await.unwrap();
+    (status, String::from_utf8(body).unwrap())
+}
+
+// req: API-003, KV-001
+#[tokio::test]
+async fn a_body_that_no_route_reads_says_nothing_about_the_next_request() {
+    let s = start("127.0.0.1:0").await;
+    let mut io = TcpStream::connect(s.addr).await.unwrap();
+    let mut ask = async |request: &str| {
+        io.write_all(request.as_bytes()).await.unwrap();
+        answer(&mut io).await.0
+    };
+    // More than hyper's first read.
+    let put = |target: &str, end: &str| {
+        let body = format!("{}{end}", "x".repeat(12 << 10));
+        let length = body.len();
+        format!(
+            "PUT {target} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n{body}"
+        )
+    };
+    let get = |target: &str| format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    let json = r#","u":"http://ui.example/#/dc1"}"#;
+    for (target, status) in [
+        ("/v1/nope", "HTTP/1.1 404 Not Found"),
+        ("/v1/catalog/nodes", "HTTP/1.1 405 Method Not Allowed"),
+    ] {
+        assert_eq!(ask(&put(target, json)).await, status);
+        assert_eq!(ask(&get("/")).await, "HTTP/1.1 200 OK");
+    }
+    ask(&put("/v1/nope", "\n")).await;
+    // ruling: M5-Q16.
+    let why = "HTTP/1.1 400 Bad Request: a # in the URL must be sent as %23";
+    assert_eq!(ask(&get("/v1/kv/config#1")).await, why);
+}
+
+/// The first line of a blocking read's answer and its index.
+fn head(answer: &str) -> (&str, u64) {
+    let index = answer
+        .lines()
+        .find_map(|l| l.strip_prefix("X-Consul-Index: "));
+    (
+        answer.lines().next().unwrap(),
+        index.unwrap().parse().unwrap(),
+    )
+}
+
+// req: API-006, ARC-6
+// A condition that never holds ends this test after 60 s, when `wait_until` gives up.
+#[tokio::test(flavor = "multi_thread")]
+async fn blocked_reads_end_with_their_client_or_the_stop() {
+    let s = start_with(-1, "bootstrap = true\n", "127.0.0.1:0").await;
+    wait_until("a leader", || s.server.leadership().borrow().is_some())
+        .await
+        .unwrap();
+    put(&s.server, "a", 0, b"a").await;
+    let first = "GET /v1/kv/a HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    let first = read(&mut send(s.addr, first).await).await;
+    let (status, index) = head(&first);
+    assert_eq!(status, "HTTP/1.1 200 OK");
+    let blocking =
+        format!("GET /v1/kv/a?wait=9m&index={index} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+
+    let gone = send(s.addr, &blocking).await;
+    wait_until("the read to block", || s.server.blocking_reads() == 1)
+        .await
+        .unwrap();
+    drop(gone);
+    wait_until("the read to end", || s.server.blocking_reads() == 0)
+        .await
+        .unwrap();
+    assert_eq!(s.server.detached_reads(), 0);
+
+    let mut blocked = send(s.addr, &blocking).await;
+    wait_until("the read to block", || s.server.blocking_reads() == 1)
+        .await
+        .unwrap();
+    let stopped = timeout(Duration::from_secs(4), s.http.shutdown()).await;
+    stopped.expect("still running");
+    // http-api.md §9.11.
+    let last = read(&mut blocked).await;
+    assert_eq!(head(&last), ("HTTP/1.1 200 OK", index));
+    assert_eq!(
+        last.split("\r\n\r\n").nth(1),
+        first.split("\r\n\r\n").nth(1)
+    );
+}
+
+// req: API-006, ARC-6
+#[tokio::test]
+async fn without_a_leader_the_stop_takes_5_s() {
+    let s = start("127.0.0.1:0").await;
+    let request = "GET /v1/kv/a?index=1 HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let mut held = send(s.addr, request).await;
+    sleep(Duration::from_secs(1)).await;
+    let start = Instant::now();
+    s.http.shutdown().await;
+    let took = start.elapsed();
+    // Made again at the stop, the read would wait 7 s for a leader.
+    let bounds = Duration::from_millis(4_500)..Duration::from_millis(5_500);
+    assert!(bounds.contains(&took), "{took:?}");
+    assert_eq!(read(&mut held).await, "");
+}
+
+// req: API-001, AGT-001, ARC-6
+#[tokio::test]
+async fn the_config_sets_the_limits() {
+    // http-api.md §9.8.
+    let hcl = "limits {\n  http_max_conns_per_client = 1\n}\n";
+    let s = start_with(-1, hcl, "127.0.0.1:0").await;
+    let _first = TcpStream::connect(s.addr).await.unwrap();
+    let mut second = TcpStream::connect(s.addr).await.unwrap();
+    let refusal = read(&mut second).await;
+    assert!(refusal.starts_with("HTTP/1.1 429 "), "{refusal}");
+
+    // ruling: M5-Q12.
+    let pki = support::Pki::new();
+    let https = pki.hcl("").replace("internal_rpc", "https");
+    let hcl = format!("limits {{\n  https_handshake_timeout = \"1s\"\n}}\n{https}");
+    let s = start_with(8501, &hcl, "127.0.0.1:0").await;
+    let start = Instant::now();
+    let mut silent = TcpStream::connect(s.addr).await.unwrap();
+    assert_eq!(read(&mut silent).await, "");
+    // Not the 5 s of the default.
+    let took = start.elapsed();
+    let limit = Duration::from_secs(1);
+    assert!(took >= limit && took < 4 * limit, "{took:?}");
+}
+
+// req: ARC-6, API-001
+#[tokio::test]
+async fn half_of_the_open_files_are_for_connections() {
+    let nofile = Resource::RLIMIT_NOFILE;
+    let (soft, hard) = getrlimit(nofile).unwrap();
+    // The limit counts when the API starts; this process has the clients' ends too.
+    setrlimit(nofile, 64, hard).unwrap();
+    let s = start("127.0.0.1:0").await;
+    setrlimit(nofile, soft, hard).unwrap();
+    let mut open = Vec::new();
+    for _ in 0..32 {
+        open.push(TcpStream::connect(s.addr).await.unwrap());
+    }
+    // ruling: M5-Q39.
+    let refusal = read(&mut TcpStream::connect(s.addr).await.unwrap()).await;
+    assert!(refusal.starts_with("HTTP/1.1 503 "), "{refusal}");
+}

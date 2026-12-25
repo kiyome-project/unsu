@@ -1,0 +1,35 @@
+# item f5, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+8500 A silent: closed after 10.0 s, 0 bytes b''
+8500 B header without its end: closed after 10.0 s, 0 bytes b''
+8500 B2 one header byte every 2 s: closed after 10 s, got b''
+8500 C idle after an answer: closed after 118.9 s, 0 bytes b''
+8500 C2 50 s idle after an answer, then a header without its end: closed after 10.0 s, 0 bytes b''
+8500 C3 50 s idle, a second request, then silence: closed after 120.0 s, 186 bytes b'8300"'
+8500 D body of 10, 3 sent (KV): closed after 900.0 s, 0 bytes b''
+8500 D2 the same, one more byte every 60 s of 100 (KV): closed after 900 s, got b''
+8500 D3 body of 100, 10 sent (catalog register): closed after 900.0 s, 286 bytes b'meout'
+8500 E answer of 27 MB not read: first read after 880 s: whole answer, 27 MB in 0 s
+8500 E answer of 27 MB not read: first read after 895 s: whole answer, 27 MB in 0 s
+8500 E answer of 27 MB not read: first read after 905 s: cut short, 0 MB in 0 s
+8500 E answer of 27 MB not read: first read after 920 s: cut short, 0 MB in 0 s
+8500 E2 the same read at 16 KB/s: end of the stream after 904 s, 10 MB read
+8501 A silent: closed after 10.0 s, 0 bytes b''
+8501 B header without its end: closed after 10.0 s, 0 bytes b''
+8501 B2 one header byte every 2 s: closed after 10 s, got b''
+8501 C idle after an answer: closed after 119.0 s, 0 bytes b''
+8501 C2 50 s idle after an answer, then a header without its end: closed after 10.0 s, 0 bytes b''
+8501 C3 50 s idle, a second request, then silence: closed after 120.0 s, 186 bytes b'8300"'
+8501 E answer of 27 MB not read: first read after 880 s: whole answer, 27 MB in 0 s
+8501 E answer of 27 MB not read: first read after 895 s: whole answer, 27 MB in 0 s
+8501 E answer of 27 MB not read: first read after 905 s: cut short, 0 MB in 0 s
+8501 E answer of 27 MB not read: first read after 920 s: cut short, 0 MB in 0 s
+8501 E2 the same read at 16 KB/s: end of the stream after 903 s, 15 MB read
+8501 F handshake: nothing sent: closed after 10.0 s, 0 bytes b''
+8501 F2 handshake: 3 bytes of a ClientHello: closed after 10.0 s, 0 bytes b''
+3 cases without an end after 1300 s
+--- does /v1/kv/slow exist
+    HTTP/1.1 404 Not Found
+    body 0: ''
+--- does /v1/kv/slow2 exist
+    HTTP/1.1 404 Not Found
+    body 0: ''

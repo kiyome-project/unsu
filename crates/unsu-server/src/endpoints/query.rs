@@ -12,15 +12,19 @@ use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{Data, Snapshot, StateError, Table, TableIndexFor as _, fold};
 use unsu_structs::{
-    CheckServiceNode, DCSpecificRequest, HealthCheck, IndexedPreparedQueries, NodeService,
-    PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse,
-    PreparedQueryExplainResponse, PreparedQueryRequest, PreparedQuerySpecificRequest, ServiceQuery,
+    DCSpecificRequest, HealthCheck, IndexedPreparedQueries, NodeService, PreparedQuery,
+    PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryExplainResponse,
+    PreparedQueryRequest, PreparedQuerySpecificRequest, ServiceQuery,
 };
 
 use super::catalog::{distinct, meta_matches, pairs_match};
+use super::health::{Instance, check_service_node};
 use super::near::by_distance;
 use super::session::DRAWS;
-use super::{RAFT_APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
+use super::{
+    RAFT_APPLY_FAILED, Served, WithMeta as _, copied, encode, encode_list, entry, failed, refused,
+    unexpected,
+};
 use crate::Server;
 
 /// The length of a query ID (`http-api.md` §7.2).
@@ -61,30 +65,36 @@ fn name_checked(name: &str) -> Result<&str, ErrorReply> {
 fn listed<'a>(
     s: &Snapshot,
     found: impl Iterator<Item = &'a Arc<PreparedQuery>>,
-) -> (Option<Vec<PreparedQuery>>, u64) {
-    let list: Vec<PreparedQuery> = found.map(|q| (**q).clone()).collect();
+) -> (Option<Vec<Arc<PreparedQuery>>>, u64) {
+    let list: Vec<_> = found.cloned().collect();
     (
         (!list.is_empty()).then_some(list),
         s.table_index_for(&[Table::PreparedQueries]),
     )
 }
 
-fn queries_reply(
+async fn queries_reply(
     method: Method,
-    queries: Option<Vec<PreparedQuery>>,
+    queries: Option<Vec<Arc<PreparedQuery>>>,
     meta: &unsu_structs::QueryMeta,
 ) -> Reply {
-    let reply = IndexedPreparedQueries {
-        queries,
-        ..IndexedPreparedQueries::default()
-    };
-    encode_reply(method, &reply.with_meta(meta))
+    encode_list(method, queries, copied, |queries| {
+        let reply = IndexedPreparedQueries {
+            queries,
+            ..IndexedPreparedQueries::default()
+        };
+        reply.with_meta(meta)
+    })
+    .await
 }
 
 /// Whether `service` has every tag of `tags`, and none of the `!`-prefixed ones (ruling
 /// M4c-Q136).
 // Security review F13: the instance's tags are hashed once, so the cost is linear in both lists.
 fn tags_match(tags: &IndexSet<&str>, service: &NodeService) -> bool {
+    if tags.is_empty() {
+        return true;
+    }
     let have = distinct(service.tags.iter().flatten());
     tags.iter().all(|t| match t.strip_prefix('!') {
         Some(absent) => !have.contains(absent),
@@ -102,7 +112,7 @@ fn ignored(q: &ServiceQuery) -> HashSet<String> {
 
 /// Whether an instance with `checks` is kept (ruling M4c-Q136): no critical check, nor a
 /// warning one with `OnlyPassing`, among those not [`ignored`].
-fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, checks: &[HealthCheck]) -> bool {
+fn healthy(q: &ServiceQuery, ignored: &HashSet<String>, checks: &[Arc<HealthCheck>]) -> bool {
     !checks
         .iter()
         .filter(|c| !ignored.contains(&fold(&c.check_id)))
@@ -125,14 +135,14 @@ fn instances(
     q: &ServiceQuery,
     r: &PreparedQueryExecuteRequest,
     rng: &dyn Rng,
-) -> Vec<CheckServiceNode> {
+) -> Vec<Instance> {
     // ruling: M4c-Q136: none until the mesh and peering phases.
     if q.connect || r.connect || !q.peer.is_empty() || !q.sameness_group.is_empty() {
         return Vec::new();
     }
     let tags = distinct(q.tags.iter().flatten());
     let ignored = ignored(q);
-    let mut nodes: Vec<CheckServiceNode> = s
+    let mut nodes: Vec<_> = s
         .service_nodes(&q.service)
         .filter(|(node, svc)| {
             meta_matches(node, q.node_meta.as_ref())
@@ -140,16 +150,9 @@ fn instances(
                 && tags_match(&tags, svc)
         })
         .filter_map(|(node, svc)| {
-            let checks: Vec<HealthCheck> = s
-                .instance_checks(&node.node, &svc.id)
-                .map(|c| (**c).clone())
-                .collect();
-            healthy(q, &ignored, &checks).then(|| CheckServiceNode {
-                node: Some(Box::new((**node).clone())),
-                service: Some(Box::new((**svc).clone())),
-                // ruling: M4c-Q136: the ignored checks too; nil when there is none.
-                checks: (!checks.is_empty()).then_some(checks),
-            })
+            let checks: Vec<_> = s.instance_checks(&node.node, &svc.id).cloned().collect();
+            // ruling: M4c-Q136: the ignored checks too.
+            healthy(q, &ignored, &checks).then(|| (Arc::clone(node), Arc::clone(svc), checks))
         })
         .collect();
     shuffle(&mut nodes, rng);
@@ -162,9 +165,7 @@ fn instances(
         (node, _) => node,
     };
     if !source.is_empty() {
-        by_distance(s, source, &mut nodes, |n| {
-            n.node.as_deref().map_or("", |n| n.node.as_str())
-        });
+        by_distance(s, source, &mut nodes, |n| &n.0.node);
     }
     if let Ok(limit) = usize::try_from(r.limit)
         && limit > 0
@@ -211,12 +212,12 @@ impl Server {
     /// Every query, by ID; `Filter` is ignored (`rpc.md` §9.17 s).
     pub(super) async fn query_list(&self, r: &DCSpecificRequest) -> Reply {
         let (queries, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::PreparedQueries);
                 listed(s, s.prepared_queries())
             })
             .await;
-        queries_reply(Method::PreparedQueryList, queries, &meta)
+        queries_reply(Method::PreparedQueryList, queries, &meta).await
     }
 
     /// The query with ID `QueryID` (ruling M4c-Q134); an unknown one is refused at once, also
@@ -230,7 +231,7 @@ impl Server {
             ));
         }
         let (queries, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::PreparedQueries);
                 let found = s.prepared_query(id).filter(|q| q.id == id);
                 match found {
@@ -242,7 +243,7 @@ impl Server {
                 }
             })
             .await?;
-        queries_reply(Method::PreparedQueryGet, queries, &meta)
+        queries_reply(Method::PreparedQueryGet, queries, &meta).await
     }
 
     /// The instances of the query `QueryIDOrName` names (`http-api.md` §7.2, ruling M4c-Q136),
@@ -250,27 +251,31 @@ impl Server {
     pub(super) async fn query_execute(&self, r: &PreparedQueryExecuteRequest) -> Reply {
         let name = name_checked(&r.query_id_or_name)?;
         let rng = &*self.0.rng;
-        let datacenter = &self.0.config.datacenter;
-        let (reply, meta) = self
-            .read_or_fail(0, r.max_query_time, |s, _| {
+        let ((nodes, service, dns), meta) = self
+            .read_or_fail(0, r.max_query_time, false, |s, _| {
                 let q = match resolved(s, name) {
                     Ok(q) => q,
                     Err(e) => return (Err(e), 1),
                 };
                 let nodes = instances(s, &q.service, r, rng);
-                let reply = PreparedQueryExecuteResponse {
-                    service: q.service.service,
-                    nodes: (!nodes.is_empty()).then_some(nodes),
-                    dns: q.dns,
-                    // http-api.md §7.2: missing failover datacenters are skipped.
-                    datacenter: datacenter.clone(),
-                    ..PreparedQueryExecuteResponse::default()
-                };
+                let nodes = (!nodes.is_empty()).then_some(nodes);
                 // http-api.md §7.2; ruling: M4c-Q134.
-                (Ok(reply), 1)
+                (Ok((nodes, q.service.service, q.dns)), 1)
             })
             .await?;
-        encode_reply(Method::PreparedQueryExecute, &reply.with_meta(&meta))
+        let method = Method::PreparedQueryExecute;
+        encode_list(method, nodes, check_service_node, |nodes| {
+            let reply = PreparedQueryExecuteResponse {
+                service,
+                nodes,
+                dns,
+                // http-api.md §7.2: missing failover datacenters are skipped.
+                datacenter: self.0.config.datacenter.clone(),
+                ..PreparedQueryExecuteResponse::default()
+            };
+            reply.with_meta(&meta)
+        })
+        .await
     }
 
     /// The query `QueryIDOrName` names, a template expanded for it (`http-api.md` §7.2), with
@@ -278,7 +283,7 @@ impl Server {
     pub(super) async fn query_explain(&self, r: &PreparedQueryExecuteRequest) -> Reply {
         let name = name_checked(&r.query_id_or_name)?;
         let (query, meta) = self
-            .read_or_fail(0, r.max_query_time, |s, _| {
+            .read_or_fail(0, r.max_query_time, false, |s, _| {
                 // http-api.md §7.2; ruling: M4c-Q134.
                 (resolved(s, name), 1)
             })
@@ -287,7 +292,7 @@ impl Server {
             query,
             ..PreparedQueryExplainResponse::default()
         };
-        encode_reply(Method::PreparedQueryExplain, &reply.with_meta(&meta))
+        encode(Method::PreparedQueryExplain, reply.with_meta(&meta)).await
     }
 }
 
@@ -304,15 +309,13 @@ mod tests {
         }
     }
 
-    fn checks(statuses: &[(&str, &str)]) -> Vec<HealthCheck> {
-        statuses
-            .iter()
-            .map(|(id, s)| HealthCheck {
-                check_id: (*id).into(),
-                status: (*s).into(),
-                ..HealthCheck::default()
-            })
-            .collect()
+    fn checks(statuses: &[(&str, &str)]) -> Vec<Arc<HealthCheck>> {
+        let checks = statuses.iter().map(|(id, s)| HealthCheck {
+            check_id: (*id).into(),
+            status: (*s).into(),
+            ..HealthCheck::default()
+        });
+        checks.map(Arc::new).collect()
     }
 
     // req: PQ-001

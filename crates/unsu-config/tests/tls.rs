@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::version::{TLS12, TLS13};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
-use unsu_config::{Config, RpcTls, load, rpc_tls};
+use unsu_config::{Config, RpcTls, https_tls, load, rpc_tls};
 
 /// A CA, and a server certificate for `server.dc1.consul` with server and
 /// client usage, as `consul tls cert create -server` makes (rpc.md §8.3).
@@ -566,4 +567,209 @@ async fn hand_built_tls_min_version_is_checked() {
     c.tls.internal_rpc.tls_min_version = "TLSv1_3".to_owned();
     let tls = rpc_tls(&c).unwrap().unwrap();
     assert!(handshake(&tls, pki.client(None, &[&TLS12])).await.is_err());
+}
+
+/// `hcl` with the HTTPS listener on.
+fn https(hcl: &str) -> Config {
+    config(&format!("ports {{\n  https = 8501\n}}\n{hcl}"))
+}
+
+/// The HTTPS config of `c` as a [`RpcTls`], for [`handshake`].
+fn https_pair(c: &Config, pki: &Pki) -> RpcTls {
+    RpcTls {
+        server: https_tls(c).unwrap().unwrap(),
+        client: pki.client(Some(pki), &[&TLS13, &TLS12]),
+        server_name: ServerName::try_from("server.dc1.consul").unwrap(),
+        verify_incoming: false,
+        verify_server_hostname: false,
+    }
+}
+
+// req: AGT-001, WIRE-006
+#[tokio::test]
+async fn tls_https_inherits_the_defaults() {
+    // config.md §5.4
+    let pki = Pki::new();
+    let key = pki.path("key.pem");
+    let defaults = pki.block("defaults", &key, "    verify_server_hostname = true");
+    let own = defaults.replace("\n}", "\n  https {\n    verify_incoming = true\n  }\n}");
+    let top = format!("verify_incoming_https = true\n{defaults}");
+    for hcl in [own, top] {
+        let c = https(&hcl);
+        assert_eq!(c.tls.https.cert_file, Some(pki.path("cert.pem")));
+        assert_eq!(c.tls.https.key_file.as_ref(), Some(&key));
+        assert!(c.tls.https.verify_incoming);
+        assert!(!c.tls.defaults.verify_incoming && !c.tls.internal_rpc.verify_incoming);
+        // ruling: M5-Q14
+        let tls = https_pair(&c, &pki);
+        handshake(&tls, Arc::clone(&tls.client)).await.unwrap();
+        for stranger in [None, Some(&Pki::new())] {
+            let e = handshake(&tls, pki.client(stranger, &[&TLS13, &TLS12])).await;
+            assert!(e.unwrap_err().starts_with("server:"));
+        }
+    }
+    // No client is asked for a certificate, whatever `verify_server_hostname` says.
+    let stranger = Pki::new();
+    let tls = https_pair(&https(&defaults), &pki);
+    handshake(&tls, pki.client(Some(&stranger), &[&TLS13, &TLS12]))
+        .await
+        .unwrap();
+}
+
+// req: AGT-001, WIRE-006
+#[test]
+fn https_without_a_certificate_refuses_the_start() {
+    let e = |hcl: &str| https_tls(&https(hcl)).unwrap_err().to_string();
+    assert_eq!(
+        e(""),
+        "tls.https: cert_file and key_file must be set when ports.https is above 0"
+    );
+    let pki = Pki::new();
+    assert_eq!(
+        e(&format!(
+            "tls {{\n  https {{\n    cert_file = \"{}\"\n  }}\n}}",
+            pki.path("cert.pem").display()
+        )),
+        "tls.https: cert_file and key_file must be set together"
+    );
+}
+
+// req: AGT-001
+#[test]
+fn https_off_needs_no_certificate() {
+    for hcl in ["", "ports {\n  https = 0\n}", "ports {\n  https = -1\n}"] {
+        assert!(https_tls(&config(hcl)).unwrap().is_none(), "{hcl}");
+    }
+}
+
+// req: AGT-001, WIRE-006
+#[tokio::test]
+async fn https_needs_a_ca_only_to_verify_clients() {
+    let pki = Pki::new();
+    let block = |extra: &str| {
+        pki.block("https", &pki.path("key.pem"), extra)
+            .replace("ca_file", "#")
+    };
+    let tls = https_pair(&https(&block("")), &pki);
+    handshake(&tls, pki.client(None, &[&TLS13])).await.unwrap();
+    let e = https_tls(&https(&block("    verify_incoming = true"))).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "tls.https: ca_file or ca_path must be set with verify_incoming"
+    );
+}
+
+// req: WIRE-006
+#[tokio::test]
+async fn https_offers_http_1_1_only() {
+    // ruling: M5-Q14
+    let pki = Pki::new();
+    let c = https(&pki.block("https", &pki.path("key.pem"), ""));
+    assert_eq!(
+        https_tls(&c).unwrap().unwrap().alpn_protocols,
+        [b"http/1.1"]
+    );
+}
+
+// req: AGT-001
+#[tokio::test]
+async fn https_versions_follow_its_tls_min_version() {
+    let pki = Pki::new();
+    let hcl = pki.block(
+        "https",
+        &pki.path("key.pem"),
+        "    tls_min_version = \"TLSv1_3\"",
+    );
+    let tls = https_pair(&https(&hcl), &pki);
+    handshake(&tls, pki.client(None, &[&TLS13])).await.unwrap();
+    handshake(&tls, pki.client(None, &[&TLS12]))
+        .await
+        .unwrap_err();
+    let e = load(&server_hcl(&hcl.replace("v1_3", "v1.3"))).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "tls.https.tls_min_version: unsupported TLS version \"TLSv1.3\"; use TLSv1_2 or TLSv1_3"
+    );
+}
+
+// req: SEC-004
+#[test]
+fn a_readable_https_key_is_exposed() {
+    let pki = Pki::new();
+    let key = pki.path("key.pem");
+    let exposed = |block: &str, mode: u32| {
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(mode)).unwrap();
+        load(&server_hcl(&pki.block(block, &key, "")))
+            .unwrap()
+            .exposed
+    };
+    let line = |port: &str| {
+        format!(
+            "every user of this host can read {}, which holds the TLS key of the {port} port: \
+             give it mode 0600",
+            key.display()
+        )
+    };
+    assert_eq!(exposed("https", 0o644), [line("HTTPS")]);
+    assert_eq!(exposed("https", 0o600), [""; 0]);
+    // One file is one line.
+    assert_eq!(exposed("defaults", 0o644), [line("RPC")]);
+}
+
+// req: SEC-004
+#[test]
+fn the_private_key_never_shows() {
+    let pki = Pki::new();
+    let good = std::fs::read_to_string(pki.path("key.pem")).unwrap();
+    let body = good.lines().nth(1).unwrap();
+    let foreign = Pki::new();
+    let of_another = std::fs::read_to_string(foreign.path("key.pem")).unwrap();
+    for (name, text) in [
+        ("garbage.pem", body.to_owned()),
+        ("cut.pem", format!("-----BEGIN PRIVATE KEY-----\n{body}\n")),
+        (
+            "short.pem",
+            format!("-----BEGIN PRIVATE KEY-----\n{body}\n-----END PRIVATE KEY-----\n"),
+        ),
+        ("line.pem", format!("-----BEGIN PRIVATE KEY {body}\n")),
+        ("other.pem", of_another.clone()),
+    ] {
+        let key = pki.path(name);
+        std::fs::write(&key, text).unwrap();
+        let c = https(&pki.block("https", &key, ""));
+        let e = https_tls(&c).unwrap_err();
+        let other = of_another.lines().nth(1).unwrap();
+        for shown in [e.to_string(), format!("{e:?}"), format!("{c:?}")] {
+            assert!(shown.contains(&key.display().to_string()), "{shown}");
+            assert!(!shown.contains(body) && !shown.contains(other), "{shown}");
+        }
+    }
+}
+
+// req: AGT-001, WIRE-006
+#[tokio::test]
+async fn https_checks_its_clients_with_its_own_ca() {
+    // ruling: M4c-Q46: a block that names its own CA takes none from `defaults`.
+    let (a, b) = (Pki::new(), Pki::new());
+    for own in [
+        format!("ca_file = \"{}\"", b.path("ca.pem").display()),
+        format!("ca_path = \"{}\"", {
+            let dir = b.path("ca");
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::copy(b.path("ca.pem"), dir.join("ca.pem")).unwrap();
+            dir.display().to_string()
+        }),
+    ] {
+        let hcl = a.block("defaults", &a.path("key.pem"), "").replace(
+            "\n}",
+            &format!("\n  https {{\n    {own}\n    verify_incoming = true\n  }}\n}}"),
+        );
+        let tls = https_pair(&https(&hcl), &a);
+        let versions = [&TLS13, &TLS12];
+        handshake(&tls, a.client(Some(&b), &versions))
+            .await
+            .unwrap();
+        let e = handshake(&tls, a.client(Some(&a), &versions)).await;
+        assert!(e.unwrap_err().starts_with("server:"));
+    }
 }

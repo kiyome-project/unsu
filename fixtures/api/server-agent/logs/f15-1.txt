@@ -1,0 +1,57 @@
+# item f15, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  PUT '{}': 200 application/json '{"Found":false,"UnassignedFrom":null}'
+  PUT '{"Service": ""}': 200 application/json '{"Found":false,"UnassignedFrom":null}'
+  PUT '{"Service": "none"}': 200 application/json '{"Found":false,"UnassignedFrom":null}'
+  PUT '{"Service": "none", "ManualVIPs": []}': 200 application/json '{"Found":false,"UnassignedFrom":null}'
+  PUT '{"Service": "none", "ManualVIPs": ["240.9.9.9"]}': 200 application/json '{"Found":false,"UnassignedFrom":null}'
+  PUT '{"Service": "plain"}': 200 application/json '{"Found":false,"UnassignedFrom":null}'
+  PUT '{"Service": "plain", "ManualVIPs": ["240.9.9.1"]}': 200 application/json '{"Found":false,"UnassignedFrom":null}'
+  PUT '{"Service": "web"}': 200 application/json '{"Found":true,"UnassignedFrom":null}'
+  PUT '{"Service": "web", "ManualVIPs": ["240.9.9.2"]}': 200 application/json '{"Found":true,"UnassignedFrom":null}'
+  PUT '{"Service": "web", "ManualVIPs": ["240.9.9.2"]}': 200 application/json '{"Found":true,"UnassignedFrom":null}'
+  PUT '{"Service": "native", "ManualVIPs": ["240.9.9.2"]}': 200 application/json '{"Found":true,"UnassignedFrom":[{"ServiceName":{"Name":"web"},"Peer":""}]}'
+  PUT '{"Service": "web", "ManualVIPs": ["x"]}': 500 text/plain; charset=utf-8 '"<nil>" is not a valid ip address'
+  PUT '{"Service": "web", "ManualVIPs": ["2001:db8::1"]}': 200 application/json '{"Found":true,"UnassignedFrom":null}'
+  PUT '{"Service": "web", "ManualVIPs": "240.9.9.2"}': 400 text/plain; charset=utf-8 'Request decode failed: json: cannot unmarshal string into Go struct field AssignServiceManualVIPsRequest.ManualVIPs of type []string'
+  PUT '{"Service": "web", "ManualVIPs": null}': 200 application/json '{"Found":true,"UnassignedFrom":null}'
+  PUT '{"Service": "web", "Nope": 1}': 400 text/plain; charset=utf-8 'Request decode failed: json: unknown field "Nope"'
+  PUT '{"service": "web"}': 200 application/json '{"Found":true,"UnassignedFrom":null}'
+  PUT '{"Service": 1}': 400 text/plain; charset=utf-8 'Request decode failed: json: cannot unmarshal number into Go struct field AssignServiceManualVIPsRequest.Service of type string'
+  PUT 'null': 200 application/json '{"Found":false,"UnassignedFrom":null}'
+  PUT '[]': 400 text/plain; charset=utf-8 'Request decode failed: json: cannot unmarshal array into Go value of type structs.AssignServiceManualVIPsRequest'
+  PUT '': 400 text/plain; charset=utf-8 'Request decode failed: EOF'
+  PUT '  ': 400 text/plain; charset=utf-8 'Request decode failed: EOF'
+  PUT '{bad': 400 text/plain; charset=utf-8 "Request decode failed: invalid character 'b' looking for beginning of object key string"
+  PUT '{"Service": "web"} x': 200 application/json '{"Found":true,"UnassignedFrom":null}'
+--- PUT ?dc=nope
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 37
+    body 37: '{"Found":false,"UnassignedFrom":null}'
+--- GET 
+    HTTP/1.1 405 Method Not Allowed
+    Allow: OPTIONS,PUT
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 22
+    body 22: 'method GET not allowed'
+--- POST 
+    HTTP/1.1 405 Method Not Allowed
+    Allow: OPTIONS,PUT
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 23
+    body 23: 'method POST not allowed'
+--- OPTIONS 
+    HTTP/1.1 200 OK
+    Allow: OPTIONS,PUT
+    Content-Type: application/json; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 0
+    body 0: ''
+  GET /v1/internal/rpc/methods: 200 application/json, a list of 124, for example ['ACL.AuthMethodDelete', 'ACL.AuthMethodList', 'ACL.AuthMethodRead']

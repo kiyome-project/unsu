@@ -68,6 +68,8 @@ impl KvRead for kiyome_state::State<Data, Table> {
                 None
             } else {
                 k.get(prefix.len()..)
+                    // ruling: M5-Q40: `find` looks at the whole separator first.
+                    .filter(|rest| rest.len() >= separator.len())
                     .and_then(|rest| rest.find(separator))
                     .and_then(|i| k.get(..prefix.len() + i + separator.len()))
             };

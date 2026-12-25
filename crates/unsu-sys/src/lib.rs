@@ -28,6 +28,14 @@ pub fn receive_buffer(socket: &impl AsFd, bytes: usize) -> io::Result<()> {
     Ok(setsockopt(socket, sockopt::RcvBuf, &bytes)?)
 }
 
+/// Keeps the IPv6 `socket` from taking IPv4 connections too. Before it is bound.
+///
+/// # Errors
+/// When the system refuses.
+pub fn v6_only(socket: &impl AsFd) -> io::Result<()> {
+    Ok(setsockopt(socket, sockopt::Ipv6V6Only, &true)?)
+}
+
 /// Raises this process's limit of open files, sockets included, to the most it may have.
 ///
 /// # Errors
@@ -35,6 +43,14 @@ pub fn receive_buffer(socket: &impl AsFd, bytes: usize) -> io::Result<()> {
 pub fn raise_open_files() -> io::Result<()> {
     let (_, hard) = getrlimit(Resource::RLIMIT_NOFILE)?;
     Ok(setrlimit(Resource::RLIMIT_NOFILE, hard, hard)?)
+}
+
+/// The number of files, sockets included, this process may have open: its soft limit.
+///
+/// # Errors
+/// When the system refuses.
+pub fn open_files() -> io::Result<u64> {
+    Ok(getrlimit(Resource::RLIMIT_NOFILE)?.0)
 }
 
 /// The IPv4 address `i` stands for, if any, and whether its interface is up.
@@ -59,7 +75,7 @@ fn private(addrs: impl Iterator<Item = (bool, Ipv4Addr)>) -> Vec<Ipv4Addr> {
 mod tests {
     use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
-    use nix::sys::socket::{SockaddrStorage, getsockopt};
+    use nix::sys::socket::{AddressFamily, SockFlag, SockType, SockaddrStorage, getsockopt};
 
     use super::*;
 
@@ -111,6 +127,17 @@ mod tests {
         }
     }
 
+    // req: AGT-001
+    #[test]
+    fn an_ipv6_socket_can_leave_ipv4_alone() {
+        let (v6, tcp) = (AddressFamily::Inet6, SockType::Stream);
+        let socket = nix::sys::socket::socket(v6, tcp, SockFlag::empty(), None).unwrap();
+        // Else a host whose own default it is would show nothing.
+        setsockopt(&socket, sockopt::Ipv6V6Only, &false).unwrap();
+        v6_only(&socket).unwrap();
+        assert!(getsockopt(&socket, sockopt::Ipv6V6Only).unwrap());
+    }
+
     // req: ARC-6
     #[test]
     fn the_limit_of_open_files_is_raised_to_the_hard_one() {
@@ -118,6 +145,7 @@ mod tests {
         let (_, hard) = getrlimit(nofile).unwrap();
         for soft in [hard / 2, hard] {
             setrlimit(nofile, soft, hard).unwrap();
+            assert_eq!(open_files().unwrap(), soft);
             raise_open_files().unwrap();
             assert_eq!(getrlimit(nofile).unwrap(), (hard, hard));
         }

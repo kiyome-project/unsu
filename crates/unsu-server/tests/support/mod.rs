@@ -20,7 +20,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use kiyome_codec::Options;
@@ -459,7 +459,17 @@ impl Cluster {
     pub fn leader(&self, among: &[usize]) -> Option<usize> {
         let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
         for i in among {
-            let seen = self.server(*i).and_then(|s| s.leader_addr());
+            // Not `leader_addr`: a host that was restarted has another clock than the test, so the
+            // age of its quorum's last answer is wrong from here.
+            let seen = self.server(*i).and_then(|s| {
+                let m = s.metrics();
+                let m = m.borrow();
+                let node = m
+                    .membership_config
+                    .membership()
+                    .get_node(&m.current_leader?)?;
+                Some(node.addr.clone())
+            });
             let named = |a: &str, j: usize| a == addr(j) || a == ip_addr(j);
             if let Some(l) = seen.and_then(|a| among.iter().copied().find(|j| named(&a, *j))) {
                 *votes.entry(l).or_default() += 1;
@@ -888,6 +898,23 @@ pub async fn transfer_leader(i: usize) -> Result {
     Ok(())
 }
 
+/// Reads a key on host `i` in default mode every 50 ms until `done`; the longest a read took, or
+/// the first error.
+pub async fn longest_default_read(i: usize, done: impl Fn() -> bool) -> Result<Duration> {
+    let read = enc(&unsu_structs::KeyRequest {
+        key: "a".into(),
+        ..unsu_structs::KeyRequest::default()
+    });
+    let mut longest = Duration::ZERO;
+    while !done() {
+        let start = tokio::time::Instant::now();
+        rpc(&addr(i), "KVS.Get", &read).await?;
+        longest = longest.max(start.elapsed());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(longest)
+}
+
 /// Cuts `i` off from each of `others`.
 pub fn isolate(i: usize, others: &[usize]) {
     for o in others {
@@ -923,6 +950,15 @@ pub async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool)
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     Err(format!("not within {limit:?}: {what}").into())
+}
+
+/// Moves a paused clock on by `d`, from code that cannot wait: work that takes `d`.
+pub fn pass_time(d: Duration) {
+    let mut advance = Box::pin(tokio::time::advance(d));
+    // The first poll moves the clock.
+    let _ = advance
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()));
 }
 
 /// Sleeps until `t` into the simulation.

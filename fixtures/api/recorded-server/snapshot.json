@@ -1,0 +1,268 @@
+{
+  "scenario": "snapshot",
+  "steps": [
+    {
+      "name": "register-ext1",
+      "request": {
+        "body": {
+          "Address": "192.0.2.51",
+          "Node": "ext-1",
+          "Service": {
+            "ID": "web1",
+            "Port": 80,
+            "Service": "web"
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "save",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/snapshot"
+      },
+      "response": {
+        "body": {
+          "archive": {
+            "digest_ok": false,
+            "files": [
+              "meta.json",
+              "state.bin",
+              "SHA256SUMS"
+            ],
+            "meta_keys": [
+              "Configuration",
+              "ConfigurationIndex",
+              "ID",
+              "Index",
+              "Peers",
+              "Size",
+              "Term",
+              "Version"
+            ],
+            "sums_ok": true,
+            "version": 1
+          }
+        },
+        "headers": {
+          "content-type": "application/x-gzip",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "save-stale",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/snapshot?stale"
+      },
+      "response": {
+        "body": {
+          "archive": {
+            "digest_ok": false,
+            "files": [
+              "meta.json",
+              "state.bin",
+              "SHA256SUMS"
+            ],
+            "meta_keys": [
+              "Configuration",
+              "ConfigurationIndex",
+              "ID",
+              "Index",
+              "Peers",
+              "Size",
+              "Term",
+              "Version"
+            ],
+            "sums_ok": true,
+            "version": 1
+          }
+        },
+        "headers": {
+          "content-type": "application/x-gzip",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "save-dc-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/snapshot?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "save-post",
+      "request": {
+        "body": null,
+        "method": "POST",
+        "path": "/v1/snapshot"
+      },
+      "response": {
+        "body": {
+          "text": "method POST not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "save-delete",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/snapshot"
+      },
+      "response": {
+        "body": {
+          "text": "method DELETE not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "restore-garbage",
+      "request": {
+        "body": {
+          "text": "garbage"
+        },
+        "method": "PUT",
+        "path": "/v1/snapshot"
+      },
+      "response": {
+        "body": {
+          "text": "failed to decompress snapshot: unexpected EOF"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "restore-empty",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/snapshot"
+      },
+      "response": {
+        "body": {
+          "text": "failed to decompress snapshot: EOF"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "nodes-before-restore",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%20matches%20%22ext-.*%22"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.51",
+            "CreateIndex": "<index:1>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "Meta": null,
+            "ModifyIndex": "<index:1>",
+            "Node": "ext-1",
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "restore",
+      "request": {
+        "body": {
+          "file": "fixtures/wire/rpc/consul-2.1.1/snapshot.snap"
+        },
+        "method": "PUT",
+        "path": "/v1/snapshot"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/octet-stream",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "nodes-after-restore",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/nodes?filter=Node%20matches%20%22ext-.*%22"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    }
+  ]
+}

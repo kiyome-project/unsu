@@ -1,0 +1,3862 @@
+{
+  "scenario": "query",
+  "steps": [
+    {
+      "name": "register-ext1",
+      "request": {
+        "body": {
+          "Address": "192.0.2.51",
+          "Check": {
+            "CheckID": "k1",
+            "Name": "k1",
+            "ServiceID": "web1",
+            "Status": "passing"
+          },
+          "Node": "ext-1",
+          "NodeMeta": {
+            "rack": "r1"
+          },
+          "Service": {
+            "ID": "web1",
+            "Meta": {
+              "env": "a"
+            },
+            "Port": 80,
+            "Service": "web",
+            "Tags": [
+              "v1"
+            ]
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "register-ext2",
+      "request": {
+        "body": {
+          "Address": "192.0.2.52",
+          "Check": {
+            "CheckID": "k2",
+            "Name": "k2",
+            "ServiceID": "web2",
+            "Status": "critical"
+          },
+          "Node": "ext-2",
+          "NodeMeta": {
+            "rack": "r2"
+          },
+          "Service": {
+            "ID": "web2",
+            "Port": 81,
+            "Service": "web",
+            "Tags": [
+              "v2"
+            ]
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "register-ext3",
+      "request": {
+        "body": {
+          "Address": "192.0.2.53",
+          "Check": {
+            "CheckID": "k3",
+            "Name": "k3",
+            "ServiceID": "web3",
+            "Status": "passing"
+          },
+          "Node": "ext-3",
+          "NodeMeta": {
+            "rack": "r1"
+          },
+          "Service": {
+            "ID": "web3",
+            "Port": 82,
+            "Service": "web",
+            "Tags": [
+              "v1",
+              "v2"
+            ]
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "coord-ext1",
+      "request": {
+        "body": {
+          "Coord": {
+            "Adjustment": 0,
+            "Error": 1.5,
+            "Height": 0.0001,
+            "Vec": [
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "Node": "ext-1"
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "coord-ext2",
+      "request": {
+        "body": {
+          "Coord": {
+            "Adjustment": 0,
+            "Error": 1.5,
+            "Height": 0.0001,
+            "Vec": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "Node": "ext-2"
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "coord-ext3",
+      "request": {
+        "body": {
+          "Coord": {
+            "Adjustment": 0,
+            "Error": 1.5,
+            "Height": 0.0001,
+            "Vec": [
+              10,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "Node": "ext-3"
+        },
+        "method": "PUT",
+        "path": "/v1/coordinate/update"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "coord-wait-ext1",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ext-1"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": 0,
+              "Error": 1.5,
+              "Height": 0.0001,
+              "Vec": [
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Node": "ext-1",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:5>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "coord-wait-ext2",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ext-2"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": 0,
+              "Error": 1.5,
+              "Height": 0.0001,
+              "Vec": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Node": "ext-2",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:5>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "coord-wait-ext3",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/coordinate/node/ext-3"
+      },
+      "response": {
+        "body": [
+          {
+            "Coord": {
+              "Adjustment": 0,
+              "Error": 1.5,
+              "Height": 0.0001,
+              "Vec": [
+                10,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Node": "ext-3",
+            "Segment": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:5>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "list-empty",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-q1",
+      "request": {
+        "body": {
+          "DNS": {
+            "TTL": "10s"
+          },
+          "Name": "q1",
+          "Service": {
+            "Near": "_agent",
+            "NodeMeta": {
+              "rack": "r1"
+            },
+            "OnlyPassing": true,
+            "Service": "web",
+            "Tags": [
+              "v1"
+            ]
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:1>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "list-one",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:6>",
+            "DNS": {
+              "TTL": "10s"
+            },
+            "ID": "<uuid:1>",
+            "ModifyIndex": "<index:6>",
+            "Name": "q1",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "_agent",
+              "NodeMeta": {
+                "rack": "r1"
+              },
+              "OnlyPassing": true,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "web",
+              "ServiceMeta": null,
+              "Tags": [
+                "v1"
+              ]
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "",
+              "RemoveEmptyTags": false,
+              "Type": ""
+            },
+            "Token": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-q1",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/${q1}"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:6>",
+            "DNS": {
+              "TTL": "10s"
+            },
+            "ID": "<uuid:1>",
+            "ModifyIndex": "<index:6>",
+            "Name": "q1",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "_agent",
+              "NodeMeta": {
+                "rack": "r1"
+              },
+              "OnlyPassing": true,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "web",
+              "ServiceMeta": null,
+              "Tags": [
+                "v1"
+              ]
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "",
+              "RemoveEmptyTags": false,
+              "Type": ""
+            },
+            "Token": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:6>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-by-name",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/q1"
+      },
+      "response": {
+        "body": {
+          "text": "failed prepared query lookup: index error: UUID must be 36 characters"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "false",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "get-unknown-id",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/<uuid:2>"
+      },
+      "response": {
+        "body": {
+          "text": "Query not found"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "false",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "update-q1",
+      "request": {
+        "body": {
+          "Name": "q1b",
+          "Service": {
+            "Service": "web",
+            "Tags": [
+              "v1"
+            ]
+          },
+          "Token": "secret"
+        },
+        "method": "PUT",
+        "path": "/v1/query/${q1}"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-q1-updated",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/${q1}"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:6>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:1>",
+            "ModifyIndex": "<index:7>",
+            "Name": "q1b",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "web",
+              "ServiceMeta": null,
+              "Tags": [
+                "v1"
+              ]
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "",
+              "RemoveEmptyTags": false,
+              "Type": ""
+            },
+            "Token": "secret"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:7>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "update-q1-body-id",
+      "request": {
+        "body": {
+          "ID": "zzz",
+          "Name": "q1c",
+          "Service": {
+            "Service": "web"
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/query/${q1}"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-q1-body-id",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/${q1}"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:6>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:1>",
+            "ModifyIndex": "<index:8>",
+            "Name": "q1c",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "web",
+              "ServiceMeta": null,
+              "Tags": null
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "",
+              "RemoveEmptyTags": false,
+              "Type": ""
+            },
+            "Token": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:8>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "update-unknown",
+      "request": {
+        "body": {
+          "Service": {
+            "Service": "web"
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/query/<uuid:2>"
+      },
+      "response": {
+        "body": {
+          "text": "Cannot modify non-existent prepared query: '<uuid:2>'"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "update-bad-id",
+      "request": {
+        "body": {
+          "Service": {
+            "Service": "web"
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/query/nope"
+      },
+      "response": {
+        "body": {
+          "text": "Prepared Query lookup failed: failed prepared query lookup: index error: UUID must be 36 characters"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "delete-q1",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/query/${q1}"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "delete-q1-again",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/query/${q1}"
+      },
+      "response": {
+        "body": {
+          "text": "Cannot modify non-existent prepared query: '<uuid:1>'"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "list-after-delete",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:9>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-all",
+      "request": {
+        "body": {
+          "Name": "all",
+          "Service": {
+            "Service": "web"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:3>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-near-ext3",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/all/execute?near=ext-3"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Checks": [
+                {
+                  "CheckID": "k1",
+                  "CreateIndex": "<index:2>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:2>",
+                  "Name": "k1",
+                  "Node": "ext-1",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web1",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.51",
+                "CreateIndex": "<index:2>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:2>",
+                "Node": "ext-1",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:2>",
+                "EnableTagOverride": false,
+                "ID": "web1",
+                "Meta": {
+                  "env": "a"
+                },
+                "ModifyIndex": "<index:2>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-near-ext2",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/all/execute?near=ext-2"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k1",
+                  "CreateIndex": "<index:2>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:2>",
+                  "Name": "k1",
+                  "Node": "ext-1",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web1",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.51",
+                "CreateIndex": "<index:2>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:2>",
+                "Node": "ext-1",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:2>",
+                "EnableTagOverride": false,
+                "ID": "web1",
+                "Meta": {
+                  "env": "a"
+                },
+                "ModifyIndex": "<index:2>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-by-id-limit",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/${all}/execute?near=ext-3&limit=2"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Checks": [
+                {
+                  "CheckID": "k1",
+                  "CreateIndex": "<index:2>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:2>",
+                  "Name": "k1",
+                  "Node": "ext-1",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web1",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.51",
+                "CreateIndex": "<index:2>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:2>",
+                "Node": "ext-1",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:2>",
+                "EnableTagOverride": false,
+                "ID": "web1",
+                "Meta": {
+                  "env": "a"
+                },
+                "ModifyIndex": "<index:2>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-limit-1",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/all/execute?near=ext-3&limit=1"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-stale",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/all/execute?near=ext-3&stale&limit=1"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "stale",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "stale",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-cached",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/all/execute?near=ext-3&cached&limit=1"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-cache": "MISS",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-connect",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/all/execute?connect=true"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-bad-limit",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/all/execute?limit=abc"
+      },
+      "response": {
+        "body": {
+          "text": "Bad limit: strconv.Atoi: parsing \"abc\": invalid syntax"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "execute-dc-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/all/execute?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "false",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "execute-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/nope/execute"
+      },
+      "response": {
+        "body": {
+          "text": "Query not found"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "false",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "execute-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/query/all/execute"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "explain-all",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/all/explain"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "NotModified": false,
+          "Query": {
+            "CreateIndex": "<index:10>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:3>",
+            "ModifyIndex": "<index:10>",
+            "Name": "all",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "web",
+              "ServiceMeta": null,
+              "Tags": null
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "",
+              "RemoveEmptyTags": false,
+              "Type": ""
+            },
+            "Token": ""
+          },
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "explain-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/nope/explain"
+      },
+      "response": {
+        "body": {
+          "text": "Query not found"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "false",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "create-passing",
+      "request": {
+        "body": {
+          "Name": "passing",
+          "Service": {
+            "Near": "ext-3",
+            "OnlyPassing": true,
+            "Service": "web"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:4>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-passing",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/passing/execute"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Checks": [
+                {
+                  "CheckID": "k1",
+                  "CreateIndex": "<index:2>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:2>",
+                  "Name": "k1",
+                  "Node": "ext-1",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web1",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.51",
+                "CreateIndex": "<index:2>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:2>",
+                "Node": "ext-1",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:2>",
+                "EnableTagOverride": false,
+                "ID": "web1",
+                "Meta": {
+                  "env": "a"
+                },
+                "ModifyIndex": "<index:2>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-ignore-check",
+      "request": {
+        "body": {
+          "Name": "ignore-check",
+          "Service": {
+            "IgnoreCheckIDs": [
+              "k2"
+            ],
+            "Near": "ext-3",
+            "OnlyPassing": true,
+            "Service": "web",
+            "Tags": [
+              "v2"
+            ]
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:5>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-ignore-check",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/ignore-check/execute"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Checks": [
+                {
+                  "CheckID": "k2",
+                  "CreateIndex": "<index:3>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:3>",
+                  "Name": "k2",
+                  "Node": "ext-2",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web2",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v2"
+                  ],
+                  "Status": "critical",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.52",
+                "CreateIndex": "<index:3>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r2"
+                },
+                "ModifyIndex": "<index:3>",
+                "Node": "ext-2",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:3>",
+                "EnableTagOverride": false,
+                "ID": "web2",
+                "Meta": null,
+                "ModifyIndex": "<index:3>",
+                "PeerName": "",
+                "Port": 81,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-tags",
+      "request": {
+        "body": {
+          "Name": "tags",
+          "Service": {
+            "Service": "web",
+            "Tags": [
+              "v1",
+              "!v2"
+            ]
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:6>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-tags",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/tags/execute"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k1",
+                  "CreateIndex": "<index:2>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:2>",
+                  "Name": "k1",
+                  "Node": "ext-1",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web1",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.51",
+                "CreateIndex": "<index:2>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:2>",
+                "Node": "ext-1",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:2>",
+                "EnableTagOverride": false,
+                "ID": "web1",
+                "Meta": {
+                  "env": "a"
+                },
+                "ModifyIndex": "<index:2>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-meta",
+      "request": {
+        "body": {
+          "Name": "meta",
+          "Service": {
+            "NodeMeta": {
+              "rack": "r1"
+            },
+            "Service": "web",
+            "ServiceMeta": {
+              "env": "a"
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:7>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-meta",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/meta/execute"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k1",
+                  "CreateIndex": "<index:2>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:2>",
+                  "Name": "k1",
+                  "Node": "ext-1",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web1",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.51",
+                "CreateIndex": "<index:2>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:2>",
+                "Node": "ext-1",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:2>",
+                "EnableTagOverride": false,
+                "ID": "web1",
+                "Meta": {
+                  "env": "a"
+                },
+                "ModifyIndex": "<index:2>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-dns-ttl",
+      "request": {
+        "body": {
+          "DNS": {
+            "TTL": "30s"
+          },
+          "Name": "dns-ttl",
+          "Service": {
+            "NodeMeta": {
+              "rack": "r1"
+            },
+            "Service": "web",
+            "Tags": [
+              "v2"
+            ]
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:8>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-dns-ttl",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/dns-ttl/execute"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": "30s"
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-failover",
+      "request": {
+        "body": {
+          "Name": "failover",
+          "Service": {
+            "Failover": {
+              "Datacenters": [
+                "dc9",
+                "unsu-ref"
+              ],
+              "NearestN": 1
+            },
+            "Service": "nosvc"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:9>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-failover",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/failover/execute"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "nosvc"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-template-geo",
+      "request": {
+        "body": {
+          "Name": "geo-",
+          "Service": {
+            "Near": "ext-3",
+            "Service": "${match(1)}",
+            "Tags": [
+              "${match(2)}"
+            ]
+          },
+          "Template": {
+            "Regexp": "^geo-(.*?)-(.*)$",
+            "Type": "name_prefix_match"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:10>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-template-geo",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/geo-web-v1/execute"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Checks": [
+                {
+                  "CheckID": "k1",
+                  "CreateIndex": "<index:2>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:2>",
+                  "Name": "k1",
+                  "Node": "ext-1",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web1",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.51",
+                "CreateIndex": "<index:2>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:2>",
+                "Node": "ext-1",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:2>",
+                "EnableTagOverride": false,
+                "ID": "web1",
+                "Meta": {
+                  "env": "a"
+                },
+                "ModifyIndex": "<index:2>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "explain-template-geo",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/geo-web-v1/explain"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "NotModified": false,
+          "Query": {
+            "CreateIndex": "<index:11>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:10>",
+            "ModifyIndex": "<index:11>",
+            "Name": "geo-",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "ext-3",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "web",
+              "ServiceMeta": null,
+              "Tags": [
+                "v1"
+              ]
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "^geo-(.*?)-(.*)$",
+              "RemoveEmptyTags": false,
+              "Type": "name_prefix_match"
+            },
+            "Token": ""
+          },
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "explain-template-prefix",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/geo-/explain"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "NotModified": false,
+          "Query": {
+            "CreateIndex": "<index:11>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:10>",
+            "ModifyIndex": "<index:11>",
+            "Name": "geo-",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "ext-3",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "",
+              "ServiceMeta": null,
+              "Tags": [
+                ""
+              ]
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "^geo-(.*?)-(.*)$",
+              "RemoveEmptyTags": false,
+              "Type": "name_prefix_match"
+            },
+            "Token": ""
+          },
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "explain-template-nomatch",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/geo-web/explain"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "NotModified": false,
+          "Query": {
+            "CreateIndex": "<index:11>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:10>",
+            "ModifyIndex": "<index:11>",
+            "Name": "geo-",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "ext-3",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "",
+              "ServiceMeta": null,
+              "Tags": [
+                ""
+              ]
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "^geo-(.*?)-(.*)$",
+              "RemoveEmptyTags": false,
+              "Type": "name_prefix_match"
+            },
+            "Token": ""
+          },
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-template-vars",
+      "request": {
+        "body": {
+          "Name": "var-",
+          "Service": {
+            "Service": "web",
+            "Tags": [
+              "${match(1)}",
+              "${name.full}",
+              "${name.prefix}",
+              "${name.suffix}",
+              "${match(0)}"
+            ]
+          },
+          "Template": {
+            "Regexp": "^var-(.*)$",
+            "RemoveEmptyTags": true,
+            "Type": "name_prefix_match"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:11>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "explain-template-vars",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/var-abc/explain"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "NotModified": false,
+          "Query": {
+            "CreateIndex": "<index:12>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:11>",
+            "ModifyIndex": "<index:12>",
+            "Name": "var-",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "web",
+              "ServiceMeta": null,
+              "Tags": [
+                "abc",
+                "var-abc",
+                "var-",
+                "abc",
+                "var-abc"
+              ]
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "^var-(.*)$",
+              "RemoveEmptyTags": true,
+              "Type": "name_prefix_match"
+            },
+            "Token": ""
+          },
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "explain-template-vars-empty",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/var-/explain"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "NotModified": false,
+          "Query": {
+            "CreateIndex": "<index:12>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:11>",
+            "ModifyIndex": "<index:12>",
+            "Name": "var-",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "web",
+              "ServiceMeta": null,
+              "Tags": [
+                "var-",
+                "var-",
+                "var-"
+              ]
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "^var-(.*)$",
+              "RemoveEmptyTags": true,
+              "Type": "name_prefix_match"
+            },
+            "Token": ""
+          },
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-static-over-template",
+      "request": {
+        "body": {
+          "Name": "geo-web-v1",
+          "Service": {
+            "Service": "api"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:12>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "explain-static-over-template",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/geo-web-v1/explain"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "NotModified": false,
+          "Query": {
+            "CreateIndex": "<index:13>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:12>",
+            "ModifyIndex": "<index:13>",
+            "Name": "geo-web-v1",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "",
+              "NodeMeta": null,
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "api",
+              "ServiceMeta": null,
+              "Tags": null
+            },
+            "Session": "",
+            "Template": {
+              "Regexp": "",
+              "RemoveEmptyTags": false,
+              "Type": ""
+            },
+            "Token": ""
+          },
+          "ResultsFilteredByACLs": false
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-template-catch-all",
+      "request": {
+        "body": {
+          "Name": "",
+          "Service": {
+            "Near": "ext-3",
+            "Service": "${name.full}"
+          },
+          "Template": {
+            "Type": "name_prefix_match"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:13>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "execute-catch-all",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/web/execute"
+      },
+      "response": {
+        "body": {
+          "Backend": 0,
+          "ConsistencyLevel": "leader",
+          "DNS": {
+            "TTL": ""
+          },
+          "Datacenter": "unsu-ref",
+          "Failovers": 0,
+          "Index": 1,
+          "KnownLeader": true,
+          "LastContact": "<volatile>",
+          "Nodes": [
+            {
+              "Checks": [
+                {
+                  "CheckID": "k3",
+                  "CreateIndex": "<index:4>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:4>",
+                  "Name": "k3",
+                  "Node": "ext-3",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web3",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1",
+                    "v2"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.53",
+                "CreateIndex": "<index:4>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:4>",
+                "Node": "ext-3",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:4>",
+                "EnableTagOverride": false,
+                "ID": "web3",
+                "Meta": null,
+                "ModifyIndex": "<index:4>",
+                "PeerName": "",
+                "Port": 82,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1",
+                  "v2"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Checks": [
+                {
+                  "CheckID": "k1",
+                  "CreateIndex": "<index:2>",
+                  "Definition": {},
+                  "ExposedPort": 0,
+                  "Interval": "",
+                  "ModifyIndex": "<index:2>",
+                  "Name": "k1",
+                  "Node": "ext-1",
+                  "Notes": "",
+                  "Output": "",
+                  "ServiceID": "web1",
+                  "ServiceName": "web",
+                  "ServiceTags": [
+                    "v1"
+                  ],
+                  "Status": "passing",
+                  "Timeout": "",
+                  "Type": ""
+                }
+              ],
+              "Node": {
+                "Address": "192.0.2.51",
+                "CreateIndex": "<index:2>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": {
+                  "rack": "r1"
+                },
+                "ModifyIndex": "<index:2>",
+                "Node": "ext-1",
+                "TaggedAddresses": null
+              },
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:2>",
+                "EnableTagOverride": false,
+                "ID": "web1",
+                "Meta": {
+                  "env": "a"
+                },
+                "ModifyIndex": "<index:2>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "web",
+                "Tags": [
+                  "v1"
+                ],
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            }
+          ],
+          "NotModified": false,
+          "PeerName": "",
+          "ResultsFilteredByACLs": false,
+          "Service": "web"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-template-catch-all-again",
+      "request": {
+        "body": {
+          "Name": "",
+          "Service": {
+            "Service": "x"
+          },
+          "Template": {
+            "Type": "name_prefix_match"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "raft apply failed: a query template with an empty name already exists"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "session",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:14>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-bound",
+      "request": {
+        "body": {
+          "Name": "bound",
+          "Service": {
+            "NodeMeta": {
+              "rack": "r2"
+            },
+            "Service": "web",
+            "Tags": [
+              "v2"
+            ]
+          },
+          "Session": "<uuid:14>"
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:15>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-bound",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/${bound}"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:14>",
+            "DNS": {
+              "TTL": ""
+            },
+            "ID": "<uuid:15>",
+            "ModifyIndex": "<index:14>",
+            "Name": "bound",
+            "Service": {
+              "Connect": false,
+              "Failover": {
+                "Datacenters": null,
+                "NearestN": 0,
+                "Targets": null
+              },
+              "IgnoreCheckIDs": null,
+              "Near": "",
+              "NodeMeta": {
+                "rack": "r2"
+              },
+              "OnlyPassing": false,
+              "Peer": "",
+              "SamenessGroup": "",
+              "Service": "web",
+              "ServiceMeta": null,
+              "Tags": [
+                "v2"
+              ]
+            },
+            "Session": "<uuid:14>",
+            "Template": {
+              "Regexp": "",
+              "RemoveEmptyTags": false,
+              "Type": ""
+            },
+            "Token": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:14>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "destroy-session",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/destroy/${s1}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-bound-gone",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/query/${bound}"
+      },
+      "response": {
+        "body": {
+          "text": "Query not found"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "false",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "create-duplicate-name",
+      "request": {
+        "body": {
+          "Name": "all",
+          "Service": {
+            "Service": "web"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "raft apply failed: name 'all' aliases an existing query name"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-empty",
+      "request": {
+        "body": {},
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "Invalid prepared query: Must be bound to a session"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-no-service-name",
+      "request": {
+        "body": {
+          "Name": "bad",
+          "Service": {
+            "Service": ""
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "Invalid prepared query: Must provide a Service name to query"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-bad-template-type",
+      "request": {
+        "body": {
+          "Name": "bad",
+          "Service": {
+            "Service": "web"
+          },
+          "Template": {
+            "Type": "x"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "raft apply failed: failed compiling template: Bad Template.Type 'x'"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-bad-regexp",
+      "request": {
+        "body": {
+          "Name": "bad",
+          "Service": {
+            "Service": "web"
+          },
+          "Template": {
+            "Regexp": "(",
+            "Type": "name_prefix_match"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "raft apply failed: failed compiling template: Bad Regexp: error parsing regexp: missing closing ): `(`"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-unknown-session",
+      "request": {
+        "body": {
+          "Name": "bad",
+          "Service": {
+            "Service": "web"
+          },
+          "Session": "nosuch"
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "raft apply failed: invalid session \"nosuch\""
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-negative-nearest",
+      "request": {
+        "body": {
+          "Name": "bad",
+          "Service": {
+            "Failover": {
+              "NearestN": -1
+            },
+            "Service": "web"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "Invalid prepared query: Bad NearestN '-1', must be >= 0"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-bad-json",
+      "request": {
+        "body": {
+          "text": "x"
+        },
+        "method": "POST",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "Request decode failed: invalid character 'x' looking for beginning of value"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "create-dc-unknown",
+      "request": {
+        "body": {
+          "Name": "bad",
+          "Service": {
+            "Service": "web"
+          }
+        },
+        "method": "POST",
+        "path": "/v1/query?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "list-put",
+      "request": {
+        "body": {},
+        "method": "PUT",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "list-delete",
+      "request": {
+        "body": null,
+        "method": "DELETE",
+        "path": "/v1/query"
+      },
+      "response": {
+        "body": {
+          "text": "method DELETE not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    }
+  ]
+}

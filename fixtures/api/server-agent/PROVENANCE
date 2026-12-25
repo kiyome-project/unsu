@@ -1,0 +1,52 @@
+M5 task 1 observations of Consul 2.1.1 server agents over HTTP, recorded for docs/protocol/http-api.md section 9 (and the
+sections of config.md and rpc.md it names) on 2026-12-25 by the protocol team. Black-box runs only: no Consul source, release
+notes or changelogs were read, and the binary was not inspected.
+
+Image: docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04 (as devenv/compose.yaml)
+Probe image: docker.io/library/python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d (3.15-slim; python -I,
+  standard library only)
+Build: none.
+Network: per slot n (0 to 9) one podman --internal network unsu_m5f<n>, 10.89.22<n>.0/24, static addresses, joins by IP, nothing
+  published, no container on a network with egress: servers s1 to s3 at .11 to .13, the probe at .50. run.sh stops before creating it
+  if another podman network holds the range. f17 adds unsu_m5f<n>b, 10.89.21<n>.0/24, also --internal. Logs show the prefixes as
+  10.89.22x and 10.89.21x.
+Containers: m5f<n>-s1 to -s3, m5f<n>-probe; f18 also m5f<n>-client (.31).
+Configuration: conf/common.hcl; run.sh adds -node, -node-id, -bind, -bootstrap-expect and what the item names.
+Certificates: made for each run with `consul tls` in a --network none container, in a temporary directory, removed after it.
+
+[SLOT=n] run.sh ITEM RUN   writes logs/ITEM-RUN.txt
+probe.py        the probe; one function per item, raw sockets. Prints <c*N> for N equal characters and N for a Raft index
+teardown.sh n   removes the containers m5f<n>-* with their anonymous volumes and the networks unsu_m5f<n> and unsu_m5f<n>b,
+                and nothing else
+
+Items, each run twice (-1, -2) on fresh servers, equal apart from what is named here:
+  f4             compression: sizes, Accept-Encoding values, errors, Content-Length. Differs: the sizes of the snapshot and of agent/self
+  f13            KV paths and keys, paths of other routes
+  f13-nofilter   the same with disable_http_unprintable_char_filter = true
+  f19            check definitions, absent, null and empty fields
+  f2             header names, X-Cache, streaming. Differs: the leader's node name, 1.0 or 1.1 s of a blocked read
+  f3             error texts, leader against follower
+  f3-headers     the headers of failed reads; parameters of /v1/status
+  f5             timeouts on 8500 and 8501 (22 minutes; LIMIT=seconds)
+  f6             201 connections of one address. Differs: which of the rare outcomes of an HTTPS handshake were seen, the milliseconds
+  f6-limit       http_max_conns_per_client = 0, -1, 3
+  f7             HTTPS: certificates, ALPN, versions, client certificates, wrong protocols. Differs: Date headers
+  f7-verify      verify_incoming at two places with different values
+  f8             size of a body per route, operations in a transaction; then with other limits
+  f9             JSON decoding per route
+  f10            foreign Host and Origin, allow_write_http_from
+  f11            parameters
+  f11-stale      max_stale on a follower
+  f11-discovery  discovery_max_stale = 10s; f11-discovery-1ns the same with 1ns
+  f12            stored (msgpack-RPC on 8300, fixtures/wire/rpc-port/rpc_probe.py) against shown
+  f14            metadata of transaction answers
+  f15            /v1/internal/service-virtual-ip
+  f16            SIGTERM with requests open. Differs: all times, and which 500 a write gets during the leave
+  f17            port 8300: requests that stall; serf_lan on another address than bind_addr
+  f17-split      the same port: whether header and body share one deadline
+  f18            UNSU_BIN=<file>: a 2.1.1 client agent against an unsu server; the logs are of the `unsu v0.1.0` built on
+                 2026-12-25 for the M4 mixed-cluster tests, sha256 b5f044fd22127f95d03ae66036ecac17fd1e3f95199a341f71dcf697ac860f4c
+  f20            http_config, client_addr, addresses, ports.http
+  f20-more       address lists, [::1], response_headers that name framing headers
+  reads          filters on checks, ?dc= on catalog/datacenters, X-Cache on errors, checks without a CheckID. Differs: the seconds
+                 until a streaming read of an unknown datacenter fails

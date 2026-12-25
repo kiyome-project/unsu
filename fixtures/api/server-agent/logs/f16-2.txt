@@ -1,0 +1,50 @@
+# item f16, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+=== leave_on_terminate = false
+  s1 leads
+  blocked KV read, wait=60s: first byte +0.1 s, closed +0.1 s, read 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nX-Consul-Index: 58\r\nX-Consul-Knownleader: true\r\nX-Consul-Lastcontact: 0\r\nX-Consul-Query-Backend: blocking-query\r\nDate: Fri, 25 Dec 2026 04:26:27 GMT\r\nContent-Length: 86\r\n\r\n[{"LockIndex":N,"Key":"b","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}]'
+  blocked health read (streaming), wait=60s: first byte +0.1 s, closed +0.1 s, read 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Fri, 25 Dec 2026 04:26:27 GMT\r\nContent-Length: 38\r\n\r\ngrpc: the client connection is closing'
+  idle keep-alive connection: first byte none, closed +0.1 s, read ''
+  connection without a request: first byte none, closed +1.1 s, read ''
+  PUT whose body ends 0.05 s after the signal: first byte +0.1 s, closed +0.1 s, read 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Fri, 25 Dec 2026 04:26:27 GMT\r\nContent-Length: 4\r\n\r\ntrue'
+  PUT whose body ends 2 s after the signal: first byte none, closed +2.0 s, read ''
+  PUT whose body ends 8 s after the signal: first byte none, closed +8.0 s, read ''
+  answer of 20 MB, read from 1 s after the signal: first byte +1.0 s, closed +1.1 s, read 1 MB, ends with b'YWFhYWF'
+  new connection with GET /v1/status/leader: before the signal HTTP/1.1 200 OK; +0.1 s ConnectionRefusedError; +3.2 s timeout
+  new connection with PUT /v1/kv/w: before the signal 200 true; +0.1 s ConnectionRefusedError; +10.2 s timeout
+  exit code 1; its log, seconds after the signal was caught
+    +  0.0 s [INFO]  agent: Caught: signal=terminated
+    +  0.0 s [INFO]  agent: Graceful shutdown disabled. Exiting
+    +  0.0 s [INFO]  agent: Requesting shutdown
+    +  0.0 s [INFO]  agent.server: shutting down server
+    +  0.0 s [INFO]  agent: shutdown complete
+    +  0.0 s [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+    +  1.0 s [WARN]  agent: Failed to stop server: address=[::]:8500 network=tcp protocol=http
+    +  1.0 s [INFO]  agent: Endpoints down
+    +  1.0 s [INFO]  agent: Exit code: code=1
+=== leave_on_terminate = true
+  s1 leads
+  blocked KV read, wait=60s: first byte +13.5 s, closed +13.5 s, read 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nX-Consul-Index: 60\r\nX-Consul-Knownleader: true\r\nX-Consul-Lastcontact: 0\r\nX-Consul-Query-Backend: blocking-query\r\nDate: Fri, 25 Dec 2026 04:27:40 GMT\r\nContent-Length: 86\r\n\r\n[{"LockIndex":N,"Key":"b","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}]'
+  blocked health read (streaming), wait=60s: first byte +13.5 s, closed +13.5 s, read 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Fri, 25 Dec 2026 04:27:40 GMT\r\nContent-Length: 38\r\n\r\ngrpc: the client connection is closing'
+  idle keep-alive connection: first byte none, closed +13.5 s, read ''
+  connection without a request: first byte none, closed +9.0 s, read ''
+  PUT whose body ends 0.05 s after the signal: first byte +0.1 s, closed +13.5 s, read 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Fri, 25 Dec 2026 04:27:27 GMT\r\nContent-Length: 50\r\n\r\nraft apply failed: leadership transfer in progress'
+  PUT whose body ends 2 s after the signal: first byte +2.0 s, closed +13.5 s, read 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Fri, 25 Dec 2026 04:27:29 GMT\r\nContent-Length: 4\r\n\r\ntrue'
+  PUT whose body ends 8 s after the signal: first byte +8.2 s, closed +13.5 s, read 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nVary: Accept-Encoding\r\nX-Consul-Default-Acl-Policy: allow\r\nDate: Fri, 25 Dec 2026 04:27:35 GMT\r\nContent-Length: 4\r\n\r\ntrue'
+  answer of 20 MB, read from 1 s after the signal: first byte +1.0 s, closed +14.6 s, read 20 MB, ends with b'FhYWFhY'
+  new connection with GET /v1/status/leader: before the signal HTTP/1.1 200 OK; +13.6 s ConnectionRefusedError; +16.6 s timeout
+  new connection with PUT /v1/kv/w: before the signal 200 true; +8.5 s 500 No cluster leader; +13.6 s ConnectionRefusedError; +23.7 s timeout
+  exit code 0; its log, seconds after the signal was caught
+    +  0.0 s [INFO]  agent: Caught: signal=terminated
+    +  0.0 s [INFO]  agent: Gracefully shutting down agent...
+    +  0.0 s [INFO]  agent.server: server starting leave
+    +  0.6 s [INFO]  agent.server.serf.wan: serf: EventMemberLeave: server-1.unsu-ref 10.89.22x.11
+    +  5.0 s [INFO]  agent.server.serf.lan: serf: EventMemberLeave: server-1 10.89.22x.11
+    +  8.4 s [INFO]  agent.server: Waiting to drain RPC traffic: drain_time=5s
+    + 13.5 s [INFO]  agent: Graceful exit completed
+    + 13.5 s [INFO]  agent: Requesting shutdown
+    + 13.5 s [INFO]  agent.server: shutting down server
+    + 13.5 s [INFO]  agent: shutdown complete
+    + 13.5 s [INFO]  agent: Stopping server: address=[::]:8500 network=tcp protocol=http
+    + 14.5 s [WARN]  agent: Failed to stop server: address=[::]:8500 network=tcp protocol=http
+    + 14.5 s [INFO]  agent: Endpoints down
+    + 14.5 s [INFO]  agent: Exit code: code=0

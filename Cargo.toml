@@ -13,22 +13,24 @@ publish = false
 
 [workspace.dependencies]
 # shared crates (kiyome-crates), pinned by tag
-kiyome-bexpr = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
-kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-bexpr = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-http = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
 
 # workspace crates
 unsu-cli = { path = "crates/unsu-cli" }
 unsu-config = { path = "crates/unsu-config" }
 unsu-fsm = { path = "crates/unsu-fsm" }
+unsu-http = { path = "crates/unsu-http" }
 unsu-rpc = { path = "crates/unsu-rpc" }
 unsu-server = { path = "crates/unsu-server" }
 unsu-state = { path = "crates/unsu-state" }
@@ -38,6 +40,13 @@ unsu-testkit = { path = "crates/unsu-testkit" }
 
 # runtime
 anyhow = "1.0.104"
+# the HTTP API's router, its service trait, and the percent signs of its URLs (ruling M5-Q20)
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+percent-encoding = "2.3.2"
+# the HTTP API's connections: `axum::serve` gives no access to the socket (ruling M5-Q20)
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
 # internal gRPC on 0x08: HTTP/2 with prior knowledge (ruling M4c-Q138); `http` and `bytes` are its types
 bytes = "1.12.2"
 h2 = "0.4.21"
@@ -69,7 +78,8 @@ tokio-rustls = "0.26.6"
 yamux = "0.14.1"
 zeroize = "1.9.2"
 # async runtime, for the servers and the tests
-tokio = { version = "1.53.3", features = ["fs", "rt", "time", "macros", "io-util", "net", "sync", "rt-multi-thread"] }
+# 1.54.0 is the first in which `try_write` works on a socket that was just accepted
+tokio = { version = "1.54.0", features = ["fs", "rt", "time", "macros", "io-util", "net", "sync", "rt-multi-thread"] }
 tokio-util = { version = "0.7.20", features = ["rt", "compat"] }
 # logging; openraft logs through it too (spec 09)
 tracing = "0.1.45"
@@ -80,6 +90,7 @@ tempfile = "3.27.0"
 
 # test
 dhat = "0.3.3"
+http-body-util = "0.1.5"
 jiff = "0.2.46"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 turmoil = "0.7.2"

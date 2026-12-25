@@ -1,0 +1,464 @@
+{
+  "scenario": "operator-autopilot",
+  "steps": [
+    {
+      "name": "configuration-default",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": {
+          "CleanupDeadServers": true,
+          "CreateIndex": "<index:1>",
+          "DisableUpgradeMigration": false,
+          "LastContactThreshold": "200ms",
+          "MaxTrailingLogs": 250,
+          "MinQuorum": 0,
+          "ModifyIndex": "<index:1>",
+          "RedundancyZoneTag": "",
+          "ServerStabilizationTime": "10s",
+          "UpgradeVersionTag": ""
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "configuration-stale",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/configuration?stale"
+      },
+      "response": {
+        "body": {
+          "CleanupDeadServers": true,
+          "CreateIndex": "<index:1>",
+          "DisableUpgradeMigration": false,
+          "LastContactThreshold": "200ms",
+          "MaxTrailingLogs": 250,
+          "MinQuorum": 0,
+          "ModifyIndex": "<index:1>",
+          "RedundancyZoneTag": "",
+          "ServerStabilizationTime": "10s",
+          "UpgradeVersionTag": ""
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put-config",
+      "request": {
+        "body": {
+          "CleanupDeadServers": false,
+          "DisableUpgradeMigration": true,
+          "LastContactThreshold": "300ms",
+          "MaxTrailingLogs": 300,
+          "MinQuorum": 2,
+          "RedundancyZoneTag": "zone",
+          "ServerStabilizationTime": "20s",
+          "UpgradeVersionTag": "build"
+        },
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "configuration-written",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": {
+          "CleanupDeadServers": false,
+          "CreateIndex": "<index:1>",
+          "DisableUpgradeMigration": true,
+          "LastContactThreshold": "300ms",
+          "MaxTrailingLogs": 300,
+          "MinQuorum": 2,
+          "ModifyIndex": "<index:2>",
+          "RedundancyZoneTag": "zone",
+          "ServerStabilizationTime": "20s",
+          "UpgradeVersionTag": "build"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put-cas-stale",
+      "request": {
+        "body": {
+          "CleanupDeadServers": true
+        },
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/configuration?cas=${mi}"
+      },
+      "response": {
+        "body": false,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put-cas-zero",
+      "request": {
+        "body": {
+          "CleanupDeadServers": true
+        },
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/configuration?cas=0"
+      },
+      "response": {
+        "body": false,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "configuration-after-failed-cas",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": {
+          "CleanupDeadServers": false,
+          "CreateIndex": "<index:1>",
+          "DisableUpgradeMigration": true,
+          "LastContactThreshold": "300ms",
+          "MaxTrailingLogs": 300,
+          "MinQuorum": 2,
+          "ModifyIndex": "<index:2>",
+          "RedundancyZoneTag": "zone",
+          "ServerStabilizationTime": "20s",
+          "UpgradeVersionTag": "build"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put-cas-current",
+      "request": {
+        "body": {
+          "CleanupDeadServers": true
+        },
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/configuration?cas=${mi2}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "configuration-after-cas",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": {
+          "CleanupDeadServers": true,
+          "CreateIndex": "<index:1>",
+          "DisableUpgradeMigration": false,
+          "LastContactThreshold": "200ms",
+          "MaxTrailingLogs": 250,
+          "MinQuorum": 0,
+          "ModifyIndex": "<index:3>",
+          "RedundancyZoneTag": "",
+          "ServerStabilizationTime": "10s",
+          "UpgradeVersionTag": ""
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put-empty-object",
+      "request": {
+        "body": {},
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "configuration-after-empty",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": {
+          "CleanupDeadServers": true,
+          "CreateIndex": "<index:1>",
+          "DisableUpgradeMigration": false,
+          "LastContactThreshold": "200ms",
+          "MaxTrailingLogs": 250,
+          "MinQuorum": 0,
+          "ModifyIndex": "<index:4>",
+          "RedundancyZoneTag": "",
+          "ServerStabilizationTime": "10s",
+          "UpgradeVersionTag": ""
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put-bad-cas",
+      "request": {
+        "body": {},
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/configuration?cas=abc"
+      },
+      "response": {
+        "body": {
+          "text": "Error parsing cas value: strconv.ParseUint: parsing \"abc\": invalid syntax"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "put-bad-duration",
+      "request": {
+        "body": {
+          "LastContactThreshold": "xx"
+        },
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": {
+          "text": "Error parsing autopilot config: time: invalid duration \"xx\""
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "put-bad-json",
+      "request": {
+        "body": {
+          "text": "x"
+        },
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": {
+          "text": "Error parsing autopilot config: invalid character 'x' looking for beginning of value"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "put-dc-unknown",
+      "request": {
+        "body": {},
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/configuration?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "configuration-post",
+      "request": {
+        "body": {},
+        "method": "POST",
+        "path": "/v1/operator/autopilot/configuration"
+      },
+      "response": {
+        "body": {
+          "text": "method POST not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "state",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/state"
+      },
+      "response": {
+        "body": {
+          "FailureTolerance": 1,
+          "Healthy": true,
+          "Leader": "<volatile>",
+          "OptimisticFailureTolerance": 1,
+          "Servers": {
+            "00000000-0000-4000-8000-000000000001": {
+              "Address": "10.89.240.11:8300",
+              "Healthy": true,
+              "ID": "<uuid:1>",
+              "LastContact": "<volatile>",
+              "LastIndex": "<volatile>",
+              "LastTerm": "<volatile>",
+              "Meta": "<volatile>",
+              "Name": "server-1",
+              "NodeStatus": "alive",
+              "NodeType": "voter",
+              "ReadReplica": false,
+              "StableSince": "<volatile>",
+              "Status": "<volatile>",
+              "Version": "2.1.1"
+            },
+            "00000000-0000-4000-8000-000000000002": {
+              "Address": "10.89.240.12:8300",
+              "Healthy": true,
+              "ID": "<uuid:2>",
+              "LastContact": "<volatile>",
+              "LastIndex": "<volatile>",
+              "LastTerm": "<volatile>",
+              "Meta": "<volatile>",
+              "Name": "server-2",
+              "NodeStatus": "alive",
+              "NodeType": "voter",
+              "ReadReplica": false,
+              "StableSince": "<volatile>",
+              "Status": "<volatile>",
+              "Version": "2.1.1"
+            },
+            "00000000-0000-4000-8000-000000000003": {
+              "Address": "10.89.240.13:8300",
+              "Healthy": true,
+              "ID": "<uuid:3>",
+              "LastContact": "<volatile>",
+              "LastIndex": "<volatile>",
+              "LastTerm": "<volatile>",
+              "Meta": "<volatile>",
+              "Name": "server-3",
+              "NodeStatus": "alive",
+              "NodeType": "voter",
+              "ReadReplica": false,
+              "StableSince": "<volatile>",
+              "Status": "<volatile>",
+              "Version": "2.1.1"
+            }
+          },
+          "Voters": "<volatile>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "state-dc-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/state?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "state-put",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/operator/autopilot/state"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    }
+  ]
+}

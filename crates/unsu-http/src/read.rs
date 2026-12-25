@@ -1,0 +1,283 @@
+//! One read of the server, with its headers: blocking, stale and consistent reads (http-api.md
+//! §3.2, §3.4, §9.5, §9.6, §9.10; rulings M5-Q8, Q9, Q15, Q17, Q30).
+
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::response::Response;
+use serde::de::DeserializeOwned;
+use unsu_rpc::Request;
+use unsu_structs::{
+    IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries, IndexedHealthChecks,
+    IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
+    IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions,
+};
+
+use crate::budget::Charge;
+use crate::conventions::text;
+use crate::params::ReadParams;
+use crate::{Api, ConnInfo};
+
+/// The query meta that the headers of a read show.
+#[derive(Clone, Copy)]
+pub(crate) struct Meta {
+    pub index: u64,
+    pub known_leader: bool,
+    /// Nanoseconds.
+    pub last_contact: i64,
+}
+
+/// A reply that carries the query meta.
+pub(crate) trait Indexed: DeserializeOwned {
+    fn meta(&self) -> Meta;
+}
+
+macro_rules! indexed {
+    ($($reply:ty),* $(,)?) => {$(
+        impl Indexed for $reply {
+            fn meta(&self) -> Meta {
+                Meta {
+                    index: self.index,
+                    known_leader: self.known_leader,
+                    last_contact: self.last_contact,
+                }
+            }
+        }
+    )*};
+}
+
+indexed!(
+    IndexedCheckServiceNodes,
+    IndexedCoordinates,
+    IndexedDirEntries,
+    IndexedHealthChecks,
+    IndexedKeyList,
+    IndexedNodeServiceList,
+    IndexedNodeServices,
+    IndexedNodes,
+    IndexedPreparedQueries,
+    IndexedServiceNodes,
+    IndexedServices,
+    IndexedSessions,
+);
+
+/// The route group, which decides the headers of an answer and whether a bound on the contact
+/// age counts.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Kind {
+    /// Catalog, `health/node`, `health/checks` and `health/state`.
+    Catalog,
+    /// `health/service`.
+    Service,
+    Kv,
+    /// Session and coordinate.
+    Plain,
+}
+
+/// A request struct with the options of a read from `$p`, the [`ReadParams`], and the fields
+/// given (rpc.md §5.1).
+macro_rules! query_options {
+    ($request:ident, $p:expr, { $($field:ident: $value:expr),* $(,)? }) => {
+        ::unsu_structs::$request {
+            allow_stale: $p.stale,
+            require_consistent: $p.consistent,
+            min_query_index: $p.index,
+            max_query_time: $p.wait,
+            max_stale_duration: $p.max_stale.unwrap_or_default(),
+            datacenter: $p.dc.clone(),
+            token: $p.token.clone(),
+            filter: $p.filter.clone(),
+            $($field: $value,)*
+            ..::unsu_structs::$request::default()
+        }
+    };
+}
+pub(crate) use query_options;
+
+/// Runs the read; `build` makes the request from the parameters it is given. Gives the headers, the
+/// reply and its charge.
+///
+/// # Errors
+/// The server's error text as a 500 (ruling M5-Q17), with the headers of `kind`.
+pub(crate) async fn read<T: Indexed>(
+    api: &Api,
+    conn: ConnInfo,
+    p: &ReadParams,
+    kind: Kind,
+    build: impl Fn(&ReadParams) -> Request,
+) -> Result<(HeaderMap, T, Charge), Response> {
+    let mut p = p.clone();
+    let grouped = matches!(kind, Kind::Catalog | Kind::Service);
+    let discovery = api.config.discovery_max_stale;
+    if grouped && !discovery.is_zero() && !(p.stale || p.consistent || p.cached) {
+        // http-api.md §9.10.
+        p.stale = true;
+        p.max_stale = Some(i64::try_from(discovery.as_nanos()).unwrap_or(i64::MAX));
+    }
+    let (streams, bound) = (streams(kind, &p), bound(kind, &p));
+    let mut consistency = match (p.consistent, p.stale) {
+        (true, _) => "consistent",
+        (false, true) => "stale",
+        (false, false) => "leader",
+    };
+
+    let call = |p: &ReadParams| api.ask::<T>(build(p), conn, |e| failed(kind, e));
+    let first = call(&p);
+    let first = if p.index > 0 {
+        tokio::select! {
+            biased;
+            reply = first => reply,
+            () = api.stopping.cancelled() => {
+                // ruling: M5-Q15: what the blocked read would answer when its wait ends.
+                p.index = 0;
+                call(&p).await
+            }
+        }
+    } else {
+        first.await
+    };
+    let (mut reply, mut charge) = first?;
+    let age = reply.meta();
+    // ruling: M5-Q9: without a leader since its start, a server does not know the age.
+    let unknown = age.last_contact == 0 && !age.known_leader;
+    if bound.is_some_and(|bound| unknown || age.last_contact > bound) {
+        // Not kept beside the second one, nor its permit while that is waited for.
+        drop((reply, charge));
+        // ruling: M5-Q9: the first has waited already.
+        p.index = 0;
+        p.stale = false;
+        p.max_stale = None;
+        (reply, charge) = call(&p).await?;
+        // http-api.md §9.10: `health/service` still says `stale`.
+        if kind == Kind::Catalog {
+            consistency = "leader";
+        }
+    }
+
+    let mut meta = reply.meta();
+    let backend = if streams {
+        // http-api.md §3.2, §9.5.
+        meta.known_leader = false;
+        meta.last_contact = 0;
+        "streaming"
+    } else {
+        "blocking-query"
+    };
+    let mut headers = index_headers(meta, backend);
+    if grouped {
+        let name = HeaderName::from_static("x-consul-effective-consistency");
+        headers.insert(name, HeaderValue::from_static(consistency));
+    }
+    Ok((headers, reply, charge))
+}
+
+/// The contact age, in nanoseconds, above which an answer is read again from the leader
+/// (http-api.md §9.10; ruling M5-Q9).
+fn bound(kind: Kind, p: &ReadParams) -> Option<i64> {
+    let counts = match kind {
+        Kind::Catalog | Kind::Service => !p.cached && !streams(kind, p),
+        Kind::Kv | Kind::Plain => false,
+    };
+    p.max_stale.filter(|_| counts)
+}
+
+/// Whether the reference answers from its streaming backend (http-api.md §9.5).
+fn streams(kind: Kind, p: &ReadParams) -> bool {
+    kind == Kind::Service && (p.cached || p.index > 0)
+}
+
+/// A 500 with the server's text (http-api.md §9.6; rulings M5-Q17, Q30).
+fn failed(kind: Kind, problem: String) -> Response {
+    let mut res = text(StatusCode::INTERNAL_SERVER_ERROR, problem);
+    if matches!(kind, Kind::Catalog | Kind::Plain) {
+        let meta = Meta {
+            index: 1,
+            known_leader: false,
+            last_contact: 0,
+        };
+        res.headers_mut()
+            .extend(index_headers(meta, "blocking-query"));
+    }
+    res
+}
+
+/// The four headers of a read of the server (http-api.md §3.1); the contact in whole
+/// milliseconds (§3.2).
+fn index_headers(meta: Meta, backend: &'static str) -> HeaderMap {
+    let known = if meta.known_leader { "true" } else { "false" };
+    [
+        ("x-consul-index", meta.index.into()),
+        ("x-consul-knownleader", HeaderValue::from_static(known)),
+        (
+            "x-consul-lastcontact",
+            (meta.last_contact / 1_000_000).into(),
+        ),
+        ("x-consul-query-backend", HeaderValue::from_static(backend)),
+    ]
+    .into_iter()
+    .map(|(name, value)| (HeaderName::from_static(name), value))
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use unsu_structs::DCSpecificRequest;
+
+    use super::*;
+    use crate::params::Query;
+
+    // req: API-004
+    #[test]
+    fn a_contact_is_cut_to_milliseconds() {
+        for (ns, want) in [(0, "0"), (999_999, "0"), (1_999_999, "1")] {
+            let meta = Meta {
+                index: u64::MAX,
+                known_leader: true,
+                last_contact: ns,
+            };
+            let headers = index_headers(meta, "blocking-query");
+            assert_eq!(headers["x-consul-lastcontact"], want);
+            assert_eq!(headers["x-consul-index"], "18446744073709551615");
+        }
+    }
+
+    // req: API-004, API-006
+    #[test]
+    fn every_option_reaches_the_request() {
+        let request = |query: &str| {
+            let query = Query::parse(Some(query)).unwrap();
+            let p = ReadParams::parse(&query, &HeaderMap::new(), "node-1").unwrap();
+            query_options!(DCSpecificRequest, p, { peer_name: "own".into() })
+        };
+        // rpc.md §5.1.
+        let all = "index=5&wait=1s&max_stale=7ns&dc=d&token=t&filter=f";
+        let want = DCSpecificRequest {
+            allow_stale: true,
+            min_query_index: 5,
+            max_query_time: 1_000_000_000,
+            max_stale_duration: 7,
+            datacenter: "d".into(),
+            token: "t".into(),
+            filter: "f".into(),
+            peer_name: "own".into(),
+            ..DCSpecificRequest::default()
+        };
+        assert_eq!(request(all), want);
+        assert!(request("consistent").require_consistent);
+    }
+
+    // req: API-006
+    #[test]
+    fn the_bound_by_route() {
+        const ALL: [Kind; 4] = [Kind::Catalog, Kind::Service, Kind::Kv, Kind::Plain];
+        // http-api.md §9.10; ruling: M5-Q9.
+        for (query, want) in [
+            ("max_stale=7ns", [Some(7), Some(7), None, None]),
+            ("max_stale=7ns&index=1", [Some(7), None, None, None]),
+            ("max_stale=7ns&cached", [None; 4]),
+            ("stale", [None; 4]),
+        ] {
+            let query = Query::parse(Some(query)).unwrap();
+            let p = ReadParams::parse(&query, &HeaderMap::new(), "node-1").unwrap();
+            assert_eq!(ALL.map(|kind| bound(kind, &p)), want);
+        }
+    }
+}

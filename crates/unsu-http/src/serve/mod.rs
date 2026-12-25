@@ -1,0 +1,1186 @@
+//! The listeners (rulings M5-Q12 to Q15): each accepts in a task of its own, and each connection
+//! has one, which holds its place among those of its client.
+//!
+//! hyper answers some requests itself, without a body, without `response_headers` and without a
+//! line in the log above DEBUG, and closes:
+//! - 431 for a header block of more than 417 792 bytes or 100 lines, where Consul takes 1 052 672
+//!   bytes and any number of lines (http-api.md §9.12);
+//! - 414 for a target of more than 65 534 bytes;
+//! - 400 for what is no HTTP/1.0 or 1.1, and for a raw `<`, `>`, `` ` ``, control character or
+//!   byte that is no UTF-8 in the target, where Consul has a text or takes them (§9.3, §9.9).
+//!
+//! It closes without an answer when it reads the preface of HTTP/2, where Consul has a 400 (§9.9).
+
+mod limit;
+mod timed;
+
+use std::convert::Infallible;
+use std::io;
+use std::net::SocketAddr;
+use std::pin::{Pin, pin};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::{Body, Bytes, HttpBody};
+use axum::http::{HeaderValue, Request, header};
+use hyper::body::{Frame, Incoming, SizeHint};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::TokioIo;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::{Instant, sleep, timeout};
+use tokio_rustls::{TlsAcceptor, rustls};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use tower::ServiceExt as _;
+use tracing::{debug, warn};
+
+use self::limit::{Full, Open};
+use self::timed::{Exchange, Timed};
+use crate::conventions::number_sign;
+use crate::{Api, ConnInfo, router};
+
+/// How long a request may still take when the API stops (ruling M5-Q15; Consul: 1 s, http-api.md
+/// §9.11).
+const GRACE: Duration = Duration::from_secs(5);
+/// The time for all connections to end at the stop, a second more than each takes at the most.
+/// Work that does not yield, as a filter on a very long text, keeps its connection from seeing
+/// that its [`GRACE`] is over: it is left behind, and the end of the process cuts it.
+const STOP_MAX: Duration = Duration::from_secs(6);
+/// The wait after a failed accept, doubled by each further one up to [`RETRY_MAX`] (unsu values).
+const RETRY_MIN: Duration = Duration::from_millis(100);
+const RETRY_MAX: Duration = Duration::from_secs(1);
+
+/// What a client above the limit reads (http-api.md §9.8).
+const TOO_MANY: &[u8] = b"HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/plain\r\nContent-Length: 81\r\nConnection: close\r\n\r\nYour IP is issuing too many concurrent connections, please rate limit your calls\n";
+
+/// What a client reads when all clients together are above theirs (ruling M5-Q39; unsu text).
+const NO_ROOM: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 50\r\nConnection: close\r\n\r\nToo many open connections, please try again later\n";
+
+/// How often a line that clients can cause is logged (unsu value; ruling M5-Q39).
+const LOG_EVERY: Duration = Duration::from_mins(1);
+
+/// A bound address of the API.
+pub struct Listener {
+    /// The socket.
+    pub tcp: TcpListener,
+    /// Set for HTTPS. Its ALPN names must be `http/1.1` alone, as `unsu_config::https_tls` has
+    /// them: nothing else is spoken here (ruling M5-Q14).
+    pub tls: Option<Arc<rustls::ServerConfig>>,
+}
+
+/// The running listeners. Without [`HttpServer::shutdown`] they run on.
+pub struct HttpServer {
+    tasks: TaskTracker,
+    stopping: CancellationToken,
+}
+
+impl HttpServer {
+    /// Serves `api` on every listener.
+    ///
+    /// # Panics
+    /// Outside of a tokio runtime.
+    #[must_use]
+    pub fn start(listeners: Vec<Listener>, api: Api) -> Self {
+        let limits = ConnLimits {
+            per_client: api.config.limits.http_max_conns_per_client,
+            // ruling: M5-Q39: the RPC port, Raft and gossip need files as well. The system does
+            // not refuse this; 1024 is its usual limit.
+            all: unsu_sys::open_files().unwrap_or(1024) / 2,
+            handshake: api.config.limits.https_handshake_timeout,
+        };
+        let stopping = api.stopping.clone();
+        start_with(listeners, router(api), limits, stopping)
+    }
+
+    /// Stops accepting, lets blocked reads answer, gives the rest 5 s, then closes (ruling
+    /// M5-Q15). Work that goes on for longer is not waited for. Cancels [`Api::stopping`].
+    pub async fn shutdown(self) {
+        self.stopping.cancel();
+        self.tasks.close();
+        if timeout(STOP_MAX, self.tasks.wait()).await.is_err() {
+            warn!(
+                requests = self.tasks.len(),
+                "the API stops with requests still at work"
+            );
+        }
+    }
+}
+
+/// What the config says about connections.
+#[derive(Clone, Copy)]
+pub(crate) struct ConnLimits {
+    /// The connections of one client; 0 is no limit.
+    pub per_client: u32,
+    /// The connections of all clients.
+    pub all: u64,
+    /// The time for the TLS handshake.
+    pub handshake: Duration,
+}
+
+/// Serves `app` on every listener until `stopping`.
+pub(crate) fn start_with(
+    listeners: Vec<Listener>,
+    app: Router,
+    limits: ConnLimits,
+    stopping: CancellationToken,
+) -> HttpServer {
+    let tasks = TaskTracker::new();
+    let accepting = Accepting {
+        app,
+        limits,
+        open: Open::default(),
+        tasks: tasks.clone(),
+        stopping: stopping.clone(),
+        errors: Rare::default(),
+        too_many: Rare::default(),
+        no_room: Rare::default(),
+    };
+    for listener in listeners {
+        let (accepting, stopping) = (accepting.clone(), stopping.clone());
+        tasks.spawn(async move { stopping.run_until_cancelled(accepting.run(listener)).await });
+    }
+    HttpServer { tasks, stopping }
+}
+
+/// What the accept loops share.
+#[derive(Clone)]
+struct Accepting {
+    app: Router,
+    limits: ConnLimits,
+    open: Open,
+    tasks: TaskTracker,
+    stopping: CancellationToken,
+    errors: Rare,
+    too_many: Rare,
+    no_room: Rare,
+}
+
+/// A line of the log that is due once in [`LOG_EVERY`].
+#[derive(Clone, Default)]
+struct Rare(Arc<Mutex<(Option<Instant>, u64)>>);
+
+impl Rare {
+    /// Whether the line is due, and how many were left out since the last.
+    fn due(&self) -> Option<u64> {
+        let mut rare = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (last, left_out) = &mut *rare;
+        if last.is_some_and(|last| last.elapsed() < LOG_EVERY) {
+            *left_out += 1;
+            return None;
+        }
+        *last = Some(Instant::now());
+        Some(std::mem::take(left_out))
+    }
+}
+
+impl Accepting {
+    async fn run(self, listener: Listener) {
+        let mut wait = RETRY_MIN;
+        loop {
+            let (tcp, client) = match listener.tcp.accept().await {
+                Ok(accepted) => accepted,
+                Err(e) => {
+                    if let Some(left_out) = self.errors.due() {
+                        let on = listener.tcp.local_addr().ok();
+                        warn!(left_out, ?on, "the API cannot accept a connection: {e}");
+                    }
+                    sleep(wait).await;
+                    wait = (wait * 2).min(RETRY_MAX);
+                    continue;
+                }
+            };
+            wait = RETRY_MIN;
+            let Ok(conn) = prepare(&tcp, client) else {
+                continue;
+            };
+            let slot = match self.open.take(&conn, self.limits) {
+                Ok(slot) => slot,
+                Err(full) => {
+                    let (whose, rare, answer) = match full {
+                        Full::Client => ("one client", &self.too_many, TOO_MANY),
+                        Full::All => ("all clients", &self.no_room, NO_ROOM),
+                    };
+                    if let Some(left_out) = rare.due() {
+                        let client = conn.client();
+                        warn!(left_out, %client, "refused: too many connections of {whose}");
+                    }
+                    // http-api.md §9.8; ruling: M5-Q13: before TLS there is nothing to say.
+                    if listener.tls.is_none() {
+                        // One write, for which the empty buffer of a new socket has room.
+                        let _ = tcp.try_write(answer);
+                    }
+                    continue;
+                }
+            };
+            let served = serve_conn(
+                tcp,
+                listener.tls.clone(),
+                conn,
+                self.app.clone(),
+                self.limits.handshake,
+                self.stopping.clone(),
+            );
+            self.tasks.spawn(async move {
+                served.await;
+                drop(slot);
+            });
+        }
+    }
+}
+
+/// Sets up an accepted socket, HTTP and HTTPS alike.
+///
+/// # Errors
+/// The socket does not know its own address.
+fn prepare(tcp: &TcpStream, client: SocketAddr) -> io::Result<ConnInfo> {
+    // Else a small answer can wait for the client's delayed ACK. The socket works without it.
+    let _ = tcp.set_nodelay(true);
+    // ruling: M5-Q10: not the listener's address, which on `0.0.0.0` is not loopback.
+    Ok(ConnInfo::new(client, tcp.local_addr()?))
+}
+
+/// Serves one connection, the TLS handshake included, until it ends or [`GRACE`] after
+/// `stopping`.
+pub(crate) async fn serve_conn<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    io: S,
+    tls: Option<Arc<rustls::ServerConfig>>,
+    conn: ConnInfo,
+    app: Router,
+    handshake: Duration,
+    stopping: CancellationToken,
+) {
+    let Some(tls) = tls else {
+        return serve_http(io, conn, app, stopping).await;
+    };
+    let accepting = timeout(handshake, TlsAcceptor::from(tls).accept(io));
+    let client = conn.client();
+    match stopping.run_until_cancelled(accepting).await {
+        Some(Ok(Ok(io))) => serve_http(io, conn, app, stopping).await,
+        Some(Ok(Err(e))) => debug!(%client, "TLS handshake failed: {e}"),
+        Some(Err(_)) => debug!(%client, "TLS handshake timed out"),
+        None => {}
+    }
+}
+
+async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
+    io: S,
+    conn: ConnInfo,
+    app: Router,
+    stopping: CancellationToken,
+) {
+    let (io, exchange) = Timed::new(io);
+    let service = service_fn(move |mut request: Request<Incoming>| {
+        // Here and not in the future: hyper calls this as soon as it has the header.
+        let length = request.body().size_hint().exact();
+        let is_cut = exchange.begin(length);
+        request.extensions_mut().insert(conn);
+        let (app, exchange) = (app.clone(), exchange.clone());
+        async move {
+            let mut answer = if is_cut {
+                number_sign()
+            } else {
+                let Ok(answer) = app.oneshot(request).await;
+                answer
+            };
+            if length.is_none() {
+                // [`Timed`] would not see where the next request begins.
+                let close = HeaderValue::from_static("close");
+                answer.headers_mut().insert(header::CONNECTION, close);
+            }
+            Ok::<_, Infallible>(answer.map(|body| Answer { body, exchange }))
+        }
+    });
+    let served = http1::Builder::new()
+        // [`Timed`] has the timers.
+        .header_read_timeout(None)
+        // ruling: M5-Q27.
+        .title_case_headers(true)
+        .serve_connection(TokioIo::new(io), service);
+    let mut served = pin!(served);
+    let ended = tokio::select! {
+        biased;
+        () = stopping.cancelled() => {
+            // Closes a silent or idle connection, others after their answer.
+            served.as_mut().graceful_shutdown();
+            timeout(GRACE, served).await.unwrap_or(Ok(()))
+        }
+        ended = served.as_mut() => ended,
+    };
+    if let Err(e) = ended {
+        // hyper's errors do not quote what was sent.
+        debug!(client = %conn.client(), "connection closed: {e}");
+    }
+}
+
+/// The body of an answer. hyper drops it when it has the last of it, without polling an empty
+/// one or any to its end; that is where the idle time begins.
+struct Answer {
+    body: Body,
+    exchange: Exchange,
+}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        self.exchange.end();
+    }
+}
+
+impl HttpBody for Answer {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read as _, Seek as _, Write as _};
+    use std::net::{IpAddr, SocketAddr};
+    use std::os::fd::OwnedFd;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use axum::Router;
+    use axum::body::{Body, to_bytes};
+    use axum::http::{StatusCode, Uri};
+    use axum::response::IntoResponse as _;
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+    use tokio::io::{
+        AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, duplex,
+    };
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::Semaphore;
+    use tokio::task::JoinHandle;
+    use tokio::time::{Instant, sleep, timeout};
+    use tokio_rustls::TlsConnector;
+    use tokio_rustls::client::TlsStream;
+    use tokio_rustls::rustls::crypto::aws_lc_rs;
+    use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
+    use tokio_rustls::rustls::server::WebPkiClientVerifier;
+    use tokio_rustls::rustls::{ClientConfig, RootCertStore, ServerConfig};
+    use tokio_util::sync::CancellationToken;
+
+    use super::{ConnLimits, HttpServer, Listener, prepare, serve_conn, start_with};
+    use crate::ConnInfo;
+
+    /// Counts the requests that wait for the stop.
+    type Waiting = Arc<Semaphore>;
+
+    /// After the seconds of the query: 1 MiB, or nothing, or the body of the request, or `stopped`
+    /// once the token is cancelled, or `ok`.
+    fn app(stopping: &CancellationToken) -> (Router, Waiting) {
+        let waiting = Waiting::new(Semaphore::new(0));
+        let (stopping, count) = (stopping.clone(), Arc::clone(&waiting));
+        let answer = async move |uri: Uri, body: Body| {
+            let secs = uri.query().and_then(|q| q.parse().ok()).unwrap_or(0);
+            sleep(Duration::from_secs(secs)).await;
+            match uri.path() {
+                "/body" => to_bytes(body, 1024).await.unwrap().into_response(),
+                "/big" => vec![b'x'; 1 << 20].into_response(),
+                "/none" => StatusCode::NOT_FOUND.into_response(),
+                "/work" => tokio::task::block_in_place(|| {
+                    count.add_permits(1);
+                    std::thread::sleep(9 * S);
+                    "worked".into_response()
+                }),
+                "/header" => [("x-consul-knownleader", "true")].into_response(),
+                "/wait" => {
+                    count.add_permits(1);
+                    stopping.cancelled().await;
+                    "stopped".into_response()
+                }
+                _ => format!("ok{secs}").into_response(),
+            }
+        };
+        (Router::new().fallback(answer), waiting)
+    }
+
+    fn info() -> ConnInfo {
+        let addr = |port| ([127, 0, 0, 1], port).into();
+        ConnInfo::new(addr(40_000), addr(8500))
+    }
+
+    /// A served connection.
+    pub(super) struct Conn {
+        ended: JoinHandle<Instant>,
+        stopping: CancellationToken,
+    }
+
+    impl Conn {
+        fn new<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+            io: S,
+            tls: Option<Arc<ServerConfig>>,
+            handshake: Duration,
+        ) -> Self {
+            let stopping = CancellationToken::new();
+            let (app, _) = app(&stopping);
+            let served = serve_conn(io, tls, info(), app, handshake, stopping.clone());
+            let ended = tokio::spawn(async {
+                served.await;
+                Instant::now()
+            });
+            Self { ended, stopping }
+        }
+
+        /// When it ends.
+        pub(super) async fn ended(self) -> Instant {
+            let ended = timeout(Duration::from_secs(2_000), self.ended).await;
+            ended.expect("still served").unwrap()
+        }
+    }
+
+    /// A connection without TLS; each direction holds 1 KiB.
+    pub(super) fn connect() -> (DuplexStream, Conn) {
+        let (client, server) = duplex(1024);
+        (client, Conn::new(server, None, Duration::from_secs(5)))
+    }
+
+    pub(super) async fn connect_tls() -> (TlsStream<DuplexStream>, Conn) {
+        let pki = Pki::new();
+        let (client, server) = duplex(1024);
+        let conn = Conn::new(server, Some(pki.server(false)), Duration::from_secs(5));
+        (pki.connect(client, true, &[]).await, conn)
+    }
+
+    /// A CA, and one certificate of it for both ends.
+    struct Pki {
+        roots: Arc<RootCertStore>,
+        chain: Vec<CertificateDer<'static>>,
+        key: PrivateKeyDer<'static>,
+    }
+
+    impl Pki {
+        fn new() -> Self {
+            let ca_key = KeyPair::generate().unwrap();
+            let mut ca = CertificateParams::default();
+            ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+            let ca_cert = ca.self_signed(&ca_key).unwrap();
+            let key = KeyPair::generate().unwrap();
+            let leaf = CertificateParams::new(vec!["localhost".to_owned()]).unwrap();
+            let leaf = leaf.signed_by(&key, &Issuer::new(ca, ca_key)).unwrap();
+            let mut roots = RootCertStore::empty();
+            roots.add(ca_cert.der().clone()).unwrap();
+            Self {
+                roots: Arc::new(roots),
+                chain: vec![leaf.der().clone()],
+                key: PrivateKeyDer::Pkcs8(key.serialize_der().into()),
+            }
+        }
+
+        /// As `unsu_config::https_tls` makes it.
+        fn server(&self, verify_incoming: bool) -> Arc<ServerConfig> {
+            let provider = Arc::new(aws_lc_rs::default_provider());
+            let config = ServerConfig::builder_with_provider(Arc::clone(&provider))
+                .with_safe_default_protocol_versions()
+                .unwrap();
+            let config = if verify_incoming {
+                let roots = Arc::clone(&self.roots);
+                let verifier = WebPkiClientVerifier::builder_with_provider(roots, provider);
+                config.with_client_cert_verifier(verifier.build().unwrap())
+            } else {
+                config.with_no_client_auth()
+            };
+            let (chain, key) = (self.chain.clone(), self.key.clone_key());
+            let mut config = config.with_single_cert(chain, key).unwrap();
+            config.alpn_protocols = vec![b"http/1.1".to_vec()];
+            Arc::new(config)
+        }
+
+        /// A client that shows its certificate or none, and offers `alpn`.
+        async fn connect<S: AsyncRead + AsyncWrite + Unpin>(
+            &self,
+            io: S,
+            certificate: bool,
+            alpn: &[&[u8]],
+        ) -> TlsStream<S> {
+            let provider = Arc::new(aws_lc_rs::default_provider());
+            let config = ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_root_certificates(Arc::clone(&self.roots));
+            let mut config = if certificate {
+                let (chain, key) = (self.chain.clone(), self.key.clone_key());
+                config.with_client_auth_cert(chain, key).unwrap()
+            } else {
+                config.with_no_client_auth()
+            };
+            config.alpn_protocols = alpn.iter().map(|p| p.to_vec()).collect();
+            let name = ServerName::try_from("localhost").unwrap();
+            let connecting = TlsConnector::from(Arc::new(config)).connect(name, io);
+            connecting.await.unwrap()
+        }
+    }
+
+    pub(super) fn get(target: &str) -> Vec<u8> {
+        format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n").into_bytes()
+    }
+
+    /// The head of the next answer, as sent, and its body.
+    pub(super) async fn read_answer<S: AsyncRead + Unpin>(io: &mut S) -> (String, Vec<u8>) {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(io.read_u8().await.unwrap());
+        }
+        let head = String::from_utf8(head).unwrap();
+        let lines = head.lines().filter_map(|l| l.split_once(": "));
+        let mut lengths = lines.filter(|(name, _)| name.eq_ignore_ascii_case("content-length"));
+        let length = lengths.next().unwrap().1.parse().unwrap();
+        let mut body = vec![0; length];
+        io.read_exact(&mut body).await.unwrap();
+        (head, body)
+    }
+
+    /// `end` is `secs` after `start`, within a tenth of a second.
+    pub(super) fn assert_at(start: Instant, end: Instant, secs: u64) {
+        let took = end - start;
+        let want = Duration::from_secs(secs);
+        let late = Duration::from_millis(100);
+        assert!(took >= want && took < want + late, "{took:?}, not {want:?}");
+    }
+
+    const S: Duration = Duration::from_secs(1);
+
+    /// Listeners on loopback, one for each of `tls`, with the app of [`app`].
+    async fn start(
+        per_client: u32,
+        tls: &[Option<Arc<ServerConfig>>],
+    ) -> (HttpServer, Vec<SocketAddr>, Waiting) {
+        start_with_all(per_client, u64::MAX, tls).await
+    }
+
+    /// As [`start`], with a limit over all clients.
+    async fn start_with_all(
+        per_client: u32,
+        all: u64,
+        tls: &[Option<Arc<ServerConfig>>],
+    ) -> (HttpServer, Vec<SocketAddr>, Waiting) {
+        let mut listeners = Vec::new();
+        let mut addrs = Vec::new();
+        for tls in tls {
+            let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            addrs.push(tcp.local_addr().unwrap());
+            let tls = tls.clone();
+            listeners.push(Listener { tcp, tls });
+        }
+        let stopping = CancellationToken::new();
+        let (app, waiting) = app(&stopping);
+        let limits = ConnLimits {
+            per_client,
+            all,
+            handshake: 5 * S,
+        };
+        let server = start_with(listeners, app, limits, stopping);
+        (server, addrs, waiting)
+    }
+
+    /// Stops `server`, whose requests all end at once.
+    async fn stop(server: HttpServer) {
+        // Far less than the 5 s that a request may take; an idle machine needs some ms.
+        let stopped = timeout(3 * S, server.shutdown()).await;
+        stopped.expect("still running");
+    }
+
+    /// What `io` still reads until the server closes.
+    async fn rest<S: AsyncRead + Unpin>(io: &mut S) -> Vec<u8> {
+        let mut rest = Vec::new();
+        let read = timeout(20 * S, io.read_to_end(&mut rest)).await;
+        read.expect("still open").unwrap();
+        rest
+    }
+
+    /// The answer to `GET target`.
+    async fn ask<S: AsyncRead + AsyncWrite + Unpin>(io: &mut S, target: &str) -> (String, Vec<u8>) {
+        io.write_all(&get(target)).await.unwrap();
+        io.flush().await.unwrap();
+        read_answer(io).await
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test]
+    async fn connection_201_of_one_ip_is_closed() {
+        let pki = Pki::new();
+        let (_server, addrs, _) = start(2, &[None, Some(pki.server(false))]).await;
+        let (http, https) = (addrs[0], addrs[1]);
+        let mut first = TcpStream::connect(http).await.unwrap();
+        assert_eq!(ask(&mut first, "/").await.1, b"ok0");
+        let second = TcpStream::connect(https).await.unwrap();
+        let mut second = pki.connect(second, true, &[]).await;
+        assert_eq!(ask(&mut second, "/").await.1, b"ok0");
+
+        // http-api.md §9.8.
+        let mut third = TcpStream::connect(http).await.unwrap();
+        let want = "HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/plain\r\nContent-Length: 81\r\nConnection: close\r\n\r\nYour IP is issuing too many concurrent connections, please rate limit your calls\n";
+        assert_eq!(String::from_utf8(rest(&mut third).await).unwrap(), want);
+        let mut third = TcpStream::connect(https).await.unwrap();
+        assert_eq!(rest(&mut third).await, b"");
+        assert_eq!(ask(&mut first, "/").await.1, b"ok0");
+        assert_eq!(ask(&mut second, "/").await.1, b"ok0");
+
+        drop(first);
+        // The server needs a moment to see it.
+        let served = async {
+            loop {
+                let mut next = TcpStream::connect(http).await.unwrap();
+                let _ = next.write_all(&get("/")).await;
+                let mut status = [0; 12];
+                if next.read_exact(&mut status).await.is_ok() && status == *b"HTTP/1.1 200" {
+                    return;
+                }
+                sleep(S / 100).await;
+            }
+        };
+        timeout(20 * S, served).await.expect("no free slot");
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test]
+    async fn one_connection_more_than_all_may_have_is_refused() {
+        let pki = Pki::new();
+        // ruling: M5-Q39: with no limit for one client, too.
+        let (_server, addrs, _) = start_with_all(0, 2, &[None, Some(pki.server(false))]).await;
+        let mut open = Vec::new();
+        for _ in 0..2 {
+            let mut io = TcpStream::connect(addrs[0]).await.unwrap();
+            assert_eq!(ask(&mut io, "/").await.1, b"ok0");
+            open.push(io);
+        }
+        let mut third = TcpStream::connect(addrs[0]).await.unwrap();
+        let (head, body) = read_answer(&mut third).await;
+        assert!(
+            head.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+            "{head}"
+        );
+        assert!(head.contains("\r\nConnection: close\r\n"), "{head}");
+        assert!(body.starts_with(b"Too many open connections"));
+        assert_eq!(rest(&mut third).await, b"");
+        let mut third = TcpStream::connect(addrs[1]).await.unwrap();
+        assert_eq!(rest(&mut third).await, b"");
+        assert_eq!(ask(&mut open[0], "/").await.1, b"ok0");
+    }
+
+    // req: ARC-6
+    #[tokio::test]
+    async fn refusals_are_logged_once_a_minute() {
+        // ruling: M5-Q39.
+        for (per_client, all, why) in [
+            (1, 9, "too many connections of one client"),
+            (9, 1, "too many connections of all clients"),
+        ] {
+            let log = logged(async {
+                // On both listeners.
+                let pki = Pki::new();
+                let tls = [None, Some(pki.server(false))];
+                let (_server, addrs, _) = start_with_all(per_client, all, &tls).await;
+                let mut first = TcpStream::connect(addrs[0]).await.unwrap();
+                ask(&mut first, "/").await;
+                for _ in 0..3 {
+                    for addr in &addrs {
+                        rest(&mut TcpStream::connect(addr).await.unwrap()).await;
+                    }
+                }
+            })
+            .await;
+            let lines: Vec<_> = log.lines().filter(|l| l.contains("too many")).collect();
+            assert_eq!(lines.len(), 1, "{log}");
+            assert!(lines[0].contains(" WARN "), "{log}");
+            assert!(lines[0].contains(why), "{log}");
+            assert!(lines[0].contains("client=127.0.0.1:"), "{log}");
+        }
+    }
+
+    // req: API-001
+    #[tokio::test]
+    async fn zero_is_no_connection_limit() {
+        let (_server, addrs, _) = start(0, &[None]).await;
+        let mut open = Vec::new();
+        for _ in 0..5 {
+            let mut io = TcpStream::connect(addrs[0]).await.unwrap();
+            assert_eq!(ask(&mut io, "/").await.1, b"ok0");
+            open.push(io);
+        }
+    }
+
+    // req: API-001
+    #[tokio::test]
+    async fn accepted_connections_have_nodelay() {
+        // On every address; the client asks for loopback.
+        let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let addr = ("127.0.0.1", listener.local_addr().unwrap().port());
+        let _client = TcpStream::connect(addr).await.unwrap();
+        let (accepted, client) = listener.accept().await.unwrap();
+        assert!(!accepted.nodelay().unwrap());
+        let conn = prepare(&accepted, client).unwrap();
+        assert!(accepted.nodelay().unwrap());
+        assert_eq!(conn.client(), client);
+        // ruling: M5-Q10: not the listener's.
+        assert_eq!(
+            conn.local(),
+            addr.0
+                .parse()
+                .map(|ip: IpAddr| (ip, addr.1).into())
+                .unwrap()
+        );
+    }
+
+    // req: API-001, WIRE-006
+    #[tokio::test]
+    async fn https_serves_and_wants_certificates() {
+        let pki = Pki::new();
+        let (_server, addrs, _) = start(0, &[Some(pki.server(true))]).await;
+        let connect = async |certificate, alpn| {
+            let io = TcpStream::connect(addrs[0]).await.unwrap();
+            pki.connect(io, certificate, alpn).await
+        };
+        let mut known = connect(true, &[b"h2", b"http/1.1"]).await;
+        assert_eq!(known.get_ref().1.alpn_protocol(), Some(&b"http/1.1"[..]));
+        assert_eq!(ask(&mut known, "/").await.1, b"ok0");
+        // http-api.md §9.9: with TLS 1.3 the client learns it at its first read.
+        let mut unknown = connect(false, &[]).await;
+        let _ = unknown.write_all(&get("/")).await;
+        let refused = unknown.read(&mut [0]).await.unwrap_err().to_string();
+        assert!(refused.contains("CertificateRequired"), "{refused}");
+    }
+
+    // req: API-001
+    #[tokio::test(start_paused = true)]
+    async fn header_names_are_in_title_case() {
+        let (mut client, _conn) = connect();
+        let (head, _) = ask(&mut client, "/header").await;
+        // http-api.md §9.5.
+        assert!(
+            head.contains("\r\nX-Consul-Knownleader: true\r\n"),
+            "{head}"
+        );
+        assert!(head.contains("\r\nContent-Length: 0\r\n"), "{head}");
+    }
+
+    // req: ARC-6, WIRE-006
+    #[tokio::test(start_paused = true)]
+    async fn stalled_handshake_ends_at_its_limit() {
+        let pki = Pki::new();
+        for secs in [5, 2] {
+            // The begin of a handshake record.
+            for sent in [&b""[..], &[0x16, 0x03, 0x01]] {
+                let start = Instant::now();
+                let (mut client, server) = duplex(1024);
+                let limit = Duration::from_secs(secs);
+                let conn = Conn::new(server, Some(pki.server(false)), limit);
+                client.write_all(sent).await.unwrap();
+                // ruling: M5-Q12.
+                assert_at(start, conn.ended().await, secs);
+            }
+        }
+    }
+
+    // req: API-006, ARC-6
+    #[tokio::test]
+    async fn blocked_reads_do_not_hold_up_the_stop() {
+        let (server, addrs, waiting) = start(0, &[None]).await;
+        let open = async || TcpStream::connect(addrs[0]).await.unwrap();
+        let mut blocked = [open().await, open().await, open().await];
+        for io in &mut blocked {
+            io.write_all(&get("/wait")).await.unwrap();
+        }
+        let mut idle = open().await;
+        ask(&mut idle, "/").await;
+        let mut silent = open().await;
+        let _all = timeout(20 * S, waiting.acquire_many(3))
+            .await
+            .unwrap()
+            .unwrap();
+
+        stop(server).await;
+        // Every task has ended: the app of each held a clone.
+        assert_eq!(Arc::strong_count(&waiting), 1);
+        for io in &mut blocked {
+            let (head, body) = read_answer(io).await;
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+            assert_eq!(body, b"stopped");
+            assert_eq!(rest(io).await, b"");
+        }
+        assert_eq!(rest(&mut idle).await, b"");
+        assert_eq!(rest(&mut silent).await, b"");
+        assert!(TcpStream::connect(addrs[0]).await.is_err());
+    }
+
+    // req: API-006, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn running_request_gets_5_s() {
+        // ruling: M5-Q15. What the client has sent 1 s before the stop, how long after it the
+        // connection ends, and what the client reads.
+        for (sent, secs, want) in [
+            (get("/wait"), 0, "stopped"),
+            (get("/?2"), 1, "ok2"),
+            (get("/?10"), 5, ""),
+            (Vec::new(), 0, ""),
+            // hyper does not count half a header as idle.
+            (b"GET / HT".to_vec(), 5, ""),
+        ] {
+            let (mut client, conn) = connect();
+            client.write_all(&sent).await.unwrap();
+            sleep(S).await;
+            conn.stopping.cancel();
+            assert_at(Instant::now(), conn.ended().await, secs);
+            let read = String::from_utf8(rest(&mut client).await).unwrap();
+            assert!(read.ends_with(want), "{read}");
+            assert_eq!(read.is_empty(), want.is_empty(), "{read}");
+        }
+        // An idle one, and one in its handshake.
+        let (mut client, conn) = connect();
+        ask(&mut client, "/").await;
+        sleep(S).await;
+        conn.stopping.cancel();
+        assert_at(Instant::now(), conn.ended().await, 0);
+        let (_client, server) = duplex(1024);
+        let conn = Conn::new(server, Some(Pki::new().server(false)), 5 * S);
+        sleep(S).await;
+        conn.stopping.cancel();
+        assert_at(Instant::now(), conn.ended().await, 0);
+    }
+
+    /// What is logged while `run` runs, from TRACE up.
+    async fn logged(run: impl Future<Output = ()>) -> String {
+        let file = Arc::new(tempfile::tempfile().unwrap());
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(Arc::clone(&file))
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        run.await;
+        drop(guard);
+        let (mut log, mut file) = (String::new(), &*file);
+        file.rewind().unwrap();
+        file.read_to_string(&mut log).unwrap();
+        log
+    }
+
+    // req: API-001, ARC-6
+    #[tokio::test(flavor = "multi_thread")]
+    async fn work_that_does_not_yield_holds_up_the_stop_for_6_s_at_most() {
+        let (server, addrs, waiting) = start(0, &[None]).await;
+        let mut io = TcpStream::connect(addrs[0]).await.unwrap();
+        io.write_all(&get("/work")).await.unwrap();
+        let _at_work = timeout(20 * S, waiting.acquire()).await.unwrap().unwrap();
+        let begin = Instant::now();
+        server.shutdown().await;
+        let took = begin.elapsed();
+        assert!(took >= 5 * S && took < 7 * S, "{took:?}");
+    }
+
+    // req: SEC-004
+    #[tokio::test]
+    async fn no_token_reaches_the_listeners_log() {
+        let log = logged(async {
+            let (server, addrs, _) = start(0, &[None, Some(Pki::new().server(false))]).await;
+            for request in [
+                "GET /?token=seekrit-1&filter=seekrit-2 HTTP/1.1\r\nHost: localhost\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: localhost\r\nX-Consul-Token: seekrit-3\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer seekrit-4\r\n\r\n",
+                "GET /?token=seekrit-5 HTTP/9\r\nX-Consul-Token: seekrit-6\r\n\r\n",
+                "GET / HTTP/1.1\r\nX-Consul-Token: seekrit-7\r\nseekrit-8\r\n\r\n",
+            ] {
+                let mut io = TcpStream::connect(addrs[0]).await.unwrap();
+                io.write_all(request.as_bytes()).await.unwrap();
+                read_answer(&mut io).await;
+            }
+            // Plain HTTP to the HTTPS port.
+            let mut io = TcpStream::connect(addrs[1]).await.unwrap();
+            let request = "GET /?token=seekrit-9 HTTP/1.1\r\n\r\n";
+            io.write_all(request.as_bytes()).await.unwrap();
+            // TLS's alert.
+            rest(&mut io).await;
+            stop(server).await;
+        })
+        .await;
+        // The malformed ones.
+        assert!(log.matches("connection closed").count() >= 2, "{log}");
+        assert!(log.contains("TLS handshake failed"), "{log}");
+        assert!(!log.contains("seekrit"), "{log}");
+    }
+
+    // req: ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_failing_accept_is_tried_again_and_logged_once_a_minute() {
+        // A socket that is no listener, at its end: accept is an error at once.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut peer = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (tcp, _) = listener.accept().unwrap();
+        peer.write_all(b"x").unwrap();
+        tcp.set_nonblocking(true).unwrap();
+        let tcp = TcpListener::from_std(OwnedFd::from(tcp).into()).unwrap();
+        let log = logged(async {
+            let limits = ConnLimits {
+                per_client: 0,
+                all: u64::MAX,
+                handshake: S,
+            };
+            let stopping = CancellationToken::new();
+            let (app, _) = app(&stopping);
+            let listeners = vec![Listener { tcp, tls: None }];
+            let server = start_with(listeners, app, limits, stopping);
+            // At 0, 0.1, 0.3, 0.7, 1.5 and then every second: 63 times before 60.5 s.
+            sleep(100 * S).await;
+            let start = Instant::now();
+            stop(server).await;
+            assert_at(start, Instant::now(), 0);
+        })
+        .await;
+        let lines: Vec<_> = log
+            .lines()
+            .filter(|l| l.contains("cannot accept"))
+            .collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        assert!(lines.iter().all(|l| l.contains(" WARN ")), "{log}");
+        assert!(lines[0].contains("left_out=0 "), "{log}");
+        assert!(lines[1].contains("left_out=62 "), "{log}");
+    }
+
+    /// The first line of the answer to what is sent in `pieces`, 1 s after each other, on a
+    /// connection that has answered already.
+    async fn status(pieces: &[&[u8]]) -> String {
+        let (mut client, _conn) = connect();
+        assert_eq!(ask(&mut client, "/").await.1, b"ok0");
+        for piece in pieces {
+            client.write_all(piece).await.unwrap();
+            sleep(S).await;
+        }
+        let head = read_answer(&mut client).await.0;
+        head.lines().next().unwrap().to_owned()
+    }
+
+    // req: API-003, KV-001
+    #[tokio::test(start_paused = true)]
+    async fn a_raw_number_sign_in_the_target_is_refused() {
+        // ruling: M5-Q16.
+        let want = "HTTP/1.1 400 Bad Request: a # in the URL must be sent as %23";
+        for target in [
+            "/v1/kv/a#b",
+            "/#",
+            "/?a=b#c",
+            "/a#b#c",
+            "HTTP://localhost/a#b",
+            "http://localhost#a",
+        ] {
+            let request = format!("PUT {target} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            let request = request.as_bytes();
+            assert_eq!(status(&[request]).await, want, "{target}");
+            let bytes: Vec<_> = request.chunks(12).collect();
+            assert_eq!(status(&bytes).await, want, "{target}");
+            // Empty lines before a request count for nothing.
+            assert_eq!(status(&[b"\r\n\n", request]).await, want, "{target}");
+            // The first of a connection, which then closes.
+            let (mut client, _conn) = connect();
+            client.write_all(request).await.unwrap();
+            let read = String::from_utf8(rest(&mut client).await).unwrap();
+            assert!(read.starts_with(want), "{read}");
+            assert!(read.contains("\r\nConnection: close\r\n"), "{read}");
+            assert!(read.ends_with(&want["HTTP/1.1 ".len()..]), "{read}");
+        }
+        for pieces in [
+            &["GET /a%23b HTTP/1.1\r\nHost: localhost\r\n\r\n"][..],
+            &["GET / HTTP/1.1\r\nHost: localhost\r\nX: /#\r\n\r\n"],
+            &[
+                "GET / HTTP/1.1\r\nHost: localhost\r\nReferer: ",
+                "/#\r\n\r\n",
+            ],
+            &["PUT / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\n/#\n"],
+        ] {
+            let pieces: Vec<_> = pieces.iter().map(|p| p.as_bytes()).collect();
+            assert_eq!(status(&pieces).await, "HTTP/1.1 200 OK", "{pieces:?}");
+        }
+    }
+
+    // req: API-003, KV-001
+    #[tokio::test(start_paused = true)]
+    async fn a_number_sign_in_a_body_is_nothing() {
+        let (mut client, _conn) = connect();
+        for _ in 0..3 {
+            let request = b"PUT /body HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\n";
+            client.write_all(request).await.unwrap();
+            sleep(S).await;
+            client.write_all(b"/#\n").await.unwrap();
+            let (head, body) = read_answer(&mut client).await;
+            assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+            assert_eq!(body, b"/#\n");
+        }
+        // The one after a body is still seen.
+        client
+            .write_all(b"PUT /body#1 HTTP/1.1\r\nHost: a\r\n\r\n")
+            .await
+            .unwrap();
+        assert!(
+            read_answer(&mut client)
+                .await
+                .0
+                .starts_with("HTTP/1.1 400 ")
+        );
+    }
+
+    /// A `PUT` to `target` whose body is a KiB less some bytes and ends in `end`, so that this
+    /// arrives with a read of its own.
+    pub(super) fn put(target: &str, end: &str) -> Vec<u8> {
+        let head = "HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000\r\n\r\n";
+        format!("PUT {target} {head}{end:x>1000}").into_bytes()
+    }
+
+    // req: API-003, KV-001
+    #[tokio::test(start_paused = true)]
+    async fn a_request_behind_a_body_is_seen_as_it_is() {
+        let ok = "HTTP/1.1 200 OK";
+        let refused = "HTTP/1.1 400 Bad Request: a # in the URL must be sent as %23";
+        for (end, next, want) in [
+            ("http://a.example/#/", "/", ok),
+            ("GET /#a HTTP/1.1\r\n\r\n", "/", ok),
+            ("a\n", "/k#1", refused),
+            ("GET /k HTTP/1.1\n", "/k#1", refused),
+        ] {
+            // One route reads the body, the other does not.
+            for (target, is_piped) in [
+                ("/body", false),
+                ("/none?1", false),
+                ("/body", true),
+                ("/none?1", true),
+            ] {
+                let (mut client, _conn) = connect();
+                let (mut first, next) = (put(target, end), get(next));
+                if is_piped {
+                    first.extend(&next);
+                }
+                client.write_all(&first).await.unwrap();
+                read_answer(&mut client).await;
+                if !is_piped {
+                    client.write_all(&next).await.unwrap();
+                }
+                let head = read_answer(&mut client).await.0;
+                assert_eq!(head.lines().next(), Some(want), "{end} {target} {is_piped}");
+            }
+        }
+    }
+
+    // req: API-003, KV-001
+    #[tokio::test(start_paused = true)]
+    async fn a_piped_request_is_seen_as_it_is() {
+        let ok = "HTTP/1.1 200 OK";
+        let refused = "HTTP/1.1 400 Bad Request: a # in the URL must be sent as %23";
+        let referer = b"GET / HTTP/1.1\r\nHost: localhost\r\nReferer: http://a.example/#/\r\n\r\n";
+        for (piped, want) in [(&get("/k#1")[..], refused), (referer, ok)] {
+            // Where the two requests are cut into two writes.
+            let first = get("/?1");
+            let all = [&first, piped].concat();
+            for at in first.len()..=all.len() {
+                let (mut client, _conn) = connect();
+                client.write_all(&all[..at]).await.unwrap();
+                sleep(S / 2).await;
+                client.write_all(&all[at..]).await.unwrap();
+                assert_eq!(read_answer(&mut client).await.1, b"ok1");
+                let head = read_answer(&mut client).await.0;
+                assert_eq!(head.lines().next(), Some(want), "{at}");
+            }
+        }
+    }
+
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_to_a_chunked_request_is_the_last() {
+        let (mut client, _conn) = connect();
+        let request = b"PUT /body HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n/#\n\r\n0\r\n\r\n";
+        client.write_all(request).await.unwrap();
+        client.write_all(&get("/k#1")).await.unwrap();
+        let read = String::from_utf8(rest(&mut client).await).unwrap();
+        assert!(read.starts_with("HTTP/1.1 200 OK\r\n"), "{read}");
+        assert!(read.contains("\r\nConnection: close\r\n"), "{read}");
+        assert!(read.ends_with("\r\n\r\n/#\n"), "{read}");
+    }
+
+    // req: ARC-6, WIRE-006
+    #[tokio::test(start_paused = true)]
+    async fn a_timeout_ends_the_connection_in_order() {
+        let log = logged(async {
+            let (mut client, _conn) = connect_tls().await;
+            ask(&mut client, "/").await;
+            let start = Instant::now();
+            // TLS's own end; without it this is an error.
+            assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
+            assert_at(start, Instant::now(), 120);
+            for sent in ["", "GET /"] {
+                let (mut client, _conn) = connect();
+                client.write_all(sent.as_bytes()).await.unwrap();
+                assert_eq!(rest(&mut client).await, b"");
+            }
+        })
+        .await;
+        assert!(!log.contains("writing"), "{log}");
+    }
+
+    // req: ARC-6, API-003
+    #[tokio::test(start_paused = true)]
+    async fn what_hyper_refuses_itself() {
+        let ask = async |request: &[u8]| {
+            let (mut client, _conn) = connect();
+            // The server may close before it has all.
+            let _ = client.write_all(request).await;
+            read_answer(&mut client).await
+        };
+        let get = |target: &str| format!("GET {target} HTTP/1.1\r\n\r\n").into_bytes();
+        let lines = |n: usize| ["GET / HTTP/1.1\r\n", &"X: y\r\n".repeat(n), "\r\n"].concat();
+        let long = |n: usize| format!("/{}", "a".repeat(n - 1));
+
+        // The module's docs list these.
+        let bad = "400 Bad Request";
+        for (request, want) in [
+            (get(&long(65_535)), "414 URI Too Long"),
+            (lines(101).into(), "431 Request Header Fields Too Large"),
+            (
+                format!("GET / HTTP/1.1\r\nX: {}", long(417_792)).into(),
+                "431 Request Header Fields Too Large",
+            ),
+            (get("/v1/kv/a<b"), bad),
+            (get("/v1/kv/a>b"), bad),
+            (get("/v1/kv/a`b"), bad),
+            (get("/v1/kv/a b"), bad),
+            (get("/v1/kv/a\x01"), bad),
+            (b"GET /v1/kv/\xff HTTP/1.1\r\n\r\n".into(), bad),
+            (b"GET / HTTP/3.0\r\n\r\n".into(), bad),
+            (b"GET /\r\n\r\n".into(), bad),
+            (b"GET / HTTP/1.1\r\nno colon\r\n\r\n".into(), bad),
+        ] {
+            let (head, _) = ask(&request).await;
+            let (status, headers) = head.split_once("\r\n").unwrap();
+            assert_eq!(status, format!("HTTP/1.1 {want}"));
+            let (headers, _) = headers.split_once("Date: ").unwrap();
+            assert_eq!(headers, "Connection: close\r\nContent-Length: 0\r\n");
+        }
+        for request in [
+            get(&long(65_534)),
+            lines(100).into(),
+            get("/v1/kv/a\"{}^|\\"),
+            // Unlike other bytes above 0x7f.
+            get("/v1/kv/\u{e9}"),
+        ] {
+            assert_eq!(ask(&request).await.1, b"ok0");
+        }
+
+        // http-api.md §9.9 has a 400 here.
+        let (mut client, _conn) = connect();
+        let preface = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+        client.write_all(preface).await.unwrap();
+        assert_eq!(rest(&mut client).await, b"");
+    }
+}

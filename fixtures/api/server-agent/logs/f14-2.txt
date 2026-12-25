@@ -1,0 +1,71 @@
+# item f14, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  empty: 200, Results 0, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV get: 200, Results 1, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV get-tree: 200, Results 1, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV get, missing: 409, Results null, Errors [{"OpIndex": 0, "What": "key \"none\" doesn't exist"}], metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV get-tree, nothing: 200, Results 0, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV check-index, wrong: 409, Results null, Errors [{"OpIndex": 0, "What": "failed index check for key \"a\", current modify index 20 != 1"}], metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV check-session, wrong: 409, Results null, Errors [{"OpIndex": 0, "What": "failed session check for key \"a\", current session \"\" != \"00000000-0000-4000-8000-0000000000ff\""}], metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV check-not-exists, exists: 409, Results null, Errors [{"OpIndex": 0, "What": "key \"a\" exists"}], metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV check-not-exists, true: 200, Results 0, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV get-or-empty, missing: 200, Results 1, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  Node get: 200, Results 1, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  Node get, missing: 409, Results null, Errors [{"OpIndex": 0, "What": "node \"none\" doesn't exist"}], metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  Service get, missing: 409, Results null, Errors [{"OpIndex": 0, "What": "service \"none\" on node \"n\" doesn't exist"}], metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  Check get, missing: 409, Results null, Errors [{"OpIndex": 0, "What": "check \"none\" on node \"n\" doesn't exist"}], metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  Service get: 200, Results 1, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  Check get: 200, Results 1, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  unknown KV verb: 409, Results null, Errors [{"OpIndex": 0, "What": "unknown KV operation: frob"}], metadata {"LastContact": 0, "KnownLeader": false, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index 0 | X-Consul-Knownleader: false; X-Consul-Lastcontact: 0
+  unknown Node verb: 409, Results null, Errors [{"OpIndex": 0, "What": "unknown node operation: frob"}], no metadata | no X-Consul headers
+  unknown Service verb: 409, Results null, Errors [{"OpIndex": 0, "What": "unknown service operation: frob"}], no metadata | no X-Consul headers
+  unknown Check verb: 409, Results null, Errors [{"OpIndex": 0, "What": "unknown check operation: frob"}], no metadata | no X-Consul headers
+  unknown KV verb with a set: 409, Results null, Errors [{"OpIndex": 1, "What": "unknown KV operation: frob"}], no metadata | no X-Consul headers
+  no operation in the entry: 200, Results 0, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  KV set: 200, Results 1, Errors null, no metadata | no X-Consul headers
+  KV cas, wrong: 409, Results null, Errors [{"OpIndex": 0, "What": "failed to set key \"a\", index is stale"}], no metadata | no X-Consul headers
+  KV delete-cas, wrong: 409, Results null, Errors [{"OpIndex": 0, "What": "failed to delete key \"a\", index is stale"}], no metadata | no X-Consul headers
+  KV lock, unknown session: 409, Results null, Errors [{"OpIndex": 0, "What": "invalid session \"00000000-0000-4000-8000-0000000000ff\""}], no metadata | no X-Consul headers
+  KV unlock, wrong: 409, Results null, Errors [{"OpIndex": 0, "What": "failed to unlock key \"a\", lock isn't held, or is held by another session"}], no metadata | no X-Consul headers
+  set, then get of a missing key: 409, Results null, Errors [{"OpIndex": 1, "What": "key \"none\" doesn't exist"}], no metadata | no X-Consul headers
+  get of a missing key, then set: 409, Results null, Errors [{"OpIndex": 0, "What": "key \"none\" doesn't exist"}], no metadata | no X-Consul headers
+  get, then get of a missing key: 409, Results null, Errors [{"OpIndex": 1, "What": "key \"none\" doesn't exist"}], metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  two that fail, reads: 409, Results null, Errors [{"OpIndex": 0, "What": "key \"x\" doesn't exist"}, {"OpIndex": 1, "What": "key \"y\" doesn't exist"}], metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+  two that fail, writes: 409, Results null, Errors [{"OpIndex": 0, "What": "failed to set key \"a\", index is stale"}, {"OpIndex": 1, "What": "failed to set key \"a\", index is stale"}], no metadata | no X-Consul headers
+  Node set: 200, Results 1, Errors null, no metadata | no X-Consul headers
+  Node cas, wrong: 409, Results null, Errors [{"OpIndex": 0, "What": "failed to set node \"n\", index is stale"}], no metadata | no X-Consul headers
+  Node delete, missing: 200, Results 0, Errors null, no metadata | no X-Consul headers
+  Service set on a missing node: 409, Results null, Errors [{"OpIndex": 0, "What": "Missing node registration"}], no metadata | no X-Consul headers
+  Check set for a missing service: 409, Results null, Errors [{"OpIndex": 0, "What": "unknown service ID \"none\" for check ID \"c2\""}], no metadata | no X-Consul headers
+  Node set, empty name: 409, Results null, Errors [{"OpIndex": 0, "What": "Must provide node"}], no metadata | no X-Consul headers
+  KV set and Node get, missing: 409, Results null, Errors [{"OpIndex": 1, "What": "node \"none\" doesn't exist"}], no metadata | no X-Consul headers
+  KV get and Node get: 200, Results 2, Errors null, metadata {"LastContact": 0, "KnownLeader": true, "ConsistencyLevel": "", "NotModified": false, "Backend": 0, "ResultsFilteredByACLs": false} Index above 0 | X-Consul-Knownleader: true; X-Consul-Lastcontact: 0
+== consistency of a read-only transaction
+  ?stale: 200 ConsistencyLevel '' KnownLeader True | ['X-Consul-Knownleader: true', 'X-Consul-Lastcontact: 0']
+  ?consistent: 200 ConsistencyLevel '' KnownLeader True | ['X-Consul-Knownleader: true', 'X-Consul-Lastcontact: 0']
+  ?cached: 200 ConsistencyLevel '' KnownLeader True | ['X-Consul-Knownleader: true', 'X-Consul-Lastcontact: 0']
+  ?index=1&wait=1s: 200 ConsistencyLevel '' KnownLeader True | ['X-Consul-Knownleader: true', 'X-Consul-Lastcontact: 0']
+--- KV get
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    Content-Length: 248
+    body 248: '{"Results":[{"KV":{"LockIndex":N,"Key":"a","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}}],"Errors":null,"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+--- KV get, missing
+    HTTP/1.1 409 Conflict
+    Content-Type: application/json; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    Content-Length: 206
+    body 206: '{"Results":null,"Errors":[{"OpIndex":0,"What":"key \\"none\\" doesn\'t exist"}],"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+--- KV cas, wrong
+    HTTP/1.1 409 Conflict
+    Content-Type: application/json; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 90
+    body 90: '{"Results":null,"Errors":[{"OpIndex":0,"What":"failed to set key \\"a\\", index is stale"}]}'

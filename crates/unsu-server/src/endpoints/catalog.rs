@@ -21,10 +21,10 @@ use unsu_structs::{
     NodeServices, NodeSpecificRequest, RegisterRequest, ServiceNode, ServiceSpecificRequest,
 };
 
-use super::filter::{compile, keep};
+use super::filter::{compile, evaluation_ends, keep};
 use super::near::by_distance;
 use super::read::not_modified;
-use super::{Served, WithMeta as _, entry, refused, unexpected};
+use super::{Served, WithMeta as _, copied, encode, encode_list, entry, refused, unexpected};
 use crate::Server;
 
 /// A service-node entry (`http-api.md` §4.3): the node's fields and the `Service*` fields of
@@ -152,19 +152,22 @@ pub(super) fn instances<'a>(
         .collect()
 }
 
-/// The `items` that pass `filter`, sorted by their `node`'s distance from `source` (ruling
-/// M4c-Q128), nil when none is left (ruling M4c-Q129).
-pub(super) fn listed<T: Serialize>(
+/// The `rows` whose `item` passes `filter`, sorted by their `node`'s distance from `source` (ruling
+/// M4c-Q128), nil when none is left (ruling M4c-Q129). Rows hold the store's `Arc`s: a blocked
+/// read, and one that waits for a permit, keeps them and no copies.
+pub(super) fn listed<R, T: Serialize>(
     data: &Data,
-    items: impl IntoIterator<Item = T>,
+    rows: impl IntoIterator<Item = R>,
+    item: impl Fn(&R) -> T,
     filter: Option<&Filter>,
     source: &str,
-    node: impl Fn(&T) -> &str,
-) -> Result<Option<Vec<T>>, ErrorReply> {
+    node: impl Fn(&R) -> &str,
+) -> Result<Option<Vec<R>>, ErrorReply> {
     let mut out = Vec::new();
-    for item in items {
-        if keep(filter, &item)? {
-            out.push(item);
+    let until = evaluation_ends();
+    for row in rows {
+        if filter.is_none() || keep(filter, until, &item(&row))? {
+            out.push(row);
         }
     }
     by_distance(data, source, &mut out, node);
@@ -259,16 +262,19 @@ impl Server {
     /// The nodes by name, or by distance from `Source.Node`; index nodes and services, watching
     /// table `Nodes` (`http-api.md` §3.4.2 run W3).
     pub(super) async fn catalog_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
-        let filter = compile::<Node>(&r.filter)?;
+        let filter = compile::<Node>(&r.filter).await?;
+        let filtered = filter.is_some();
         let (nodes, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 set.table(Table::Nodes);
                 let found = s
                     .nodes()
                     .filter(|n| meta_matches(n, r.node_meta_filters.as_ref()))
-                    .map(|n| (**n).clone());
+                    .cloned();
                 let index = s.table_index_for(&[Table::Nodes, Table::Services]);
-                let nodes = listed(s, found, filter.as_ref(), &r.source.node, |n| &n.node);
+                let nodes = listed(s, found, copied, filter.as_ref(), &r.source.node, |n| {
+                    &n.node
+                });
                 (nodes, index)
             })
             .await?;
@@ -276,19 +282,23 @@ impl Server {
         if not_modified(r.allow_not_modified_response, r.min_query_index, &mut meta) {
             nodes = None;
         }
-        let reply = IndexedNodes {
-            nodes,
-            ..IndexedNodes::default()
-        };
-        encode_reply(Method::CatalogListNodes, &reply.with_meta(&meta))
+        encode_list(Method::CatalogListNodes, nodes, copied, |nodes| {
+            let reply = IndexedNodes {
+                nodes,
+                ..IndexedNodes::default()
+            };
+            reply.with_meta(&meta)
+        })
+        .await
     }
 
     /// Each service name with the union of its kept instances' tags, first seen first, in the
     /// order of `Data::services`; index and watch table `Services`.
     pub(super) async fn catalog_list_services(&self, r: &DCSpecificRequest) -> Reply {
-        let filter = compile::<ServiceNode>(&r.filter)?;
+        let filter = compile::<ServiceNode>(&r.filter).await?;
+        let filtered = filter.is_some();
         let (services, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 set.table(Table::Services);
                 let index = s.table_index_for(&[Table::Services]);
                 (union(s, r, filter.as_ref()), index)
@@ -302,67 +312,95 @@ impl Server {
             services,
             ..IndexedServices::default()
         };
-        encode_reply(Method::CatalogListServices, &reply.with_meta(&meta))
+        encode(Method::CatalogListServices, reply.with_meta(&meta)).await
     }
 
     /// The instances of `ServiceName` as service-node entries; index `service_index`.
     pub(super) async fn catalog_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
-        let filter = compile::<ServiceNode>(&r.filter)?;
+        let item = |(n, svc): &(Arc<Node>, Arc<NodeService>)| service_node(n, svc);
+        let filter = compile::<ServiceNode>(&r.filter).await?;
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
-                let entries = instances(s, r, set)
-                    .into_iter()
-                    .map(|(n, svc)| service_node(n, svc));
-                let found = listed(s, entries, filter.as_ref(), &r.source.node, |x| &x.node);
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
+                let rows = instances(s, r, set).into_iter();
+                let rows = rows.map(|(n, svc)| (Arc::clone(n), Arc::clone(svc)));
+                let found = listed(s, rows, item, filter.as_ref(), &r.source.node, |x| {
+                    &x.0.node
+                });
                 (found, s.service_index(&r.service_name))
             })
             .await?;
-        let reply = IndexedServiceNodes {
-            service_nodes: found,
-            ..IndexedServiceNodes::default()
-        };
-        encode_reply(Method::CatalogServiceNodes, &reply.with_meta(&meta))
+        encode_list(Method::CatalogServiceNodes, found, item, |service_nodes| {
+            let reply = IndexedServiceNodes {
+                service_nodes,
+                ..IndexedServiceNodes::default()
+            };
+            reply.with_meta(&meta)
+        })
+        .await
     }
 
     /// The node and its services as a map by ID; nil for an unknown node.
     pub(super) async fn catalog_node_services(&self, r: &NodeSpecificRequest) -> Reply {
-        let filter = compile::<NodeService>(&r.filter)?;
+        let filter = compile::<NodeService>(&r.filter).await?;
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 let index = watch_node(s, &r.node, set);
-                let found = node_services(s, &r.node, filter.as_ref()).map(|o| {
-                    o.map(|l| NodeServices {
-                        node: l.node,
-                        services: l
-                            .services
-                            .map(|l| l.into_iter().map(|x| (x.id.clone(), Some(x))).collect()),
-                    })
-                });
-                (found, index)
+                (node_services(s, &r.node, filter.as_ref()), index)
             })
             .await?;
-        let reply = IndexedNodeServices {
-            node_services: found.map(Box::new),
-            ..IndexedNodeServices::default()
-        };
-        encode_reply(Method::CatalogNodeServices, &reply.with_meta(&meta))
+        let (node, services) = found.unzip();
+        let services = services.flatten();
+        encode_list(Method::CatalogNodeServices, services, copied, |services| {
+            let services = services.map(|l| {
+                let by_id = l.into_iter().map(|x| (x.id.clone(), Some(x)));
+                by_id.collect()
+            });
+            let node_services = node.map(|n| {
+                Box::new(NodeServices {
+                    node: Some(Box::new(copied(&n))),
+                    services,
+                })
+            });
+            let reply = IndexedNodeServices {
+                node_services,
+                ..IndexedNodeServices::default()
+            };
+            reply.with_meta(&meta)
+        })
+        .await
     }
 
     /// The node and its services as a list.
     pub(super) async fn catalog_node_service_list(&self, r: &NodeSpecificRequest) -> Reply {
-        let filter = compile::<NodeService>(&r.filter)?;
+        let filter = compile::<NodeService>(&r.filter).await?;
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 let index = watch_node(s, &r.node, set);
                 let found = node_services(s, &r.node, filter.as_ref());
                 (found, index)
             })
             .await?;
-        let reply = IndexedNodeServiceList {
-            node_services: found.unwrap_or_default(),
-            ..IndexedNodeServiceList::default()
-        };
-        encode_reply(Method::CatalogNodeServiceList, &reply.with_meta(&meta))
+        let (node, services) = found.unzip();
+        let services = services.flatten();
+        encode_list(
+            Method::CatalogNodeServiceList,
+            services,
+            copied,
+            |services| {
+                let reply = IndexedNodeServiceList {
+                    node_services: NodeServiceList {
+                        node: node.map(|n| Box::new(copied(&n))),
+                        services,
+                    },
+                    ..IndexedNodeServiceList::default()
+                };
+                reply.with_meta(&meta)
+            },
+        )
+        .await
     }
 }
 
@@ -375,26 +413,26 @@ fn watch_node(s: &Snapshot, node: &str, set: &mut WatchSet<Table>) -> u64 {
     s.index_entry(&IndexKey::Node(node_key(node)))
 }
 
+type NodeAndServices = (Arc<Node>, Option<Vec<Arc<NodeService>>>);
+
 /// The node `name` and its services that pass `filter`; `None` for an unknown node.
 fn node_services(
     s: &Data,
     name: &str,
     filter: Option<&Filter>,
-) -> Result<Option<NodeServiceList>, ErrorReply> {
+) -> Result<Option<NodeAndServices>, ErrorReply> {
     let Some(node) = s.node(name) else {
         return Ok(None);
     };
     let services = listed(
         s,
-        s.node_services(name).map(|x| (**x).clone()),
+        s.node_services(name).cloned(),
+        copied,
         filter,
         "",
         |_| "",
     )?;
-    Ok(Some(NodeServiceList {
-        node: Some(Box::new((**node).clone())),
-        services,
-    }))
+    Ok(Some((Arc::clone(node), services)))
 }
 
 /// The `Catalog.ListServices` map: each name with an instance that passes `NodeMetaFilters`
@@ -418,9 +456,10 @@ fn union(
     // One pass, however many spellings a name has, and insertion-ordered sets: linear in the
     // instances and their tags (security review S2).
     let mut sets: BTreeMap<&str, IndexSet<&str>> = BTreeMap::new();
+    let until = evaluation_ends();
     for (node, service) in s.instances() {
         let kept = meta_matches(node, filters)
-            && (filter.is_none() || keep(filter, &service_node(node, service))?);
+            && (filter.is_none() || keep(filter, until, &service_node(node, service))?);
         if kept {
             let tags = sets.entry(&service.service).or_default();
             tags.extend(service.tags.iter().flatten().map(String::as_str));
@@ -435,7 +474,35 @@ fn union(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+    use crate::support::pass_time;
+
+    // req: CAT-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_list_is_filtered_for_5_s_at_most() {
+        let store = unsu_state::Store::new();
+        let snapshot = store.snapshot();
+        let filter = compile::<Node>("Node != a").await.unwrap();
+        // Each item takes a second.
+        let filtered = |items| {
+            let items = std::iter::repeat_n(Node::default(), items)
+                .inspect(|_| pass_time(Duration::from_secs(1)));
+            listed(&snapshot, items, Node::clone, filter.as_ref(), "", |n| {
+                &n.node
+            })
+        };
+        // ruling: M5-Q40: each run has its own 5 s.
+        for _ in 0..2 {
+            assert_eq!(filtered(4).unwrap().map(|l| l.len()), Some(4));
+        }
+        let e = filtered(5).unwrap_err().text;
+        assert!(
+            e.ends_with("the filter took longer than 5s for this list"),
+            "{e}"
+        );
+    }
 
     // req: CAT-003, ARC-6
     #[test]

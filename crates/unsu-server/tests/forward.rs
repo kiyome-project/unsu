@@ -11,22 +11,24 @@
 mod support;
 
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{CallError, EMPTY_MAP, Pool, PoolConfig, Preamble, TurmoilNet};
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, ELECTION_MAX, Opts, Raw, Result, TICK, addr, enc, heal, isolate, kv_set, register,
-    rpc, sim, wait_until,
+    Cluster, ELECTION_MAX, Opts, Raw, Result, TICK, addr, enc, heal, isolate, kv_set,
+    longest_default_read, register, rpc, sim, snapshot_call, snapshot_header, transfer_leader,
+    wait_until,
 };
 use tokio::time::Instant;
 use unsu_rpc::LISTENER_BUDGET;
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, IndexedDirEntries, IndexedSessions, KVSRequest, KeyRequest, Session, SessionRequest,
-    SessionSpecificRequest,
+    DirEntry, IndexedDirEntries, IndexedSessions, KVSRequest, KeyRequest, RaftStats, Session,
+    SessionRequest, SessionSpecificRequest,
 };
 
 /// "At once": within this of the send, on a pool already used.
@@ -697,7 +699,6 @@ fn in_flight_calls_end_when_the_leader_changes() {
         let read = blocked(&c, f, Duration::from_secs(4));
         warm(&c, f).await?;
         isolate(leader, &but(&c, leader));
-        let start = Instant::now();
         let write = tokio::spawn(async move { timed(f, "KVS.Apply", &kvs("cas", "w", "")).await });
         let (read, read_took) = timed(f, "KVS.Get", &read).await;
         let (write, write_took) = write.await?;
@@ -709,14 +710,11 @@ fn in_flight_calls_end_when_the_leader_changes() {
             "{write:?}"
         );
         assert!(write_took < 2 * ELECTION_MAX + 10 * TICK, "{write_took:?}");
-        // The read is routed again and blocks its full wait at the new leader.
+        // The read is routed again and blocks for the rest of its wait at the new leader (ruling
+        // M5-Q41).
         let read: IndexedDirEntries = de(&read?);
         assert!(read.known_leader);
-        assert!(
-            read_took >= Duration::from_secs(4) && read_took < 2 * ELECTION_MAX + Duration::from_millis(4_250) + 10 * TICK,
-            "{read_took:?}"
-        );
-        assert!(start.elapsed() < HOLD + Duration::from_secs(4));
+        at(read_took, Duration::from_secs(4), Duration::from_millis(250));
         Ok(())
     });
     sim.run().unwrap();
@@ -1006,6 +1004,402 @@ fn isolated_leader_answers_no_cluster_leader_for_a_write() {
             "{reply:?}"
         );
         at(took, HOLD, Duration::ZERO);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Two heartbeat ticks of openraft (3/2 of the heartbeat each), after which its metrics have shown
+/// what a change of the links does.
+const SEEN: Duration = Duration::from_millis(300);
+
+/// Asserts that host `i` takes neither a default read of `a` nor a write, and names no leader.
+async fn assert_no_leader(i: usize) -> Result {
+    let start = Instant::now();
+    let write = tokio::spawn(async move { refused(i, "KVS.Apply", &kvs("set", "x", "")).await });
+    assert_eq!(refused(i, "KVS.Get", &get("a", |_| {})).await, NO_LEADER);
+    assert_eq!(write.await?, NO_LEADER);
+    at(start.elapsed(), HOLD, Duration::ZERO);
+    let named: String = de(&rpc(&addr(i), "Status.Leader", &EMPTY_MAP).await?);
+    assert_eq!(named, "");
+    Ok(())
+}
+
+async fn stale_get(i: usize) -> Result<IndexedDirEntries> {
+    Ok(de(&rpc(&addr(i), "KVS.Get", &get("a", stale)).await?))
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn a_leader_without_its_quorum_answers_no_default_read() {
+    // ruling: M5-Q38.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        let rest = but(&c, leader);
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        isolate(leader, &rest);
+        // Nobody else can lead yet.
+        tokio::time::sleep(5 * SEEN).await;
+        let (reply, took) = timed(leader, "KVS.Get", &get("a", |_| {})).await;
+        assert!(took <= AT_ONCE, "{took:?}");
+        let reply: IndexedDirEntries = de(&reply?);
+        assert_eq!((reply.known_leader, reply.last_contact), (true, 0));
+
+        // Past the lease of 2 s.
+        tokio::time::sleep(3 * SEEN).await;
+        assert_no_leader(leader).await?;
+        let m = c.server(leader).unwrap().metrics().borrow().clone();
+        assert_eq!(m.state, ServerState::Leader);
+        let first = stale_get(leader).await?;
+        assert_eq!(first.entries.unwrap()[0].key, "a");
+        assert!(!first.known_leader);
+        // Since the last answer before the cut.
+        let (cut, about) = (nanos(8 * SEEN + HOLD), nanos(SEEN));
+        assert!(
+            (cut - about..=cut + about).contains(&first.last_contact),
+            "{}",
+            first.last_contact
+        );
+        // rpc.md §9.19: `0` is a leader's.
+        let stats: RaftStats = de(&rpc(&addr(leader), "Status.RaftStats", &EMPTY_MAP).await?);
+        assert!(stats.last_contact.starts_with("9."), "{stats:?}");
+        let wait = Duration::from_secs(5);
+        tokio::time::sleep(wait).await;
+        let grew = stale_get(leader).await?.last_contact - first.last_contact;
+        assert!(
+            (nanos(wait) - about..=nanos(wait) + about).contains(&grew),
+            "{grew}"
+        );
+
+        let new = c.wait_leader(&rest).await?;
+        rpc(&addr(new), "KVS.Apply", &kvs("set", "b", "")).await?;
+        heal(leader, &rest);
+        let reply: IndexedDirEntries = de(&rpc(&addr(leader), "KVS.Get", &get("b", |_| {})).await?);
+        assert_eq!(reply.entries.unwrap()[0].key, "b");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn a_leader_without_its_quorum_refuses_a_forwarded_read_and_a_save() {
+    // ruling: M5-Q38.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 5, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        let rest: Vec<_> = but(&c, leader).into_iter().filter(|i| *i != f).collect();
+        isolate(leader, &rest);
+        isolate(f, &rest);
+        tokio::time::sleep(ELECTION_MAX + SEEN).await;
+        // The follower still follows it.
+        assert_eq!(c.server(f).unwrap().leader_addr(), Some(addr(leader)));
+        let (reply, took) = timed(f, "KVS.Get", &get("a", |_| {})).await;
+        let Err(CallError::Remote(e)) = reply else {
+            panic!("{reply:?}");
+        };
+        assert_eq!(e, format!("{PREFIX}{NO_LEADER}"));
+        at(took, HOLD, Duration::ZERO);
+        // rpc.md §9.11: no hold, and without a leader a stale one is refused too.
+        for i in [leader, f] {
+            let save = snapshot_header(0, false, "");
+            let (reply, archive) = snapshot_call(&addr(i), &save, None, true).await?;
+            assert_eq!((reply.error.as_str(), archive.len()), (NO_LEADER, 0), "{i}");
+        }
+        let save = snapshot_header(0, true, "");
+        let (reply, archive) = snapshot_call(&addr(leader), &save, None, true).await?;
+        assert_eq!((reply.error.as_str(), archive.len()), (NO_LEADER, 0));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn a_blocked_read_on_a_leader_that_lost_its_quorum_is_refused() {
+    // ruling: M5-Q41.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 5, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        let wait = Duration::from_secs(4);
+        let read = blocked(&c, leader, wait);
+        let mut old: KeyRequest = de(&read);
+        old.allow_stale = true;
+        let old = enc(&old);
+        warm(&c, f).await?;
+        let of = |i: usize, read: &Vec<u8>| {
+            let read = read.clone();
+            tokio::spawn(async move { timed(i, "KVS.Get", &read).await })
+        };
+        let (here, through, stale) = (of(leader, &read), of(f, &read), of(leader, &old));
+        tokio::time::sleep(TICK).await;
+        // The follower still follows it.
+        let rest: Vec<_> = but(&c, leader).into_iter().filter(|i| *i != f).collect();
+        isolate(leader, &rest);
+        isolate(f, &rest);
+        let (reply, took) = stale.await?;
+        assert!(!de::<IndexedDirEntries>(&reply?).known_leader);
+        at(took, wait, wait / 16);
+        for (read, text) in [
+            (here, NO_LEADER.to_owned()),
+            (through, format!("{PREFIX}{NO_LEADER}")),
+        ] {
+            let (reply, took) = read.await?;
+            assert!(
+                matches!(&reply, Err(CallError::Remote(e)) if *e == text),
+                "{reply:?}"
+            );
+            at(took, wait + HOLD, wait / 16);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7, RFT-005
+#[test]
+fn a_transfer_fails_no_blocked_read_and_prolongs_none() {
+    // ruling: M5-Q41. The pause of the heartbeats outlasts the lease by seconds.
+    let mut sim = sim(120);
+    let opts = Opts {
+        performance: "raft_multiplier = 5".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        for f in but(&c, leader) {
+            warm(&c, f).await?;
+        }
+        let start = Instant::now();
+        let transfer = tokio::spawn(async move {
+            transfer_leader(leader).await.unwrap();
+            start.elapsed()
+        });
+        // They end before, during and after the transfer.
+        let mut reads = Vec::new();
+        for (i, tenths) in c
+            .all()
+            .into_iter()
+            .flat_map(|i| (1..=300).step_by(3).map(move |t| (i, t)))
+        {
+            let wait = Duration::from_millis(100 * tenths);
+            let read = blocked(&c, leader, wait);
+            reads.push((
+                i,
+                wait,
+                tokio::spawn(async move { timed(i, "KVS.Get", &read).await }),
+            ));
+        }
+        let moved = transfer.await?;
+        assert!(
+            moved > 5 * ELECTION_MAX && moved < Duration::from_secs(25),
+            "{moved:?}"
+        );
+        for (i, wait, read) in reads {
+            let (reply, took) = read.await?;
+            let reply: IndexedDirEntries = de(&reply?);
+            assert_eq!(reply.entries.unwrap()[0].key, "a", "{i} {wait:?}");
+            // The leader's answer.
+            assert_eq!(
+                (reply.known_leader, reply.last_contact),
+                (true, 0),
+                "{i} {wait:?}"
+            );
+            at(took, wait, wait / 16 + 20 * AT_ONCE);
+        }
+        assert_ne!(c.leader(&c.all()), Some(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn a_restarted_leader_waits_for_its_quorum() {
+    // ruling: M5-Q38. openraft goes on as the leader, and has heard nobody since.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let cc = c.clone();
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        let rest = but(&c, leader);
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        c.converged(&c.all()).await?;
+        c.crash(leader);
+        wait_until("the crash", || c.server(leader).is_none()).await?;
+        isolate(leader, &rest);
+        c.restart(leader);
+        wait_until("the restart", || c.server(leader).is_some()).await?;
+        wait_until("its old term", || {
+            let m = c.server(leader).unwrap().metrics().borrow().clone();
+            let applied = m.last_applied.map(|id| id.leader_id.term);
+            m.state == ServerState::Leader && applied == Some(m.current_term)
+        })
+        .await?;
+        let m = c.server(leader).unwrap().metrics().borrow().clone();
+        assert_eq!(m.millis_since_quorum_ack, None);
+        assert_no_leader(leader).await?;
+        let reply = stale_get(leader).await?;
+        assert_eq!((reply.known_leader, reply.last_contact), (false, 0));
+        heal(leader, &rest);
+        rpc(&addr(leader), "KVS.Get", &get("a", |_| {})).await?;
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn a_slow_quorum_is_waited_for() {
+    // ruling: M5-Q38.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        let rest = but(&c, leader);
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        // After the lease, before the election timeout of a follower that starts at its end.
+        isolate(leader, &rest);
+        tokio::time::sleep(ELECTION_MAX + SEEN).await;
+        assert_eq!(c.server(leader).unwrap().leader_addr(), None);
+        let read = tokio::spawn(async move { timed(leader, "KVS.Get", &get("a", |_| {})).await });
+        tokio::time::sleep(SEEN).await;
+        assert!(!read.is_finished());
+        heal(leader, &rest);
+        let (reply, took) = read.await?;
+        let reply: IndexedDirEntries = de(&reply?);
+        assert_eq!((reply.known_leader, reply.last_contact), (true, 0));
+        assert!(took >= SEEN && took <= 3 * SEEN, "{took:?}");
+        assert_eq!(c.leader(&c.all()), Some(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, WIRE-004
+#[test]
+fn a_transfer_does_not_hold_default_reads() {
+    // ruling: M5-Q38. At this multiplier the pause of the heartbeats outlasts the lease by seconds.
+    let mut sim = sim(120);
+    let opts = Opts {
+        performance: "raft_multiplier = 5".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        let start = Instant::now();
+        let transfer = tokio::spawn(async move { transfer_leader(leader).await.unwrap() });
+        // Until a second after it.
+        let done = AtomicBool::new(false);
+        let after = async {
+            transfer.await?;
+            let took = start.elapsed();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            done.store(true, Ordering::SeqCst);
+            Result::Ok(took)
+        };
+        let done = || done.load(Ordering::SeqCst);
+        let (took, here, through) = tokio::try_join!(
+            after,
+            longest_default_read(leader, done),
+            longest_default_read(f, done)
+        )?;
+        assert!(took > 5 * ELECTION_MAX, "{took:?}");
+        assert!(
+            here <= 20 * AT_ONCE && through <= 20 * AT_ONCE,
+            "{here:?} {through:?}"
+        );
+        assert_ne!(c.leader(&c.all()), Some(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, WIRE-004
+#[test]
+fn a_leader_cut_off_during_a_transfer_leads_until_its_end() {
+    // ruling: M5-Q38.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        let s = c.server(leader).unwrap();
+        let start = Instant::now();
+        let transfer = tokio::spawn(async move { transfer_leader(leader).await.is_ok() });
+        wait_until("the pause", || s.heartbeats_paused()).await?;
+        isolate(leader, &but(&c, leader));
+        tokio::time::sleep(ELECTION_MAX + SEEN).await;
+        assert_eq!(s.leader_addr(), Some(addr(leader)));
+        wait_until("the end of the pause", || !s.heartbeats_paused()).await?;
+        // ruling M4c-Q139: 3 times that.
+        at(start.elapsed(), 3 * ELECTION_MAX, TICK);
+        assert!(!transfer.await?);
+        assert_no_leader(leader).await?;
+        assert!(!stale_get(leader).await?.known_leader);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, WIRE-004
+#[test]
+fn a_transfer_that_ends_early_leaves_the_leader_its_reads() {
+    // ruling: M5-Q38; heartbeats are paused meanwhile (M4c-Q139).
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        let s = c.server(leader).unwrap();
+        let transfer = tokio::spawn(async move { transfer_leader(leader).await.is_ok() });
+        wait_until("the pause", || s.heartbeats_paused()).await?;
+        let ack = || s.metrics().borrow().millis_since_quorum_ack;
+        let lease = u64::try_from(ELECTION_MAX.as_millis())?;
+        wait_until("the end of the lease", || ack() > Some(lease)).await?;
+        transfer.abort();
+        let (reply, took) = timed(leader, "KVS.Get", &get("a", |_| {})).await;
+        assert!(took <= SEEN, "{took:?}");
+        assert!(de::<IndexedDirEntries>(&reply?).known_leader);
+        assert_eq!(c.leader(&c.all()), Some(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn a_single_server_leads_when_idle() {
+    // ruling: M5-Q38: a single voter is its own quorum.
+    let hour = Duration::from_secs(3_600);
+    let step = Duration::from_millis(50);
+    // Coarse ticks, for the long time.
+    let mut sim = turmoil::Builder::new()
+        .simulation_duration(hour + Duration::from_secs(60))
+        .tick_duration(step)
+        .build();
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        rpc(&addr(1), "KVS.Apply", &kvs("set", "a", "")).await?;
+        tokio::time::sleep(hour).await;
+        assert_eq!(c.server(1).unwrap().leader_addr(), Some(addr(1)));
+        let (reply, took) = timed(1, "KVS.Get", &get("a", |_| {})).await;
+        assert!(took <= 10 * step, "{took:?}");
+        let reply: IndexedDirEntries = de(&reply?);
+        assert_eq!((reply.known_leader, reply.last_contact), (true, 0));
         Ok(())
     });
     sim.run().unwrap();

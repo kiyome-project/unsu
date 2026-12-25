@@ -8,9 +8,12 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
+    clippy::print_stderr,
     clippy::indexing_slicing
 )] // test-only crate
 
+#[path = "support/http.rs"]
+mod http;
 mod support;
 
 use std::fs;
@@ -25,6 +28,8 @@ use kiyome_rpc::{Pool, PoolConfig, Preamble, TokioNet};
 use nix::sys::resource::{Resource, getrlimit, setrlimit};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
+use rustls::pki_types::ServerName;
+use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use support::port;
 use tempfile::TempDir;
 use unsu_structs::{DirEntry, IndexedDirEntries, KVSRequest, KeyRequest};
@@ -42,8 +47,8 @@ struct Agent {
     child: Child,
     stdout: Arc<Mutex<Vec<u8>>>,
     stderr: Arc<Mutex<Vec<u8>>>,
-    /// Of the RPC, the LAN and the WAN.
-    ports: [u16; 3],
+    /// Of the RPC, the LAN, the WAN and the HTTP API.
+    ports: [u16; 4],
 }
 
 impl Drop for Agent {
@@ -60,14 +65,19 @@ fn unsu() -> Command {
     cmd
 }
 
-/// `unsu agent` with `args` on loopback `ports`.
-fn command(ports: [u16; 3], args: &[&str], tmp: &Path) -> Command {
-    let mut cmd = unsu();
+fn ports() -> [u16; 4] {
+    std::array::from_fn(|_| port())
+}
+
+/// `unsu agent` with `args`, in which `HTTP_PORT` is the last of `ports`, on loopback `ports`.
+fn command(ports: [u16; 4], args: &[&str], tmp: &Path) -> Command {
+    let (mut cmd, http) = (unsu(), ports[3].to_string());
     cmd.args(["-bind=127.0.0.1", "-advertise=127.0.0.1", "-node=n1"])
         .arg(format!("-server-port={}", ports[0]))
         .arg(format!("-serf-lan-port={}", ports[1]))
         .arg(format!("-serf-wan-port={}", ports[2]))
-        .args(args)
+        .arg(format!("-http-port={http}"))
+        .args(args.iter().map(|a| a.replace("HTTP_PORT", &http)))
         .env("TMPDIR", tmp)
         .stdin(Stdio::null());
     cmd
@@ -86,6 +96,33 @@ fn collect(mut from: impl std::io::Read + Send + 'static) -> Arc<Mutex<Vec<u8>>>
     all
 }
 
+/// The fields of each TCP socket of this host (`proc_net_tcp(5)`, Linux).
+fn tcp_sockets() -> Vec<Vec<String>> {
+    let tables = ["/proc/net/tcp", "/proc/net/tcp6"];
+    let tables = tables.map(|t| fs::read_to_string(t).unwrap_or_default());
+    let lines = tables.iter().flat_map(|t| t.lines().skip(1));
+    let fields = |l: &str| l.split_whitespace().map(str::to_owned).collect();
+    lines.map(fields).collect()
+}
+
+/// Waits until the other end has read all that was sent on `io`.
+fn wait_read(io: &TcpStream) {
+    let (ours, theirs) = (io.local_addr().unwrap(), io.peer_addr().unwrap());
+    let port = |a: std::net::SocketAddr| format!(":{:04X}", a.port());
+    // The bytes that wait at the end `at`: those to be acknowledged, and those to be read.
+    let waiting = |at, to| {
+        let mut sockets = tcp_sockets().into_iter();
+        let found = sockets.find(|s| s[1].ends_with(&port(at)) && s[2].ends_with(&port(to)));
+        found.map(|s| s[4].clone()).unwrap_or_default()
+    };
+    wait_until("the bytes to arrive", BOUND, || {
+        waiting(ours, theirs).starts_with("00000000:")
+    });
+    wait_until("the other end to read", BOUND, || {
+        waiting(theirs, ours).ends_with(":00000000")
+    });
+}
+
 fn wait_until(what: &str, bound: Duration, mut cond: impl FnMut() -> bool) {
     let end = Instant::now() + bound;
     while !cond() {
@@ -96,7 +133,7 @@ fn wait_until(what: &str, bound: Duration, mut cond: impl FnMut() -> bool) {
 
 impl Agent {
     /// `unsu agent` with `args` on loopback `ports`.
-    fn spawn(ports: [u16; 3], args: &[&str], tmp: &Path) -> Self {
+    fn spawn(ports: [u16; 4], args: &[&str], tmp: &Path) -> Self {
         let mut child = command(ports, args, tmp)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -114,7 +151,7 @@ impl Agent {
     /// says that it has started.
     fn start(args: &[&str], tmp: &Path) -> Self {
         for _ in 0..20 {
-            let mut agent = Self::spawn([port(), port(), port()], args, tmp);
+            let mut agent = Self::spawn(ports(), args, tmp);
             wait_until("the start", BOUND, || {
                 agent.has("unsu server started") || agent.exited().is_some()
             });
@@ -173,6 +210,19 @@ impl Agent {
 
     fn rpc_addr(&self) -> String {
         format!("127.0.0.1:{}", self.ports[0])
+    }
+
+    fn http_addr(&self) -> String {
+        format!("127.0.0.1:{}", self.ports[3])
+    }
+
+    /// How many TCP ports the process listens on (proc(5), Linux).
+    fn listening(&self) -> usize {
+        let fds = fs::read_dir(format!("/proc/{}/fd", self.child.id())).unwrap();
+        let links = fds.filter_map(|fd| fs::read_link(fd.unwrap().path()).ok());
+        let own: Vec<String> = links.map(|l| l.display().to_string()).collect();
+        let listens = |s: &Vec<String>| s[3] == "0A" && own.contains(&format!("socket:[{}]", s[9]));
+        tcp_sockets().iter().filter(|s| listens(s)).count()
     }
 
     /// Calls `method` until it is served.
@@ -256,7 +306,7 @@ fn refused<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> String {
         stdout: collect(child.stdout.take().unwrap()),
         stderr: collect(child.stderr.take().unwrap()),
         child,
-        ports: [0; 3],
+        ports: [0; 4],
     };
     let (code, log) = agent.ended();
     assert_eq!(code, Some(1), "{log}");
@@ -445,7 +495,7 @@ fn a_closed_stderr_does_not_end_the_agent() {
     let tmp = tmp();
     // It says nothing before its stderr is closed; -dev logs a lot after.
     let start = || {
-        let ports = [port(), port(), port()];
+        let ports = ports();
         let (read, write) = std::io::pipe().unwrap();
         drop(read);
         let mut cmd = command(ports, &["-dev"], tmp.path());
@@ -495,7 +545,7 @@ fn a_stderr_that_nobody_reads_stops_neither_the_agent_nor_its_signals() {
         let (_read, write) = std::io::pipe().unwrap();
         fill(&write);
         let start = || {
-            let ports = [port(), port(), port()];
+            let ports = ports();
             let mut cmd = command(ports, args, tmp.path());
             let stderr = write.try_clone().unwrap();
             let mut agent = Agent {
@@ -684,8 +734,8 @@ fn unknown_flag_is_refused() {
         assert_eq!(out.stderr, b"");
         let help = String::from_utf8(out.stdout).unwrap();
         assert!(help.contains("-serf-lan-port"), "{help}");
-        // -client, -rejoin and -ui.
-        assert_eq!(help.matches("no effect yet").count(), 3, "{help}");
+        // -rejoin and -ui.
+        assert_eq!(help.matches("no effect yet").count(), 2, "{help}");
         assert!(help.contains("SIGKILL"), "{help}");
     }
 }
@@ -735,20 +785,21 @@ fn every_known_agent_flag_is_taken_or_refused_by_name() {
             assert_eq!(first, "flag provided but not defined: -bogus", "-{flag}");
         }
     }
-    assert_eq!(refusals, 38);
+    assert_eq!(refusals, 36);
 }
 
 // req: AGT-001
 #[test]
 fn a_taken_port_ends_the_start() {
-    for (i, key) in ["server", "serf_lan", "serf_wan"].into_iter().enumerate() {
+    let keys = ["server", "serf_lan", "serf_wan", "http"];
+    for (i, key) in keys.into_iter().enumerate() {
         for tcp in [true, false] {
-            if i == 0 && !tcp {
-                continue; // The RPC port is TCP only.
+            if !key.starts_with("serf") && !tcp {
+                continue; // The RPC port and the API are TCP only.
             }
             // Another port can be taken meanwhile as well: then the line names that one.
             let named = (0..20).any(|_| {
-                let ports = [port(), port(), port()];
+                let ports = ports();
                 let _held: Box<dyn std::any::Any> = if tcp {
                     let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", ports[i])) else {
                         return false;
@@ -793,6 +844,201 @@ fn a_disabled_wan_port_starts() {
     assert_eq!(agent.ended().0, Some(1));
 }
 
+// req: AGT-001, API-001
+#[test]
+fn dev_agent_serves_http_on_loopback() {
+    let tmp = tmp();
+    let agent = Agent::start(&["-dev"], tmp.path());
+    let leader = format!("\"{}\"", agent.rpc_addr());
+    wait_until("the leader over HTTP", Duration::from_secs(10), || {
+        let got = http::get(&agent.http_addr(), "/v1/status/leader");
+        got.starts_with("HTTP/1.1 200 OK\r\n") && got.trim_end().ends_with(&leader)
+    });
+    assert_eq!(agent.started("http"), agent.http_addr());
+    assert_eq!(agent.started("https"), "off");
+    assert_eq!(agent.listening(), 4);
+}
+
+// req: AGT-001
+#[test]
+fn taken_http_port_refuses_the_start() {
+    let tmp = tmp();
+    let dir = tmp.path().join("data");
+    let args = on(&dir);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = held.local_addr().unwrap();
+    let port = format!("-http-port={}", taken.port());
+    let args = [&args[..], &[&port]].concat();
+    // Another port can be taken meanwhile as well: then the line names that one.
+    let named = (0..20).any(|_| {
+        let mut agent = Agent::spawn(ports(), &args, tmp.path());
+        let (code, log) = agent.ended();
+        assert_eq!(code, Some(1), "{log}");
+        assert!(!dir.join("raft").exists(), "{log}");
+        log.contains(&format!("ports.http: cannot listen on {taken} (TCP)"))
+    });
+    assert!(named);
+}
+
+// req: AGT-001
+#[test]
+fn http_port_off_opens_nothing() {
+    // config.md §5.2
+    for off in ["-http-port=-1", "-http-port=0"] {
+        let tmp = tmp();
+        let agent = Agent::start(&["-dev", off], tmp.path());
+        // The RPC, the LAN and the WAN.
+        assert_eq!(agent.listening(), 3, "{off}");
+        assert_eq!(agent.started("http"), "off");
+    }
+}
+
+// req: AGT-001
+#[test]
+fn both_families_can_be_listed() {
+    if let Err(e) = std::net::TcpListener::bind("[::1]:0") {
+        eprintln!("skipped, there is no IPv6 loopback here: {e}");
+        return;
+    }
+    let tmp = tmp();
+    let hcl = "client_addr = \"127.0.0.1 ::1\"";
+    let agent = Agent::start(&["-dev", "-hcl", hcl], tmp.path());
+    let addrs = [agent.http_addr(), format!("[::1]:{}", agent.ports[3])];
+    for addr in &addrs {
+        let got = http::get(addr, "/v1/status/leader");
+        assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
+    }
+    assert_eq!(agent.started("http"), addrs.join(","));
+}
+
+// req: AGT-001, SEC-004
+#[test]
+fn a_missing_certificate_refuses_the_start() {
+    let tmp = tmp();
+    let dir = tmp.path().join("data");
+    // All taken: a start that came to one of them would name it.
+    let held: [_; 5] = std::array::from_fn(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+    let [rpc, lan, wan, http, https] = held.each_ref().map(|l| l.local_addr().unwrap().port());
+    let args = [&on(&dir)[..], &[format!("-https-port={https}")]].concat();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut agent = Agent::spawn([rpc, lan, wan, http], &args, tmp.path());
+    let (code, log) = agent.ended();
+    assert_eq!(code, Some(1), "{log}");
+    // ruling: M5-Q14
+    let want = "tls.https: cert_file and key_file must be set when ports.https is above 0";
+    let errors: Vec<&str> = log.lines().filter(|l| l.contains(" ERROR ")).collect();
+    assert!(errors.len() == 1 && errors[0].ends_with(want), "{log}");
+    assert!(!dir.exists());
+}
+
+// req: AGT-001
+#[test]
+fn https_serves_with_the_configured_certificate() {
+    let tmp = tmp();
+    let own = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+    let file = |name: &str, pem: String| {
+        let path = tmp.path().join(name);
+        fs::write(&path, pem).unwrap();
+        path.display().to_string()
+    };
+    let (cert, key) = (
+        file("cert.pem", own.cert.pem()),
+        file("key.pem", own.signing_key.serialize_pem()),
+    );
+    let hcl = format!(
+        "tls {{ https {{ cert_file = \"{cert}\", key_file = \"{key}\" }} }}\n\
+         client_addr = \"127.0.0.2\"\naddresses {{ https = \"127.0.0.1\" }}"
+    );
+    // HTTPS on the port that the harness gives to HTTP, which is off.
+    let dir = tempfile::tempdir().unwrap();
+    let args = [
+        "-dev",
+        "-hcl",
+        &hcl,
+        "-https-port=HTTP_PORT",
+        "-http-port=-1",
+    ];
+    let mut agent = Agent::start(&args, dir.path());
+
+    let mut roots = RootCertStore::empty();
+    roots.add(own.cert.der().clone()).unwrap();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let name = ServerName::try_from("localhost").unwrap();
+    let tls = ClientConnection::new(Arc::new(config), name).unwrap();
+    let mut io = StreamOwned::new(tls, TcpStream::connect(agent.http_addr()).unwrap());
+    http::ask(&mut io, "/v1/status/leader");
+    let got = http::answer(&mut io);
+    assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
+    assert_eq!(agent.listening(), 4);
+    assert_eq!(agent.started("http"), "off");
+    assert_eq!(agent.started("https"), agent.http_addr());
+    agent.signal(Signal::SIGTERM);
+    assert_eq!(agent.ended().0, Some(1));
+}
+
+// req: API-004, RFT-004
+#[test]
+fn sigterm_with_a_blocked_read_ends_the_agent() {
+    let tmp = tmp();
+    let mut agent = Agent::start(&["-dev"], tmp.path());
+    agent.wait_leader();
+    agent.set("k");
+    let index = |answer: &str| {
+        let line = answer
+            .lines()
+            .find_map(|l| l.strip_prefix("X-Consul-Index: "));
+        line.unwrap().parse::<u64>().unwrap()
+    };
+    let first = http::get(&agent.http_addr(), "/v1/kv/k");
+    let at = index(&first);
+    let mut io = TcpStream::connect(agent.http_addr()).unwrap();
+    http::ask(&mut io, &format!("/v1/kv/k?index={at}&wait=10m"));
+    io.set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    let early = std::io::Read::read(&mut io, &mut [0]);
+    assert_eq!(early.unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    wait_read(&io);
+
+    let begun = Instant::now();
+    agent.signal(Signal::SIGTERM);
+    // http-api.md §9.11
+    io.set_read_timeout(Some(BOUND)).unwrap();
+    let got = http::answer(&mut io);
+    assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
+    assert_eq!(index(&got), at);
+    assert_eq!(got.lines().last(), first.lines().last());
+    let (code, log) = agent.ended();
+    assert_eq!(code, Some(1), "{log}");
+    let took = begun.elapsed();
+    assert!(took < Duration::from_secs(10), "{took:?}");
+}
+
+// req: RFT-004, CLI-002
+#[test]
+fn a_second_signal_does_not_wait_for_a_request() {
+    let tmp = tmp();
+    let mut agent = Agent::start(&["-dev"], tmp.path());
+    // Half a header has 5 s at the stop of the API (ruling M5-Q15).
+    let mut half = TcpStream::connect(agent.http_addr()).unwrap();
+    std::io::Write::write_all(&mut half, b"GET / HTTP/1.1\r\n").unwrap();
+    // One that it has not read yet is closed at once.
+    wait_read(&half);
+    agent.signal(Signal::SIGTERM);
+    wait_until("the stop", BOUND, || agent.has("leaving=\"no\""));
+    let at = Instant::now();
+    agent.signal(Signal::SIGINT);
+    let (code, log) = agent.ended();
+    assert_eq!(code, Some(1), "{log}");
+    assert!(log.contains("before the server has stopped"), "{log}");
+    assert!(at.elapsed() < AT_ONCE, "{:?}", at.elapsed());
+}
+
 /// A server of its own on `dir`.
 fn on(dir: &Path) -> [String; 3] {
     let data = format!("-data-dir={}", dir.display());
@@ -803,11 +1049,7 @@ fn on(dir: &Path) -> [String; 3] {
 #[test]
 fn an_unusable_temporary_directory_ends_a_dev_start() {
     let tmp = tmp();
-    let mut agent = Agent::spawn(
-        [port(), port(), port()],
-        &["-dev"],
-        &tmp.path().join("none"),
-    );
+    let mut agent = Agent::spawn(ports(), &["-dev"], &tmp.path().join("none"));
     let (code, log) = agent.ended();
     assert_eq!(code, Some(1), "{log}");
     let want = "==> cannot create the temporary directory of -dev: ";
@@ -850,7 +1092,7 @@ fn an_unusable_data_dir_ends_the_start() {
         let args = on(dir);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let named = (0..20).any(|_| {
-            let mut agent = Agent::spawn([port(), port(), port()], &args, tmp.path());
+            let mut agent = Agent::spawn(ports(), &args, tmp.path());
             let (code, log) = agent.ended();
             assert_eq!(code, Some(1), "{log}");
             assert!(!log.contains("unsu server started"), "{log}");
@@ -882,7 +1124,7 @@ fn a_refused_start_logs_no_node_id_line() {
     let other = "-node-id=00000000-0000-4000-8000-000000000001";
     let args = [&args[..], &[other]].concat();
     let refused = (0..20).any(|_| {
-        let mut agent = Agent::spawn([port(), port(), port()], &args, tmp.path());
+        let mut agent = Agent::spawn(ports(), &args, tmp.path());
         let (code, log) = agent.ended();
         assert_eq!(code, Some(1), "{log}");
         assert!(!log.contains("node_id="), "{log}");
@@ -908,7 +1150,7 @@ fn sigterm_during_the_start_ends_it() {
     let args = on(&dir);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     for s in [Signal::SIGTERM, Signal::SIGINT] {
-        let mut agent = Agent::spawn([port(), port(), port()], &args, tmp.path());
+        let mut agent = Agent::spawn(ports(), &args, tmp.path());
         // Opens only once the start is in there; it then waits for what this never writes.
         let mut writer = fs::OpenOptions::new();
         writer.write(true).custom_flags(nix::libc::O_NONBLOCK);
@@ -935,7 +1177,7 @@ fn sigterm_during_the_start_ends_it() {
 fn a_dev_agent_ended_during_its_start_leaves_no_files() {
     for _ in 0..5 {
         let tmp = tmp();
-        let mut agent = Agent::spawn([port(), port(), port()], &["-dev"], tmp.path());
+        let mut agent = Agent::spawn(ports(), &["-dev"], tmp.path());
         // It is made before anything else of the start.
         wait_until("the directory", BOUND, || !entries(tmp.path()).is_empty());
         agent.signal(Signal::SIGTERM);

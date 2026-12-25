@@ -270,27 +270,28 @@ impl Serving {
                 run(raft, group, theirs, conn.peer, request, joining).await
             };
             let response = requests.spawn(run).await.map_err(|e| e.to_string())?;
-            let response = response.inspect_err(|_| {
+            let (response, led) = response.inspect_err(|_| {
                 if self.outdated.first(conn.peer.ip()) {
                     // unsu text
                     tracing::warn!(peer = %conn.peer, "Raft connection closed: this server is joining, and follows another leader with a higher vote; if this lasts, empty its data directory");
                 }
             })?;
             let written = write_frame(&mut write, &response).await;
-            written.map_err(|e| e.to_string())
+            written.map_err(|e| e.to_string())?;
+            Ok(led)
         };
         let served = match tokio::time::timeout(self.raft_deadline, served).await {
             Ok(r) => r,
             // unsu text
             Err(_) => Err("no frame within the client timeout".to_owned()),
         };
-        // ruling: M4c-Q62: `LastContact` counts from here.
-        if served.is_ok()
+        // rulings: M4c-Q62, M5-Q9: `LastContact` counts from here.
+        if served == Ok(true)
             && let Some(inner) = self.server.upgrade()
         {
             Server(inner).contact();
         }
-        served
+        served.map(drop)
     }
 
     /// Refuses `request` unless [`serves`] lets it (ruling M4d-Q96). For [`run`]: the newest
@@ -611,6 +612,9 @@ type Meta = SnapshotMeta<u128, BasicNode>;
 /// it has. The leader need be no member yet, if it joined later than what it sent: without the ID
 /// it would be refused from then on.
 ///
+/// With the answer comes whether this server accepted the sender as its leader, which makes the
+/// request a contact (ruling M5-Q9).
+///
 /// # Errors
 /// Why the connection is closed without an answer: a server that was `joining` when the frame came
 /// tells no leader of a higher vote. Two groups may be adding it, and a leader follows the leader
@@ -622,7 +626,7 @@ async fn run(
     peer: SocketAddr,
     request: RaftRequest<TypeConfig>,
     joining: Option<Meta>,
-) -> Result<Response<TypeConfig>, String> {
+) -> Result<(Response<TypeConfig>, bool), String> {
     let me = raft.metrics().borrow().id;
     let joins = joining.is_some();
     // The vote of an append that can match: a heartbeat without a log ID succeeds on any log.
@@ -670,17 +674,17 @@ async fn run(
             tracing::info!(group = %group_hex(&id), source = "leader", %peer, "Raft group ID taken");
         }
     }
-    // Not for a vote request: a candidate takes the term from the answer, and no leader.
+    // `None` for a vote request too: a candidate takes the term from the answer, and no leader.
     let higher = match &response {
-        Response::Append(Ok(AppendEntriesResponse::HigherVote(_))) => true,
-        Response::Snapshot(Ok(r)) => r.vote > vote,
-        _ => false,
+        Response::Append(Ok(r)) => Some(matches!(r, AppendEntriesResponse::HigherVote(_))),
+        Response::Snapshot(Ok(r)) => Some(r.vote > vote),
+        _ => None,
     };
-    if higher && joins {
+    if higher == Some(true) && joins {
         // unsu text
         return Err("this server is joining, and follows another leader".to_owned());
     }
-    Ok(response)
+    Ok((response, higher == Some(false)))
 }
 
 #[cfg(test)]

@@ -20,6 +20,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 unsu-cli.workspace = true
 unsu-config.workspace = true
+unsu-http.workspace = true
 unsu-server.workspace = true
 unsu-sys.workspace = true
 uuid.workspace = true
@@ -29,6 +30,8 @@ assert_cmd.workspace = true
 kiyome-codec.workspace = true
 nix = { workspace = true, features = ["fs", "signal"] }
 predicates.workspace = true
+rcgen = { workspace = true, features = ["pem"] }
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 unsu-rpc.workspace = true

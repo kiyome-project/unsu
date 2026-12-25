@@ -1,7 +1,7 @@
 # Agent self, members and host on the client agent.
 # Routes: https://developer.hashicorp.com/consul/api-docs/agent (Consul v2.1.x)
 # `Config`, `Member`, `Meta` and `xDS` of /v1/agent/self are stable on the pinned client agent and recorded in full.
-# `Coord` and the measured leaves of `Stats` (goroutines, CPU counts, serf clocks and queue lengths) vary
+# `Coord` and the measured leaves of `Stats` (goroutines, CPU counts, serf clocks and queue lengths; on a server the Raft indexes and terms) vary
 # and are masked leaf by leaf, so the shape of `Stats` stays. `DebugConfig` (the whole resolved configuration)
 # is masked: it belongs to docs/protocol/config.md.
 # /v1/agent/host reports the machine the agent runs on; its values would put the host into the repository, so
@@ -12,7 +12,7 @@ description = "agent self (Config, Member, Stats shape), members filtered per no
 
 [normalize]
 headers = ["content-type", "x-consul-default-acl-policy"]
-volatile_keys = ["DebugConfig", "Vec", "Error", "Adjustment", "Height", "goroutines", "cpu_count", "max_procs", "event_time", "member_time", "query_time", "event_queue", "intent_queue", "query_queue", "health_score", "Memory", "CPU", "Host", "Disk", "CollectionTime"]
+volatile_keys = ["DebugConfig", "Vec", "Error", "Adjustment", "Height", "goroutines", "cpu_count", "max_procs", "event_time", "member_time", "query_time", "event_queue", "intent_queue", "query_queue", "health_score", "applied_index", "commit_index", "last_log_index", "last_log_term", "term", "Memory", "CPU", "Host", "Disk", "CollectionTime"]
 
 [[step]]
 name = "self"

@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use kiyome_core::Env;
 use kiyome_gossip::{
-    EventStream, Framing, KeyError, Keyring, KeyringFileError, KeyringHandle, MemberStatus,
-    MemberlistConfig, MergeCheck, Pool, PoolConfig, SecretKey, SerfConfig, SerfEvent, SerfMember,
-    SerfTimings, Timings, Transport, Vsn, read_keyring_file,
+    Coordinate, EventStream, Framing, KeyError, Keyring, KeyringFileError, KeyringHandle,
+    MemberStatus, MemberlistConfig, MergeCheck, Pool, PoolConfig, SecretKey, SerfConfig, SerfEvent,
+    SerfMember, SerfTimings, Timings, Transport, Vsn, read_keyring_file,
 };
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
@@ -454,6 +454,29 @@ impl From<&SerfMember> for MemberView {
             vsn: m.vsn,
         }
     }
+}
+
+/// The coordinates of the alive servers of `dc` among the `members` of the WAN pool, by node
+/// name: the member's without its datacenter (`gossip.md` §2). One without a coordinate is left
+/// out.
+pub(crate) fn server_coordinates(
+    members: &[SerfMember],
+    dc: &str,
+    coordinate_of: impl Fn(&str) -> Option<Coordinate>,
+) -> Vec<(String, Coordinate)> {
+    let suffix = format!(".{dc}");
+    let mut servers: Vec<_> = members
+        .iter()
+        .filter(|m| m.status == MemberStatus::Alive)
+        .filter(|m| m.tags.get("dc").is_some_and(|theirs| theirs == dc))
+        .filter_map(|m| {
+            let node = m.name.strip_suffix(&suffix).unwrap_or(&m.name);
+            Some((node.to_owned(), coordinate_of(&m.name)?))
+        })
+        .collect();
+    // Consul's order varies (rpc.md §9.17 o); this one is unsu's.
+    servers.sort_by(|(a, _), (b, _)| a.cmp(b));
+    servers
 }
 
 /// A LAN Serf event (ruling M4d-Q15); Serf queries are not forwarded.
@@ -918,6 +941,34 @@ mod tests {
         track(&ids, &SerfEvent::MemberJoin(dc1("s2", S2)));
         let check = lan_check("dc1".into(), Arc::clone(&ids));
         (ids, check)
+    }
+
+    // req: CAT-003, WIRE-008
+    #[test]
+    fn server_coordinates_are_of_the_alive_servers_of_the_datacenter() {
+        let of = |name: &str, dc: &str| member(name, &[("dc", dc)]);
+        let mut failed = of("failed.dc1", "dc1");
+        failed.status = MemberStatus::Failed;
+        let members = [
+            of("a-b.dc1", "dc1"),
+            of("a.dc1", "dc1"),
+            failed,
+            of("new.dc1", "dc1"),
+            of("other.dc2", "dc2"),
+        ];
+        let height = |name: &str| if name == "a.dc1" { 1.0 } else { 2.0 };
+        let coordinate = |name: &str| Coordinate {
+            adjustment: 0.0,
+            error: 1.5,
+            height: height(name),
+            vec: vec![0.0; 8],
+        };
+        let known = |name: &str| (name != "new.dc1").then(|| coordinate(name));
+        let want = [
+            ("a".to_owned(), coordinate("a.dc1")),
+            ("a-b".to_owned(), coordinate("a-b.dc1")),
+        ];
+        assert_eq!(server_coordinates(&members, "dc1", known), want);
     }
 
     // req: WIRE-001, SEC-004

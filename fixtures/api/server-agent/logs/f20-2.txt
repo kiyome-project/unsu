@@ -1,0 +1,426 @@
+# item f20, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== consul validate: http_config { KEY = VALUE }
+  http_config { block_endpoints = ["a"] }: Configuration is valid! 
+  http_config { block_endpoints = "a" }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.block_endpoints' source data must be an array or slice, got string 
+  http_config { block_endpoints = 1 }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.block_endpoints' source data must be an array or slice, got int 
+  http_config { block_endpoints { "A" = "b" } }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.block_endpoints[0]' expected type 'string', got unconvertible type 'map[string]interface {}' 
+  http_config { allow_write_http_from = ["a"] }: Config validation failed: 1 error occurred: 	* allow_write_http_from: invalid cidr: a   
+  http_config { allow_write_http_from = "a" }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.allow_write_http_from' source data must be an array or slice, got string 
+  http_config { allow_write_http_from = 1 }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.allow_write_http_from' source data must be an array or slice, got int 
+  http_config { allow_write_http_from { "A" = "b" } }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.allow_write_http_from[0]' expected type 'string', got unconvertible type 'map[string]interface {}' 
+  http_config { response_headers = ["a"] }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.response_headers' expected type 'map[string]string', got unconvertible type 'string' 
+  http_config { response_headers = "a" }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.response_headers' expected type 'map[string]string', got unconvertible type 'string' 
+  http_config { response_headers = 1 }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.response_headers' expected type 'map[string]string', got unconvertible type 'int' 
+  http_config { response_headers { "A" = "b" } }: Configuration is valid! 
+  http_config { allow_write_http_from = ["192.0.2.0/24"] }: Configuration is valid! 
+  http_config { allow_write_http_from = "192.0.2.0/24" }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.allow_write_http_from' source data must be an array or slice, got string 
+  http_config { response_headers { "A" = 1, "B" = true } }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.response_headers[A]' expected type 'string', got unconvertible type 'int' 'http_config.response_headers[B]' expected type 'string', got unconvert
+  http_config { response_headers { "A" = ["b"] } }: Configuration is valid! 
+  http_config { use_cache = true }: Configuration is valid! 
+  http_config { use_cache = 5 }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.use_cache' expected type 'bool', got unconvertible type 'int' 
+  http_config { use_cache = "5s" }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.use_cache' expected type 'bool', got unconvertible type 'string' 
+  http_config { use_cache = "x" }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.use_cache' expected type 'bool', got unconvertible type 'string' 
+  http_config { max_header_bytes = true }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.max_header_bytes' expected type 'int', got unconvertible type 'bool' 
+  http_config { max_header_bytes = 5 }: Configuration is valid! 
+  http_config { max_header_bytes = "5s" }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.max_header_bytes' expected type 'int', got unconvertible type 'string' 
+  http_config { max_header_bytes = "x" }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.max_header_bytes' expected type 'int', got unconvertible type 'string' 
+  http_config { read_timeout = true }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.read_timeout' expected type 'string', got unconvertible type 'bool' 
+  http_config { read_timeout = 5 }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.read_timeout' expected type 'string', got unconvertible type 'int' 
+  http_config { read_timeout = "5s" }: Configuration is valid! 
+  http_config { read_timeout = "x" }: Config validation failed: 2 errors occurred: 	* http_config.read_timeout: invalid duration: "x": time: invalid duration "x" 	* http_config.read_timeout: duration 'x' cannot be less than: 1s   
+  http_config { read_header_timeout = true }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.read_header_timeout' expected type 'string', got unconvertible type 'bool' 
+  http_config { read_header_timeout = 5 }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.read_header_timeout' expected type 'string', got unconvertible type 'int' 
+  http_config { read_header_timeout = "5s" }: Configuration is valid! 
+  http_config { read_header_timeout = "x" }: Config validation failed: 2 errors occurred: 	* http_config.read_header_timeout: invalid duration: "x": time: invalid duration "x" 	* http_config.read_header_timeout: duration 'x' cannot be less than: 1s   
+  http_config { write_timeout = true }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.write_timeout' expected type 'string', got unconvertible type 'bool' 
+  http_config { write_timeout = 5 }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.write_timeout' expected type 'string', got unconvertible type 'int' 
+  http_config { write_timeout = "5s" }: Configuration is valid! 
+  http_config { write_timeout = "x" }: Config validation failed: 2 errors occurred: 	* http_config.write_timeout: invalid duration: "x": time: invalid duration "x" 	* http_config.write_timeout: duration 'x' cannot be less than: 1s   
+  http_config { idle_timeout = true }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.idle_timeout' expected type 'string', got unconvertible type 'bool' 
+  http_config { idle_timeout = 5 }: Config validation failed: failed to parse /tmp/t.hcl: decoding failed due to the following error(s):  'http_config.idle_timeout' expected type 'string', got unconvertible type 'int' 
+  http_config { idle_timeout = "5s" }: Config validation failed: 1 error occurred: 	* http_config.idle_timeout: duration '5s' cannot be less than: 10s   
+  http_config { idle_timeout = "x" }: Config validation failed: 2 errors occurred: 	* http_config.idle_timeout: invalid duration: "x": time: invalid duration "x" 	* http_config.idle_timeout: duration 'x' cannot be less than: 10s   
+  http_config { max_request_body_size = true }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_config.max_request_body_size   
+  http_config { max_request_body_size = 5 }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_config.max_request_body_size   
+  http_config { max_request_body_size = "5s" }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_config.max_request_body_size   
+  http_config { max_request_body_size = "x" }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_config.max_request_body_size   
+  http_config { max_body_size = true }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_config.max_body_size   
+  http_config { max_body_size = 5 }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_config.max_body_size   
+  http_config { max_body_size = "5s" }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_config.max_body_size   
+  http_config { max_body_size = "x" }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_config.max_body_size   
+  http_config { read_timeout = "0s" }: Config validation failed: 1 error occurred: 	* http_config.read_timeout: duration '0s' cannot be less than: 1s   
+  http_config { read_header_timeout = "0s" }: Config validation failed: 1 error occurred: 	* http_config.read_header_timeout: duration '0s' cannot be less than: 1s   
+  http_config { write_timeout = "0s" }: Config validation failed: 1 error occurred: 	* http_config.write_timeout: duration '0s' cannot be less than: 1s   
+  http_config { idle_timeout = "0s" }: Config validation failed: 1 error occurred: 	* http_config.idle_timeout: duration '0s' cannot be less than: 10s   
+  http_config { read_timeout = "500ms" }: Config validation failed: 1 error occurred: 	* http_config.read_timeout: duration '500ms' cannot be less than: 1s   
+  http_config { read_header_timeout = "500ms" }: Config validation failed: 1 error occurred: 	* http_config.read_header_timeout: duration '500ms' cannot be less than: 1s   
+  http_config { write_timeout = "500ms" }: Config validation failed: 1 error occurred: 	* http_config.write_timeout: duration '500ms' cannot be less than: 1s   
+  http_config { idle_timeout = "500ms" }: Config validation failed: 1 error occurred: 	* http_config.idle_timeout: duration '500ms' cannot be less than: 10s   
+  http_config { read_timeout = "999ms" }: Config validation failed: 1 error occurred: 	* http_config.read_timeout: duration '999ms' cannot be less than: 1s   
+  http_config { read_header_timeout = "999ms" }: Config validation failed: 1 error occurred: 	* http_config.read_header_timeout: duration '999ms' cannot be less than: 1s   
+  http_config { write_timeout = "999ms" }: Config validation failed: 1 error occurred: 	* http_config.write_timeout: duration '999ms' cannot be less than: 1s   
+  http_config { idle_timeout = "999ms" }: Config validation failed: 1 error occurred: 	* http_config.idle_timeout: duration '999ms' cannot be less than: 10s   
+  http_config { read_timeout = "1s" }: Configuration is valid! 
+  http_config { read_header_timeout = "1s" }: Configuration is valid! 
+  http_config { write_timeout = "1s" }: Configuration is valid! 
+  http_config { idle_timeout = "1s" }: Config validation failed: 1 error occurred: 	* http_config.idle_timeout: duration '1s' cannot be less than: 10s   
+  http_config { read_timeout = "-1s" }: Config validation failed: 1 error occurred: 	* http_config.read_timeout: duration '-1s' cannot be less than: 1s   
+  http_config { read_header_timeout = "-1s" }: Config validation failed: 1 error occurred: 	* http_config.read_header_timeout: duration '-1s' cannot be less than: 1s   
+  http_config { write_timeout = "-1s" }: Config validation failed: 1 error occurred: 	* http_config.write_timeout: duration '-1s' cannot be less than: 1s   
+  http_config { idle_timeout = "-1s" }: Config validation failed: 1 error occurred: 	* http_config.idle_timeout: duration '-1s' cannot be less than: 10s   
+  http_config { read_timeout = "9s" }: Configuration is valid! 
+  http_config { read_header_timeout = "9s" }: Configuration is valid! 
+  http_config { write_timeout = "9s" }: Configuration is valid! 
+  http_config { idle_timeout = "9s" }: Config validation failed: 1 error occurred: 	* http_config.idle_timeout: duration '9s' cannot be less than: 10s   
+  limits { http_max_request_body_size = 5 }: Configuration is valid! 
+  limits { http_max_body_size = 5 }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key limits.http_max_body_size   
+  limits { max_request_body_size = 5 }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key limits.max_request_body_size   
+  limits { http_max_req_len = 5 }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key limits.http_max_req_len   
+  max_request_body_size = 5: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key max_request_body_size   
+  http_max_request_body_size = 5: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_max_request_body_size   
+  http_config { nope = 1 }: Config validation failed: failed to parse /tmp/t.hcl: 1 error occurred: 	* invalid config key http_config.nope   
+=== start -hcl http_config { response_headers { "X-Own" = "1", "x-lower" = "2", "Vary" = "own", "Content-Type" = "own/type", "X-Consul-Index" = "own", "X-Empty" = "", "Access-Control-Allow-Origin" = "*" } block_endpoints = ["/v1/agent/self"] }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+--- 200 read
+    HTTP/1.1 200 OK
+    Access-Control-Allow-Origin: *
+    Content-Type: application/json
+    Vary: own
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 13
+    body 13: '{"consul":[]}'
+--- 200 write
+    HTTP/1.1 200 OK
+    Access-Control-Allow-Origin: *
+    Content-Type: application/json
+    Vary: own
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 4
+    body 4: 'true'
+--- 400
+    HTTP/1.1 400 Bad Request
+    Access-Control-Allow-Origin: *
+    Content-Type: own/type
+    Vary: own
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 17
+    body 17: 'Invalid wait time'
+--- 404 KV
+    HTTP/1.1 404 Not Found
+    Access-Control-Allow-Origin: *
+    Content-Type: own/type
+    Vary: own
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 0
+    body 0: ''
+--- 404 path
+    HTTP/1.1 404 Not Found
+    Access-Control-Allow-Origin: *
+    Content-Type: own/type
+    Vary: own
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 53
+    body 53: 'Invalid URL path: not a recognized HTTP API endpoint\n'
+--- 404 /v2
+    HTTP/1.1 404 Not Found
+    Access-Control-Allow-Origin: *
+    Content-Type: own/type
+    Vary: own
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 88
+    body 88: "Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/'\n"
+--- 405
+    HTTP/1.1 405 Method Not Allowed
+    Access-Control-Allow-Origin: *
+    Allow: OPTIONS,GET,PUT,DELETE
+    Content-Type: text/plain; charset=utf-8
+    Vary: own
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 23
+    body 23: 'method POST not allowed'
+--- OPTIONS
+    HTTP/1.1 200 OK
+    Access-Control-Allow-Origin: *
+    Allow: OPTIONS,GET,PUT,DELETE
+    Content-Type: application/json; charset=utf-8
+    Vary: own
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 0
+    body 0: ''
+--- 500
+    HTTP/1.1 500 Internal Server Error
+    Access-Control-Allow-Origin: *
+    Content-Type: text/plain; charset=utf-8
+    Vary: own
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- 307
+    HTTP/1.1 307 Temporary Redirect
+    Content-Type: text/html; charset=utf-8
+    Location: /v1/kv/a
+    Content-Length: 44
+    body 44: '<a href="/v1/kv/a">Temporary Redirect</a>.\n\n'
+--- 400 unprintable path
+    HTTP/1.1 400 Bad Request
+    Content-Length: 0
+    body 0: ''
+--- 400 malformed
+    HTTP/1.1 400 Bad Request
+    Content-Type: text/plain; charset=utf-8
+    Connection: close
+    body 15: '400 Bad Request'
+--- /
+    HTTP/1.1 200 OK
+    Access-Control-Allow-Origin: *
+    Content-Type: own/type
+    Vary: own
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 104
+    body 104: 'Consul Agent: UI disabled. To enable, set ui_config.enabled=true in the agent configuration and restart.'
+--- 403 of block_endpoints
+    HTTP/1.1 403 Forbidden
+    Access-Control-Allow-Origin: *
+    Content-Type: text/plain; charset=utf-8
+    Vary: own
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 42
+    body 42: 'Endpoint is blocked by agent configuration'
+--- block_endpoints, another method
+    HTTP/1.1 403 Forbidden
+    Access-Control-Allow-Origin: *
+    Content-Type: text/plain; charset=utf-8
+    Vary: own
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 42
+    body 42: 'Endpoint is blocked by agent configuration'
+--- block_endpoints is a prefix
+    HTTP/1.1 404 Not Found
+    Access-Control-Allow-Origin: *
+    Content-Type: own/type
+    Vary: own
+    X-Consul-Index: own
+    X-Empty: 
+    X-Lower: 2
+    X-Own: 1
+    Content-Length: 53
+    body 53: 'Invalid URL path: not a recognized HTTP API endpoint\n'
+=== start -hcl http_config { response_headers { "bad name" = "1" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+--- GET /v1/status/leader
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 19
+    body 19: '"10.89.22x.11:8300"'
+=== start -hcl http_config { response_headers { "X-Bad" = "a\nX-Injected: b" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+--- GET /v1/status/leader
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Bad: a X-Injected: b
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 19
+    body 19: '"10.89.22x.11:8300"'
+=== start -hcl http_config { response_headers { "X-List" = ["a", "b"] } }
+    exit code 1
+    ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+    'http_config.response_headers[X-List]' expected type 'string', got unconvertible type '[]interface {}'
+=== start -hcl http_config { max_header_bytes = 1000 }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  largest header value accepted: 5030 bytes, a request head of 5096
+--- one byte more
+    HTTP/1.1 431 Request Header Fields Too Large
+    Content-Type: text/plain; charset=utf-8
+    Connection: close
+    body 35: '431 Request Header Fields Too Large'
+  a path of 5131 bytes: HTTP/1.1 431 Request Header Fields Too Large b'431 Request Header Fields Too Large'
+  100 header lines: HTTP/1.1 200 OK
+=== start 
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  largest header value accepted: 1052606 bytes, a request head of 1052672
+--- one byte more
+    HTTP/1.1 431 Request Header Fields Too Large
+    Content-Type: text/plain; charset=utf-8
+    Connection: close
+    body 35: '431 Request Header Fields Too Large'
+  a path of 1052707 bytes: HTTP/1.1 431 Request Header Fields Too Large b'431 Request Header Fields Too Large'
+  20000 header lines: HTTP/1.1 200 OK
+=== start -hcl http_config { use_cache = false }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  /v1/catalog/services?cached                                                200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  /v1/catalog/services?cached                                                200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  /v1/catalog/service/web?cached                                             200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  /v1/catalog/service/web?cached                                             200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  /v1/health/service/web?cached                                              200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  /v1/health/service/web?cached                                              200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  /v1/catalog/datacenters?cached                                             200 | 
+  /v1/catalog/datacenters?cached                                             200 | 
+  /v1/health/service/web?index=1                                             200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+=== start -hcl http_config { read_timeout = "2s", read_header_timeout = "1s", write_timeout = "3s", idle_timeout = "10s" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    DebugConfig: HTTPReadTimeout "2s", HTTPReadHeaderTimeout "1s", HTTPWriteTimeout "3s", HTTPIdleTimeout "10s"
+  header without its end (read_header_timeout 1s): closed after 1.0 s, read b''
+  nothing sent: closed after 1.0 s, read b''
+  body without its end (read_timeout 2s): closed after 2.0 s, read b'HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain'
+  idle after an answer (idle_timeout 10s): closed after 10.0 s, read b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nVary: Accep'
+  blocked read of 5 s (write_timeout 3s): closed after 15.2 s, read b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nVary: Accep'
+=== start -hcl client_addr = "10.89.22x.11 127.0.0.1"
+    Client Addr: [10.89.22x.11 127.0.0.1] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=10.89.22x.11:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=127.0.0.1:8500 network=tcp protocol=http
+    listening TCP sockets: 10.89.22x.11:8500 10.89.22x.11:8600 127.0.0.1:8500 127.0.0.1:8600 
+=== start -hcl client_addr = "10.89.22x.11,127.0.0.1"
+    exit code 1
+    ==> 1 error occurred:
+    	* client_addr: invalid ip address: 10.89.22x.11,127.0.0.1
+=== start -hcl client_addr = "  10.89.22x.11   127.0.0.1 "
+    Client Addr: [10.89.22x.11 127.0.0.1] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=10.89.22x.11:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=127.0.0.1:8500 network=tcp protocol=http
+    listening TCP sockets: 10.89.22x.11:8500 10.89.22x.11:8600 127.0.0.1:8500 127.0.0.1:8600 
+=== start -hcl addresses { http = "10.89.22x.11 127.0.0.1" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=10.89.22x.11:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=127.0.0.1:8500 network=tcp protocol=http
+    listening TCP sockets: 10.89.22x.11:8500 127.0.0.1:8500 :::8600 
+=== start -hcl addresses { http = "127.0.0.1" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=127.0.0.1:8500 network=tcp protocol=http
+    listening TCP sockets: 127.0.0.1:8500 :::8600 
+=== start -hcl addresses { http = "" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    listening TCP sockets: :::8500 :::8600 
+=== start -hcl addresses { http = "x" }
+    exit code 1
+    ==> 1 error occurred:
+    	* addresses.http: invalid ip address: x
+=== start -hcl addresses { http = "10.89.22x.11 10.89.22x.11" }
+    exit code 1
+    ==> HTTP address 10.89.22x.11:8500 already configured for HTTP
+=== start -hcl addresses { http = "192.0.2.9" }
+    exit code 1
+    [INFO]  agent: Started DNS server: address=0.0.0.0:8600 network=udp
+    [ERROR] agent: Error starting agent: error="listen tcp 192.0.2.9:8500: bind: cannot assign requested address"
+    [INFO]  agent: Exit code: code=1
+=== start -hcl addresses { http = "unix:///consul/data/http.sock" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=/consul/data/http.sock network=unix protocol=http
+    listening TCP sockets: :::8600 
+    srwxr-xr-x    1 consul   consul           0 Dec 25 04:13 /consul/data/http.sock
+    "10.89.22x.11:8300"=== start -hcl addresses { http = "/consul/data/http.sock" }
+    exit code 1
+    ==> 1 error occurred:
+    	* addresses.http: invalid ip address: /consul/data/http.sock
+=== start -hcl addresses { http = "10.89.22x.11 unix:///consul/data/http.sock" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=10.89.22x.11:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=/consul/data/http.sock network=unix protocol=http
+    listening TCP sockets: 10.89.22x.11:8500 :::8600 
+    srwxr-xr-x    1 consul   consul           0 Dec 25 04:14 /consul/data/http.sock
+    "10.89.22x.11:8300"=== start -hcl addresses { http = "[::]" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    listening TCP sockets: :::8500 :::8600 
+=== start -hcl addresses { http = "::" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    listening TCP sockets: :::8500 :::8600 
+=== start -hcl client_addr = "0.0.0.0 ::"
+    exit code 1
+      | 
+      
+    [INFO]  agent: Exit code: code=1
+=== start -hcl client_addr = ""
+    Client Addr: [] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    listening TCP sockets: 
+=== start -hcl client_addr = "{{ GetInterfaceIP \"eth0\" }}"
+    Client Addr: [10.89.22x.11] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=10.89.22x.11:8500 network=tcp protocol=http
+    listening TCP sockets: 10.89.22x.11:8500 10.89.22x.11:8600 
+=== start -hcl ports { http = -1 }
+    Client Addr: [0.0.0.0] (HTTP: -1, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    listening TCP sockets: :::8600 
+=== start -hcl ports { http = 0 }
+    Client Addr: [0.0.0.0] (HTTP: -1, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    listening TCP sockets: :::8600 
+=== start -hcl ports { http = 70000 }
+    exit code 1
+    ==> 1 error occurred:
+    	* ports.http: invalid port: 70000
+=== start -hcl ports { http = 8600 }
+    exit code 1
+    ==> HTTP address 0.0.0.0:8600 already configured for DNS
+=== start -hcl ports { https = 0 }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    listening TCP sockets: :::8500 :::8600 
+=== start -hcl ports { https = -1 }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    listening TCP sockets: :::8500 :::8600 

@@ -1,0 +1,1091 @@
+{
+  "scenario": "conventions",
+  "steps": [
+    {
+      "name": "register",
+      "request": {
+        "body": {
+          "Address": "192.0.2.80",
+          "Node": "conv-node",
+          "Service": {
+            "ID": "web1",
+            "Port": 80,
+            "Service": "web"
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "put",
+      "request": {
+        "body": {
+          "text": "v"
+        },
+        "method": "PUT",
+        "path": "/v1/kv/conv/k"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "get-missing",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/missing"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "stale",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?stale"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "stale-max-stale",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?stale&max_stale=10s"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "consistent",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?consistent"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "stale-and-consistent",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?stale&consistent"
+      },
+      "response": {
+        "body": {
+          "text": "Cannot specify ?stale with ?consistent, conflicting semantics."
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "cached-miss",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/web?cached"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.80",
+            "CreateIndex": "<index:1>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:1>",
+            "Node": "conv-node",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "web1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "web",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-cache": "MISS",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "cached-hit",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/web?cached"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.80",
+            "CreateIndex": "<index:1>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:1>",
+            "Node": "conv-node",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "web1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "web",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "age": "0",
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-cache": "HIT",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "cached-max-age",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/web?cached"
+      },
+      "response": {
+        "body": [
+          {
+            "Address": "192.0.2.80",
+            "CreateIndex": "<index:1>",
+            "Datacenter": "unsu-ref",
+            "ID": "",
+            "ModifyIndex": "<index:1>",
+            "Node": "conv-node",
+            "NodeMeta": null,
+            "ServiceAI": null,
+            "ServiceAddress": "",
+            "ServiceConnect": {},
+            "ServiceEnableTagOverride": false,
+            "ServiceID": "web1",
+            "ServiceKind": "",
+            "ServiceLocality": null,
+            "ServiceMeta": {},
+            "ServiceName": "web",
+            "ServicePort": 80,
+            "ServicePorts": null,
+            "ServiceProxy": {
+              "Expose": {},
+              "MeshGateway": {},
+              "Mode": ""
+            },
+            "ServiceSocketPath": "",
+            "ServiceTags": [],
+            "ServiceWeights": {
+              "Passing": 1,
+              "Warning": 1
+            },
+            "TaggedAddresses": null
+          }
+        ],
+        "headers": {
+          "age": "0",
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-cache": "HIT",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "kv-cached",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?cached"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "cached-and-consistent",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/service/web?cached&consistent"
+      },
+      "response": {
+        "body": {
+          "text": "Cannot specify ?cached with ?consistent, conflicting semantics."
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "index-zero",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?index=0"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "index-past",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?index=1&wait=2s"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "index-current-wait",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?index=${idx}&wait=1s"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "index-current-wait-ms",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?index=${idx}&wait=300ms"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "index-current-wait-stale",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?index=${idx}&wait=1s&stale"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "index-missing-key",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/missing?index=0"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "index-invalid",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?index=abc"
+      },
+      "response": {
+        "body": {
+          "text": "Invalid index"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "wait-invalid",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?index=${idx}&wait=abc"
+      },
+      "response": {
+        "body": {
+          "text": "Invalid wait time"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "pretty",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/catalog/datacenters?pretty"
+      },
+      "response": {
+        "body": {
+          "raw": "[\n    \"unsu-ref\"\n]\n"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "gzip",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "gzip-error",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?index=abc"
+      },
+      "response": {
+        "body": {
+          "raw": "Invalid index"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "token-header",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/leader"
+      },
+      "response": {
+        "body": "<addr>",
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "token-bearer",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/leader"
+      },
+      "response": {
+        "body": "<addr>",
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "token-query",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/leader?token=anything"
+      },
+      "response": {
+        "body": "<addr>",
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "dc-own",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?dc=unsu-ref"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "dc-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "ns-param",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?ns=default"
+      },
+      "response": {
+        "body": {
+          "text": "Invalid query parameter: \"ns\" - Namespaces are a Consul Enterprise feature"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "partition-param",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?partition=default"
+      },
+      "response": {
+        "body": {
+          "text": "Invalid query parameter: \"partition\" - Partitions are a Consul Enterprise feature"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "peer-param",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/kv/conv/k?peer=other"
+      },
+      "response": {
+        "body": [
+          {
+            "CreateIndex": "<index:2>",
+            "Flags": 0,
+            "Key": "conv/k",
+            "LockIndex": 0,
+            "ModifyIndex": "<index:2>",
+            "Value": "dg=="
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-lastcontact": "<volatile>",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "method-put-on-get-route",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/status/leader"
+      },
+      "response": {
+        "body": {
+          "text": "method PUT not allowed"
+        },
+        "headers": {
+          "allow": "OPTIONS,GET",
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "method-post-on-kv",
+      "request": {
+        "body": null,
+        "method": "POST",
+        "path": "/v1/kv/conv/k"
+      },
+      "response": {
+        "body": {
+          "text": "method POST not allowed"
+        },
+        "headers": {
+          "allow": "OPTIONS,GET,PUT,DELETE",
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "method-head",
+      "request": {
+        "body": null,
+        "method": "HEAD",
+        "path": "/v1/status/leader"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "allow": "OPTIONS,GET",
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "method-options",
+      "request": {
+        "body": null,
+        "method": "OPTIONS",
+        "path": "/v1/status/leader"
+      },
+      "response": {
+        "body": null,
+        "headers": {
+          "allow": "OPTIONS,GET",
+          "content-type": "application/json; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "unknown-path",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/nope"
+      },
+      "response": {
+        "body": {
+          "raw": "Invalid URL path: not a recognized HTTP API endpoint\n"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "trailing-slash",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/status/leader/"
+      },
+      "response": {
+        "body": {
+          "raw": "Invalid URL path: not a recognized HTTP API endpoint\n"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "v1-root",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/"
+      },
+      "response": {
+        "body": {
+          "raw": "Invalid URL path: not a recognized HTTP API endpoint\n"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "root",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/"
+      },
+      "response": {
+        "body": {
+          "raw": "Consul Agent: UI disabled. To enable, set ui_config.enabled=true in the agent configuration and restart."
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "unknown-version",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v2/status/leader"
+      },
+      "response": {
+        "body": {
+          "raw": "Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/'\n"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "filter-selector-invalid",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/services?filter=Nope%20%3D%3D%201"
+      },
+      "response": {
+        "body": {
+          "text": "Failed to create boolean expression evaluator: Selector \"Nope\" is not valid"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "filter-syntax-invalid",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/agent/services?filter=%3D%3D%3D"
+      },
+      "response": {
+        "body": {
+          "text": "Failed to create boolean expression evaluator: 1:1 (0): no match found, expected: \"(\", \"-\", \"0\", \"\\\"\", \"`\", \"not\", [ \\t\\r\\n], [1-9] or [a-zA-Z]"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "json-malformed-body",
+      "request": {
+        "body": {
+          "text": "{bad"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": {
+          "raw": "Request decode failed: invalid character 'b' looking for beginning of object key string"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "vary": "Accept-Encoding",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    }
+  ]
+}

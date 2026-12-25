@@ -494,6 +494,30 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `ports.expose_min_port` / `expose_max_port` | int | 21500 / 21755 | not stated |
 | `addresses.dns`, `.http`, `.https`, `.grpc`, `.grpc_tls` | address list or template | `client_addr` | not stated |
 
+**Observed for HTTP** (M5 task 1, `fixtures/api/server-agent/logs/f20-*.txt`; one server, 2.1.1):
+
+| Setting | Result |
+|---|---|
+| `client_addr = "A B"`, `addresses.http = "A B"` | listens on both. Separated by spaces; extra spaces are ignored; a comma is not a separator (`client_addr: invalid ip address: A,B`). |
+| `addresses.http = ""` | as if absent: `client_addr` |
+| `client_addr = ""` | starts and listens nowhere: no HTTP, no DNS |
+| `client_addr = "0.0.0.0"`, `addresses.http = "::"` or `"[::]"` | one listener on `[::]:8500`, for IPv4 too |
+| `addresses.http = "::1"` | listens on `[::1]:8500` |
+| `addresses.http = "[::1]"`, `client_addr = "[::1]"` | exit 1 `addresses.http: invalid ip address: [::1]`. `[::]` is accepted (above). |
+| a list with one entry (`["127.0.0.1"]`), either key, in HCL | taken as that one string |
+| a list with two entries or none | exit 1 `failed to parse <file>: decoding failed due to the following error(s):`, then `'addresses.http' expected type 'string', got unconvertible type '[]interface {}'` |
+| `client_addr = "0.0.0.0 ::"` | exit 1 (both are the same port) |
+| the same address twice | exit 1 `HTTP address A:8500 already configured for HTTP` |
+| an address the host does not have | exit 1 `listen tcp 192.0.2.9:8500: bind: cannot assign requested address` |
+| not an address (`x`, a path without `unix://`) | exit 1 `addresses.http: invalid ip address: x` |
+| `unix:///path/http.sock`, alone or beside an address | listens on the socket, mode `srwxr-xr-x`, owner the agent's user |
+| `client_addr = "{{ GetInterfaceIP \"eth0\" }}"` | the template is evaluated |
+| `ports.http = -1` or `0` | HTTP off; so are `ports.https = -1` and `0` |
+| `ports.http = 70000` | exit 1 `ports.http: invalid port: 70000` |
+| `ports.http = 8600` | exit 1 `HTTP address 0.0.0.0:8600 already configured for DNS` |
+
+`ports.https` without a certificate, and the `tls.https` keys: `http-api.md` 9.9.
+
 ### 5.3 `acl`
 
 | Key | Type | Default | Reloadable |
@@ -511,7 +535,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 
 ### 5.4 `tls`
 
-`tls.defaults`, `tls.internal_rpc`, `tls.https`, `tls.grpc` each take: `ca_file`, `ca_path`, `cert_file`, `key_file` (paths), `tls_min_version` (default `TLSv1_2`), `tls_cipher_suites`, `tls_ecdh_curves`, `verify_incoming` (default `false`). `verify_outgoing` is valid in `defaults`, `https`, `internal_rpc`; `verify_server_hostname` in `defaults` and `internal_rpc`. `tls.grpc.use_auto_cert` (bool, `false`). Sub-blocks inherit `defaults`. Top-level `server_name`. Deprecated top-level `ca_file`, `cert_file`, `key_file`, `verify_incoming`, `verify_outgoing`, `verify_server_hostname`, `verify_incoming_rpc`, `verify_incoming_https`, `tls_min_version`, `tls_cipher_suites`, `tls_prefer_server_cipher_suites` map to the blocks. Reloadable: only the TLS material when TLS is already enabled (section 3); per-key *open*.
+`tls.defaults`, `tls.internal_rpc`, `tls.https`, `tls.grpc` each take: `ca_file`, `ca_path`, `cert_file`, `key_file` (paths), `tls_min_version` (default `TLSv1_2`), `tls_cipher_suites`, `tls_ecdh_curves`, `verify_incoming` (default `false`). `verify_outgoing` is valid in `defaults`, `https`, `internal_rpc`; `verify_server_hostname` in `defaults` and `internal_rpc`. `tls.grpc.use_auto_cert` (bool, `false`). Sub-blocks inherit `defaults`. Top-level `server_name`. Deprecated top-level `ca_file`, `cert_file`, `key_file`, `verify_incoming`, `verify_outgoing`, `verify_server_hostname`, `verify_incoming_rpc`, `verify_incoming_https`, `tls_min_version`, `tls_cipher_suites`, `tls_prefer_server_cipher_suites` map to the blocks; when both are set the block's key wins and the old one gets a warning (tried for `verify_incoming` and `verify_incoming_https`, `http-api.md` 9.9). Reloadable: only the TLS material when TLS is already enabled (section 3); per-key *open*.
 
 ### 5.5 `dns_config`
 
@@ -565,8 +589,9 @@ Reloadable: not stated for any (*open*).
 
 | Key | Type | Default |
 |---|---|---|
-| `limits.http_max_conns_per_client` | int | 200 (reloadable, docs) |
-| `limits.https_handshake_timeout` | duration | 5s |
+| `limits.http_max_conns_per_client` | int | 200 (reloadable, docs); what the 201st gets: `http-api.md` 9.8 |
+| `limits.http_max_request_body_size` | int bytes | 524288 (observed: `consul validate` accepts it, `DebugConfig` `HTTPMaxRequestBodySize`; effect: `http-api.md` 9.14) |
+| `limits.https_handshake_timeout` | duration | 5s (docs). **Observed: no effect.** A stalled handshake ends after 10 s, also with `"2s"` (`http-api.md` 9.7). |
 | `limits.rpc_handshake_timeout` | duration | 5s |
 | `limits.rpc_client_timeout` | duration | 60s |
 | `limits.rpc_max_conns_per_client` | int | 100 |
@@ -581,6 +606,23 @@ Reloadable: not stated for any (*open*).
 | `performance.enable_xds_load_balancing` | bool | `false` |
 
 RPC rate limits are reloadable (docs); the rest *open*.
+
+### 5.8 `http_config`
+
+Observed on 2.1.1 (`consul validate`, start-up and `DebugConfig`; `fixtures/api/server-agent/logs/f20-*.txt`, `f10-*.txt`). What each key does: `http-api.md` 9.12.
+
+| Key | Type | Default | Refused |
+|---|---|---|---|
+| `block_endpoints` | list of strings | empty | a string |
+| `allow_write_http_from` (flag `-allow-write-http-from`, repeatable) | list of CIDR | empty: every address may write | a string; an entry without a prefix length (`allow_write_http_from: invalid cidr: 192.0.2.1`) |
+| `response_headers` | map of string to string | empty | numbers, bools; a list of more than one string |
+| `use_cache` | bool | `true` | other types |
+| `max_header_bytes` | int | 0, which means 1 MiB | other types |
+| `read_timeout`, `write_timeout` | duration string | observed `15m0s` (docs: 30s) | a number; below `1s` (`http_config.read_timeout: duration '0s' cannot be less than: 1s`) |
+| `read_header_timeout` | duration string | observed `10s` | the same |
+| `idle_timeout` | duration string | observed `2m0s` | a number; below `10s` |
+
+Any other key is `invalid config key http_config.<name>`. `allow_write_http_from` at the top level is an invalid key too; the cap on request bodies is under `limits` (5.7).
 
 ## 6. `service`/`services`, `check`/`checks`, `watches`
 
@@ -612,6 +654,7 @@ Each file is written into a directory `<dir>` and run as `podman run --rm -v <di
 
 ## 8. Open items
 
+- *Closed by M5 task 1:* the type, place and effect of `http_config.*`, lists and templates in `client_addr` and `addresses.http`, the key of the body cap (5.2, 5.7, 5.8). Templates other than `GetInterfaceIP` were not run.
 - Per-key reloadability beyond the docs list in section 3.
 - Merge semantics across files are answered for the keys tested in section 9.4; the remaining keys are *open*.
 - Whether warnings versus errors differ by unknown key (observed: errors, at the top level, in a block (section 9.8) and in `-hcl` (section 3.1)).
@@ -656,7 +699,7 @@ No release notes or changelogs were read. Where docs and observation differ, bot
 | `session_ttl_min` | duration | `10s` | `SessionTTLMin` `0s` | `session_ttl_min: invalid duration: "abc": time: invalid duration "abc"`; `-5s` validates | not stated |
 | `reconnect_timeout`, `reconnect_timeout_wan` | duration | 72h; docs minimum 8h | `ReconnectTimeoutLAN`, `...WAN` `0s` | `1h` validates and the agent starts (`reconnect-1h`: `1h0m0s`); `8h` and `9h` show as `8h0m0s`, `9h0m0s` | not stated |
 | `bind_addr` | address | `0.0.0.0` | | several addresses: `bind_addr cannot contain multiple addresses. Use 'addresses.{dns,http,https}' instead.`; `999.1.1.1`: `bind_addr: invalid ip address: 999.1.1.1` (start `fail-bad-bind`) | not stated |
-| `serf_lan`, `serf_wan` (bind addresses; flags `-serf-lan-bind`, `-serf-wan-bind`) | address | follows `bind_addr` | `SerfBindAddrLAN` `tcp://<bind>:8301`, `SerfBindAddrWAN` `tcp://<bind>:8302` | `serf_lan: invalid ip address: nothost.invalid` | not stated |
+| `serf_lan`, `serf_wan` (bind addresses only, never advertised: `rpc.md` 9.20; flags `-serf-lan-bind`, `-serf-wan-bind`) | address | follows `bind_addr` | `SerfBindAddrLAN` `tcp://<bind>:8301`, `SerfBindAddrWAN` `tcp://<bind>:8302` | `serf_lan: invalid ip address: nothost.invalid` | not stated |
 | `serf_lan_allowed_cidrs`, `serf_wan_allowed_cidrs` | list of CIDR | no default | `[]` | not tested | not stated |
 | `advertise_addr`, `advertise_addr_wan` | address or template | the bind address; WAN: `advertise_addr` | with `bind_addr` `0.0.0.0` and one interface: that interface's address (`addr-default`: `127.0.0.1`; reference server: its 10.89.240.x address) | `0.0.0.0`: `Advertise address cannot be 0.0.0.0, :: or [::]` | not stated |
 | `ports.server` (`-server-port`), `ports.serf_lan` (`-serf-lan-port`), `ports.serf_wan` (`-serf-wan-port`) | int | 8300, 8301, 8302 | `ServerPort` 8300, `SerfPortLAN` 8301, `SerfPortWAN` 8302 | `ports.server = -1`: `server-port must be greater than zero` | not stated |

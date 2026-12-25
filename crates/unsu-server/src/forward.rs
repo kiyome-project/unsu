@@ -11,7 +11,7 @@ use std::time::Duration;
 use kiyome_codec::Options;
 use kiyome_raft::openraft::{BasicNode, RaftMetrics, ServerState};
 use kiyome_rpc::{BoxIo, CallError, ClientTls, HeldReply, Net, Pool, PoolConfig, Preamble};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 use tokio::time::Instant;
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{GROUP_LEN, Target};
@@ -278,11 +278,51 @@ impl Server {
             .await
     }
 
+    /// Whether `m`, the metrics as they are now, shows this server as a leader that a quorum has
+    /// answered within openraft's lease, before whose end no other server can lead (ruling
+    /// M5-Q38). openraft itself never deposes a leader that hears nobody.
+    ///
+    /// No answer at all (`None`) is no quorum either. After an election the first one comes before
+    /// the entry that [`leading`] waits for can commit. A leader that restarts goes on as the
+    /// leader, with that entry applied, and does not know what happened meanwhile. A single voter
+    /// is its own quorum, whatever its core does.
+    ///
+    /// During a leadership transfer the lease is not asked ([`Transfers::exempt_until`]).
+    ///
+    /// [`Transfers::exempt_until`]: crate::endpoints::Transfers::exempt_until
+    pub(crate) fn leads(&self, m: &RaftMetrics<u128, BasicNode>) -> bool {
+        let exempt_until = self.0.transfers.borrow().exempt_until;
+        let exempt = exempt_until.is_some_and(|until| Instant::now() < until);
+        self.has_quorum(m) || exempt && m.state == ServerState::Leader
+    }
+
+    /// [`Server::leads`] without what a transfer allows.
+    pub(crate) fn has_quorum(&self, m: &RaftMetrics<u128, BasicNode>) -> bool {
+        let lease = unsu_config::raft_timings(&self.0.config).0.election_max_ms;
+        let age = self.0.quorum_ack.age(m);
+        let alone = || {
+            let members = m.membership_config.membership();
+            members.voter_ids().eq([m.id])
+        };
+        m.state == ServerState::Leader
+            && (age.is_some_and(|age| age <= Duration::from_millis(lease)) || alone())
+    }
+
+    /// Whether this server leads ([`Server::leads`]), and the time since it last heard what makes
+    /// it answer: as the leader a quorum, else a leader's accepted request. `None` before any.
+    pub(crate) fn heard(&self, m: &RaftMetrics<u128, BasicNode>) -> (bool, Option<Duration>) {
+        if m.state == ServerState::Leader {
+            (self.leads(m), self.0.quorum_ack.age(m))
+        } else {
+            (false, self.last_contact_age())
+        }
+    }
+
     /// The leader that `m` shows, if one takes calls now.
     pub(crate) fn leader_of(&self, m: &RaftMetrics<u128, BasicNode>) -> Option<Leader> {
         let id = m.current_leader?;
         if id == m.id {
-            return leading(m).map(|_| Leader::Me);
+            return leading(m).filter(|_| self.leads(m)).map(|_| Leader::Me);
         }
         let addr = &m.membership_config.membership().get_node(&id)?.addr;
         // Review M1: a node entry naming this server would forward to itself.
@@ -384,7 +424,7 @@ impl Server {
         }
     }
 
-    /// Records a served `0x55` request (ruling M4c-Q62).
+    /// Records an accepted request of a leader (rulings M4c-Q62, M5-Q9).
     pub(crate) fn contact(&self) {
         *self
             .0
@@ -393,24 +433,100 @@ impl Server {
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     }
 
-    /// `KnownLeader` and `LastContact` in nanoseconds for a read answered here (ruling
-    /// M4c-Q62): 0 on the leader, else the time since the last served `0x55` request, 0 before
-    /// any.
+    /// `KnownLeader` and `LastContact` in nanoseconds for a read answered here (rulings M4c-Q62,
+    /// M5-Q9): 0 on the leader, else the time since the last accepted request of a leader, 0
+    /// before any. Before any it knows no leader either: openraft names the one it stored before
+    /// the restart. A leader without its quorum ([`Server::leads`]) knows none, and counts from
+    /// the last answer of a quorum.
     pub(crate) fn contact_meta(&self) -> (bool, i64) {
-        let (known, leads) = {
-            let m = self.0.raft.metrics();
-            let m = m.borrow();
-            (m.current_leader.is_some(), m.state == ServerState::Leader)
-        };
-        let last = *self
-            .0
-            .last_contact
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let since = match last {
-            Some(t) if !leads => i64::try_from(t.elapsed().as_nanos()).unwrap_or(i64::MAX),
-            _ => 0,
-        };
-        (known, since)
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        let (leads, age) = self.heard(&m);
+        if leads {
+            return (true, 0);
+        }
+        let follows = m.state != ServerState::Leader && m.current_leader.is_some();
+        let nanos = |d: Duration| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX);
+        (follows && age.is_some(), age.map_or(0, nanos))
+    }
+}
+
+/// When a quorum last answered this server as the leader. openraft gives the age of that answer
+/// only as it is when it publishes its metrics, up to a tick ago, or longer when its core stalls
+/// (ruling M5-Q38).
+pub(crate) struct QuorumAck(Mutex<Looks>);
+
+struct Looks {
+    metrics: watch::Receiver<RaftMetrics<u128, BasicNode>>,
+    /// The last look at the metrics.
+    last: Instant,
+    /// When the quorum answered, at the latest.
+    answered: Option<Instant>,
+}
+
+impl QuorumAck {
+    pub(crate) fn new(metrics: watch::Receiver<RaftMetrics<u128, BasicNode>>) -> Self {
+        Self(Mutex::new(Looks {
+            metrics,
+            last: Instant::now(),
+            answered: None,
+        }))
+    }
+
+    /// The age of the last answer now, `None` when `m` knows none. `m` is borrowed from the
+    /// metrics, so nothing newer is published meanwhile. Called for each publication.
+    ///
+    /// Nobody knows when a publication came that is new here: when the core stalls, the task that
+    /// watches the metrics can be stuck behind it. It came after the last look, so that counts.
+    /// The age is then never too low, and on a healthy leader a tick too high; after a long gap it
+    /// is right again with the next publication.
+    pub(crate) fn age(&self, m: &RaftMetrics<u128, BasicNode>) -> Option<Duration> {
+        let mut looks = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // An error means that Raft stopped: nothing new comes.
+        if looks.metrics.has_changed().unwrap_or(false) {
+            looks.metrics.mark_unchanged();
+            // openraft rounds down.
+            let ago = m
+                .millis_since_quorum_ack
+                .map(|ms| Duration::from_millis(ms + 1));
+            looks.answered = ago.and_then(|ago| looks.last.checked_sub(ago));
+        }
+        looks.last = Instant::now();
+        looks.answered.map(|at| at.elapsed())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // req: WIRE-004, ARC-7
+    #[tokio::test(start_paused = true)]
+    async fn a_late_look_at_the_metrics_makes_no_answer_younger() {
+        const TICK: Duration = Duration::from_millis(150);
+        let (metrics, rx) = watch::channel(RaftMetrics::new_initial(1));
+        let ack = QuorumAck::new(rx);
+        let publish = |ms| metrics.send_modify(|m| m.millis_since_quorum_ack = ms);
+        let age = || ack.age(&metrics.borrow());
+        // A server that has just started, then elected.
+        publish(None);
+        assert_eq!(age(), None);
+        // A healthy leader is at most a tick ahead of its time, however long it is idle.
+        for _ in 0..100 {
+            tokio::time::sleep(TICK).await;
+            publish(Some(3));
+            let age = age().unwrap();
+            assert!(age >= Duration::from_millis(3) && age < 2 * TICK, "{age:?}");
+        }
+        // ruling: M5-Q38: one more publication, then the core stalls, and nobody looks meanwhile.
+        for stall in [Duration::from_secs(1), Duration::from_secs(5)] {
+            publish(Some(3));
+            tokio::time::sleep(stall).await;
+            assert!(age().unwrap() >= stall, "{:?}", age());
+            // The next one is seen in time again.
+            tokio::time::sleep(TICK).await;
+            publish(Some(3));
+            assert!(age().unwrap() < 2 * TICK, "{:?}", age());
+        }
     }
 }

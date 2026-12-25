@@ -3,3 +3,6 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-print-in-tests = true
+disallowed-methods = [
+    { path = "axum::Router::route", reason = "without `unsu_http::conventions::route` a route lacks the method check, the standard headers and the parsed query" },
+]
