@@ -96,6 +96,33 @@ fn collect(mut from: impl std::io::Read + Send + 'static) -> Arc<Mutex<Vec<u8>>>
     all
 }
 
+/// The fields of each TCP socket of this host (`proc_net_tcp(5)`, Linux).
+fn tcp_sockets() -> Vec<Vec<String>> {
+    let tables = ["/proc/net/tcp", "/proc/net/tcp6"];
+    let tables = tables.map(|t| fs::read_to_string(t).unwrap_or_default());
+    let lines = tables.iter().flat_map(|t| t.lines().skip(1));
+    let fields = |l: &str| l.split_whitespace().map(str::to_owned).collect();
+    lines.map(fields).collect()
+}
+
+/// Waits until the other end has read all that was sent on `io`.
+fn wait_read(io: &TcpStream) {
+    let (ours, theirs) = (io.local_addr().unwrap(), io.peer_addr().unwrap());
+    let port = |a: std::net::SocketAddr| format!(":{:04X}", a.port());
+    // The bytes that wait at the end `at`: those to be acknowledged, and those to be read.
+    let waiting = |at, to| {
+        let mut sockets = tcp_sockets().into_iter();
+        let found = sockets.find(|s| s[1].ends_with(&port(at)) && s[2].ends_with(&port(to)));
+        found.map(|s| s[4].clone()).unwrap_or_default()
+    };
+    wait_until("the bytes to arrive", BOUND, || {
+        waiting(ours, theirs).starts_with("00000000:")
+    });
+    wait_until("the other end to read", BOUND, || {
+        waiting(theirs, ours).ends_with(":00000000")
+    });
+}
+
 fn wait_until(what: &str, bound: Duration, mut cond: impl FnMut() -> bool) {
     let end = Instant::now() + bound;
     while !cond() {
@@ -194,14 +221,8 @@ impl Agent {
         let fds = fs::read_dir(format!("/proc/{}/fd", self.child.id())).unwrap();
         let links = fds.filter_map(|fd| fs::read_link(fd.unwrap().path()).ok());
         let own: Vec<String> = links.map(|l| l.display().to_string()).collect();
-        let tables = ["/proc/net/tcp", "/proc/net/tcp6"];
-        let tables = tables.map(|t| fs::read_to_string(t).unwrap_or_default());
-        let sockets = tables.iter().flat_map(|t| t.lines().skip(1));
-        let listens = |line: &&str| {
-            let fields: Vec<_> = line.split_whitespace().collect();
-            fields[3] == "0A" && own.contains(&format!("socket:[{}]", fields[9]))
-        };
-        sockets.filter(listens).count()
+        let listens = |s: &Vec<String>| s[3] == "0A" && own.contains(&format!("socket:[{}]", s[9]));
+        tcp_sockets().iter().filter(|s| listens(s)).count()
     }
 
     /// Calls `method` until it is served.
@@ -980,8 +1001,7 @@ fn sigterm_with_a_blocked_read_ends_the_agent() {
         .unwrap();
     let early = std::io::Read::read(&mut io, &mut [0]);
     assert_eq!(early.unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
-    // One more on another connection, so the agent has seen to this one.
-    http::get(&agent.http_addr(), "/v1/kv/k");
+    wait_read(&io);
 
     let begun = Instant::now();
     agent.signal(Signal::SIGTERM);
@@ -1005,7 +1025,8 @@ fn a_second_signal_does_not_wait_for_a_request() {
     // Half a header has 5 s at the stop of the API (ruling M5-Q15).
     let mut half = TcpStream::connect(agent.http_addr()).unwrap();
     std::io::Write::write_all(&mut half, b"GET / HTTP/1.1\r\n").unwrap();
-    http::get(&agent.http_addr(), "/v1/status/leader");
+    // One that it has not read yet is closed at once.
+    wait_read(&half);
     agent.signal(Signal::SIGTERM);
     wait_until("the stop", BOUND, || agent.has("leaving=\"no\""));
     let at = Instant::now();
