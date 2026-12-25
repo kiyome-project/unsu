@@ -1710,7 +1710,10 @@ def f11_discovery():
 @item
 def f20_raw():
     """The bytes of an answer as sent, one short and one long body, each on a connection of its own; read to the close or 1 s."""
-    put("/v1/kv/long", b"y" * 3000)
+    try:
+        put("/v1/kv/long", b"y" * 3000)
+    except EOFError as e:  # a configured Content-Length above the body
+        print(f"  PUT /v1/kv/long: the body ends after {e} bytes")
     for req in ("GET /v1/status/leader", "GET /v1/kv/none", "GET /v1/kv/long", "GET /v1/nope", "PUT /v1/session/destroy/x"):
         s = socket.create_connection((S1, 8500), 10)
         s.sendall(f"{req} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n".encode())
@@ -1807,6 +1810,37 @@ def f17_header(limit="180"):
     sid = s.open()
     s.send(sid, head + body)
     print(f"  300 streams stalled after 1 byte, then a call on a 301st: {reply(s, sid)}; events {[x for _, x in s.events][:3]}")
+
+
+@item
+def f17_split():
+    """Header and body each finish within 5 s of their own start, but not of the first byte."""
+    from rpc_probe import DC, Session, enc
+
+    head = enc({"Seq": 1, "ServiceMethod": "Status.Leader"})
+    body = enc({"Datacenter": DC})
+    for label, parts in (
+        ("header in two parts 3 s apart, no body", [(0, head[:1]), (3, head[1:])]),
+        ("header in two parts 3 s apart, the body 3 s later", [(0, head[:1]), (3, head[1:]), (6, body)]),
+        ("header in two parts 3 s apart, the body 3 s later in two parts 1 s apart", [(0, head[:1]), (3, head[1:]), (6, body[:1]), (7, body[1:])]),
+        ("header in two parts 4 s apart with half the body, the rest 4 s later", [(0, head[:1]), (4, head[1:] + body[:5]), (8, body[5:])]),
+    ):
+        s = Session(S1)
+        sid = s.open()
+        t0 = time.monotonic()
+        for at, part in parts:
+            while time.monotonic() - t0 < at and not s.stream_end(sid):
+                time.sleep(0.02)
+            if s.stream_end(sid):
+                break
+            s.send(sid, part)
+        while not s.stream_end(sid) and time.monotonic() - t0 < 12 and not (len(parts) > 2 and time.monotonic() - t0 > parts[-1][0] + 0.5):
+            time.sleep(0.02)
+        if s.stream_end(sid):
+            print(f"  {label}: stream ended {time.monotonic() - t0:.1f} s after the first byte")
+        else:
+            h = s.read_value(sid, 2)
+            print(f"  {label}: {'answered' if h else 'no answer'} {json.dumps(h)}")
 
 
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------

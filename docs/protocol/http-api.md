@@ -513,7 +513,8 @@ So the ecosystem inventory is **one route**: `PUT /v1/internal/service-virtual-i
 | Route | Method | Answer |
 |---|---|---|
 | `/v1/internal/service-virtual-ip` | PUT `{}` | 200 `{"Found":false,"UnassignedFrom":null}`; GET is 405 `Allow: OPTIONS,PUT` |
-| any other `/v1/internal/<name>` (for example `/v1/internal/nope`) | GET, PUT | 404 `Invalid URL path: not a recognized HTTP API endpoint` (3.6) |
+| `/v1/internal/rpc/methods` | GET | 200, a JSON list of 124 RPC method names (`feature-delta.md` section 4; again in M5 task 1) |
+| other names, tried: `/v1/internal/nope` | GET, PUT | 404 `Invalid URL path: not a recognized HTTP API endpoint` (3.6) |
 
 ### 8.3 Decision for unsu (OQ-09, API-010)
 
@@ -522,8 +523,8 @@ So the ecosystem inventory is **one route**: `PUT /v1/internal/service-virtual-i
 
 ### 8.4 Open
 
-- *open:* `PUT /v1/internal/service-virtual-ip` with a populated body (`ManualVIPs`), a malformed body and an empty body were not probed.
-- *open:* Other internal route names that the reference serves are not inventoried. No permitted source names them, and per 8.3 they answer 404 in unsu.
+- *closed:* `PUT /v1/internal/service-virtual-ip` with a populated, a malformed and an empty body: 9.16.
+- *open:* Other internal route names that the reference serves are not inventoried. One is known besides the route of 8.1: `rpc/methods` (8.2). No permitted source names others, and per 8.3 they answer 404 in unsu.
 - *open:* ecosystem tools not in the task list (consul-esm, consul-replicate, consul-api-gateway, consul-dataplane, `consul` CLI itself, Nomad) were not searched. Consul's own agents (BUSL) were not read.
 - *open:* whether the licences hold at other tags of the four repositories (only the tags above were opened).
 
@@ -932,3 +933,17 @@ The metadata are the body keys `Index`, `LastContact`, `KnownLeader`, `Consisten
 - An unknown KV verb does not make a transaction a write; an unknown verb of the other kinds does.
 - `?stale`, `?consistent`, `?cached`, `index` and `wait` change nothing on a server that leads.
 - A 409 names every failing operation, not only the first (`OpIndex` 0 and 1 for two missing keys). An empty `Verb` is `unknown KV operation: `.
+
+### 9.16 `PUT /v1/internal/service-virtual-ip` [`f15`]
+
+The body names a service and its manual virtual IPs. `UnassignedFrom` is `null` unless an address was taken from another service.
+
+| Body | Answer |
+|---|---|
+| `{}`, `null`, `Service` empty or unknown, a service without a proxy, with or without `ManualVIPs` | 200, `Found` false |
+| a service that a `connect-proxy` names as its destination; the same again, with `ManualVIPs` absent, `[]`, one IPv4 or IPv6 address | 200, `Found` **true** |
+| a service registered as Connect-native, with an address that `web` held | 200, `{"Found":true,"UnassignedFrom":[{"ServiceName":{"Name":"web"},"Peer":""}]}` |
+| an address that is none, for a service that is found | 500 `"<nil>" is not a valid ip address` (the text really says `<nil>`) |
+| `ManualVIPs` not a list, an unknown key, malformed or empty | 400 `Request decode failed: ...` as in 9.14 |
+
+`GET` and `POST` are 405, `Allow: OPTIONS,PUT`. The rest of the body rules is in 9.14.

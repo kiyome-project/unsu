@@ -43,6 +43,8 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
   f15            /v1/internal/service-virtual-ip
   f16            SIGTERM with requests open. Differs: all times, and which 500 a write gets during the leave
   f17            port 8300: requests that stall; serf_lan on another address than bind_addr
-  f18            UNSU_BIN=<file>: a 2.1.1 client agent against an unsu server
+  f17-split      the same port: whether header and body share one deadline
+  f18            UNSU_BIN=<file>: a 2.1.1 client agent against an unsu server; the logs are of the `unsu v0.1.0` built on
+                 2026-12-25 for the M4 mixed-cluster tests, sha256 b5f044fd22127f95d03ae66036ecac17fd1e3f95199a341f71dcf697ac860f4c
   f20            http_config, client_addr, addresses, ports.http
   f20-more       address lists, [::1], response_headers that name framing headers

@@ -1,0 +1,111 @@
+# item f18, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+unsu: unsu v0.1.0 Compatible with Consul 2.1.1 
+=== one unsu server and a 2.1.1 client agent with use_streaming_backend = false
+  DebugConfig: UseStreamingBackend False
+  register web-1 through the client agent: 200 true
+  GET /v1/health/service/web                                                 200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?stale                                           200 after 0.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?consistent                                      200 after 0.0 s | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?cached                                          200 after 0.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?cached                                          200 after 0.0 s | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?passing                                         200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?index=1&wait=2s                                 200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?cached&index=1&wait=2s                          200 after 0.0 s | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/checks/web                                                  200 after 0.1 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["c-web-1"]
+  GET /v1/health/node/n                                                      200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["c-web-1"]
+  GET /v1/health/state/any                                                   200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["serfHealth", "c-web-1", "serfHealth"]
+  GET /v1/health/connect/web                                                 200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    []
+  GET /v1/catalog/service/web                                                200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    [null]
+  GET /v1/health/service/web                                                 200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?index=7&wait=20s (woken by a write after 2 s)   200 after 2.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1", "web-2"]
+    answered -0.0 s after the write
+  GET /v1/health/service/web                                                 200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1", "web-2"]
+  GET /v1/health/service/web?index=8&wait=20s&cached (woken by a write after 2 s) 200 after 2.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1", "web-2", "web-3"]
+    answered 0.0 s after the write
+  GET /v1/health/service/web?index=9&wait=3s (no write)                      200 after 3.1 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1", "web-2", "web-3"]
+  a service of the client agent: 200
+  GET /v1/health/service/local                                               200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["local"]
+  the client agent's WARN and ERROR lines:
+      3 [WARN]  agent.router.manager: No servers available
+      1 [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+      1 [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+      1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+=== one unsu server and a 2.1.1 client agent with use_streaming_backend = true
+  DebugConfig: UseStreamingBackend True
+  register web-1 through the client agent: 200 true
+  GET /v1/health/service/web                                                 200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?stale                                           200 after 0.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?consistent                                      200 after 0.0 s | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?cached                                          500 after 0.0 s | 
+    unknown method /subscribe.StateChangeSubscription/Subscribe
+  GET /v1/health/service/web?cached                                          500 after 0.2 s | 
+    unknown method /subscribe.StateChangeSubscription/Subscribe
+  GET /v1/health/service/web?passing                                         200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?index=1&wait=2s                                 500 after 0.6 s | 
+    unknown method /subscribe.StateChangeSubscription/Subscribe
+  GET /v1/health/service/web?cached&index=1&wait=2s                          500 after 1.6 s | 
+    unknown method /subscribe.StateChangeSubscription/Subscribe
+  GET /v1/health/checks/web                                                  200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["c-web-1"]
+  GET /v1/health/node/n                                                      200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["c-web-1"]
+  GET /v1/health/state/any                                                   200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["serfHealth", "c-web-1", "serfHealth"]
+  GET /v1/health/connect/web                                                 200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    []
+  GET /v1/catalog/service/web                                                200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    [null]
+  GET /v1/health/service/web                                                 200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1"]
+  GET /v1/health/service/web?index=7&wait=20s (woken by a write after 2 s)   500 after 2.4 s | 
+    unknown method /subscribe.StateChangeSubscription/Subscribe
+    answered 0.4 s after the write
+  GET /v1/health/service/web                                                 200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["web-1", "web-2"]
+  GET /v1/health/service/web?index=8&wait=20s&cached (woken by a write after 2 s) 500 after 5.5 s | 
+    unknown method /subscribe.StateChangeSubscription/Subscribe
+    answered 3.5 s after the write
+  GET /v1/health/service/web?index=9&wait=3s (no write)                      200 after 3.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+    []
+  a service of the client agent: 200
+  GET /v1/health/service/local                                               200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+    ["local"]
+  the client agent's WARN and ERROR lines:
+      3 [WARN]  agent.router.manager: No servers available
+      2 [ERROR] agent.http: Request error: method=GET url=/v1/health/service/web?cached from=PROBE error="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe"
+      1 [WARN]  agent: failed to refresh client feature gates: error="No known Consul servers"
+      1 [WARN]  agent: failed to fetch initial client feature gates: error="No known Consul servers"
+      1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe" failure_count=7 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = un
+      1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe" failure_count=6 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = un
+      1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe" failure_count=5 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = un
+      1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe" failure_count=4 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = un
+      1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe" failure_count=3 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = un
+      1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe" failure_count=2 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = un
+      1 [ERROR] agent.rpcclient.health: subscribe call failed: err="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe" failure_count=1 key=web topic=ServiceHealth error="rpc error: code = Unimplemented desc = un
+      1 [ERROR] agent.http: Request error: method=GET url="/v1/health/service/web?index=8&wait=20s&cached" from=PROBE error="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe"
+      1 [ERROR] agent.http: Request error: method=GET url="/v1/health/service/web?index=7&wait=20s" from=PROBE error="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe"
+      1 [ERROR] agent.http: Request error: method=GET url="/v1/health/service/web?index=1&wait=2s" from=PROBE error="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe"
+      1 [ERROR] agent.http: Request error: method=GET url="/v1/health/service/web?cached&index=1&wait=2s" from=PROBE error="rpc error: code = Unimplemented desc = unknown method /subscribe.StateChangeSubscription/Subscribe"

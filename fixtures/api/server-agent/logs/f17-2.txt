@@ -1,0 +1,99 @@
+# item f17, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== a request header that stalls, on 0x04
+  1 byte of the header: ended after 5.0 s: stream 1 FIN; another stream of the session: answers
+  half of the header: ended after 5.0 s: stream 1 FIN; another stream of the session: answers
+  all but the last byte of the header: ended after 5.0 s: stream 1 FIN; another stream of the session: answers
+  a header, one byte every 2 s: ended after 5.0 s: stream 1 FIN; another stream of the session: answers
+  nothing on a new stream: stream still open after 180 s; the rest sent: reply {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"} "10.89.22x.11:8300"; another stream of the session: answers
+  a call answered, then 1 byte of the next header: ended after 5.0 s: stream 1 FIN; another stream of the session: answers
+  a call answered, then nothing: stream still open after 180 s; the rest sent: reply {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"} "10.89.22x.11:8300"; another stream of the session: answers
+  a whole header, no body: ended after 5.0 s: stream 1 FIN; another stream of the session: answers
+  a whole header, half of the body: ended after 5.0 s: stream 1 FIN; another stream of the session: answers
+  a body, one byte every 2 s: ended after 5.0 s: stream 1 FIN; another stream of the session: answers
+  1 byte of the header, the rest after 60 s: ended after 5.0 s: stream 1 FIN; another stream of the session: answers
+  300 streams stalled after 1 byte, then a call on a 301st: reply {"Error": "", "Seq": 1, "ServiceMethod": "Status.Leader"} "10.89.22x.11:8300"; events ['stream 515 RST', 'stream 517 RST', 'stream 519 RST']
+== its log
+      3 [ERROR] agent.server.rpc: RPC error: conn=from=PROBE error="i/o deadline reached"
+      6 [ERROR] agent.server.rpc: RPC error: conn=from=PROBE error="rpc: server cannot decode request: i/o deadline reached"
+== s1 and s2 with bind_addr A, serf_lan B (A in the first network, B in the second)
+  s1           Cluster Addr: 10.89.22x.11 (LAN: 8301, WAN: 8302)
+  s1 DebugConfig {'AdvertiseAddrLAN': '10.89.22x.11', 'AdvertiseAddrWAN': '10.89.22x.11', 'BindAddr': '10.89.22x.11', 'RPCAdvertiseAddr': 'tcp://10.89.22x.11:8300', 'RPCBindAddr': 'tcp://10.89.22x.11:8300', 'SerfAdvertiseAddrLAN': 'tcp://10.89.22x.11:8301', 'SerfAdvertiseAddrWAN': 'tcp://10.89.22x.11:8302', 'SerfBindAddrLAN': 'tcp://10.89.21x.11:8301', 'SerfBindAddrWAN': 'tcp://10.89.22x.11:8302'}
+  s1 Member Addr 10.89.22x.11 Port 8301 {'id': '00000000-0000-4000-8000-000000000001', 'port': '8300'} True
+  s1 listens on: tcp 10.89.21x.11:8301,tcp 10.89.22x.11:8300,tcp 10.89.22x.11:8302,udp 10.89.21x.11:8301,udp 10.89.22x.11:8302,
+  Node Address Status Type Build Protocol DC Partition Segment
+  server-1 10.89.22x.11:8301 alive server 2.1.1 2 unsu-ref default <all>
+  server-2 10.89.22x.12:8301 failed server 2.1.1 2 unsu-ref default <all>
+  wan: Node Address Status Type Build Protocol DC Partition Segment
+  wan: server-1.unsu-ref 10.89.22x.11:8302 alive server 2.1.1 2 unsu-ref default <all>
+  wan: server-2.unsu-ref 10.89.22x.12:8302 alive server 2.1.1 2 unsu-ref default <all>
+  Node ID Address State Voter RaftProtocol Commit Index Trails Leader By
+  server-1 00000000-0000-4000-8000-000000000001 10.89.22x.11:8300 leader true 3 19 -
+  server-2 00000000-0000-4000-8000-000000000002 10.89.22x.12:8300 follower true 3 19 N commits
+  catalog server-1 10.89.22x.11 {'lan': '10.89.22x.11', 'lan_ipv4': '10.89.22x.11', 'wan': '10.89.22x.11', 'wan_ipv4': '10.89.22x.11'}
+== s1 and s2 with bind_addr A, serf_lan B, joined at A (A in the first network, B in the second)
+  s1           Cluster Addr: 10.89.22x.11 (LAN: 8301, WAN: 8302)
+  s1 DebugConfig {'AdvertiseAddrLAN': '10.89.22x.11', 'AdvertiseAddrWAN': '10.89.22x.11', 'BindAddr': '10.89.22x.11', 'RPCAdvertiseAddr': 'tcp://10.89.22x.11:8300', 'RPCBindAddr': 'tcp://10.89.22x.11:8300', 'SerfAdvertiseAddrLAN': 'tcp://10.89.22x.11:8301', 'SerfAdvertiseAddrWAN': 'tcp://10.89.22x.11:8302', 'SerfBindAddrLAN': 'tcp://10.89.21x.11:8301', 'SerfBindAddrWAN': 'tcp://10.89.22x.11:8302'}
+  s1 Member Addr 10.89.22x.11 Port 8301 {'id': '00000000-0000-4000-8000-000000000001', 'port': '8300'} True
+  s1 listens on: tcp 10.89.21x.11:8301,tcp 10.89.22x.11:8300,tcp 10.89.22x.11:8302,udp 10.89.21x.11:8301,udp 10.89.22x.11:8302,
+  Node Address Status Type Build Protocol DC Partition Segment
+  server-1 10.89.22x.11:8301 alive server 2.1.1 2 unsu-ref default <all>
+  wan: Node Address Status Type Build Protocol DC Partition Segment
+  wan: server-1.unsu-ref 10.89.22x.11:8302 alive server 2.1.1 2 unsu-ref default <all>
+  Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (No cluster leader)
+  catalog: No cluster leader
+== s1 and s2 with bind_addr A, advertise_addr B, serf_lan B (A in the first network, B in the second)
+  s1           Cluster Addr: 10.89.21x.11 (LAN: 8301, WAN: 8302)
+  s1 DebugConfig {'AdvertiseAddrLAN': '10.89.21x.11', 'AdvertiseAddrWAN': '10.89.21x.11', 'BindAddr': '10.89.22x.11', 'RPCAdvertiseAddr': 'tcp://10.89.21x.11:8300', 'RPCBindAddr': 'tcp://10.89.22x.11:8300', 'SerfAdvertiseAddrLAN': 'tcp://10.89.21x.11:8301', 'SerfAdvertiseAddrWAN': 'tcp://10.89.21x.11:8302', 'SerfBindAddrLAN': 'tcp://10.89.21x.11:8301', 'SerfBindAddrWAN': 'tcp://10.89.22x.11:8302'}
+  s1 Member Addr 10.89.21x.11 Port 8301 {'id': '00000000-0000-4000-8000-000000000001', 'port': '8300'} True
+  s1 listens on: tcp 10.89.21x.11:8301,tcp 10.89.22x.11:8300,tcp 10.89.22x.11:8302,udp 10.89.21x.11:8301,udp 10.89.22x.11:8302,
+  Node Address Status Type Build Protocol DC Partition Segment
+  server-1 10.89.21x.11:8301 alive server 2.1.1 2 unsu-ref default <all>
+  server-2 10.89.21x.12:8301 alive server 2.1.1 2 unsu-ref default <all>
+  wan: Node Address Status Type Build Protocol DC Partition Segment
+  wan: server-1.unsu-ref 10.89.21x.11:8302 alive server 2.1.1 2 unsu-ref default <all>
+  Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (No cluster leader)
+  catalog: No cluster leader
+== s1 and s2 with bind_addr A, serf_lan 0.0.0.0 (A in the first network, B in the second)
+  s1           Cluster Addr: 10.89.22x.11 (LAN: 8301, WAN: 8302)
+  s1 DebugConfig {'AdvertiseAddrLAN': '10.89.22x.11', 'AdvertiseAddrWAN': '10.89.22x.11', 'BindAddr': '10.89.22x.11', 'RPCAdvertiseAddr': 'tcp://10.89.22x.11:8300', 'RPCBindAddr': 'tcp://10.89.22x.11:8300', 'SerfAdvertiseAddrLAN': 'tcp://10.89.22x.11:8301', 'SerfAdvertiseAddrWAN': 'tcp://10.89.22x.11:8302', 'SerfBindAddrLAN': 'tcp://0.0.0.0:8301', 'SerfBindAddrWAN': 'tcp://10.89.22x.11:8302'}
+  s1 Member Addr 10.89.22x.11 Port 8301 {'id': '00000000-0000-4000-8000-000000000001', 'port': '8300'} True
+  s1 listens on: tcp 10.89.22x.11:8300,tcp 10.89.22x.11:8302,tcp :::8301,udp 10.89.22x.11:8302,udp :::8301,
+  Node Address Status Type Build Protocol DC Partition Segment
+  server-1 10.89.22x.11:8301 alive server 2.1.1 2 unsu-ref default <all>
+  server-2 10.89.22x.12:8301 alive server 2.1.1 2 unsu-ref default <all>
+  wan: Node Address Status Type Build Protocol DC Partition Segment
+  wan: server-1.unsu-ref 10.89.22x.11:8302 alive server 2.1.1 2 unsu-ref default <all>
+  wan: server-2.unsu-ref 10.89.22x.12:8302 alive server 2.1.1 2 unsu-ref default <all>
+  Node ID Address State Voter RaftProtocol Commit Index Trails Leader By
+  server-1 00000000-0000-4000-8000-000000000001 10.89.22x.11:8300 leader true 3 23 -
+  server-2 00000000-0000-4000-8000-000000000002 10.89.22x.12:8300 follower true 3 23 N commits
+  catalog server-1 10.89.22x.11 {'lan': '10.89.22x.11', 'lan_ipv4': '10.89.22x.11', 'wan': '10.89.22x.11', 'wan_ipv4': '10.89.22x.11'}
+  catalog server-2 10.89.22x.12 {'lan': '10.89.22x.12', 'lan_ipv4': '10.89.22x.12', 'wan': '10.89.22x.12', 'wan_ipv4': '10.89.22x.12'}
+== s1 and s2 with bind_addr 0.0.0.0, advertise_addr A, serf_lan B (A in the first network, B in the second)
+  s1           Cluster Addr: 10.89.22x.11 (LAN: 8301, WAN: 8302)
+  s1 DebugConfig {'AdvertiseAddrLAN': '10.89.22x.11', 'AdvertiseAddrWAN': '10.89.22x.11', 'BindAddr': '0.0.0.0', 'RPCAdvertiseAddr': 'tcp://10.89.22x.11:8300', 'RPCBindAddr': 'tcp://0.0.0.0:8300', 'SerfAdvertiseAddrLAN': 'tcp://10.89.22x.11:8301', 'SerfAdvertiseAddrWAN': 'tcp://10.89.22x.11:8302', 'SerfBindAddrLAN': 'tcp://10.89.21x.11:8301', 'SerfBindAddrWAN': 'tcp://0.0.0.0:8302'}
+  s1 Member Addr 10.89.22x.11 Port 8301 {'id': '00000000-0000-4000-8000-000000000001', 'port': '8300'} True
+  s1 listens on: tcp 10.89.21x.11:8301,tcp :::8300,tcp :::8302,udp 10.89.21x.11:8301,udp :::8302,
+  Node Address Status Type Build Protocol DC Partition Segment
+  server-1 10.89.22x.11:8301 alive server 2.1.1 2 unsu-ref default <all>
+  server-2 10.89.22x.12:8301 failed server 2.1.1 2 unsu-ref default <all>
+  wan: Node Address Status Type Build Protocol DC Partition Segment
+  wan: server-1.unsu-ref 10.89.22x.11:8302 alive server 2.1.1 2 unsu-ref default <all>
+  wan: server-2.unsu-ref 10.89.22x.12:8302 alive server 2.1.1 2 unsu-ref default <all>
+  Error getting peers: Failed to retrieve raft configuration: Unexpected response code: 500 (Raft leader not found in server lookup mapping)
+  catalog: Raft leader not found in server lookup mapping
+== s1 and s2 with bind_addr A, serf_wan B (A in the first network, B in the second)
+  s1           Cluster Addr: 10.89.22x.11 (LAN: 8301, WAN: 8302)
+  s1 DebugConfig {'AdvertiseAddrLAN': '10.89.22x.11', 'AdvertiseAddrWAN': '10.89.22x.11', 'BindAddr': '10.89.22x.11', 'RPCAdvertiseAddr': 'tcp://10.89.22x.11:8300', 'RPCBindAddr': 'tcp://10.89.22x.11:8300', 'SerfAdvertiseAddrLAN': 'tcp://10.89.22x.11:8301', 'SerfAdvertiseAddrWAN': 'tcp://10.89.22x.11:8302', 'SerfBindAddrLAN': 'tcp://10.89.22x.11:8301', 'SerfBindAddrWAN': 'tcp://10.89.21x.11:8302'}
+  s1 Member Addr 10.89.22x.11 Port 8301 {'id': '00000000-0000-4000-8000-000000000001', 'port': '8300'} True
+  s1 listens on: tcp 10.89.21x.11:8302,tcp 10.89.22x.11:8300,tcp 10.89.22x.11:8301,udp 10.89.21x.11:8302,udp 10.89.22x.11:8301,
+  Node Address Status Type Build Protocol DC Partition Segment
+  server-1 10.89.22x.11:8301 alive server 2.1.1 2 unsu-ref default <all>
+  server-2 10.89.22x.12:8301 alive server 2.1.1 2 unsu-ref default <all>
+  wan: Node Address Status Type Build Protocol DC Partition Segment
+  wan: server-1.unsu-ref 10.89.22x.11:8302 alive server 2.1.1 2 unsu-ref default <all>
+  Node ID Address State Voter RaftProtocol Commit Index Trails Leader By
+  server-1 00000000-0000-4000-8000-000000000001 10.89.22x.11:8300 leader true 3 23 -
+  server-2 00000000-0000-4000-8000-000000000002 10.89.22x.12:8300 follower true 3 23 N commits
+  catalog server-1 10.89.22x.11 {'lan': '10.89.22x.11', 'lan_ipv4': '10.89.22x.11', 'wan': '10.89.22x.11', 'wan_ipv4': '10.89.22x.11'}
+  catalog server-2 10.89.22x.12 {'lan': '10.89.22x.12', 'lan_ipv4': '10.89.22x.12', 'wan': '10.89.22x.12', 'wan_ipv4': '10.89.22x.12'}
