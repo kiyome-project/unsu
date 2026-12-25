@@ -25,6 +25,8 @@ impl Server {
     ) -> Result<T, String> {
         let method = request.method();
         let body = request.encode().map_err(|e| e.text)?;
+        // Not kept beside its copy for the whole of a blocking read.
+        drop(request);
         // The element budget of a request body (ruling M4c-Q21), as the RPC port applies it.
         let request = decode_request(method, &body).map_err(|e| e.text)?;
         let reply = self.handle(request, Body::new(body), client, false).await;
