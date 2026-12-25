@@ -305,9 +305,9 @@ fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
     )))
 }
 
-/// What the operator of a server with `cfg` should know at its start: which of its RPC and gossip
-/// ports any host can use (WIRE-006, SEC-002; the accepted risks in the crate docs), and which
-/// gossip pool does not listen where it is announced.
+/// What the operator of a server with `cfg` should know at its start: which of its RPC, gossip and
+/// API ports any host can use (WIRE-006, SEC-002, M5-Q29; the accepted risks in the crate docs),
+/// and which gossip pool does not listen where it is announced.
 #[must_use]
 pub fn start_warnings(cfg: &Config) -> Vec<String> {
     let mut all = Vec::new();
@@ -361,6 +361,34 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
                  the pool, as a server too"
             ));
         }
+    }
+    // ruling: M5-Q29
+    let (ports, addrs) = (&cfg.ports, &cfg.addresses);
+    for (api, port, ips, verified) in [
+        ("HTTP", ports.http, &addrs.http, false),
+        (
+            "HTTPS",
+            ports.https,
+            &addrs.https,
+            cfg.tls.https.verify_incoming,
+        ),
+    ] {
+        let ips = ips.iter().filter(|ip| port > 0 && open(**ip));
+        let ips: Vec<String> = ips.map(ToString::to_string).collect();
+        if ips.is_empty() {
+            continue;
+        }
+        let who = if verified {
+            "any client with a certificate of the CA"
+        } else {
+            "any host that reaches it"
+        };
+        // unsu text
+        all.push(format!(
+            "the {api} API listens on {}, and unsu has no ACLs yet: {who} can read and write all \
+             data",
+            ips.join(", ")
+        ));
     }
     all
 }

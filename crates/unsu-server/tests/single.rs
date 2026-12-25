@@ -1414,6 +1414,52 @@ fn rpc_open_to_others_warns_on_a_public_bind() {
     }
 }
 
+// req: AGT-001, SEC-010
+#[test]
+fn public_client_addr_warns() {
+    // ruling: M5-Q29
+    let ports = |http: i32, https: i32| format!("ports {{ http = {http}, https = {https} }}");
+    let (on, tls, off, zero) = (
+        ports(8500, 8501),
+        ports(-1, 8501),
+        ports(-1, -1),
+        ports(0, 0),
+    );
+    let any = "client_addr = \"0.0.0.0\"";
+    let verify = "tls { https { verify_incoming = true } }";
+    let (http, https) = ("the HTTP API", "the HTTPS API");
+    let (host, client) = ("any host that reaches it", "any client with a certificate");
+    // The config, and the parts of each warning.
+    let rows: &[(&[&str], &[&[&str]])] = &[
+        (&[], &[]),
+        (&["client_addr = \"127.0.0.1 ::1\"", &on], &[]),
+        (&["client_addr = \"::ffff:127.0.0.1\""], &[]),
+        (&[any], &[&[http, " 0.0.0.0,", host]]),
+        (&["client_addr = \"::\""], &[&[http, " ::,", host]]),
+        (&[any, &off], &[]),
+        (&[any, &zero], &[]),
+        (&[any, &tls], &[&[https, " 0.0.0.0,", host]]),
+        (&[any, &on], &[&[http, host], &[https, host]]),
+        (&[any, &on, verify], &[&[http, host], &[https, client]]),
+        // Of a list only what others reach, and `addresses` counts over `client_addr`.
+        (
+            &["addresses { http = \"127.0.0.1 192.0.2.1 192.0.2.2\" }"],
+            &[&[http, " 192.0.2.1, 192.0.2.2,"]],
+        ),
+        (&[any, "addresses { http = \"127.0.0.1\" }"], &[]),
+    ];
+    let tmp = tempfile::tempdir().unwrap();
+    for (hcl, want) in rows {
+        let mut got = start_warnings(&config(tmp.path(), "", &hcl.join("\n")));
+        got.retain(|w| w.contains(" API "));
+        assert_eq!(got.len(), want.len(), "{hcl:?}: {got:?}");
+        for (line, parts) in got.iter().zip(*want) {
+            assert!(parts.iter().all(|p| line.contains(p)), "{parts:?}: {line}");
+            assert!(line.contains("can read and write all data"), "{line}");
+        }
+    }
+}
+
 // req: AGT-001
 #[test]
 fn a_gossip_pool_that_is_not_where_it_is_announced_warns() {

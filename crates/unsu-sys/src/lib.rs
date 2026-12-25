@@ -28,6 +28,14 @@ pub fn receive_buffer(socket: &impl AsFd, bytes: usize) -> io::Result<()> {
     Ok(setsockopt(socket, sockopt::RcvBuf, &bytes)?)
 }
 
+/// Keeps the IPv6 `socket` from taking IPv4 connections too. Before it is bound.
+///
+/// # Errors
+/// When the system refuses.
+pub fn v6_only(socket: &impl AsFd) -> io::Result<()> {
+    Ok(setsockopt(socket, sockopt::Ipv6V6Only, &true)?)
+}
+
 /// Raises this process's limit of open files, sockets included, to the most it may have.
 ///
 /// # Errors
@@ -67,7 +75,7 @@ fn private(addrs: impl Iterator<Item = (bool, Ipv4Addr)>) -> Vec<Ipv4Addr> {
 mod tests {
     use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
-    use nix::sys::socket::{SockaddrStorage, getsockopt};
+    use nix::sys::socket::{AddressFamily, SockFlag, SockType, SockaddrStorage, getsockopt};
 
     use super::*;
 
@@ -117,6 +125,17 @@ mod tests {
             // Linux doubles it for its own bookkeeping.
             assert_eq!(getsockopt(&socket, sockopt::RcvBuf).unwrap(), 2 * bytes);
         }
+    }
+
+    // req: AGT-001
+    #[test]
+    fn an_ipv6_socket_can_leave_ipv4_alone() {
+        let (v6, tcp) = (AddressFamily::Inet6, SockType::Stream);
+        let socket = nix::sys::socket::socket(v6, tcp, SockFlag::empty(), None).unwrap();
+        // Else a host whose own default it is would show nothing.
+        setsockopt(&socket, sockopt::Ipv6V6Only, &false).unwrap();
+        v6_only(&socket).unwrap();
+        assert!(getsockopt(&socket, sockopt::Ipv6V6Only).unwrap());
     }
 
     // req: ARC-6

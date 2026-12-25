@@ -7,9 +7,10 @@
 //!
 //! # Accepted risks
 //!
-//! The `unsu` binary has only `agent` and `version` yet: the commands that these rows and some
-//! errors and warnings name, `operator raft remove-peer` and `list-peers`, come with M7 and their
-//! HTTP routes with M5; until then only the RPC methods behind them serve.
+//! The `unsu` binary has only `agent` and `version` yet, and the HTTP API of the agent only reads:
+//! the commands that these rows and some errors and warnings name, `operator raft remove-peer` and
+//! `list-peers`, come with M7 and their HTTP routes later in M5; until then only the RPC methods
+//! behind them serve.
 //!
 //! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
 //!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
@@ -40,6 +41,13 @@
 //!   the `min_quorum` advice below holds only while port 8300 is authenticated. Looped
 //!   `TransferLeader` calls delay the leader's own work (the next row). TLS with
 //!   `verify_incoming` is the defence.
+//! - **Unauthenticated HTTP API** (rulings M5-Q10, Q29, Q39). Until ACLs exist, whoever can connect
+//!   to `ports.http` can use every route, and to `ports.https` whoever has a certificate of the CA,
+//!   or everyone without `tls.https.verify_incoming`. That is only this machine at the default
+//!   `client_addr`; an address that others reach is a start warning. A web page in a browser that
+//!   reaches such an address can read there too, by DNS rebinding. Three client addresses can use up
+//!   the connections of the API at a limit of 1024 open files, but not those of the other ports.
+//!   `docs/operating.md` says what an operator can do.
 //! - **Leadership transfer under load** (rulings M4c-Q139, M4d-Q82, Q87). openraft 0.9.26 has no
 //!   transfer: the leader pauses its heartbeats until another leader shows, for at most 3 ×
 //!   `election_timeout_max` (30 s by default). Client writes still send entries, and
@@ -97,7 +105,8 @@
 //!   answers its streaming health reads (`/v1/health/service/:name` with `?index=` or
 //!   `?cached`) with HTTP 500, and from about 65 s on with HTTP 200 `[]` after the full wait:
 //!   a wrong "no instances". It never falls back to `Health.ServiceNodes`. Go client agents
-//!   must not use unsu servers until Phase 2 serves `Subscribe`.
+//!   beside unsu servers need `use_streaming_backend = false` (`rpc.md` §9.21) until Phase 2
+//!   serves `Subscribe`.
 //! - **Health polls** (ruling M4d-Q53). Every server polls every other Raft member with
 //!   `Status.RaftStats` every 2 s, N × (N − 1) calls per interval. A member that never answers
 //!   costs each server one of 16 call slots for up to 2 s per tick until autopilot removes it,
@@ -307,7 +316,8 @@
 //!   counts against the same write slots and forwarded blocking reads per IP, with these
 //!   differences, which its caller must bound:
 //!   - Nothing bounds the number of calls. On the RPC port the reads served here are bounded too, by
-//!     1024 streams per session times `limits.rpc_max_conns_per_client` (M5-Q13).
+//!     1024 streams per session times `limits.rpc_max_conns_per_client` (M5-Q13). The HTTP API has
+//!     at most one per connection, and bounds those (M5-Q39).
 //!   - The request and the reply are each encoded and decoded once more. A large list takes up to
 //!     about three times its size in memory while it is decoded.
 //!   - What a reply holds until written (the row above) goes when the call returns. The decoded
