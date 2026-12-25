@@ -2,7 +2,7 @@
 //! tags, the timings, the keyring files and the merge checks, and [`Membership`], which runs both
 //! pools and fans the LAN events out to subscribers (ruling M4d-Q15).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -609,6 +609,10 @@ impl<T: Transport> Membership<T> {
                 ));
             }
         };
+        // Both pools' directory once, so one WARN about its owner.
+        for dir in serf_dirs(&lan_cfg, wan.as_ref().map(|(_, cfg)| cfg)) {
+            private_dir(&dir)?;
+        }
         prepare(&mut lan_cfg, encrypt.as_ref(), "LAN")?;
         let mut wan = wan;
         if let Some((_, cfg)) = &mut wan {
@@ -725,16 +729,20 @@ async fn leave<T: Transport>(p: &Pool<T>, name: &str) {
     }
 }
 
-/// Makes the `serf` directory and the first keyring file, then leaves the pool's keys to the
-/// file (rulings M4d-Q12, Q32).
-// shortcut: the keyring and directory I/O blocks the async start path (a few bytes, once);
+/// The directories of the pools' files: `serf/`, mode 0700 (config.md §9.6), unless the options
+/// were built by hand.
+fn serf_dirs(lan: &PoolConfig, wan: Option<&PoolConfig>) -> BTreeSet<PathBuf> {
+    let file = |c: &'_ PoolConfig| c.snapshot_path.clone().or_else(|| c.keyring_path.clone());
+    let files = [Some(lan), wan].into_iter().flatten().filter_map(file);
+    files
+        .filter_map(|f| f.parent().map(Path::to_owned))
+        .collect()
+}
+
+/// Makes the first keyring file, then leaves the pool's keys to the file (rulings M4d-Q12, Q32).
+// shortcut: the keyring I/O blocks the async start path (a few bytes, once);
 // move it into `spawn_blocking` when the files grow or start becomes latency-bound.
 fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(), StartError> {
-    let dir = cfg.snapshot_path.as_deref().or(cfg.keyring_path.as_deref());
-    if let Some(dir) = dir.and_then(Path::parent) {
-        // `serf/`, mode 0700 (config.md §9.6).
-        private_dir(dir)?;
-    }
     let Some(path) = cfg.keyring_path.as_deref() else {
         return Ok(());
     };
@@ -1104,6 +1112,20 @@ mod tests {
         let mut held = names(&ids);
         held.sort();
         assert_eq!(held, vec!["s2".to_owned(), "s4".to_owned()]);
+    }
+
+    // req: SEC-004
+    #[test]
+    fn the_pools_share_one_directory() {
+        // It is made, and its owner looked at, once for both.
+        for hcl in ["", "disable_keyring_file = true"] {
+            let cfg = crate::support::config(Path::new("/d"), "", hcl);
+            let ip = [192, 0, 2, 1].into();
+            let opts = gossip_options(&cfg, uuid::Uuid::from_u128(1), ip).unwrap();
+            let wan = opts.wan.as_ref();
+            assert!(wan.is_some());
+            assert_eq!(serf_dirs(&opts.lan, wan), [PathBuf::from("/d/serf")].into());
+        }
     }
 
     // req: SEC-004
