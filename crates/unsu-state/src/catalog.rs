@@ -414,11 +414,14 @@ impl Write<'_> {
                 .map_err(|e| StateError::InsertingService(Box::new(e)))?;
         }
         for c in checks {
-            // ruling: a check belongs to the request's node, whatever its own `Node` says.
-            self.ensure_check(HealthCheck {
-                node: req.node.clone(),
-                ..c.clone()
-            })?;
+            // A check belongs to the request's node, and keeps its own spelling of it (http-api.md
+            // §9.24). `Catalog.Register` refuses another one before the proposal (ruling M5-Q54).
+            let node = if folds_equal(&c.node, &req.node) {
+                c.node.clone()
+            } else {
+                req.node.clone()
+            };
+            self.ensure_check(HealthCheck { node, ..c.clone() })?;
         }
         Ok(())
     }

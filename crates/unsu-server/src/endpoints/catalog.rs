@@ -4,7 +4,7 @@
 //! §4.3; rulings M4c-Q126 to Q131). What each read reports and watches is `unsu-state`'s
 //! `watch.rs` (ruling M4c-Q129).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use indexmap::{IndexMap, IndexSet};
@@ -14,20 +14,23 @@ use kiyome_state::WatchSet;
 use serde::Serialize;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
-use unsu_state::{Data, IndexKey, Snapshot, Table, TableIndexFor as _, WatchKey, node_key};
-use unsu_structs::go::Opaque;
+use unsu_state::{
+    Data, IndexKey, Snapshot, Table, TableIndexFor as _, WatchKey, folds_equal, node_key,
+};
+use unsu_structs::go::{Opaque, quote};
 use unsu_structs::{
     DCSpecificRequest, DeregisterRequest, HealthCheck, IndexedNodeServiceList, IndexedNodeServices,
     IndexedNodes, IndexedServiceNodes, IndexedServices, Node, NodeService, NodeServiceList,
-    NodeServices, NodeSpecificRequest, RegisterRequest, ServiceNode, ServiceSpecificRequest,
-    Weights,
+    NodeServices, NodeSpecificRequest, RegisterRequest, ServiceNode, ServicePort,
+    ServiceSpecificRequest, Weights,
 };
 
 use super::filter::{compile, evaluation_ends, keep};
 use super::near::by_distance;
 use super::read::not_modified;
 use super::{Served, WithMeta as _, copied, encode, encode_list, entry, refused, unexpected};
-use crate::Server;
+use crate::raft::MAX_ENTRY;
+use crate::{REQUEST_TOO_LARGE, Server};
 
 /// A service-node entry (`http-api.md` §4.3): the node's fields and the `Service*` fields of
 /// `service`, with the instance's own indexes (`fixtures/api/recorded/catalog.json` step
@@ -216,6 +219,110 @@ pub(super) fn fill_service(service: &mut NodeService) {
     }
 }
 
+/// The checks of `r`, of `Check` and `Checks`.
+fn checks(r: &RegisterRequest) -> impl Iterator<Item = &HealthCheck> {
+    let one = r.check.as_deref().into_iter();
+    one.chain(r.checks.iter().flatten())
+}
+
+/// Checks the ports of `s` as `http-api.md` §9.20 has it, and makes the port of the default entry
+/// of `Ports` its `Port`. `Err` is the recorded text.
+fn set_port(s: &mut NodeService) -> Result<(), String> {
+    let one = |text: &str| Err(format!("1 error occurred:\n\t* {text}\n\n"));
+    let ports = kiyome_codec::to_vec(&s.ports)
+        .and_then(|b| kiyome_codec::from_slice::<Option<Vec<Option<ServicePort>>>>(&b));
+    let Ok(ports) = ports else {
+        // unsu text
+        return one("Ports is not a list of ports");
+    };
+    let ports = ports.unwrap_or_default();
+    let ports: Vec<_> = ports.into_iter().map(Option::unwrap_or_default).collect();
+    let no_port = s.port == 0 && s.socket_path.is_empty();
+    if ports.is_empty() {
+        if s.connect.native && no_port {
+            return one("Port or SocketPath must be set for a Connect native service.");
+        }
+        // A `connect-proxy` without either is not recorded, so it is stored.
+        return Ok(());
+    }
+    if s.kind == "connect-proxy" {
+        let text = "Ports cannot be set for a connect-proxy";
+        if no_port {
+            return Err(format!(
+                "2 errors occurred:\n\t* {text}\n\
+                 \t* Port or SocketPath must be set for a connect-proxy\n\n"
+            ));
+        }
+        return one(text);
+    }
+    let mut names = HashSet::new();
+    let mut default = None;
+    for p in &ports {
+        if p.name.is_empty() {
+            return one("Ports.Name cannot be empty");
+        }
+        if p.port <= 0 {
+            return one("Ports.Port must be greater than zero");
+        }
+        if !names.insert(&p.name) {
+            return one(&format!("Ports.Name {} has to be unique", quote(&p.name)));
+        }
+        if p.default && default.replace(p.port).is_some() {
+            return one("Only one port can be marked as default");
+        }
+    }
+    let Some(port) = default else {
+        return one("One of the Ports must be marked as Default");
+    };
+    // Consul refuses the same number too, recorded over HTTP alone. It passes here: a client agent
+    // holds both once it has registered such a service (`fixtures/feature-delta/consul-2.1.1.txt`,
+    // `GET /v1/agent/service/mp`), and what its sync then sends is not recorded.
+    if s.port != 0 && s.port != port {
+        return one("Cannot set both Port and Ports");
+    }
+    s.port = port;
+    Ok(())
+}
+
+/// The text for a check of `r` that names another node (`http-api.md` §9.14, §9.24).
+fn other_node(r: &RegisterRequest) -> Option<String> {
+    let c = checks(r).find(|c| !c.node.is_empty() && !folds_equal(&c.node, &r.node))?;
+    let id = [&c.check_id, &c.name].into_iter().find(|t| !t.is_empty());
+    Some(format!(
+        "Node '{}' for check '{}' doesn't match register request node '{}'",
+        c.node,
+        id.map_or("", |id| id),
+        r.node
+    ))
+}
+
+/// The bytes that `r` takes as an entry once its checks have their node and their `CheckID`. A
+/// long node name and many checks in one request come to gigabytes.
+fn filled_size(r: &RegisterRequest) -> Result<usize, ErrorReply> {
+    let copied = |c: &HealthCheck| {
+        let node = if c.node.is_empty() { r.node.len() } else { 0 };
+        let id = if c.check_id.is_empty() {
+            c.name.len()
+        } else {
+            0
+        };
+        node.saturating_add(id)
+    };
+    let sent = entry(MessageType::Register, r)?.len();
+    Ok(checks(r).map(copied).fold(sent, usize::saturating_add))
+}
+
+/// The text for a check of `r` with neither `CheckID` nor `Name` (`http-api.md` §9.14).
+fn nameless(r: &RegisterRequest) -> Option<String> {
+    checks(r).any(|c| c.check_id.is_empty()).then(|| {
+        format!(
+            "failed inserting check on node {}: failed health check lookup: index error: object \
+             is missing a value for this index",
+            quote(&r.node)
+        )
+    })
+}
+
 /// rpc.md §9.12: a `Check` or `Checks` entry whose `ServiceID` is neither the request's
 /// service (its ID, or its name when the ID is empty) nor a service of the node, in the same
 /// spelling (`server.md` §5.6).
@@ -225,10 +332,7 @@ fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
         .service
         .as_deref()
         .map(|s| if s.id.is_empty() { &s.service } else { &s.id });
-    r.check
-        .as_deref()
-        .into_iter()
-        .chain(r.checks.iter().flatten())
+    checks(r)
         .find(|c| {
             let sid = &c.service_id;
             !sid.is_empty() && own != Some(sid) && s.service_of_check(&r.node, sid).is_none()
@@ -242,21 +346,11 @@ fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
 }
 
 impl Server {
-    /// Fills the request's absent fields before it is logged (ruling M5-Q53), checks it (rpc.md
-    /// §9.17 v, ruling M4c-Q131, in its order), then proposes it if its checks name known services
-    /// on the leader's latest state (§9.12); `{}` after the commit.
+    /// Checks the request (rpc.md §9.17 v, ruling M4c-Q131, in its order; then http-api.md §9.14,
+    /// §9.20), fills its absent fields before it is logged (ruling M5-Q53), and proposes it if its
+    /// checks name known services on the leader's latest state (§9.12); `{}` after the commit.
+    // Which of several faults is named is not recorded.
     pub(super) async fn catalog_register(&self, r: &RegisterRequest) -> Served {
-        let mut filled = r.clone();
-        // http-api.md §9.14; another one never gets here.
-        filled.datacenter.clone_from(&self.0.config.datacenter);
-        if let Some(service) = &mut filled.service {
-            fill_service(service);
-        }
-        let checks = filled.check.as_deref_mut().into_iter();
-        for check in checks.chain(filled.checks.iter_mut().flatten()) {
-            fill_check(check);
-        }
-        let r = &filled;
         if r.node.is_empty() {
             return refusal("Must provide node");
         }
@@ -273,8 +367,37 @@ impl Server {
                 "Must provide service name (Service.Service) when service ID is provided"
             });
         }
+        let peer = r.service.as_deref().map_or("", |s| &s.peer_name);
+        let mut peers = checks(r).map(|c| &*c.peer_name).chain([peer, &r.peer_name]);
+        if peers.any(|p| !p.is_empty()) {
+            return refusal("cannot register requests with PeerName in them");
+        }
+        if let Some(text) = other_node(r) {
+            return refusal(&text);
+        }
+        if filled_size(r)? > MAX_ENTRY {
+            return refusal(REQUEST_TOO_LARGE);
+        }
+        let mut filled = r.clone();
+        // http-api.md §9.14; another one never gets here.
+        filled.datacenter.clone_from(&self.0.config.datacenter);
+        if let Some(service) = &mut filled.service {
+            fill_service(service);
+            if let Err(text) = set_port(service) {
+                return refusal(&text);
+            }
+        }
+        let one = filled.check.as_deref_mut().into_iter();
+        for check in one.chain(filled.checks.iter_mut().flatten()) {
+            fill_check(check);
+            if check.node.is_empty() {
+                check.node.clone_from(&filled.node);
+            }
+        }
+        let r = &filled;
         let checked = self.propose_checked(entry(MessageType::Register, r)?, |snap, _| {
-            unknown_service(snap, r).map_or(Ok(()), Err)
+            let text = unknown_service(snap, r).or_else(|| nameless(r));
+            text.map_or(Ok(()), Err)
         });
         match checked.await.map_err(|e| refused("", e))? {
             Ok(committed) => written(committed.applied),

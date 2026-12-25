@@ -26,8 +26,10 @@ use serde_json::{Value, json};
 use support::{Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, rpc, sim};
 use tokio::time::Instant;
 use unsu_rpc::Request;
-use unsu_server::{Permit, Server};
+use unsu_server::raft::MAX_ENTRY;
+use unsu_server::{Permit, REQUEST_TOO_LARGE, Server};
 use unsu_state::{IndexKey, Table, TableIndexFor as _};
+use unsu_structs::go::Opaque;
 use unsu_structs::{
     ChecksInStateRequest, ConnectProxyConfig, CoordinateCoordinate, DCSpecificRequest,
     DeregisterRequest, HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks,
@@ -1540,6 +1542,263 @@ fn service_nodes_answer_empty_not_nil() {
             .remove(0);
         let service = node.service.unwrap();
         assert_eq!((service.tags, service.meta), (None, None));
+        Ok(())
+    });
+}
+
+/// Asserts that `more` on `node` is refused with `text`, and that nothing is stored.
+async fn refuses(s: &Server, node: &str, more: Value, text: &str) {
+    let sent = more.to_string();
+    assert_eq!(put(s, node, more).await, Err(text.to_owned()), "{sent}");
+    assert_eq!(stored(s, node).await, (None, vec![], vec![]), "{sent}");
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_check_without_a_name_is_refused() {
+    on_reference(async |s| {
+        // http-api.md §9.14, `reads`
+        let text = "failed inserting check on node \"h2\": failed health check lookup: \
+                    index error: object is missing a value for this index";
+        for more in [
+            json!({"Check": {"Status": "passing"}}),
+            json!({"Check": {"Name": "", "CheckID": ""}}),
+            json!({"Checks": [{"Name": "a"}, {"Output": "o"}]}),
+            json!({"Service": {"Service": "s"}, "Check": {"ServiceID": "s"}}),
+        ] {
+            refuses(&s, "h2", more, text).await;
+        }
+        // The `CheckID` is there before the text is made.
+        let more = json!({"Check": {"Name": "c", "ServiceID": "none"}});
+        let text = "Unknown service ID 'none' for check ID 'c'";
+        refuses(&s, "h13", more, text).await;
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_check_of_another_node_is_refused() {
+    on_reference(async |s| {
+        // http-api.md §9.14 `reads`, §9.24 `w12`
+        for other in ["other", "h12 "] {
+            let text =
+                format!("Node '{other}' for check 'c' doesn't match register request node 'h12'");
+            let check = json!({"Name": "c", "Node": other});
+            refuses(&s, "h12", json!({"Check": check}), &text).await;
+            refuses(&s, "h12", json!({"Checks": [{"Name": "a"}, check]}), &text).await;
+        }
+        for (node, sent, want) in [
+            ("h12", "", "h12"),
+            ("h12", "H12", "H12"),
+            ("ä1", "Ä1", "Ä1"),
+        ] {
+            let check = json!({"Name": "c", "Node": sent});
+            for more in [json!({"Check": check}), json!({"Checks": [check]})] {
+                put(&s, node, more).await?;
+                let checks = stored(&s, node).await.2;
+                assert_eq!(checks.len(), 1);
+                assert_eq!(checks[0].node, want);
+            }
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn peers_are_refused() {
+    on_reference(async |s| {
+        // http-api.md §9.20
+        for more in [
+            json!({"PeerName": "p"}),
+            json!({"Service": {"Service": "s", "PeerName": "p"}}),
+            json!({"Check": {"Name": "c", "PeerName": "p"}}),
+            json!({"Checks": [{"Name": "c"}, {"Name": "d", "PeerName": "p"}]}),
+        ] {
+            let text = "cannot register requests with PeerName in them";
+            refuses(&s, "n", more, text).await;
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_native_service_needs_a_port() {
+    on_reference(async |s| {
+        // http-api.md §9.20
+        let native = json!({"Service": "s", "Connect": {"Native": true}});
+        let text = "1 error occurred:\n\t* Port or SocketPath must be set for a Connect native \
+                    service.\n\n";
+        refuses(&s, "none", json!({"Service": native}), text).await;
+        for (key, value) in [("Port", json!(1)), ("SocketPath", json!("/s"))] {
+            let mut service = native.clone();
+            service[key] = value;
+            put(&s, key, json!({"Service": service})).await?;
+            let got = stored_service(&s, key).await;
+            assert!(got.connect.native);
+            // ruling: M5-Q25: no address `consul-virtual`.
+            assert_eq!(got.tagged_addresses, None);
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn ports_are_checked() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w14`
+        let port = |name: &str, port: i64, default: bool| json!({"Default": default, "Name": name, "Port": port});
+        let (a, b) = (port("a", 80, true), port("b", 81, false));
+        for (i, (service, want)) in [
+            (json!({"Ports": [a]}), 80),
+            (json!({"Ports": [b, a]}), 80),
+            (
+                json!({"Ports": [port("a", 70000, true), port("A", 80, false)]}),
+                70000,
+            ),
+            (json!({"Ports": [], "Port": 70}), 70),
+            // Not recorded: a client agent holds both (fixtures/feature-delta/).
+            (json!({"Ports": [a, b], "Port": 80}), 80),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let node = format!("n{i}");
+            let mut service = service;
+            service["Service"] = "s".into();
+            put(&s, &node, json!({"Service": service})).await?;
+            let got = stored_service(&s, &node).await;
+            assert_eq!(got.port, want, "{service}");
+            assert_eq!(serde_json::to_value(got.ports)?, service["Ports"]);
+        }
+        let one = |text: &str| format!("1 error occurred:\n\t* {text}\n\n");
+        for (service, text) in [
+            (json!({"Ports": [null]}), "Ports.Name cannot be empty"),
+            (
+                json!({"Ports": [{"Port": 80, "Default": true}]}),
+                "Ports.Name cannot be empty",
+            ),
+            (
+                json!({"Ports": [{"Name": "a", "Default": true}]}),
+                "Ports.Port must be greater than zero",
+            ),
+            (
+                json!({"Ports": [a, port("a", 81, false)]}),
+                "Ports.Name \"a\" has to be unique",
+            ),
+            (
+                json!({"Ports": [a, port("b", 81, true)]}),
+                "Only one port can be marked as default",
+            ),
+            (
+                json!({"Ports": [b]}),
+                "One of the Ports must be marked as Default",
+            ),
+            (
+                json!({"Ports": [b, port("a", 80, false)]}),
+                "One of the Ports must be marked as Default",
+            ),
+            (
+                json!({"Ports": [a], "Port": 70}),
+                "Cannot set both Port and Ports",
+            ),
+        ] {
+            let mut service = service;
+            service["Service"] = "s".into();
+            refuses(&s, "n", json!({"Service": service}), &one(text)).await;
+        }
+        let proxy = json!({"DestinationServiceName": "x", "LocalServicePorts": [a]});
+        let proxy = json!({"Service": "s", "Kind": "connect-proxy", "Ports": [a], "Proxy": proxy});
+        let text = "2 errors occurred:\n\t* Ports cannot be set for a connect-proxy\n\
+                    \t* Port or SocketPath must be set for a connect-proxy\n\n";
+        refuses(&s, "n", json!({"Service": proxy}), text).await;
+        // Not recorded with a `Port`: the first of the two holds as before.
+        let mut with_port = proxy;
+        with_port["Port"] = 1.into();
+        let text = one("Ports cannot be set for a connect-proxy");
+        refuses(&s, "n", json!({"Service": with_port}), &text).await;
+        // A nil entry on the RPC port.
+        let r = RegisterRequest {
+            node: "n".into(),
+            address: "192.0.2.1".into(),
+            service: Some(Box::new(NodeService {
+                service: "s".into(),
+                ports: Opaque::Array(vec![Opaque::Nil]),
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        };
+        let got = refused(1, "Catalog.Register", &enc(&r)).await;
+        assert_eq!(got, one("Ports.Name cannot be empty"));
+        // unsu text; over `0x04` any value can come.
+        let text = one("Ports is not a list of ports");
+        refuses(
+            &s,
+            "n",
+            json!({"Service": {"Service": "s", "Ports": "80"}}),
+            &text,
+        )
+        .await;
+        // None of the rules for the ports of the proxied service.
+        for sent in [json!([a, a]), json!([b]), json!([port("", 0, false)])] {
+            let proxy = json!({"LocalServicePort": 70, "LocalServicePorts": sent});
+            let service = json!({"Service": "s", "Proxy": proxy});
+            put(&s, "local", json!({"Service": service})).await?;
+            let got = stored_service(&s, "local").await;
+            assert_eq!((got.port, got.proxy.local_service_port), (0, 70));
+            assert_eq!(serde_json::to_value(got.proxy.local_service_ports)?, sent);
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, ARC-6
+#[test]
+fn a_registration_that_would_grow_too_large_is_refused() {
+    on_reference(async |s| {
+        let request = |node: usize, checks: Vec<HealthCheck>| RegisterRequest {
+            node: "n".repeat(node),
+            address: "192.0.2.1".into(),
+            checks: Some(checks),
+            ..RegisterRequest::default()
+        };
+        let named = |i: usize| HealthCheck {
+            name: format!("c{i}"),
+            ..HealthCheck::default()
+        };
+        let long = HealthCheck {
+            name: "c".repeat(3 << 20),
+            ..HealthCheck::default()
+        };
+        let index = s.reader().snapshot().table_index_for(&[Table::Nodes]);
+        for r in [
+            // 3 MiB in each of 1000 checks.
+            request(3 << 20, (0..1000).map(named).collect()),
+            request(1, vec![long]),
+        ] {
+            let body = enc(&r);
+            // Refused for what it becomes, not for what it is.
+            assert!(body.len() + 1 < MAX_ENTRY, "{}", body.len());
+            let sent = refused(1, "Catalog.Register", &body).await;
+            assert_eq!(sent, REQUEST_TOO_LARGE);
+            let got = called::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(r))).await;
+            assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()));
+        }
+        // 60 GB: an empty check is one byte on the wire.
+        let checks = vec![json!({}); 20_000];
+        let r = json!({"Node": "n".repeat(3 << 20), "Address": "192.0.2.1", "Checks": checks});
+        let sent = refused(1, "Catalog.Register", &enc(&r)).await;
+        assert_eq!(sent, REQUEST_TOO_LARGE);
+        let now = s.reader().snapshot().table_index_for(&[Table::Nodes]);
+        assert_eq!(now, index);
+        // A long name alone is no reason.
+        let r = request(64 << 10, (0..20).map(named).collect());
+        let name = r.node.clone();
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        assert_eq!(stored(&s, &name).await.2.len(), 20);
         Ok(())
     });
 }

@@ -101,8 +101,8 @@ impl Server {
     pub(super) async fn coordinate_update(&self, r: &CoordinateUpdateRequest) -> Served {
         // ruling: M4c-Q95, in its order.
         let Some(coord) = &r.coord else {
-            // unsu text
-            return Err(ErrorReply::from("missing coordinate".to_owned()).into());
+            // ruling: M5-Q24, Q54
+            return Err(ErrorReply::from("invalid coordinate".to_owned()).into());
         };
         if coord.vec.as_ref().map_or(0, Vec::len) != DIMENSIONS {
             // http-api.md §7.1

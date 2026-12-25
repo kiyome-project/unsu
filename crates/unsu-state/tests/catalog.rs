@@ -193,6 +193,23 @@ fn register_node_service_and_check() {
 
 // req: CAT-001
 #[test]
+fn a_check_keeps_its_spelling_of_the_node() {
+    // http-api.md §9.24; an older log can hold a check of another node, which stays the request's.
+    for (sent, want) in [("CASE1", "CASE1"), ("", "case1"), ("other", "case1")] {
+        let mut c = check("c", "", "passing");
+        c.node = sent.into();
+        let req = RegisterRequest {
+            check: Some(Box::new(c)),
+            ..node_req("case1")
+        };
+        let snap = register(&mut Store::new(), 7, &req);
+        let nodes = ids(snap.node_checks("case1"), |c| &c.node);
+        assert_eq!(nodes, [want], "{sent}");
+    }
+}
+
+// req: CAT-001
+#[test]
 fn reregister_replaces_node_fields() {
     let mut store = Store::new();
     let first = RegisterRequest {

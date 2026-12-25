@@ -12,7 +12,8 @@ use crate::offload::{LARGE, Permit};
 use crate::raft::MAX_ENTRY;
 
 /// What [`Server::call`] answers to a request that would make a Raft entry above
-/// [`MAX_ENTRY`]: a follower could not pass it on.
+/// [`MAX_ENTRY`]: a follower could not pass it on. So does `Catalog.Register`, on the RPC port too,
+/// to one that would with its absent fields filled in.
 // unsu text, ruling M5-Q50
 pub const REQUEST_TOO_LARGE: &str = "the request takes more than 4128768 bytes between servers";
 
