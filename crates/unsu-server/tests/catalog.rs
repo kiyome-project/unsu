@@ -1792,6 +1792,21 @@ fn a_registration_that_would_grow_too_large_is_refused() {
         let r = json!({"Node": "n".repeat(3 << 20), "Address": "192.0.2.1", "Checks": checks});
         let sent = refused(1, "Catalog.Register", &enc(&r)).await;
         assert_eq!(sent, REQUEST_TOO_LARGE);
+        // An entry of the largest size, before its check gets a status.
+        let notes = |len: usize| {
+            enc(&request(
+                1,
+                vec![HealthCheck {
+                    notes: "x".repeat(len),
+                    ..named(0)
+                }],
+            ))
+        };
+        let over = notes(3 << 20).len() - (3 << 20);
+        let body = notes(MAX_ENTRY - 1 - over - "nc0".len());
+        assert_eq!(body.len() + 1 + "nc0".len(), MAX_ENTRY);
+        let sent = refused(1, "Catalog.Register", &body).await;
+        assert_eq!(sent, REQUEST_TOO_LARGE);
         let now = s.reader().snapshot().table_index_for(&[Table::Nodes]);
         assert_eq!(now, index);
         // A long name alone is no reason.

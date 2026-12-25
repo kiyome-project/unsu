@@ -296,7 +296,7 @@ fn other_node(r: &RegisterRequest) -> Option<String> {
     ))
 }
 
-/// The bytes that `r` takes as an entry once its checks have their node and their `CheckID`. A
+/// About the bytes that `r` takes as an entry once its checks have their node and their `CheckID`. A
 /// long node name and many checks in one request come to gigabytes.
 fn filled_size(r: &RegisterRequest) -> Result<usize, ErrorReply> {
     let copied = |c: &HealthCheck| {
@@ -346,6 +346,41 @@ fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
 }
 
 impl Server {
+    /// `r` with its absent fields filled, and its Raft entry.
+    ///
+    /// # Errors
+    /// [`REQUEST_TOO_LARGE`] for an entry above [`MAX_ENTRY`], or a refusal of its ports.
+    pub(crate) fn filled(
+        &self,
+        r: &RegisterRequest,
+    ) -> Result<(RegisterRequest, Vec<u8>), ErrorReply> {
+        let too_large = || ErrorReply::from(REQUEST_TOO_LARGE.to_owned());
+        // Before the clone.
+        if filled_size(r)? > MAX_ENTRY {
+            return Err(too_large());
+        }
+        let mut r = r.clone();
+        // http-api.md §9.14; another one never gets here.
+        r.datacenter.clone_from(&self.0.config.datacenter);
+        if let Some(service) = &mut r.service {
+            fill_service(service);
+            set_port(service).map_err(ErrorReply::from)?;
+        }
+        let one = r.check.as_deref_mut().into_iter();
+        for check in one.chain(r.checks.iter_mut().flatten()) {
+            fill_check(check);
+            if check.node.is_empty() {
+                check.node.clone_from(&r.node);
+            }
+        }
+        let entry = entry(MessageType::Register, &r)?;
+        // The status and the longer headers of the texts are not in `filled_size`.
+        if entry.len() > MAX_ENTRY {
+            return Err(too_large());
+        }
+        Ok((r, entry))
+    }
+
     /// Checks the request (rpc.md §9.17 v, ruling M4c-Q131, in its order; then http-api.md §9.14,
     /// §9.20), fills its absent fields before it is logged (ruling M5-Q53), and proposes it if its
     /// checks name known services on the leader's latest state (§9.12); `{}` after the commit.
@@ -375,28 +410,9 @@ impl Server {
         if let Some(text) = other_node(r) {
             return refusal(&text);
         }
-        if filled_size(r)? > MAX_ENTRY {
-            return refusal(REQUEST_TOO_LARGE);
-        }
-        let mut filled = r.clone();
-        // http-api.md §9.14; another one never gets here.
-        filled.datacenter.clone_from(&self.0.config.datacenter);
-        if let Some(service) = &mut filled.service {
-            fill_service(service);
-            if let Err(text) = set_port(service) {
-                return refusal(&text);
-            }
-        }
-        let one = filled.check.as_deref_mut().into_iter();
-        for check in one.chain(filled.checks.iter_mut().flatten()) {
-            fill_check(check);
-            if check.node.is_empty() {
-                check.node.clone_from(&filled.node);
-            }
-        }
-        let r = &filled;
-        let checked = self.propose_checked(entry(MessageType::Register, r)?, |snap, _| {
-            let text = unknown_service(snap, r).or_else(|| nameless(r));
+        let (r, entry) = self.filled(r)?;
+        let checked = self.propose_checked(entry, |snap, _| {
+            let text = unknown_service(snap, &r).or_else(|| nameless(&r));
             text.map_or(Ok(()), Err)
         });
         match checked.await.map_err(|e| refused("", e))? {

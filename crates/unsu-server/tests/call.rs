@@ -14,7 +14,7 @@ mod support;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use support::{Cluster, Opts, Result, addr, kv_set, sim, wait_until, within};
 use tokio::time::Instant;
 use tracing::Level;
@@ -23,7 +23,7 @@ use unsu_server::{REQUEST_TOO_LARGE, Server};
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, IndexedDirEntries, KVSRequest, KeyRequest, NodeService, RegisterRequest,
+    DirEntry, HealthCheck, IndexedDirEntries, KVSRequest, KeyRequest, NodeService, RegisterRequest,
 };
 
 /// `performance.rpc_hold_timeout` by default (config.md §5.7).
@@ -292,6 +292,19 @@ fn call_refuses_what_servers_would_not_pass_on() {
             // ruling: M5-Q50
             let got = call::<bool>(&s, set((4 << 20) - (64 << 10))).await;
             assert_eq!(got.unwrap_err(), REQUEST_TOO_LARGE, "s{i}");
+            // 0.4 MB that becomes 4.8 MB: each check gets the name of the node.
+            let named = HealthCheck {
+                name: "c".into(),
+                ..HealthCheck::default()
+            };
+            let grows = RegisterRequest {
+                node: "n".repeat(400_000),
+                address: "192.0.2.1".into(),
+                checks: Some(vec![named; 11]),
+                ..RegisterRequest::default()
+            };
+            let got = call::<IgnoredAny>(&s, Request::CatalogRegister(Box::new(grows))).await;
+            assert_eq!(got.map(drop), Err(REQUEST_TOO_LARGE.to_owned()), "s{i}");
         }
         for i in c.all() {
             assert_eq!(c.server(i).unwrap().client_writes(), 0, "s{i}");
