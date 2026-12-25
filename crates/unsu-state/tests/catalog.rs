@@ -402,6 +402,59 @@ fn check_for_unknown_service_is_rejected() {
     ));
 }
 
+/// `n` checks of the service `big`.
+fn big_checks(n: usize) -> Vec<HealthCheck> {
+    let id = |i| format!("c{i:03}");
+    (0..n).map(|i| check(&id(i), "big", "passing")).collect()
+}
+
+/// A store with a service `big`, whose name and tags count 1 MiB for each check that gets them:
+/// 1 KiB of name, and 1024 tags of 999 bytes and 24 for the tag itself.
+fn big_service() -> Store {
+    let mut store = Store::new();
+    let tag = "t".repeat(999);
+    let req = RegisterRequest {
+        service: service("big", &"n".repeat(1024), &vec![tag.as_str(); 1024]),
+        ..node_req("n1")
+    };
+    register(&mut store, 1, &req);
+    store
+}
+
+// M5-Q63.
+// req: CAT-001
+#[test]
+fn one_registration_copies_64_mib_into_checks() {
+    let mut store = big_service();
+    let checks = |n| RegisterRequest {
+        checks: Some(big_checks(n)),
+        ..node_req("n1")
+    };
+    let before = store.reader().snapshot();
+    // Not `unwrap_err`, which would print the state.
+    let err = apply(&mut store, 2, |w| w.ensure_registration(&checks(65)))
+        .err()
+        .unwrap();
+    assert_eq!(err, StateError::CheckCopiesTooLarge);
+    assert_eq!(
+        err.to_string(),
+        "the checks would copy more than 67108864 bytes of service names and tags, register fewer \
+         at once"
+    );
+    let after = store.reader().snapshot();
+    assert!(**after == **before && after.index() == before.index());
+
+    // Each entry has the whole limit, so the state can hold more, and a restore takes it.
+    register(&mut store, 2, &checks(64));
+    let last = RegisterRequest {
+        check: big_checks(65).pop().map(Box::new),
+        ..node_req("n1")
+    };
+    let snap = register(&mut store, 3, &last);
+    assert_eq!(snap.node_checks("n1").count(), 65);
+    assert!(**rebuilt(&snap).snapshot() == **snap);
+}
+
 /// Node checks: their IDs and statuses.
 type Checks<'a> = &'a [(&'a str, &'a str)];
 

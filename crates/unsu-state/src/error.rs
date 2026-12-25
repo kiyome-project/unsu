@@ -2,6 +2,8 @@
 
 use unsu_structs::go::quote;
 
+use crate::data::CHECK_COPIES_MAX;
+
 /// What [`StateError::InsertingNode`] puts before the refusal of a registration's node
 /// (`server.md` §5.6). No other error's text begins with it.
 pub const INSERTING_NODE: &str = "failed inserting node: ";
@@ -121,6 +123,14 @@ pub enum StateError {
         /// The check's `CheckID`.
         check: String,
     },
+    // ruling: M5-Q63: the text is unsu's. It repeats nothing of the request: each check of a
+    // transaction that comes after the limit gets it too.
+    /// The checks of one write would copy more than 64 MiB from their services.
+    #[error(
+        "the checks would copy more than {CHECK_COPIES_MAX} bytes of service names and tags, \
+         register fewer at once"
+    )]
+    CheckCopiesTooLarge,
     // ruling: the session text is unrecorded — `http-api.md` §4.7 records only the KV form for
     // txn, and unsu reuses it with `session` for `Session.Apply`.
     /// A KV or session request with an operation unsu does not know (the

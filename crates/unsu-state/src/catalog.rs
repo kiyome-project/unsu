@@ -9,7 +9,7 @@ use unsu_structs::{
     RegisterRequest, SystemMetadataEntry, Weights,
 };
 
-use crate::data::{Data, Index, Key, Write};
+use crate::data::{CHECK_COPIES_MAX, Data, Index, Key, TAG_ITSELF, Write};
 use crate::error::StateError;
 use crate::table::{IndexKey, Table};
 use crate::watch::WatchKey;
@@ -358,7 +358,8 @@ impl Write<'_> {
     /// [`StateError::MissingNode`], [`StateError::MissingAddress`],
     /// [`StateError::MissingServiceName`],
     /// [`StateError::InsertingNode`] for a refused `ID` ([`ensure_node`](Self::ensure_node)),
-    /// [`StateError::InsertingService`] for a service `Meta` over its limits, or
+    /// [`StateError::InsertingService`] for a service `Meta` over its limits,
+    /// [`StateError::CheckCopiesTooLarge`] ([`ensure_check`](Self::ensure_check)), or
     /// [`StateError::UnknownServiceForCheck`] for a check whose `ServiceID`
     /// is neither the request's service nor one on the node, as each is spelled: a request whose
     /// service is `WEB` and whose check names the stored `web` is refused too, since the service
@@ -593,7 +594,9 @@ impl Write<'_> {
     ///
     /// # Errors
     /// [`StateError::MissingNodeRegistration`] if the node does not exist,
-    /// [`StateError::UnknownServiceForCheck`] if the service does not.
+    /// [`StateError::UnknownServiceForCheck`] if the service does not, or
+    /// [`StateError::CheckCopiesTooLarge`] for this check and every bound one after it in the same
+    /// `Write`, once the names and tags its checks take come to more than 64 MiB.
     ///
     /// Within a transaction a check's service binding is validated against
     /// the state before the transaction (`http-api.md` §4.7: `unknown
@@ -611,6 +614,19 @@ impl Write<'_> {
                     check: check.check_id,
                 });
             };
+            let service = Arc::clone(service);
+            // Before the copy, and also for a check that then turns out to be identical.
+            self.check_copies = service
+                .tags
+                .iter()
+                .flatten()
+                .fold(service.service.len(), |sum, tag| {
+                    sum.saturating_add(tag.len()).saturating_add(TAG_ITSELF)
+                })
+                .saturating_add(self.check_copies);
+            if self.check_copies > CHECK_COPIES_MAX {
+                return Err(StateError::CheckCopiesTooLarge);
+            }
             check.service_name.clone_from(&service.service);
             check.service_tags.clone_from(&service.tags);
         }

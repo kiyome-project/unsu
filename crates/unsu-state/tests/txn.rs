@@ -140,6 +140,37 @@ fn failed_txn_applies_nothing() {
     assert!(!keys.changed_after(&after, 2));
 }
 
+// M5-Q63.
+// req: TXN-001
+#[test]
+fn one_txn_copies_64_mib_into_checks() {
+    let mut store = Store::new();
+    // Its name and tags count 1 MiB: 24 bytes for the tag itself.
+    let mut big = service("set", "n1", "big", "big");
+    big.service.as_mut().unwrap().service.tags = Some(vec!["t".repeat((1 << 20) - 3 - 24)]);
+    let small = service("set", "n1", "small", "small");
+    let (_, before) = run(&mut store, 1, vec![node("set", "n1"), big, small]).unwrap();
+    let checks = |n| -> Vec<TxnOp> {
+        let id = |i| format!("c{i}");
+        (0..n).map(|i| check("set", "n1", &id(i), "big")).collect()
+    };
+
+    // What comes after the refusal copies nothing more, and says so as briefly.
+    let mut ops = checks(65);
+    ops.push(check("set", "n1", "last", "small"));
+    ops.push(node("set", "n2"));
+    // Not `unwrap_err`, which would print the state.
+    let err = run(&mut store, 2, ops).err().unwrap();
+    let text = "the checks would copy more than 67108864 bytes of service names and tags, \
+                register fewer at once";
+    assert_eq!(what(&err), [(64, text), (65, text)]);
+    let after = store.snapshot();
+    assert!(**after == **before && after.index() == before.index());
+
+    let (results, _) = run(&mut store, 2, checks(64)).unwrap();
+    assert_eq!(results.len(), 64);
+}
+
 // req: TXN-001
 #[test]
 fn txn_results_shapes() {

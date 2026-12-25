@@ -181,12 +181,24 @@ impl TableIndexFor for kiyome_state::State<Data, Table> {
     }
 }
 
+/// The most bytes that the checks of one [`Write`] take from their services, which have them
+/// already: the names and tags, and [`TAG_ITSELF`] for each tag. Replicated semantics: servers
+/// that count differently answer the same entry differently.
+// ruling: M5-Q63
+pub(crate) const CHECK_COPIES_MAX: usize = 64 << 20;
+
+/// The size of a `String` without its text on a 64-bit server; a number, so that every server
+/// counts alike.
+pub(crate) const TAG_ITSELF: usize = 24;
+
 /// One Raft entry's writes. Nothing is visible until [`commit`](Self::commit);
 /// dropping a `Write` discards it and wakes nobody.
 pub struct Write<'a> {
     txn: kiyome_state::Txn<'a, Data, Table>,
     /// Wall-clock time in Unix nanoseconds, for lock delays (0 if not set).
     now: u64,
+    /// The bytes counted against [`CHECK_COPIES_MAX`] so far, those of a refused check too.
+    pub(crate) check_copies: usize,
 }
 
 /// Opens a write for the Raft entry at `index`.
@@ -197,6 +209,7 @@ pub fn write(store: &mut Store, index: u64) -> Result<Write<'_>, kiyome_state::E
     Ok(Write {
         txn: store.txn(index)?,
         now: 0,
+        check_copies: 0,
     })
 }
 
