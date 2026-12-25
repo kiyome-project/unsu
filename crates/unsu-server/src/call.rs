@@ -9,6 +9,12 @@ use unsu_rpc::{Method, Request, decode_request};
 
 use crate::Server;
 use crate::offload::{LARGE, Permit};
+use crate::raft::MAX_ENTRY;
+
+/// What [`Server::call`] answers to a request that would make a Raft entry above
+/// [`MAX_ENTRY`]: a follower could not pass it on.
+// unsu text, ruling M5-Q50
+pub const REQUEST_TOO_LARGE: &str = "the request takes more than 4128768 bytes between servers";
 
 /// An answer of [`Server::call`] as the RPC port would send it.
 pub struct RawReply {
@@ -54,10 +60,15 @@ impl Server {
     /// See "In-process calls" in the crate docs for what differs from an RPC call.
     ///
     /// # Errors
-    /// The error text an RPC client reads.
+    /// The error text an RPC client reads, or [`REQUEST_TOO_LARGE`].
     pub async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, String> {
         let method = request.method();
         let body = request.encode().map_err(|e| e.text)?;
+        // The type byte of the Raft entry and the body. Here and not on the leader alone, so that
+        // the answer does not depend on the server asked.
+        if 1 + body.len() > MAX_ENTRY {
+            return Err(REQUEST_TOO_LARGE.into());
+        }
         // Not kept beside its copy for the whole of a blocking read.
         drop(request);
         // The element budget of a request body (ruling M4c-Q21), as the RPC port applies it.
@@ -74,6 +85,12 @@ mod tests {
 
     use super::*;
     use crate::offload::all_permits;
+
+    // req: WIRE-004
+    #[test]
+    fn the_refusal_names_the_limit() {
+        assert!(REQUEST_TOO_LARGE.contains(&format!(" {MAX_ENTRY} bytes ")));
+    }
 
     // req: ARC-3
     #[tokio::test(start_paused = true)]

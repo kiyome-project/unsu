@@ -335,9 +335,8 @@
 //!   - What a reply holds until written (the row above) goes when the call returns. What the caller
 //!     then holds counts against no IP, and against no budget here. The HTTP API has one of its own
 //!     (M5-Q43).
-//!   - The request holds no listener budget, and the 4 MiB limit of a request body does not apply:
-//!     the leader refuses a larger write by the size of its entry, but a call that a follower
-//!     forwards fails with `rpc error making call: stream closed before the reply`.
+//!   - The request holds no listener budget. One of 4 MiB less 64 KiB or more is refused at once,
+//!     on the leader too ([`REQUEST_TOO_LARGE`], M5-Q50).
 //!   - The RPC port ends its calls at [`Server::shutdown`] by closing its sessions; nothing ends a
 //!     read served here, and a new read is still served or forwarded. The caller must stop calling
 //!     and drop its calls.
@@ -735,7 +734,7 @@ mod snapshots;
 mod support;
 mod tombstone_gc;
 
-pub use call::RawReply;
+pub use call::{REQUEST_TOO_LARGE, RawReply};
 pub use gossip::{
     EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG,
     gossip_options, lan_timings, serf_timings, server_tags, wan_timings,

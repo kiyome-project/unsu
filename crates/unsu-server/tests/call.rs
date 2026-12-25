@@ -19,7 +19,7 @@ use support::{Cluster, Opts, Result, addr, kv_set, sim, wait_until, within};
 use tokio::time::Instant;
 use tracing::Level;
 use unsu_rpc::{BODY_MAX_ELEMENTS, Request};
-use unsu_server::Server;
+use unsu_server::{REQUEST_TOO_LARGE, Server};
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -262,6 +262,45 @@ fn call_has_the_element_budget_of_an_rpc_body() {
             assert_eq!(
                 got.unwrap_err(),
                 "codec.decoder: input exceeds the decode budget of 65536 units"
+            );
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-6
+#[test]
+fn call_refuses_what_servers_would_not_pass_on() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        let set = |len: usize| {
+            Request::KvsApply(Box::new(KVSRequest {
+                op: "set".into(),
+                dir_ent: DirEntry {
+                    key: "big".into(),
+                    value: Some(Bytes(vec![b'x'; len])),
+                    ..DirEntry::default()
+                },
+                ..KVSRequest::default()
+            }))
+        };
+        for i in [leader, f] {
+            let s = c.server(i).unwrap();
+            // ruling: M5-Q50
+            let got = call::<bool>(&s, set((4 << 20) - (64 << 10))).await;
+            assert_eq!(got.unwrap_err(), REQUEST_TOO_LARGE, "s{i}");
+        }
+        for i in c.all() {
+            assert_eq!(c.server(i).unwrap().client_writes(), 0, "s{i}");
+        }
+        for i in [leader, f] {
+            // rpc.md §5.1: `false` for a `set` that is written.
+            assert!(
+                !call::<bool>(&c.server(i).unwrap(), set(3 << 20)).await?,
+                "s{i}"
             );
         }
         Ok(())
