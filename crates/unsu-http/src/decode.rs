@@ -4,7 +4,21 @@
 //! The keys and types are those serde gives of the generated structs; the tables hold only what
 //! serde cannot know. An error text repeats what was sent: it is for the client and must not reach
 //! a log (SEC-004).
+//!
+//! Where unsu differs from Consul on purpose:
+//!
+//! - `null` for an object in a list is refused, except in `Ports` and `LocalServicePorts`; `null`
+//!   for `Proxy` and `Definition` is as if absent (M5-Q46).
+//! - A body has at most 65 536 values, and the structs it becomes have at most as many fields
+//!   (M5-Q51).
+//! - At most 40 structs and 200 levels in each other (M5-Q61).
+//! - Of a second spelling, any `_` is ignored (M5-Q56).
+//! - A key of a struct that comes twice, with an object or a list the second time, is refused;
+//!   Consul merges the two (M5-Q62, §9.14).
+//! - An error text repeats at most 1 KiB of what was sent; Consul repeats all of it (M5-Q62,
+//!   §9.14).
 
+use std::cell::Cell;
 use std::fmt;
 use std::iter;
 use std::vec::IntoIter;
@@ -14,13 +28,15 @@ use axum::response::Response;
 use indexmap::IndexMap;
 use kiyome_gotypes::duration::parse_go_signed;
 use kiyome_http::gojson::{
-    ERR_DEPTH, ERR_EMPTY, Node, decode_limited, fold_eq, older, value_unmarshal,
+    ERR_DEPTH, ERR_EMPTY, ERR_VALUES, Node, decode_limited, fold_eq, older, value_unmarshal,
 };
-use serde::Deserializer;
 use serde::de::{
-    DeserializeOwned, DeserializeSeed, IntoDeserializer as _, MapAccess, SeqAccess, Visitor,
+    DeserializeOwned, DeserializeSeed, Error as _, IntoDeserializer as _, MapAccess, SeqAccess,
+    Visitor,
 };
+use serde::{Deserialize as _, Deserializer};
 use unsu_rpc::BODY_MAX_ELEMENTS;
+use unsu_structs::ServicePort;
 
 use crate::conventions::text;
 
@@ -30,6 +46,8 @@ const MAX_DEPTH: usize = 200;
 /// The most structs in each other. Only a sidecar in a sidecar comes above seven, and each takes up
 /// to 30 KiB of stack in a debug build, here and in the codec.
 const MAX_STRUCTS: usize = 40;
+/// The most of a body that an error text repeats, in bytes. ruling: M5-Q62
+const MAX_REPEATED: usize = 1_024;
 
 /// Whose types a body is read into, which its error texts name.
 #[derive(Clone, Copy, PartialEq)]
@@ -70,14 +88,17 @@ impl Shape {
     }
 }
 
+/// The most values of a body, and the most fields of the structs it becomes. ruling: M5-Q51
+fn max_values() -> usize {
+    usize::try_from(BODY_MAX_ELEMENTS).unwrap_or(usize::MAX)
+}
+
 /// The body as a value.
 ///
 /// # Errors
 /// 400 with the prefix; `EOF` for a blank one.
 pub(crate) fn node(body: &[u8], shape: &Shape) -> Result<Node, Response> {
-    // ruling: M5-Q51
-    let most = usize::try_from(BODY_MAX_ELEMENTS).unwrap_or(usize::MAX);
-    decode_limited(body, most).map_err(|problem| {
+    decode_limited(body, max_values()).map_err(|problem| {
         // http-api.md §9.14.
         shape.refuse(if problem == ERR_EMPTY {
             "EOF"
@@ -94,12 +115,13 @@ pub(crate) fn node(body: &[u8], shape: &Shape) -> Result<Node, Response> {
 pub(crate) fn from_node<T: DeserializeOwned>(node: Node, shape: &Shape) -> Result<T, Response> {
     let at = At {
         shape,
+        left: &Cell::new(max_values()),
         path: None,
         first: "",
         is_frozen: false,
         go: Some(shape.go),
         in_list: false,
-        is_whole: false,
+        is_reset: false,
         depth: 0,
         structs: 0,
     };
@@ -119,6 +141,7 @@ pub(crate) fn decode<T: DeserializeOwned>(body: &[u8], shape: &Shape) -> Result<
 /// stays that of the object around them, also further down (§9.19).
 const NAMELESS: &[&str] = &[
     DEFINITION,
+    "CheckType",
     "ConnectProxyConfig",
     "Upstream",
     "ExposePath",
@@ -127,7 +150,7 @@ const NAMELESS: &[&str] = &[
 ];
 const DEFINITION: &str = "HealthCheckDefinition";
 /// Unknown keys are ignored in them (§9.20).
-const LENIENT: &[&str] = &[DEFINITION, "CheckType", "ServiceConnect"];
+const LENIENT: &[&str] = &[DEFINITION, "ServiceConnect"];
 /// Fields that JSON does not know (§9.20): "msgpack only" in `unsu-structs/src/generated.rs`.
 const MSGPACK_ONLY: &[(&str, &str)] = &[
     ("NodeService", "LocallyRegisteredAsSidecar"),
@@ -141,7 +164,7 @@ const DURATIONS: &[&str] = &[
     "DeregisterCriticalServiceAfter",
     "TTL",
 ];
-/// A list whose items the schema does not know; serde would take anything.
+/// A list of [`ServicePort`]: the schema does not know its items, and serde would take anything.
 const PORTS: &str = "structs.ServicePorts";
 
 /// The Go types that serde does not know, by struct and field (§9.19, ruling M5-Q45). Those of
@@ -174,6 +197,8 @@ const GO_TYPES: &[(&str, &str, &str)] = &[
     ("Session", "Checks", "[]types.CheckID"),
     ("ServiceQuery", "IgnoreCheckIDs", "[]types.CheckID"),
 ];
+/// A `CheckType`, also as an item of `Checks` (§9.19).
+const CHECK_TYPE: &str = r#"struct { Interval interface {}; Timeout interface {}; TTL interface {}; DeregisterCriticalServiceAfter interface {}; Args []string "json:\"args\""; ScriptArgsSnake []string "json:\"script_args\""; DeregisterCriticalServiceAfterSnake interface {} "json:\"deregister_critical_service_after\""; DockerContainerIDSnake string "json:\"docker_container_id\""; TLSServerNameSnake string "json:\"tls_server_name\""; TLSSkipVerifySnake bool "json:\"tls_skip_verify\""; TCPUseTLSSnake bool "json:\"tcp_use_tls\""; GRPCUseTLSSnake bool "json:\"grpc_use_tls\""; H2PingUseTLSSnake bool "json:\"h2ping_use_tls\""; ServiceID string "json:\"ServiceID\""; ServiceIDSnake string "json:\"service_id\""; *structs.Alias }"#;
 /// `Definition` in package `api` (§9.19).
 const API_DEFINITION: &str = "struct { IntervalDuration interface {}; TimeoutDuration interface {}; DeregisterCriticalServiceAfterDuration interface {}; *api.Alias }";
 
@@ -229,6 +254,15 @@ fn same(key: &str, field: &str) -> bool {
     key.chars().count() == field.len() && fold_eq(key, field)
 }
 
+/// What an error text repeats of `sent`.
+fn cut(mut sent: String) -> String {
+    if sent.len() > MAX_REPEATED {
+        sent.truncate(sent.floor_char_boundary(MAX_REPEATED));
+        sent.push_str("...");
+    }
+    sent
+}
+
 /// A text for the client.
 #[derive(Debug)]
 struct Error(String);
@@ -257,6 +291,8 @@ struct Word<'a> {
 #[derive(Clone, Copy)]
 struct At<'a> {
     shape: &'a Shape,
+    /// How many fields the structs of the body may still have.
+    left: &'a Cell<usize>,
     /// `None` for the whole body and the items of its list.
     path: Option<&'a Word<'a>>,
     /// The first word of an error's path.
@@ -267,8 +303,9 @@ struct At<'a> {
     go: Option<&'static str>,
     /// Whether it is an item of a list.
     in_list: bool,
-    /// Whether whole numbers in values without a type stay integers.
-    is_whole: bool,
+    /// Whether a later `null` ended the value (§9.14). It ends a list, a map or a pointer; others
+    /// keep what they had.
+    is_reset: bool,
     /// Lists and objects around it.
     depth: usize,
     /// Those that are structs.
@@ -284,6 +321,7 @@ impl At<'_> {
         Ok(Self {
             go: None,
             in_list: false,
+            is_reset: false,
             depth: self.depth + 1,
             ..self
         })
@@ -319,7 +357,7 @@ impl At<'_> {
 
     /// The error for a number that does not fit, which Go repeats.
     fn wrong_number(&self, number: &str, go: &str) -> Error {
-        self.wrong(Some(&format!("number {number}")), go)
+        self.wrong(Some(&format!("number {}", cut(number.to_owned()))), go)
     }
 
     fn float(&self, number: &str) -> Result<f64, Error> {
@@ -360,7 +398,16 @@ impl De<'_> {
     /// http-api.md §9.4, §9.19: a duration is no type error.
     fn duration(self) -> Result<i64, Error> {
         let sent = match self.node {
-            Some(Node::String(text)) => return parse_go_signed(&text).map_err(Error),
+            Some(Node::String(text)) => {
+                return parse_go_signed(&text).map_err(|problem| {
+                    Error(if text.len() > MAX_REPEATED {
+                        let text = kiyome_gotypes::quote(&cut(text));
+                        format!("time: invalid duration {text}")
+                    } else {
+                        problem
+                    })
+                });
+            }
             #[expect(clippy::cast_possible_truncation, reason = "a fraction is cut")]
             Some(Node::Number(n)) => return self.at.float(&n).map(|n| n as i64),
             Some(Node::Bool(b)) => b.to_string(),
@@ -385,25 +432,21 @@ impl<'de> Deserializer<'de> for De<'_> {
         let Some(node) = self.node else {
             return Err(at.wrong(None, "interface {}"));
         };
-        if at.go == Some(PORTS) && !matches!(node, Node::Null | Node::Array(_)) {
-            return Err(at.wrong(Some(node.kind()), PORTS));
-        }
         match node {
             Node::Null => visitor.visit_unit(),
+            _ if at.is_reset => visitor.visit_unit(),
+            Node::Array(_) if at.go == Some(PORTS) => {
+                // Stored in Go's spelling (§9.20).
+                let node = Some(node);
+                let ports = Vec::<ServicePort>::deserialize(De { node, at })?;
+                let ports = serde_json::to_value(ports).map_err(Error::custom)?;
+                ports.deserialize_any(visitor).map_err(Error::custom)
+            }
+            _ if at.go == Some(PORTS) => Err(at.wrong(Some(node.kind()), PORTS)),
             Node::Bool(b) => visitor.visit_bool(b),
             Node::String(text) => visitor.visit_string(text),
-            Node::Number(n) => {
-                if at.is_whole {
-                    if let Ok(n) = n.parse() {
-                        return visitor.visit_u64(n);
-                    }
-                    if let Ok(n) = n.parse() {
-                        return visitor.visit_i64(n);
-                    }
-                }
-                // http-api.md §9.22
-                visitor.visit_f64(at.float(&n)?)
-            }
+            // http-api.md §9.22
+            Node::Number(n) => visitor.visit_f64(at.float(&n)?),
             Node::Array(items) => {
                 let items = items.into_iter().map(Some);
                 visitor.visit_seq(Items {
@@ -459,6 +502,7 @@ impl<'de> Deserializer<'de> for De<'_> {
     fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
         match self.node {
             Some(Node::Null) => visitor.visit_none(),
+            _ if self.at.is_reset => visitor.visit_none(),
             _ => visitor.visit_some(self),
         }
     }
@@ -503,7 +547,8 @@ impl<'de> Deserializer<'de> for De<'_> {
         let shape = self.at.shape;
         let members = match self.node {
             Some(Node::Object(members)) => members,
-            Some(Node::Null) if !self.at.in_list => Vec::new(),
+            // http-api.md §9.20
+            Some(Node::Null) if !self.at.in_list || name == "ServicePort" => Vec::new(),
             Some(Node::Null) => {
                 // unsu text, ruling M5-Q46
                 let list = Some(self.at.words()).filter(|words| !words.is_empty());
@@ -513,11 +558,17 @@ impl<'de> Deserializer<'de> for De<'_> {
             other => {
                 let go = match name {
                     "CoordinateCoordinate" => "coordinate.Coordinate".to_owned(),
+                    "CheckType" => CHECK_TYPE.to_owned(),
                     _ => format!("structs.{}", shape.go_name(name)),
                 };
                 return Err(self.at.wrong(kind(other.as_ref()), &go));
             }
         };
+        // unsu text, ruling M5-Q51
+        let left = self.at.left.get().checked_sub(fields.len());
+        self.at
+            .left
+            .set(left.ok_or_else(|| Error(ERR_VALUES.to_owned()))?);
         let is_root = self.at.path.is_none();
         let alias = Word {
             before: self.at.path,
@@ -562,13 +613,15 @@ impl<'de> Deserializer<'de> for De<'_> {
 
 /// A member of an object that becomes a struct.
 struct Member {
-    /// The field it sets, or an unknown key.
-    field: Result<&'static str, String>,
+    /// The field it sets, or what is wrong with its key.
+    field: Result<&'static str, Error>,
     is_second: bool,
+    /// Whether a `null` came after it.
+    is_reset: bool,
     node: Node,
 }
 
-/// The members that count, in the order of the body, up to the first unknown key.
+/// The members that count, in the order of the body, up to the first wrong key.
 fn known(
     shape: &Shape,
     owner: &str,
@@ -577,35 +630,53 @@ fn known(
     members: Vec<(String, Node)>,
 ) -> Vec<Member> {
     let mut known: Vec<Member> = Vec::new();
+    let refuse = |problem| Member {
+        field: Err(Error(problem)),
+        is_second: false,
+        is_reset: false,
+        node: Node::Null,
+    };
     for (key, node) in members {
         let is_ignored = |(name, ignored): &(&str, &str)| *name == owner && same(&key, ignored);
         let Some((field, is_second)) = shape.field(owner, fields, &key) else {
             if is_lenient || shape.ignored.iter().any(is_ignored) {
                 continue;
             }
-            known.push(Member {
-                field: Err(key),
-                is_second: false,
-                node,
-            });
+            let key = kiyome_gotypes::quote(&cut(key));
+            known.push(refuse(format!("json: unknown field {key}")));
             break;
         };
-        // http-api.md §9.14: as if absent.
-        if node == Node::Null {
-            continue;
-        }
-        let field = Ok(field);
-        if let Some(i) = known.iter().position(|member| member.field == field) {
-            if is_second && known.get(i).is_some_and(|member| !member.is_second) {
+        let is_same = |member: &Member| matches!(member.field, Ok(name) if name == field);
+        let earlier = known.iter().position(is_same);
+        if let Some((i, member)) = earlier.and_then(|i| Some((i, known.get_mut(i)?))) {
+            if member.is_second != is_second {
+                // The plain spelling wins (§9.20).
+                if is_second || node == Node::Null {
+                    continue;
+                }
+            } else if node == Node::Null {
+                member.is_reset = true;
                 continue;
+            } else if matches!(node, Node::Array(_) | Node::Object(_))
+                || node.kind() != member.node.kind() && !DURATIONS.contains(&field)
+            {
+                // The earlier one stays: its fault is the first, and of two kinds one is wrong.
+                let key = kiyome_gotypes::quote(&key);
+                // unsu text, ruling M5-Q62
+                known.push(refuse(format!("the key {key} comes twice")));
+                break;
             }
             known.remove(i);
         }
-        known.push(Member {
-            field,
-            is_second,
-            node,
-        });
+        // http-api.md §9.14: as if absent.
+        if node != Node::Null {
+            known.push(Member {
+                field: Ok(field),
+                is_second,
+                is_reset: false,
+                node,
+            });
+        }
     }
     known
 }
@@ -613,7 +684,7 @@ fn known(
 /// The members of a struct.
 struct Fields<'a> {
     members: IntoIter<Member>,
-    value: Option<(&'static str, Node)>,
+    value: Option<(&'static str, bool, Node)>,
     owner: &'static str,
     at: At<'a>,
 }
@@ -628,17 +699,13 @@ impl<'de> MapAccess<'de> for Fields<'_> {
         let Some(member) = self.members.next() else {
             return Ok(None);
         };
-        let unknown = |key: String| {
-            let key = kiyome_gotypes::quote(&key);
-            Error(format!("json: unknown field {key}"))
-        };
-        let field = member.field.map_err(unknown)?;
-        self.value = Some((field, member.node));
+        let field = member.field?;
+        self.value = Some((field, member.is_reset, member.node));
         seed.deserialize(field.into_deserializer()).map(Some)
     }
 
     fn next_value_seed<S: DeserializeSeed<'de>>(&mut self, seed: S) -> Result<S::Value, Error> {
-        let (word, node) = self.value.take().unwrap_or(("", Node::Null));
+        let (word, is_reset, node) = self.value.take().unwrap_or(("", false, Node::Null));
         let go = self.at.shape.go_type(self.owner, word);
         let word = Word {
             before: self.at.path,
@@ -649,7 +716,7 @@ impl<'de> MapAccess<'de> for Fields<'_> {
             at: At {
                 path: Some(&word),
                 go,
-                is_whole: go == Some(PORTS),
+                is_reset,
                 ..self.at
             },
         })
@@ -759,10 +826,10 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use kiyome_http::gojson::ERR_VALUES;
-    use serde_json::Value;
-    use unsu_structs::go::Opaque;
+    use serde_json::{Value, json};
+    use unsu_structs::go::{Bytes, Opaque};
     use unsu_structs::{
-        CoordinateUpdateRequest, DeregisterRequest, HealthCheckDefinition, NodeService,
+        CoordinateUpdateRequest, DeregisterRequest, DirEntry, HealthCheckDefinition, NodeService,
         PreparedQuery, RegisterRequest, Session,
     };
 
@@ -892,6 +959,36 @@ mod tests {
             "json: cannot unmarshal array into Go struct field RegisterRequest.NodeMeta of type \
              map[string]string"
         );
+    }
+
+    // req: API-003
+    #[test]
+    fn ports_sidecar_checks_and_replaced_faults_are_as_recorded() {
+        // http-api.md §9.14, §9.19, §9.20
+        let log = include_str!("../../../fixtures/api/server-agent/logs/w14-1.txt");
+        let log = log.split("\n== 4. ").next().unwrap();
+        let (mut refused, mut taken) = (0, 0);
+        for line in log.lines().filter(|line| line.starts_with("  \"")) {
+            if let Some((sent, answer)) = line.split_once(": 400 '") {
+                let recorded = answer[..answer.rfind('\'').unwrap()].replace(r"\\", r"\");
+                let got = r(&format!("{{{sent}}}")).expect_err(sent);
+                assert_eq!(
+                    Some(got.as_str()),
+                    recorded.strip_prefix(R.prefix),
+                    "{sent}"
+                );
+                refused += 1;
+            } else if !line.contains(r#""Checks":[null]"#) {
+                // Else M5-Q46. A 500 is the server's.
+                let (sent, _) = line
+                    .rsplit_once(": 200 '")
+                    .or(line.split_once(": 500 '"))
+                    .unwrap();
+                r(&format!("{{{sent}}}")).expect(sent);
+                taken += 1;
+            }
+        }
+        assert_eq!((refused, taken), (40, 45));
     }
 
     // req: API-003
@@ -1174,12 +1271,6 @@ mod tests {
         // gojson's `fold_eq`: the long s.
         assert_eq!(r("{\"Addre\u{17f}s\":\"a\"}").unwrap().address, "a");
         assert_eq!(refused("{\"Addre\u{df}\":\"a\"}"), unknown("Addre\u{df}"));
-        let got = r(r#"{"Service":{"ID":"a","Port":1},"service":{"Service":"b"}}"#).unwrap();
-        let last = NodeService {
-            service: "b".into(),
-            ..NodeService::default()
-        };
-        assert_eq!(*got.service.unwrap(), last);
         let got = r(r#"{"NodeMeta":{"a":"1","A":"2","a":"3"}}"#).unwrap();
         let meta: Vec<_> = got.node_meta.unwrap().into_iter().collect();
         assert_eq!(meta, [("a".into(), "3".into()), ("A".into(), "2".into())]);
@@ -1187,6 +1278,92 @@ mod tests {
         let pair = |k, v| (Opaque::str(k), Opaque::str(v));
         let map = Opaque::Map(vec![pair("a", "3"), pair("b", "2")]);
         assert_eq!(got.proxy.config.unwrap()["m"], map);
+    }
+
+    // req: API-003
+    #[test]
+    fn a_second_object_or_list_is_refused() {
+        // ruling: M5-Q62
+        let twice = |key: &str| format!("the key \"{key}\" comes twice");
+        for (sent, key) in [
+            (
+                r#"{"Service":{"Service":"s"},"service":{"Port":1}}"#,
+                "service",
+            ),
+            (r#"{"Service":{"Service":"s"},"Service":{}}"#, "Service"),
+            (r#"{"Checks":[{"Name":"c"}],"CHECKS":[]}"#, "CHECKS"),
+            (r#"{"NodeMeta":{"a":"1"},"NodeMeta":{"b":"2"}}"#, "NodeMeta"),
+            (r#"{"Service":{"Tags":["a"],"Tags":["b"]}}"#, "Tags"),
+            (
+                r#"{"Service":{"Proxy":{"mesh_gateway":{},"Mesh_Gateway":{}}}}"#,
+                "Mesh_Gateway",
+            ),
+            (r#"{"Service":{"Ports":[],"Ports":[]}}"#, "Ports"),
+            (r#"{"Service":{},"Service":null,"Service":{}}"#, "Service"),
+            // One of the two is no text, so Consul refuses as well.
+            (r#"{"Node":"a","Node":5}"#, "Node"),
+        ] {
+            assert_eq!(refused(sent), twice(key), "{sent}");
+        }
+        // The first fault in the text.
+        assert_eq!(
+            refused(r#"{"Service":{},"Service":{},"Nope":1}"#),
+            twice("Service")
+        );
+        assert_eq!(
+            refused(r#"{"Nope":1,"Service":{},"Service":{}}"#),
+            unknown("Nope")
+        );
+        // A second `null` (§9.14): it ends a list, a map and what is a pointer in Go.
+        let kept = r(
+            r#"{"Node":"n","Node":null,"Service":null,"Service":{"Port":1,"Port":null,
+            "Connect":{"Native":true},"Connect":null,"Tags":["a"],"Tags":null,
+            "Meta":{"a":"b"},"Meta":null,"Weights":{"Passing":3},"Weights":null,
+            "Ports":[null],"Ports":null},"Check":{"Name":"c"},"Check":null}"#,
+        );
+        let mut service = NodeService {
+            port: 1,
+            ..NodeService::default()
+        };
+        service.connect.native = true;
+        let want = RegisterRequest {
+            node: "n".into(),
+            service: Some(Box::new(service)),
+            ..RegisterRequest::default()
+        };
+        assert_eq!(kept.unwrap(), want);
+        // A duration is a text or a number.
+        let got = definition(r#"{"TTL":5,"TTL":"1ns"}"#, &R).unwrap();
+        assert_eq!(got.ttl, 1);
+        // The second spelling is a key of its own.
+        let got = r(r#"{"Service":{"Proxy":{"Config":{"a":"b"},"config_":null}}}"#).unwrap();
+        assert!(got.service.unwrap().proxy.config.is_some());
+    }
+
+    // req: API-003, ARC-6
+    #[test]
+    fn a_refusal_repeats_at_most_a_kib() {
+        // ruling: M5-Q62
+        for (long, shown) in [
+            ("x".repeat(1_024), "x".repeat(1_024)),
+            ("x".repeat(1_025), "x".repeat(1_024) + "..."),
+            ("é".repeat(100_000), "é".repeat(512) + "..."),
+            // Cut at a character.
+            (
+                "x".to_owned() + &"é".repeat(600),
+                "x".to_owned() + &"é".repeat(511) + "...",
+            ),
+        ] {
+            assert_eq!(refused(&format!(r#"{{"{long}":1}}"#)), unknown(&shown));
+            let got = definition(&format!(r#"{{"TTL":"{long}"}}"#), &R).unwrap_err();
+            assert_eq!(got, format!("time: invalid duration \"{shown}\""));
+        }
+        let got = service(&format!(r#"{{"Port":{}}}"#, "9".repeat(5_000))).unwrap_err();
+        let number = format!("number {}... into", "9".repeat(1_024));
+        assert!(got.contains(&number) && got.len() < 1_200, "{got}");
+        // What is long and good is read.
+        let got = definition(&format!(r#"{{"TTL":"{}"}}"#, "1ns".repeat(500)), &R).unwrap();
+        assert_eq!(got.ttl, 500);
     }
 
     // req: API-003
@@ -1201,6 +1378,10 @@ mod tests {
         // ruling: M5-Q46
         let check = r#"{"Check":{"Definition":null,"Name":"c"}}"#;
         let check = r(check).unwrap().check.unwrap();
+        assert_eq!(
+            service(r#"{"Proxy":null}"#).unwrap(),
+            NodeService::default()
+        );
         assert_eq!(
             (check.name.as_str(), check.definition),
             ("c", HealthCheckDefinition::default())
@@ -1342,20 +1523,54 @@ mod tests {
             "json: cannot unmarshal number 1e400 into Go struct field \
              NodeService.Service.Proxy.Alias.Config of type float64"
         );
-        // A port is an `int` in Go (`ServicePorts` in the schema), so it must not become a float.
-        let got = service(r#"{"Ports":[{"Port":8080,"x":-1,"y":1.5}],"AI":{"a":1}}"#).unwrap();
-        let pair = |k, v| (Opaque::str(k), v);
-        let port = vec![
-            pair("Port", Opaque::Uint(8080)),
-            pair("x", Opaque::Int(-1)),
-            pair("y", Opaque::F64(1.5)),
-        ];
-        assert_eq!(got.ports, Opaque::Array(vec![Opaque::Map(port)]));
-        assert_eq!(got.ai, Opaque::Map(vec![pair("a", Opaque::F64(1.0))]));
+        let got = service(r#"{"AI":{"a":1}}"#).unwrap();
+        let ai = Opaque::Map(vec![(Opaque::str("a"), Opaque::F64(1.0))]);
+        assert_eq!(got.ai, ai);
+    }
+
+    // req: API-003, FSM-1
+    #[test]
+    fn ports_are_stored_as_go_writes_them() {
+        // http-api.md §9.20
+        let port = |default, name, port| {
+            Opaque::Map(vec![
+                (Opaque::str("Default"), Opaque::Bool(default)),
+                (Opaque::str("Name"), Opaque::str(name)),
+                (Opaque::str("Port"), port),
+            ])
+        };
+        let list = r#"[{"port":80,"NAME":"a","default":true},{"Port":-1},null]"#;
+        let want = Opaque::Array(vec![
+            port(true, "a", Opaque::Uint(80)),
+            port(false, "", Opaque::Int(-1)),
+            port(false, "", Opaque::Uint(0)),
+        ]);
+        let sent = format!(r#"{{"Ports":{list},"Proxy":{{"local_service_ports":{list}}}}}"#);
+        let got = service(&sent).unwrap();
+        assert_eq!((&got.ports, &got.proxy.local_service_ports), (&want, &want));
+        assert_eq!(
+            service(r#"{"Ports":[]}"#).unwrap().ports,
+            Opaque::Array(vec![])
+        );
         assert_eq!(
             service(r#"{"Ports":null}"#).unwrap(),
             NodeService::default()
         );
+    }
+
+    // req: API-003
+    #[test]
+    fn bytes_are_base64() {
+        let shape = Shape::new("api.KVPair");
+        let get = |value| read::<DirEntry>(&format!(r#"{{"Value":{value}}}"#), &shape);
+        assert_eq!(get(r#""dg==""#).unwrap().value, Some(Bytes(b"v".to_vec())));
+        assert_eq!(get("null").unwrap().value, None);
+        // http-api.md §9.19
+        let text =
+            "json: cannot unmarshal number into Go struct field DirEntry.Value of type []uint8";
+        assert_eq!(get("5").unwrap_err(), text);
+        let list = read::<Vec<Bytes>>(r#"[null,"dg=="]"#, &shape).unwrap();
+        assert_eq!(list, [Bytes(vec![]), Bytes(b"v".to_vec())]);
     }
 
     // req: API-003
@@ -1391,6 +1606,14 @@ mod tests {
             refused(&format!(r#"{{"Service":{{"Tags":[{tags}]}}}}"#)),
             ERR_VALUES
         );
+        // The fields of the structs count too: 17 of a check beside the 15 of the request.
+        let checks = |n: usize| r(&format!(r#"{{"Checks":[{}]}}"#, vec!["{}"; n].join(",")));
+        assert_eq!(schema()["HealthCheck"].len(), 17);
+        assert_eq!(
+            checks((65_536 - 15) / 17).unwrap().checks.unwrap().len(),
+            3_854
+        );
+        assert_eq!(checks(3_855).unwrap_err(), ERR_VALUES);
         assert_eq!(refused(&"[".repeat(1_001)), ERR_DEPTH);
         // Below `gojson`'s limit, but servers would not read it from each other.
         let config = |depth: usize| {
@@ -1410,99 +1633,50 @@ mod tests {
         assert_eq!(sidecars(400).unwrap_err(), ERR_DEPTH);
     }
 
+    /// A value for a field of Go type `go`, and in it one for every field that JSON knows.
+    fn filled(go: &str, key: &str, more: &str, depth: usize) -> Value {
+        let schema = schema();
+        let of = |go: &str| filled(go, key, more, depth);
+        if let Some(go) = go.strip_prefix('*') {
+            of(go)
+        } else if let Some(go) = go.strip_prefix("[]") {
+            json!([of(go)])
+        } else if let Some(go) = go.strip_prefix("map[string]") {
+            json!({ "k": of(go) })
+        } else if let Some(fields) = schema.get(go) {
+            let known = fields
+                .iter()
+                .filter(|field| !field.2.contains("msgpack only"));
+            let known = known.take(if depth == 0 { 0 } else { usize::MAX });
+            let value = |&(key, go, more): &(&str, &str, &str)| {
+                (key.to_owned(), filled(go, key, more, depth - 1))
+            };
+            Value::Object(known.map(value).collect())
+        } else if go.ends_with('s') && schema.contains_key(&go[..go.len() - 1]) {
+            json!([of(&go[..go.len() - 1])])
+        } else {
+            match (go, key) {
+                (_, "Ports" | "LocalServicePorts") => json!([of("ServicePort")]),
+                ("interface{}", _) => json!([1.5, null, { "b": "c" }]),
+                ("time.Duration", _) if more.contains("string in JSON") => json!("1m30s"),
+                ("time.Duration" | "int" | "uint" | "uint64", _) => json!(key.len()),
+                ("bool", _) => json!(true),
+                _ => json!(key),
+            }
+        }
+    }
+
     // req: API-003
     #[test]
     fn what_is_shown_can_be_sent() {
-        let sent = r#"{
-            "ID": "i", "Node": "n", "Address": "a", "Datacenter": "d", "TaggedAddresses": {"lan": "a"},
-            "NodeMeta": {"k": "v"}, "SkipNodeUpdate": true, "PeerName": "p", "Token": "t",
-            "CreateIndex": 1, "ModifyIndex": 2, "Locality": {"Region": "r", "Zone": "z"},
-            "Service": {
-                "Kind": "k", "ID": "i", "Service": "s", "Tags": ["t"], "Address": "a",
-                "TaggedAddresses": {"lan": {"Address": "a", "Port": 1}}, "Meta": {"k": "v"},
-                "Port": 1, "Ports": [{"Name": "n", "Port": 2, "Default": true}],
-                "SocketPath": "s", "Weights": {"Passing": 1, "Warning": 2},
-                "EnableTagOverride": true, "PeerName": "p", "CreateIndex": 3, "ModifyIndex": 4,
-                "Locality": {"Region": "r"}, "AI": {"a": 1.5},
-                "Proxy": {
-                    "DestinationServiceName": "n", "DestinationServiceID": "i",
-                    "LocalServiceAddress": "a", "LocalServicePort": 1, "LocalServiceSocketPath": "s",
-                    "LocalServicePorts": [{"Name": "n", "Port": 2, "Default": true}],
-                    "Mode": "m", "Config": {"a": [1.5, null, {"b": "c"}]},
-                    "Upstreams": [{
-                        "DestinationType": "t", "DestinationNamespace": "n",
-                        "DestinationPartition": "p", "DestinationPeer": "p", "DestinationName": "n",
-                        "Datacenter": "d", "LocalBindAddress": "a", "LocalBindPort": 1,
-                        "LocalBindSocketPath": "s", "LocalBindSocketMode": "m", "Config": {"a": 1.5},
-                        "MeshGateway": {"Mode": "m"}, "CentrallyConfigured": true
-                    }],
-                    "MeshGateway": {"Mode": "m"},
-                    "Expose": {"Checks": true, "Paths": [{
-                        "ListenerPort": 1, "Path": "p", "LocalPathPort": 2, "Protocol": "p",
-                        "ParsedFromCheck": true
-                    }]},
-                    "TransparentProxy": {"OutboundListenerPort": 1, "DialedDirectly": true},
-                    "AccessLogs": {
-                        "Enabled": true, "DisableListenerLogs": true, "Type": "t", "Path": "p",
-                        "JSONFormat": "j", "TextFormat": "t"
-                    },
-                    "EnvoyExtensions": [{
-                        "Name": "n", "Required": true, "Arguments": {"a": "b"},
-                        "ConsulVersion": "c", "EnvoyVersion": "e"
-                    }]
-                },
-                "Connect": {
-                    "Native": true, "PeerMeta": {"SNI": ["s"], "SpiffeID": ["i"], "Protocol": "p"},
-                    "SidecarService": {}
-                }
-            },
-            "Check": {
-                "Node": "n", "CheckID": "c", "Name": "n", "Status": "s", "Notes": "n",
-                "Output": "o", "ServiceID": "i", "ServiceName": "n", "ServiceTags": ["t"],
-                "Type": "t", "Interval": "i", "Timeout": "t", "ExposedPort": 1, "PeerName": "p",
-                "CreateIndex": 5, "ModifyIndex": 6,
-                "Definition": {
-                    "Interval": "10s", "Timeout": "500ms", "DeregisterCriticalServiceAfter": "1m30s",
-                    "TTL": 5, "HTTP": "h", "TLSServerName": "t", "TLSSkipVerify": true,
-                    "Header": {"a": ["b"]}, "Method": "m", "Body": "b", "DisableRedirects": true,
-                    "TCP": "t", "TCPUseTLS": true, "UDP": "u", "H2PING": "h", "OSService": "o",
-                    "H2PingUseTLS": true, "ScriptArgs": ["s"], "DockerContainerID": "d",
-                    "Shell": "s", "GRPC": "g", "GRPCUseTLS": true, "AliasNode": "a",
-                    "AliasService": "a", "SessionName": "s", "OutputMaxSize": 7
-                }
-            },
-            "Checks": [{"Name": "c"}]
-        }"#;
-        let sent: Value = serde_json::from_str(sent).unwrap();
-        // Nothing is forgotten above.
-        let schema = schema();
-        for (name, at) in [
-            ("RegisterRequest", ""),
-            ("NodeService", "/Service"),
-            ("ConnectProxyConfig", "/Service/Proxy"),
-            ("Upstream", "/Service/Proxy/Upstreams/0"),
-            ("HealthCheck", "/Check"),
-            (DEFINITION, "/Check/Definition"),
-        ] {
-            let keys: BTreeSet<_> = sent
-                .pointer(at)
-                .unwrap()
-                .as_object()
-                .unwrap()
-                .keys()
-                .collect();
-            let fields = schema[name]
-                .iter()
-                .filter(|field| !field.2.contains("msgpack only"));
-            let fields: Vec<_> = fields.map(|field| field.0.to_owned()).collect();
-            assert_eq!(keys, fields.iter().collect(), "{name}");
-        }
+        let sent = filled("RegisterRequest", "", "", 6);
         let decoded = r(&sent.to_string()).unwrap();
         let charge = Charge::new(0).unwrap_or_else(|_| panic!());
         let shown = body(crate::conventions::json(decoded.clone(), charge));
         assert_eq!(r(&shown).unwrap(), decoded);
         let shown: Value = serde_json::from_str(&shown).unwrap();
-        for part in ["/Service/Proxy", "/Check/Definition", "/Service/Ports"] {
+        for part in ["/Service/Proxy", "/Service/Ports", "/Check", "/NodeMeta"] {
+            assert!(sent.pointer(part).is_some());
             assert_eq!(shown.pointer(part), sent.pointer(part));
         }
     }
