@@ -278,11 +278,24 @@ impl Server {
             .await
     }
 
+    /// Whether `m` shows this server as a leader that a quorum has answered within openraft's
+    /// lease, before whose end no other server can lead (ruling M5-Q38). openraft itself never
+    /// deposes a leader that hears nobody.
+    ///
+    /// No answer at all (`None`) is no quorum either. After an election the first one comes before
+    /// the entry that [`leading`] waits for can commit. A leader that restarts goes on as the
+    /// leader, with that entry applied, and does not know what happened meanwhile. A single voter
+    /// is its own quorum: openraft shows 0.
+    pub(crate) fn leads(&self, m: &RaftMetrics<u128, BasicNode>) -> bool {
+        let lease = unsu_config::raft_timings(&self.0.config).0.election_max_ms;
+        m.state == ServerState::Leader && m.millis_since_quorum_ack.is_some_and(|ms| ms <= lease)
+    }
+
     /// The leader that `m` shows, if one takes calls now.
     pub(crate) fn leader_of(&self, m: &RaftMetrics<u128, BasicNode>) -> Option<Leader> {
         let id = m.current_leader?;
         if id == m.id {
-            return leading(m).map(|_| Leader::Me);
+            return leading(m).filter(|_| self.leads(m)).map(|_| Leader::Me);
         }
         let addr = &m.membership_config.membership().get_node(&id)?.addr;
         // Review M1: a node entry naming this server would forward to itself.
@@ -396,22 +409,21 @@ impl Server {
     /// `KnownLeader` and `LastContact` in nanoseconds for a read answered here (rulings M4c-Q62,
     /// M5-Q9): 0 on the leader, else the time since the last accepted request of a leader, 0
     /// before any. Before any it knows no leader either: openraft names the one it stored before
-    /// the restart.
+    /// the restart. A leader without its quorum ([`Server::leads`]) knows none, and counts from
+    /// the last answer of a quorum.
     pub(crate) fn contact_meta(&self) -> (bool, i64) {
-        let (known, leads) = {
+        let nanos = |d: Duration| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX);
+        let known = {
             let m = self.0.raft.metrics();
             let m = m.borrow();
-            (m.current_leader.is_some(), m.state == ServerState::Leader)
+            if m.state == ServerState::Leader {
+                let leads = self.leads(&m);
+                let ms = m.millis_since_quorum_ack.filter(|_| !leads);
+                return (leads, nanos(Duration::from_millis(ms.unwrap_or(0))));
+            }
+            m.current_leader.is_some()
         };
-        let last = *self
-            .0
-            .last_contact
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let since = match last {
-            Some(t) if !leads => i64::try_from(t.elapsed().as_nanos()).unwrap_or(i64::MAX),
-            _ => 0,
-        };
-        (known && (leads || last.is_some()), since)
+        let last = self.last_contact_age();
+        (known && last.is_some(), last.map_or(0, nanos))
     }
 }

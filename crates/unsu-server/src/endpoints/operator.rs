@@ -144,6 +144,14 @@ impl Server {
         Duration::from_millis(self.0.raft.config().election_timeout_max).saturating_mul(3)
     }
 
+    /// Whether this server, leading, refuses each transfer at once (ruling M4d-Q87): one runs, or
+    /// has just failed.
+    pub(crate) fn refuses_transfers(&self) -> bool {
+        let leads = self.0.raft.metrics().borrow().state == ServerState::Leader;
+        let t = self.0.transfers.borrow();
+        leads && (t.running || t.refused_until.is_some_and(|until| until > Instant::now()))
+    }
+
     /// Steps down from the leadership as `TransferLeader` asks (ruling M4c-Q139): refuses with
     /// the texts of `rpc.md` §5.1 first, then while another transfer runs or right after a failed
     /// one (ruling M4d-Q87); then pauses heartbeats until the metrics show another leader, for at

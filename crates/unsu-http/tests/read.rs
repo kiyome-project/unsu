@@ -208,6 +208,25 @@ fn votes_are_no_contact() {
 
 // req: API-006
 #[test]
+fn a_leader_without_its_quorum_is_none() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        let [leader, others @ ..] = t.numbers;
+        isolate(leader, &others);
+        // ruling: M5-Q38: past openraft's lease of 2 s.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let a = ok(&t.leader, &format!("{NODES}?stale")).await;
+        assert_eq!(backend(&a), ("blocking-query", "false"));
+        assert!(contact(&a) >= 2_000, "{}", contact(&a));
+        for query in ["", "?stale&max_stale=1s"] {
+            let a = get(&t.leader.app, &format!("{NODES}{query}")).await;
+            assert_eq!((a.status.as_u16(), a.text()), (500, "No cluster leader"));
+        }
+    });
+}
+
+// req: API-006
+#[test]
 fn discovery_max_stale_makes_reads_stale() {
     on_three("discovery_max_stale = \"10s\"\n", async |t| {
         with_web(&t).await;

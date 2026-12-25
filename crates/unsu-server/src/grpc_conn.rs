@@ -220,7 +220,14 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
     };
     // ruling: M4c-Q138: held as a write (Q61).
     let hold = server.0.config.performance.rpc_hold_timeout;
-    match server.await_leader(hold).await {
+    let leader = if server.refuses_transfers() {
+        // ruling: M5-Q38: the pause of the heartbeats can outlast the lease. Held, this call would
+        // move the leadership again after the transfer that runs.
+        Some(Leader::Me)
+    } else {
+        server.await_leader(hold).await
+    };
+    match leader {
         // ruling: M4c-Q146: status 2 with the rpc.md §9.3 text.
         None => refused(UNKNOWN, NO_LEADER),
         Some(Leader::Me) => match server.transfer_leader(Some(&id)).await {

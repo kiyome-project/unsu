@@ -661,9 +661,10 @@
 //! - **Dropped member events** (ruling M4d-Q15). Past 256 queued events ([`EVENT_BUFFER`]),
 //!   events are dropped, as Consul's full channel drops them. The catalog can then be stale for
 //!   up to 60 s, until the next full reconcile.
-//! - **Default reads on a deposed leader** (ruling M4c-Q59). Until openraft deposes an
-//!   isolated leader, its default reads answer from its own state, as Consul's default mode
-//!   allows. `RequireConsistent` is the defence.
+//! - **Default reads on an isolated leader** (rulings M4c-Q59, M5-Q38). It answers them from its
+//!   own state until a quorum has not answered for openraft's lease, `raft_multiplier` × 2 s;
+//!   no other server can lead before that. Then it answers as a server without a leader does. If
+//!   the followers of a healthy leader all stall for that long, its calls are held too.
 //! - **An isolated leader keeps its subsystems** (ruling M4d-Q16). openraft 0.9 has no
 //!   check-quorum step-down, so an isolated leader runs its subsystems until it hears a higher
 //!   term. Its proposals and membership changes end at `propose_timeout` (M4c-Q30) and change

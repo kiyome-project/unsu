@@ -841,12 +841,16 @@ impl Server {
         self.0.raft.metrics()
     }
 
-    /// The leader's RPC address, if a leader is known (ruling M4c-Q27).
+    /// The leader's RPC address, if a leader is known (ruling M4c-Q27); a leader without its
+    /// quorum knows none (ruling M5-Q38).
     #[must_use]
     pub fn leader_addr(&self) -> Option<String> {
         let m = self.0.raft.metrics();
         let m = m.borrow();
         let leader = m.current_leader?;
+        if leader == m.id && !self.leads(&m) {
+            return None;
+        }
         let node = m.membership_config.membership().get_node(&leader)?;
         Some(node.addr.clone())
     }
@@ -1018,7 +1022,7 @@ impl Server {
 
     /// The time since the last accepted request of a leader; `None` before any (rulings M4c-Q62,
     /// M5-Q9).
-    fn last_contact_age(&self) -> Option<Duration> {
+    pub(crate) fn last_contact_age(&self) -> Option<Duration> {
         let last = *self
             .0
             .last_contact

@@ -605,6 +605,26 @@ fn a_leaving_leader_answers_as_a_server_without_one() -> Result {
     sim.run()
 }
 
+// req: RFT-004, WIRE-004
+#[test]
+fn a_leaving_leader_without_its_quorum_is_none() -> Result {
+    let mut sim = sim(60);
+    let c = Cluster::start_nodes(&mut sim, &nodes(3));
+    sim.client("test", async move {
+        let (l, others) = up(&c).await?;
+        isolate(l, &others);
+        let (steps, ended) = stop(&c, l, true);
+        // ruling: M5-Q38. The leave stops openraft's tick, which else publishes its figures.
+        tokio::time::sleep(5 * S / 2).await;
+        assert!(steps.lock().unwrap().is_empty(), "{steps:?}");
+        let named: String = support::call(&addr(l), "Status.Leader").await;
+        assert_eq!(named, "");
+        ended.await?;
+        Ok(())
+    });
+    sim.run()
+}
+
 // req: RFT-004, RFT-005
 #[test]
 fn a_leave_waits_for_a_running_transfer() -> Result {

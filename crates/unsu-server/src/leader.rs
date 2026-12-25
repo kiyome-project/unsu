@@ -284,7 +284,8 @@ async fn revoke(clock: &dyn Clock, t: Held) {
 /// autopilot threshold, while openraft's own heartbeat, which is also each `AppendEntries`
 /// deadline, stays `N × 100 ms` (M4c-Q13, Q29). It skips while a leadership transfer holds
 /// heartbeats paused (M4c-Q139), and for good once this server leaves (M4d-Q107): openraft's
-/// trigger ignores both. A trigger error, Raft stopped or failed, ends it with one line.
+/// trigger ignores both. Then it only keeps the metrics fresh. A trigger error, Raft stopped or
+/// failed, ends it with one line.
 async fn contact_ticker(
     server: Server,
     clock: Arc<dyn Clock>,
@@ -293,6 +294,10 @@ async fn contact_ticker(
 ) {
     while stop.run_until_cancelled(clock.sleep(every)).await.is_some() {
         if server.heartbeats_paused() || server.defers(true) {
+            // ruling: M5-Q38: openraft publishes its metrics after each call, and with the tick off
+            // nothing else shows that the last answer of a quorum gets older. An error means that
+            // Raft stopped; `stop` ends the loop then.
+            let _ = server.0.raft.with_raft_state(|_| ()).await;
             continue;
         }
         let trigger = server.0.raft.trigger();
