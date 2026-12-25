@@ -2,7 +2,7 @@
 
 A clean-room reimplementation of the Consul service-networking platform in Rust. The goal is compatibility with Consul 2.1.x (baseline 2.1.1) at the HTTP API, DNS, CLI, gRPC/xDS and server↔agent wire level, with a server-rendered web UI built on Tabler and htmx 4.
 
-> **Status: Phase 0 (foundations).** The repository contains the dev environment, workspace skeleton, quality gates and tooling. No Consul-compatible functionality exists yet.
+> **Status: Phase 1 (single-datacenter control plane), in progress.** `unsu agent` runs a server: it forms a cluster with other unsu servers, keeps the catalog, health checks, KV store and sessions, and serves Consul's server RPC and, so far for reading only, its HTTP API. There are no ACLs, client agents, DNS or web UI yet, and `agent` and `version` are the only commands. Read [Operating unsu](docs/operating.md) before you run a server.
 
 unsu is an independent project. It is not affiliated with or endorsed by HashiCorp or IBM. "Consul" is a trademark of HashiCorp, used here only to describe compatibility.
 
@@ -21,6 +21,7 @@ The only prerequisite is [Podman](https://podman.io/) ≥ 6.1. On macOS or Windo
 
 | Path | Contents |
 |---|---|
+| [docs/operating.md](docs/operating.md) | What an operator of unsu servers should know |
 | [docs/spec/](docs/spec/README.md) | The specification: scope, architecture, compatibility, testing, roadmap |
 | [docs/adr/](docs/adr/) | Architecture decision records |
 | `crates/` | The Cargo workspace (one crate per component, see [spec 03](docs/spec/03-architecture.md)) |

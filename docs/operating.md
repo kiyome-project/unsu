@@ -1,0 +1,97 @@
+# Operating unsu
+
+For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server only, there are no client agents yet.
+
+## Who can reach the API, and what they can do
+
+unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md)), so tokens protect nothing. **Whoever can connect to a port can use all of it:**
+
+| Port | By default open to | What they can do |
+|---|---|---|
+| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates. It has no writes yet; they come with a later part of the current milestone (M5), and the same clients can then use them |
+| HTTPS API | nobody, it is off | the same |
+| 8300, server RPC | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
+
+A config that turns ACLs on (`acl.enabled = true`, or a `default_policy` other than `allow`) stops the agent at the start, so that nobody relies on them. The agent also logs a warning at the start when it opens the API on an address that others can reach, or port 8300 without the two settings below.
+
+What to do:
+
+- Leave the API on 127.0.0.1, or put it behind a firewall, or use HTTPS with client certificates and turn plain HTTP off (below).
+- For port 8300 set `verify_incoming` and `verify_server_hostname` in `tls.internal_rpc`, and set `encrypt` for gossip.
+
+## Listen addresses
+
+- `client_addr` (or `-client`) is 127.0.0.1 by default. It takes several IP addresses, separated by spaces. `addresses.http` and `addresses.https` override it for one of the two.
+- `0.0.0.0` is IPv4 only, unlike in Consul. `::` is IPv6 and IPv4.
+- Unix sockets and `{{ }}` templates are refused at the start. Write the address.
+- `ports.http = -1` turns HTTP off. HTTPS is off until you set `ports.https`.
+
+## HTTPS
+
+- HTTPS needs `cert_file` and `key_file`, in `tls.https` or `tls.defaults`. Without them the agent does not start; Consul would make a certificate of its own.
+- It speaks HTTP/1.1 only, not HTTP/2, over TLS 1.2 or 1.3.
+- Certificates are read once, at the start. After a renewal, restart the agent.
+- `verify_incoming = true` in `tls.https` lets in only clients with a certificate of your CA (`ca_file` or `ca_path`). **It does nothing for port 8500**, which stays open in plain text. Turn that off, or keep it on the machine:
+
+```hcl
+client_addr = "127.0.0.1"      # plain HTTP stays here
+addresses {
+  https = "192.0.2.10"
+}
+ports {
+  https = 8501                 # and http = -1 to have no plain HTTP at all
+}
+tls {
+  https {
+    cert_file       = "/etc/unsu/server.pem"
+    key_file        = "/etc/unsu/server-key.pem"
+    ca_file         = "/etc/unsu/ca.pem"
+    verify_incoming = true
+  }
+}
+```
+
+## Web browsers, and 403 answers
+
+A web page can send requests to every address that the browser showing it can reach, 127.0.0.1 included. unsu therefore answers 403 where Consul would not:
+
+- On a **loopback** connection, to every request whose `Host` is not an IP address, `localhost`, a name that ends in `.localhost`, or the node name.
+- On **every** address, to a write whose `Origin` is another site than its `Host`. On an address that is not loopback, a write with an `Origin` also needs such a `Host`, unless the page came over HTTPS and the browser says that it is the same site (`Sec-Fetch-Site: same-origin`).
+
+`curl`, Consul's Go client and Terraform send no `Origin` and normally use an IP address or `localhost`, so they notice nothing. Three set-ups do:
+
+| Set-up | What to do |
+|---|---|
+| A proxy on the same machine passes on the `Host` of its own site, such as `consul.example.com` | Let the proxy send `Host: localhost` |
+| A proxy rewrites `Host`, and a browser writes through it: `Origin` is then another site. This matters once there are writes | Let the proxy pass `Host` on, serve its site over HTTPS, and connect to an address of unsu that is not loopback, with a firewall that lets in only the proxy |
+| A request on the machine to its own full name, which `/etc/hosts` points at a loopback address | Use `localhost`, an IP address or the node name |
+
+If none of that is possible, `compat_mode = true` turns both checks off, and nothing else. Any web page that a browser on the machine shows can then read the API, and write to it once there are writes. Consul does not start with this key in its config.
+
+**What the checks do not stop:** on an address that is not loopback, a web page can still *read* everything, if its owner points the page's own name at that address (DNS rebinding). Any browser that can reach the address will do. Once `GET /v1/snapshot` exists, later in this milestone, that includes a snapshot with the private key of a Connect CA. Also, a name under `.localhost` and the node name are only as safe as the resolver that answers for them. So until there are ACLs keep the API on loopback, or behind a firewall that keeps browsers out too, or use HTTPS with `verify_incoming` and turn `ports.http` off.
+
+## Limits
+
+- **Connections of one client: 200**, HTTP and HTTPS together. The next one gets a 429, on HTTPS it is closed without an answer. All programs on the machine share the 200 of 127.0.0.1, and all clients behind one proxy or NAT share those of its address. Change `limits.http_max_conns_per_client`; 0 is no limit.
+- **Connections of all clients: half of the files the agent may open.** The next one gets a 503, on HTTPS it is closed. unsu raises its soft limit to the hard one by itself, so raise the hard one (`LimitNOFILE=` in a systemd unit). With 1024 that is 512 connections, which three clients can use up.
+- **A raw `#` in a URL is refused** with a 400. Send `%23`. A `#` ends the path of a URL, so `config#1` would name the key `config`. Many clients, `curl` among them, cut the URL there themselves, and unsu cannot notice that.
+
+## A leader without its quorum
+
+A leader that has not heard from a majority of the servers for a while (10 s at the default `raft_multiplier`) no longer answers as a leader. Ordinary reads and `?consistent` then fail with `No cluster leader`, as on every server without one. `?stale` still answers, with `X-Consul-Knownleader: false`. Bring the majority back, and the leader or a new one answers again.
+
+`?stale&max_stale=` does not catch one case. With four or more servers, a *follower* that is cut off together with the old leader still hears from it. It takes its data for fresh and passes every `max_stale`, although the majority has moved on. Where old data does harm, read without `?stale`: such a read fails there instead.
+
+## Addresses of a server
+
+- **`advertise_addr`** is what the other servers connect to. With `bind_addr = "0.0.0.0"`, the default, and no `advertise_addr`, unsu takes the machine's one private IPv4 address (RFC 1918 or 100.64.0.0/10). A VPN or a container bridge adds another one: then the agent does not start and says `Multiple private IPv4 addresses found`. If the VPN or the bridge has the *only* private address, unsu takes that one, and the other servers cannot reach it. Set `advertise_addr` on every machine that has either. With `bind_addr = "::"` it is always needed.
+- **Moving a server to another address:** one at a time, with all others running, and wait until it is a voter again before the next: `GET /v1/status/peers` lists the addresses of the voters. That works only if the others are a majority without it.
+- **A cluster of two does not heal** when one of its servers moves: it can stay without a leader for good. Let the server leave first: restart it at the old address with `leave_on_terminate = true`, stop it with SIGTERM, then start it at the new address.
+
+## Changes to the config need a restart
+
+unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Restart the servers one at a time, and wait before the next until the one before answers `GET /v1/status/leader` with a leader. Keys that unsu knows but does not use yet are listed in the log at the start.
+
+## Consul client agents beside unsu servers
+
+Set `use_streaming_backend = false` on every Consul (Go) client agent. Without it, blocking and cached reads of `/v1/health/service/<name>` through such an agent fail with a 500, and after a while they answer `[]` with a 200, as if the service had no instances.
