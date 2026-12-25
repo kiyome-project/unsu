@@ -128,6 +128,25 @@ fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
     let mut s = hcl("client_addr = \"127.0.0.1\"\nui = true\nrejoin_after_leave = true");
     let loaded = load(&s).unwrap();
     assert_eq!(loaded.ignored, ["client_addr", "rejoin_after_leave", "ui"]);
+    // Read, for a listener or a limit that is not there yet. `domain` is in the name of a server's
+    // certificate.
+    let loaded = load(&hcl(
+        "domain = \"d.example\"\nports {\n  dns = 1\n  http = 2\n  https = 3\n}\n\
+         limits {\n  kv_max_value_size = 4\n  txn_max_req_len = 5\n}",
+    ))
+    .unwrap();
+    assert_eq!(
+        loaded.ignored,
+        [
+            "limits.kv_max_value_size",
+            "limits.txn_max_req_len",
+            "ports.dns",
+            "ports.http",
+            "ports.https"
+        ]
+    );
+    let ports = &loaded.config.ports;
+    assert_eq!([ports.dns, ports.http, ports.https], [1, 2, 3]);
     // As flags; their values are read.
     s = hcl("");
     s.flags.client = Some("127.0.0.3".to_owned());

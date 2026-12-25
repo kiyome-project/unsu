@@ -88,9 +88,9 @@ const KEYS: &[Key] = &[
     Key("disable_update_check", Ty::Bool, I),
     Key("enable_debug", Ty::Bool, I),
     // §5.2: ports and addresses
-    Key("ports.dns", Ty::Int, U),
-    Key("ports.http", Ty::Int, U),
-    Key("ports.https", Ty::Int, U),
+    Key("ports.dns", Ty::Int, I),
+    Key("ports.http", Ty::Int, I),
+    Key("ports.https", Ty::Int, I),
     Key("ports.grpc", Ty::Int, U),
     Key("ports.grpc_tls", Ty::Int, U),
     Key("ports.serf_lan", Ty::Int, U),
@@ -237,8 +237,8 @@ const KEYS: &[Key] = &[
     Key("limits.request_limits.mode", Ty::Str, I),
     Key("limits.request_limits.read_rate", Ty::Any, I),
     Key("limits.request_limits.write_rate", Ty::Any, I),
-    Key("limits.kv_max_value_size", Ty::Int, U),
-    Key("limits.txn_max_req_len", Ty::Int, U),
+    Key("limits.kv_max_value_size", Ty::Int, I),
+    Key("limits.txn_max_req_len", Ty::Int, I),
     // ruling: M4c-Q10 (unsu only)
     Key("limits.restore_max_bytes", Ty::Int, U),
     Key("limits.restore_max_elements", Ty::Int, U),
