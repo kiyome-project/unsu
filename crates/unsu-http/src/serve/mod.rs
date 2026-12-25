@@ -4,13 +4,15 @@
 //! hyper answers some requests itself, without a body, without `response_headers` and without a
 //! line in the log above DEBUG, and closes:
 //! - 431 for a header block of more than 417 792 bytes or 100 lines, where Consul takes 1 052 672
-//!   bytes and any number of lines (http-api.md §9.12);
+//!   bytes and any number of lines (http-api.md §9.12), and for a `Content-Length` of
+//!   18446744073709551615 or one less;
 //! - 414 for a target of more than 65 534 bytes;
 //! - 400 for what is no HTTP/1.0 or 1.1, and for a raw `<`, `>`, `` ` ``, control character or
 //!   byte that is no UTF-8 in the target, where Consul has a text or takes them (§9.3, §9.9);
 //! - 400 for a body whose end nobody can tell: a `Transfer-Encoding` that does not end in
 //!   `chunked`, where Consul has a 501, and a `Content-Length` that is no number or differs from
-//!   a second one (§9.23).
+//!   a second one (§9.23). A `Transfer-Encoding` that ends in `chunked` and says more is refused
+//!   here, as Consul does.
 //!
 //! It closes without an answer when it reads the preface of HTTP/2, where Consul has a 400 (§9.9).
 
@@ -43,7 +45,7 @@ use tracing::{debug, warn};
 
 use self::limit::{Full, Open};
 use self::timed::{Exchange, Timed};
-use crate::conventions::number_sign;
+use crate::conventions::{check_transfer_encoding, number_sign};
 use crate::{Api, ConnInfo, router};
 
 /// How long a request may still take when the API stops (ruling M5-Q15; Consul: 1 s, http-api.md
@@ -283,7 +285,9 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
         request.extensions_mut().insert(conn);
         let (app, exchange) = (app.clone(), exchange.clone());
         async move {
-            let mut answer = if is_cut {
+            let mut answer = if let Err(refusal) = check_transfer_encoding(request.headers()) {
+                refusal
+            } else if is_cut {
                 number_sign()
             } else {
                 let Ok(answer) = app.oneshot(request).await;
@@ -1296,6 +1300,45 @@ mod tests {
         assert!(!log.contains("writing"), "{log}");
     }
 
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn only_chunked_is_a_transfer_encoding() {
+        let ask = async |values: &[&str]| {
+            let lines = values.iter().map(|v| format!("Transfer-Encoding:{v}"));
+            let line = lines.collect::<Vec<_>>().join("\r\n");
+            let (mut client, _conn) = connect();
+            let all = [&put_body(&line)[..], b"3\r\nabc\r\n0\r\n\r\n", &get("/")].concat();
+            client.write_all(&all).await.unwrap();
+            String::from_utf8(rest(&mut client).await).unwrap()
+        };
+        // http-api.md §9.23 for the first; the others as that one.
+        for values in [
+            &["chunked, chunked"][..],
+            &["gzip, chunked"],
+            &["identity, chunked"],
+            &["chunked", "chunked"],
+            &["identity", "chunked"],
+            &["", "chunked"],
+        ] {
+            let read = ask(values).await;
+            assert!(
+                read.starts_with("HTTP/1.1 501 Not Implemented\r\n"),
+                "{values:?}: {read}"
+            );
+            assert!(read.contains("\r\nConnection: close\r\n"), "{read}");
+            let kind = "\r\nContent-Type: text/plain; charset=utf-8\r\n";
+            assert!(read.contains(kind), "{read}");
+            // And no answer of a handler.
+            let end = "\r\n\r\nUnsupported transfer encoding";
+            assert!(read.ends_with(end), "{read}");
+        }
+        for value in [" chunked", "Chunked", " \tCHUNKED \t"] {
+            let read = ask(&[value]).await;
+            assert!(read.starts_with("HTTP/1.1 200 OK\r\n"), "{read}");
+            assert!(read.ends_with("\r\n\r\nabc"), "{read}");
+        }
+    }
+
     // req: ARC-6, API-003
     #[tokio::test(start_paused = true)]
     async fn what_hyper_refuses_itself() {
@@ -1328,10 +1371,15 @@ mod tests {
             (b"GET /\r\n\r\n".into(), bad),
             (b"GET / HTTP/1.1\r\nno colon\r\n\r\n".into(), bad),
             (put_body("Transfer-Encoding: gzip"), bad),
+            (put_body("Transfer-Encoding: identity"), bad),
             (put_body("Content-Length: 5\r\nContent-Length: 6"), bad),
             (put_body("Content-Length: 5, 5"), bad),
             (put_body("Content-Length: +5"), bad),
             (put_body("Content-Length: -5"), bad),
+            (
+                put_body("Content-Length: 18446744073709551615"),
+                "431 Request Header Fields Too Large",
+            ),
         ] {
             let (head, _) = ask(&request).await;
             let (status, headers) = head.split_once("\r\n").unwrap();

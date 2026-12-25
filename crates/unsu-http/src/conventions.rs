@@ -136,6 +136,20 @@ pub(crate) fn number_sign() -> Response {
     bad_request_close("400 Bad Request: a # in the URL must be sent as %23")
 }
 
+/// The 501 for a `Transfer-Encoding` that is not `chunked` alone (http-api.md §9.23). hyper looks
+/// at its last word only and would hand out the rest as the body.
+pub(crate) fn check_transfer_encoding(headers: &HeaderMap) -> Result<(), Response> {
+    let mut values = headers.get_all(header::TRANSFER_ENCODING).iter();
+    let chunked = |v: &HeaderValue| v.as_bytes().trim_ascii().eq_ignore_ascii_case(b"chunked");
+    if values.next().is_none_or(chunked) && values.next().is_none() {
+        return Ok(());
+    }
+    let mut res = text(StatusCode::NOT_IMPLEMENTED, "Unsupported transfer encoding");
+    let close = HeaderValue::from_static("close");
+    res.headers_mut().insert(header::CONNECTION, close);
+    Err(res)
+}
+
 /// The 400 for a missing or malformed `Host`, with `compat_mode` too (http-api.md §9.9, §9.12;
 /// ruling M5-Q10). An empty one passes.
 pub(crate) fn check_host(req: &Request) -> Result<(), Response> {
