@@ -9,10 +9,11 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderValue, Request, Uri, Version, header};
-use common::{Answer, assert_steps, get, on_server, request, send};
+use common::{Answer, assert_steps, get, on_server, recorded, request, same, same_body, send};
 use proptest::prelude::*;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
+use serde_json::json;
 use unsu_http::ConnInfo;
 
 const LEADER: &str = "/v1/status/leader";
@@ -27,6 +28,36 @@ fn with(mut r: Request<Body>, name: header::HeaderName, value: &str) -> Request<
 fn assert_bare(a: &Answer, what: &str) {
     assert_eq!(a.header("vary"), None, "{what}");
     assert_eq!(a.header("x-consul-default-acl-policy"), None, "{what}");
+}
+
+// req: API-002
+#[test]
+fn the_comparison_knows_null_from_nothing() {
+    // The recorder writes `null` for the text `null` and for an empty body (http-api.md §9.3).
+    let node = recorded("catalog", "node-unknown");
+    assert!(same_body(&node, b"null") && !same_body(&node, b""));
+    for (scenario, step) in [
+        ("conventions", "get-missing"),
+        ("conventions", "method-options"),
+    ] {
+        let empty = recorded(scenario, step);
+        assert!(
+            same_body(&empty, b"") && !same_body(&empty, b"null"),
+            "{step}"
+        );
+    }
+}
+
+// req: API-002
+#[test]
+fn a_masked_index_is_a_number() {
+    let index = json!({ "ModifyIndex": "<index:1>" });
+    assert!(same(&index, &json!({ "ModifyIndex": 5 })));
+    for other in [json!("5"), json!(0), json!(1.5), json!(null), json!([5])] {
+        assert!(!same(&index, &json!({ "ModifyIndex": other })), "{other}");
+    }
+    assert!(!same(&json!("<addr>"), &json!(["127.0.0.1:8300"])));
+    assert!(same(&json!("<volatile>"), &json!({ "a": 1 })));
 }
 
 // req: API-001, API-004, API-009
@@ -369,9 +400,14 @@ fn response_headers_follow_the_recording() {
         assert_eq!((a.status.as_u16(), a.header("vary")), (403, Some("own")));
         assert_eq!((a.header("x-a"), a.header("x-b")), (Some("1"), Some("1")));
         assert_eq!(a.header("content-type"), Some(text));
-        let mut no_host = request("GET", LEADER);
-        no_host.headers_mut().remove(header::HOST);
-        assert_no_own(&send(&app, no_host).await, 400);
+        for hosts in [&[][..], &["a b"], &["localhost", "localhost"]] {
+            let mut r = request("GET", LEADER);
+            r.headers_mut().remove(header::HOST);
+            for host in hosts {
+                r = with(r, header::HOST, host);
+            }
+            assert_no_own(&send(&app, r).await, 400);
+        }
         for (path, status) in [("/v1//x", 307), ("/v1/%0A", 400), ("/v1/%zz", 400)] {
             assert_no_own(&get(&app, path).await, status);
         }

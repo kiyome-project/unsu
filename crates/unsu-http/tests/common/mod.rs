@@ -146,11 +146,15 @@ fn fits(want: &str, got: &str) -> bool {
     Regex::new(&format!("(?s)^{re}$")).unwrap().is_match(got)
 }
 
-fn same(want: &Value, got: &Value) -> bool {
+/// Whether the JSON `got` is the recorded `want`.
+pub fn same(want: &Value, got: &Value) -> bool {
     match (want, got) {
+        (Value::String(w), _) if w == "<volatile>" => true,
+        // No recording has an index in a string.
+        (Value::String(w), g) if w.starts_with("<index:") => {
+            g.is_number() && fits(w, &g.to_string())
+        }
         (Value::String(w), Value::String(g)) => fits(w, g),
-        // A masked number, list or object.
-        (Value::String(w), g) => w.starts_with('<') && fits(w, &g.to_string()),
         (Value::Array(w), Value::Array(g)) => {
             w.len() == g.len() && w.iter().zip(g).all(|(w, g)| same(w, g))
         }
@@ -158,6 +162,21 @@ fn same(want: &Value, got: &Value) -> bool {
             w.len() == g.len() && w.iter().all(|(k, w)| g.get(k).is_some_and(|g| same(w, g)))
         }
         _ => want == got,
+    }
+}
+
+/// Whether `body` is the recorded one.
+pub fn same_body(step: &Step, body: &[u8]) -> bool {
+    let want = &step.response["body"];
+    let text = want.get("raw").or_else(|| want.get("text"));
+    match text.and_then(Value::as_str) {
+        Some(text) => fits(text, &String::from_utf8_lossy(body)),
+        // The recorder writes `null` for an empty body and for the text `null`.
+        None if want.is_null() => {
+            let json = step.response["headers"]["content-type"] == "application/json";
+            body == if json { &b"null"[..] } else { b"" }
+        }
+        None => serde_json::from_slice(body).is_ok_and(|got| same(want, &got)),
     }
 }
 
@@ -176,13 +195,7 @@ pub fn assert_step(step: &Step, status: StatusCode, headers: &HeaderMap, body: &
         assert!(same, "{name}: {header}: want {want:?}, got {got:?}");
     }
     let want = &want["body"];
-    let text = want.get("raw").or_else(|| want.get("text"));
-    let same = match text.and_then(Value::as_str) {
-        Some(text) => fits(text, &shown),
-        None if want.is_null() => body.is_empty(),
-        None => serde_json::from_slice(body).is_ok_and(|got| same(want, &got)),
-    };
-    assert!(same, "{name}: want {want}, got {shown}");
+    assert!(same_body(step, body), "{name}: want {want}, got {shown}");
 }
 
 /// Sends each step of `scenario` named in `steps` and compares its answer.
