@@ -1383,7 +1383,7 @@ pub async fn snapshot_call(
 }
 
 /// A `tracing` subscriber that keeps each event from INFO up (openraft and turmoil write GiB
-/// below it) as `message key=value ...`.
+/// below it) as `target message key=value ...`.
 pub mod capture {
     use std::fmt::Write as _;
     use std::sync::{Arc, Mutex};
@@ -1433,7 +1433,7 @@ pub mod capture {
         fn record(&self, _: &Id, _: &Record<'_>) {}
         fn record_follows_from(&self, _: &Id, _: &Id) {}
         fn event(&self, e: &Event<'_>) {
-            let mut line = Line(String::new());
+            let mut line = Line(e.metadata().target().to_owned());
             e.record(&mut line);
             self.0.lock().unwrap().push((*e.metadata().level(), line.0));
         }

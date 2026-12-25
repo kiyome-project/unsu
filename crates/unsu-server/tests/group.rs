@@ -3154,6 +3154,11 @@ fn a_voter_rebuilt_empty_under_its_node_id_is_refilled_by_its_leader() {
         Ok(())
     });
     tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
-    // All that tells of the loss.
-    assert_eq!(count(&logs, "follower log is reverted;"), 1);
+    // All that tells of the loss, under a target that the agent's log shows (rulings M4d-Q120,
+    // Q125).
+    let line = |l: &&String| l.contains("follower log is reverted;");
+    let lines = logs.lines();
+    let lines: Vec<_> = lines.iter().filter(line).collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("openraft::progress::entry "));
 }

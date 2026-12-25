@@ -164,9 +164,21 @@ fn subscriber(
     } else {
         level.min(LevelFilter::WARN)
     };
+    // They write about 8 lines a second for one dead server, which unsu's own WARN names (ruling
+    // M4d-Q125).
+    let replication = if level >= LevelFilter::DEBUG {
+        raft
+    } else {
+        LevelFilter::OFF
+    };
     let filter = Targets::new()
         .with_default(level)
         .with_target("openraft", raft)
+        .with_target("openraft::replication", replication)
+        .with_target(
+            "openraft::engine::handler::replication_handler",
+            replication,
+        )
         .with_target("kiyome_raft", raft);
     let out = Arc::new(out);
     let lines = layer()
@@ -220,6 +232,9 @@ mod tests {
         }
         lines!(
             "openraft::core::raft_core",
+            "openraft::progress::entry",
+            "openraft::replication",
+            "openraft::engine::handler::replication_handler",
             "kiyome_raft::log_store",
             "unsu_server"
         );
@@ -228,18 +243,26 @@ mod tests {
     // req: RFT-004
     #[test]
     fn openraft_info_lines_are_dropped_below_trace() {
-        // The levels shown under the Raft targets, and under the others.
-        for (level, raft, rest) in [
-            ("error", 1, 1),
-            ("ERR", 1, 1),
-            ("Warn", 2, 2),
-            ("INFO", 2, 3),
-            ("debug", 2, 4),
-            ("trace", 5, 5),
+        // The levels shown under the Raft targets, under those of openraft's replication (ruling
+        // M4d-Q125), and under the others.
+        for (level, raft, replication, rest) in [
+            ("error", 1, 0, 1),
+            ("ERR", 1, 0, 1),
+            ("Warn", 2, 0, 2),
+            ("INFO", 2, 0, 3),
+            ("debug", 2, 2, 4),
+            ("trace", 5, 5, 5),
         ] {
             let log = Log::of(level, all);
             for (target, shown) in [
                 ("openraft::core::raft_core", raft),
+                // Where the WARN of ruling M4d-Q120 comes from.
+                ("openraft::progress::entry", raft),
+                ("openraft::replication", replication),
+                (
+                    "openraft::engine::handler::replication_handler",
+                    replication,
+                ),
                 ("kiyome_raft::log_store", raft),
                 ("unsu_server", rest),
             ] {
