@@ -29,6 +29,15 @@ fn asked(method: &str, local: &str, hosts: &[&str], origins: &[&str]) -> Request
     r
 }
 
+/// `r` with these lines for `Sec-Fetch-Site`.
+fn from_site(mut r: Request<Body>, sites: &[&'static str]) -> Request<Body> {
+    for site in sites {
+        let site = HeaderValue::from_static(site);
+        r.headers_mut().append("sec-fetch-site", site);
+    }
+    r
+}
+
 /// The 403 names the way out, and holds nothing of the server.
 fn assert_refused(a: &Answer, what: &str) {
     assert_eq!(a.status, 403, "{what}: {}", a.text());
@@ -183,13 +192,30 @@ fn a_rebound_write_is_refused_everywhere() {
                 &["https://\u{e9}"],
                 &["https://evil.example:8500", "http://evil.example:8500"],
             ] {
-                let a = send(&app, asked(method, origin)).await;
-                assert_refused(&a, &format!("{method} {origin:?}"));
+                for site in [&[][..], &["same-origin"]] {
+                    let a = send(&app, from_site(asked(method, origin), site)).await;
+                    assert_refused(&a, &format!("{method} {origin:?} {site:?}"));
+                    assert!(a.text().starts_with("Host is"), "{}", a.text());
+                }
+            }
+            // The page moved its name, then sent a form over plain HTTP (ruling M5-Q10).
+            let tls = || asked(method, &["https://evil.example:8500"]);
+            for site in [
+                &[][..],
+                &["cross-site"],
+                &["same-site"],
+                &["none"],
+                &[""],
+                &["same-origin", "same-origin"],
+                &["same-origin", "cross-site"],
+            ] {
+                let a = send(&app, from_site(tls(), site)).await;
+                assert_refused(&a, &format!("{method} {site:?}"));
                 assert!(a.text().starts_with("Host is"), "{}", a.text());
             }
-            // Its certificate would not match (ruling M5-Q10).
-            let tls = asked(method, &["https://evil.example:8500"]);
-            assert_eq!(status(&app, tls).await, 405);
+            // A UI behind a TLS proxy.
+            let ui = from_site(tls(), &["same-origin"]);
+            assert_eq!(status(&app, ui).await, 405);
             assert_eq!(status(&app, asked(method, &[])).await, 405);
         }
         let read = asked("GET", &["http://evil.example:8500"]);
@@ -215,7 +241,11 @@ fn same_origin_and_plain_writes_pass_the_guard() {
             (LAN, "consul.example", None),
         ] {
             let origins: Vec<_> = origin.into_iter().collect();
-            let r = asked("PUT", local, &[host], &origins);
+            let mut r = asked("PUT", local, &[host], &origins);
+            // Browsers send it to `https` only, or to the machine itself.
+            if origin.is_some_and(|o| o.to_ascii_lowercase().starts_with("https:")) {
+                r = from_site(r, &["same-origin"]);
+            }
             assert_eq!(status(&app, r).await, 405, "{host} {origin:?}");
         }
     });

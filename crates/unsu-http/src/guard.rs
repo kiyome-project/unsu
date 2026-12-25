@@ -35,10 +35,14 @@ pub(crate) fn check(config: &Config, req: &Request) -> Result<(), Response> {
     let loopback = conn.is_none_or(|c| c.local().ip().is_loopback());
     let reads = [Method::GET, Method::HEAD, Method::OPTIONS];
     let writes = !reads.contains(req.method());
-    // A rebound page names itself in `Origin` too, so that would pass as the same origin. No page
-    // under `https` is rebound: its certificate would not match.
+    // A rebound page names itself in `Origin` too, so that would pass as the same origin. Let
+    // through is a UI behind a TLS proxy. `https` alone does not show one: a page there can move
+    // its name and then send a form over plain HTTP, but the browser does not call that
+    // `same-origin`, and no page can set the header.
+    let mut sites = req.headers().get_all("sec-fetch-site").iter();
+    let same_site = sites.next().is_some_and(|s| s == "same-origin") && sites.next().is_none();
     let mut origins = req.headers().get_all(header::ORIGIN).iter();
-    let page_writes = writes && origins.any(|o| !is_https(o));
+    let page_writes = writes && origins.any(|o| !(same_site && is_https(o)));
     if (loopback || page_writes) && host.as_ref().is_some_and(|h| !is_local(h.host(), config)) {
         // unsu text
         return Err(text(
