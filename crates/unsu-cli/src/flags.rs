@@ -298,7 +298,7 @@ mod tests {
             ("--encryptc2Vj", "-encrypt…"),
             ("--encrypt-c2Vj=", "-encrypt…"),
             ("--Encryptc2Vj", "-encrypt…"),
-            ("--ENCRYPTc2Vj=x", "-encrypt…"),
+            ("--ENCRYPT-c2Vj=x", "-encrypt…"),
             ("--ENCRYPT", "-ENCRYPT"),
             ("--encode", "-encode"),
         ] {
