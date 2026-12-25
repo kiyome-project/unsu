@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Host, assert_steps, get, on_host, register, register_recorded};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::json;
 
 async fn with_checks(host: &Host) {
@@ -107,6 +108,36 @@ fn a_definition_cannot_be_filtered_on() {
                 "Failed to create boolean expression evaluator: Selector \"{field}\" is not valid"
             );
             assert_eq!((a.status.as_u16(), a.text()), (500, &*want), "{path}");
+        }
+    });
+}
+
+// req: API-005, CAT-003
+#[test]
+fn regular_expressions_know_ascii_classes() {
+    on_host("", async |host| {
+        let outputs = ["a", "5", " ", "\u{e9}", "\u{663}", "\u{a0}", "\u{e9}a"];
+        let checks = outputs.map(|o| json!({ "Name": o, "CheckID": o, "Output": o }));
+        let body = json!({ "Node": "n", "Address": "192.0.2.1", "Checks": checks });
+        register(&host.server, body).await;
+        // http-api.md §9.25.
+        for (pattern, want) in [
+            ("^\\w$", &["a", "5"][..]),
+            ("^\\d$", &["5"]),
+            ("^\\s$", &[" "]),
+            ("\\ba", &["a", "\u{e9}a"]),
+            ("^\\pL$", &["a", "\u{e9}"]),
+        ] {
+            let filter = format!("Output matches `{pattern}`");
+            let filter = utf8_percent_encode(&filter, NON_ALPHANUMERIC);
+            let a = get(&host.app, &format!("/v1/health/node/n?filter={filter}")).await;
+            let found = a.json();
+            let found = found.as_array().unwrap().iter();
+            let mut found: Vec<_> = found.map(|c| c["Output"].as_str().unwrap()).collect();
+            found.sort_unstable();
+            let mut want = want.to_vec();
+            want.sort_unstable();
+            assert_eq!(found, want, "{pattern}");
         }
     });
 }
