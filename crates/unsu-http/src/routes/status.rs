@@ -1,7 +1,7 @@
 //! `/v1/status/*` (http-api.md §4.1).
 
 use axum::extract::State;
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{HeaderMap, Method};
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Extension, Router};
@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use unsu_rpc::Request;
 use unsu_structs::DCSpecificRequest;
 
-use crate::conventions::{json, route, text};
+use crate::conventions::{json, route};
 use crate::params::{Query, ReadParams};
 use crate::{Api, ConnInfo};
 
@@ -51,8 +51,5 @@ async fn answer<T: Serialize + DeserializeOwned>(
         datacenter: p.dc,
         ..DCSpecificRequest::default()
     }));
-    let reply = api.server.call::<T>(request, conn.client()).await;
-    // ruling: M5-Q17
-    let reply = reply.map_err(|e| text(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(json(&reply))
+    Ok(json(&api.call::<T>(request, conn).await?))
 }

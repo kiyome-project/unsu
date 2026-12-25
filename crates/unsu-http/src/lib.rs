@@ -6,6 +6,8 @@
 mod conventions;
 mod guard;
 mod params;
+#[allow(dead_code, unused_imports, unused_macros, reason = "the routes")]
+mod read;
 mod routes;
 
 use std::net::SocketAddr;
@@ -13,8 +15,10 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use serde::de::DeserializeOwned;
+use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 use unsu_config::Config;
 use unsu_server::Server;
@@ -24,13 +28,36 @@ use unsu_server::Server;
 pub struct Api {
     server: Server,
     config: Arc<Config>,
+    stopping: CancellationToken,
 }
 
 impl Api {
     /// The API of `server`, which runs with `config`.
     #[must_use]
     pub fn new(server: Server, config: Arc<Config>) -> Self {
-        Self { server, config }
+        Self {
+            server,
+            config,
+            stopping: CancellationToken::new(),
+        }
+    }
+
+    /// Asks the server; its error text is a 500 (ruling M5-Q17). For what sends no index headers;
+    /// other reads go through `read::read`.
+    async fn call<T: DeserializeOwned>(
+        &self,
+        request: unsu_rpc::Request,
+        conn: ConnInfo,
+    ) -> Result<T, Response> {
+        let reply = self.server.call(request, conn.client()).await;
+        reply.map_err(|e| conventions::text(StatusCode::INTERNAL_SERVER_ERROR, e))
+    }
+
+    /// Cancelled when the API stops: blocked reads then answer at once, with what they have
+    /// (ruling M5-Q15).
+    #[must_use]
+    pub fn stopping(&self) -> &CancellationToken {
+        &self.stopping
     }
 }
 
