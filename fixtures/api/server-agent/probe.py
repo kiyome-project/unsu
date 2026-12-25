@@ -1961,7 +1961,7 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
-# ---- W1 to W14: what the write routes left open -----------------------------------------------------------------------
+# ---- W1 to W15: what the write routes left open -----------------------------------------------------------------------
 NODE = {"Address": "192.0.2.1"}
 
 
@@ -2669,6 +2669,121 @@ def w14():
         for path, body in (("/v1/catalog/register", '{"%s":1}'), ("/v1/txn", '[{"KV":{"%s":1}}]'), ("/v1/catalog/register", '{"Node":"long","Address":"192.0.2.1","Check":{"Name":"c","ServiceID":"%s"}}')):
             r = raw("PUT", path, body % ("x" * size))
             say(f"PUT {path} {short(body % ('x' * size))}", r, f"{len(r.body)} bytes, Content-Length {r.get('Content-Length')}")
+    one.close()
+
+
+@item
+def w15():
+    """The keys of a service definition (Connect.SidecarService) and of its checks, on PUT /v1/catalog/register."""
+    from rpc_probe import DC, Session, enc
+
+    n = [0]
+    one = Session(S1)
+
+    def keys(v):
+        """v without the fields that hold nothing, on every level."""
+        if not isinstance(v, dict):
+            return [keys(x) for x in v] if isinstance(v, list) else v
+        return {k: x for k, x in ((k, keys(x)) for k, x in v.items()) if x not in (None, "", 0, False, [], {})}
+
+    def reg(service):
+        """Registers a node of its own with the text service; gives the answer and, stored, the service over HTTP and over 0x04."""
+        n[0] += 1
+        name = f"k{n[0]}"
+        r = raw("PUT", "/v1/catalog/register", '{"Node":"%s","Address":"192.0.2.1","Service":%s}' % (name, service))
+        if r.code() != "200":
+            return r, None, None
+        wire = one.call(one.open(), "Catalog.NodeServices", enc({"Datacenter": DC, "Node": name}), 1)[1]["NodeServices"]["Services"]
+        return r, json.loads(raw("GET", f"/v1/catalog/node/{name}").body)["Services"]["s"], wire["s"]
+
+    side = '{"Service":"s","Connect":{"SidecarService":%s}}'
+
+    def table(where, wrap, get, rows):
+        """Per key: the answer to a value of a wrong type, and what a good value leaves."""
+        print(f"== keys of {where}: a wrong value, then a good one")
+        for key, bad, good in rows:
+            r, http, wire = reg(wrap % f'{{"{key}":{bad}}}')
+            print(f"  {key} = {bad}: {r.code()} {short(r.body.decode(), 1200)}" + ("" if wire is None else f"; stored {json.dumps(keys(get(wire)))}"))
+            if "unknown field" in r.body.decode():
+                continue
+            r, http, wire = reg(wrap % f'{{"{key}":{good}}}')
+            print(f"      {good}: {r.code()} " + (short(r.body.decode(), 1200) if wire is None else f"HTTP {json.dumps(keys(get(http)))}, 0x04 {json.dumps(keys(get(wire)))}"))
+
+    TEXT, BOOL, INT, DUR, LIST = ('5', '"v"'), ('"x"', "true"), ('"x"', "3"), ('"x"', '"3s"'), ('{}', '["v","w"]')
+    of = lambda kind, names: [(k, *kind) for k in names.split()]  # noqa: E731
+    check = (of(TEXT, "CheckID Name Status Notes HTTP H2PING Method Body TCP UDP AliasNode AliasService DockerContainerID Shell GRPC OSService TLSServerName ProxyHTTP ProxyGRPC ServiceID SessionName docker_container_id tls_server_name service_id")
+             + of(BOOL, "H2PingUseTLS DisableRedirects TCPUseTLS GRPCUseTLS TLSSkipVerify tls_skip_verify tcp_use_tls grpc_use_tls h2ping_use_tls") + of(INT, "SuccessBeforePassing FailuresBeforeWarning FailuresBeforeCritical OutputMaxSize")
+             + of(DUR, "Interval Timeout TTL DeregisterCriticalServiceAfter deregister_critical_service_after") + of(LIST, "ScriptArgs Args script_args args") + [("Header", "5", '{"a":["v"]}')]
+             # names that a check has elsewhere, and other spellings
+             + of(TEXT, "ID Token Type Output Node ServiceName ServiceTags ExposedPort Script Datacenter Namespace Partition EnterpriseMeta PeerName CreateIndex Definition Nope check_id session_name os_service alias_node alias_service")
+             + of(TEXT, "disable_redirects output_max_size success_before_passing failures_before_warning failures_before_critical proxy_http proxy_grpc h2_ping_use_tls tls_skipverify service_name ArgsSnake ScriptArgsSnake"))
+    table("Connect.SidecarService.Check", side % '{"Check":%s}', lambda s: s["Connect"].get("SidecarService", {}).get("Check", {}), check)
+
+    print("== the same keys in Checks: what differs from Check")
+    differs = 0
+    for key, bad, good in check:
+        for v in (bad, good):
+            a, _, wa = reg(side % f'{{"Check":{{"{key}":{v}}}}}')
+            b, _, wb = reg(side % f'{{"Checks":[{{"{key}":{v}}}]}}')
+            same = a.code() == b.code() and a.body.replace(b".Check of", b".Checks of").replace(b".Check.", b".Checks.") == b.body and (wa is None or wa["Connect"]["SidecarService"]["Check"] == wb["Connect"]["SidecarService"]["Checks"][0])
+            if not same:
+                differs += 1
+                print(f"  {key} = {v}: Check {a.code()} {a.body.decode()!r}, Checks {b.code()} {b.body.decode()!r}")
+    print(f"  {differs} of {2 * len(check)} differ")
+
+    print("== both spellings in one check, over 0x04")
+    for a, va, b, vb in (("TLSServerName", '"plain"', "tls_server_name", '"snake"'), ("DockerContainerID", '"plain"', "docker_container_id", '"snake"'), ("ServiceID", '"plain"', "service_id", '"snake"'), ("DeregisterCriticalServiceAfter", '"1s"', "deregister_critical_service_after", '"2s"'), ("TLSSkipVerify", "false", "tls_skip_verify", "true"), ("TCPUseTLS", "false", "tcp_use_tls", "true"),
+                         ("ScriptArgs", '["plain"]', "script_args", '["snake"]'), ("ScriptArgs", '["plain"]', "args", '["args"]'), ("ScriptArgs", '["plain"]', "Args", '["Args"]'), ("script_args", '["snake"]', "args", '["args"]'), ("TLSServerName", '""', "tls_server_name", '"snake"'),
+                         ("H2PING", '"v"', "H2PingUseTLS", "false"), ("H2PING", '"v"', "h2ping_use_tls", "false"), ("H2PING", '""', "H2PingUseTLS", "false")):
+        for text in (f'"{a}":{va},"{b}":{vb}', f'"{b}":{vb},"{a}":{va}'):
+            r, _, wire = reg(side % f'{{"Check":{{{text}}}}}')
+            print(f"  {text}: {r.code()} " + (r.body.decode() if wire is None else json.dumps(keys(wire["Connect"]["SidecarService"]["Check"]))))
+
+    PORTS = ("5", '[{"Name":"a","Port":80,"Default":true}]')
+    table("Connect.SidecarService", side, lambda s: s["Connect"].get("SidecarService", {}),
+          of(TEXT, "Kind ID Name Address SocketPath Token") + of(BOOL, "EnableTagOverride enable_tag_override") + of(INT, "Port") + of(LIST, "Tags") + of(PORTS, "Ports") + of(("5", '{"a":{"Address":"v","Port":3}}'), "TaggedAddresses tagged_addresses") + of(("5", '{"a":"v"}'), "Meta")
+          + of(("5", '{"Passing":3}'), "Weights") + of(("5", '{"Region":"v"}'), "Locality") + of(("5", '{"LocalServicePort":3}'), "Proxy") + of(("5", '{"Native":true}'), "Connect") + of(("5", "{}"), "AI Check") + of(("5", "[{}]"), "Checks")
+          + of(TEXT, "Service Datacenter Namespace Partition EnterpriseMeta PeerName ContentHash LocallyRegisteredAsSidecar CreateIndex ModifyIndex Nope socket_path ports sidecar_service"))
+    table("Service", '%s', lambda s: s, [(k, "5", "{}") for k in ("Check", "Checks", "check")])
+    for v in ("5", '{"Nope":1}', "{}", "null"):
+        r, http, wire = reg('{"Service":"s","AI":%s}' % v)
+        print(f"  Service.AI = {v}: {r.code()} " + (short(r.body.decode(), 1200) if wire is None else f"HTTP {json.dumps(http.get('AI', 'no key'))}, 0x04 {json.dumps(wire['AI'])}"))
+
+    for v in ('{"InferenceModel":{},"MCPServer":{}}', '{"inference_model":{},"mcp_server":{}}', '{"InferenceModel":5}', '{"MCPServer":5}', '{"InferenceModel":{"Nope":1}}', '{"MCPServer":{"Nope":1}}'):
+        r, http, wire = reg(side % '{"AI":%s}' % v)
+        print(f"  SidecarService.AI = {v}: {r.code()} " + (short(r.body.decode(), 1200) if wire is None else f"HTTP {json.dumps(http['Connect']['SidecarService'].get('AI', 'no key'))}, 0x04 {json.dumps(wire['Connect']['SidecarService']['AI'])}"))
+    up = lambda s: s["Proxy"].get("Upstreams", [{}])[0]  # noqa: E731
+    table("Proxy.Upstreams", '{"Service":"s","Proxy":{"Upstreams":[%s]}}', up, of(TEXT, "DestinationPort destination_port DestinationPeer DestinationPartition LocalBindSocketMode Nope"))
+    table("Proxy.Upstreams of a connect-proxy", '{"Service":"s","Kind":"connect-proxy","Port":1,"Proxy":{"DestinationServiceName":"x","Upstreams":[%s]}}', up, [("DestinationPort", "5", '"v","DestinationName":"u","LocalBindPort":1')])
+
+    print("== every key and value on 0x04, and on HTTP, of objects that hold nothing")
+    full = ('{"Service":"s","Port":1,"TaggedAddresses":{"a":{}},"Weights":{"Passing":1},"Locality":{},"Ports":[],"Proxy":{"Upstreams":[{}],"Expose":{"Paths":[{}]},"EnvoyExtensions":[{}],"LocalServicePorts":[{}],"MeshGateway":{},"TransparentProxy":{},"AccessLogs":{}},'
+            '"Connect":{"SidecarService":{"Check":{},"Checks":[{}],"Proxy":{},"Connect":{},"Weights":{},"Locality":{},"TaggedAddresses":{"a":{}}}}}')
+    r, http, wire = reg(full)
+    print(f"  {full}: {r.code()} {r.body.decode()!r}")
+    flat = lambda v: v if isinstance(v, str) else short(json.dumps({k: ("{...}" if isinstance(x, dict) and x else "[...]" if isinstance(x, list) and x else x) for k, x in v.items()}), 1600)  # noqa: E731
+    walk = (("NodeService", lambda s: s), ("ServiceAddress", lambda s: s["TaggedAddresses"]["a"]), ("Weights", lambda s: s["Weights"]), ("Locality", lambda s: s["Locality"]), ("ConnectProxyConfig", lambda s: s["Proxy"]), ("Upstream", lambda s: s["Proxy"]["Upstreams"][0]), ("ExposeConfig", lambda s: s["Proxy"]["Expose"]), ("ExposePath", lambda s: s["Proxy"]["Expose"]["Paths"][0]),
+            ("EnvoyExtension", lambda s: s["Proxy"]["EnvoyExtensions"][0]), ("ServicePort", lambda s: s["Proxy"]["LocalServicePorts"][0]), ("MeshGatewayConfig", lambda s: s["Proxy"]["MeshGateway"]), ("TransparentProxyConfig", lambda s: s["Proxy"]["TransparentProxy"]), ("AccessLogsConfig", lambda s: s["Proxy"]["AccessLogs"]), ("ServiceConnect", lambda s: s["Connect"]),
+            ("ServiceDefinition", lambda s: s["Connect"]["SidecarService"]), ("CheckType", lambda s: s["Connect"]["SidecarService"]["Check"]), ("CheckType in Checks", lambda s: s["Connect"]["SidecarService"]["Checks"][0]))
+    for what, get in walk if wire else ():
+        for how, s in (("0x04", wire), ("HTTP", http)):
+            try:
+                v = get(s)
+            except (KeyError, TypeError):
+                v = "no such key"
+            print(f"  {what} {how}: {flat(v)}")
+    # objects of the other write routes whose type errors are in w2
+    call = lambda method, body: one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)[1]  # noqa: E731
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Check": {"Name": "c", "Definition": {}}, "Service": {"Service": "s"}})
+    put("/v1/coordinate/update", {"Node": "n", "Coord": {"Vec": [0] * 8, "Error": 1, "Adjustment": 0, "Height": 0}})
+    sid = json.loads(put("/v1/session/create", {"Node": "n", "Checks": []}).body)["ID"]
+    qid = json.loads(raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "s", "Failover": {"Targets": [{"Peer": "p"}]}}}).body)["ID"]
+    c = call("Health.NodeChecks", {"Node": "n"})["HealthChecks"][0]
+    q = call("PreparedQuery.Get", {"QueryID": qid})["Queries"][0]
+    time.sleep(7)  # coordinates are written in batches
+    for what, v in (("Node", call("Catalog.NodeServices", {"Node": "n"})["NodeServices"]["Node"]), ("HealthCheck", c), ("HealthCheckDefinition", c["Definition"]), ("Session", call("Session.Get", {"SessionID": sid})["Sessions"][0]), ("PreparedQuery", q), ("ServiceQuery", q["Service"]), ("QueryFailoverOptions", q["Service"]["Failover"]),
+                    ("QueryFailoverTarget", q["Service"]["Failover"]["Targets"][0]), ("QueryTemplateOptions", q["Template"]), ("QueryDNSOptions", q["DNS"]), ("AutopilotConfig", call("Operator.AutopilotGetConfiguration", {})), ("Coordinate", [x for x in call("Coordinate.ListNodes", {})["Coordinates"] if x["Node"] == "n"][0])):
+        print(f"  {what} 0x04: {flat(v)}")
     one.close()
 
 

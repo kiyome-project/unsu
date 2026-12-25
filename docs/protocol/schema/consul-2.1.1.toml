@@ -23,6 +23,15 @@ add = [
   { name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool", omitempty = true, omitempty_in = "json", evidence = "JSON: absent from the 80 health-check Definition objects of the recordings (false in msgpack), so omitted when false in JSON; the 2.1.1 tag was not read and a true value was never recorded (open); Catalog.Register request.Check, Health.NodeChecks response, Health.ServiceNodes response, snapshot 0.Check .Definition: false; api v2.1.1 HealthCheckDefinition.TCPUseTLS bool" },
 ]
 
+[types.CheckType]
+add = [{ name = "TCPUseTLS", wire = "TCPUseTLS", type = "bool", evidence = "fixtures/api/server-agent/logs/w15-1.txt: Service.Connect.SidecarService.Check and .Checks[] on Catalog.NodeServices (msgpack-RPC): false and true; type from the error text of PUT /v1/catalog/register (of type bool); /v1/catalog/node/:n writes it when false too, after TCP, so no omitempty in either format; also taken as tcp_use_tls in a request (http-api.md 9.20)" }]
+
+[types.ServiceDefinition]
+add = [
+  { name = "Ports", wire = "Ports", type = "[]ServicePort", evidence = "fixtures/api/server-agent/logs/w15-1.txt: Service.Connect.SidecarService on Catalog.NodeServices (msgpack-RPC): nil, and a list of {Default, Name, Port}; the error text names structs.ServicePorts; null on /v1/catalog/node/:n when nil, after Port, so no omitempty in either format" },
+  { name = "AI", wire = "AI", type = "interface{}", omitempty = true, omitempty_in = "json", evidence = "fixtures/api/server-agent/logs/w15-1.txt: Service.Connect.SidecarService on Catalog.NodeServices (msgpack-RPC): nil, and a map {Agent, InferenceModel {Defaults, Path, Protocol}, MCPServer {Path, ProtocolVersion, Transport}, Role}; left opaque as NodeService.AI, the types of the inner fields were not recorded; no key on /v1/catalog/node/:n when nil" },
+]
+
 [types.QuerySource]
 add = [{ name = "DisableNode", wire = "DisableNode", type = "bool", evidence = "Catalog.ListServices, Health.ServiceNodes, Operator.FeatureGateGet requests .Source: false" }]
 
@@ -287,7 +296,7 @@ fields = [
 ]
 
 [types.ServicePort]
-evidence = "api v2.1.1 api/agent.go: ServicePort {Name string, Port int, Default bool}; not recorded"
+evidence = "api v2.1.1 api/agent.go: ServicePort {Name string, Port int, Default bool}; recorded in fixtures/api/server-agent/logs/w14-1.txt (Service.Ports, Service.Proxy.LocalServicePorts; no omitempty in either format)"
 fields = [
   { name = "Name", wire = "Name", type = "string" },
   { name = "Port", wire = "Port", type = "int" },
@@ -689,4 +698,5 @@ fields = [
   { name = "MeshGateway", wire = "MeshGateway", type = "MeshGatewayConfig" },
   { name = "IngressHosts", wire = "IngressHosts", type = "[]string", only = "msgpack", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\"-\"" },
   { name = "CentrallyConfigured", wire = "CentrallyConfigured", type = "bool", omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/connect_proxy_config.go: json:\",omitempty\"" },
+  { name = "DestinationPort", wire = "DestinationPort", type = "string", omitempty = true, omitempty_in = "json", evidence = "fixtures/api/server-agent/logs/w15-1.txt: Service.Proxy.Upstreams[] on Catalog.NodeServices (msgpack-RPC): \"\" and \"v\"; type from the error text of PUT /v1/catalog/register (of type string); no key on /v1/catalog/node/:n when empty; also taken as destination_port in a request (http-api.md 9.20)" },
 ]

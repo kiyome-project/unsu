@@ -65,3 +65,4 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
                  Differs: which instance a query with limit=%2B1 returns, and the order of the instances
   w13            regular expressions in a filter
   w14            lists of ports, checks of a sidecar, keys sent twice, long values in a refusal
+  w15            every key of a sidecar's service definition and of its checks; the 0x04 keys of 28 types. Differs: Raft indexes
