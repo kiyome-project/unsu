@@ -549,6 +549,15 @@ fn http_addresses_follow_client_addr() {
     assert_eq!((a.http, a.https), (vec![ten], both.to_vec()));
     let a = addresses("addresses {\n  https = \"10.0.0.1 ::1\"\n}");
     assert_eq!((a.http, a.https), (vec![LOCALHOST], vec![ten, both[1]]));
+    // config.md §5.2
+    for hcl in [
+        "client_addr = \"[::]\"",
+        "addresses {\n  http = \"[::]\"\n  https = \"[::]\"\n}",
+    ] {
+        let a = addresses(hcl);
+        let any: IpAddr = "::".parse().unwrap();
+        assert_eq!((a.http, a.https), (vec![any], vec![any]));
+    }
     // An address given twice is one listener; its IPv4-mapped form takes the same port.
     let a = addresses("client_addr = \"::1 127.0.0.1 ::1 ::ffff:127.0.0.1 127.0.0.1\"");
     assert_eq!(a.http, [both[1], both[0]]);
@@ -572,6 +581,8 @@ fn unix_and_template_addresses_are_refused() {
             "go-sockaddr templates are not supported: {{ GetPrivateIP }}",
         ),
         ("127.0.0.1:8500", "invalid ip address: 127.0.0.1:8500"),
+        // config.md §5.2
+        ("[::1]", "invalid ip address: [::1]"),
         (" ", "at least one ip address is needed"),
     ] {
         for key in ["http", "https"] {
@@ -598,9 +609,14 @@ fn http_limits_have_the_documented_defaults() {
     // ruling: M5-Q13, no limit
     assert_eq!(l.http_max_conns_per_client, 0);
     assert_eq!(l.https_handshake_timeout, Duration::from_secs(2));
+    // http-api.md §9.8
+    let l = limits("limits {\n  http_max_conns_per_client = -1\n}");
+    assert_eq!(l.http_max_conns_per_client, 0);
     assert_eq!(
-        err(&server_hcl("limits {\n  http_max_conns_per_client = -1\n}")),
-        "limits.http_max_conns_per_client cannot be -1. Must be at least 0, which means no limit"
+        err(&server_hcl(
+            "limits {\n  http_max_conns_per_client = 4294967296\n}"
+        )),
+        "limits.http_max_conns_per_client: 4294967296 is out of range"
     );
 }
 
@@ -796,4 +812,68 @@ fn an_exception_for_one_port_is_no_contradiction() {
             }
         }
     }
+}
+
+// req: AGT-001
+#[test]
+fn rpc_can_be_the_exception_to_verify_server_hostname() {
+    // ruling: M5-Q34: the old key maps to `tls.defaults`.
+    let s = server_hcl(&format!(
+        "{}\n{}",
+        nested("verify_server_hostname", true),
+        nested("tls.internal_rpc.verify_server_hostname", false)
+    ));
+    let tls = load(&s).unwrap().config.tls;
+    assert!(tls.defaults.verify_server_hostname);
+    assert!(!tls.internal_rpc.verify_server_hostname);
+}
+
+// req: AGT-001, SEC-010
+#[test]
+fn contradicting_tls_min_versions_refuse_the_start() {
+    // ruling: M5-Q34
+    let both = |old: &str, new: &str| {
+        server_hcl(&format!(
+            "tls_min_version = \"{old}\"\n\
+             tls {{\n  defaults {{\n    tls_min_version = \"{new}\"\n  }}\n}}"
+        ))
+    };
+    for (old, new) in [("TLSv1_3", "TLSv1_2"), ("TLSv1_2", "TLSv1_3")] {
+        assert_eq!(
+            err(&both(old, new)),
+            format!(
+                "tls_min_version = \"{old}\" contradicts tls.defaults.tls_min_version = \"{new}\": \
+                 remove tls_min_version, which is deprecated"
+            )
+        );
+    }
+    let tls = load(&both("TLSv1_3", "TLSv1_3")).unwrap().config.tls;
+    assert_eq!(tls.https.tls_min_version, "TLSv1_3");
+    // An exception for one block stays.
+    let s = server_hcl(
+        "tls_min_version = \"TLSv1_3\"\ntls {\n  https {\n    tls_min_version = \"TLSv1_2\"\n  }\n}",
+    );
+    let tls = load(&s).unwrap().config.tls;
+    assert_eq!(tls.internal_rpc.tls_min_version, "TLSv1_3");
+    assert_eq!(tls.https.tls_min_version, "TLSv1_2");
+}
+
+// req: AGT-001
+#[test]
+fn discovery_max_stale_is_off_by_default() {
+    // http-api.md §9.10
+    let bound = |hcl: &str| {
+        let loaded = load(&server_hcl(hcl)).unwrap();
+        assert_eq!(loaded.ignored, [""; 0]);
+        loaded.config.discovery_max_stale
+    };
+    assert!(bound("").is_zero());
+    for (v, want) in [("0s", 0), ("-1s", 0), ("10s", 10)] {
+        let got = bound(&format!("discovery_max_stale = \"{v}\""));
+        assert_eq!(got.as_secs(), want, "{v}");
+    }
+    assert_eq!(
+        err(&server_hcl("discovery_max_stale = 10")),
+        "'discovery_max_stale' expected type 'string', got unconvertible type 'int'"
+    );
 }

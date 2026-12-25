@@ -194,6 +194,42 @@ tls {
     );
 }
 
+// req: AGT-001
+#[test]
+fn http_config_takes_the_keys_of_consul() {
+    // config.md §5.8
+    let block = |inner: &str| hcl(&format!("http_config {{ {inner} }}"));
+    let loaded = load(&block(
+        "use_cache = false max_header_bytes = 1 read_timeout = \"1s\" write_timeout = \"1s\" \
+         read_header_timeout = \"1s\" idle_timeout = \"10s\"",
+    ))
+    .unwrap();
+    assert_eq!(
+        loaded.ignored,
+        [
+            "http_config.idle_timeout",
+            "http_config.max_header_bytes",
+            "http_config.read_header_timeout",
+            "http_config.read_timeout",
+            "http_config.use_cache",
+            "http_config.write_timeout"
+        ]
+    );
+    // ruling: M5-Q19. Both close the API to someone, so they are not passed over.
+    for (inner, key) in [
+        (
+            "allow_write_http_from = [\"127.0.0.0/8\"]",
+            "allow_write_http_from",
+        ),
+        ("block_endpoints = [\"/v1/kv\"]", "block_endpoints"),
+    ] {
+        assert_eq!(
+            err(&block(inner)),
+            format!("invalid config key http_config.{key}")
+        );
+    }
+}
+
 // req: AGT-001, ARC-6
 #[test]
 fn dotted_key_is_rejected() {

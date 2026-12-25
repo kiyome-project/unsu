@@ -381,6 +381,7 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
         "DisableHTTPUnprintableCharFilter",
         json!(c.disable_http_unprintable_char_filter),
     );
+    set("DiscoveryMaxStale", json!(format_go(c.discovery_max_stale)));
     set("LeaveOnTerm", json!(c.leave_on_terminate));
     set(
         "RPCMaxConnsPerClient",
@@ -535,6 +536,7 @@ fn http_settings_agree_with_the_recorded_server() {
         "HTTPMaxConnsPerClient",
         "HTTPSHandshakeTimeout",
         "DisableHTTPUnprintableCharFilter",
+        "DiscoveryMaxStale",
     ] {
         assert_eq!(got[name], golden[name], "{name}");
     }

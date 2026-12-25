@@ -1,5 +1,5 @@
 //! The known-key table (ruling M4c-Q23): the keys of config.md §4, §5.1 to
-//! §5.7 and §9.2, and the block names of §6. A key marked `U` has an
+//! §5.8 and §9.2, and the block names of §6. A key marked `U` has an
 //! effect; the others are accepted and listed as ignored, though
 //! [`crate::Config`] holds some of them already.
 
@@ -255,8 +255,17 @@ const KEYS: &[Key] = &[
     Key("check", Ty::Obj, I),
     Key("checks", Ty::Objs, I),
     Key("watches", Ty::Objs, I),
-    // §3.2, the fixtures' map of strings
+    // §5.8: http_config. `allow_write_http_from` and `block_endpoints` close the API to someone, so
+    // they stay unknown, not ignored (ruling M5-Q19)
     Key("http_config.response_headers", Ty::StrMap, U),
+    Key("http_config.use_cache", Ty::Bool, I),
+    Key("http_config.max_header_bytes", Ty::Int, I),
+    Key("http_config.read_timeout", Ty::Dur, I),
+    Key("http_config.write_timeout", Ty::Dur, I),
+    Key("http_config.read_header_timeout", Ty::Dur, I),
+    Key("http_config.idle_timeout", Ty::Dur, I),
+    // http-api.md §9.10
+    Key("discovery_max_stale", Ty::Dur, U),
     // http-api.md §9.3
     Key("disable_http_unprintable_char_filter", Ty::Bool, U),
     // ruling: M5-Q11 (unsu only)

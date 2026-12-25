@@ -57,6 +57,8 @@ pub struct Config {
     pub http_config: HttpConfig,
     /// `disable_http_unprintable_char_filter` (http-api.md §9.3), false.
     pub disable_http_unprintable_char_filter: bool,
+    /// `discovery_max_stale` (http-api.md §9.10); unset, 0 and below are zero, which is off.
+    pub discovery_max_stale: Duration,
     /// `compat_mode` (unsu only), false: as Consul where unsu is stricter by default.
     // ruling: M5-Q11
     pub compat_mode: bool,
@@ -209,9 +211,11 @@ pub const RESTORE_USER_MAX_ELEMENTS: u64 = {
 /// `limits` (config.md §5.7; the restore keys are ruling M4c-Q10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// `http_max_conns_per_client`, 200; 0 is no limit (ruling M5-Q13).
+    /// `http_max_conns_per_client`, 200; 0 is no limit, and so are the negative numbers, which
+    /// read as 0 (http-api.md §9.8, ruling M5-Q13).
     pub http_max_conns_per_client: u32,
-    /// `https_handshake_timeout`, 5 s.
+    /// `https_handshake_timeout`, 5 s. Consul ignores the key and waits 10 s (http-api.md §9.7,
+    /// ruling M5-Q12).
     pub https_handshake_timeout: Duration,
     /// `rpc_handshake_timeout`, 5 s.
     pub rpc_handshake_timeout: Duration,
@@ -482,7 +486,8 @@ fn addrs(key: &str, s: &str) -> Result<Vec<IpAddr>, ConfigError> {
                 "{key}: unix sockets are not supported: {a}"
             )));
         }
-        let ip = addr(key, a)?;
+        // config.md §5.2: no other address takes brackets.
+        let ip = addr(key, if a == "[::]" { "::" } else { a })?;
         // A second listener on it, the IPv4-mapped form included, would find the port taken.
         if !addrs.iter().any(|b| b.to_canonical() == ip.to_canonical()) {
             addrs.push(ip);
@@ -672,15 +677,8 @@ pub(crate) fn build(
         }
         _ => t.num("raft_snapshot_threshold", 16384)?,
     };
-    let http_max_conns_per_client = match t.int("limits.http_max_conns_per_client") {
-        // unsu text, in the form of `raft_multiplier`'s.
-        Some(n @ ..0) => {
-            return Err(ConfigError::Invalid(format!(
-                "limits.http_max_conns_per_client cannot be {n}. Must be at least 0, which means no limit"
-            )));
-        }
-        _ => t.num("limits.http_max_conns_per_client", 200)?,
-    };
+    let max_conns = "limits.http_max_conns_per_client";
+    let http_max_conns_per_client = narrow(max_conns, t.int(max_conns).unwrap_or(200).max(0))?;
     let raft_multiplier = match t.int("performance.raft_multiplier") {
         None => 5,
         Some(n @ 1..=10) => narrow("performance.raft_multiplier", n)?,
@@ -735,8 +733,14 @@ pub(crate) fn build(
         ),
         ("verify_incoming_rpc", "tls.internal_rpc.verify_incoming"),
         ("verify_incoming_https", "tls.https.verify_incoming"),
+        ("tls_min_version", "tls.defaults.tls_min_version"),
     ] {
-        if let (Some(a), Some(b)) = (t.bool(old), t.bool(new))
+        let value = |key: &str| {
+            t.bool(key)
+                .map(|b| b.to_string())
+                .or_else(|| t.str(key).map(quote))
+        };
+        if let (Some(a), Some(b)) = (value(old), value(new))
             && a != b
         {
             // unsu text
@@ -885,6 +889,7 @@ pub(crate) fn build(
         disable_http_unprintable_char_filter: t
             .bool("disable_http_unprintable_char_filter")
             .unwrap_or(false),
+        discovery_max_stale: t.dur_or("discovery_max_stale", Duration::ZERO)?,
         compat_mode: t.bool("compat_mode").unwrap_or(false),
         retry_join: t.strings("retry_join"),
         retry_interval: t.positive_dur_or("retry_interval", Duration::from_secs(30))?,
