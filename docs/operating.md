@@ -23,6 +23,7 @@ What to do:
 
 - `client_addr` (or `-client`) is 127.0.0.1 by default. It takes several IP addresses, separated by spaces. `addresses.http` and `addresses.https` override it for one of the two.
 - `0.0.0.0` is IPv4 only, unlike in Consul. `::` is IPv6 and IPv4.
+- `0.0.0.0` already includes 127.0.0.1, and HTTP and HTTPS need different ports. Otherwise the start ends with `Address already in use`, although no other program has the port.
 - Unix sockets and `{{ }}` templates are refused at the start. Write the address.
 - `ports.http = -1` turns HTTP off. HTTPS is off until you set `ports.https`.
 
@@ -86,11 +87,24 @@ A leader that has not heard from a majority of the servers for a while (10 s at 
 
 - **`advertise_addr`** is what the other servers connect to. With `bind_addr = "0.0.0.0"`, the default, and no `advertise_addr`, unsu takes the machine's one private IPv4 address (RFC 1918 or 100.64.0.0/10). A VPN or a container bridge adds another one: then the agent does not start and says `Multiple private IPv4 addresses found`. If the VPN or the bridge has the *only* private address, unsu takes that one, and the other servers cannot reach it. Set `advertise_addr` on every machine that has either. With `bind_addr = "::"` it is always needed.
 - **Moving a server to another address:** one at a time, with all others running, and wait until it is a voter again before the next: `GET /v1/status/peers` lists the addresses of the voters. That works only if the others are a majority without it.
-- **A cluster of two does not heal** when one of its servers moves: it can stay without a leader for good. Let the server leave first: restart it at the old address with `leave_on_terminate = true`, stop it with SIGTERM, then start it at the new address.
+- **A cluster of two does not heal** when one of its servers moves: it can stay without a leader for good. Let the server leave first: restart it at the old address with `leave_on_terminate = true`, stop it with SIGTERM, wait until it has ended with exit code 0 and without the warning `probably still in the Raft configuration`, then start it at the new address.
+
+## Stopping a server
+
+- The API closes first: blocked reads are answered at once, other open requests get 5 s, new connections are refused.
+- SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
+- **A leader that leaves needs time**, about 30 s at the default `raft_multiplier`, because it hands over the leadership first. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
 
 ## Changes to the config need a restart
 
-unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Restart the servers one at a time, and wait before the next until the one before answers `GET /v1/status/leader` with a leader. Keys that unsu knows but does not use yet are listed in the log at the start.
+unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Restart the servers one at a time. Before the next one, wait until both are true:
+
+- the restarted server answers `GET /v1/status/leader` with a leader, and
+- `GET /v1/status/peers`, asked of a server that **kept running**, lists the restarted server's address.
+
+A server that was down for longer is taken out of the voters and comes back as one some 20 s or more after its start; until then it knows a leader but does not count for the majority. If the next server stops in that time, the cluster can lose its quorum.
+
+Keys that unsu knows but does not use yet are listed in the log at the start.
 
 ## Consul client agents beside unsu servers
 
