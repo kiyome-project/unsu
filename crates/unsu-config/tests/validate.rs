@@ -549,6 +549,9 @@ fn http_addresses_follow_client_addr() {
     assert_eq!((a.http, a.https), (vec![ten], both.to_vec()));
     let a = addresses("addresses {\n  https = \"10.0.0.1 ::1\"\n}");
     assert_eq!((a.http, a.https), (vec![LOCALHOST], vec![ten, both[1]]));
+    // An address given twice is one listener; its IPv4-mapped form takes the same port.
+    let a = addresses("client_addr = \"::1 127.0.0.1 ::1 ::ffff:127.0.0.1 127.0.0.1\"");
+    assert_eq!(a.http, [both[1], both[0]]);
 }
 
 // req: AGT-001, ARC-6
@@ -595,6 +598,10 @@ fn http_limits_have_the_documented_defaults() {
     // ruling: M5-Q13, no limit
     assert_eq!(l.http_max_conns_per_client, 0);
     assert_eq!(l.https_handshake_timeout, Duration::from_secs(2));
+    assert_eq!(
+        err(&server_hcl("limits {\n  http_max_conns_per_client = -1\n}")),
+        "limits.http_max_conns_per_client cannot be -1. Must be at least 0, which means no limit"
+    );
 }
 
 // req: AGT-001
@@ -635,6 +642,66 @@ fn invalid_response_headers_refuse_the_start() {
             "http_config {{ response_headers {{ {header} }} }}"
         ));
         assert_eq!(err(&s), format!("http_config.response_headers: {why}"));
+    }
+}
+
+// req: AGT-001, ARC-6
+#[test]
+fn framing_response_headers_refuse_the_start() {
+    // ruling: M5-Q35
+    for name in [
+        "Content-Length",
+        "transfer-encoding",
+        "CONNECTION",
+        "Keep-Alive",
+        "TE",
+        "Trailer",
+        "Upgrade",
+        "Proxy-Connection",
+    ] {
+        let s = server_hcl(&format!(
+            "http_config {{ response_headers {{ {name} = \"1\" }} }}"
+        ));
+        assert_eq!(
+            err(&s),
+            format!(
+                "http_config.response_headers: \"{name}\" cannot be set, it frames the message"
+            )
+        );
+    }
+}
+
+// req: AGT-001, SEC-010
+#[test]
+fn an_unused_https_ca_warns() {
+    let warnings = |port: i32, block: &str, keys: &str| {
+        let s = server_hcl(&format!(
+            "ports {{\n  https = {port}\n}}\ntls {{\n  {block} {{\n    {keys}\n  }}\n}}"
+        ));
+        load(&s).unwrap().warnings
+    };
+    let ca = "ca_file = \"/ca.pem\"";
+    for keys in [ca, "ca_path = \"/ca\""] {
+        assert_eq!(
+            warnings(8501, "https", keys),
+            [
+                "tls.https names a CA, but verify_incoming is off: the HTTPS port does not check \
+                 its clients"
+            ]
+        );
+    }
+    let verified = format!("{ca}\n    verify_incoming = true");
+    for (port, block, keys) in [
+        (-1, "https", ca),
+        (0, "https", ca),
+        (8501, "defaults", ca),
+        (8501, "https", &verified),
+    ] {
+        assert_eq!(
+            warnings(port, block, keys),
+            [""; 0],
+            "{port} {block} {keys}"
+        );
     }
 }
 

@@ -468,24 +468,26 @@ fn addr(key: &str, s: &str) -> Result<IpAddr, ConfigError> {
         .map_err(|_| ConfigError::Invalid(format!("{key}: invalid ip address: {s}")))
 }
 
-/// One or more addresses separated by spaces (ruling M5-Q18).
+/// One or more addresses separated by spaces, each once (rulings M5-Q18, Q35).
 fn addrs(key: &str, s: &str) -> Result<Vec<IpAddr>, ConfigError> {
     // A template may hold spaces.
     if s.contains("{{") {
         return Ok(vec![addr(key, s)?]);
     }
-    let addrs = s
-        .split_whitespace()
-        .map(|a| {
-            if a.starts_with("unix:") {
-                // unsu text
-                return Err(ConfigError::Invalid(format!(
-                    "{key}: unix sockets are not supported: {a}"
-                )));
-            }
-            addr(key, a)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut addrs: Vec<IpAddr> = Vec::new();
+    for a in s.split_whitespace() {
+        if a.starts_with("unix:") {
+            // unsu text
+            return Err(ConfigError::Invalid(format!(
+                "{key}: unix sockets are not supported: {a}"
+            )));
+        }
+        let ip = addr(key, a)?;
+        // A second listener on it, the IPv4-mapped form included, would find the port taken.
+        if !addrs.iter().any(|b| b.to_canonical() == ip.to_canonical()) {
+            addrs.push(ip);
+        }
+    }
     if addrs.is_empty() {
         // unsu text
         return Err(ConfigError::Invalid(format!(
@@ -570,11 +572,25 @@ pub(crate) fn check_tls_min_version(
     }
 }
 
-/// Whether every header can be sent (ruling M5-Q19). An error leaves the value out.
+/// Headers that frame the message or belong to the connection (ruling M5-Q35).
+const FRAMING: [&str; 8] = [
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "keep-alive",
+    "te",
+    "trailer",
+    "upgrade",
+    "proxy-connection",
+];
+
+/// Whether every header can be sent (rulings M5-Q19, Q35). An error leaves the value out.
 pub(crate) fn check_response_headers(c: &HttpConfig) -> Result<(), ConfigError> {
     for (name, value) in &c.response_headers {
         let problem = if HeaderName::from_bytes(name.as_bytes()).is_err() {
             format!("{} is not a header name", quote(name))
+        } else if FRAMING.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+            format!("{} cannot be set, it frames the message", quote(name))
         } else if HeaderValue::from_bytes(value.as_bytes()).is_err() {
             format!("the value of {} is not a header value", quote(name))
         } else {
@@ -656,6 +672,15 @@ pub(crate) fn build(
         }
         _ => t.num("raft_snapshot_threshold", 16384)?,
     };
+    let http_max_conns_per_client = match t.int("limits.http_max_conns_per_client") {
+        // unsu text, in the form of `raft_multiplier`'s.
+        Some(n @ ..0) => {
+            return Err(ConfigError::Invalid(format!(
+                "limits.http_max_conns_per_client cannot be {n}. Must be at least 0, which means no limit"
+            )));
+        }
+        _ => t.num("limits.http_max_conns_per_client", 200)?,
+    };
     let raft_multiplier = match t.int("performance.raft_multiplier") {
         None => 5,
         Some(n @ 1..=10) => narrow("performance.raft_multiplier", n)?,
@@ -731,6 +756,14 @@ pub(crate) fn build(
         https_fallback.verify_incoming = v;
     }
     let https = t.tls("https", &https_fallback);
+    let own_ca = t.str("tls.https.ca_file").or(t.str("tls.https.ca_path"));
+    if own_ca.is_some() && ports.https > 0 && !https.verify_incoming {
+        // unsu text
+        warnings.push(
+            "tls.https names a CA, but verify_incoming is off: the HTTPS port does not check its clients"
+                .to_owned(),
+        );
+    }
 
     let mut bootstrap = t.bool("bootstrap").unwrap_or(false);
     let data_dir = t
@@ -869,7 +902,7 @@ pub(crate) fn build(
                 .positive_dur_or("performance.leave_drain_time", Duration::from_secs(5))?,
         },
         limits: Limits {
-            http_max_conns_per_client: t.num("limits.http_max_conns_per_client", 200)?,
+            http_max_conns_per_client,
             https_handshake_timeout: t
                 .positive_dur_or("limits.https_handshake_timeout", Duration::from_secs(5))?,
             rpc_handshake_timeout: t

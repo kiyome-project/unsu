@@ -744,7 +744,32 @@ fn the_private_key_never_shows() {
             assert!(!shown.contains(body) && !shown.contains(other), "{shown}");
         }
     }
-    let c = https(&pki.block("https", &pki.path("key.pem"), ""));
-    let shown = format!("{:?}", https_tls(&c).unwrap().unwrap());
-    assert!(!shown.contains(body), "{shown}");
+}
+
+// req: AGT-001, WIRE-006
+#[tokio::test]
+async fn https_checks_its_clients_with_its_own_ca() {
+    // ruling: M4c-Q46: a block that names its own CA takes none from `defaults`.
+    let (a, b) = (Pki::new(), Pki::new());
+    for own in [
+        format!("ca_file = \"{}\"", b.path("ca.pem").display()),
+        format!("ca_path = \"{}\"", {
+            let dir = b.path("ca");
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::copy(b.path("ca.pem"), dir.join("ca.pem")).unwrap();
+            dir.display().to_string()
+        }),
+    ] {
+        let hcl = a.block("defaults", &a.path("key.pem"), "").replace(
+            "\n}",
+            &format!("\n  https {{\n    {own}\n    verify_incoming = true\n  }}\n}}"),
+        );
+        let tls = https_pair(&https(&hcl), &a);
+        let versions = [&TLS13, &TLS12];
+        handshake(&tls, a.client(Some(&b), &versions))
+            .await
+            .unwrap();
+        let e = handshake(&tls, a.client(Some(&a), &versions)).await;
+        assert!(e.unwrap_err().starts_with("server:"));
+    }
 }

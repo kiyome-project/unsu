@@ -434,12 +434,10 @@ fn fields(c: &Config, tree: &Map) -> BTreeMap<String, Value> {
             set(name, value(node, true));
         }
     }
-    if let Some(Node::Map(m)) = at(tree, "http_config.response_headers") {
-        for (k, v) in m {
-            // As the recorder prints NUL.
-            let k = k.replace('\0', "\\x00");
-            set(&format!("HTTPResponseHeaders.{k}"), value(v, true));
-        }
+    for (k, v) in &c.http_config.response_headers {
+        // As the recorder prints NUL.
+        let k = k.replace('\0', "\\x00");
+        set(&format!("HTTPResponseHeaders.{k}"), json!(v));
     }
     if let Some(Node::List(l)) = at(tree, "telemetry.prefix_filter") {
         let allowed = l.iter().filter_map(|n| match n {
