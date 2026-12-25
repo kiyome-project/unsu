@@ -1221,13 +1221,17 @@ mod tests {
             let (tx, rx) = mpsc::channel(1);
             let ended = tokio::spawn(agent.run_until(rx));
             if leaving {
-                tx.send(Signal::Terminate).await.unwrap();
                 let begun = async {
                     while steps.lock().unwrap().is_empty() {
                         tokio::time::sleep(Duration::from_millis(1)).await;
                     }
                 };
-                tokio::time::timeout(BOUND, begun).await.unwrap();
+                // `begun` is polled first, so it waits at least once: the coverage is the same in
+                // every run.
+                let begun = tokio::time::timeout(BOUND, begun);
+                let (begun, sent) = tokio::join!(begun, tx.send(Signal::Terminate));
+                begun.unwrap();
+                sent.unwrap();
                 assert!(closed());
             }
             // Without its senders the agent waits for what else can end it.
