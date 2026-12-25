@@ -85,7 +85,9 @@ pub fn router(api: Api) -> Router {
 
 async fn answer(State(front): State<Front>, request: Request) -> Response {
     // Outside `response_headers` (ruling M5-Q19).
-    if let Err(refusal) = conventions::check_host(&request) {
+    let checked = conventions::check_host(&request)
+        .and_then(|()| conventions::check_path(&front.config, &request));
+    if let Err(refusal) = checked {
         return refusal;
     }
     let mut answer = if let Err(refusal) = guard::check(&front.config, &request) {

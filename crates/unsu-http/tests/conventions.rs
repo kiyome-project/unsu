@@ -170,6 +170,141 @@ fn malformed_hosts_answer_as_recorded() {
     }
 }
 
+// req: API-003, API-008
+#[test]
+fn paths_answer_as_recorded() {
+    on_server("", async |app| {
+        for path in ["/v1/status/leader%zz", "/v1/nope%2", "/%", "/v1//%zz"] {
+            for method in ["GET", "PUT", "DELETE"] {
+                let a = send(&app, request(method, path)).await;
+                assert_eq!((a.status.as_u16(), a.text()), (400, "400 Bad Request"));
+                assert_eq!(a.header("content-type"), TEXT);
+                assert_eq!(a.header("connection"), Some("close"));
+                assert_bare(&a, path);
+            }
+        }
+        for sign in [
+            "%0A",
+            "%00",
+            "%09",
+            "%1F",
+            "%7F",
+            "%C2%85",
+            "%E2%80%8B",
+            "%C2%A0",
+        ] {
+            for path in [format!("{LEADER}{sign}"), format!("/v1//{sign}x")] {
+                for method in ["GET", "PUT", "DELETE"] {
+                    let a = send(&app, request(method, &path)).await;
+                    assert_eq!((a.status.as_u16(), a.text()), (400, ""), "{path}");
+                    let names: Vec<_> = a.headers.keys().map(header::HeaderName::as_str).collect();
+                    assert_eq!(names, ["content-length"], "{path}");
+                }
+            }
+        }
+        for sign in [
+            "%F0%9F%98%80",
+            "%20",
+            "%ff",
+            "%85",
+            "a+b",
+            "%2F%2F",
+            "%2E%2E",
+        ] {
+            let a = get(&app, &format!("/v1/{sign}")).await;
+            assert_eq!(a.status, 404, "{sign}");
+        }
+        // Route names match as sent (http-api.md §9.3; ruling M5-Q16).
+        for path in [
+            "/v1/status%2Fleader",
+            "/v1/%73tatus/leader",
+            "/v1/Status/leader",
+        ] {
+            assert_eq!(get(&app, path).await.status, 404, "{path}");
+        }
+        // The query is not looked at.
+        assert_eq!(get(&app, "/v1/status/leader?a=%0A//b").await.status, 200);
+        redirects(&app).await;
+    });
+}
+
+async fn redirects(app: &Router) {
+    for (path, to) in [
+        ("//v1/status/leader?a=b", "/v1/status/leader?a=b"),
+        ("/v1/x/../status/leader", "/v1/status/leader"),
+        ("/v1/./status/leader", "/v1/status/leader"),
+        ("/v1/kv//a", "/v1/kv/a"),
+        ("/v1/kv/../b", "/v1/b"),
+        ("/v1/kv/..", "/v1"),
+        ("/v1/kv//", "/v1/kv/"),
+        ("/..", "/"),
+        // ruling: M5-Q16: the encoding stays as sent.
+        ("/v1/kv//a%2Fb%20", "/v1/kv/a%2Fb%20"),
+        ("/./%5Cevil.example", "/%5Cevil.example"),
+        ("/.//\\evil.example", "/%5Cevil.example"),
+        ("//evil.example/v1", "/evil.example/v1"),
+        ("///evil.example/", "/evil.example/"),
+        ("/v1//\"x", "/v1/%22x"),
+        ("/v1//\u{e9}", "/v1/%C3%A9"),
+    ] {
+        for method in ["GET", "PUT", "DELETE"] {
+            let a = send(app, request(method, path)).await;
+            let what = format!("{method} {path}");
+            assert_eq!(a.status, 307, "{what}");
+            assert_eq!(a.header("location"), Some(to), "{what}");
+            assert_bare(&a, &what);
+            let (body, kind) = if method == "GET" {
+                let body = format!("<a href=\"{to}\">Temporary Redirect</a>.\n\n");
+                (body, Some("text/html; charset=utf-8"))
+            } else {
+                (String::new(), None)
+            };
+            assert_eq!(
+                (a.text(), a.header("content-type")),
+                (&*body, kind),
+                "{what}"
+            );
+        }
+    }
+    let a = get(app, "/v1/kv//a?raw&x=1").await;
+    assert_eq!(a.header("location"), Some("/v1/kv/a?raw&x=1"));
+    let link = "<a href=\"/v1/kv/a?raw&amp;x=1\">Temporary Redirect</a>.\n\n";
+    assert_eq!(a.text(), link);
+}
+
+// req: API-008
+#[test]
+fn the_unprintable_filter_can_be_turned_off() {
+    on_server("disable_http_unprintable_char_filter = true", async |app| {
+        assert_eq!(get(&app, "/v1/status/leader%0A").await.status, 404);
+        assert_eq!(get(&app, "/v1/%zz").await.status, 400);
+        let a = get(&app, "/v1//%0A").await;
+        assert_eq!(a.header("location"), Some("/v1/%0A"));
+    });
+}
+
+// req: API-008
+#[test]
+fn an_error_text_is_compressed() {
+    on_server("", async |app| {
+        let path = format!("{LEADER}?max_stale={}", "x".repeat(2_000));
+        let plain = get(&app, &path).await;
+        assert_eq!(plain.header("content-encoding"), None);
+        let r = with(request("GET", &path), header::ACCEPT_ENCODING, "gzip");
+        let a = send(&app, r).await;
+        assert_eq!((a.status, plain.status.as_u16()), (plain.status, 400));
+        assert_eq!(a.header("content-encoding"), Some("gzip"));
+        assert_eq!(a.header("content-type"), TEXT);
+        assert_eq!(a.header("vary"), Some("Accept-Encoding"));
+        let length = a.body.len().to_string();
+        assert_eq!(a.header("content-length"), Some(length.as_str()));
+        let mut text = String::new();
+        let mut gz = flate2::read::GzDecoder::new(&*a.body);
+        gz.read_to_string(&mut text).unwrap();
+        assert_eq!(text, plain.text());
+    });
+}
+
 // req: API-004
 #[test]
 fn tokens_are_accepted_and_ignored() {
@@ -237,6 +372,9 @@ fn response_headers_follow_the_recording() {
         let mut no_host = request("GET", LEADER);
         no_host.headers_mut().remove(header::HOST);
         assert_no_own(&send(&app, no_host).await, 400);
+        for (path, status) in [("/v1//x", 307), ("/v1/%0A", 400), ("/v1/%zz", 400)] {
+            assert_no_own(&get(&app, path).await, status);
+        }
     });
 }
 

@@ -85,6 +85,7 @@ tempfile = "3.27.0"
 
 # test
 dhat = "0.3.3"
+http-body-util = "0.1.5"
 jiff = "0.2.46"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 turmoil = "0.7.2"

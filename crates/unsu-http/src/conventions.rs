@@ -1,16 +1,17 @@
-//! What every route shares: the check of `Host`, methods, the standard headers, `?pretty` and
-//! `response_headers`.
+//! What every route shares: the checks of `Host` and the path, methods, the standard headers,
+//! `?pretty`, compression and `response_headers`.
 
-use axum::body::{HttpBody as _, to_bytes};
+use axum::body::{Bytes, HttpBody as _, to_bytes};
 use axum::extract::Request;
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, Version, header};
 use axum::middleware::{Next, from_fn};
-use axum::response::{IntoResponse as _, Response};
+use axum::response::{Html, IntoResponse as _, Response};
 use axum::routing::MethodRouter;
-use kiyome_http::indent;
+use kiyome_http::{Coding, indent};
+use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde::Serialize;
-use unsu_config::HttpConfig;
+use unsu_config::{Config, HttpConfig};
 
 use crate::Api;
 use crate::params::{Query, decode};
@@ -69,6 +70,71 @@ pub(crate) fn check_host(req: &Request) -> Result<(), Response> {
     }
 }
 
+/// The first three steps of http-api.md §9.3 for the path as sent: its percent signs, characters
+/// that do not print, and `//`, `/./` and `/../`.
+pub(crate) fn check_path(config: &Config, req: &Request) -> Result<(), Response> {
+    let path = req.uri().path();
+    let decoded = decode(path).ok_or_else(|| bad_request("400 Bad Request"))?;
+    let filter = !config.disable_http_unprintable_char_filter;
+    if filter && String::from_utf8_lossy(&decoded).contains(unprintable) {
+        return Err(StatusCode::BAD_REQUEST.into_response());
+    }
+    let clean = clean(path);
+    // `*` and an empty path are no paths.
+    if clean == path || !path.starts_with('/') {
+        return Ok(());
+    }
+    Err(redirect(req, clean))
+}
+
+// ruling: M5-Q33
+fn unprintable(c: char) -> bool {
+    c.is_control()
+        || (c.is_whitespace() && c != ' ')
+        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}')
+        || matches!(c, '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
+/// `path` without empty, `.` and `..` segments; a slash at the end stays.
+fn clean(path: &str) -> String {
+    let mut segments = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            segment => segments.push(segment),
+        }
+    }
+    let mut clean = format!("/{}", segments.join("/"));
+    if path.ends_with('/') && clean.len() > 1 {
+        clean.push('/');
+    }
+    clean
+}
+
+/// The 307 to `path`, whose encoding stays as sent (ruling M5-Q16), but for what a browser or
+/// the link in the body would read as something else: `/\host` is another host to a browser.
+fn redirect(req: &Request, path: String) -> Response {
+    const ENCODED: &AsciiSet = &CONTROLS.add(b'\\').add(b'"').add(b'<').add(b'>');
+    let mut to = path;
+    if let Some(query) = req.uri().query() {
+        to = format!("{to}?{query}");
+    }
+    let to = utf8_percent_encode(&to, ENCODED).to_string();
+    let mut res = StatusCode::TEMPORARY_REDIRECT.into_response();
+    if req.method() == Method::GET {
+        let link = to.replace('&', "&amp;");
+        let body = format!("<a href=\"{link}\">Temporary Redirect</a>.\n\n");
+        res = (StatusCode::TEMPORARY_REDIRECT, Html(body)).into_response();
+    }
+    if let Ok(to) = HeaderValue::from_str(&to) {
+        res.headers_mut().insert(header::LOCATION, to);
+    }
+    res
+}
+
 /// `http_config.response_headers`. The config has checked names and values; of names that differ
 /// only in case the last counts.
 pub(crate) fn own_headers(config: &HttpConfig) -> HeaderMap {
@@ -112,7 +178,7 @@ pub(crate) async fn unknown_path(uri: Uri) -> Response {
 }
 
 /// A known route: `handler` for `methods`, which `Allow` lists in this order, with the standard
-/// headers, a parsed [`Query`] in the extensions and `?pretty`.
+/// headers, a parsed [`Query`] in the extensions, `?pretty` and compression.
 ///
 /// A layer, since axum by itself answers HEAD with the GET handler.
 pub(crate) fn only(methods: &'static [Method], handler: MethodRouter<Api>) -> MethodRouter<Api> {
@@ -120,14 +186,16 @@ pub(crate) fn only(methods: &'static [Method], handler: MethodRouter<Api>) -> Me
 }
 
 async fn known(methods: &[Method], mut req: Request, next: Next) -> Response {
-    let mut res = match admit(methods, &req) {
+    let gzip = accepts_gzip(req.headers());
+    let (res, pretty) = match admit(methods, &req) {
         Ok(query) => {
             let pretty = query.flag("pretty");
             req.extensions_mut().insert(query);
-            finish(next.run(req).await, pretty).await
+            (next.run(req).await, pretty)
         }
-        Err(answer) => answer,
+        Err(answer) => (answer, false),
     };
+    let mut res = finish(res, pretty, gzip).await;
     let headers = res.headers_mut();
     // http-api.md §3.1.
     let accept_encoding = HeaderValue::from_static("Accept-Encoding");
@@ -182,28 +250,73 @@ fn refuse_enterprise(path: &str, query: &Query) -> Result<(), Response> {
     Ok(())
 }
 
-/// Indents a JSON body that is held in memory (http-api.md §3.1).
-async fn finish(res: Response, pretty: bool) -> Response {
+/// The shortest body that is compressed (http-api.md §9.2).
+const GZIP_FROM: usize = 1_400;
+/// Longer bodies are encoded off the runtime's threads (ARC-3; unsu value).
+const INLINE_MAX: usize = 64 << 10;
+
+/// `?pretty` for JSON, then gzip (http-api.md §3.1, §9.2), for a body that is held in memory;
+/// another goes out as it is.
+async fn finish(res: Response, pretty: bool, gzip: bool) -> Response {
     let (mut parts, body) = res.into_parts();
     let kind = parts.headers.get(header::CONTENT_TYPE);
-    let json = kind.is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
+    let pretty = pretty && kind.is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
     let in_memory = body.size_hint().exact().is_some_and(|n| n > 0);
-    if !(pretty && json && in_memory) {
+    if !in_memory || !(pretty || gzip) {
         return Response::from_parts(parts, body);
     }
-    let Ok(body) = to_bytes(body, usize::MAX).await else {
+    let Ok(plain) = to_bytes(body, usize::MAX).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    // ruling: M5-Q31
-    let body = indent(&body, 8 * body.len() + 65_536).map_or(body, Into::into);
+    let (body, zipped) = if plain.len() > INLINE_MAX {
+        let sent = plain.clone();
+        let encoded = tokio::task::spawn_blocking(move || encode(plain, pretty, gzip));
+        encoded.await.unwrap_or((sent, false))
+    } else {
+        encode(plain, pretty, gzip)
+    };
+    if zipped {
+        let gzip = HeaderValue::from_static(Coding::Gzip.name());
+        parts.headers.insert(header::CONTENT_ENCODING, gzip);
+    }
     parts
         .headers
         .insert(header::CONTENT_LENGTH, body.len().into());
     Response::from_parts(parts, body.into())
 }
 
+/// The body to send, and whether it is compressed.
+fn encode(plain: Bytes, pretty: bool, gzip: bool) -> (Bytes, bool) {
+    // ruling: M5-Q31
+    let max = 8 * plain.len() + 65_536;
+    let indented = pretty.then(|| indent(&plain, max)).flatten();
+    let body = indented.map_or(plain, Bytes::from);
+    if gzip
+        && body.len() >= GZIP_FROM
+        && let Ok(zipped) = Coding::Gzip.encode(&body)
+    {
+        return (zipped.into(), true);
+    }
+    (body, false)
+}
+
+/// Whether the first `Accept-Encoding` line names `gzip` with a `q` above 0; an unreadable `q`
+/// counts as 0 (http-api.md §9.2).
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    let accepted = headers.get(header::ACCEPT_ENCODING);
+    let accepted = accepted.and_then(|v| v.to_str().ok()).unwrap_or_default();
+    accepted.split(',').any(|element| {
+        let mut parts = element.split(';').map(str::trim);
+        let named = parts.next().is_some_and(|n| n.eq_ignore_ascii_case("gzip"));
+        let q = parts.find_map(|p| p.strip_prefix("q="));
+        named && q.is_none_or(|q| q.parse::<f64>().is_ok_and(|q| q > 0.0))
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use axum::body::Body;
+
     use super::*;
 
     async fn body(res: Response) -> Vec<u8> {
@@ -237,7 +350,7 @@ mod tests {
     async fn over_the_cap_the_body_stays_plain() {
         let nested = ["[".repeat(1_000), "]".repeat(1_000)].concat();
         let res = || ([(header::CONTENT_TYPE, "application/json")], nested.clone());
-        let got = finish(res().into_response(), true).await;
+        let got = finish(res().into_response(), true, false).await;
         assert_eq!(got.headers()[header::CONTENT_LENGTH], "2000");
         assert_eq!(body(got).await, nested.as_bytes());
     }
@@ -260,6 +373,115 @@ mod tests {
         let res = rest("/v1/catalog/node/%ff").unwrap_err();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         assert_eq!(body(res).await, b"The path must be valid UTF-8");
+    }
+
+    // req: API-008
+    #[test]
+    fn accept_encoding_values_as_recorded() {
+        let accepts = |values: &[&'static str]| {
+            let values = values.iter().map(|v| HeaderValue::from_static(v));
+            accepts_gzip(&values.map(|v| (header::ACCEPT_ENCODING, v)).collect())
+        };
+        for value in [
+            "gzip",
+            "GZIP",
+            "gzip;q=1",
+            "gzip; q=0.5",
+            "gzip;q=0.001",
+            "gzip;q=1.5",
+            "gzip;level=1",
+            "deflate, gzip",
+            "gzip, deflate, br",
+            "gzip;q=0.1, identity;q=1",
+            "gzip,",
+            "  gzip  ",
+        ] {
+            assert!(accepts(&[value]), "{value:?}");
+        }
+        for value in [
+            "",
+            "identity",
+            "deflate",
+            "br",
+            "zstd",
+            "x-gzip",
+            "*",
+            "*;q=0",
+            "gzip;q=0",
+            "gzip;q=0.0",
+            "gzip;q=0.000",
+            "gzip;q=-1",
+            "gzip;q=abc",
+            "gzip;q=",
+            "gzip;q=0, *",
+            "identity;q=0",
+            "gzip;q=0, identity;q=0",
+        ] {
+            assert!(!accepts(&[value]), "{value:?}");
+        }
+        assert!(!accepts(&[]));
+        assert!(!accepts(&["deflate", "gzip"]));
+        assert!(accepts(&["gzip", "deflate"]));
+    }
+
+    /// The answer to a client that accepts gzip, and its body, decoded when it is encoded.
+    async fn zipped(res: Response, pretty: bool) -> (bool, Vec<u8>) {
+        use std::io::Read as _;
+        let kind = res.headers()[header::CONTENT_TYPE].clone();
+        let res = finish(res, pretty, true).await;
+        assert_eq!(res.headers()[header::CONTENT_TYPE], kind);
+        let length = res.headers()[header::CONTENT_LENGTH].clone();
+        let encoding = res.headers().get(header::CONTENT_ENCODING).cloned();
+        let sent = body(res).await;
+        assert_eq!(length, sent.len().to_string());
+        let Some(encoding) = encoding else {
+            return (false, sent);
+        };
+        assert_eq!(encoding, "gzip");
+        let mut plain = Vec::new();
+        let mut gz = flate2::read::GzDecoder::new(&*sent);
+        gz.read_to_end(&mut plain).unwrap();
+        (true, plain)
+    }
+
+    // req: API-008
+    #[tokio::test]
+    async fn gzip_starts_at_1400_bytes() {
+        for (len, gzip) in [(1_399, false), (1_400, true)] {
+            let body = "x".repeat(len);
+            let got = zipped(text(StatusCode::OK, body.clone()), false).await;
+            assert_eq!(got, (gzip, body.into_bytes()), "{len}");
+            // Two bytes are the quotes.
+            let got = zipped(json(&"x".repeat(len - 2)), false).await;
+            assert_eq!((got.0, got.1.len()), (gzip, len));
+        }
+    }
+
+    // req: API-008, ARC-3
+    #[tokio::test]
+    async fn gzip_decodes_to_the_plain_body() {
+        // 100 000 numbers are encoded on a thread of their own.
+        for n in [500, 100_000] {
+            let list: Vec<u32> = (0..n).collect();
+            let plain = serde_json::to_vec(&list).unwrap();
+            assert_eq!(zipped(json(&list), false).await, (true, plain.clone()));
+            let pretty = indent(&plain, usize::MAX).unwrap();
+            assert_eq!(zipped(json(&list), true).await, (true, pretty));
+            let error = "e".repeat(plain.len());
+            let res = text(StatusCode::BAD_REQUEST, error.clone());
+            assert_eq!(zipped(res, true).await, (true, error.into_bytes()));
+        }
+    }
+
+    // req: API-008, ARC-6
+    #[tokio::test]
+    async fn a_body_that_is_not_in_memory_goes_out_as_it_is() {
+        use http_body_util::{BodyExt as _, Full};
+        // `MapFrame` does not know its length.
+        let streamed = Full::new(Bytes::from(vec![b'x'; 2_000])).map_frame(|f| f);
+        let res = finish(Body::new(streamed).into_response(), true, true).await;
+        assert_eq!(res.headers().len(), 0);
+        assert_eq!(body(res).await, [b'x'; 2_000]);
     }
 
     // req: ARC-6
