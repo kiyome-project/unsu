@@ -7,6 +7,7 @@ mod kv;
 mod session;
 mod status;
 
+use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
 use axum::{Extension, Router};
@@ -26,6 +27,17 @@ type Args = (
     Extension<Query>,
     HeaderMap,
     Uri,
+);
+
+/// What the handler of a write takes, as its one argument.
+#[cfg_attr(not(test), expect(dead_code, reason = "for the write routes of M5b"))]
+pub(super) type WriteArgs = (
+    State<Api>,
+    Extension<ConnInfo>,
+    Extension<Query>,
+    HeaderMap,
+    Uri,
+    Body,
 );
 
 pub(crate) fn router() -> Router<Api> {

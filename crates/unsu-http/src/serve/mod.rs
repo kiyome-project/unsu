@@ -7,7 +7,10 @@
 //!   bytes and any number of lines (http-api.md §9.12);
 //! - 414 for a target of more than 65 534 bytes;
 //! - 400 for what is no HTTP/1.0 or 1.1, and for a raw `<`, `>`, `` ` ``, control character or
-//!   byte that is no UTF-8 in the target, where Consul has a text or takes them (§9.3, §9.9).
+//!   byte that is no UTF-8 in the target, where Consul has a text or takes them (§9.3, §9.9);
+//! - 400 for a body whose end nobody can tell: a `Transfer-Encoding` that does not end in
+//!   `chunked`, where Consul has a 501, and a `Content-Length` that is no number or differs from
+//!   a second one (§9.23).
 //!
 //! It closes without an answer when it reads the preface of HTTP/2, where Consul has a 400 (§9.9).
 
@@ -358,7 +361,7 @@ mod tests {
     use std::time::Duration;
 
     use axum::Router;
-    use axum::body::{Body, to_bytes};
+    use axum::body::Body;
     use axum::http::{StatusCode, Uri};
     use axum::response::IntoResponse as _;
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
@@ -379,6 +382,8 @@ mod tests {
 
     use super::{ConnLimits, HttpServer, Listener, prepare, serve_conn, start_with};
     use crate::ConnInfo;
+    use crate::body::tests::limits;
+    use crate::body::{Cap, bytes};
 
     /// Counts the requests that wait for the stop.
     type Waiting = Arc<Semaphore>;
@@ -388,11 +393,15 @@ mod tests {
     fn app(stopping: &CancellationToken) -> (Router, Waiting) {
         let waiting = Waiting::new(Semaphore::new(0));
         let (stopping, count) = (stopping.clone(), Arc::clone(&waiting));
+        let limits = limits("http_max_request_body_size = 1024");
         let answer = async move |uri: Uri, body: Body| {
             let secs = uri.query().and_then(|q| q.parse().ok()).unwrap_or(0);
             sleep(Duration::from_secs(secs)).await;
             match uri.path() {
-                "/body" => to_bytes(body, 1024).await.unwrap().into_response(),
+                "/body" => match bytes(&limits, body, Cap::General).await {
+                    Ok(body) => body.into_response(),
+                    Err(refusal) => refusal,
+                },
                 "/big" => vec![b'x'; 1 << 20].into_response(),
                 "/none" => StatusCode::NOT_FOUND.into_response(),
                 "/work" => tokio::task::block_in_place(|| {
@@ -1040,6 +1049,81 @@ mod tests {
         format!("PUT {target} {head}{end:x>1000}").into_bytes()
     }
 
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn two_lengths_never_make_two_requests() {
+        let (length, chunked) = ("Content-Length: 4\r\n", "Transfer-Encoding: chunked\r\n");
+        for headers in [[length, chunked], [chunked, length]] {
+            let (mut client, _conn) = connect();
+            let request = format!(
+                "PUT /body HTTP/1.1\r\nHost: localhost\r\n{}\r\n3\r\nabc\r\n0\r\n\r\n",
+                headers.concat()
+            );
+            let all = [request.as_bytes(), &get("/")].concat();
+            client.write_all(&all).await.unwrap();
+            let read = String::from_utf8(rest(&mut client).await).unwrap();
+            // http-api.md §9.23: the chunks count.
+            assert!(read.starts_with("HTTP/1.1 200 OK\r\n"), "{read}");
+            assert!(read.contains("\r\nConnection: close\r\n"), "{read}");
+            assert!(read.ends_with("\r\n\r\nabc"), "{read}");
+            assert_eq!(read.matches("HTTP/1.1 ").count(), 1, "{read}");
+        }
+    }
+
+    /// The header of a `PUT` to `/body` with this line in it.
+    pub(super) fn put_body(line: &str) -> Vec<u8> {
+        format!("PUT /body HTTP/1.1\r\nHost: localhost\r\n{line}\r\n\r\n").into_bytes()
+    }
+
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_half_closed_client_gets_its_error() {
+        // http-api.md §9.23; the chunk size that is none needs no end.
+        for (line, sent, closes) in [
+            ("Content-Length: 10", "hello", true),
+            ("Transfer-Encoding: chunked", "5\r\nhello\r\n", true),
+            ("Transfer-Encoding: chunked", "5\r\nhello\r\nzz\r\n", false),
+        ] {
+            let (mut client, conn) = connect();
+            client.write_all(&put_body(line)).await.unwrap();
+            client.write_all(sent.as_bytes()).await.unwrap();
+            if closes {
+                client.shutdown().await.unwrap();
+            }
+            let start = Instant::now();
+            let (head, body) = read_answer(&mut client).await;
+            assert!(head.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{head}");
+            assert_eq!(body, b"Request decode failed: unexpected EOF");
+            assert_eq!(rest(&mut client).await, b"");
+            assert_at(start, conn.ended().await, 0);
+        }
+    }
+
+    // req: API-003
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_expects_continue_gets_it() {
+        let expect =
+            |length: u64| put_body(&format!("Content-Length: {length}\r\nExpect: 100-continue"));
+        let (mut client, _conn) = connect();
+        client.write_all(&expect(5)).await.unwrap();
+        // http-api.md §9.14.
+        let mut go_on = [0; 25];
+        client.read_exact(&mut go_on).await.unwrap();
+        assert_eq!(&go_on, b"HTTP/1.1 100 Continue\r\n\r\n");
+        client.write_all(b"hello").await.unwrap();
+        let (head, body) = read_answer(&mut client).await;
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        assert_eq!(body, b"hello");
+        assert_eq!(ask(&mut client, "/").await.1, b"ok0");
+
+        let (mut client, _conn) = connect();
+        client.write_all(&expect(1025)).await.unwrap();
+        let (head, _) = read_answer(&mut client).await;
+        let want = "HTTP/1.1 413 Request Entity Too Large\r\n";
+        assert!(head.starts_with(want), "{head}");
+        assert_eq!(rest(&mut client).await, b"");
+    }
+
     // req: API-003, KV-001
     #[tokio::test(start_paused = true)]
     async fn a_request_behind_a_body_is_seen_as_it_is() {
@@ -1160,6 +1244,11 @@ mod tests {
             (b"GET / HTTP/3.0\r\n\r\n".into(), bad),
             (b"GET /\r\n\r\n".into(), bad),
             (b"GET / HTTP/1.1\r\nno colon\r\n\r\n".into(), bad),
+            (put_body("Transfer-Encoding: gzip"), bad),
+            (put_body("Content-Length: 5\r\nContent-Length: 6"), bad),
+            (put_body("Content-Length: 5, 5"), bad),
+            (put_body("Content-Length: +5"), bad),
+            (put_body("Content-Length: -5"), bad),
         ] {
             let (head, _) = ask(&request).await;
             let (status, headers) = head.split_once("\r\n").unwrap();

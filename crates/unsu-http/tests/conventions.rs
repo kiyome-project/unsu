@@ -156,6 +156,24 @@ fn a_query_that_does_not_parse_is_an_empty_500() {
     });
 }
 
+// req: API-003
+#[test]
+fn the_query_string_comes_before_the_method() {
+    on_server("", async |app| {
+        // http-api.md §9.12.
+        for method in ["PUT", "PATCH", "OPTIONS"] {
+            let a = send(&app, request(method, &format!("{LEADER}?a=%zz"))).await;
+            assert_eq!((a.status.as_u16(), a.text()), (500, ""), "{method}");
+            assert_eq!(a.header("allow"), None);
+        }
+        let a = send(&app, request("PUT", "/v1/kv/a?a=%zz&ns=x")).await;
+        assert_eq!((a.status.as_u16(), a.text()), (500, ""));
+        // The method before `ns`.
+        let a = send(&app, request("PATCH", "/v1/kv/a?ns=x")).await;
+        assert_eq!(a.status, 405);
+    });
+}
+
 // req: API-003, SEC-010
 #[test]
 fn malformed_hosts_answer_as_recorded() {

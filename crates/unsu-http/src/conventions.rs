@@ -10,8 +10,8 @@ use axum::http::response::Parts;
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, Version, header};
 use axum::middleware::{Next, from_fn};
-use axum::response::{Html, IntoResponse as _, Response};
-use axum::routing::MethodRouter;
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{MethodRouter, any};
 use hyper::ext::ReasonPhrase;
 use kiyome_http::{Coding, indent};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
@@ -78,6 +78,18 @@ impl Formatter for Numbers {
 pub(crate) fn text(status: StatusCode, text: impl Into<String>) -> Response {
     (status, text.into()).into_response()
 }
+
+/// A 413 whose status line is Consul's (http-api.md §9.14).
+pub(crate) fn too_large(problem: impl Into<String>) -> Response {
+    const REASON: ReasonPhrase = ReasonPhrase::from_static(b"Request Entity Too Large");
+    let mut res = text(StatusCode::PAYLOAD_TOO_LARGE, problem);
+    res.extensions_mut().insert(REASON);
+    res
+}
+
+/// In the extensions of an answer: it goes out without the ACL header (http-api.md §9.14).
+#[derive(Clone)]
+pub(crate) struct NoPolicy;
 
 /// What follows `prefix` in the path as sent, decoded once and not cleaned (http-api.md §9.3);
 /// may be empty.
@@ -257,6 +269,9 @@ pub(crate) fn route(
     methods: &'static [Method],
     handler: MethodRouter<Api>,
 ) -> Router<Api> {
+    // `any` answers nothing here, but with it axum adds no `Allow` of its own to what `known`
+    // refuses.
+    let handler = any(async || {}).merge(handler);
     let handler = handler.layer(from_fn(move |req, next| known(methods, req, next)));
     #[expect(clippy::disallowed_methods, reason = "with what every route shares")]
     Router::new().route(path, handler)
@@ -284,17 +299,23 @@ async fn known(methods: &[Method], mut req: Request, next: Next) -> Response {
         Err(answer) => (answer, false),
     };
     let mut res = finish(res, pretty, gzip).await;
+    let no_policy = res.extensions_mut().remove::<NoPolicy>().is_some();
     let headers = res.headers_mut();
     // http-api.md §3.1.
     let accept_encoding = HeaderValue::from_static("Accept-Encoding");
     headers.insert(header::VARY, accept_encoding);
-    let policy = HeaderName::from_static("x-consul-default-acl-policy");
-    headers.insert(policy, HeaderValue::from_static("allow"));
+    if !no_policy {
+        let policy = HeaderName::from_static("x-consul-default-acl-policy");
+        headers.insert(policy, HeaderValue::from_static("allow"));
+    }
     res
 }
 
 /// The request's query, or the answer that needs no handler.
 fn admit(methods: &[Method], req: &Request) -> Result<Query, Response> {
+    // http-api.md §9.10, §9.12: before the method.
+    let query = Query::parse(req.uri().query())
+        .ok_or_else(|| text(StatusCode::INTERNAL_SERVER_ERROR, ""))?;
     let method = req.method();
     if !methods.contains(method) {
         // http-api.md §3.5.
@@ -312,17 +333,19 @@ fn admit(methods: &[Method], req: &Request) -> Result<Query, Response> {
         }
         return Err(res);
     }
-    // http-api.md §9.10.
-    let query = Query::parse(req.uri().query())
-        .ok_or_else(|| text(StatusCode::INTERNAL_SERVER_ERROR, ""))?;
-    refuse_enterprise(req.uri().path(), &query)?;
+    refuse_enterprise(method, req.uri().path(), &query)?;
     Ok(query)
 }
 
-/// `ns` and `partition` may be empty only, but the status routes ignore them (http-api.md §3.3,
-/// §9.10).
-fn refuse_enterprise(path: &str, query: &Query) -> Result<(), Response> {
-    if path.starts_with("/v1/status/") {
+/// `ns` and `partition` may be empty only, but the status routes, a transaction and the writes of
+/// queries and of autopilot ignore them (http-api.md §3.3, §9.10, §9.18; ruling M5-Q52).
+fn refuse_enterprise(method: &Method, path: &str, query: &Query) -> Result<(), Response> {
+    let ignored = match path {
+        "/v1/txn" | "/v1/query" | "/v1/operator/autopilot/configuration" => method != Method::GET,
+        _ if path.starts_with("/v1/query/") => method != Method::GET,
+        _ => path.starts_with("/v1/status/"),
+    };
+    if ignored {
         return Ok(());
     }
     for (key, feature) in [("ns", "Namespaces are"), ("partition", "Partitions are")] {
@@ -435,7 +458,12 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use axum::extract::State;
+    use axum::routing::put;
+    use tower::ServiceExt as _;
+
     use super::*;
+    use crate::ConnInfo;
 
     fn charge(size: usize) -> Charge {
         Charge::new(size).unwrap_or_else(|_| panic!("no room"))
@@ -465,7 +493,10 @@ mod tests {
     // req: API-001, API-004
     #[tokio::test]
     async fn enterprise_parameters_are_refused() {
-        let check = |path: &str, q: &str| refuse_enterprise(path, &Query::parse(Some(q)).unwrap());
+        let check = |method: &str, path: &str, q: &str| {
+            let method = method.parse().unwrap();
+            refuse_enterprise(&method, path, &Query::parse(Some(q)).unwrap())
+        };
         for (q, want) in [
             (
                 "ns=default",
@@ -476,12 +507,80 @@ mod tests {
                 "Invalid query parameter: \"partition\" - Partitions are a Consul Enterprise feature",
             ),
         ] {
-            let res = check("/v1/kv/a", q).unwrap_err();
-            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-            assert_eq!(body(res).await, want.as_bytes());
-            assert!(check("/v1/status/leader", q).is_ok());
+            // http-api.md §9.18; reads of a query and of autopilot as all others (not recorded).
+            for (method, path) in [
+                ("GET", "/v1/kv/a"),
+                ("PUT", "/v1/kv/a"),
+                ("DELETE", "/v1/kv/a"),
+                ("PUT", "/v1/kv/v1/txn"),
+                ("PUT", "/v1/session/renew/x"),
+                ("PUT", "/v1/session/create"),
+                ("PUT", "/v1/session/destroy/x"),
+                ("PUT", "/v1/catalog/register"),
+                ("PUT", "/v1/catalog/deregister"),
+                ("PUT", "/v1/coordinate/update"),
+                ("GET", "/v1/query"),
+                ("GET", "/v1/query/x/execute"),
+                ("GET", "/v1/operator/autopilot/configuration"),
+            ] {
+                let res = check(method, path, q).expect_err(path);
+                assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+                assert_eq!(body(res).await, want.as_bytes());
+            }
+            for (method, path) in [
+                ("GET", "/v1/status/leader"),
+                ("PUT", "/v1/txn"),
+                ("POST", "/v1/query"),
+                ("PUT", "/v1/query/x"),
+                ("DELETE", "/v1/query/x"),
+                ("PUT", "/v1/operator/autopilot/configuration"),
+            ] {
+                assert!(check(method, path, q).is_ok(), "{method} {path}");
+            }
         }
-        assert!(check("/v1/kv/a", "ns=&partition=").is_ok());
+        assert!(check("PUT", "/v1/kv/a", "ns=&partition=").is_ok());
+        let both = check("PUT", "/v1/kv/a", "partition=x&ns=x").unwrap_err();
+        assert!(
+            body(both)
+                .await
+                .starts_with(b"Invalid query parameter: \"ns\"")
+        );
+    }
+
+    // req: API-003, API-008
+    #[test]
+    fn the_general_413_has_no_acl_header() {
+        use crate::body::{Cap, bytes};
+        use crate::routes::WriteArgs;
+        use crate::support::{Cluster, Opts, config, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let api = Api::new(c.server(1).unwrap(), config(&c.dir(1), "", ""));
+            for (cap, policy) in [(Cap::General, None), (Cap::Kv, Some("allow"))] {
+                let handler = async move |(State(api), .., sent): WriteArgs| {
+                    let read = bytes(&api.config.limits, sent, cap).await;
+                    read.map_or_else(|refusal| refusal, IntoResponse::into_response)
+                };
+                let app = route("/", &[Method::PUT], put(handler)).with_state(api.clone());
+                for (len, status) in [(524_288, 200), (524_289, 413)] {
+                    let addr = "127.0.0.1:1".parse()?;
+                    let request = Request::put("/").extension(ConnInfo::new(addr, addr));
+                    let request = request.body(Body::from(vec![b'x'; len])).unwrap();
+                    let res = app.clone().oneshot(request).await.unwrap();
+                    assert_eq!(res.status().as_u16(), status);
+                    let header = |name| Some(res.headers().get(name)?.to_str().unwrap());
+                    assert_eq!(header("vary"), Some("Accept-Encoding"));
+                    let policy = if status == 200 { Some("allow") } else { policy };
+                    // http-api.md §9.14.
+                    assert_eq!(header("x-consul-default-acl-policy"), policy);
+                }
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     // req: ARC-6, API-004

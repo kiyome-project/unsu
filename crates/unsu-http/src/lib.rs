@@ -3,6 +3,8 @@
 //! [`router`] serves the routes of an [`Api`]. The listener puts a [`ConnInfo`] into the
 //! extensions of each request.
 
+#[cfg_attr(not(test), expect(dead_code, reason = "for the write routes of M5b"))]
+mod body;
 mod budget;
 mod conventions;
 mod guard;
@@ -27,7 +29,7 @@ use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 use unsu_config::Config;
-use unsu_server::Server;
+use unsu_server::{REQUEST_TOO_LARGE, Server};
 
 use crate::budget::Charge;
 
@@ -68,14 +70,13 @@ impl Api {
     }
 
     /// [`Api::ask`] for what sends no index headers: a text of the server's is a 500 (ruling
-    /// M5-Q17). Other reads go through `read::read`.
+    /// M5-Q17), but for [`REQUEST_TOO_LARGE`]. Other reads go through `read::read`.
     async fn call<T: DeserializeOwned>(
         &self,
         request: unsu_rpc::Request,
         conn: ConnInfo,
     ) -> Result<(T, Charge), Response> {
-        let failed = |e| conventions::text(StatusCode::INTERNAL_SERVER_ERROR, e);
-        self.ask(request, conn, failed).await
+        self.ask(request, conn, refused).await
     }
 
     /// Cancelled when the API stops: blocked reads then answer at once, with what they have
@@ -84,6 +85,15 @@ impl Api {
     pub fn stopping(&self) -> &CancellationToken {
         &self.stopping
     }
+}
+
+/// The answer to a text of the server's.
+fn refused(problem: String) -> Response {
+    // ruling: M5-Q50
+    if problem == REQUEST_TOO_LARGE {
+        return conventions::too_large(problem);
+    }
+    conventions::text(StatusCode::INTERNAL_SERVER_ERROR, problem)
 }
 
 /// The two ends of a request's connection; a request extension set by the listener. Canonical: an
@@ -162,6 +172,22 @@ mod tests {
     use super::*;
     use crate::budget::{ALL, room};
     use crate::support::{Cluster, Opts, config, sim};
+
+    // req: API-003, WIRE-004
+    #[tokio::test]
+    async fn a_request_too_large_for_servers_is_a_413() {
+        // ruling: M5-Q50; every other text is a 500 (M5-Q17).
+        for (problem, status) in [
+            (REQUEST_TOO_LARGE, 413),
+            ("No cluster leader", 500),
+            (&format!("rpc error making call: {REQUEST_TOO_LARGE}"), 500),
+        ] {
+            let res = refused(problem.to_owned());
+            assert_eq!(res.status().as_u16(), status);
+            let body = axum::body::to_bytes(res.into_body(), 1_024).await.unwrap();
+            assert_eq!(body, problem);
+        }
+    }
 
     // req: ARC-6, SEC-003
     #[test]

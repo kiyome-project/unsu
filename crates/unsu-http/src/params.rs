@@ -141,7 +141,7 @@ impl ReadParams {
         });
         let node_meta: IndexMap<_, _> = pairs.collect();
         Ok(Self {
-            dc: own("dc"),
+            dc: dc(q),
             token: token(q, headers),
             filter: own("filter"),
             stale,
@@ -156,9 +156,14 @@ impl ReadParams {
     }
 }
 
+/// `?dc=`; empty for the server's own.
+pub(crate) fn dc(q: &Query) -> String {
+    q.get("dc").unwrap_or_default().to_owned()
+}
+
 /// The token of a request, from the first of its three places that has one (http-api.md §3.3).
 /// The order is unsu's choice, and that an empty one is none.
-fn token(q: &Query, headers: &HeaderMap) -> String {
+pub(crate) fn token(q: &Query, headers: &HeaderMap) -> String {
     let header = |name| headers.get(name).and_then(|v| v.to_str().ok());
     let bearer = || header("authorization")?.strip_prefix("Bearer ");
     let places = [q.get("token"), header("x-consul-token"), bearer()];
