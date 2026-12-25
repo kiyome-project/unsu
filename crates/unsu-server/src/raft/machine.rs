@@ -1769,7 +1769,7 @@ pub(crate) mod tests {
         assert_eq!(
             [first],
             [
-                r#" message=node registration refused error="failed inserting node: Error while renaming Node ID: \"i2\": Node name n1\nforged is reserved by node i1 with name n1\nforged (192.0.2.1)""#
+                r#"unsu_server::raft::machine message=node registration refused error="failed inserting node: Error while renaming Node ID: \"i2\": Node name n1\nforged is reserved by node i1 with name n1\nforged (192.0.2.1)""#
             ]
         );
     }
