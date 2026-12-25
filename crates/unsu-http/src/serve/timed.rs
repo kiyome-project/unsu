@@ -5,6 +5,9 @@
 //! which the service tells where a request begins and its answer ends. hyper polls the stream on
 //! each of its turns, so a deadline is an error of a pending read or write, and hyper then
 //! closes without an answer.
+//!
+//! [`Part`] follows the client's messages from one to the next as hyper does. By that a byte is
+//! known as the first of a header, and a `#` as one of a request line.
 
 use std::io::{self, IoSlice};
 use std::pin::Pin;
@@ -12,8 +15,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use axum::http::Uri;
-use axum::http::uri::PathAndQuery;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::{Instant, Sleep, sleep_until};
 
@@ -26,9 +27,9 @@ const IDLE: Duration = Duration::from_secs(120);
 const ANSWER: Duration = Duration::from_mins(15);
 /// For what goes out without a request: hyper's own refusals and the end of TLS (unsu value).
 const CLOSE: Duration = Duration::from_secs(10);
-/// The most of a request line that is kept: the longest method of a route and the longest target
-/// hyper takes.
-const LINE_MAX: usize = "OPTIONS ".len() + 65_534;
+/// The empty lines that may precede a request (unsu value): hyper reads all of them again with
+/// each byte that comes behind them.
+const BLANKS: u8 = 64;
 
 #[derive(Clone, Copy)]
 enum Phase {
@@ -40,16 +41,30 @@ enum Phase {
     Idle(Instant),
 }
 
+/// Where in the client's messages the last byte is that was read.
+enum Part {
+    /// In front of a request, behind that many empty lines.
+    Blank(u8),
+    /// In a request line.
+    Line,
+    /// In the header behind it, at the begin of a line or not.
+    Header { is_empty: bool },
+    /// Behind a whole header, with these bytes. hyper has them too, and gives the request to the
+    /// service, which tells the length of the body.
+    Held(Vec<u8>),
+    /// In a body, that far from its end.
+    Body(u64),
+}
+
 struct State {
     phase: Phase,
     /// While it is set, something is to be written, and no deadline for reads counts.
     write_by: Option<Instant>,
-    /// Whether the next request began while the answer still went out.
+    /// Whether the next request began before the answer was out.
     early: bool,
-    /// The request line up to its first `#`.
-    line: Vec<u8>,
-    /// What ended `line`: a `#` or a line feed.
-    line_end: Option<u8>,
+    part: Part,
+    /// Whether the last request line has a `#`.
+    is_cut: bool,
 }
 
 impl State {
@@ -62,38 +77,43 @@ impl State {
     }
 
     /// The client sent `bytes`.
-    fn received(&mut self, bytes: &[u8]) {
+    fn received(&mut self, mut bytes: &[u8]) {
+        if let Part::Body(left) = &mut self.part {
+            let body = bytes
+                .len()
+                .min(usize::try_from(*left).unwrap_or(usize::MAX));
+            *left -= body as u64;
+            bytes = bytes.get(body..).unwrap_or_default();
+        }
         if bytes.is_empty() {
             return;
         }
         match self.phase {
-            // Of its body, or of a request behind it.
-            Phase::Busy => return,
-            Phase::Idle(_) if self.write_by.is_some() => self.early = true,
-            Phase::Idle(_) => self.phase = Phase::Header(Instant::now() + HEADER),
+            Phase::Idle(_) if self.write_by.is_none() => {
+                self.phase = Phase::Header(Instant::now() + HEADER);
+            }
+            Phase::Busy | Phase::Idle(_) => self.early = true,
             Phase::Header(_) => {}
         }
-        for &byte in bytes {
-            if self.line_end.is_some() || self.line.len() >= LINE_MAX {
-                return;
-            }
-            match byte {
-                // Empty lines before a request count for nothing.
-                b'\r' | b'\n' if self.line.is_empty() => {}
-                b'#' | b'\n' => self.line_end = Some(byte),
-                _ => self.line.push(byte),
+        for (at, &byte) in bytes.iter().enumerate() {
+            match (&mut self.part, byte) {
+                (Part::Held(rest), _) => {
+                    rest.extend_from_slice(bytes.get(at..).unwrap_or_default());
+                    return;
+                }
+                (Part::Body(_), b'\n') => self.part = Part::Blank(1),
+                (Part::Blank(n), b'\n') => *n = n.saturating_add(1),
+                (Part::Line, b'\n') => self.part = Part::Header { is_empty: true },
+                (Part::Header { is_empty: true }, b'\n') => self.part = Part::Held(Vec::new()),
+                (_, b'\r') => {}
+                (Part::Body(_) | Part::Blank(_), _) => {
+                    self.part = Part::Line;
+                    self.is_cut = byte == b'#';
+                }
+                (Part::Line, _) => self.is_cut |= byte == b'#',
+                (Part::Header { is_empty }, _) => *is_empty = byte == b'\n',
             }
         }
-    }
-
-    /// Whether the target of the request that begins, `uri`, went on with a `#`, where `http::Uri`
-    /// ends.
-    fn is_cut(&mut self, uri: &Uri) -> bool {
-        let line = std::mem::take(&mut self.line);
-        let target = uri.path_and_query().map_or("", PathAndQuery::as_str);
-        // The comparison keeps out a `#` of something else: of a body that nobody read, or of a
-        // header whose request began behind another one.
-        self.line_end.take() == Some(b'#') && line.ends_with(target.as_bytes())
     }
 
     /// Everything hyper had is written.
@@ -122,12 +142,22 @@ impl Exchange {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The service gets a request for `uri`; whether a raw `#` cut that short.
-    pub(super) fn begin(&self, uri: &Uri) -> bool {
+    /// The service gets a request with a body of `length`, `None` when hyper does not know it;
+    /// whether the request line has a `#`, where `http::Uri` ends.
+    pub(super) fn begin(&self, length: Option<u64>) -> bool {
         let mut state = self.state();
         state.phase = Phase::Busy;
         state.write_by = Some(Instant::now() + ANSWER);
-        state.is_cut(uri)
+        state.early = false;
+        // Nothing is read as a request behind a body of unknown length.
+        let body = Part::Body(length.unwrap_or(u64::MAX));
+        let Part::Held(rest) = std::mem::replace(&mut state.part, body) else {
+            // hyper sees another request than this does, which must not happen.
+            return true;
+        };
+        let is_cut = state.is_cut;
+        state.received(&rest);
+        is_cut
     }
 
     /// hyper has the last of the answer. The idle time runs from its last write, see
@@ -143,6 +173,9 @@ pub(super) struct Timed<S> {
     exchange: Exchange,
     /// For [`State::deadline`].
     timer: Pin<Box<Sleep>>,
+    /// Whether a read has told that the time is over. hyper takes that for the client's end and
+    /// closes in order, for which writes must go on.
+    read_is_over: bool,
 }
 
 impl<S> Timed<S> {
@@ -153,13 +186,14 @@ impl<S> Timed<S> {
             phase: Phase::Header(by),
             write_by: None,
             early: false,
-            line: Vec::new(),
-            line_end: None,
+            part: Part::Blank(0),
+            is_cut: false,
         })));
         let timed = Self {
             io,
             exchange: exchange.clone(),
             timer: Box::pin(sleep_until(by)),
+            read_is_over: false,
         };
         (timed, exchange)
     }
@@ -213,11 +247,16 @@ impl<S: AsyncRead + Unpin> AsyncRead for Timed<S> {
             let checked = this.check(cx);
             // Else the write fails.
             if !this.is_writing() {
+                this.read_is_over = checked.is_err();
                 checked?;
             }
         } else {
             let read = buf.filled().get(before..).unwrap_or_default();
-            this.exchange.state().received(read);
+            let mut state = this.exchange.state();
+            state.received(read);
+            if matches!(state.part, Part::Blank(n) if n > BLANKS) {
+                return Poll::Ready(Err(io::ErrorKind::InvalidData.into()));
+            }
         }
         polled
     }
@@ -256,7 +295,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Timed<S> {
             this.exchange.state().flushed();
             // hyper does not read again after this, so nothing else would wake an idle connection.
             let checked = this.check(cx);
-            if !this.is_writing() {
+            if !this.is_writing() && !this.read_is_over {
                 checked?;
             }
         }
@@ -276,7 +315,7 @@ mod tests {
     use tokio::time::{sleep, timeout};
 
     use super::*;
-    use crate::serve::tests::{Conn, assert_at, connect, connect_tls, get, read_answer};
+    use crate::serve::tests::{Conn, assert_at, connect, connect_tls, get, put, read_answer};
 
     const S: Duration = Duration::from_secs(1);
 
@@ -363,6 +402,44 @@ mod tests {
         let start = Instant::now();
         client.write_all(b"GET / HT").await.unwrap();
         assert_at(start, closed(&mut client).await, 10);
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn the_rest_of_a_body_is_no_header() {
+        let (mut client, _conn) = connect();
+        client.write_all(&put("/none?1", "\r\n")).await.unwrap();
+        read_answer(&mut client).await;
+        // http-api.md §9.7.
+        assert_at(Instant::now(), closed(&mut client).await, 120);
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn a_header_begun_during_the_work_gets_10_s_after_it() {
+        for request in [get("/?5"), put("/none?5", "")] {
+            let (mut client, _conn) = connect();
+            client.write_all(&request).await.unwrap();
+            client.write_all(b"GET / HT").await.unwrap();
+            read_answer(&mut client).await;
+            assert_at(Instant::now(), closed(&mut client).await, 10);
+        }
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn only_64_line_ends_may_precede_a_request() {
+        let (mut client, _conn) = connect();
+        for _ in 0..3 {
+            for _ in 0..64 {
+                client.write_all(b"\r\n").await.unwrap();
+            }
+            client.write_all(&get("/")).await.unwrap();
+            assert_eq!(read_answer(&mut client).await.1, b"ok0");
+        }
+        let start = Instant::now();
+        client.write_all(&b"\r\n".repeat(65)).await.unwrap();
+        assert_at(start, closed(&mut client).await, 0);
     }
 
     /// Reads up to 1 KiB every `step` until the end of the connection, or of the answer of
@@ -528,31 +605,5 @@ mod tests {
         for want in ["ok2", "ok1", "", "ok3"] {
             assert_eq!(read_answer(&mut client).await.1, want.as_bytes());
         }
-    }
-
-    // req: API-003, KV-001
-    #[tokio::test(start_paused = true)]
-    async fn a_number_sign_counts_only_right_behind_the_target() {
-        let cut = |before: &[u8], early: &[u8], late: &[u8]| {
-            let (_, exchange) = Timed::new(());
-            let uri = Uri::from_static("/v1/kv/a");
-            assert!(!exchange.begin(&uri));
-            exchange.state().received(before);
-            exchange.end();
-            exchange.state().received(early);
-            exchange.state().flushed();
-            exchange.state().received(late);
-            exchange.begin(&uri)
-        };
-        let rest = &b"/v1/kv/a#b HTTP/1.1\r\n"[..];
-        assert!(cut(b"", b"", &[&b"GET "[..], rest].concat()));
-        // A header of a request behind another one, and a body that nobody read.
-        assert!(!cut(b"GET /v1/kv/a HTTP/1.1\r\nX: ", b"", b"a#b\r\n"));
-        assert!(!cut(b"", b"GET /v1/kv/a HTTP/1.1\r\nX: ", b"a#b\r\n"));
-        assert!(!cut(b"", b"", b"a#bGET /v1/kv/a HTTP/1.1\r\n"));
-        assert!(cut(b"", b"", &[&b"abGET "[..], rest].concat()));
-        // Any longer target is refused by hyper.
-        let long = "a".repeat(LINE_MAX);
-        assert!(!cut(b"", b"", &[long.as_bytes(), rest].concat()));
     }
 }

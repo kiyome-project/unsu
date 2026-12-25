@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody};
-use axum::http::Request;
+use axum::http::{HeaderValue, Request, header};
 use hyper::body::{Frame, Incoming, SizeHint};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -224,16 +224,22 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
     let (io, exchange) = Timed::new(io);
     let service = service_fn(move |mut request: Request<Incoming>| {
         // Here and not in the future: hyper calls this as soon as it has the header.
-        let is_cut = exchange.begin(request.uri());
+        let length = request.body().size_hint().exact();
+        let is_cut = exchange.begin(length);
         request.extensions_mut().insert(conn);
         let (app, exchange) = (app.clone(), exchange.clone());
         async move {
-            let answer = if is_cut {
+            let mut answer = if is_cut {
                 number_sign()
             } else {
                 let Ok(answer) = app.oneshot(request).await;
                 answer
             };
+            if length.is_none() {
+                // [`Timed`] would not see where the next request begins.
+                let close = HeaderValue::from_static("close");
+                answer.headers_mut().insert(header::CONNECTION, close);
+            }
             Ok::<_, Infallible>(answer.map(|body| Answer { body, exchange }))
         }
     });
@@ -828,6 +834,7 @@ mod tests {
             "/?a=b#c",
             "/a#b#c",
             "HTTP://localhost/a#b",
+            "http://localhost#a",
         ] {
             let request = format!("PUT {target} HTTP/1.1\r\nHost: localhost\r\n\r\n");
             let request = request.as_bytes();
@@ -882,6 +889,102 @@ mod tests {
                 .0
                 .starts_with("HTTP/1.1 400 ")
         );
+    }
+
+    /// A `PUT` to `target` whose body is a KiB less some bytes and ends in `end`, so that this
+    /// arrives with a read of its own.
+    pub(super) fn put(target: &str, end: &str) -> Vec<u8> {
+        let head = "HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000\r\n\r\n";
+        format!("PUT {target} {head}{end:x>1000}").into_bytes()
+    }
+
+    // req: API-003, KV-001
+    #[tokio::test(start_paused = true)]
+    async fn a_request_behind_a_body_is_seen_as_it_is() {
+        let ok = "HTTP/1.1 200 OK";
+        let refused = "HTTP/1.1 400 Bad Request: a # in the URL must be sent as %23";
+        for (end, next, want) in [
+            ("http://a.example/#/", "/", ok),
+            ("GET /#a HTTP/1.1\r\n\r\n", "/", ok),
+            ("a\n", "/k#1", refused),
+            ("GET /k HTTP/1.1\n", "/k#1", refused),
+        ] {
+            // One route reads the body, the other does not.
+            for (target, is_piped) in [
+                ("/body", false),
+                ("/none?1", false),
+                ("/body", true),
+                ("/none?1", true),
+            ] {
+                let (mut client, _conn) = connect();
+                let (mut first, next) = (put(target, end), get(next));
+                if is_piped {
+                    first.extend(&next);
+                }
+                client.write_all(&first).await.unwrap();
+                read_answer(&mut client).await;
+                if !is_piped {
+                    client.write_all(&next).await.unwrap();
+                }
+                let head = read_answer(&mut client).await.0;
+                assert_eq!(head.lines().next(), Some(want), "{end} {target} {is_piped}");
+            }
+        }
+    }
+
+    // req: API-003, KV-001
+    #[tokio::test(start_paused = true)]
+    async fn a_piped_request_is_seen_as_it_is() {
+        let ok = "HTTP/1.1 200 OK";
+        let refused = "HTTP/1.1 400 Bad Request: a # in the URL must be sent as %23";
+        let referer = b"GET / HTTP/1.1\r\nHost: localhost\r\nReferer: http://a.example/#/\r\n\r\n";
+        for (piped, want) in [(&get("/k#1")[..], refused), (referer, ok)] {
+            // Where the two requests are cut into two writes.
+            let first = get("/?1");
+            let all = [&first, piped].concat();
+            for at in first.len()..=all.len() {
+                let (mut client, _conn) = connect();
+                client.write_all(&all[..at]).await.unwrap();
+                sleep(S / 2).await;
+                client.write_all(&all[at..]).await.unwrap();
+                assert_eq!(read_answer(&mut client).await.1, b"ok1");
+                let head = read_answer(&mut client).await.0;
+                assert_eq!(head.lines().next(), Some(want), "{at}");
+            }
+        }
+    }
+
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_to_a_chunked_request_is_the_last() {
+        let (mut client, _conn) = connect();
+        let request = b"PUT /body HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n/#\n\r\n0\r\n\r\n";
+        client.write_all(request).await.unwrap();
+        client.write_all(&get("/k#1")).await.unwrap();
+        let read = String::from_utf8(rest(&mut client).await).unwrap();
+        assert!(read.starts_with("HTTP/1.1 200 OK\r\n"), "{read}");
+        assert!(read.contains("\r\nConnection: close\r\n"), "{read}");
+        assert!(read.ends_with("\r\n\r\n/#\n"), "{read}");
+    }
+
+    // req: ARC-6, WIRE-006
+    #[tokio::test(start_paused = true)]
+    async fn a_timeout_ends_the_connection_in_order() {
+        let log = logged(async {
+            let (mut client, _conn) = connect_tls().await;
+            ask(&mut client, "/").await;
+            let start = Instant::now();
+            // TLS's own end; without it this is an error.
+            assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
+            assert_at(start, Instant::now(), 120);
+            for sent in ["", "GET /"] {
+                let (mut client, _conn) = connect();
+                client.write_all(sent.as_bytes()).await.unwrap();
+                assert_eq!(rest(&mut client).await, b"");
+            }
+        })
+        .await;
+        assert!(!log.contains("writing"), "{log}");
     }
 
     // req: ARC-6, API-003

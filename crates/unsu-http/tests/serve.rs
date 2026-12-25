@@ -118,6 +118,53 @@ async fn a_raw_number_sign_names_no_other_key() {
     assert!(got.ends_with(&format!("\r\n\r\n{why}")), "{got}");
 }
 
+/// The status line and the body of the next answer.
+async fn answer(io: &mut TcpStream) -> (String, String) {
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        let byte = timeout(Duration::from_secs(20), io.read_u8()).await;
+        head.push(char::from(byte.expect("no answer").unwrap()));
+    }
+    let mut lines = head.lines();
+    let status = lines.next().unwrap().to_owned();
+    let length = lines.find_map(|l| l.strip_prefix("Content-Length: "));
+    let mut body = vec![0; length.unwrap().parse().unwrap()];
+    io.read_exact(&mut body).await.unwrap();
+    (status, String::from_utf8(body).unwrap())
+}
+
+// req: API-003, KV-001
+#[tokio::test]
+async fn a_body_that_no_route_reads_says_nothing_about_the_next_request() {
+    let s = start("127.0.0.1:0").await;
+    let mut io = TcpStream::connect(s.addr).await.unwrap();
+    let mut ask = async |request: &str| {
+        io.write_all(request.as_bytes()).await.unwrap();
+        answer(&mut io).await.0
+    };
+    // More than hyper's first read.
+    let put = |target: &str, end: &str| {
+        let body = format!("{}{end}", "x".repeat(12 << 10));
+        let length = body.len();
+        format!(
+            "PUT {target} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n{body}"
+        )
+    };
+    let get = |target: &str| format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    let json = r#","u":"http://ui.example/#/dc1"}"#;
+    for (target, status) in [
+        ("/v1/nope", "HTTP/1.1 404 Not Found"),
+        ("/v1/catalog/nodes", "HTTP/1.1 405 Method Not Allowed"),
+    ] {
+        assert_eq!(ask(&put(target, json)).await, status);
+        assert_eq!(ask(&get("/")).await, "HTTP/1.1 200 OK");
+    }
+    ask(&put("/v1/nope", "\n")).await;
+    // ruling: M5-Q16.
+    let why = "HTTP/1.1 400 Bad Request: a # in the URL must be sent as %23";
+    assert_eq!(ask(&get("/v1/kv/config#1")).await, why);
+}
+
 /// The first line of a blocking read's answer and its index.
 fn head(answer: &str) -> (&str, u64) {
     let index = answer
