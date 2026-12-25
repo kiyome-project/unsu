@@ -30,8 +30,8 @@ async fn datacenters(
 ) -> Result<Response, Response> {
     ReadParams::parse(&query, &headers, &api.config.node_name)?;
     let request = Request::CoordinateListDatacenters(Box::new(EmptyRequest {}));
-    let (maps, size) = api.call::<Vec<DatacenterMap>>(request, conn).await?;
-    Ok(json(maps, size).await)
+    let (maps, charge) = api.call::<Vec<DatacenterMap>>(request, conn).await?;
+    Ok(json(maps, charge).await)
 }
 
 /// With `?segment=` those of that segment alone; `?filter=` has no effect.
@@ -42,12 +42,12 @@ async fn nodes(
     let read = read::<IndexedCoordinates>(&api, conn, &p, Kind::Plain, |p| {
         Request::CoordinateListNodes(Box::new(query_options!(DCSpecificRequest, p, {})))
     });
-    let (headers, reply, size) = read.await?;
+    let (headers, reply, charge) = read.await?;
     let mut nodes = reply.coordinates.unwrap_or_default();
     if let Some(segment) = query.get("segment") {
         nodes.retain(|c| c.segment == segment);
     }
-    Ok((headers, json(nodes, size).await).into_response())
+    Ok((headers, json(nodes, charge).await).into_response())
 }
 
 async fn node(
@@ -59,7 +59,7 @@ async fn node(
         let request = query_options!(NodeSpecificRequest, p, { node: name.clone() });
         Request::CoordinateNode(Box::new(request))
     });
-    let (headers, reply, size) = read.await?;
+    let (headers, reply, charge) = read.await?;
     let mut nodes = reply.coordinates.unwrap_or_default();
     if nodes.is_empty() {
         // Without the index headers: `fixtures/api/recorded-server/coordinate.json`.
@@ -69,5 +69,5 @@ async fn node(
         // server.md §5.6: the request's spelling, whatever is stored.
         node.node.clone_from(&name);
     }
-    Ok((headers, json(nodes, size).await).into_response())
+    Ok((headers, json(nodes, charge).await).into_response())
 }

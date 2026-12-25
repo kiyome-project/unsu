@@ -10,6 +10,7 @@ use unsu_structs::IndexedSessions;
 
 use super::{Args, GET};
 use crate::Api;
+use crate::budget::Charge;
 use crate::conventions::{json, param, route, route_below};
 use crate::params::ReadParams;
 use crate::read::{Kind, query_options, read};
@@ -58,10 +59,10 @@ async fn node(
     Ok(answer(read.await?).await)
 }
 
-async fn answer((headers, reply, size): (HeaderMap, IndexedSessions, usize)) -> Response {
+async fn answer((headers, reply, charge): (HeaderMap, IndexedSessions, Charge)) -> Response {
     (
         headers,
-        json(reply.sessions.unwrap_or_default(), size).await,
+        json(reply.sessions.unwrap_or_default(), charge).await,
     )
         .into_response()
 }

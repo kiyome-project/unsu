@@ -42,8 +42,8 @@ async fn datacenters(
         token: p.token.clone(),
         ..DatacentersRequest::default()
     }));
-    let (names, size) = api.call::<Vec<String>>(request, conn).await?;
-    let mut res = json(names, size).await;
+    let (names, charge) = api.call::<Vec<String>>(request, conn).await?;
+    let mut res = json(names, charge).await;
     add_cache_header(res.headers_mut(), &p);
     Ok(res)
 }
@@ -52,30 +52,31 @@ async fn nodes(
     (State(api), Extension(conn), Extension(query), headers, _): Args,
 ) -> Result<Response, Response> {
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
-    let (headers, reply, size) = read::<IndexedNodes>(&api, conn, &p, Kind::Catalog, |p| {
+    let (headers, reply, charge) = read::<IndexedNodes>(&api, conn, &p, Kind::Catalog, |p| {
         Request::CatalogListNodes(Box::new(query_options!(DCSpecificRequest, p, {
             source: source(&api.config, conn, p),
             node_meta_filters: p.node_meta.clone(),
         })))
     })
     .await?;
-    Ok((headers, json(reply.nodes.unwrap_or_default(), size).await).into_response())
+    Ok((headers, json(reply.nodes.unwrap_or_default(), charge).await).into_response())
 }
 
 async fn services(
     (State(api), Extension(conn), Extension(query), headers, _): Args,
 ) -> Result<Response, Response> {
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
-    let (mut headers, reply, size) = read::<IndexedServices>(&api, conn, &p, Kind::Catalog, |p| {
-        Request::CatalogListServices(Box::new(query_options!(DCSpecificRequest, p, {
-            node_meta_filters: p.node_meta.clone(),
-        })))
-    })
-    .await?;
+    let (mut headers, reply, charge) =
+        read::<IndexedServices>(&api, conn, &p, Kind::Catalog, |p| {
+            Request::CatalogListServices(Box::new(query_options!(DCSpecificRequest, p, {
+                node_meta_filters: p.node_meta.clone(),
+            })))
+        })
+        .await?;
     add_cache_header(&mut headers, &p);
     Ok((
         headers,
-        json(reply.services.unwrap_or_default(), size).await,
+        json(reply.services.unwrap_or_default(), charge).await,
     )
         .into_response())
 }
@@ -85,7 +86,7 @@ async fn service(
 ) -> Result<Response, Response> {
     let name = param(&uri, SERVICE, "Missing service name")?;
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
-    let (mut headers, reply, size) =
+    let (mut headers, reply, charge) =
         read::<IndexedServiceNodes>(&api, conn, &p, Kind::Catalog, |p| {
             let request = service_request(&api.config, conn, &query, p, &name);
             Request::CatalogServiceNodes(Box::new(request))
@@ -98,7 +99,7 @@ async fn service(
         // On this route alone (http-api.md §9.4).
         node.service_meta.get_or_insert_default();
     }
-    Ok((headers, json(nodes, size).await).into_response())
+    Ok((headers, json(nodes, charge).await).into_response())
 }
 
 /// `null` for an unknown node (http-api.md §4.3).
@@ -107,7 +108,7 @@ async fn node(
 ) -> Result<Response, Response> {
     let name = param(&uri, NODE, "Missing node name")?;
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
-    let (headers, mut reply, size) =
+    let (headers, mut reply, charge) =
         read::<IndexedNodeServices>(&api, conn, &p, Kind::Catalog, |p| {
             let request = query_options!(NodeSpecificRequest, p, { node: name.clone() });
             Request::CatalogNodeServices(Box::new(request))
@@ -120,7 +121,7 @@ async fn node(
             service.tags.get_or_insert_default();
         }
     }
-    Ok((headers, json(reply.node_services, size).await).into_response())
+    Ok((headers, json(reply.node_services, charge).await).into_response())
 }
 
 async fn node_services(
@@ -132,9 +133,9 @@ async fn node_services(
         let request = query_options!(NodeSpecificRequest, p, { node: name.clone() });
         Request::CatalogNodeServiceList(Box::new(request))
     });
-    let (headers, mut reply, size) = read.await?;
+    let (headers, mut reply, charge) = read.await?;
     for service in reply.node_services.services.iter_mut().flatten() {
         service.tags.get_or_insert_default();
     }
-    Ok((headers, json(reply.node_services, size).await).into_response())
+    Ok((headers, json(reply.node_services, charge).await).into_response())
 }

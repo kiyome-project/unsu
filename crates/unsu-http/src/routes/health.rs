@@ -10,6 +10,7 @@ use unsu_structs::{HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks};
 
 use super::{Args, GET, add_cache_header, service_request, source};
 use crate::Api;
+use crate::budget::Charge;
 use crate::conventions::{json, param, route_below};
 use crate::params::ReadParams;
 use crate::read::{Kind, query_options, read};
@@ -83,7 +84,7 @@ async fn service(
         request.health_filter_type = health_filter_type;
         Request::HealthServiceNodes(Box::new(request))
     });
-    let (mut headers, reply, size) = read.await?;
+    let (mut headers, reply, charge) = read.await?;
     add_cache_header(&mut headers, &p);
     let mut nodes = reply.nodes.unwrap_or_default();
     for node in &mut nodes {
@@ -93,13 +94,13 @@ async fn service(
         // `fixtures/api/recorded/index-tables.json`, step `service-health-service`.
         fill_tags(node.checks.get_or_insert_default());
     }
-    Ok((headers, json(nodes, size).await).into_response())
+    Ok((headers, json(nodes, charge).await).into_response())
 }
 
-async fn answer((headers, reply, size): (HeaderMap, IndexedHealthChecks, usize)) -> Response {
+async fn answer((headers, reply, charge): (HeaderMap, IndexedHealthChecks, Charge)) -> Response {
     let mut checks = reply.health_checks.unwrap_or_default();
     fill_tags(&mut checks);
-    (headers, json(checks, size).await).into_response()
+    (headers, json(checks, charge).await).into_response()
 }
 
 /// Absent tags are `[]` (http-api.md §9.4).

@@ -4,8 +4,9 @@
 use std::io;
 
 use axum::Router;
-use axum::body::{Bytes, HttpBody as _, to_bytes};
+use axum::body::{Body, Bytes, HttpBody as _, to_bytes};
 use axum::extract::Request;
+use axum::http::response::Parts;
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, Version, header};
 use axum::middleware::{Next, from_fn};
@@ -21,19 +22,20 @@ use unsu_config::{Config, HttpConfig};
 use unsu_server::{LARGE, offload};
 
 use crate::Api;
+use crate::budget::Charge;
 use crate::params::{Query, decode};
 
-/// 200 with `body` as JSON (http-api.md §3.1); that of a large reply, of `size` bytes, is made off
+/// 200 with `body` as JSON (http-api.md §3.1) and its `charge`; that of a large reply is made off
 /// the runtime's threads (ruling M5-Q40).
-pub(crate) async fn json<T: Serialize>(body: T, size: usize) -> Response {
+pub(crate) async fn json<T: Serialize>(body: T, charge: Charge) -> Response {
     // Dropped there too.
-    let encoded = offload(size >= LARGE, move || {
+    let encoded = offload(charge.size() >= LARGE, move || {
         let mut out = Vec::new();
         let mut encoder = Serializer::with_formatter(&mut out, Numbers);
         body.serialize(&mut encoder).map(|()| out)
     });
     match encoded.await {
-        Ok(out) => ([(header::CONTENT_TYPE, "application/json")], out).into_response(),
+        Ok(out) => charge.on(([(header::CONTENT_TYPE, "application/json")], out).into_response()),
         // unsu text
         Err(_) => text(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -338,23 +340,39 @@ fn refuse_enterprise(path: &str, query: &Query) -> Result<(), Response> {
 /// The shortest body that is compressed (http-api.md §9.2).
 const GZIP_FROM: usize = 1_400;
 /// How many [`LARGE`] bodies are compressed at once, each in a job off the runtime's threads
-/// (ARC-3). A job goes on when its client is gone, so without a limit abandoned requests would pile
-/// up jobs, each with its body (unsu value).
+/// (ARC-3); beside them such a body goes out plain (ruling M5-Q43). A job goes on when its client
+/// is gone, so without a limit abandoned requests would pile up jobs, each with its body (unsu
+/// value).
 static ENCODERS: Semaphore = Semaphore::const_new(4);
 
 /// `?pretty` for JSON, then gzip (http-api.md §3.1, §9.2), for a body that is held in memory;
-/// another goes out as it is.
-async fn finish(res: Response, pretty: bool, gzip: bool) -> Response {
-    let (mut parts, body) = res.into_parts();
+/// another goes out as it is. A large one is charged with the size it has, until it is sent, and
+/// is a 503 where there is no room for it (ruling M5-Q43).
+async fn finish(mut res: Response, pretty: bool, gzip: bool) -> Response {
+    let charge = Charge::of(&mut res);
+    let (parts, body) = res.into_parts();
     let kind = parts.headers.get(header::CONTENT_TYPE);
     let pretty = pretty && kind.is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
-    let in_memory = body.size_hint().exact().is_some_and(|n| n > 0);
-    if !in_memory || !(pretty || gzip) {
+    let in_memory = |n| n > 0 && (pretty || gzip || n > LARGE as u64);
+    if !body.size_hint().exact().is_some_and(in_memory) {
         return Response::from_parts(parts, body);
     }
-    let Ok(mut body) = to_bytes(body, usize::MAX).await else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
+    finish_charged(parts, body, charge, pretty, gzip)
+        .await
+        .unwrap_or_else(|refusal| refusal)
+}
+
+async fn finish_charged(
+    mut parts: Parts,
+    body: Body,
+    charge: Option<Charge>,
+    pretty: bool,
+    gzip: bool,
+) -> Result<Response, Response> {
+    let body = to_bytes(body, usize::MAX).await;
+    let mut body = body.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
+    let mut charge = charge.map_or_else(|| Charge::new(0), Ok)?;
+    charge.resize(body.len())?;
     if pretty {
         // ruling: M5-Q31
         let max = 8 * body.len() + 65_536;
@@ -362,16 +380,22 @@ async fn finish(res: Response, pretty: bool, gzip: bool) -> Response {
             indent(&body, max).map_or(body, Bytes::from)
         })
         .await;
+        charge.resize(body.len())?;
     }
     let mut zipped = None;
     if gzip && body.len() > LARGE {
-        let plain = body.clone();
-        if let Ok(slot) = ENCODERS.acquire().await {
+        // ruling: M5-Q43: no queue.
+        if let Ok(slot) = ENCODERS.try_acquire() {
+            let plain = body.clone();
+            // The job goes on without its client, and holds the charge for as long.
             let job = tokio::task::spawn_blocking(move || {
                 let _slot = slot;
-                Coding::Gzip.encode(&plain).ok()
+                (Coding::Gzip.encode(&plain).ok(), charge)
             });
-            zipped = job.await.ok().flatten();
+            let done = job.await;
+            // Only a job that panics fails.
+            (zipped, charge) =
+                done.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
         }
     } else if gzip && body.len() >= GZIP_FROM {
         zipped = Coding::Gzip.encode(&body).ok();
@@ -380,11 +404,11 @@ async fn finish(res: Response, pretty: bool, gzip: bool) -> Response {
         let gzip = HeaderValue::from_static(Coding::Gzip.name());
         parts.headers.insert(header::CONTENT_ENCODING, gzip);
         body = zipped.into();
+        charge.resize(body.len())?;
     }
-    parts
-        .headers
-        .insert(header::CONTENT_LENGTH, body.len().into());
-    Response::from_parts(parts, body.into())
+    let length = body.len().into();
+    parts.headers.insert(header::CONTENT_LENGTH, length);
+    Ok(Response::from_parts(parts, charge.hold(body).into()))
 }
 
 /// Whether the first `Accept-Encoding` line names `gzip` with a `q` above 0; an unreadable `q`
@@ -407,9 +431,11 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use axum::body::Body;
-
     use super::*;
+
+    fn charge(size: usize) -> Charge {
+        Charge::new(size).unwrap_or_else(|_| panic!("no room"))
+    }
 
     async fn body(res: Response) -> Vec<u8> {
         to_bytes(res.into_body(), usize::MAX).await.unwrap().into()
@@ -420,16 +446,16 @@ mod tests {
     async fn floats_are_written_as_recorded() {
         let res = json(
             [0.0, 1.0, 1.5, 0.0001, -0.25, 0.1 + 0.2, 1e300, f64::NAN],
-            0,
+            charge(0),
         )
         .await;
         let want = "[0,1,1.5,0.0001,-0.25,0.30000000000000004,1e+300,null]";
         assert_eq!(body(res).await, want.as_bytes());
         // Not recorded; unsu's choice, `-0` too.
-        let res = json([-0.0, 1e-6, 1e-7, 1e20, 1e21], 0).await;
+        let res = json([-0.0, 1e-6, 1e-7, 1e20, 1e21], charge(0)).await;
         let want = "[-0,0.000001,1e-7,100000000000000000000,1e+21]";
         assert_eq!(body(res).await, want.as_bytes());
-        let res = json([0.0, 1.0, 0.1, -0.0, 1e-7, 1e21, f32::NAN], 0).await;
+        let res = json([0.0, 1.0, 0.1, -0.0, 1e-7, 1e21, f32::NAN], charge(0)).await;
         assert_eq!(body(res).await, b"[0,1,0.1,-0,1e-7,1e+21,null]");
     }
 
@@ -513,10 +539,10 @@ mod tests {
             finish((kind, "1".repeat(len)).into_response(), true, false)
         };
         let short = Duration::from_millis(100);
-        let small = json(list(), LARGE - 1).await;
+        let small = json(list(), charge(LARGE - 1)).await;
         assert_eq!(small.status(), StatusCode::OK);
         assert_eq!(pretty(LARGE).await.status(), StatusCode::OK);
-        let (large, large_pretty) = (json(list(), LARGE), pretty(LARGE + 1));
+        let (large, large_pretty) = (json(list(), charge(LARGE)), pretty(LARGE + 1));
         tokio::pin!(large, large_pretty);
         assert!(tokio::time::timeout(short, &mut large).await.is_err());
         assert!(
@@ -608,7 +634,7 @@ mod tests {
             let got = zipped(text(StatusCode::OK, body.clone()), false).await;
             assert_eq!(got, (gzip, body.into_bytes()), "{len}");
             // Two bytes are the quotes.
-            let got = zipped(json("x".repeat(len - 2), 0).await, false).await;
+            let got = zipped(json("x".repeat(len - 2), charge(0)).await, false).await;
             assert_eq!((got.0, got.1.len()), (gzip, len));
         }
     }
@@ -621,12 +647,12 @@ mod tests {
             let list: Vec<u32> = (0..n).collect();
             let plain = serde_json::to_vec(&list).unwrap();
             assert_eq!(
-                zipped(json(&list, plain.len()).await, false).await,
+                zipped(json(&list, charge(plain.len())).await, false).await,
                 (true, plain.clone())
             );
             let pretty = indent(&plain, usize::MAX).unwrap();
             assert_eq!(
-                zipped(json(&list, plain.len()).await, true).await,
+                zipped(json(&list, charge(plain.len())).await, true).await,
                 (true, pretty)
             );
             let error = "e".repeat(plain.len());
@@ -650,6 +676,68 @@ mod tests {
         }
     }
 
+    // req: ARC-6, SEC-003, API-008
+    #[tokio::test]
+    async fn a_large_answer_is_charged_until_it_is_dropped() {
+        use crate::budget::{ALL, room};
+
+        // ruling: M5-Q43: with the size it has at each step, in KiB.
+        let used = || ALL - room();
+        let kib = |res: &Response| {
+            let len = res.headers()[header::CONTENT_LENGTH].to_str().unwrap();
+            len.parse::<usize>().unwrap().div_ceil(1_024)
+        };
+        let list: Vec<u32> = (0..100_000).collect();
+        let reply = charge(200 << 10);
+        assert_eq!(used(), 200);
+        let made = json(&list, reply).await;
+        assert_eq!(used(), 200);
+        let plain = finish(made, false, false).await;
+        assert_eq!((used(), kib(&plain)), (576, 576));
+        let pretty = finish(json(&list, charge(0)).await, true, false).await;
+        assert_eq!(used(), 576 + kib(&pretty));
+        drop(plain);
+        assert_eq!(used(), kib(&pretty));
+        let zipped = finish(json(&list, charge(0)).await, true, true).await;
+        assert!(kib(&zipped) > 64 && kib(&zipped) < 576);
+        assert_eq!(used(), kib(&pretty) + kib(&zipped));
+        drop(pretty);
+        // hyper holds the body, or a part of it.
+        let sent = to_bytes(zipped.into_body(), usize::MAX).await.unwrap();
+        let end = sent.slice(sent.len() - 1..);
+        drop(sent);
+        assert!(used() > 64);
+        drop(end);
+        assert_eq!(used(), 0);
+
+        // No room: the 503 of a small answer.
+        let others = charge((ALL - 300) << 10);
+        for (pretty, gzip) in [(false, false), (true, true)] {
+            let res = finish(json(&list, charge(0)).await, pretty, gzip).await;
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(res.headers().get(header::CONNECTION), None);
+            assert!(body(res).await.starts_with(b"unsu: "));
+            assert_eq!(room(), 300);
+        }
+        let small = finish(json(&list[..1_000], charge(0)).await, true, true).await;
+        assert_eq!(small.status(), StatusCode::OK);
+        drop(others);
+    }
+
+    // req: API-008, ARC-6
+    #[tokio::test]
+    async fn with_all_encoders_busy_a_large_body_goes_out_plain() {
+        // ruling: M5-Q43
+        let busy = ENCODERS.try_acquire_many(4).unwrap();
+        for (len, gzip) in [(LARGE, true), (LARGE + 1, false)] {
+            let text = text(StatusCode::OK, "x".repeat(len));
+            assert_eq!(zipped(text, false).await, (gzip, vec![b'x'; len]), "{len}");
+        }
+        drop(busy);
+        let text = text(StatusCode::OK, "x".repeat(LARGE + 1));
+        assert!(zipped(text, false).await.0);
+    }
+
     // req: ARC-6, API-008
     #[tokio::test]
     async fn dropped_requests_leave_few_jobs_behind() {
@@ -659,23 +747,31 @@ mod tests {
             held.fetch_add(1, Ordering::SeqCst);
             let body = Bytes::from_owner(Held(Arc::clone(&held), list.clone()));
             let json = [(header::CONTENT_TYPE, "application/json")];
-            finish((json, body).into_response(), true, true)
+            finish((json, body).into_response(), false, true)
         };
-        for _ in 0..50 {
+        for i in 0..50 {
             // Polled once, then dropped, as when the client goes away.
             let gone = tokio::time::timeout(Duration::ZERO, answer()).await;
-            assert!(gone.is_err());
+            // The fifth and later may go out plain at once.
+            assert!(gone.is_err() || i >= 4);
         }
-        // Only a job that runs still holds a body.
-        assert!(held.load(Ordering::SeqCst) <= 4, "{held:?}");
+        // Only a job that runs still holds a body, and its charge.
+        let jobs = held.load(Ordering::SeqCst);
+        assert!((1..=4).contains(&jobs), "{jobs}");
+        assert!(crate::budget::room() < crate::budget::ALL);
+        let all_done = async || {
+            while held.load(Ordering::SeqCst) > 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        all_done().await;
         // They give their places back.
         for _ in 0..5 {
             let res = answer().await;
             assert_eq!(res.headers()[header::CONTENT_ENCODING], "gzip");
         }
-        while held.load(Ordering::SeqCst) > 0 {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        all_done().await;
+        assert_eq!(crate::budget::room(), crate::budget::ALL);
     }
 
     // req: API-008, ARC-6
@@ -692,7 +788,7 @@ mod tests {
     // req: ARC-6
     #[tokio::test]
     async fn what_is_no_json_is_a_500() {
-        let res = json(std::collections::BTreeMap::from([((1, 2), 3)]), 0).await;
+        let res = json(std::collections::BTreeMap::from([((1, 2), 3)]), charge(0)).await;
         assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body(res).await, b"unsu: cannot encode the answer");
     }
