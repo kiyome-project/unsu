@@ -105,15 +105,17 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # The profile mounts the binary, so it is built first.
       - name: Build unsu and the interop tests (default network, needs egress)
-        run: ./dev sh -c 'cargo build -p unsu && cargo nextest run -p unsu --no-run && install -D /cache/target/debug/unsu target/mixed/bin/unsu'
+        run: ./dev sh -c 'cargo build -p unsu && install -D /cache/target/debug/unsu target/mixed/bin/unsu && cargo nextest run -p unsu --no-run'
       - name: Bring up the Go and the unsu servers
         run: ./dev compose --profile mixed up -d
       # One test at a time: both use the Go servers.
       - name: Interop tests on the internal network at 10.89.253.50 (offline)
-        run: NETWORK=unsu_mixed IP=10.89.253.50 ./dev cargo nextest run -p unsu --run-ignored only --offline --test-threads 1 -E 'binary(mixed)'
-      - name: Logs of the unsu servers
+        run: NETWORK=unsu_mixed IP=10.89.253.50 ./dev cargo nextest run -p unsu --run-ignored only --offline --test-threads 1 --no-fail-fast -E 'binary(mixed)'
+      - name: Logs of the servers
         if: failure()
-        run: tail -n 200 target/mixed/mixed-unsu-*/log
+        run: |
+          tail -n 200 target/mixed/mixed-unsu-*/log || true
+          for i in 1 2 3; do echo "==> mixed-go-$i <=="; podman logs --tail 200 "unsu_mixed-go-${i}_1" 2>&1 || true; done
       - name: Tear down
         if: always()
         run: ./dev compose --profile mixed down -v

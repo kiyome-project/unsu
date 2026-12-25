@@ -32,6 +32,8 @@
 #               10.89.253.0/24); the tests run at 10.89.253.50. Each unsu server keeps its data
 #               and its log in target/mixed/<service>/, where the tests read them; `up` starts
 #               them empty and `down -v` leaves the files there.
+#               One test run per `up`: the unsu leader names a Go server once per term, so a
+#               rerun needs `down -v`, then `up -d`.
 
 name: unsu
 
@@ -167,7 +169,7 @@ services:
     hostname: mixed-go-1
     command: ["agent", "-node=mixed-go-1", "-node-id=00000000-0000-4000-8000-000000000041", "-bind=10.89.253.11", "-config-file=/consul/config/server.hcl"]
     dns_search: ["."]
-    restart: always # an agent that leaves ends; the tests join it back
+    restart: always # an agent that leaves ends; the next test joins it again
     volumes:
       - ./mixed/go-server.hcl:/consul/config/server.hcl:ro,z
       - mixed-go-1-data:/consul/data
