@@ -21,7 +21,7 @@ use unsu_structs::{
     NodeServices, NodeSpecificRequest, RegisterRequest, ServiceNode, ServiceSpecificRequest,
 };
 
-use super::filter::{compile, keep};
+use super::filter::{compile, evaluation_ends, keep};
 use super::near::by_distance;
 use super::read::not_modified;
 use super::{Served, WithMeta as _, encode, entry, refused, unexpected};
@@ -162,8 +162,9 @@ pub(super) fn listed<T: Serialize>(
     node: impl Fn(&T) -> &str,
 ) -> Result<Option<Vec<T>>, ErrorReply> {
     let mut out = Vec::new();
+    let until = evaluation_ends();
     for item in items {
-        if keep(filter, &item)? {
+        if keep(filter, until, &item)? {
             out.push(item);
         }
     }
@@ -259,7 +260,7 @@ impl Server {
     /// The nodes by name, or by distance from `Source.Node`; index nodes and services, watching
     /// table `Nodes` (`http-api.md` §3.4.2 run W3).
     pub(super) async fn catalog_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
-        let filter = compile::<Node>(&r.filter)?;
+        let filter = compile::<Node>(&r.filter).await?;
         let long = filter.is_some();
         let (nodes, mut meta) = self
             .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
@@ -287,7 +288,7 @@ impl Server {
     /// Each service name with the union of its kept instances' tags, first seen first, in the
     /// order of `Data::services`; index and watch table `Services`.
     pub(super) async fn catalog_list_services(&self, r: &DCSpecificRequest) -> Reply {
-        let filter = compile::<ServiceNode>(&r.filter)?;
+        let filter = compile::<ServiceNode>(&r.filter).await?;
         let long = filter.is_some();
         let (services, mut meta) = self
             .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
@@ -309,7 +310,7 @@ impl Server {
 
     /// The instances of `ServiceName` as service-node entries; index `service_index`.
     pub(super) async fn catalog_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
-        let filter = compile::<ServiceNode>(&r.filter)?;
+        let filter = compile::<ServiceNode>(&r.filter).await?;
         let long = filter.is_some();
         let (found, meta) = self
             .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
@@ -329,7 +330,7 @@ impl Server {
 
     /// The node and its services as a map by ID; nil for an unknown node.
     pub(super) async fn catalog_node_services(&self, r: &NodeSpecificRequest) -> Reply {
-        let filter = compile::<NodeService>(&r.filter)?;
+        let filter = compile::<NodeService>(&r.filter).await?;
         let long = filter.is_some();
         let (found, meta) = self
             .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
@@ -354,7 +355,7 @@ impl Server {
 
     /// The node and its services as a list.
     pub(super) async fn catalog_node_service_list(&self, r: &NodeSpecificRequest) -> Reply {
-        let filter = compile::<NodeService>(&r.filter)?;
+        let filter = compile::<NodeService>(&r.filter).await?;
         let long = filter.is_some();
         let (found, meta) = self
             .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
@@ -423,9 +424,10 @@ fn union(
     // One pass, however many spellings a name has, and insertion-ordered sets: linear in the
     // instances and their tags (security review S2).
     let mut sets: BTreeMap<&str, IndexSet<&str>> = BTreeMap::new();
+    let until = evaluation_ends();
     for (node, service) in s.instances() {
         let kept = meta_matches(node, filters)
-            && (filter.is_none() || keep(filter, &service_node(node, service))?);
+            && (filter.is_none() || keep(filter, until, &service_node(node, service))?);
         if kept {
             let tags = sets.entry(&service.service).or_default();
             tags.extend(service.tags.iter().flatten().map(String::as_str));
@@ -440,7 +442,33 @@ fn union(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+    use crate::support::pass_time;
+
+    // req: CAT-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_list_is_filtered_for_5_s_at_most() {
+        let store = unsu_state::Store::new();
+        let snapshot = store.snapshot();
+        let filter = compile::<Node>("Node != a").await.unwrap();
+        // Each item takes a second.
+        let filtered = |items| {
+            let items = std::iter::repeat_n(Node::default(), items)
+                .inspect(|_| pass_time(Duration::from_secs(1)));
+            listed(&snapshot, items, filter.as_ref(), "", |n: &Node| &n.node)
+        };
+        // ruling: M5-Q40: each run has its own 5 s.
+        for _ in 0..2 {
+            assert_eq!(filtered(4).unwrap().map(|l| l.len()), Some(4));
+        }
+        let e = filtered(5).unwrap_err().text;
+        assert!(
+            e.ends_with("the filter took longer than 5s for this list"),
+            "{e}"
+        );
+    }
 
     // req: CAT-003, ARC-6
     #[test]

@@ -49,7 +49,7 @@ async fn checks_reply(
 impl Server {
     /// The checks of `Node`, by check ID; `NodeMetaFilters` is ignored (rpc.md §9.17 t).
     pub(super) async fn health_node_checks(&self, r: &NodeSpecificRequest) -> Reply {
-        let filter = compile::<HealthCheck>(&r.filter)?;
+        let filter = compile::<HealthCheck>(&r.filter).await?;
         let long = filter.is_some();
         let (found, meta) = self
             .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
@@ -63,7 +63,7 @@ impl Server {
 
     /// The checks of the instances of `ServiceName`, by node, service ID, then check ID.
     pub(super) async fn health_service_checks(&self, r: &ServiceSpecificRequest) -> Reply {
-        let filter = compile::<HealthCheck>(&r.filter)?;
+        let filter = compile::<HealthCheck>(&r.filter).await?;
         let long = filter.is_some();
         let (found, meta) = self
             .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
@@ -86,7 +86,7 @@ impl Server {
     /// The checks with `State`, by node then check ID (`any` is all; an unknown state is
     /// nil, rpc.md §9.17 t).
     pub(super) async fn health_checks_in_state(&self, r: &ChecksInStateRequest) -> Reply {
-        let filter = compile::<HealthCheck>(&r.filter)?;
+        let filter = compile::<HealthCheck>(&r.filter).await?;
         let long = filter.is_some();
         let (found, meta) = self
             .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
@@ -105,7 +105,7 @@ impl Server {
     /// The instances of `ServiceName` as `{Node, Service, Checks}`, `Checks` the node's checks
     /// and the service's (`http-api.md` §4.4); index `service_index`.
     pub(super) async fn health_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
-        let filter = compile::<CheckServiceNode>(&r.filter)?;
+        let filter = compile::<CheckServiceNode>(&r.filter).await?;
         let long = filter.is_some();
         let (found, meta) = self
             .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
