@@ -459,7 +459,17 @@ impl Cluster {
     pub fn leader(&self, among: &[usize]) -> Option<usize> {
         let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
         for i in among {
-            let seen = self.server(*i).and_then(|s| s.leader_addr());
+            // Not `leader_addr`: a host that was restarted has another clock than the test, so the
+            // age of its quorum's last answer is wrong from here.
+            let seen = self.server(*i).and_then(|s| {
+                let m = s.metrics();
+                let m = m.borrow();
+                let node = m
+                    .membership_config
+                    .membership()
+                    .get_node(&m.current_leader?)?;
+                Some(node.addr.clone())
+            });
             let named = |a: &str, j: usize| a == addr(j) || a == ip_addr(j);
             if let Some(l) = seen.and_then(|a| among.iter().copied().find(|j| named(&a, *j))) {
                 *votes.entry(l).or_default() += 1;
