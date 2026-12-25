@@ -502,6 +502,10 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `addresses.http = ""` | as if absent: `client_addr` |
 | `client_addr = ""` | starts and listens nowhere: no HTTP, no DNS |
 | `client_addr = "0.0.0.0"`, `addresses.http = "::"` or `"[::]"` | one listener on `[::]:8500`, for IPv4 too |
+| `addresses.http = "::1"` | listens on `[::1]:8500` |
+| `addresses.http = "[::1]"`, `client_addr = "[::1]"` | exit 1 `addresses.http: invalid ip address: [::1]`. Only `[::]` may stand in brackets. |
+| a list with one entry (`["127.0.0.1"]`), either key, in HCL | taken as that one string |
+| a list with two entries or none | exit 1 `failed to parse <file>: decoding failed due to the following error(s):`, then `'addresses.http' expected type 'string', got unconvertible type '[]interface {}'` |
 | `client_addr = "0.0.0.0 ::"` | exit 1 (both are the same port) |
 | the same address twice | exit 1 `HTTP address A:8500 already configured for HTTP` |
 | an address the host does not have | exit 1 `listen tcp 192.0.2.9:8500: bind: cannot assign requested address` |
@@ -531,7 +535,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 
 ### 5.4 `tls`
 
-`tls.defaults`, `tls.internal_rpc`, `tls.https`, `tls.grpc` each take: `ca_file`, `ca_path`, `cert_file`, `key_file` (paths), `tls_min_version` (default `TLSv1_2`), `tls_cipher_suites`, `tls_ecdh_curves`, `verify_incoming` (default `false`). `verify_outgoing` is valid in `defaults`, `https`, `internal_rpc`; `verify_server_hostname` in `defaults` and `internal_rpc`. `tls.grpc.use_auto_cert` (bool, `false`). Sub-blocks inherit `defaults`. Top-level `server_name`. Deprecated top-level `ca_file`, `cert_file`, `key_file`, `verify_incoming`, `verify_outgoing`, `verify_server_hostname`, `verify_incoming_rpc`, `verify_incoming_https`, `tls_min_version`, `tls_cipher_suites`, `tls_prefer_server_cipher_suites` map to the blocks. Reloadable: only the TLS material when TLS is already enabled (section 3); per-key *open*.
+`tls.defaults`, `tls.internal_rpc`, `tls.https`, `tls.grpc` each take: `ca_file`, `ca_path`, `cert_file`, `key_file` (paths), `tls_min_version` (default `TLSv1_2`), `tls_cipher_suites`, `tls_ecdh_curves`, `verify_incoming` (default `false`). `verify_outgoing` is valid in `defaults`, `https`, `internal_rpc`; `verify_server_hostname` in `defaults` and `internal_rpc`. `tls.grpc.use_auto_cert` (bool, `false`). Sub-blocks inherit `defaults`. Top-level `server_name`. Deprecated top-level `ca_file`, `cert_file`, `key_file`, `verify_incoming`, `verify_outgoing`, `verify_server_hostname`, `verify_incoming_rpc`, `verify_incoming_https`, `tls_min_version`, `tls_cipher_suites`, `tls_prefer_server_cipher_suites` map to the blocks; when both are set the block's key wins and the old one gets a warning (tried for `verify_incoming` and `verify_incoming_https`, `http-api.md` 9.9). Reloadable: only the TLS material when TLS is already enabled (section 3); per-key *open*.
 
 ### 5.5 `dns_config`
 

@@ -689,7 +689,7 @@ The 200 open ones are not disturbed. Once one of them closes, a new one is serve
 
 **0 or a negative number means no limit** (300 connections held); 3 refuses the fourth.
 
-### 9.9 HTTPS and protocol versions [`f7`]
+### 9.9 HTTPS and protocol versions [`f7`, `f7-verify`]
 
 **Start.** Every case with `ports.https = 8501` unless it says otherwise; a refusal is exit code 1.
 
@@ -712,6 +712,19 @@ The 200 open ones are not disturbed. Once one of them closes, a new one is serve
 | a certificate of the CA | works | works |
 
 Plain HTTP on 8500 stays open to everyone.
+
+**The deprecated keys beside the `tls` blocks.** Setting both is no error; the agent starts and warns about the old key. **The key in the block wins**, whichever value it has:
+
+| Set together | HTTPS asks for a client certificate |
+|---|---|
+| `verify_incoming_https = true`, `tls.https.verify_incoming = false` | no |
+| `verify_incoming_https = false`, `tls.https.verify_incoming = true` | yes |
+| `verify_incoming = true`, `tls.defaults.verify_incoming = false` | no (internal RPC neither) |
+| `verify_incoming = false`, `tls.defaults.verify_incoming = true` | yes (internal RPC too; the agent reports gRPC as `false`) |
+| `verify_incoming = true`, `tls.https.verify_incoming = false` | no (internal RPC yes) |
+| `tls.defaults.verify_incoming = true`, `tls.https.verify_incoming = false` | no (internal RPC and gRPC yes) |
+
+The warnings, each logged by `agent` and once more by `agent.auto_config`: `The 'verify_incoming_https' field is deprecated. Use the 'tls.https.verify_incoming' field instead.` and `The 'verify_incoming' field is deprecated. Use the 'tls.defaults.verify_incoming' field instead.` What RPC and gRPC do is taken from the agent's debug log, not tried.
 
 **The wrong protocol on a port.**
 
@@ -792,7 +805,7 @@ SIGTERM to the leader of three, with requests open. Times count from the signal;
 
 So the reference stops the server first and the API last, and gives open requests one second.
 
-### 9.12 Browsers, `http_config`, listen addresses [`f10`, `f20`]
+### 9.12 Browsers, `http_config`, listen addresses [`f10`, `f20`, `f20-more`]
 
 **2.1.1 has no defence against browsers.** A foreign `Host`, a foreign `Origin`, `Origin: null` and a cross-site form `POST` are served like any other request, reads and writes. There is no `Access-Control-*` header anywhere; a preflight `OPTIONS` is the usual 200 with `Allow`. Only a missing or malformed `Host` is refused (400, 9.9); an empty one passes.
 
@@ -806,6 +819,16 @@ So the reference stops the server first and the API last, and gives open request
 | `max_header_bytes` | request line and headers together may have this many bytes plus 4096 (1000: 5096 pass; default: 1 052 672 pass). One more is 431 `431 Request Header Fields Too Large`, closed. The number of lines has no limit of its own (20 000 passed). |
 | `use_cache = false` | `?cached` is ignored: no `X-Cache`, no streaming because of it. A blocking `health/service/:s` still streams. |
 | `read_timeout`, `read_header_timeout`, `write_timeout`, `idle_timeout` | the four timeouts of 9.7. A write timeout shorter than a blocked read does not end the wait: the answer comes whole when the wait ends (`wait=5s` with 3 s). |
+
+**Framing headers in `response_headers`** are not refused at the start:
+
+| Header | What is sent |
+|---|---|
+| `Content-Length = "0"` | every answer has `Content-Length: 0` and **no body**, 200s and errors alike; the connection is closed if there was a body |
+| `Content-Length = "5"` | sent as configured; a longer body is dropped whole, a shorter one is sent; closed either way |
+| `Content-Length = "x"`, `Transfer-Encoding = "chunked"` | the first is dropped; every answer is chunked and right |
+| `Connection = "close"` | sent, and the connection is closed |
+| `Content-Encoding`, `Date` | sent as configured, the body unchanged |
 
 **Listen addresses** (`client_addr`, `addresses.http`, `ports.http`): `config.md` 5.2.
 

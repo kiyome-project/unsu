@@ -1,0 +1,114 @@
+# item f7-verify, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+=== start -hcl ports { https = 8501 } tls { defaults { ca_file = "/tls/ca.pem", cert_file = "/tls/server.pem", key_file = "/tls/server-key.pem" } } -hcl verify_incoming_https = true, tls { https { verify_incoming = false } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+                 HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+                  gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+          Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+    [WARN]  agent: The 'verify_incoming_https' field is deprecated. Use the 'tls.https.verify_incoming' field instead.
+    [WARN]  agent.auto_config: The 'verify_incoming_https' field is deprecated. Use the 'tls.https.verify_incoming' field instead.
+  certificate None, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate None, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  plain HTTP on 8500: HTTP/1.1 200 OK
+=== start -hcl ports { https = 8501 } tls { defaults { ca_file = "/tls/ca.pem", cert_file = "/tls/server.pem", key_file = "/tls/server-key.pem" } } -hcl verify_incoming_https = false, tls { https { verify_incoming = true } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+                 HTTPS TLS: Verify Incoming: true, Verify Outgoing: false, Min Version: TLSv1_2
+                  gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+          Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+    [WARN]  agent: The 'verify_incoming_https' field is deprecated. Use the 'tls.https.verify_incoming' field instead.
+    [WARN]  agent.auto_config: The 'verify_incoming_https' field is deprecated. Use the 'tls.https.verify_incoming' field instead.
+  certificate None, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV13_ALERT_CERTIFICATE_REQUIRED
+  certificate None, TLS 1.2: handshake SSLError SSLV3_ALERT_HANDSHAKE_FAILURE
+  certificate client, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV1_ALERT_UNKNOWN_CA
+  certificate other, TLS 1.2: handshake SSLError TLSV1_ALERT_UNKNOWN_CA
+  plain HTTP on 8500: HTTP/1.1 200 OK
+=== start -hcl ports { https = 8501 } tls { defaults { ca_file = "/tls/ca.pem", cert_file = "/tls/server.pem", key_file = "/tls/server-key.pem" } } -hcl verify_incoming = true, tls { defaults { verify_incoming = false } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+                 HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+                  gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+          Internal RPC TLS: Verify Incoming: false, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+    [WARN]  agent: The 'verify_incoming' field is deprecated. Use the 'tls.defaults.verify_incoming' field instead.
+    [WARN]  agent.auto_config: The 'verify_incoming' field is deprecated. Use the 'tls.defaults.verify_incoming' field instead.
+  certificate None, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate None, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  plain HTTP on 8500: HTTP/1.1 200 OK
+=== start -hcl ports { https = 8501 } tls { defaults { ca_file = "/tls/ca.pem", cert_file = "/tls/server.pem", key_file = "/tls/server-key.pem" } } -hcl verify_incoming = false, tls { defaults { verify_incoming = true } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+                 HTTPS TLS: Verify Incoming: true, Verify Outgoing: false, Min Version: TLSv1_2
+                  gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+          Internal RPC TLS: Verify Incoming: true, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+    [WARN]  agent: The 'verify_incoming' field is deprecated. Use the 'tls.defaults.verify_incoming' field instead.
+    [WARN]  agent.auto_config: The 'verify_incoming' field is deprecated. Use the 'tls.defaults.verify_incoming' field instead.
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:47169
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:44621
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:44953
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:53055
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:53069
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:47301
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:42459
+  certificate None, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV13_ALERT_CERTIFICATE_REQUIRED
+  certificate None, TLS 1.2: handshake SSLError SSLV3_ALERT_HANDSHAKE_FAILURE
+  certificate client, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV1_ALERT_UNKNOWN_CA
+  certificate other, TLS 1.2: handshake SSLError TLSV1_ALERT_UNKNOWN_CA
+  plain HTTP on 8500: HTTP/1.1 200 OK
+=== start -hcl ports { https = 8501 } tls { defaults { ca_file = "/tls/ca.pem", cert_file = "/tls/server.pem", key_file = "/tls/server-key.pem" } } -hcl verify_incoming = true, tls { https { verify_incoming = false } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+                 HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+                  gRPC TLS: Verify Incoming: false, Min Version: TLSv1_2
+          Internal RPC TLS: Verify Incoming: true, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+    [WARN]  agent: The 'verify_incoming' field is deprecated. Use the 'tls.defaults.verify_incoming' field instead.
+    [WARN]  agent.auto_config: The 'verify_incoming' field is deprecated. Use the 'tls.defaults.verify_incoming' field instead.
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:42721
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:58267
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:45233
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:60181
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:35181
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:51535
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:48171
+  certificate None, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate None, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  plain HTTP on 8500: HTTP/1.1 200 OK
+=== start -hcl ports { https = 8501 } tls { defaults { ca_file = "/tls/ca.pem", cert_file = "/tls/server.pem", key_file = "/tls/server-key.pem" } } -hcl tls { defaults { verify_incoming = true } https { verify_incoming = false } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+                 HTTPS TLS: Verify Incoming: false, Verify Outgoing: false, Min Version: TLSv1_2
+                  gRPC TLS: Verify Incoming: true, Min Version: TLSv1_2
+          Internal RPC TLS: Verify Incoming: true, Verify Outgoing: false (Verify Hostname: false), Min Version: TLSv1_2
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:58423
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:33227
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:57945
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:38153
+    [WARN]  agent.server.rpc: Non-TLS connection attempted with VerifyIncoming set: conn=from=10.89.22x.11:50615
+  certificate None, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate None, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  plain HTTP on 8500: HTTP/1.1 200 OK

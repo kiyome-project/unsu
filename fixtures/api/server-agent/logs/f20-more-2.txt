@@ -1,0 +1,90 @@
+# item f20-more, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+=== start -hcl addresses { http = "[::1]" }
+    exit code 1
+    ==> 1 error occurred:
+    	* addresses.http: invalid ip address: [::1]
+=== start -hcl addresses { http = "::1" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::1]:8500 network=tcp protocol=http
+    listening TCP sockets: ::1:8500 :::8600 
+=== start -hcl addresses { http = ["127.0.0.1"] }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=127.0.0.1:8500 network=tcp protocol=http
+    listening TCP sockets: 127.0.0.1:8500 :::8600 
+=== start -hcl addresses { http = ["127.0.0.1", "10.89.22x.11"] }
+    exit code 1
+    ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+    'addresses.http' expected type 'string', got unconvertible type '[]interface {}'
+=== start -hcl addresses { http = [] }
+    exit code 1
+    ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+    'addresses.http' expected type 'string', got unconvertible type '[]interface {}'
+=== start -hcl client_addr = ["127.0.0.1"]
+    Client Addr: [127.0.0.1] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=127.0.0.1:8500 network=tcp protocol=http
+    listening TCP sockets: 127.0.0.1:8500 127.0.0.1:8600 
+=== start -hcl client_addr = ["0.0.0.0", "127.0.0.1"]
+    exit code 1
+    ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+    'client_addr' expected type 'string', got unconvertible type '[]interface {}'
+=== start -hcl client_addr = "[::1]"
+    exit code 1
+    ==> 1 error occurred:
+    	* client_addr: invalid ip address: [::1]
+=== start -hcl http_config { response_headers { "Content-Length" = "0" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  GET /v1/status/leader: ['HTTP/1.1 200 OK', 'Content-Length: 0', 'Date: <now>'], body 0 bytes '', closed by the server
+  GET /v1/kv/none: ['HTTP/1.1 404 Not Found', 'Content-Length: 0', 'Date: <now>'], body 0 bytes '', kept open
+  GET /v1/kv/long: ['HTTP/1.1 200 OK', 'Content-Length: 0', 'Date: <now>'], body 0 bytes '', closed by the server
+  GET /v1/nope: ['HTTP/1.1 404 Not Found', 'Content-Length: 0', 'Date: <now>'], body 0 bytes '', closed by the server
+  PUT /v1/session/destroy/x: ['HTTP/1.1 200 OK', 'Content-Length: 0', 'Date: <now>'], body 0 bytes '', closed by the server
+=== start -hcl http_config { response_headers { "Content-Length" = "5" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/kv/long: the body ends after 4 of 5 bytes
+  GET /v1/status/leader: ['HTTP/1.1 200 OK', 'Content-Length: 5', 'Date: <now>'], body 0 bytes '', closed by the server
+  GET /v1/kv/none: ['HTTP/1.1 404 Not Found', 'Content-Length: 5', 'Date: <now>'], body 0 bytes '', closed by the server
+  GET /v1/kv/long: ['HTTP/1.1 200 OK', 'Content-Length: 5', 'Date: <now>'], body 0 bytes '', closed by the server
+  GET /v1/nope: ['HTTP/1.1 404 Not Found', 'Content-Length: 5', 'Date: <now>'], body 0 bytes '', closed by the server
+  PUT /v1/session/destroy/x: ['HTTP/1.1 200 OK', 'Content-Length: 5', 'Date: <now>'], body 4 bytes 'true', closed by the server
+=== start -hcl http_config { response_headers { "content-length" = "x" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  GET /v1/status/leader: ['HTTP/1.1 200 OK', 'Date: <now>', 'Transfer-Encoding: chunked'], body 30 bytes '13\r\n"10.89.22x.11:8300"\r\n0\r\n\r\n', kept open
+  GET /v1/kv/none: ['HTTP/1.1 404 Not Found', 'Date: <now>', 'Transfer-Encoding: chunked'], body 5 bytes '0\r\n\r\n', kept open
+  GET /v1/kv/long: ['HTTP/1.1 200 OK', 'Date: <now>', 'Transfer-Encoding: chunked'], body 4097 bytes 'ff5\r\n[{"LockIndex":N,"Key":"long","Flags... (4095 chars)', kept open
+  GET /v1/nope: ['HTTP/1.1 404 Not Found', 'Date: <now>', 'Transfer-Encoding: chunked'], body 64 bytes '35\r\nInvalid URL path: not a recognized H... (64 chars)', kept open
+  PUT /v1/session/destroy/x: ['HTTP/1.1 200 OK', 'Date: <now>', 'Transfer-Encoding: chunked'], body 14 bytes '4\r\ntrue\r\n0\r\n\r\n', kept open
+=== start -hcl http_config { response_headers { "Transfer-Encoding" = "chunked" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  GET /v1/status/leader: ['HTTP/1.1 200 OK', 'Date: <now>', 'Transfer-Encoding: chunked'], body 30 bytes '13\r\n"10.89.22x.11:8300"\r\n0\r\n\r\n', kept open
+  GET /v1/kv/none: ['HTTP/1.1 404 Not Found', 'Date: <now>', 'Transfer-Encoding: chunked'], body 5 bytes '0\r\n\r\n', kept open
+  GET /v1/kv/long: ['HTTP/1.1 200 OK', 'Date: <now>', 'Transfer-Encoding: chunked'], body 4097 bytes 'ff5\r\n[{"LockIndex":N,"Key":"long","Flags... (4095 chars)', kept open
+  GET /v1/nope: ['HTTP/1.1 404 Not Found', 'Date: <now>', 'Transfer-Encoding: chunked'], body 64 bytes '35\r\nInvalid URL path: not a recognized H... (64 chars)', kept open
+  PUT /v1/session/destroy/x: ['HTTP/1.1 200 OK', 'Date: <now>', 'Transfer-Encoding: chunked'], body 14 bytes '4\r\ntrue\r\n0\r\n\r\n', kept open
+=== start -hcl http_config { response_headers { "Connection" = "close" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  GET /v1/status/leader: ['HTTP/1.1 200 OK', 'Connection: close', 'Date: <now>', 'Content-Length: 19'], body 19 bytes '"10.89.22x.11:8300"', closed by the server
+  GET /v1/kv/none: ['HTTP/1.1 404 Not Found', 'Connection: close', 'Date: <now>', 'Content-Length: 0'], body 0 bytes '', closed by the server
+  GET /v1/kv/long: ['HTTP/1.1 200 OK', 'Connection: close', 'Date: <now>', 'Transfer-Encoding: chunked'], body 4097 bytes 'ff5\r\n[{"LockIndex":N,"Key":"long","Flags... (4095 chars)', closed by the server
+  GET /v1/nope: ['HTTP/1.1 404 Not Found', 'Connection: close', 'Date: <now>', 'Content-Length: 53'], body 53 bytes 'Invalid URL path: not a recognized HTTP ... (53 chars)', closed by the server
+  PUT /v1/session/destroy/x: ['HTTP/1.1 200 OK', 'Connection: close', 'Date: <now>', 'Content-Length: 4'], body 4 bytes 'true', closed by the server
+=== start -hcl http_config { response_headers { "Content-Encoding" = "gzip" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  GET /v1/status/leader: ['HTTP/1.1 200 OK', 'Content-Encoding: gzip', 'Date: <now>', 'Content-Length: 19'], body 19 bytes '"10.89.22x.11:8300"', kept open
+  GET /v1/kv/none: ['HTTP/1.1 404 Not Found', 'Content-Encoding: gzip', 'Date: <now>', 'Content-Length: 0'], body 0 bytes '', kept open
+  GET /v1/kv/long: ['HTTP/1.1 200 OK', 'Content-Encoding: gzip', 'Date: <now>', 'Transfer-Encoding: chunked'], body 4097 bytes 'ff5\r\n[{"LockIndex":N,"Key":"long","Flags... (4095 chars)', kept open
+  GET /v1/nope: ['HTTP/1.1 404 Not Found', 'Content-Encoding: gzip', 'Date: <now>', 'Content-Length: 53'], body 53 bytes 'Invalid URL path: not a recognized HTTP ... (53 chars)', kept open
+  PUT /v1/session/destroy/x: ['HTTP/1.1 200 OK', 'Content-Encoding: gzip', 'Date: <now>', 'Content-Length: 4'], body 4 bytes 'true', kept open
+=== start -hcl http_config { response_headers { "Date" = "never" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  GET /v1/status/leader: ['HTTP/1.1 200 OK', 'Date: never', 'Content-Length: 19'], body 19 bytes '"10.89.22x.11:8300"', kept open
+  GET /v1/kv/none: ['HTTP/1.1 404 Not Found', 'Date: never', 'Content-Length: 0'], body 0 bytes '', kept open
+  GET /v1/kv/long: ['HTTP/1.1 200 OK', 'Date: never', 'Transfer-Encoding: chunked'], body 4097 bytes 'ff5\r\n[{"LockIndex":N,"Key":"long","Flags... (4095 chars)', kept open
+  GET /v1/nope: ['HTTP/1.1 404 Not Found', 'Date: never', 'Content-Length: 53'], body 53 bytes 'Invalid URL path: not a recognized HTTP ... (53 chars)', kept open
+  PUT /v1/session/destroy/x: ['HTTP/1.1 200 OK', 'Date: never', 'Content-Length: 4'], body 4 bytes 'true', kept open
