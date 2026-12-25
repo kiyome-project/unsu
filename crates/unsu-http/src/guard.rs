@@ -1,4 +1,4 @@
-//! What a web page in a browser may not do (ruling M5-Q10). Consul has no such check
+//! What a web page in a browser may not do (rulings M5-Q10, Q42). Consul has no such check
 //! (http-api.md §9.12), so `compat_mode` turns it off. Without ACLs whoever reaches the port can
 //! read and write everything, and a browser reaches the loopback address and the network of its
 //! machine for any page it shows.
@@ -17,12 +17,13 @@ use unsu_config::Config;
 use crate::ConnInfo;
 use crate::conventions::text;
 
-/// Refuses a rebound name, on a listener that is not loopback for writes only, and a cross-site
-/// write.
+/// Refuses a rebound name, on a listener that is not loopback for writes only, a cross-site write,
+/// and what a page of another site loads, unless `own`, the `response_headers`, open the reads to
+/// such pages.
 ///
 /// # Errors
 /// The 403.
-pub(crate) fn check(config: &Config, req: &Request) -> Result<(), Response> {
+pub(crate) fn check(config: &Config, own: &HeaderMap, req: &Request) -> Result<(), Response> {
     if config.compat_mode {
         return Ok(());
     }
@@ -58,6 +59,20 @@ pub(crate) fn check(config: &Config, req: &Request) -> Result<(), Response> {
         return Err(text(
             StatusCode::FORBIDDEN,
             "Origin is not this server, so another web page sent this write; compat_mode = true turns this check off",
+        ));
+    }
+    // A page cannot read what it loads from another site, as a script say, but it learns whether
+    // that loaded: whether a key exists, for one. Only browsers send these headers.
+    let mut sites = req.headers().get_all("sec-fetch-site").iter();
+    let foreign = sites.any(|s| s == "cross-site" || s == "same-site");
+    let mode = req.headers().get("sec-fetch-mode");
+    let link = req.method() == Method::GET && mode.is_some_and(|m| m == "navigate");
+    let opened = !writes && own.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN);
+    if foreign && !link && !opened {
+        // unsu text, ruling M5-Q42
+        return Err(text(
+            StatusCode::FORBIDDEN,
+            "A web page of another site sent this request; an Access-Control-Allow-Origin in http_config.response_headers lets such pages read, compat_mode = true turns this check off",
         ));
     }
     Ok(())

@@ -1,4 +1,4 @@
-//! The browser guard (ruling M5-Q10; http-api.md §9.12).
+//! The browser guard (rulings M5-Q10, Q42; http-api.md §9.12).
 #![allow(clippy::unwrap_used, clippy::panic)] // test-only crate
 
 mod common;
@@ -251,6 +251,59 @@ fn same_origin_and_plain_writes_pass_the_guard() {
     });
 }
 
+/// `r` with this line for `Sec-Fetch-Mode`.
+fn in_mode(mut r: Request<Body>, mode: &'static str) -> Request<Body> {
+    let mode = HeaderValue::from_static(mode);
+    r.headers_mut().insert("sec-fetch-mode", mode);
+    r
+}
+
+// req: SEC-010
+#[test]
+fn what_a_foreign_page_loads_is_refused() {
+    // ruling: M5-Q42
+    let open = r#"http_config { response_headers { "access-control-allow-origin" = "https://ui.example" } }"#;
+    let other = r#"http_config { response_headers { "X-Own" = "1" } }"#;
+    for (hcl, opened) in [("", false), (other, false), (open, true)] {
+        on_server(hcl, async move |app| {
+            for local in [LOOPBACK, LAN] {
+                let asked = |method| asked(method, local, &["localhost:8500"], &[]);
+                for site in [
+                    &["cross-site"][..],
+                    &["same-site"],
+                    &["same-origin", "cross-site"],
+                ] {
+                    for mode in ["no-cors", "cors", "same-origin", "websocket", ""] {
+                        for method in ["GET", "HEAD", "OPTIONS", "PUT"] {
+                            let r = in_mode(from_site(asked(method), site), mode);
+                            let a = send(&app, r).await;
+                            let what = format!("{hcl} {local} {method} {site:?} {mode}");
+                            // Opened are the reads alone.
+                            if opened && method != "PUT" {
+                                assert_ne!(a.status, 403, "{what}");
+                            } else if method == "HEAD" {
+                                // Without the body, and so its text.
+                                assert_eq!(a.status, 403, "{what}");
+                            } else {
+                                assert_refused(&a, &what);
+                            }
+                        }
+                    }
+                    // A link to the API, and a form that is none.
+                    let link = in_mode(from_site(asked("GET"), site), "navigate");
+                    assert_eq!(status(&app, link).await, 200, "{site:?}");
+                    let form = in_mode(from_site(asked("POST"), site), "navigate");
+                    assert_refused(&send(&app, form).await, "form");
+                }
+                for site in [&["same-origin"][..], &["none"], &[]] {
+                    let r = in_mode(from_site(asked("GET"), site), "cors");
+                    assert_eq!(status(&app, r).await, 200, "{site:?}");
+                }
+            }
+        });
+    }
+}
+
 // req: SEC-010
 #[test]
 fn compat_mode_turns_the_guard_off() {
@@ -261,5 +314,7 @@ fn compat_mode_turns_the_guard_off() {
             let write = asked("PUT", LOOPBACK, &["evil.example"], &[origin]);
             assert_eq!(status(&app, write).await, 405);
         }
+        let script = from_site(asked("GET", LAN, &["10.0.0.5"], &[]), &["cross-site"]);
+        assert_eq!(status(&app, script).await, 200);
     });
 }

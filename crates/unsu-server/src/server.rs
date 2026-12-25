@@ -307,7 +307,8 @@ fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
 
 /// What the operator of a server with `cfg` should know at its start: which of its RPC, gossip and
 /// API ports any host can use (WIRE-006, SEC-002, M5-Q29; the accepted risks in the crate docs),
-/// and which gossip pool does not listen where it is announced.
+/// which gossip pool does not listen where it is announced, and whether the API is open to the web
+/// pages of other sites.
 #[must_use]
 pub fn start_warnings(cfg: &Config) -> Vec<String> {
     let mut all = Vec::new();
@@ -388,6 +389,17 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
             "the {api} API listens on {}, and unsu has no ACLs yet: {who} can read and write all \
              data",
             ips.join(", ")
+        ));
+    }
+    let mut own = cfg.http_config.response_headers.keys();
+    let name = "Access-Control-Allow-Origin";
+    // ruling: M5-Q42
+    if (ports.http > 0 || ports.https > 0) && own.any(|n| n.eq_ignore_ascii_case(name)) {
+        // unsu text
+        all.push(format!(
+            "http_config.response_headers sets {name}: the web pages it names can read all data \
+             through any browser that reaches the API, and pages of every other site learn which \
+             keys, nodes and services exist"
         ));
     }
     all

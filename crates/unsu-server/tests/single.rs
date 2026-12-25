@@ -1460,6 +1460,26 @@ fn public_client_addr_warns() {
     }
 }
 
+// req: AGT-001, SEC-010
+#[test]
+fn an_api_open_to_other_web_pages_warns() {
+    // ruling: M5-Q42
+    let own = |name: &str| format!("http_config {{ response_headers {{ \"{name}\" = \"*\" }} }}");
+    let (open, other) = (own("access-control-ALLOW-origin"), own("X-Own"));
+    let tmp = tempfile::tempdir().unwrap();
+    for (hcl, warns) in [
+        (vec![open.as_str()], true),
+        (vec![&other], false),
+        (vec![], false),
+        (vec![&open, "ports { http = -1, https = 8501 }"], true),
+        (vec![&open, "ports { http = -1 }"], false),
+    ] {
+        let mut got = start_warnings(&config(tmp.path(), "", &hcl.join("\n")));
+        got.retain(|w| w.contains("Access-Control-Allow-Origin"));
+        assert_eq!(got.len(), usize::from(warns), "{hcl:?}: {got:?}");
+    }
+}
+
 // req: AGT-001
 #[test]
 fn a_gossip_pool_that_is_not_where_it_is_announced_warns() {

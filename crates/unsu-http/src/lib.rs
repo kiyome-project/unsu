@@ -133,7 +133,8 @@ async fn answer(State(front): State<Front>, request: Request) -> Response {
     if let Err(refusal) = checked {
         return refusal;
     }
-    let mut answer = if let Err(refusal) = guard::check(&front.config, &request) {
+    let mut answer = if let Err(refusal) = guard::check(&front.config, &front.own_headers, &request)
+    {
         refusal
     } else {
         let Ok(answer) = front.routes.oneshot(request).await;
