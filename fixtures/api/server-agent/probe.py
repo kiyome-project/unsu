@@ -1961,6 +1961,599 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
+# ---- W1 to W12: what the write routes left open -----------------------------------------------------------------------
+NODE = {"Address": "192.0.2.1"}
+
+
+def say(label, r, more="", limit=900):
+    """One line: status, the headers that tell something, body, and what is stored."""
+    hs = "; ".join(re.sub(r"(Index: |Lastcontact: )[1-9]\d*", r"\1N", h) for h in r.headers if re.match(r"X-Consul-(?!Default-Acl)|Allow|Connection|Location", h))
+    print(f"  {label}: {r.code()}{' [' + hs + ']' if hs else ''} {short(r.body.decode('utf-8', 'backslashreplace'), limit)!r}{'; ' + more if more else ''}")
+    return r
+
+
+def kv_state(key):
+    r = raw("GET", f"/v1/kv/{key}?raw")
+    return f"stored {short(r.body.decode('utf-8', 'backslashreplace'), 60)!r}" if r.code() == "200" else "not stored"
+
+
+def node_state(name):
+    v = json.loads(raw("GET", f"/v1/catalog/node/{name}").body)
+    return "stored" if v else "not stored"
+
+
+def rpc(method, body):
+    from rpc_probe import DC, Session, enc
+
+    s = Session(S1)
+    h, b, _ = s.call(s.open(), method, enc({"Datacenter": DC, **body}), 1)
+    s.close()
+    return h.get("Error") or b
+
+
+@item
+def w1():
+    """Parameters and headers that belong to reads, on writes."""
+    params = [("", ()), ("index=abc", ()), ("wait=abc", ()), ("stale&consistent", ()), ("max_stale=abc", ()), ("max_stale=1s&consistent", ()), ("near=x&cached", ()), ("ns=x", ()), ("ns=default", ()), ("ns=", ()), ("partition=x", ()), ("", ("Cache-Control: max-age=abc",))]
+    put("/v1/catalog/register", {"Node": "sess", **NODE})
+    sid = lambda: json.loads(put("/v1/session/create", {"Node": "sess", "NodeChecks": []}).body)["ID"]  # noqa: E731
+    qid = lambda name: json.loads(raw("POST", "/v1/query", {"Name": name, "Service": {"Service": "s"}}).body)["ID"]  # noqa: E731
+    count = lambda p: len(json.loads(raw("GET", p).body))  # noqa: E731
+    keep = sid()
+    late = []
+
+    def ask(label, method, path, body, state):
+        print(f"== {method} {label}")
+        for i, (qs, hs) in enumerate(params):
+            p, b, before = path(i) if callable(path) else path, body(i) if callable(body) else body, state(i, None)[0]
+            r = raw(method, f"{p}?{qs}" if qs else p, b, headers=hs)
+            say(qs or (hs[0] if hs else "nothing"), r, state(i, before)[1])
+
+    def kv(i, before):
+        return None, kv_state(f"p{i}")
+
+    def dele(i, before):
+        if before is None:
+            put(f"/v1/kv/d{i}", "x")
+            return "x", ""
+        return None, "still there" if kv_state(f"d{i}") != "not stored" else "deleted"
+
+    def counted(path):
+        def f(i, before):
+            n = count(path)
+            return n, "" if before is None else ("carried out" if n != before else "not carried out")
+
+        return f
+
+    ask("/v1/kv/<key>", "PUT", lambda i: f"/v1/kv/p{i}", "v", kv)
+    ask("/v1/kv/<key>", "DELETE", lambda i: f"/v1/kv/d{i}", None, dele)
+    ask("/v1/catalog/register", "PUT", "/v1/catalog/register", lambda i: {"Node": f"n{i}", **NODE}, lambda i, b: (None, node_state(f"n{i}")))
+
+    def dereg(i, before):
+        if before is None:
+            put("/v1/catalog/register", {"Node": f"g{i}", **NODE})
+            return 1, ""
+        return None, "still there" if node_state(f"g{i}") == "stored" else "gone"
+
+    ask("/v1/catalog/deregister", "PUT", "/v1/catalog/deregister", lambda i: {"Node": f"g{i}"}, dereg)
+    ask("/v1/session/create", "PUT", "/v1/session/create", {"Node": "sess", "NodeChecks": []}, counted("/v1/session/list"))
+    ask("/v1/session/renew/<id>", "PUT", f"/v1/session/renew/{keep}", None, lambda i, b: (None, ""))
+    ask("/v1/session/destroy/<id>", "PUT", lambda i: f"/v1/session/destroy/{sid()}", None, counted("/v1/session/list"))
+    ask("/v1/txn, a set", "PUT", "/v1/txn", lambda i: [{"KV": {"Verb": "set", "Key": f"t{i}", "Value": "dg=="}}], lambda i, b: (None, kv_state(f"t{i}")))
+    ask("/v1/txn, a get", "PUT", "/v1/txn", [{"KV": {"Verb": "get", "Key": "p0"}}], lambda i, b: (None, ""))
+    ask("/v1/query", "POST", "/v1/query", lambda i: {"Name": f"q{i}", "Service": {"Service": "s"}}, counted("/v1/query"))
+    ask("/v1/query/<id>", "PUT", lambda i: f"/v1/query/{qid(f'u{i}')}", lambda i: {"Name": f"changed{i}", "Service": {"Service": "s"}}, lambda i, b: (None, "changed" if f'"changed{i}"' in raw("GET", "/v1/query").body.decode() else "unchanged"))
+    ask("/v1/query/<id>", "DELETE", lambda i: f"/v1/query/{qid(f'x{i}')}", None, counted("/v1/query"))
+    ask("/v1/operator/autopilot/configuration", "PUT", "/v1/operator/autopilot/configuration", lambda i: {"MaxTrailingLogs": 300 + i}, lambda i, b: (None, "stored" if f'"MaxTrailingLogs":{300 + i},' in raw("GET", "/v1/operator/autopilot/configuration").body.decode() else "not stored"))
+    print("== PUT /v1/coordinate/update")
+    coord = {"Vec": [0] * 8, "Error": 1.5, "Adjustment": 0, "Height": 1e-5}
+    for i, (qs, hs) in enumerate(params):
+        put("/v1/catalog/register", {"Node": f"c{i}", **NODE})
+        late.append((qs or (hs[0] if hs else "nothing"), raw("PUT", f"/v1/coordinate/update{'?' + qs if qs else ''}", {"Node": f"c{i}", "Coord": coord}, headers=hs), f"c{i}"))
+    time.sleep(12)
+    for label, r, name in late:
+        say(label, r, "stored" if raw("GET", f"/v1/coordinate/node/{name}").code() == "200" else "not stored")
+    print("== what is refused first, PUT /v1/kv with 524289 bytes")
+    big = b"x" * 524289
+    for qs in ("", "ns=x", "flags=abc", "cas=1&acquire=x", "acquire=", "cas=abc", "dc=nope", "index=abc", "flags=abc&cas=1&acquire=x", "cas=1&acquire=x&ns=x", "flags=abc&ns=x"):
+        say(f"PUT /v1/kv/big?{qs}, 524289 bytes", raw("PUT", f"/v1/kv/big?{qs}", big), kv_state("big"))
+        say(f"PUT /v1/kv/big?{qs}, 1 byte", raw("PUT", f"/v1/kv/big?{qs}", b"x"), kv_state("big"))
+        raw("DELETE", "/v1/kv/big")
+    for m, p in (("PUT", "/v1/kv/?ns=x"), ("DELETE", "/v1/kv/?ns=x"), ("PUT", "/v1/kv/%2Fa?ns=x"), ("PUT", "/v1/kv/%2Fa?flags=abc"), ("PUT", "/v1/kv/%2Fa?cas=1&acquire=x"), ("PUT", "/v1/kv/k?ns=x&partition=y"), ("POST", "/v1/kv/k?ns=x"), ("PUT", "/v1/catalog/nodes?ns=x"), ("PUT", "/v1/nope?ns=x")):
+        say(f"{m} {p}", raw(m, p, b"x"))
+    for p, b in (("/v1/catalog/register?ns=x", b"{"), ("/v1/catalog/register?ns=x", b" " * 524289), ("/v1/session/create?ns=x", b"{"), ("/v1/session/create?dc=nope", b"{"), ("/v1/txn?ns=x", b"{"), ("/v1/txn?dc=nope", b"{"), ("/v1/session/renew/x?ns=x", b""), ("/v1/session/renew/?ns=x", b"")):
+        say(f"PUT {p}, body {short(b.decode())!r}", raw("PUT", p, b))
+
+
+@item
+def w2():
+    """A value of the wrong type under every key of the bodies: the Go names in the text."""
+    n = [0]
+
+    def reg(path, bad):
+        """path: keys down to the bad value; a number stands for a list around the next."""
+        n[0] += 1
+        body = bad
+        for k in reversed(path):
+            body = [body] if k == 0 else {k: body}
+        base = {"Node": f"n{n[0]}", **NODE}
+        if path[0] == "Service" and isinstance(body["Service"], dict):
+            body["Service"] = {"Service": "s", **body["Service"]}
+        if path[0] == "Check" and isinstance(body["Check"], dict):
+            body["Check"] = {"Name": "c", **body["Check"]}
+        r = raw("PUT", "/v1/catalog/register", {**base, **body})
+        name = ".".join("[]" if k == 0 else k for k in path)
+        ans = r.body.decode()
+        print(f"  {name} = {json.dumps(bad)}: {r.code()} {ans!r}{'; ' + node_state(base['Node']) if r.code() == '200' or 'cannot unmarshal' not in ans else ''}")
+
+    print("== PUT /v1/catalog/register, the cases of the question")
+    for path, bad in ((["ID"], 5), (["Checks"], {}), (["Checks", 0, "Name"], 5), (["Check", "CheckID"], 5), (["Check", "Definition"], 5), (["Check", "Definition", "HTTP"], 5), (["Check", "Definition", "Interval"], True), (["Check", "Definition", "Interval"], 1.5),
+                      (["Check", "Definition", "OutputMaxSize"], "1"), (["Check", "Definition", "Header"], {"a": "b"}), (["Service", "Kind"], 5), (["Service", "Tags"], [1]), (["Service", "Weights", "Passing"], "1"), (["Service", "TaggedAddresses", "lan", "Port"], "1"),
+                      (["Service", "Proxy", "Mode"], 5), (["Service", "Proxy", "Upstreams", 0, "LocalBindPort"], "1")):
+        reg(path, bad)
+    print("== PUT /v1/catalog/register, the other keys")
+    S, N, B, L, M = 5, "1", "x", {}, 5  # wrong for a string, a number, a bool, a list, a map or struct
+    top = [("Node", S), ("Address", S), ("Datacenter", S), ("TaggedAddresses", M), ("NodeMeta", M), ("Service", M), ("Check", M), ("Checks", M), ("SkipNodeUpdate", B)]
+    chk = [("Node", S), ("Name", S), ("Status", S), ("Notes", S), ("Output", S), ("ServiceID", S), ("ServiceName", S), ("ServiceTags", L), ("Type", S), ("Interval", S), ("Timeout", S), ("ExposedPort", N)]
+    defi = [("Timeout", True), ("DeregisterCriticalServiceAfter", True), ("TTL", True), ("TTL", 1.5), ("TTL", "x"), ("Interval", []), ("Interval", {}), ("TLSServerName", S), ("TLSSkipVerify", B), ("Header", M), ("Header", {"a": [1]}), ("Method", S), ("Body", S), ("DisableRedirects", B), ("TCP", S), ("TCPUseTLS", B), ("UDP", S), ("H2PING", S),
+            ("H2PingUseTLS", B), ("OSService", S), ("ScriptArgs", L), ("ScriptArgs", [1]), ("DockerContainerID", S), ("Shell", S), ("GRPC", S), ("GRPCUseTLS", B), ("AliasNode", S), ("AliasService", S), ("SessionName", S)]
+    svc = [("ID", S), ("Service", S), ("Address", S), ("Port", N), ("SocketPath", S), ("Meta", M), ("Meta", {"a": 1}), ("Tags", L), ("TaggedAddresses", M), ("Weights", M), ("EnableTagOverride", B), ("Connect", M), ("Proxy", M), ("Locality", M), ("Ports", M)]
+    prox = [("DestinationServiceName", S), ("DestinationServiceID", S), ("LocalServiceAddress", S), ("LocalServicePort", N), ("LocalServiceSocketPath", S), ("Config", M), ("Upstreams", L), ("MeshGateway", M), ("Expose", M), ("TransparentProxy", M), ("AccessLogs", M), ("EnvoyExtensions", L), ("MutualTLSMode", S)]
+    ups = [("DestinationType", S), ("DestinationName", S), ("DestinationNamespace", S), ("Datacenter", S), ("LocalBindAddress", S), ("LocalBindSocketPath", S), ("Config", M), ("MeshGateway", M), ("CentrallyConfigured", B)]
+    for k, v in top:
+        reg([k], v)
+    for k, v in chk:
+        reg(["Check", k], v)
+    for k, v in chk[:3]:
+        reg(["Checks", 0, k], v)
+    for k, v in defi:
+        reg(["Check", "Definition", k], v)
+    for k, v in svc:
+        reg(["Service", k], v)
+    for path, v in ((["TaggedAddresses", "lan"], 5), (["TaggedAddresses", "lan", "Address"], 5), (["Weights", "Warning"], "1"), (["Connect", "Native"], "x"), (["Connect", "SidecarService"], 5), (["Locality", "Region"], 5)):
+        reg(["Service", *path], v)
+    for k, v in prox:
+        reg(["Service", "Proxy", k], v)
+    for k, v in ups:
+        reg(["Service", "Proxy", "Upstreams", 0, k], v)
+    for path, v in ((["MeshGateway", "Mode"], 5), (["Expose", "Checks"], "x"), (["Expose", "Paths"], {}), (["Expose", "Paths", 0, "ListenerPort"], "1"), (["Expose", "Paths", 0, "Path"], 5), (["TransparentProxy", "OutboundListenerPort"], "1"), (["TransparentProxy", "DialedDirectly"], "x"), (["AccessLogs", "Enabled"], "x")):
+        reg(["Service", "Proxy", *path], v)
+
+    def other(method, path, bodies):
+        print(f"== {method} {path}")
+        for b in bodies:
+            say(b, raw(method, path, b))
+
+    other("PUT", "/v1/coordinate/update", ('{"Coord":5}', '{"Coord":{"Vec":["x"]}}', '{"Coord":{"Vec":5}}', '{"Coord":{"Error":"x"}}', '{"Coord":{"Height":true}}', '{"Node":5}', '{"Segment":5}', '{"Datacenter":5}'))
+    other("PUT", "/v1/txn", ("[5]", "5", "{}", '"x"', '[{"KV":5}]', '[{"KV":{"Verb":5}}]', '[{"KV":{"Verb":"set","Key":5}}]', '[{"KV":{"Verb":"set","Key":"k","Value":5}}]', '[{"KV":{"Verb":"set","Key":"k","Flags":"1"}}]', '[{"KV":{"Verb":"set","Key":"k","Flags":-1}}]', '[{"KV":{"Verb":"set","Key":"k","Index":"1"}}]', '[{"KV":{"Verb":"set","Key":"k","Session":5}}]',
+                             '[{"Node":5}]', '[{"Node":{"Verb":5}}]', '[{"Node":{"Node":5}}]', '[{"Node":{"Node":{"Address":5}}}]', '[{"Node":{"Node":{"ID":5}}}]', '[{"Node":{"Node":{"Meta":5}}}]', '[{"Service":5}]', '[{"Service":{"Node":5}}]', '[{"Service":{"Service":5}}]', '[{"Service":{"Service":{"Port":"1"}}}]', '[{"Service":{"Service":{"Tags":[1]}}}]', '[{"Service":{"Service":{"Weights":{"Passing":"1"}}}}]',
+                             '[{"Check":5}]', '[{"Check":{"Check":5}}]', '[{"Check":{"Check":{"Name":5}}}]', '[{"Check":{"Check":{"CheckID":5}}}]', '[{"Check":{"Check":{"Definition":5}}}]', '[{"Check":{"Check":{"Definition":{"HTTP":5}}}}]', '[{"Check":{"Check":{"Definition":{"Interval":true}}}}]', '[{"Check":{"Check":{"Definition":{"Interval":"x"}}}}]'))
+    other("PUT", "/v1/session/create", ("5", '{"Name":5}', '{"Node":5}', '{"NodeChecks":5}', '{"NodeChecks":[5]}', '{"ServiceChecks":5}', '{"ServiceChecks":[5]}', '{"ServiceChecks":[{"ID":5}]}', '{"Checks":5}', '{"Behavior":5}', '{"TTL":5}', '{"LockDelay":"x"}'))
+    other("PUT", "/v1/catalog/deregister", ('{"Node":5}', '{"ServiceID":5}', '{"CheckID":5}', '{"Datacenter":5}', "[]", "5"))
+    other("POST", "/v1/query", ('{"Name":5}', '{"Session":5}', '{"Token":5}', '{"Template":5}', '{"Template":{"Type":5}}', '{"Template":{"RemoveEmptyTags":"x"}}', '{"Service":5}', '{"Service":{"Service":5}}', '{"Service":{"Failover":5}}', '{"Service":{"Failover":{"NearestN":"1"}}}', '{"Service":{"Failover":{"Datacenters":5}}}', '{"Service":{"OnlyPassing":"x"}}', '{"Service":{"Tags":5}}', '{"Service":{"NodeMeta":5}}', '{"Service":{"IgnoreCheckIDs":5}}', '{"Service":{"IgnoreCheckIDs":[5]}}', '{"DNS":5}', '{"DNS":{"TTL":5}}', "[]"))
+    other("PUT", "/v1/operator/autopilot/configuration", ('{"CleanupDeadServers":"x"}', '{"LastContactThreshold":true}', '{"LastContactThreshold":"x"}', '{"LastContactThreshold":1.5}', '{"MaxTrailingLogs":"1"}', '{"MaxTrailingLogs":-1}', '{"MinQuorum":"1"}', '{"MinQuorum":-1}', '{"ServerStabilizationTime":[]}', "[]"))
+
+
+@item
+def w3():
+    """Keys that the msgpack form of a registration has."""
+    cases = [('"Token":"x"', None), ('"CreateIndex":1', None), ('"ModifyIndex":1', None), ('"RaftIndex":{}', None), ('"PeerName":"p"', None), ('"SkipNodeUpdate":true', None), ('"EntMeta":{}', None), ('"EnterpriseMeta":{}', None), ('"AllowStale":true', None), ('"Locality":{"Region":"r"}', None), ('"NodeName":"x"', None),
+             (None, '"LocallyRegisteredAsSidecar":true'), (None, '"Proxy":{"destination_service_name":"x"}'), (None, '"Proxy":{"DestinationServiceName":"x"}'), (None, '"Proxy":{"Config":{"a_b":1}}'), (None, '"CreateIndex":1'), (None, '"ModifyIndex":1'), (None, '"PeerName":"p"'), (None, '"Datacenter":"unsu-ref"'), (None, '"ContentHash":"x"'),
+             (None, '"Namespace":"default"'), (None, '"Partition":"default"'), (None, '"Nope":1'), (None, '"Name":"x"'), (None, '"tagged_addresses":{}'), (None, '"TaggedAddresses":{"lan":{"address":"192.0.2.2","port":7}}'), (None, '"TaggedAddresses":{"lan":{"Address":"192.0.2.2","Nope":7}}'), (None, '"Weights":{"Passing":3}'), (None, '"Weights":{"Nope":3}'), (None, '"Weights":null'), (None, '"Weights":{}'),
+             (None, '"Connect":{"Native":true}'), (None, '"Connect":{"native":true}'), (None, '"Connect":{"Nope":true}'), (None, '"Connect":{"SidecarService":{}}'), (None, '"Port":1,"Connect":{"native":true}'), (None, '"Connect":{"sidecar_service":{"Nope":1}}'), (None, '"Connect":{"SidecarService":{"Nope":1}}'), (None, '"Ports":[]'), (None, '"Locality":{"Region":"r"}'), (None, '"Locality":{"Nope":"r"}')]
+    cases += [(None, f'"Proxy":{{{c}}}') for c in ('"Nope":1', '"MutualTLSMode":"x"', '"DestinationServiceName":"a","destination_service_name":"b"', '"destination_service_name":"b","DestinationServiceName":"a"', '"local_service_port":5', '"mesh_gateway":{"mode":"local"}', '"MeshGateway":{"Nope":1}', '"Expose":{"Nope":1}', '"Expose":{"Paths":[{"Nope":1}]}', '"Expose":{"Paths":[{"listener_port":5,"LocalPathPort":6}]}', '"Upstreams":[{"Nope":1}]',
+                                                   '"Upstreams":[{"destination_name":"u","local_bind_port":1}]', '"upstreams":[{"DestinationName":"u"}]', '"TransparentProxy":{"Nope":1}', '"TransparentProxy":{"outbound_listener_port":5}', '"transparent_proxy":{"OutboundListenerPort":5}', '"AccessLogs":{"Nope":1}', '"Config":{"A":{"Nope":1}}')]
+    cases += [("CHECK", c) for c in ('"CreateIndex":1', '"PeerName":"p"', '"Datacenter":"unsu-ref"', '"Namespace":"default"', '"Partition":"default"', '"Nope":1', '"id":"x"', '"Definition":{"Nope":1}', '"Definition":{"IntervalDuration":5}', '"Definition":{"interval":"10s"}', '"Definition":{"tls_skip_verify":true}', '"Definition":{"OutputMaxSize":1}', '"Definition":{"Interval":true}', '"Definition":{"Interval":1.5}', '"Definition":{"Interval":[]}', '"Definition":{"Interval":{},"HTTP":"http://x"}', '"Definition":{"TTL":true,"Timeout":1.5}')]
+    for i, (top, svc) in enumerate(cases):
+        name = f"n{i}"
+        base = f'"Node":"{name}","Address":"192.0.2.1"'
+        inner = '"Service":{"Service":"s"%s}' % ("," + svc if svc and top != "CHECK" else "")
+        body = "{%s,%s%s}" % (base, f'"Check":{{"Name":"c",{svc}}}' if top == "CHECK" else inner, "," + top if top and top != "CHECK" else "")
+        r = raw("PUT", "/v1/catalog/register", body)
+        say(top + ": " + svc if top == "CHECK" else (top or "Service: " + svc), r, "" if r.code() == "200" else node_state(name))
+        if r.code() == "200":
+            peer = {"PeerName": "p"} if "PeerName" in body else {}
+            ns = rpc("Catalog.NodeServices", {"Node": name, **peer})["NodeServices"]
+            if not ns:
+                print("      the node is not there without a peer:", node_state(name))
+                continue
+
+            def keep(d):
+                """d without the fields that hold nothing."""
+                if not isinstance(d, dict):
+                    return [keep(x) for x in d] if isinstance(d, list) else d
+                d = {k: keep(v) for k, v in sorted(d.items())}
+                return {k: v for k, v in d.items() if v not in (None, "", 0, False, [], {})}
+
+            print("      node   ", short(json.dumps(keep(ns["Node"])), 400))
+            if top == "CHECK":
+                print("      check  ", short(json.dumps([keep(c) for c in rpc("Health.NodeChecks", {"Node": name})["HealthChecks"]]), 900))
+            else:
+                print("      service", short(json.dumps({k: keep(s) for k, s in ns["Services"].items()}), 900))
+    print("== what CreateIndex and ModifyIndex became")
+    v = rpc("Catalog.NodeServices", {"Node": "n15"})["NodeServices"]
+    print("  a service sent with CreateIndex 1 has CreateIndex", "1" if v["Services"]["s"]["CreateIndex"] == 1 else "of its own write")
+
+
+@item
+def w4():
+    """Keys of the objects in a transaction."""
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"Service": "s"}})
+    n = [0]
+
+    def one(kind, extra, wrap=""):
+        n[0] += 1
+        i = n[0]
+        ident = {"Service": f'"Service":"s{i}","ID":"s{i}"', "Node": f'"Node":"t{i}","Address":"192.0.2.1"', "Check": f'"Node":"n","CheckID":"c{i}","Name":"c{i}"', "KV": f'"Verb":"set","Key":"k{i}","Value":"dg=="'}[kind]
+        head = '"Verb":"set","Node":"n",' if kind == "Service" else '"Verb":"set",'
+        ex = "," + extra if extra else ""
+        obj = f'{{"{kind}":{{{ident}{ex}}}}}' if kind == "KV" else f'{{"{kind}":{{{head}"{kind}":{{{ident}{ex}}}{"," + wrap if wrap else ""}}}}}'
+        r = raw("PUT", "/v1/txn", f'[{{"KV":{{"Verb":"set","Key":"with{i}","Value":"dg=="}}}},{obj}]')
+        say(f"{kind} with {extra or 'nothing'}{' and beside it ' + wrap if wrap else ''}", r, f"the set beside it {kv_state(f'with{i}')}", 1500)
+
+    for k in ("", '"Datacenter":"unsu-ref"', '"Datacenter":"nope"', '"ContentHash":"x"', '"Namespace":"default"', '"Namespace":""', '"Partition":"default"', '"Partition":""', '"CreateIndex":1', '"ModifyIndex":1', '"Nope":1', '"Kind":"typical"', '"PeerName":"p"', '"LocallyRegisteredAsSidecar":true', '"Proxy":{"destination_service_name":"x"}', '"Proxy":{"Nope":1}', '"Proxy":{"Config":{"Nope":1}}', '"Connect":{"Native":true}', '"Weights":{"Nope":1}', '"Locality":{"Region":"r"}', '"Meta":null', '"Tags":null'):
+        one("Service", k)
+    for k in ("", '"Partition":"default"', '"Locality":{"Region":"r"}', '"Nope":1', '"Datacenter":"unsu-ref"', '"Datacenter":"nope"', '"PeerName":"p"', '"CreateIndex":1', '"ModifyIndex":1', '"TaggedAddresses":{"lan":"192.0.2.1"}', '"Meta":{"a":"b"}', '"NodeMeta":{"a":"b"}', '"ID":"x"', '"Namespace":"default"'):
+        one("Node", k)
+    for k in ("", '"Type":"ttl"', '"Namespace":"default"', '"Partition":"default"', '"Nope":1', '"PeerName":"p"', '"Datacenter":"unsu-ref"', '"CreateIndex":1', '"ModifyIndex":1', '"Interval":"5s"', '"ExposedPort":5', '"ServiceTags":["x"]', '"ServiceName":"zzz"', '"ServiceID":"s"', '"Definition":{"Nope":1}', '"Definition":{"IntervalDuration":5}', '"Definition":{"HTTP":"http://x","Interval":"10s"}', '"Definition":null', '"Output":null'):
+        one("Check", k)
+    for k in ("", '"Nope":1', '"CreateIndex":1', '"ModifyIndex":1', '"LockIndex":1', '"Namespace":"default"', '"Partition":"default"', '"RaftIndex":{}', '"EnterpriseMeta":{}', '"Flags":7', '"Session":""'):
+        one("KV", k)
+    for kind in ("Service", "Node", "Check"):
+        one(kind, "", '"Nope":1')
+    one("Service", "", '"Namespace":"default"')
+    for text in ('[{"Session":{}}]', '[{"Session":null}]', '[{"Session":{"Verb":"delete","Session":{"ID":"x"}}}]', '[{"Session":5}]', '[{"Intention":{}}]', '[{"Intention":null}]', '[{"Nope":{}}]', '[{"kv":{"verb":"set","key":"lower","value":"dg=="}}]', '[{"Node":{}}]', '[{"Service":{}}]', '[{"Check":{}}]', '[{"KV":{}}]', '[{"Node":{"Verb":"set"}}]', '[{"Node":{"Verb":"get"}}]',
+                 '[{"Service":{"Verb":"set","Node":"n"}}]', '[{"Service":{"Verb":"set","Service":{"Service":"s"}}}]', '[{"Service":{"Verb":"set","Node":"n","Service":{"Service":"onlyname"}}}]', '[{"Service":{"Verb":"set","Node":"n","Service":{"ID":"onlyid"}}}]', '[{"Service":{"Verb":"get","Node":"n","Service":{"Service":"s"}}}]', '[{"Service":{"Verb":"get","Node":"n","Service":{"ID":"s"}}}]', '[{"Service":{"Verb":"delete","Node":"n","Service":{"ID":"none"}}}]',
+                 '[{"Check":{"Verb":"set"}}]', '[{"Check":{"Verb":"set","Check":{"Node":"n","CheckID":"onlyid"}}}]', '[{"Check":{"Verb":"set","Check":{"CheckID":"x","Name":"x"}}}]', '[{"Check":{"Verb":"get","Check":{"Node":"n","Name":"c1"}}}]', '[{"KV":{"Verb":"set","Key":"both","Value":"dg=="},"Node":{"Verb":"set","Node":{"Node":"both","Address":"192.0.2.1"}}}]', '[{"Node":{"Verb":"set","Node":{"Node":"both2","Address":"192.0.2.1"}},"Service":{"Verb":"set","Node":"n","Service":{"Service":"both2","ID":"both2"}}}]'):
+        say(text, raw("PUT", "/v1/txn", text), limit=1500)
+    print("== what is stored of what the answers do not show, over 0x04")
+    ns = rpc("Catalog.NodeServices", {"Node": "n"})["NodeServices"]["Services"]
+    for i, keys in ((3, ("PeerName",)), (17, ("Proxy",)), (18, ("Connect",)), (20, ("Locality",))):
+        print(f"  service s{i}:", short(json.dumps({k: ns[f"s{i}"].get(k) for k in keys}), 900))
+    for n_ in ("t25", "t28"):
+        v = rpc("Catalog.NodeServices", {"Node": n_})["NodeServices"]
+        print(f"  node {n_}:", short(json.dumps({k: v["Node"].get(k) for k in ("Datacenter", "Locality")}) if v else "none"))
+    full = {"ID": "full", "Service": "full", "Kind": "connect-proxy", "Port": 1, "SocketPath": "/s", "Address": "192.0.2.3", "Tags": ["t"], "Meta": {"a": "b"}, "TaggedAddresses": {"lan": {"Address": "192.0.2.4", "Port": 2}}, "Weights": {"Passing": 3, "Warning": 2}, "EnableTagOverride": True, "Locality": {"Region": "r", "Zone": "z"},
+            "Proxy": {"DestinationServiceName": "d", "DestinationServiceID": "i", "LocalServiceAddress": "192.0.2.2", "LocalServicePort": 7, "LocalServiceSocketPath": "/l", "Mode": "transparent", "TransparentProxy": {"OutboundListenerPort": 9, "DialedDirectly": True}, "MeshGateway": {"Mode": "local"}, "Expose": {"Checks": True}, "Config": {"a": 5}, "EnvoyExtensions": [{"Name": "x"}], "AccessLogs": {"Enabled": True}, "Upstreams": [{"DestinationName": "u", "LocalBindPort": 1}]}}
+    node = {"ID": "00000000-0000-4000-8000-0000000000f1", "Node": "fulln", "Address": "192.0.2.1", "TaggedAddresses": {"lan": "192.0.2.5"}, "Meta": {"a": "b"}, "Locality": {"Region": "r", "Zone": "z"}}
+    chk = {"Node": "fulln", "CheckID": "fullc", "Name": "fullc", "Status": "passing", "Notes": "n", "Output": "o", "ServiceID": "full", "ServiceName": "other", "ServiceTags": ["x"], "Type": "http", "ExposedPort": 4, "Definition": {"HTTP": "http://x", "Header": {"a": ["b"]}, "Method": "GET", "Body": "b", "TLSServerName": "t", "TLSSkipVerify": True, "TCP": "x:1", "UDP": "x:2", "GRPC": "x:3", "GRPCUseTLS": True, "OSService": "o", "Interval": "10s", "Timeout": "5s", "DeregisterCriticalServiceAfter": "1m"}}
+    say("a node, a service and a check with many fields", raw("PUT", "/v1/txn", [{"Node": {"Verb": "set", "Node": node}}, {"Service": {"Verb": "set", "Node": "fulln", "Service": full}}, {"Check": {"Verb": "set", "Check": chk}}]), limit=2500)
+    v = rpc("Catalog.NodeServices", {"Node": "fulln"})["NodeServices"]
+    print("      node over 0x04:", short(json.dumps(v["Node"]), 900))
+    print("      service over 0x04:", short(json.dumps(v["Services"]["full"]), 2500))
+    print("      check:", short(raw("GET", "/v1/health/node/fulln").body.decode(), 1500))
+    print("  the entry with KV and Node:", kv_state("both"), "/ node", node_state("both"))
+    print("  the entry with Node and Service: node", node_state("both2"), "/ service", "stored" if json.loads(raw("GET", "/v1/catalog/service/both2").body) else "not stored")
+
+
+@item
+def w5():
+    """Verbs of a transaction."""
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"Service": "s"}, "Check": {"Name": "c"}})
+
+    def index(kind):
+        v = json.loads(raw("PUT", "/v1/txn", [get(kind)]).body)
+        return v["Results"][0][kind]["ModifyIndex"]
+
+    def obj(kind, missing, **m):
+        return {"Node": {"Node": {"Node": "none" if missing else "n", **NODE, **m}}, "Service": {"Node": "n", "Service": {"ID": "none" if missing else "s", "Service": "none" if missing else "s", **m}}, "Check": {"Check": {"Node": "n", "CheckID": "none" if missing else "c", "Name": "none" if missing else "c", **m}}}[kind]
+
+    def get(kind):
+        return {kind: {"Verb": "get", **obj(kind, False)}}
+
+    def op(label, *ops):
+        return say(label, raw("PUT", "/v1/txn", list(ops)), limit=1500)
+
+    def fresh():
+        put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"Service": "s"}, "Check": {"Name": "c"}})
+
+    for kind in ("Node", "Service", "Check"):
+        print(f"== {kind}")
+        change = {"Node": {"Meta": {"a": "b"}}, "Service": {"Port": 7}, "Check": {"Status": "passing"}}[kind]
+        op("get", get(kind))
+        op("cas, right ModifyIndex", {kind: {"Verb": "cas", **obj(kind, False, ModifyIndex=index(kind), **change)}})
+        op("cas, wrong ModifyIndex", {kind: {"Verb": "cas", **obj(kind, False, ModifyIndex=1, **change)}})
+        op("cas, ModifyIndex 0 on an object that exists", {kind: {"Verb": "cas", **obj(kind, False, **change)}})
+        op("cas, ModifyIndex 5 on a missing object", {kind: {"Verb": "cas", **obj(kind, True, ModifyIndex=5)}})
+        op("get of it", {kind: {"Verb": "get", **obj(kind, True)}})
+        op("cas, ModifyIndex 0 on a missing object", {kind: {"Verb": "cas", **obj(kind, True)}})
+        op("get of it", {kind: {"Verb": "get", **obj(kind, True)}})
+        op("delete of it", {kind: {"Verb": "delete", **obj(kind, True)}})
+        op("delete of a missing object", {kind: {"Verb": "delete", **obj(kind, True)}})
+        op("delete-cas, wrong ModifyIndex", {kind: {"Verb": "delete-cas", **obj(kind, False, ModifyIndex=1)}})
+        op("delete-cas, ModifyIndex 0", {kind: {"Verb": "delete-cas", **obj(kind, False)}})
+        op("delete-cas, right ModifyIndex", {kind: {"Verb": "delete-cas", **obj(kind, False, ModifyIndex=index(kind))}})
+        op("get of it", get(kind))
+        op("delete-cas, ModifyIndex 5 on a missing object", {kind: {"Verb": "delete-cas", **obj(kind, True, ModifyIndex=5)}})
+        op("delete-cas, ModifyIndex 0 on a missing object", {kind: {"Verb": "delete-cas", **obj(kind, True)}})
+        fresh()
+    print("== one failing cas after a set")
+    op("KV set, then a node cas that fails", {"KV": {"Verb": "set", "Key": "rolled", "Value": "dg=="}}, {"Node": {"Verb": "cas", **obj("Node", False, ModifyIndex=1)}})
+    print("  the key is", kv_state("rolled"))
+    print("== KV")
+    s1, s2 = (json.loads(put("/v1/session/create", {"Node": "n", "Checks": []}).body)["ID"] for _ in range(2))
+    names = {s1: "S1", s2: "S2"}
+
+    def kv(label, *ops):
+        r = raw("PUT", "/v1/txn", [{"KV": o} for o in ops])
+        for s, name in names.items():
+            r.body = r.body.replace(s.encode(), name.encode())
+        say(label, r, limit=1500)
+        if label.startswith(("get-or-empty", "check-not", "lock")) and r.code() == "200":
+            print("      indexes as sent:", re.findall(r'"(LockIndex|CreateIndex|ModifyIndex)":(\d+)', r.body.decode()))
+
+    V = {"Value": "dg=="}
+    put("/v1/kv/k", "v", headers=())
+    kv("get-or-empty of a missing key", {"Verb": "get-or-empty", "Key": "none"})
+    kv("get-or-empty of a missing key, Flags, Session and Value sent", {"Verb": "get-or-empty", "Key": "none", "Flags": 3, "Session": s1, **V})
+    kv("get-or-empty of a key", {"Verb": "get-or-empty", "Key": "k"})
+    kv("get of a key with an empty value", {"Verb": "set", "Key": "e"}, {"Verb": "get", "Key": "e"})
+    print("  the same over GET /v1/kv/e:", short(raw("GET", "/v1/kv/e").body.decode()))
+    kv("lock by S1", {"Verb": "lock", "Key": "l", "Session": s1, "Flags": 5, **V})
+    kv("lock again by S1, another value", {"Verb": "lock", "Key": "l", "Session": s1, "Value": "dw=="})
+    kv("lock by S2", {"Verb": "lock", "Key": "l", "Session": s2, **V})
+    kv("lock without a session", {"Verb": "lock", "Key": "l", **V})
+    kv("check-session, right", {"Verb": "check-session", "Key": "l", "Session": s1})
+    kv("check-session, S2", {"Verb": "check-session", "Key": "l", "Session": s2})
+    kv("check-session, none sent, key held", {"Verb": "check-session", "Key": "l"})
+    kv("check-session, none sent, key free", {"Verb": "check-session", "Key": "k"})
+    kv("check-session of a missing key", {"Verb": "check-session", "Key": "none", "Session": s1})
+    kv("check-session of a missing key, none sent", {"Verb": "check-session", "Key": "none"})
+    i = json.loads(raw("GET", "/v1/kv/k").body)[0]["ModifyIndex"]
+    kv("check-index, right", {"Verb": "check-index", "Key": "k", "Index": i})
+    kv("check-index, wrong", {"Verb": "check-index", "Key": "k", "Index": 1})
+    kv("check-index 0 of a key", {"Verb": "check-index", "Key": "k"})
+    kv("check-index of a missing key", {"Verb": "check-index", "Key": "none", "Index": 1})
+    kv("check-index 0 of a missing key", {"Verb": "check-index", "Key": "none"})
+    kv("check-not-exists of a missing key", {"Verb": "check-not-exists", "Key": "none"})
+    kv("check-not-exists of a key", {"Verb": "check-not-exists", "Key": "k"})
+    kv("set on a key that S1 holds", {"Verb": "set", "Key": "l", **V})
+    kv("get of it", {"Verb": "get", "Key": "l"})
+    kv("unlock by S2", {"Verb": "unlock", "Key": "l", "Session": s2, **V})
+    kv("unlock without a session", {"Verb": "unlock", "Key": "l", **V})
+    kv("unlock of a missing key", {"Verb": "unlock", "Key": "none", "Session": s1})
+    kv("unlock by S1, another value and Flags", {"Verb": "unlock", "Key": "l", "Session": s1, "Value": "dw==", "Flags": 9})
+    kv("get of it", {"Verb": "get", "Key": "l"})
+    kv("cas 0 on a missing key", {"Verb": "cas", "Key": "new", **V})
+    kv("cas 0 on a key", {"Verb": "cas", "Key": "new", **V})
+    kv("cas 5 on a missing key", {"Verb": "cas", "Key": "none", "Index": 5, **V})
+    kv("delete-cas 0 on a key", {"Verb": "delete-cas", "Key": "new"})
+    kv("delete-cas 5 on a missing key", {"Verb": "delete-cas", "Key": "none", "Index": 5})
+    kv("delete of a missing key", {"Verb": "delete", "Key": "none"})
+    kv("delete-tree of nothing", {"Verb": "delete-tree", "Key": "none"})
+    kv("get-tree of nothing", {"Verb": "get-tree", "Key": "none"})
+    kv("set with Index and Session", {"Verb": "set", "Key": "si", "Index": 5, "Session": s1, **V})
+
+
+@item
+def w6():
+    """Index in the answer of a transaction that reads, beside the indexes of the server. Shown as they are."""
+    # the writes of a fresh server (autopilot, coordinates, its own registration) land in the first seconds
+    time.sleep(20)
+    put("/v1/kv/a", "v")
+
+    def line(label):
+        raft = lambda: json.loads(raw("GET", "/v1/agent/self").body)["Stats"]["raft"]  # noqa: E731
+        t = lambda ops: json.loads(raw("PUT", "/v1/txn", ops).body)["Index"]  # noqa: E731
+        ix = lambda p: raw("GET", p).get("X-Consul-Index")  # noqa: E731
+        before = raft()["applied_index"]
+        got = {"[]": t([]), "get a": t([{"KV": {"Verb": "get", "Key": "a"}}]), "get none": t([{"KV": {"Verb": "get", "Key": "none"}}]), "get-tree of nothing": t([{"KV": {"Verb": "get-tree", "Key": "zz"}}]), "Node get": t([{"Node": {"Verb": "get", "Node": {"Node": "server-1"}}}])}
+        print(f"  {label}: applied_index {before} to {raft()['applied_index']}; txn {json.dumps(got)}; /v1/kv/a {ix('/v1/kv/a')}, /v1/kv/?recurse {ix('/v1/kv/?recurse')}, /v1/kv/none {ix('/v1/kv/none')}, /v1/catalog/nodes {ix('/v1/catalog/nodes')}")
+
+    line("after a write of a")
+    line("again")
+    put("/v1/kv/b", "v")
+    line("after a write of b")
+    put("/v1/catalog/register", {"Node": "n", **NODE})
+    line("after a register")
+    raw("DELETE", "/v1/kv/b")
+    line("after a delete of b")
+    put("/v1/kv/a", "v")
+    line("after the same value for a (no change)")
+    sid = json.loads(put("/v1/session/create", {"Node": "n", "Checks": []}).body)["ID"]
+    line("after a session")
+    put(f"/v1/session/destroy/{sid}", None)
+    line("after its destroy")
+    r = raw("PUT", "/v1/txn", [{"KV": {"Verb": "cas", "Key": "a", "Index": 1, "Value": "dg=="}}])
+    line(f"after a transaction that failed ({r.code()})")
+
+
+@item
+def w7():
+    """What a transaction checks first."""
+    good = lambda i: {"KV": {"Verb": "set", "Key": f"o{i}", "Value": "dg=="}}  # noqa: E731
+    k = lambda key, v="dg==": {"KV": {"Verb": "set", "Key": key, "Value": v}}  # noqa: E731
+    many = [good(i) for i in range(129)]
+    cases = [("129 operations", "", many), ("129 operations, the first with the key /a", "", [k("/a"), *many[1:]]), ("129 operations, the last with the key /a", "", [*many[:-1], k("/a")]), ("129 operations, one with an empty key", "", [*many[:-1], k("")]), ("129 operations", "dc=nope", many), ("the key /a", "dc=nope", [k("/a")]), ("the key /a", "ns=x", [k("/a")]), ("a good operation", "dc=nope", [k("ok1")]),
+             ("129 operations", "ns=x", many), ("the key /a in operation 1, bad base64 in operation 2", "", [k("/a"), k("b", "!")]), ("bad base64 in operation 1, the key /a in operation 2", "", [k("b", "!"), k("/a")]), ("129 operations, one with bad base64", "", [*many[:-1], k("b", "!")]), ("129 operations, one with an unknown key", "", [*many[:-1], {"KV": {"Verb": "set", "Key": "x", "Nope": 1}}]),
+             ("the key /a, then an unknown key", "", [k("/a"), {"KV": {"Verb": "set", "Key": "x", "Nope": 1}}]), ("the key /a, then an empty key", "", [k("/a"), k("")]), ("an empty key, then the key /a", "", [k(""), k("/a")]), ("the key /a with an unknown verb", "", [{"KV": {"Verb": "frob", "Key": "/a"}}]), ("the key /a in a get", "", [{"KV": {"Verb": "get", "Key": "/a"}}]), ("the key /a in a delete-tree", "", [{"KV": {"Verb": "delete-tree", "Key": "/a"}}]),
+             ("an empty key in a get-tree", "", [{"KV": {"Verb": "get-tree", "Key": ""}}]), ("an empty key in a delete-tree", "", [{"KV": {"Verb": "delete-tree", "Key": ""}}]), ("an empty key in a get", "", [{"KV": {"Verb": "get", "Key": ""}}]), ("128 empty entries and one more", "", [{}] * 129), ("a wrong type of KV Flags and an unknown key after it", "", [{"KV": {"Verb": "set", "Key": "x", "Flags": "1", "Nope": 1}}]),
+             ("an unknown key and a wrong type after it", "", [{"KV": {"Verb": "set", "Nope": 1, "Key": "x", "Flags": "1"}}]), ("bad base64 and a wrong type after it", "", [{"KV": {"Verb": "set", "Key": "x", "Value": "!", "Flags": "1"}}]), ("a wrong type and bad base64 after it", "", [{"KV": {"Verb": "set", "Key": 5, "Value": "!"}}])]
+    for label, qs, ops in cases:
+        say(f"{label}{', ?' + qs if qs else ''}", raw("PUT", f"/v1/txn{'?' + qs if qs else ''}", ops))
+    print("  keys stored:", raw("GET", "/v1/kv/?keys").body.decode())
+    big = b"[" + b" " * 524287 + b"]"
+    say("524289 bytes, ?ns=x", raw("PUT", "/v1/txn?ns=x", big))
+    say("524289 bytes, ?dc=nope", raw("PUT", "/v1/txn?dc=nope", big))
+
+
+@item
+def w8():
+    """Base64 of a KV value in a transaction."""
+    for i, v in enumerate(("YWJj", "YWJjdg", "YWJj!g==", "dg==\n", "\ndg==", "YW\nJj", "YW\r\nJj", "d\ng=\n=", "dg==dg==", "dg=", "dg===", "dh==", "dgA=", "dgB=", "dg", "d", "YWJjZ", "=", "==", "====", "=dg=", "d===", "d=g=", "YWJj=", "YWJj====", " dg==", "dg== ", "YW Jj", "dg==x", "dg=x", "dg=\nx", "-_8=", "+/8=", "YWJjd!==", "YWJjdg=!", "é", "YWJj\x00", "YWJj" * 2 + "Y")):
+        r = raw("PUT", "/v1/txn", [{"KV": {"Verb": "set", "Key": f"b{i}", "Value": v}}])
+        got = raw("GET", f"/v1/kv/b{i}?raw")
+        print(f"  {v!r}: {r.code()} " + (f"stored {got.body!r}" if r.code() == "200" else repr(r.body.decode())))
+
+
+@item
+def w9():
+    """Numbers in a free-form map, as JSON and as msgpack (types after decoding; the bytes of the value)."""
+    from rpc_probe import enc
+
+    conf = '{"a":5,"b":5.0,"c":9007199254740993,"d":-5,"e":1e2,"f":0.1,"g":18446744073709551615,"h":1e300,"i":-0,"j":[1,2.5,"x"],"k":{"l":1,"m":null},"n":null,"o":true,"p":9223372036854775807,"q":1.0e0,"r":"5","s":123456789,"t":1e21,"u":0.000001,"v":0.0000001,"w":[],"x":{},"y":100000000000000000000}'
+
+    def read(name, svc):
+        for p in (f"/v1/catalog/node/{name}", f"/v1/health/service/{svc}", f"/v1/catalog/service/{svc}"):
+            body = raw("GET", p).body.decode()
+            i = body.find('"Config":')
+            print(f"      {p}: {body[i:body.find('}}', i) + 60][:760]}")
+        ns = rpc("Catalog.NodeServices", {"Node": name})["NodeServices"]["Services"][svc]
+        types = lambda v: {k: types(x) for k, x in v.items()} if isinstance(v, dict) else [types(x) for x in v] if isinstance(v, list) else f"{type(v).__name__} {v!r}"  # noqa: E731
+        print("      0x04:", json.dumps(types(ns["Proxy"]["Config"]), sort_keys=True))
+
+    say("register with Proxy.Config", raw("PUT", "/v1/catalog/register", f'{{"Node":"n1","Address":"192.0.2.1","Service":{{"Service":"s1","Proxy":{{"Config":{conf}}}}}}}'))
+    read("n1", "s1")
+    say("a connect-proxy with Proxy.Config", raw("PUT", "/v1/catalog/register", f'{{"Node":"n2","Address":"192.0.2.1","Service":{{"Kind":"connect-proxy","Port":1,"Service":"s2","Proxy":{{"DestinationServiceName":"s1","Config":{conf},"Upstreams":[{{"DestinationName":"u","LocalBindPort":1,"Config":{{"a":5,"b":5.5}}}}]}}}}}}'))
+    read("n2", "s2")
+    say("in a transaction", raw("PUT", "/v1/txn", f'[{{"Service":{{"Verb":"set","Node":"n1","Service":{{"ID":"s3","Service":"s3","Proxy":{{"Config":{conf}}}}}}}}}]'), limit=1500)
+    read("n1", "s3")
+    say("in a transaction, a connect-proxy", raw("PUT", "/v1/txn", [{"Service": {"Verb": "set", "Node": "n1", "Service": {"ID": "s6", "Service": "s6", "Kind": "connect-proxy", "Port": 1, "Proxy": {"DestinationServiceName": "s1", "DestinationServiceID": "s1", "LocalServiceAddress": "192.0.2.2", "LocalServicePort": 7, "Mode": "direct", "MeshGateway": {"Mode": "local"}, "Expose": {"Checks": True}, "Config": {"a": 5}, "Upstreams": [{"DestinationName": "u", "LocalBindPort": 1, "Config": {"a": 5}}]}}}}]), limit=1500)
+    print("      0x04, Proxy:", json.dumps(rpc("Catalog.NodeServices", {"Node": "n1"})["NodeServices"]["Services"]["s6"]["Proxy"]))
+    say("an integer sent as msgpack", raw("GET", "/v1/status/leader"))
+    print("      Catalog.Register over 0x04:", rpc("Catalog.Register", {"Node": "n4", **NODE, "Service": {"Service": "s4", "Proxy": {"Config": {"a": 5, "b": 5.0, "c": 9007199254740993, "d": -5}}}}), enc(5).hex(), enc(5.0).hex())
+    read("n4", "s4")
+    for bad in ("1e400", "05", "+5", ".5", "5.", "0x5", "NaN", "-"):
+        say(f"Config a = {bad}", raw("PUT", "/v1/catalog/register", f'{{"Node":"n5","Address":"192.0.2.1","Service":{{"Service":"s5","Proxy":{{"Config":{{"a":{bad}}}}}}}}}'))
+
+
+@item
+def w10():
+    """Bodies that end early or are no valid chunked body."""
+    reg = b'{"Node":"%s","Address":"192.0.2.1"}'
+    n = [0]
+
+    def cut(label, path, head, data, how="half-close", state=None):
+        n[0] += 1
+        s = socket.create_connection((S1, 8500), 10)
+        s.sendall(f"PUT {path} HTTP/1.1\r\nHost: x\r\n{head}\r\n\r\n".encode() + data)
+        if how == "half-close":
+            s.shutdown(socket.SHUT_WR)
+        elif how == "reset":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\0\0\0\0\0\0\0")
+            s.close()
+            time.sleep(1)
+            print(f"  {label}, {path}, reset by the client: {state()}")
+            return
+        s.settimeout(3)
+        t, d, end = time.monotonic(), b"", "closed by the server"
+        try:
+            while x := s.recv(65536):
+                d += x
+        except TimeoutError:
+            end = "still open after 3 s"
+        except OSError as e:
+            end = type(e).__name__
+        d = re.sub(rb"Date: [^\r]*\r\n", b"", d)
+        d = re.sub(rb"X-Consul-Default-Acl-Policy: allow\r\n|Vary: Accept-Encoding\r\n", b"", d)
+        print(f"  {label}, {path}, {how}: {d.decode('latin-1')!r}, {end} ({'at once' if time.monotonic() - t < 1 else 'later'}); {state()}")
+        s.close()
+
+    CH = "Transfer-Encoding: chunked"
+    for how in ("half-close", "reset"):
+        cut("Content-Length 10, 5 bytes", f"/v1/kv/cl-{how}", "Content-Length: 10", b"hello", how, lambda: kv_state(f"cl-{how}"))
+        cut("Content-Length 10, no byte", f"/v1/kv/cl0-{how}", "Content-Length: 10", b"", how, lambda: kv_state(f"cl0-{how}"))
+        cut("chunked, no last chunk", f"/v1/kv/ch-{how}", CH, b"5\r\nhello\r\n", how, lambda: kv_state(f"ch-{how}"))
+        body = reg % f"reg-{how}".encode()
+        cut("a whole object, Content-Length one more", "/v1/catalog/register", f"Content-Length: {len(body) + 1}", body, how, lambda: node_state(f"reg-{how}"))
+        body = reg % f"half-{how}".encode()
+        cut("an object without its last byte", "/v1/catalog/register", f"Content-Length: {len(body)}", body[:-1], how, lambda: node_state(f"half-{how}"))
+        tx = b'[{"KV":{"Verb":"set","Key":"tx-%s","Value":"dg=="}}]' % how.encode()
+        cut("a whole transaction, Content-Length one more", "/v1/txn", f"Content-Length: {len(tx) + 1}", tx, how, lambda: kv_state(f"tx-{how}"))
+    for label, data in (("bad chunk size zz", b"zz\r\nhello\r\n0\r\n\r\n"), ("bad size of the second chunk", b"5\r\nhello\r\nzz\r\nx\r\n0\r\n\r\n"), ("no CRLF after a chunk", b"5\r\nhelloXX0\r\n\r\n"), ("chunk size with an extension", b"5;a=b\r\nhello\r\n0\r\n\r\n"), ("chunk size with leading zeros", b"0005\r\nhello\r\n0\r\n\r\n"), ("empty chunk size", b"\r\nhello\r\n0\r\n\r\n"), ("negative chunk size", b"-5\r\nhello\r\n0\r\n\r\n"),
+                        ("chunk size above 64 bits", b"fffffffffffffffff\r\nhello\r\n0\r\n\r\n"), ("a trailer", b"5\r\nhello\r\n0\r\nX-A: b\r\n\r\n"), ("a good chunked body", b"5\r\nhello\r\n0\r\n\r\n"), ("bare line feeds", b"5\nhello\n0\n\n")):
+        key = f"c{n[0]}"
+        cut(label, f"/v1/kv/{key}", CH, data, "kept open", lambda: kv_state(key))
+    body = reg % b"reg-bad"
+    cut("a whole object in a chunk, then the bad size zz", "/v1/catalog/register", CH, b"%x\r\n%s\r\nzz\r\n" % (len(body), body), "kept open", lambda: node_state("reg-bad"))
+    cut("bad chunk size zz", "/v1/catalog/register", CH, b"zz\r\n" + body.replace(b"reg-bad", b"reg-bad2"), "kept open", lambda: node_state("reg-bad2"))
+    cut("bad chunk size zz", "/v1/txn", CH, b"zz\r\n[]", "kept open", lambda: "")
+    for head in ("Transfer-Encoding: gzip", "Transfer-Encoding: chunked, chunked", "Transfer-Encoding: chunked\r\nContent-Length: 3", "Content-Length: 5\r\nContent-Length: 6", "Content-Length: 5\r\nContent-Length: 5", "Content-Length: -5", "Content-Length: x", "Content-Length: +5", "Content-Length: 5, 5"):
+        key = f"h{n[0]}"
+        cut(repr(head), f"/v1/kv/{key}", head, b"5\r\nhello\r\n0\r\n\r\n" if "Transfer" in head else b"hello", "kept open", lambda: kv_state(key))
+
+
+@item
+def w11():
+    """http_config.block_endpoints: ["/v1/kv/a", "/v1/nope", "/v1/kv/b/", "/v1/status/leader/", "v1/status/peers", "/v1/kv/C", "/v1/kv/s%2Fx", "/v1/agent"]"""
+    big = b"x" * 524289
+    for m, p, b in (("GET", "/v1/kv/a", None), ("GET", "/v1/kv/%61", None), ("GET", "/v1/kv/a?raw", None), ("GET", "/v1/kv/a?%zz", None), ("GET", "/v1/kv/a?ns=x", None), ("GET", "/v1/kv/a/", None), ("GET", "/v1/kv//a", None), ("GET", "/v1/kv/./a", None), ("GET", "/v1/kv/x%2F..%2Fa", None), ("GET", "/v1/kv/a%0A", None), ("GET", "/v1/%6Bv/a", None),
+                    ("OPTIONS", "/v1/kv/a", None), ("HEAD", "/v1/kv/a", None), ("POST", "/v1/kv/a", b"x"), ("PATCH", "/v1/kv/a", b"x"), ("PUT", "/v1/kv/a", b"x"), ("PUT", "/v1/kv/a", big), ("DELETE", "/v1/kv/a", None), ("GET", "/v1/nope", None), ("PUT", "/v1/nope", b"x"), ("GET", "/v1/nope2", None), ("GET", "/v1/kv/b", None), ("GET", "/v1/kv/b/", None), ("GET", "/v1/kv/b/c", None),
+                    ("GET", "/v1/status/leader", None), ("GET", "/v1/status/peers", None), ("GET", "/v1/kv/C", None), ("GET", "/v1/kv/c", None), ("GET", "/v1/kv/s%2Fx", None), ("GET", "/v1/kv/s/x", None), ("GET", "/v1/agent/self", None), ("GET", "/v1/agent", None), ("PUT", "/v1/kv/free", b"x"), ("POST", "/v1/kv/free", b"x"), ("PUT", "/v1/kv/free?%zz", b"x"), ("PUT", "/v1/kv/free", big), ("PUT", "/v1/kv/?ns=x", b"x"), ("PUT", "/v1/nope3", b"x"),
+                    ("GET", "/v1/kv/ab", None), ("GET", "/v1/nope?%zz", None), ("POST", "/v1/kv/free?%zz", b"x"), ("POST", "/v1/kv/free?ns=x", b"x")):
+        say(f"{m} {p}{', 524289 bytes' if b is big else ''}", raw(m, p, b), limit=100)
+    r = raw("PUT", "/v1/txn", [{"KV": {"Verb": "set", "Key": "a", "Value": "dg=="}}])
+    say("PUT /v1/txn, a set of the key a", r)
+
+
+@item
+def w12():
+    """Small ones."""
+    print("== DELETE with a body, then a second request on the connection")
+    for label, head, data in (("1 KiB", "Content-Length: 1024", b"x" * 1024), ("300 KiB", "Content-Length: 307200", b"x" * 307200), ("600 KiB", "Content-Length: 614400", b"x" * 614400), ("chunked", "Transfer-Encoding: chunked", b"5\r\nhello\r\n0\r\n\r\n")):
+        put("/v1/kv/k", "v")
+        s = socket.create_connection((S1, 8500), 10)
+        s.settimeout(5)
+        try:
+            s.sendall(f"DELETE /v1/kv/k HTTP/1.1\r\nHost: x\r\n{head}\r\n\r\n".encode() + data)
+        except OSError as e:
+            print("  sending:", type(e).__name__)
+        say(f"DELETE /v1/kv/k, {label}", Resp(s), kv_state("k"))
+        try:
+            say("  the second request, GET /v1/status/leader", raw("GET", "/v1/status/leader", sock=s))
+        except OSError as e:
+            print("  the second request:", type(e).__name__)
+    s = socket.create_connection((S1, 8500), 10)
+    s.settimeout(5)
+    s.sendall(b"DELETE /v1/kv/k HTTP/1.1\r\nHost: x\r\nContent-Length: 1024\r\n\r\n")
+    try:
+        say("DELETE /v1/kv/k, 1024 announced, none sent", Resp(s))
+    except TimeoutError:
+        print("  DELETE /v1/kv/k, 1024 announced, none sent: no answer within 5 s")
+    print("== acquire and release with flags")
+    put("/v1/catalog/register", {"Node": "n", **NODE})
+    a, b = (json.loads(put("/v1/session/create", {"Node": "n", "Checks": []}).body)["ID"] for _ in range(2))
+    show_k = lambda: re.sub(r'"((?:Create|Modify)Index)":\d+', r'"\1":N', raw("GET", "/v1/kv/l").body.decode().replace(a, "S1").replace(b, "S2"))  # noqa: E731
+    for label, p, v in (("acquire by S1, flags=5", f"acquire={a}&flags=5", "one"), ("again by S1, flags=6", f"acquire={a}&flags=6", "two"), ("again by S1, no flags", f"acquire={a}", "three"), ("by S2", f"acquire={b}&flags=7", "four"), ("plain, flags=8", "flags=8", "five"), ("plain, no flags", "", "six"), ("release by S2, flags=9", f"release={b}&flags=9", "seven"), ("release by S1, flags=9", f"release={a}&flags=9", "eight"), ("release again", f"release={a}", "nine"), ("cas=0 on a key", "cas=0&flags=1", "ten")):
+        say(label, raw("PUT", f"/v1/kv/l?{p}", v))
+        print("     ", show_k())
+    say("release of a missing key", raw("PUT", f"/v1/kv/none?release={a}", "x"), kv_state("none"))
+    say("acquire with an unknown session", raw("PUT", "/v1/kv/none?acquire=00000000-0000-4000-8000-0000000000ff", "x"), kv_state("none"))
+    say("acquire with a session that is no UUID", raw("PUT", "/v1/kv/none?acquire=x", "x"), kv_state("none"))
+    print("== prepared queries")
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"ID": "p1", "Service": "s"}})
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"ID": "p2", "Service": "s"}})
+    put("/v1/catalog/register", {"Node": "n", **NODE, "Service": {"ID": "p3", "Service": "s", "Port": 1, "Connect": {"Native": True}}})
+    qid = json.loads(raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "s"}}).body)["ID"]
+    cid = json.loads(raw("POST", "/v1/query", {"Name": "qc", "Service": {"Service": "s", "Connect": True}}).body)["ID"]
+    say("GET /v1/query/", raw("GET", "/v1/query/"), limit=200)
+    for m, p in (("PUT", "/v1/query/"), ("DELETE", "/v1/query/"), ("POST", "/v1/query/"), ("OPTIONS", "/v1/query/"), ("OPTIONS", "/v1/query"), ("PUT", "/v1/query"), ("GET", "/v1/query/a/b/execute"), ("GET", "/v1/query/a/b/explain"), ("GET", "/v1/query/a/b"), ("GET", "/v1/query//execute"), ("GET", "/v1/query/execute"), ("GET", "/v1/query/explain"), ("GET", f"/v1/query/{qid}/execute/"), ("GET", f"/v1/query/{qid}/"), ("GET", f"/v1/query/{qid}%2Fexecute"),
+                 ("OPTIONS", f"/v1/query/{qid}/execute"), ("OPTIONS", f"/v1/query/{qid}/explain"), ("OPTIONS", f"/v1/query/{qid}"), ("PUT", f"/v1/query/{qid}/execute"), ("PUT", f"/v1/query/{qid}/explain"), ("DELETE", f"/v1/query/{qid}/explain"), ("POST", f"/v1/query/{qid}")):
+        r = raw(m, p, b"{}" if m in ("PUT", "POST") else None)
+        r.body = r.body.replace(qid.encode(), b"QID")
+        say(f"{m} {p.replace(qid, 'QID')}", r, limit=200)
+    for name, q in (("q", qid), ("qc, stored with Connect true", cid)):
+        for qs in ("", "limit=", "limit=0", "limit=1", "limit=-1", "limit=1.5", "limit=99999999999999999999", "limit=%2B1", "connect", "connect=true", "connect=false", "connect=0", "connect=x", "connect=", "near=none"):
+            r = raw("GET", f"/v1/query/{q}/execute?{qs}")
+            ans = sorted(x["Service"]["ID"] for x in json.loads(r.body)["Nodes"] or []) if r.code() == "200" else r.body.decode()
+            if qs in ("limit=1",):
+                ans = f"{len(ans)} node"
+            print(f"  execute {name}, ?{qs}: {r.code()} {ans}")
+    print("== a check whose Node differs from the request's in case only")
+    for node, cnode, where in (("case1", "CASE1", "Check"), ("CASE2", "case2", "Check"), ("case3", "Case3", "Checks"), ("case4", "case4 ", "Check"), ("cäse5", "CÄSE5", "Check")):
+        c = {"Name": "c", "Node": cnode}
+        r = raw("PUT", "/v1/catalog/register", {"Node": node, **NODE, where: c if where == "Check" else [c]})
+        from urllib.parse import quote
+
+        say(f"Node {node!r}, {where} Node {cnode!r}", r, short(json.dumps([(x["Node"], x["CheckID"]) for x in json.loads(raw("GET", f"/v1/health/node/{quote(node)}").body)])))
+    for text in ({"Node": "case1", **NODE, "NodeMeta": {"a": "b"}}, {"Node": "CASE1", **NODE, "NodeMeta": {"a": "c"}}):
+        r = raw("PUT", "/v1/catalog/register", text)
+        say(f"register {json.dumps(text)}", r, short(json.dumps([(x["Node"], x["Meta"]) for x in json.loads(raw("GET", "/v1/catalog/nodes").body) if x["Node"].lower() == "case1"])))
+    say("GET /v1/health/node/CASE1", raw("GET", "/v1/health/node/CASE1"))
+    r = raw("PUT", "/v1/txn", [{"Check": {"Verb": "set", "Check": {"Node": "CASE1", "CheckID": "t", "Name": "t"}}}])
+    say("a transaction with a check of node CASE1", r)
+
+
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------
 @item
 def f18(streaming):

@@ -50,3 +50,16 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
   f20-more       address lists, [::1], response_headers that name framing headers
   reads          filters on checks, ?dc= on catalog/datacenters, X-Cache on errors, checks without a CheckID. Differs: the seconds
                  until a streaming read of an unknown datacenter fails
+  w1             parameters of the write routes, order of the checks
+  w2             type errors per field
+  w3             keys of a registration, and what is stored (over 0x04)
+  w4             keys of the objects in a transaction, and what is stored. Differs: the order of two TaggedAddresses
+  w5             verbs of a transaction
+  w6             Index of a transaction that reads, beside other indexes. Differs: the index of /v1/catalog/nodes on a fresh server
+  w7             what a transaction checks first
+  w8             base64 of a KV value in a transaction
+  w9             numbers in Proxy.Config, as JSON and as msgpack
+  w10            bodies that end early, bad chunks, framing headers
+  w11            block_endpoints, then with allow_write_http_from too
+  w12            DELETE with a body, acquire and release with flags, prepared queries, checks with the node in another case.
+                 Differs: which instance a query with limit=%2B1 returns, and the order of the instances

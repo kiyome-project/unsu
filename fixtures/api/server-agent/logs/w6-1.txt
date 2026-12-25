@@ -1,0 +1,10 @@
+# item w6, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  after a write of a: applied_index 21 to 21; txn {"[]": 1, "get a": 1, "get none": 1, "get-tree of nothing": 1, "Node get": 1}; /v1/kv/a 21, /v1/kv/?recurse 21, /v1/kv/none 21, /v1/catalog/nodes 19
+  again: applied_index 21 to 21; txn {"[]": 1, "get a": 1, "get none": 1, "get-tree of nothing": 1, "Node get": 1}; /v1/kv/a 21, /v1/kv/?recurse 21, /v1/kv/none 21, /v1/catalog/nodes 19
+  after a write of b: applied_index 22 to 22; txn {"[]": 1, "get a": 1, "get none": 1, "get-tree of nothing": 1, "Node get": 1}; /v1/kv/a 21, /v1/kv/?recurse 22, /v1/kv/none 22, /v1/catalog/nodes 19
+  after a register: applied_index 23 to 23; txn {"[]": 1, "get a": 1, "get none": 1, "get-tree of nothing": 1, "Node get": 1}; /v1/kv/a 21, /v1/kv/?recurse 22, /v1/kv/none 22, /v1/catalog/nodes 23
+  after a delete of b: applied_index 24 to 24; txn {"[]": 1, "get a": 1, "get none": 1, "get-tree of nothing": 1, "Node get": 1}; /v1/kv/a 21, /v1/kv/?recurse 24, /v1/kv/none 24, /v1/catalog/nodes 23
+  after the same value for a (no change): applied_index 25 to 25; txn {"[]": 1, "get a": 1, "get none": 1, "get-tree of nothing": 1, "Node get": 1}; /v1/kv/a 21, /v1/kv/?recurse 24, /v1/kv/none 24, /v1/catalog/nodes 23
+  after a session: applied_index 26 to 26; txn {"[]": 1, "get a": 1, "get none": 1, "get-tree of nothing": 1, "Node get": 1}; /v1/kv/a 21, /v1/kv/?recurse 24, /v1/kv/none 24, /v1/catalog/nodes 23
+  after its destroy: applied_index 27 to 27; txn {"[]": 1, "get a": 1, "get none": 1, "get-tree of nothing": 1, "Node get": 1}; /v1/kv/a 21, /v1/kv/?recurse 24, /v1/kv/none 24, /v1/catalog/nodes 23
+  after a transaction that failed (409): applied_index 28 to 28; txn {"[]": 1, "get a": 1, "get none": 1, "get-tree of nothing": 1, "Node get": 1}; /v1/kv/a 21, /v1/kv/?recurse 24, /v1/kv/none 24, /v1/catalog/nodes 23

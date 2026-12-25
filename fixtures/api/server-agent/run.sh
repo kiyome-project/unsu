@@ -270,6 +270,13 @@ main() {
         f17) f17 ;;
         f17-split) solo; probe f17-split ;;
         reads) solo; for i in filter dc cache checkid; do echo "=== $i"; probe "reads-$i"; done ;;
+        w11)
+            solo -hcl 'http_config { block_endpoints = ["/v1/kv/a", "/v1/nope", "/v1/kv/b/", "/v1/status/leader/", "v1/status/peers", "/v1/kv/C", "/v1/kv/s%2Fx", "/v1/agent"] }'
+            probe w11
+            echo "=== the same with allow_write_http_from = [\"127.0.0.1/32\"]"
+            start 1 -hcl 'http_config { allow_write_http_from = ["127.0.0.1/32"] block_endpoints = ["/v1/kv/a", "/v1/nope", "/v1/kv/b/"] }'
+            probe w11 ;;
+        w[1-9] | w1[02]) solo; probe "$ITEM" ;;
         f18) f18 ;;
         f7) f7 ;;
         f7-verify)

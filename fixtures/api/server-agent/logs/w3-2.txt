@@ -1,0 +1,157 @@
+# item w3, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  "Token":"x": 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 20, "Datacenter": "unsu-ref", "ModifyIndex": 20, "Node": "n0"}
+      service {"s": {"CreateIndex": 20, "ID": "s", "ModifyIndex": 20, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  "CreateIndex":1: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 21, "Datacenter": "unsu-ref", "ModifyIndex": 21, "Node": "n1"}
+      service {"s": {"CreateIndex": 21, "ID": "s", "ModifyIndex": 21, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  "ModifyIndex":1: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 22, "Datacenter": "unsu-ref", "ModifyIndex": 22, "Node": "n2"}
+      service {"s": {"CreateIndex": 22, "ID": "s", "ModifyIndex": 22, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  "RaftIndex":{}: 400 'Request decode failed: json: unknown field "RaftIndex"'; not stored
+  "PeerName":"p": 500 'cannot register requests with PeerName in them'; not stored
+  "SkipNodeUpdate":true: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 23, "Datacenter": "unsu-ref", "ModifyIndex": 23, "Node": "n5"}
+      service {"s": {"CreateIndex": 23, "ID": "s", "ModifyIndex": 23, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  "EntMeta":{}: 400 'Request decode failed: json: unknown field "EntMeta"'; not stored
+  "EnterpriseMeta":{}: 400 'Request decode failed: json: unknown field "EnterpriseMeta"'; not stored
+  "AllowStale":true: 400 'Request decode failed: json: unknown field "AllowStale"'; not stored
+  "Locality":{"Region":"r"}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 24, "Datacenter": "unsu-ref", "Locality": {"Region": "r"}, "ModifyIndex": 24, "Node": "n9"}
+      service {"s": {"CreateIndex": 24, "ID": "s", "ModifyIndex": 24, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  "NodeName":"x": 400 'Request decode failed: json: unknown field "NodeName"'; not stored
+  Service: "LocallyRegisteredAsSidecar":true: 400 'Request decode failed: json: unknown field "LocallyRegisteredAsSidecar"'; not stored
+  Service: "Proxy":{"destination_service_name":"x"}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 25, "Datacenter": "unsu-ref", "ModifyIndex": 25, "Node": "n12"}
+      service {"s": {"CreateIndex": 25, "ID": "s", "ModifyIndex": 25, "Proxy": {"DestinationServiceName": "x"}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"DestinationServiceName":"x"}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 26, "Datacenter": "unsu-ref", "ModifyIndex": 26, "Node": "n13"}
+      service {"s": {"CreateIndex": 26, "ID": "s", "ModifyIndex": 26, "Proxy": {"DestinationServiceName": "x"}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"Config":{"a_b":1}}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 27, "Datacenter": "unsu-ref", "ModifyIndex": 27, "Node": "n14"}
+      service {"s": {"CreateIndex": 27, "ID": "s", "ModifyIndex": 27, "Proxy": {"Config": {"a_b": 1.0}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "CreateIndex":1: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 28, "Datacenter": "unsu-ref", "ModifyIndex": 28, "Node": "n15"}
+      service {"s": {"CreateIndex": 28, "ID": "s", "ModifyIndex": 28, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "ModifyIndex":1: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 29, "Datacenter": "unsu-ref", "ModifyIndex": 29, "Node": "n16"}
+      service {"s": {"CreateIndex": 29, "ID": "s", "ModifyIndex": 29, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "PeerName":"p": 500 'cannot register requests with PeerName in them'; not stored
+  Service: "Datacenter":"unsu-ref": 400 'Request decode failed: json: unknown field "Datacenter"'; not stored
+  Service: "ContentHash":"x": 400 'Request decode failed: json: unknown field "ContentHash"'; not stored
+  Service: "Namespace":"default": 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'; not stored
+  Service: "Partition":"default": 400 'Request decode failed: json: unknown field "Partition"'; not stored
+  Service: "Nope":1: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Name":"x": 400 'Request decode failed: json: unknown field "Name"'; not stored
+  Service: "tagged_addresses":{}: 400 'Request decode failed: json: unknown field "tagged_addresses"'; not stored
+  Service: "TaggedAddresses":{"lan":{"address":"192.0.2.2","port":7}}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 30, "Datacenter": "unsu-ref", "ModifyIndex": 30, "Node": "n25"}
+      service {"s": {"CreateIndex": 30, "ID": "s", "ModifyIndex": 30, "Service": "s", "TaggedAddresses": {"lan": {"Address": "192.0.2.2", "Port": 7}}, "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "TaggedAddresses":{"lan":{"Address":"192.0.2.2","Nope":7}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Weights":{"Passing":3}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 31, "Datacenter": "unsu-ref", "ModifyIndex": 31, "Node": "n27"}
+      service {"s": {"CreateIndex": 31, "ID": "s", "ModifyIndex": 31, "Service": "s", "Weights": {"Passing": 3}}}
+  Service: "Weights":{"Nope":3}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Weights":null: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 32, "Datacenter": "unsu-ref", "ModifyIndex": 32, "Node": "n29"}
+      service {"s": {"CreateIndex": 32, "ID": "s", "ModifyIndex": 32, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Weights":{}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 33, "Datacenter": "unsu-ref", "ModifyIndex": 33, "Node": "n30"}
+      service {"s": {"CreateIndex": 33, "ID": "s", "ModifyIndex": 33, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Connect":{"Native":true}: 500 '1 error occurred:\n\t* Port or SocketPath must be set for a Connect native service.\n\n'; not stored
+  Service: "Connect":{"native":true}: 500 '1 error occurred:\n\t* Port or SocketPath must be set for a Connect native service.\n\n'; not stored
+  Service: "Connect":{"Nope":true}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 34, "Datacenter": "unsu-ref", "ModifyIndex": 34, "Node": "n33"}
+      service {"s": {"CreateIndex": 34, "ID": "s", "ModifyIndex": 34, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Connect":{"SidecarService":{}}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 35, "Datacenter": "unsu-ref", "ModifyIndex": 35, "Node": "n34"}
+      service {"s": {"CreateIndex": 35, "ID": "s", "ModifyIndex": 35, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Port":1,"Connect":{"native":true}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 36, "Datacenter": "unsu-ref", "ModifyIndex": 36, "Node": "n35"}
+      service {"s": {"Connect": {"Native": true}, "CreateIndex": 36, "ID": "s", "ModifyIndex": 36, "Port": 1, "Service": "s", "TaggedAddresses": {"consul-virtual": {"Address": "240.0.0.1", "Port": 1}}, "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Connect":{"sidecar_service":{"Nope":1}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Connect":{"SidecarService":{"Nope":1}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Ports":[]: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 37, "Datacenter": "unsu-ref", "ModifyIndex": 37, "Node": "n38"}
+      service {"s": {"CreateIndex": 37, "ID": "s", "ModifyIndex": 37, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Locality":{"Region":"r"}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 38, "Datacenter": "unsu-ref", "ModifyIndex": 38, "Node": "n39"}
+      service {"s": {"CreateIndex": 38, "ID": "s", "Locality": {"Region": "r"}, "ModifyIndex": 38, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Locality":{"Nope":"r"}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Proxy":{"Nope":1}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Proxy":{"MutualTLSMode":"x"}: 400 'Request decode failed: json: unknown field "MutualTLSMode"'; not stored
+  Service: "Proxy":{"DestinationServiceName":"a","destination_service_name":"b"}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 39, "Datacenter": "unsu-ref", "ModifyIndex": 39, "Node": "n43"}
+      service {"s": {"CreateIndex": 39, "ID": "s", "ModifyIndex": 39, "Proxy": {"DestinationServiceName": "a"}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"destination_service_name":"b","DestinationServiceName":"a"}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 40, "Datacenter": "unsu-ref", "ModifyIndex": 40, "Node": "n44"}
+      service {"s": {"CreateIndex": 40, "ID": "s", "ModifyIndex": 40, "Proxy": {"DestinationServiceName": "a"}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"local_service_port":5}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 41, "Datacenter": "unsu-ref", "ModifyIndex": 41, "Node": "n45"}
+      service {"s": {"CreateIndex": 41, "ID": "s", "ModifyIndex": 41, "Proxy": {"LocalServicePort": 5}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"mesh_gateway":{"mode":"local"}}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 42, "Datacenter": "unsu-ref", "ModifyIndex": 42, "Node": "n46"}
+      service {"s": {"CreateIndex": 42, "ID": "s", "ModifyIndex": 42, "Proxy": {"MeshGateway": {"Mode": "local"}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"MeshGateway":{"Nope":1}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Proxy":{"Expose":{"Nope":1}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Proxy":{"Expose":{"Paths":[{"Nope":1}]}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Proxy":{"Expose":{"Paths":[{"listener_port":5,"LocalPathPort":6}]}}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 43, "Datacenter": "unsu-ref", "ModifyIndex": 43, "Node": "n50"}
+      service {"s": {"CreateIndex": 43, "ID": "s", "ModifyIndex": 43, "Proxy": {"Expose": {"Paths": [{"ListenerPort": 5, "LocalPathPort": 6}]}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"Upstreams":[{"Nope":1}]}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Proxy":{"Upstreams":[{"destination_name":"u","local_bind_port":1}]}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 44, "Datacenter": "unsu-ref", "ModifyIndex": 44, "Node": "n52"}
+      service {"s": {"CreateIndex": 44, "ID": "s", "ModifyIndex": 44, "Proxy": {"Upstreams": [{"DestinationName": "u", "LocalBindPort": 1}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"upstreams":[{"DestinationName":"u"}]}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 45, "Datacenter": "unsu-ref", "ModifyIndex": 45, "Node": "n53"}
+      service {"s": {"CreateIndex": 45, "ID": "s", "ModifyIndex": 45, "Proxy": {"Upstreams": [{"DestinationName": "u"}]}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"TransparentProxy":{"Nope":1}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Proxy":{"TransparentProxy":{"outbound_listener_port":5}}: 400 'Request decode failed: json: unknown field "outbound_listener_port"'; not stored
+  Service: "Proxy":{"transparent_proxy":{"OutboundListenerPort":5}}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 46, "Datacenter": "unsu-ref", "ModifyIndex": 46, "Node": "n56"}
+      service {"s": {"CreateIndex": 46, "ID": "s", "ModifyIndex": 46, "Proxy": {"TransparentProxy": {"OutboundListenerPort": 5}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  Service: "Proxy":{"AccessLogs":{"Nope":1}}: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  Service: "Proxy":{"Config":{"A":{"Nope":1}}}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 47, "Datacenter": "unsu-ref", "ModifyIndex": 47, "Node": "n58"}
+      service {"s": {"CreateIndex": 47, "ID": "s", "ModifyIndex": 47, "Proxy": {"Config": {"A": {"Nope": 1.0}}}, "Service": "s", "Weights": {"Passing": 1, "Warning": 1}}}
+  CHECK: "CreateIndex":1: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 48, "Datacenter": "unsu-ref", "ModifyIndex": 48, "Node": "n59"}
+      check   [{"CheckID": "c", "CreateIndex": 48, "ModifyIndex": 48, "Name": "c", "Node": "n59", "Status": "critical"}]
+  CHECK: "PeerName":"p": 500 'cannot register requests with PeerName in them'; not stored
+  CHECK: "Datacenter":"unsu-ref": 400 'Request decode failed: json: unknown field "Datacenter"'; not stored
+  CHECK: "Namespace":"default": 400 'Request decode failed: json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature'; not stored
+  CHECK: "Partition":"default": 400 'Request decode failed: json: unknown field "Partition"'; not stored
+  CHECK: "Nope":1: 400 'Request decode failed: json: unknown field "Nope"'; not stored
+  CHECK: "id":"x": 400 'Request decode failed: json: unknown field "id"'; not stored
+  CHECK: "Definition":{"Nope":1}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 49, "Datacenter": "unsu-ref", "ModifyIndex": 49, "Node": "n66"}
+      check   [{"CheckID": "c", "CreateIndex": 49, "ModifyIndex": 49, "Name": "c", "Node": "n66", "Status": "critical"}]
+  CHECK: "Definition":{"IntervalDuration":5}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 50, "Datacenter": "unsu-ref", "ModifyIndex": 50, "Node": "n67"}
+      check   [{"CheckID": "c", "CreateIndex": 50, "ModifyIndex": 50, "Name": "c", "Node": "n67", "Status": "critical"}]
+  CHECK: "Definition":{"interval":"10s"}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 51, "Datacenter": "unsu-ref", "ModifyIndex": 51, "Node": "n68"}
+      check   [{"CheckID": "c", "CreateIndex": 51, "Definition": {"Interval": 10000000000}, "ModifyIndex": 51, "Name": "c", "Node": "n68", "Status": "critical"}]
+  CHECK: "Definition":{"tls_skip_verify":true}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 52, "Datacenter": "unsu-ref", "ModifyIndex": 52, "Node": "n69"}
+      check   [{"CheckID": "c", "CreateIndex": 52, "ModifyIndex": 52, "Name": "c", "Node": "n69", "Status": "critical"}]
+  CHECK: "Definition":{"OutputMaxSize":1}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 53, "Datacenter": "unsu-ref", "ModifyIndex": 53, "Node": "n70"}
+      check   [{"CheckID": "c", "CreateIndex": 53, "Definition": {"OutputMaxSize": 1}, "ModifyIndex": 53, "Name": "c", "Node": "n70", "Status": "critical"}]
+  CHECK: "Definition":{"Interval":true}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 54, "Datacenter": "unsu-ref", "ModifyIndex": 54, "Node": "n71"}
+      check   [{"CheckID": "c", "CreateIndex": 54, "ModifyIndex": 54, "Name": "c", "Node": "n71", "Status": "critical"}]
+  CHECK: "Definition":{"Interval":1.5}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 55, "Datacenter": "unsu-ref", "ModifyIndex": 55, "Node": "n72"}
+      check   [{"CheckID": "c", "CreateIndex": 55, "Definition": {"Interval": 1}, "ModifyIndex": 55, "Name": "c", "Node": "n72", "Status": "critical"}]
+  CHECK: "Definition":{"Interval":[]}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 56, "Datacenter": "unsu-ref", "ModifyIndex": 56, "Node": "n73"}
+      check   [{"CheckID": "c", "CreateIndex": 56, "ModifyIndex": 56, "Name": "c", "Node": "n73", "Status": "critical"}]
+  CHECK: "Definition":{"Interval":{},"HTTP":"http://x"}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 57, "Datacenter": "unsu-ref", "ModifyIndex": 57, "Node": "n74"}
+      check   [{"CheckID": "c", "CreateIndex": 57, "Definition": {"HTTP": "http://x"}, "ModifyIndex": 57, "Name": "c", "Node": "n74", "Status": "critical"}]
+  CHECK: "Definition":{"TTL":true,"Timeout":1.5}: 200 'true'
+      node    {"Address": "192.0.2.1", "CreateIndex": 58, "Datacenter": "unsu-ref", "ModifyIndex": 58, "Node": "n75"}
+      check   [{"CheckID": "c", "CreateIndex": 58, "Definition": {"Timeout": 1}, "ModifyIndex": 58, "Name": "c", "Node": "n75", "Status": "critical"}]
+== what CreateIndex and ModifyIndex became
+  a service sent with CreateIndex 1 has CreateIndex of its own write
