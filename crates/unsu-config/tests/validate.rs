@@ -620,6 +620,48 @@ fn http_limits_have_the_documented_defaults() {
     );
 }
 
+// req: AGT-001, KV-001
+#[test]
+fn body_limits_have_the_defaults_of_consul() {
+    // http-api.md §9.14
+    for (hcl, want) in [
+        ("", [524_288; 3]),
+        ("kv_max_value_size = 2000", [524_288, 2000, 2000]),
+        (
+            "kv_max_value_size = 2000\n  txn_max_req_len = 3000",
+            [524_288, 2000, 3000],
+        ),
+        (
+            "http_max_request_body_size = 1000\n  txn_max_req_len = 3000",
+            [1000, 524_288, 3000],
+        ),
+    ] {
+        let loaded = load(&server_hcl(&format!("limits {{\n  {hcl}\n}}"))).unwrap();
+        let l = loaded.config.limits;
+        let got = [
+            l.http_max_request_body_size,
+            l.kv_max_value_size,
+            l.txn_max_req_len,
+        ];
+        assert_eq!(got, want, "{hcl}");
+        assert_eq!(loaded.ignored, [""; 0]);
+    }
+}
+
+// req: AGT-001
+#[test]
+fn a_general_limit_of_zero_refuses_the_start() {
+    // http-api.md §9.14
+    for n in [0, -1] {
+        assert_eq!(
+            err(&server_hcl(&format!(
+                "limits {{\n  http_max_request_body_size = {n}\n}}"
+            ))),
+            format!("limits.http_max_request_body_size must be strictly positive, was: {n}")
+        );
+    }
+}
+
 // req: AGT-001
 #[test]
 fn response_headers_keep_their_case_and_take_strings_only() {

@@ -217,15 +217,19 @@ pub struct Limits {
     /// `https_handshake_timeout`, 5 s. Consul ignores the key and waits 10 s (http-api.md §9.7,
     /// ruling M5-Q12).
     pub https_handshake_timeout: Duration,
+    /// `http_max_request_body_size`, 524288, above 0: the bytes of a body on the routes that the
+    /// next two do not name (http-api.md §9.14).
+    pub http_max_request_body_size: u64,
     /// `rpc_handshake_timeout`, 5 s.
     pub rpc_handshake_timeout: Duration,
     /// `rpc_client_timeout`, 60 s.
     pub rpc_client_timeout: Duration,
     /// `rpc_max_conns_per_client`, 100.
     pub rpc_max_conns_per_client: u32,
-    /// `kv_max_value_size`, 524288 (`server.json` `KVMaxValueSize`).
+    /// `kv_max_value_size`, 524288 (`server.json` `KVMaxValueSize`): the bytes of a KV value.
     pub kv_max_value_size: u64,
-    /// `txn_max_req_len`, 524288 (`server.json` `TxnMaxReqLen`).
+    /// `txn_max_req_len`: the bytes of a transaction's body; `kv_max_value_size` when unset
+    /// (http-api.md §9.14).
     pub txn_max_req_len: u64,
     /// `restore_max_bytes`, `1 << 30` (unsu only).
     pub restore_max_bytes: u64,
@@ -679,6 +683,17 @@ pub(crate) fn build(
     };
     let max_conns = "limits.http_max_conns_per_client";
     let http_max_conns_per_client = narrow(max_conns, t.int(max_conns).unwrap_or(200).max(0))?;
+    let max_body = "limits.http_max_request_body_size";
+    let http_max_request_body_size = match t.int(max_body) {
+        Some(n @ ..=0) => {
+            // http-api.md §9.14
+            return Err(ConfigError::Invalid(format!(
+                "{max_body} must be strictly positive, was: {n}"
+            )));
+        }
+        _ => t.num(max_body, 524_288)?,
+    };
+    let kv_max_value_size = t.num("limits.kv_max_value_size", 524_288)?;
     let raft_multiplier = match t.int("performance.raft_multiplier") {
         None => 5,
         Some(n @ 1..=10) => narrow("performance.raft_multiplier", n)?,
@@ -910,13 +925,14 @@ pub(crate) fn build(
             http_max_conns_per_client,
             https_handshake_timeout: t
                 .positive_dur_or("limits.https_handshake_timeout", Duration::from_secs(5))?,
+            http_max_request_body_size,
             rpc_handshake_timeout: t
                 .positive_dur_or("limits.rpc_handshake_timeout", Duration::from_secs(5))?,
             rpc_client_timeout: t
                 .positive_dur_or("limits.rpc_client_timeout", Duration::from_secs(60))?,
             rpc_max_conns_per_client: t.num("limits.rpc_max_conns_per_client", 100)?,
-            kv_max_value_size: t.num("limits.kv_max_value_size", 524_288)?,
-            txn_max_req_len: t.num("limits.txn_max_req_len", 524_288)?,
+            kv_max_value_size,
+            txn_max_req_len: t.num("limits.txn_max_req_len", kv_max_value_size)?,
             restore_max_bytes: t.num_at_most(
                 "limits.restore_max_bytes",
                 1 << 30,
