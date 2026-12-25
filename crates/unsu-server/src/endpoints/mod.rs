@@ -36,7 +36,7 @@ use unsu_structs::QueryMeta;
 
 use crate::forward::{Leader, Peer};
 use crate::listen::{IpSlot, NoSlot, WriteSlot};
-use crate::offload::{LARGE, offload};
+use crate::offload::{Kind, LARGE, offload};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use operator::{Transfers, autopilot_defaults};
@@ -646,7 +646,7 @@ impl Server {
         &self,
         min_index: u64,
         max_query_time: i64,
-        long: bool,
+        kind: impl Into<Kind>,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64, bool),
     ) -> (T, QueryMeta) {
         let wait = wait_time(max_query_time, &*self.0.rng);
@@ -658,7 +658,7 @@ impl Server {
         };
         let (answer, index) = {
             let _blocking = Counted::new(&self.0.blocking_reads);
-            block(&self.reader(), min_index, wait, long, at_least_1).await
+            block(&self.reader(), min_index, wait, kind, at_least_1).await
         };
         let (known_leader, last_contact) = self.contact_meta();
         // rpc.md §9.16 g: `ConsistencyLevel` "" in every mode; ruling: M4c-Q62.
@@ -668,16 +668,18 @@ impl Server {
 
 impl Server {
     /// [`read`](Self::read) of an answer that can fail, such as a `Filter` that fails while
-    /// matching: a failure answers at once, without the blocking wait (review m1).
+    /// matching: a failure answers at once, without the blocking wait (review m1). `filter` says
+    /// whether there is one.
     async fn read_or_fail<T>(
         &self,
         min_index: u64,
         max_query_time: i64,
-        long: bool,
+        filter: bool,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (Result<T, ErrorReply>, u64),
     ) -> Result<(T, QueryMeta), ErrorReply> {
+        let kind = if filter { Kind::Filter } else { Kind::Short };
         let (answer, meta) = self
-            .read_until(min_index, max_query_time, long, |s, set| {
+            .read_until(min_index, max_query_time, kind, |s, set| {
                 let (answer, index) = run(s, set);
                 let failed = answer.is_err();
                 (answer, index, failed)
@@ -963,6 +965,57 @@ mod tests {
             drop(held);
             for method in [FILTERED[0], Method::KvsList, Method::KvsListKeys] {
                 rpc(&addr(1), method.name(), &body(method, "Node != x")).await?;
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-3, ARC-6
+    #[test]
+    fn waiting_filters_hold_up_no_list() {
+        use std::time::Duration;
+
+        use unsu_structs::{DCSpecificRequest, KeyListRequest, KeyRequest};
+
+        use crate::offload::all_filters;
+        use crate::support::{Cluster, Opts, addr, enc, register, rpc, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let filtered = |min_query_index| {
+                let request = enc(&DCSpecificRequest {
+                    filter: "Node != x".into(),
+                    min_query_index,
+                    ..DCSpecificRequest::default()
+                });
+                let method = Method::CatalogListNodes.name();
+                tokio::spawn(async move { rpc(&addr(1), method, &request).await })
+            };
+            // This one waits for a change, its filter compiled already; the others for a place.
+            let mut waiting = vec![filtered(1)];
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let held = all_filters().await;
+            waiting.extend((0..6).map(|_| filtered(0)));
+            c.propose(&[1], register("n1")).await?;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            // ruling: M5-Q40
+            for (method, request) in [
+                (Method::KvsListKeys, enc(&KeyListRequest::default())),
+                (Method::KvsList, enc(&KeyRequest::default())),
+                (Method::CatalogListNodes, enc(&DCSpecificRequest::default())),
+            ] {
+                let at = addr(1);
+                let call = rpc(&at, method.name(), &request);
+                tokio::time::timeout(Duration::from_secs(1), call).await??;
+            }
+            assert!(waiting.iter().all(|w| !w.is_finished()));
+            drop(held);
+            for w in waiting {
+                w.await??;
             }
             Ok(())
         });

@@ -14,7 +14,7 @@ use unsu_structs::{
     PreparedQueryExecuteResponse, PreparedQueryExplainResponse, QueryMeta,
 };
 
-use crate::offload::offload;
+use crate::offload::{Kind, offload};
 
 /// `rpc.md` §9.5, `http-api.md` §3.4.1: the wait without `MaxQueryTime`, and its cap.
 const DEFAULT_WAIT: u64 = 300_000_000_000;
@@ -73,7 +73,7 @@ fn clamped(max_query_time: i64) -> u64 {
 /// The wait keeps only the snapshot's index and restore mark, never the snapshot: a snapshot
 /// pins its whole store version, every value later writes replaced (final review I3).
 ///
-/// Each run of a `long` read, and each rerun of one whose last run took [`LONG_RUN`], goes
+/// Each run of a read of a long `kind`, and each rerun of one whose last run took [`LONG_RUN`], goes
 /// [off the runtime's threads](offload). A rerun may have to [pause](PAUSE) first, so the first
 /// change after a quiet time is answered at once, and many in a row together. The read's time and a
 /// restore end the pause and the wait for a permit as they end the wait for a change: with the
@@ -82,10 +82,10 @@ pub(crate) async fn block<T>(
     reader: &Reader,
     min_index: u64,
     wait: Duration,
-    long: bool,
+    kind: impl Into<Kind>,
     mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64, bool),
 ) -> (T, u64) {
-    let deadline = Instant::now() + wait;
+    let (deadline, kind) = (Instant::now() + wait, kind.into());
     let mut once = || {
         let start = Instant::now();
         let snapshot = reader.snapshot();
@@ -102,20 +102,24 @@ pub(crate) async fn block<T>(
             ended: Instant::now(),
         }
     };
-    let mut last = offload(long, &mut once).await;
+    let mut last = offload(kind, &mut once).await;
     while min_index > 0 && !last.at_once && last.reported <= min_index {
         let restored_at = last.restored_at;
         let rerun = async {
             reader.watch(&last.set, last.index).await;
             let next = last.ended + (last.took * PAUSE).min(PAUSE_MAX);
-            let long = long || last.took >= LONG_RUN;
+            let kind = if kind == Kind::Short {
+                (last.took >= LONG_RUN).into()
+            } else {
+                kind
+            };
             let run = async {
                 // A sleep that is over still takes up to 1 ms.
                 if next > Instant::now() {
                     tokio::time::sleep_until(next).await;
                 }
                 // In the closure, so that the old answer is dropped there too.
-                offload(long, || {
+                offload(kind, || {
                     let ran = once();
                     if ran.restored_at != last.restored_at {
                         return true;

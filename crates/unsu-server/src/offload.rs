@@ -11,9 +11,14 @@ pub const LARGE: usize = 64 << 10;
 /// How much long work runs at once in the process (unsu value).
 static PERMITS: Semaphore = Semaphore::const_new(4);
 
+/// How many filters are compiled or evaluated at once in the process (unsu value). One can take
+/// seconds, so they wait for each other here and leave two of the four permits to other work.
+static FILTERS: Semaphore = Semaphore::const_new(2);
+
 /// The right to do long work: one of four permits, given back when it is dropped. Its holder waits
-/// for nothing: not for another one, a client, a leader or a change. The default is none, for
-/// short work.
+/// for nothing: not for another one, a place among the filters, a client, a leader or a change. So
+/// whoever has a place among the filters gets a permit at last, and the two cannot wait for each
+/// other. The default is none, for short work.
 #[derive(Default)]
 pub struct Permit(Option<SemaphorePermit<'static>>);
 
@@ -50,10 +55,32 @@ impl Permit {
     }
 }
 
-/// Runs `work` with a [`Permit`] if it is `long`. The permit goes when `work` ends or panics, and
+/// What a piece of work is; `true` is [`Kind::Long`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Short,
+    Long,
+    /// Long work that compiles or evaluates the filter of a client.
+    Filter,
+}
+
+impl From<bool> for Kind {
+    fn from(long: bool) -> Self {
+        if long { Self::Long } else { Self::Short }
+    }
+}
+
+/// Runs `work` with a [`Permit`] unless it is short; a filter first takes its place among the
+/// filters, never the other way round (ruling M5-Q40). Both go when `work` ends or panics, and
 /// `work` does not run when the future is dropped before.
-pub(crate) async fn offload<T>(long: bool, work: impl FnOnce() -> T) -> T {
-    Permit::acquire(long).await.run(work)
+pub(crate) async fn offload<T>(kind: impl Into<Kind>, work: impl FnOnce() -> T) -> T {
+    let kind = kind.into();
+    let _place = if kind == Kind::Filter {
+        FILTERS.acquire().await.ok()
+    } else {
+        None
+    };
+    Permit::acquire(kind != Kind::Short).await.run(work)
 }
 
 /// All four permits: long work waits until they are dropped.
@@ -62,9 +89,15 @@ pub(crate) async fn all_permits() -> SemaphorePermit<'static> {
     PERMITS.acquire_many(4).await.unwrap()
 }
 
+/// Both places of the filters: another filter waits until they are dropped.
+#[cfg(test)]
+pub(crate) async fn all_filters() -> SemaphorePermit<'static> {
+    FILTERS.acquire_many(2).await.unwrap()
+}
+
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::thread::sleep;
     use std::time::{Duration, Instant};
 
@@ -99,6 +132,39 @@ mod tests {
             w.await.unwrap();
         }
         assert_eq!(MOST.load(SeqCst), 4);
+    }
+
+    // req: ARC-3, ARC-6
+    #[tokio::test(flavor = "multi_thread")]
+    async fn slow_filters_leave_two_permits_to_the_rest() {
+        static RUNNING: AtomicUsize = AtomicUsize::new(0);
+        static GO: AtomicBool = AtomicBool::new(false);
+        let begin = Instant::now();
+        let filters: Vec<_> = (0..8)
+            .map(|_| {
+                tokio::spawn(offload(Kind::Filter, move || {
+                    RUNNING.fetch_add(1, SeqCst);
+                    while !GO.load(SeqCst) && begin.elapsed() < 50 * SOME {
+                        sleep(Duration::from_millis(1));
+                    }
+                }))
+            })
+            .collect();
+        while RUNNING.load(SeqCst) < 2 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        // Two run and six wait.
+        for _ in 0..8 {
+            let list = tokio::time::timeout(10 * SOME, offload(true, || 7));
+            assert_eq!(list.await, Ok(7));
+        }
+        assert_eq!(RUNNING.load(SeqCst), 2);
+        // Those that wait for a permit take their turn among the lists.
+        GO.store(true, SeqCst);
+        for f in filters {
+            f.await.unwrap();
+        }
+        assert_eq!(RUNNING.load(SeqCst), 8);
     }
 
     // req: ARC-3, ARC-6

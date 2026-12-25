@@ -263,9 +263,9 @@ impl Server {
     /// table `Nodes` (`http-api.md` §3.4.2 run W3).
     pub(super) async fn catalog_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<Node>(&r.filter).await?;
-        let long = filter.is_some();
+        let filtered = filter.is_some();
         let (nodes, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 set.table(Table::Nodes);
                 let found = s
                     .nodes()
@@ -296,9 +296,9 @@ impl Server {
     /// order of `Data::services`; index and watch table `Services`.
     pub(super) async fn catalog_list_services(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<ServiceNode>(&r.filter).await?;
-        let long = filter.is_some();
+        let filtered = filter.is_some();
         let (services, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 set.table(Table::Services);
                 let index = s.table_index_for(&[Table::Services]);
                 (union(s, r, filter.as_ref()), index)
@@ -319,9 +319,9 @@ impl Server {
     pub(super) async fn catalog_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
         let item = |(n, svc): &(Arc<Node>, Arc<NodeService>)| service_node(n, svc);
         let filter = compile::<ServiceNode>(&r.filter).await?;
-        let long = filter.is_some();
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 let rows = instances(s, r, set).into_iter();
                 let rows = rows.map(|(n, svc)| (Arc::clone(n), Arc::clone(svc)));
                 let found = listed(s, rows, item, filter.as_ref(), &r.source.node, |x| {
@@ -343,9 +343,9 @@ impl Server {
     /// The node and its services as a map by ID; nil for an unknown node.
     pub(super) async fn catalog_node_services(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<NodeService>(&r.filter).await?;
-        let long = filter.is_some();
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 let index = watch_node(s, &r.node, set);
                 (node_services(s, &r.node, filter.as_ref()), index)
             })
@@ -375,9 +375,9 @@ impl Server {
     /// The node and its services as a list.
     pub(super) async fn catalog_node_service_list(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<NodeService>(&r.filter).await?;
-        let long = filter.is_some();
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 let index = watch_node(s, &r.node, set);
                 let found = node_services(s, &r.node, filter.as_ref());
                 (found, index)

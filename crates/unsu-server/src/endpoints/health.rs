@@ -67,9 +67,9 @@ impl Server {
     /// The checks of `Node`, by check ID; `NodeMetaFilters` is ignored (rpc.md §9.17 t).
     pub(super) async fn health_node_checks(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<HealthCheck>(&r.filter).await?;
-        let long = filter.is_some();
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 let index = checks_index(s, set);
                 let checks = s.node_checks(&r.node).cloned();
                 (
@@ -84,9 +84,9 @@ impl Server {
     /// The checks of the instances of `ServiceName`, by node, service ID, then check ID.
     pub(super) async fn health_service_checks(&self, r: &ServiceSpecificRequest) -> Reply {
         let filter = compile::<HealthCheck>(&r.filter).await?;
-        let long = filter.is_some();
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 let index = checks_index(s, set);
                 // ruling: M4c-Q127: nil for the mesh and peering options.
                 let unsupported = r.connect || r.ingress || !r.peer_name.is_empty();
@@ -108,9 +108,9 @@ impl Server {
     /// nil, rpc.md §9.17 t).
     pub(super) async fn health_checks_in_state(&self, r: &ChecksInStateRequest) -> Reply {
         let filter = compile::<HealthCheck>(&r.filter).await?;
-        let long = filter.is_some();
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 let index = checks_index(s, set);
                 let checks = s
                     .checks_in_state(&r.state)
@@ -128,9 +128,9 @@ impl Server {
     /// and the service's (`http-api.md` §4.4); index `service_index`.
     pub(super) async fn health_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
         let filter = compile::<CheckServiceNode>(&r.filter).await?;
-        let long = filter.is_some();
+        let filtered = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, filtered, |s, set| {
                 let entries = instances(s, r, set).into_iter().filter_map(|(node, svc)| {
                     let checks: Vec<_> = s.instance_checks(&node.node, &svc.id).cloned().collect();
                     health_kept(r.health_filter_type, &checks)

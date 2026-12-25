@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::time::Instant;
 
-use crate::offload::offload;
+use crate::offload::{Kind, offload};
 
 /// rpc.md §9.17 s: the prefix of every refusal.
 const EVALUATOR: &str = "Failed to create boolean expression evaluator: ";
@@ -60,7 +60,12 @@ fn terms(expr: &Expr) -> Vec<(&[String], Op)> {
 pub(super) async fn compile<T: DeserializeOwned>(
     filter: &str,
 ) -> Result<Option<Filter>, ErrorReply> {
-    offload(!filter.is_empty(), || parse::<T>(filter)).await
+    let kind = if filter.is_empty() {
+        Kind::Short
+    } else {
+        Kind::Filter
+    };
+    offload(kind, || parse::<T>(filter)).await
 }
 
 /// `filter` for items of type `T`; `None` for `""`. One over [`FILTER_MAX_BYTES`] is refused unread
