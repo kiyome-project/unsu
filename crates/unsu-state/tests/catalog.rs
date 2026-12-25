@@ -452,7 +452,9 @@ fn one_registration_copies_64_mib_into_checks() {
     };
     let snap = register(&mut store, 3, &last);
     assert_eq!(snap.node_checks("n1").count(), 65);
-    assert!(**rebuilt(&snap).snapshot() == **snap);
+    // Not `assert_eq!`, which would print both.
+    let same = **rebuilt(&snap).snapshot() == **snap;
+    assert!(same);
 }
 
 /// Node checks: their IDs and statuses.
