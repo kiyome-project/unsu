@@ -203,10 +203,10 @@ fn kv_keys_follow_the_recording() {
         // Not §9.3's answer, which takes a `#` as it is: `http::Uri` ends the path there.
         assert_eq!(get(&host.app, "/v1/kv/a#b?raw").await.json()[0]["Key"], "a");
     });
-    // Not §9.3's answer either, which takes both as they are: `http::Uri` refuses them, so such a
-    // request never reaches the router.
-    for sent in ["/v1/kv/a<b", "/v1/kv/a>b"] {
-        assert!(sent.parse::<Uri>().is_err(), "{sent}");
+    // Not §9.3's answers either, which takes these as they are: `http::Uri` refuses them, so such
+    // a request never reaches the router.
+    for sent in [&b"/v1/kv/a<b"[..], b"/v1/kv/a>b", b"/v1/kv/\xff"] {
+        assert!(Uri::try_from(sent).is_err(), "{}", sent.escape_ascii());
     }
 }
 
