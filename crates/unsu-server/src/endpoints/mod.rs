@@ -14,12 +14,13 @@ mod read;
 mod session;
 mod txn;
 
+use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kiyome_codec::Options;
-use kiyome_rpc::{Body, CallError, ChargedReply, ErrorReply, HeldReply, ReadError};
+use kiyome_rpc::{Body, CallError, ChargedReply, ErrorReply, HeldReply, ReadError, Reply};
 use kiyome_state::WatchSet;
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -35,6 +36,7 @@ use unsu_structs::QueryMeta;
 
 use crate::forward::{Leader, Peer};
 use crate::listen::{IpSlot, NoSlot, WriteSlot};
+use crate::offload::{LARGE, offload};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use operator::{Transfers, autopilot_defaults};
@@ -545,7 +547,7 @@ impl Server {
             Request::SessionGet(r) => Ok(self.session_get(r).await?),
             Request::SessionList(r) => Ok(self.session_list(r).await?),
             Request::SessionNodeSessions(r) => Ok(self.node_sessions(r).await?),
-            Request::SessionRenew(r) => Ok(self.session_renew(r)?),
+            Request::SessionRenew(r) => Ok(self.session_renew(r).await?),
             Request::SessionApply(r) => self.session_apply((**r).clone()).await,
             Request::TxnApply(r) => self.txn_apply(r).await,
             Request::CoordinateUpdate(r) => self.coordinate_update(r).await,
@@ -574,14 +576,16 @@ impl Server {
     }
 
     /// Runs a read with the blocking of `min_index` and `max_query_time` (ruling M4c-Q58),
-    /// and gives its answer with the query meta.
+    /// and gives its answer with the query meta. Each run of a `long` one goes off the runtime's
+    /// threads ([`block`]).
     async fn read<T>(
         &self,
         min_index: u64,
         max_query_time: i64,
+        long: bool,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64),
     ) -> (T, QueryMeta) {
-        self.read_until(min_index, max_query_time, |s, set| {
+        self.read_until(min_index, max_query_time, long, |s, set| {
             let (answer, index) = run(s, set);
             (answer, index, false)
         })
@@ -593,6 +597,7 @@ impl Server {
         &self,
         min_index: u64,
         max_query_time: i64,
+        long: bool,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64, bool),
     ) -> (T, QueryMeta) {
         let wait = wait_time(max_query_time, &*self.0.rng);
@@ -604,7 +609,7 @@ impl Server {
         };
         let (answer, index) = {
             let _blocking = Counted::new(&self.0.blocking_reads);
-            block(&self.reader(), min_index, wait, at_least_1).await
+            block(&self.reader(), min_index, wait, long, at_least_1).await
         };
         let (known_leader, last_contact) = self.contact_meta();
         // rpc.md §9.16 g: `ConsistencyLevel` "" in every mode; ruling: M4c-Q62.
@@ -619,10 +624,11 @@ impl Server {
         &self,
         min_index: u64,
         max_query_time: i64,
+        long: bool,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (Result<T, ErrorReply>, u64),
     ) -> Result<(T, QueryMeta), ErrorReply> {
         let (answer, meta) = self
-            .read_until(min_index, max_query_time, |s, set| {
+            .read_until(min_index, max_query_time, long, |s, set| {
                 let (answer, index) = run(s, set);
                 let failed = answer.is_err();
                 (answer, index, failed)
@@ -661,6 +667,28 @@ pub(crate) fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<
         .map_err(|e| ErrorReply::from(e.to_string()))?;
     entry.extend(body);
     Ok(entry)
+}
+
+/// `method`'s reply body; a large one is encoded off the runtime's threads (ruling M5-Q40).
+async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
+    offload(is_large(&reply), move || encode_reply(method, &reply)).await
+}
+
+/// Whether `reply` has [`LARGE`] bytes, as JSON, of which no more than those are made.
+fn is_large(reply: &impl Serialize) -> bool {
+    struct Room(usize);
+    impl io::Write for Room {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let left = self.0.checked_sub(bytes.len());
+            self.0 = left.ok_or(io::ErrorKind::WriteZero)?;
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    serde_json::to_writer(Room(LARGE), reply).is_err()
 }
 
 /// A failed proposal, answered with `prefix` (ruling M4c-Q65) unless [`handle`] routes it
@@ -751,6 +779,115 @@ mod tests {
         assert_eq!(Arc::strong_count(&slot), 1);
         // No slot, no charge.
         assert_eq!(holding::<()>(Body::new(vec![1]), None).charged(), 0);
+    }
+
+    // req: ARC-3
+    #[tokio::test(start_paused = true)]
+    async fn a_large_reply_waits_for_a_permit() {
+        use std::time::Duration;
+
+        use crate::offload::all_permits;
+
+        // ruling: M5-Q40
+        let _held = all_permits().await;
+        for (len, waits) in [(LARGE - 2, false), (LARGE - 1, true)] {
+            // Two bytes are the quotes.
+            let reply = encode(Method::CatalogListNodes, "x".repeat(len));
+            let done = tokio::time::timeout(Duration::from_secs(1), reply).await;
+            assert_eq!(done.is_err(), waits, "{len}");
+        }
+    }
+
+    // req: ARC-3, WIRE-004
+    #[test]
+    fn filtered_reads_and_kv_lists_wait_for_a_permit() {
+        use std::time::Duration;
+
+        use unsu_structs::{
+            ChecksInStateRequest, DCSpecificRequest, KeyListRequest, KeyRequest,
+            NodeSpecificRequest, ServiceSpecificRequest,
+        };
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        const FILTERED: [Method; 9] = [
+            Method::CatalogListNodes,
+            Method::CatalogListServices,
+            Method::CatalogServiceNodes,
+            Method::CatalogNodeServices,
+            Method::CatalogNodeServiceList,
+            Method::HealthNodeChecks,
+            Method::HealthServiceChecks,
+            Method::HealthServiceNodes,
+            Method::HealthChecksInState,
+        ];
+
+        fn body(method: Method, filter: &str) -> Vec<u8> {
+            // `NodeService` names no node.
+            let services = [Method::CatalogNodeServices, Method::CatalogNodeServiceList];
+            let filter = match services.contains(&method) {
+                true => filter.replace("Node", "ID"),
+                false => filter.to_owned(),
+            };
+            match method {
+                Method::CatalogListNodes | Method::CatalogListServices => enc(&DCSpecificRequest {
+                    filter,
+                    ..DCSpecificRequest::default()
+                }),
+                Method::CatalogServiceNodes
+                | Method::HealthServiceChecks
+                | Method::HealthServiceNodes => enc(&ServiceSpecificRequest {
+                    service_name: "web".into(),
+                    filter,
+                    ..ServiceSpecificRequest::default()
+                }),
+                Method::HealthChecksInState => enc(&ChecksInStateRequest {
+                    state: "any".into(),
+                    filter,
+                    ..ChecksInStateRequest::default()
+                }),
+                Method::KvsGet | Method::KvsList => enc(&KeyRequest {
+                    key: "a".into(),
+                    ..KeyRequest::default()
+                }),
+                Method::KvsListKeys => enc(&KeyListRequest::default()),
+                _ => enc(&NodeSpecificRequest {
+                    node: "n1".into(),
+                    filter,
+                    ..NodeSpecificRequest::default()
+                }),
+            }
+        }
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            // ruling: M5-Q40
+            let held = all_permits().await;
+            let filtered = FILTERED.map(|m| (m, "Node != x", true));
+            let plain = FILTERED.map(|m| (m, "", false));
+            let kv = [
+                (Method::KvsGet, "", false),
+                (Method::KvsList, "", true),
+                (Method::KvsListKeys, "", true),
+            ];
+            for (method, filter, waits) in filtered.into_iter().chain(plain).chain(kv) {
+                let request = body(method, filter);
+                let at = addr(1);
+                let call = rpc(&at, method.name(), &request);
+                let done = tokio::time::timeout(Duration::from_secs(2), call).await;
+                assert_eq!(done.is_err(), waits, "{} {filter}", method.name());
+            }
+            drop(held);
+            for method in [FILTERED[0], Method::KvsList, Method::KvsListKeys] {
+                rpc(&addr(1), method.name(), &body(method, "Node != x")).await?;
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     // req: FSM-2

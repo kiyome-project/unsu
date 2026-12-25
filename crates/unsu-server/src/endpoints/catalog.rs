@@ -24,7 +24,7 @@ use unsu_structs::{
 use super::filter::{compile, keep};
 use super::near::by_distance;
 use super::read::not_modified;
-use super::{Served, WithMeta as _, entry, refused, unexpected};
+use super::{Served, WithMeta as _, encode, entry, refused, unexpected};
 use crate::Server;
 
 /// A service-node entry (`http-api.md` §4.3): the node's fields and the `Service*` fields of
@@ -260,8 +260,9 @@ impl Server {
     /// table `Nodes` (`http-api.md` §3.4.2 run W3).
     pub(super) async fn catalog_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<Node>(&r.filter)?;
+        let long = filter.is_some();
         let (nodes, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
                 set.table(Table::Nodes);
                 let found = s
                     .nodes()
@@ -280,15 +281,16 @@ impl Server {
             nodes,
             ..IndexedNodes::default()
         };
-        encode_reply(Method::CatalogListNodes, &reply.with_meta(&meta))
+        encode(Method::CatalogListNodes, reply.with_meta(&meta)).await
     }
 
     /// Each service name with the union of its kept instances' tags, first seen first, in the
     /// order of `Data::services`; index and watch table `Services`.
     pub(super) async fn catalog_list_services(&self, r: &DCSpecificRequest) -> Reply {
         let filter = compile::<ServiceNode>(&r.filter)?;
+        let long = filter.is_some();
         let (services, mut meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
                 set.table(Table::Services);
                 let index = s.table_index_for(&[Table::Services]);
                 (union(s, r, filter.as_ref()), index)
@@ -302,14 +304,15 @@ impl Server {
             services,
             ..IndexedServices::default()
         };
-        encode_reply(Method::CatalogListServices, &reply.with_meta(&meta))
+        encode(Method::CatalogListServices, reply.with_meta(&meta)).await
     }
 
     /// The instances of `ServiceName` as service-node entries; index `service_index`.
     pub(super) async fn catalog_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
         let filter = compile::<ServiceNode>(&r.filter)?;
+        let long = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
                 let entries = instances(s, r, set)
                     .into_iter()
                     .map(|(n, svc)| service_node(n, svc));
@@ -321,14 +324,15 @@ impl Server {
             service_nodes: found,
             ..IndexedServiceNodes::default()
         };
-        encode_reply(Method::CatalogServiceNodes, &reply.with_meta(&meta))
+        encode(Method::CatalogServiceNodes, reply.with_meta(&meta)).await
     }
 
     /// The node and its services as a map by ID; nil for an unknown node.
     pub(super) async fn catalog_node_services(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<NodeService>(&r.filter)?;
+        let long = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
                 let index = watch_node(s, &r.node, set);
                 let found = node_services(s, &r.node, filter.as_ref()).map(|o| {
                     o.map(|l| NodeServices {
@@ -345,14 +349,15 @@ impl Server {
             node_services: found.map(Box::new),
             ..IndexedNodeServices::default()
         };
-        encode_reply(Method::CatalogNodeServices, &reply.with_meta(&meta))
+        encode(Method::CatalogNodeServices, reply.with_meta(&meta)).await
     }
 
     /// The node and its services as a list.
     pub(super) async fn catalog_node_service_list(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<NodeService>(&r.filter)?;
+        let long = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
                 let index = watch_node(s, &r.node, set);
                 let found = node_services(s, &r.node, filter.as_ref());
                 (found, index)
@@ -362,7 +367,7 @@ impl Server {
             node_services: found.unwrap_or_default(),
             ..IndexedNodeServiceList::default()
         };
-        encode_reply(Method::CatalogNodeServiceList, &reply.with_meta(&meta))
+        encode(Method::CatalogNodeServiceList, reply.with_meta(&meta)).await
     }
 }
 

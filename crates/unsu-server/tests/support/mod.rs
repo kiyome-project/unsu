@@ -20,7 +20,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use kiyome_codec::Options;
@@ -950,6 +950,15 @@ pub async fn within(limit: Duration, what: &str, mut cond: impl FnMut() -> bool)
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     Err(format!("not within {limit:?}: {what}").into())
+}
+
+/// Moves a paused clock on by `d`, from code that cannot wait: work that takes `d`.
+pub fn pass_time(d: Duration) {
+    let mut advance = Box::pin(tokio::time::advance(d));
+    // The first poll moves the clock.
+    let _ = advance
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()));
 }
 
 /// Sleeps until `t` into the simulation.

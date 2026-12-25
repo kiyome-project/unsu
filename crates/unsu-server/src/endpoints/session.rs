@@ -17,7 +17,7 @@ use unsu_structs::{
 };
 
 use super::read::query_meta;
-use super::{APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
+use super::{APPLY_FAILED, Served, WithMeta as _, encode, entry, failed, refused, unexpected};
 use crate::Server;
 
 /// The session TTL bounds without `session_ttl_min` (`server.md` §6.1).
@@ -54,41 +54,41 @@ impl Server {
     /// One session; `Sessions` nil when unknown (`rpc.md` §3.1).
     pub(super) async fn session_get(&self, r: &SessionSpecificRequest) -> Reply {
         let (sessions, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::Sessions);
                 listed(s, s.session(session_id(r)).into_iter())
             })
             .await;
-        reply(Method::SessionGet, sessions, &meta)
+        reply(Method::SessionGet, sessions, &meta).await
     }
 
     /// Every session, by ID.
     pub(super) async fn session_list(&self, r: &SessionSpecificRequest) -> Reply {
         let (sessions, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::Sessions);
                 listed(s, s.sessions())
             })
             .await;
-        reply(Method::SessionList, sessions, &meta)
+        reply(Method::SessionList, sessions, &meta).await
     }
 
     /// The sessions of `Node`, by ID.
     pub(super) async fn node_sessions(&self, r: &NodeSpecificRequest) -> Reply {
         let (sessions, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::Sessions);
                 listed(s, s.node_sessions(&r.node))
             })
             .await;
-        reply(Method::SessionNodeSessions, sessions, &meta)
+        reply(Method::SessionNodeSessions, sessions, &meta).await
     }
 
     /// The session from the leader's state (followers forward the call like a write), with
     /// `KnownLeader` false and `LastContact` 0 in every mode (ruling M4c-Q67, `rpc.md` §9.16 g).
     /// A renew writes nothing; on the leader it restarts the session's timer, and only for a
     /// session the state holds (ruling M4d-Q49).
-    pub(super) fn session_renew(&self, r: &SessionSpecificRequest) -> Reply {
+    pub(super) async fn session_renew(&self, r: &SessionSpecificRequest) -> Reply {
         let s = self.reader().snapshot();
         let found = s.session(session_id(r));
         if let Some(x) = found {
@@ -102,6 +102,7 @@ impl Server {
             // ruling: M4c-Q57 (amended): at least 1.
             &query_meta(index.max(1), false, 0, ""),
         )
+        .await
     }
 
     /// Creates a session under a new ID and answers the ID, or destroys one and answers `""`.
@@ -179,10 +180,10 @@ fn answer(applied: Applied) -> Reply {
     }
 }
 
-fn reply(method: Method, sessions: Option<Vec<Session>>, meta: &QueryMeta) -> Reply {
+async fn reply(method: Method, sessions: Option<Vec<Session>>, meta: &QueryMeta) -> Reply {
     let reply = IndexedSessions {
         sessions,
         ..IndexedSessions::default()
     };
-    encode_reply(method, &reply.with_meta(meta))
+    encode(method, reply.with_meta(meta)).await
 }

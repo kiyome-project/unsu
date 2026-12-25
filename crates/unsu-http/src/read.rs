@@ -91,7 +91,8 @@ macro_rules! query_options {
 }
 pub(crate) use query_options;
 
-/// Runs the read; `build` makes the request from the parameters it is given.
+/// Runs the read; `build` makes the request from the parameters it is given. Gives the headers, the
+/// reply and its size.
 ///
 /// # Errors
 /// The server's error text as a 500 (ruling M5-Q17), with the headers of `kind`.
@@ -101,7 +102,7 @@ pub(crate) async fn read<T: Indexed>(
     p: &ReadParams,
     kind: Kind,
     build: impl Fn(&ReadParams) -> Request,
-) -> Result<(HeaderMap, T), Response> {
+) -> Result<(HeaderMap, T, usize), Response> {
     let mut p = p.clone();
     let grouped = matches!(kind, Kind::Catalog | Kind::Service);
     let discovery = api.config.discovery_max_stale;
@@ -117,7 +118,7 @@ pub(crate) async fn read<T: Indexed>(
         (false, false) => "leader",
     };
 
-    let call = |p: &ReadParams| api.server.call::<T>(build(p), conn.client());
+    let call = |p: &ReadParams| api.ask::<T>(build(p), conn, |e| failed(kind, e));
     let first = call(&p);
     let first = if p.index > 0 {
         tokio::select! {
@@ -132,7 +133,7 @@ pub(crate) async fn read<T: Indexed>(
     } else {
         first.await
     };
-    let mut reply = first.map_err(|e| failed(kind, e))?;
+    let (mut reply, mut size) = first?;
     let age = reply.meta();
     // ruling: M5-Q9: without a leader since its start, a server does not know the age.
     let unknown = age.last_contact == 0 && !age.known_leader;
@@ -143,7 +144,7 @@ pub(crate) async fn read<T: Indexed>(
         p.index = 0;
         p.stale = false;
         p.max_stale = None;
-        reply = call(&p).await.map_err(|e| failed(kind, e))?;
+        (reply, size) = call(&p).await?;
         // http-api.md §9.10: `health/service` still says `stale`.
         if kind == Kind::Catalog {
             consistency = "leader";
@@ -164,7 +165,7 @@ pub(crate) async fn read<T: Indexed>(
         let name = HeaderName::from_static("x-consul-effective-consistency");
         headers.insert(name, HeaderValue::from_static(consistency));
     }
-    Ok((headers, reply))
+    Ok((headers, reply, size))
 }
 
 /// The contact age, in nanoseconds, above which an answer is read again from the leader

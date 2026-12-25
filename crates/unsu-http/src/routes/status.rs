@@ -50,5 +50,6 @@ async fn answer<T: Serialize + DeserializeOwned>(
         datacenter: p.dc,
         ..DCSpecificRequest::default()
     }));
-    Ok(json(&api.call::<T>(request, conn).await?))
+    let (answer, size) = api.call::<T>(request, conn).await?;
+    Ok(json(answer, size).await)
 }

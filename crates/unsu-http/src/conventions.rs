@@ -18,16 +18,22 @@ use serde::Serialize;
 use serde_json::ser::{CompactFormatter, Formatter, Serializer};
 use tokio::sync::Semaphore;
 use unsu_config::{Config, HttpConfig};
+use unsu_server::{LARGE, offload};
 
 use crate::Api;
 use crate::params::{Query, decode};
 
-/// 200 with `body` as JSON (http-api.md §3.1).
-pub(crate) fn json<T: Serialize>(body: &T) -> Response {
-    let mut out = Vec::new();
-    let mut encoder = Serializer::with_formatter(&mut out, Numbers);
-    match body.serialize(&mut encoder) {
-        Ok(()) => ([(header::CONTENT_TYPE, "application/json")], out).into_response(),
+/// 200 with `body` as JSON (http-api.md §3.1); that of a large reply, of `size` bytes, is made off
+/// the runtime's threads (ruling M5-Q40).
+pub(crate) async fn json<T: Serialize>(body: T, size: usize) -> Response {
+    // Dropped there too.
+    let encoded = offload(size >= LARGE, move || {
+        let mut out = Vec::new();
+        let mut encoder = Serializer::with_formatter(&mut out, Numbers);
+        body.serialize(&mut encoder).map(|()| out)
+    });
+    match encoded.await {
+        Ok(out) => ([(header::CONTENT_TYPE, "application/json")], out).into_response(),
         // unsu text
         Err(_) => text(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -331,10 +337,9 @@ fn refuse_enterprise(path: &str, query: &Query) -> Result<(), Response> {
 
 /// The shortest body that is compressed (http-api.md §9.2).
 const GZIP_FROM: usize = 1_400;
-/// Longer bodies are encoded off the runtime's threads (ARC-3; unsu value).
-const INLINE_MAX: usize = 64 << 10;
-/// How many bodies are encoded there at once. A job goes on when its client is gone, so without
-/// a limit abandoned requests would pile up jobs, each with its body (unsu value).
+/// How many [`LARGE`] bodies are compressed at once, each in a job off the runtime's threads
+/// (ARC-3). A job goes on when its client is gone, so without a limit abandoned requests would pile
+/// up jobs, each with its body (unsu value).
 static ENCODERS: Semaphore = Semaphore::const_new(4);
 
 /// `?pretty` for JSON, then gzip (http-api.md §3.1, §9.2), for a body that is held in memory;
@@ -347,46 +352,39 @@ async fn finish(res: Response, pretty: bool, gzip: bool) -> Response {
     if !in_memory || !(pretty || gzip) {
         return Response::from_parts(parts, body);
     }
-    let Ok(plain) = to_bytes(body, usize::MAX).await else {
+    let Ok(mut body) = to_bytes(body, usize::MAX).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let (body, zipped) = if plain.len() > INLINE_MAX {
-        let sent = plain.clone();
-        let job = async {
-            let slot = ENCODERS.acquire().await.ok()?;
+    if pretty {
+        // ruling: M5-Q31
+        let max = 8 * body.len() + 65_536;
+        body = offload(body.len() > LARGE, move || {
+            indent(&body, max).map_or(body, Bytes::from)
+        })
+        .await;
+    }
+    let mut zipped = None;
+    if gzip && body.len() > LARGE {
+        let plain = body.clone();
+        if let Ok(slot) = ENCODERS.acquire().await {
             let job = tokio::task::spawn_blocking(move || {
                 let _slot = slot;
-                encode(plain, pretty, gzip)
+                Coding::Gzip.encode(&plain).ok()
             });
-            job.await.ok()
-        };
-        job.await.unwrap_or((sent, false))
-    } else {
-        encode(plain, pretty, gzip)
-    };
-    if zipped {
+            zipped = job.await.ok().flatten();
+        }
+    } else if gzip && body.len() >= GZIP_FROM {
+        zipped = Coding::Gzip.encode(&body).ok();
+    }
+    if let Some(zipped) = zipped {
         let gzip = HeaderValue::from_static(Coding::Gzip.name());
         parts.headers.insert(header::CONTENT_ENCODING, gzip);
+        body = zipped.into();
     }
     parts
         .headers
         .insert(header::CONTENT_LENGTH, body.len().into());
     Response::from_parts(parts, body.into())
-}
-
-/// The body to send, and whether it is compressed.
-fn encode(plain: Bytes, pretty: bool, gzip: bool) -> (Bytes, bool) {
-    // ruling: M5-Q31
-    let max = 8 * plain.len() + 65_536;
-    let indented = pretty.then(|| indent(&plain, max)).flatten();
-    let body = indented.map_or(plain, Bytes::from);
-    if gzip
-        && body.len() >= GZIP_FROM
-        && let Ok(zipped) = Coding::Gzip.encode(&body)
-    {
-        return (zipped.into(), true);
-    }
-    (body, false)
 }
 
 /// Whether the first `Accept-Encoding` line names `gzip` with a `q` above 0; an unreadable `q`
@@ -420,14 +418,18 @@ mod tests {
     // req: API-002
     #[tokio::test]
     async fn floats_are_written_as_recorded() {
-        let res = json(&[0.0, 1.0, 1.5, 0.0001, -0.25, 0.1 + 0.2, 1e300, f64::NAN]);
+        let res = json(
+            [0.0, 1.0, 1.5, 0.0001, -0.25, 0.1 + 0.2, 1e300, f64::NAN],
+            0,
+        )
+        .await;
         let want = "[0,1,1.5,0.0001,-0.25,0.30000000000000004,1e+300,null]";
         assert_eq!(body(res).await, want.as_bytes());
         // Not recorded; unsu's choice, `-0` too.
-        let res = json(&[-0.0, 1e-6, 1e-7, 1e20, 1e21]);
+        let res = json([-0.0, 1e-6, 1e-7, 1e20, 1e21], 0).await;
         let want = "[-0,0.000001,1e-7,100000000000000000000,1e+21]";
         assert_eq!(body(res).await, want.as_bytes());
-        let res = json(&[0.0, 1.0, 0.1, -0.0, 1e-7, 1e21, f32::NAN]);
+        let res = json([0.0, 1.0, 0.1, -0.0, 1e-7, 1e21, f32::NAN], 0).await;
         assert_eq!(body(res).await, b"[0,1,0.1,-0,1e-7,1e+21,null]");
     }
 
@@ -481,6 +483,50 @@ mod tests {
         let res = rest("/v1/catalog/node/%ff").unwrap_err();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         assert_eq!(body(res).await, b"The path must be valid UTF-8");
+    }
+
+    // req: ARC-3, API-002, API-004
+    #[tokio::test(flavor = "multi_thread")]
+    async fn large_json_waits_for_a_permit() {
+        use std::sync::mpsc::channel;
+
+        // ruling: M5-Q40: all four are taken.
+        let (started, running) = channel();
+        let release: Vec<_> = (0..4)
+            .map(|_| {
+                let (release, released) = channel::<()>();
+                let started = started.clone();
+                tokio::spawn(offload(true, move || {
+                    started.send(()).unwrap();
+                    // Ends when `release` is dropped.
+                    let _ = released.recv();
+                }));
+                release
+            })
+            .collect();
+        for _ in 0..4 {
+            running.recv().unwrap();
+        }
+        let list = || vec![0_u8; LARGE];
+        let pretty = |len: usize| {
+            let kind = [(header::CONTENT_TYPE, "application/json")];
+            finish((kind, "1".repeat(len)).into_response(), true, false)
+        };
+        let short = Duration::from_millis(100);
+        let small = json(list(), LARGE - 1).await;
+        assert_eq!(small.status(), StatusCode::OK);
+        assert_eq!(pretty(LARGE).await.status(), StatusCode::OK);
+        let (large, large_pretty) = (json(list(), LARGE), pretty(LARGE + 1));
+        tokio::pin!(large, large_pretty);
+        assert!(tokio::time::timeout(short, &mut large).await.is_err());
+        assert!(
+            tokio::time::timeout(short, &mut large_pretty)
+                .await
+                .is_err()
+        );
+        drop(release);
+        assert_eq!(body(large.await).await, body(small).await);
+        assert_eq!(large_pretty.await.status(), StatusCode::OK);
     }
 
     // req: API-008
@@ -562,7 +608,7 @@ mod tests {
             let got = zipped(text(StatusCode::OK, body.clone()), false).await;
             assert_eq!(got, (gzip, body.into_bytes()), "{len}");
             // Two bytes are the quotes.
-            let got = zipped(json(&"x".repeat(len - 2)), false).await;
+            let got = zipped(json("x".repeat(len - 2), 0).await, false).await;
             assert_eq!((got.0, got.1.len()), (gzip, len));
         }
     }
@@ -574,9 +620,15 @@ mod tests {
         for n in [500, 100_000] {
             let list: Vec<u32> = (0..n).collect();
             let plain = serde_json::to_vec(&list).unwrap();
-            assert_eq!(zipped(json(&list), false).await, (true, plain.clone()));
+            assert_eq!(
+                zipped(json(&list, plain.len()).await, false).await,
+                (true, plain.clone())
+            );
             let pretty = indent(&plain, usize::MAX).unwrap();
-            assert_eq!(zipped(json(&list), true).await, (true, pretty));
+            assert_eq!(
+                zipped(json(&list, plain.len()).await, true).await,
+                (true, pretty)
+            );
             let error = "e".repeat(plain.len());
             let res = text(StatusCode::BAD_REQUEST, error.clone());
             assert_eq!(zipped(res, true).await, (true, error.into_bytes()));
@@ -640,7 +692,7 @@ mod tests {
     // req: ARC-6
     #[tokio::test]
     async fn what_is_no_json_is_a_500() {
-        let res = json(&std::collections::BTreeMap::from([((1, 2), 3)]));
+        let res = json(std::collections::BTreeMap::from([((1, 2), 3)]), 0).await;
         assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body(res).await, b"unsu: cannot encode the answer");
     }

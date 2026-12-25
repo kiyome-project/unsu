@@ -37,7 +37,7 @@ async fn node(
         let request = query_options!(NodeSpecificRequest, p, { node: name.clone() });
         Request::HealthNodeChecks(Box::new(request))
     });
-    Ok(answer(read.await?))
+    Ok(answer(read.await?).await)
 }
 
 async fn checks(
@@ -52,7 +52,7 @@ async fn checks(
             service_name: name.clone(),
         })))
     });
-    Ok(answer(read.await?))
+    Ok(answer(read.await?).await)
 }
 
 async fn state(
@@ -68,7 +68,7 @@ async fn state(
             state: state.clone(),
         })))
     });
-    Ok(answer(read.await?))
+    Ok(answer(read.await?).await)
 }
 
 async fn service(
@@ -83,7 +83,7 @@ async fn service(
         request.health_filter_type = health_filter_type;
         Request::HealthServiceNodes(Box::new(request))
     });
-    let (mut headers, reply) = read.await?;
+    let (mut headers, reply, size) = read.await?;
     add_cache_header(&mut headers, &p);
     let mut nodes = reply.nodes.unwrap_or_default();
     for node in &mut nodes {
@@ -93,13 +93,13 @@ async fn service(
         // `fixtures/api/recorded/index-tables.json`, step `service-health-service`.
         fill_tags(node.checks.get_or_insert_default());
     }
-    Ok((headers, json(&nodes)).into_response())
+    Ok((headers, json(nodes, size).await).into_response())
 }
 
-fn answer((headers, reply): (HeaderMap, IndexedHealthChecks)) -> Response {
+async fn answer((headers, reply, size): (HeaderMap, IndexedHealthChecks, usize)) -> Response {
     let mut checks = reply.health_checks.unwrap_or_default();
     fill_tags(&mut checks);
-    (headers, json(&checks)).into_response()
+    (headers, json(checks, size).await).into_response()
 }
 
 /// Absent tags are `[]` (http-api.md §9.4).

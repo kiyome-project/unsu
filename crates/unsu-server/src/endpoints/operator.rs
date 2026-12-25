@@ -369,7 +369,7 @@ impl Server {
     /// blocking on table `SystemMetadata` (ruling M4c-Q40).
     pub(super) async fn feature_gate_get(&self, r: &FeatureGateGetRequest) -> Reply {
         let ((), meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::SystemMetadata);
                 (
                     (),

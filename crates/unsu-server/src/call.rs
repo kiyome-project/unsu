@@ -5,9 +5,41 @@ use std::net::SocketAddr;
 use kiyome_codec::Options;
 use kiyome_rpc::Body;
 use serde::de::DeserializeOwned;
-use unsu_rpc::{Request, decode_request};
+use unsu_rpc::{Method, Request, decode_request};
 
 use crate::Server;
+use crate::offload::{LARGE, offload};
+
+/// An answer of [`Server::call`] as the RPC port would send it.
+pub struct RawReply {
+    method: Method,
+    body: Body,
+}
+
+impl RawReply {
+    /// Its size in bytes.
+    #[expect(clippy::len_without_is_empty, reason = "it never is")]
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.body.len()
+    }
+
+    /// The answer; a large one is decoded off the runtime's threads (ruling M5-Q40).
+    ///
+    /// # Errors
+    /// A text for a reply that is no `T`.
+    pub async fn decode<T: DeserializeOwned>(self) -> Result<T, String> {
+        let long = self.len() >= LARGE;
+        let Self { method, body } = self;
+        let decode = move || kiyome_codec::from_slice_with(&body, Options::consul());
+        offload(long, decode).await.map_err(|_| {
+            // unsu text; without the decode error, which can quote the reply.
+            let text = format!("unsu: cannot decode the {} reply", method.name());
+            tracing::warn!("{text}");
+            text
+        })
+    }
+}
 
 impl Server {
     /// Answers `request` as the RPC port answers it from `client`: with the same leader hold,
@@ -18,11 +50,7 @@ impl Server {
     ///
     /// # Errors
     /// The error text an RPC client reads.
-    pub async fn call<T: DeserializeOwned>(
-        &self,
-        request: Request,
-        client: SocketAddr,
-    ) -> Result<T, String> {
+    pub async fn call(&self, request: Request, client: SocketAddr) -> Result<RawReply, String> {
         let method = request.method();
         let body = request.encode().map_err(|e| e.text)?;
         // Not kept beside its copy for the whole of a blocking read.
@@ -30,12 +58,38 @@ impl Server {
         // The element budget of a request body (ruling M4c-Q21), as the RPC port applies it.
         let request = decode_request(method, &body).map_err(|e| e.text)?;
         let reply = self.handle(request, Body::new(body), client, false).await;
-        let reply = reply.map_err(|e| e.text)?;
-        kiyome_codec::from_slice_with(&reply, Options::consul()).map_err(|_| {
-            // unsu text; without the decode error, which can quote the reply.
-            let text = format!("unsu: cannot decode the {} reply", method.name());
-            tracing::warn!("{text}");
-            text
-        })
+        let body = reply.map_err(|e| e.text)?;
+        Ok(RawReply { method, body })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::offload::all_permits;
+
+    // req: ARC-3
+    #[tokio::test(start_paused = true)]
+    async fn a_large_reply_waits_for_a_permit() {
+        // ruling: M5-Q40
+        let reply = |len| {
+            let mut body = kiyome_codec::to_vec(&vec![0_u8; len]).unwrap();
+            body.truncate(len);
+            RawReply {
+                method: Method::KvsList,
+                body: Body::new(body),
+            }
+        };
+        let held = all_permits().await;
+        for (len, waits) in [(LARGE - 1, false), (LARGE, true)] {
+            let done = reply(len).decode::<Vec<u8>>();
+            let done = tokio::time::timeout(Duration::from_secs(1), done).await;
+            assert_eq!(done.is_err(), waits, "{len}");
+        }
+        drop(held);
+        // Cut short, so no list.
+        assert!(reply(LARGE).decode::<Vec<u8>>().await.is_err());
     }
 }

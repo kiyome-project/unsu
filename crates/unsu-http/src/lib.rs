@@ -44,15 +44,29 @@ impl Api {
         }
     }
 
-    /// Asks the server; its error text is a 500 (ruling M5-Q17). For what sends no index headers;
-    /// other reads go through `read::read`.
+    /// Asks the server; gives its answer and the size of the reply. `failed` makes the answer to a
+    /// text of the server's.
+    async fn ask<T: DeserializeOwned>(
+        &self,
+        request: unsu_rpc::Request,
+        conn: ConnInfo,
+        failed: impl Fn(String) -> Response,
+    ) -> Result<(T, usize), Response> {
+        let reply = self.server.call(request, conn.client()).await;
+        let reply = reply.map_err(&failed)?;
+        let size = reply.len();
+        Ok((reply.decode().await.map_err(failed)?, size))
+    }
+
+    /// [`Api::ask`] for what sends no index headers: a text of the server's is a 500 (ruling
+    /// M5-Q17). Other reads go through `read::read`.
     async fn call<T: DeserializeOwned>(
         &self,
         request: unsu_rpc::Request,
         conn: ConnInfo,
-    ) -> Result<T, Response> {
-        let reply = self.server.call(request, conn.client()).await;
-        reply.map_err(|e| conventions::text(StatusCode::INTERNAL_SERVER_ERROR, e))
+    ) -> Result<(T, usize), Response> {
+        let failed = |e| conventions::text(StatusCode::INTERNAL_SERVER_ERROR, e);
+        self.ask(request, conn, failed).await
     }
 
     /// Cancelled when the API stops: blocked reads then answer at once, with what they have

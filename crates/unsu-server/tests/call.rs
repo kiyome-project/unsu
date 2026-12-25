@@ -14,6 +14,7 @@ mod support;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use serde::de::DeserializeOwned;
 use support::{Cluster, Opts, Result, addr, kv_set, sim, wait_until, within};
 use tokio::time::Instant;
 use tracing::Level;
@@ -35,6 +36,10 @@ fn client() -> SocketAddr {
     "192.0.2.9:40000".parse().unwrap()
 }
 
+async fn call<T: DeserializeOwned>(s: &Server, request: Request) -> std::result::Result<T, String> {
+    s.call(request, client()).await?.decode().await
+}
+
 /// `KVS.Get` of `k` on `s`, with the options `f` sets.
 async fn get(s: &Server, f: impl FnOnce(&mut KeyRequest)) -> Got {
     let mut r = KeyRequest {
@@ -42,7 +47,7 @@ async fn get(s: &Server, f: impl FnOnce(&mut KeyRequest)) -> Got {
         ..KeyRequest::default()
     };
     f(&mut r);
-    s.call(Request::KvsGet(Box::new(r)), client()).await
+    call(s, Request::KvsGet(Box::new(r))).await
 }
 
 /// Starts the cluster, sets `k` to `v` and waits until every server has it and knows the
@@ -100,7 +105,7 @@ fn call_on_a_follower_keeps_one_prefix() {
                 },
                 ..KVSRequest::default()
             }));
-            let got = c.server(i).unwrap().call::<bool>(frob, client()).await;
+            let got = call::<bool>(&c.server(i).unwrap(), frob).await;
             assert_eq!(got.unwrap_err(), want);
         }
         Ok(())
@@ -198,7 +203,7 @@ fn an_answered_call_holds_nothing() {
                 },
                 ..KVSRequest::default()
             }));
-            s.call::<bool>(set, client()).await?;
+            call::<bool>(s, set).await?;
             let entry = blocked.await??.entries.unwrap().remove(0);
             assert_eq!(entry.value, Some(Bytes(value.to_vec())));
             c.converged(&c.all()).await?;
@@ -250,7 +255,7 @@ fn call_has_the_element_budget_of_an_rpc_body() {
                 })),
                 ..RegisterRequest::default()
             }));
-            let got = c.server(i).unwrap().call::<()>(many, client()).await;
+            let got = call::<()>(&c.server(i).unwrap(), many).await;
             // ruling: M4c-Q21: refused by the server asked, so without a prefix.
             assert_eq!(
                 got.unwrap_err(),
@@ -275,7 +280,7 @@ fn a_reply_that_does_not_decode_shows_nothing_of_it() {
             key: "k".into(),
             ..KeyRequest::default()
         }));
-        let got = c.server(leader).unwrap().call::<u64>(read, client()).await;
+        let got = call::<u64>(&c.server(leader).unwrap(), read).await;
         let text = "unsu: cannot decode the KVS.Get reply";
         assert_eq!(got.unwrap_err(), text);
         // The method only: a decode error can quote the reply.

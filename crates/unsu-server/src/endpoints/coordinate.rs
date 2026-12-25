@@ -12,7 +12,7 @@ use unsu_structs::{
     IndexedCoordinates, NodeSpecificRequest,
 };
 
-use super::{Served, WithMeta as _, entry, refused, unexpected};
+use super::{Served, WithMeta as _, encode, entry, refused, unexpected};
 use crate::Server;
 use crate::coordinates::{BATCH_SIZE, MAX_UPDATE, lock};
 
@@ -174,7 +174,7 @@ impl Server {
     /// Every coordinate, by node then segment.
     pub(super) async fn coordinate_list_nodes(&self, r: &DCSpecificRequest) -> Reply {
         let (coordinates, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::Coordinates);
                 listed(s, s.coordinates())
             })
@@ -183,13 +183,13 @@ impl Server {
             coordinates,
             ..IndexedCoordinates::default()
         };
-        encode_reply(Method::CoordinateListNodes, &reply.with_meta(&meta))
+        encode(Method::CoordinateListNodes, reply.with_meta(&meta)).await
     }
 
     /// The coordinates of `Node`, in any spelling (`server.md` §5.6), every segment.
     pub(super) async fn coordinate_node(&self, r: &NodeSpecificRequest) -> Reply {
         let (coordinates, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::Coordinates);
                 // shortcut: a scan of every coordinate; use a range by node if the table grows
                 // large enough for reads to show it.
@@ -200,7 +200,7 @@ impl Server {
             coordinates,
             ..IndexedCoordinates::default()
         };
-        encode_reply(Method::CoordinateNode, &reply.with_meta(&meta))
+        encode(Method::CoordinateNode, reply.with_meta(&meta)).await
     }
 }
 

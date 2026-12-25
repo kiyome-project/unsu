@@ -86,13 +86,13 @@ async fn entries(
                 seperator: separator.to_owned(),
             })))
         });
-        let (headers, reply) = read.await?;
+        let (headers, reply, size) = read.await?;
         let names = reply.keys.unwrap_or_default();
         // `fixtures/api/server-agent/logs/f11-1.txt`: without a prefix the list may be empty.
         if names.is_empty() && !key.is_empty() {
             return Ok(missing(headers));
         }
-        return Ok((headers, json(&names)).into_response());
+        return Ok((headers, json(names, size).await).into_response());
     }
     let read = read::<IndexedDirEntries>(&api, conn, &p, Kind::Kv, |p| {
         let request = Box::new(query_options!(KeyRequest, p, { key: key.clone() }));
@@ -102,7 +102,7 @@ async fn entries(
             Request::KvsGet(request)
         }
     });
-    let (headers, reply) = read.await?;
+    let (headers, reply, size) = read.await?;
     let mut entries = reply.entries.unwrap_or_default();
     if entries.is_empty() {
         return Ok(missing(headers));
@@ -111,7 +111,7 @@ async fn entries(
         let value = entries.pop().and_then(|entry| entry.value);
         return Ok(raw(headers, value.unwrap_or_default().0));
     }
-    Ok((headers, json(&entries)).into_response())
+    Ok((headers, json(entries, size).await).into_response())
 }
 
 /// A 404 that a client can wait on: with the index headers (http-api.md §3.1).

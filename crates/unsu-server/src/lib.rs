@@ -707,6 +707,7 @@ mod join;
 mod leader;
 mod listen;
 mod node;
+mod offload;
 mod propose;
 pub mod raft;
 mod reconcile;
@@ -720,11 +721,13 @@ mod snapshots;
 mod support;
 mod tombstone_gc;
 
+pub use call::RawReply;
 pub use gossip::{
     EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership, UNSU_TAG,
     gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
 };
 pub use node::{GossipSockets, NodeOptions, ServerNode};
+pub use offload::{LARGE, offload};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
 pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError, start_warnings};

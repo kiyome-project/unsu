@@ -5,16 +5,16 @@
 
 use kiyome_rpc::Reply;
 use kiyome_state::WatchSet;
-use unsu_rpc::{Method, encode_reply};
+use unsu_rpc::Method;
 use unsu_state::{Snapshot, Table, TableIndexFor as _};
 use unsu_structs::{
     CheckServiceNode, ChecksInStateRequest, HealthCheck, IndexedCheckServiceNodes,
     IndexedHealthChecks, NodeSpecificRequest, QueryMeta, ServiceSpecificRequest,
 };
 
-use super::WithMeta as _;
 use super::catalog::{instances, listed, node_meta_matches};
 use super::filter::compile;
+use super::{WithMeta as _, encode};
 use crate::Server;
 
 /// Whether an instance with `checks` passes `HealthFilterType` (ruling M4c-Q127): 1 drops one
@@ -34,7 +34,7 @@ fn checks_index(s: &Snapshot, set: &mut WatchSet<Table>) -> u64 {
     s.table_index_for(&[Table::Checks])
 }
 
-fn checks_reply(
+async fn checks_reply(
     method: Method,
     health_checks: Option<Vec<HealthCheck>>,
     meta: &QueryMeta,
@@ -43,28 +43,30 @@ fn checks_reply(
         health_checks,
         ..IndexedHealthChecks::default()
     };
-    encode_reply(method, &reply.with_meta(meta))
+    encode(method, reply.with_meta(meta)).await
 }
 
 impl Server {
     /// The checks of `Node`, by check ID; `NodeMetaFilters` is ignored (rpc.md §9.17 t).
     pub(super) async fn health_node_checks(&self, r: &NodeSpecificRequest) -> Reply {
         let filter = compile::<HealthCheck>(&r.filter)?;
+        let long = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
                 let index = checks_index(s, set);
                 let checks = s.node_checks(&r.node).map(|c| (**c).clone());
                 (listed(s, checks, filter.as_ref(), "", |_| ""), index)
             })
             .await?;
-        checks_reply(Method::HealthNodeChecks, found, &meta)
+        checks_reply(Method::HealthNodeChecks, found, &meta).await
     }
 
     /// The checks of the instances of `ServiceName`, by node, service ID, then check ID.
     pub(super) async fn health_service_checks(&self, r: &ServiceSpecificRequest) -> Reply {
         let filter = compile::<HealthCheck>(&r.filter)?;
+        let long = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
                 let index = checks_index(s, set);
                 // ruling: M4c-Q127: nil for the mesh and peering options.
                 let unsupported = r.connect || r.ingress || !r.peer_name.is_empty();
@@ -78,15 +80,16 @@ impl Server {
                 (found, index)
             })
             .await?;
-        checks_reply(Method::HealthServiceChecks, found, &meta)
+        checks_reply(Method::HealthServiceChecks, found, &meta).await
     }
 
     /// The checks with `State`, by node then check ID (`any` is all; an unknown state is
     /// nil, rpc.md §9.17 t).
     pub(super) async fn health_checks_in_state(&self, r: &ChecksInStateRequest) -> Reply {
         let filter = compile::<HealthCheck>(&r.filter)?;
+        let long = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
                 let index = checks_index(s, set);
                 let checks = s
                     .checks_in_state(&r.state)
@@ -96,15 +99,16 @@ impl Server {
                 (found, index)
             })
             .await?;
-        checks_reply(Method::HealthChecksInState, found, &meta)
+        checks_reply(Method::HealthChecksInState, found, &meta).await
     }
 
     /// The instances of `ServiceName` as `{Node, Service, Checks}`, `Checks` the node's checks
     /// and the service's (`http-api.md` §4.4); index `service_index`.
     pub(super) async fn health_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
         let filter = compile::<CheckServiceNode>(&r.filter)?;
+        let long = filter.is_some();
         let (found, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, long, |s, set| {
                 let entries = instances(s, r, set).into_iter().filter_map(|(node, svc)| {
                     let checks: Vec<HealthCheck> = s
                         .instance_checks(&node.node, &svc.id)
@@ -127,7 +131,7 @@ impl Server {
             nodes: found,
             ..IndexedCheckServiceNodes::default()
         };
-        encode_reply(Method::HealthServiceNodes, &reply.with_meta(&meta))
+        encode(Method::HealthServiceNodes, reply.with_meta(&meta)).await
     }
 }
 

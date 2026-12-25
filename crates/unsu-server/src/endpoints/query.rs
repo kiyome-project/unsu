@@ -20,7 +20,7 @@ use unsu_structs::{
 use super::catalog::{distinct, meta_matches, pairs_match};
 use super::near::by_distance;
 use super::session::DRAWS;
-use super::{RAFT_APPLY_FAILED, Served, WithMeta as _, entry, failed, refused, unexpected};
+use super::{RAFT_APPLY_FAILED, Served, WithMeta as _, encode, entry, failed, refused, unexpected};
 use crate::Server;
 
 /// The length of a query ID (`http-api.md` §7.2).
@@ -69,7 +69,7 @@ fn listed<'a>(
     )
 }
 
-fn queries_reply(
+async fn queries_reply(
     method: Method,
     queries: Option<Vec<PreparedQuery>>,
     meta: &unsu_structs::QueryMeta,
@@ -78,7 +78,7 @@ fn queries_reply(
         queries,
         ..IndexedPreparedQueries::default()
     };
-    encode_reply(method, &reply.with_meta(meta))
+    encode(method, reply.with_meta(meta)).await
 }
 
 /// Whether `service` has every tag of `tags`, and none of the `!`-prefixed ones (ruling
@@ -214,12 +214,12 @@ impl Server {
     /// Every query, by ID; `Filter` is ignored (`rpc.md` §9.17 s).
     pub(super) async fn query_list(&self, r: &DCSpecificRequest) -> Reply {
         let (queries, meta) = self
-            .read(r.min_query_index, r.max_query_time, |s, set| {
+            .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::PreparedQueries);
                 listed(s, s.prepared_queries())
             })
             .await;
-        queries_reply(Method::PreparedQueryList, queries, &meta)
+        queries_reply(Method::PreparedQueryList, queries, &meta).await
     }
 
     /// The query with ID `QueryID` (ruling M4c-Q134); an unknown one is refused at once, also
@@ -233,7 +233,7 @@ impl Server {
             ));
         }
         let (queries, meta) = self
-            .read_or_fail(r.min_query_index, r.max_query_time, |s, set| {
+            .read_or_fail(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::PreparedQueries);
                 let found = s.prepared_query(id).filter(|q| q.id == id);
                 match found {
@@ -245,7 +245,7 @@ impl Server {
                 }
             })
             .await?;
-        queries_reply(Method::PreparedQueryGet, queries, &meta)
+        queries_reply(Method::PreparedQueryGet, queries, &meta).await
     }
 
     /// The instances of the query `QueryIDOrName` names (`http-api.md` §7.2, ruling M4c-Q136),
@@ -255,7 +255,7 @@ impl Server {
         let rng = &*self.0.rng;
         let datacenter = &self.0.config.datacenter;
         let (reply, meta) = self
-            .read_or_fail(0, r.max_query_time, |s, _| {
+            .read_or_fail(0, r.max_query_time, false, |s, _| {
                 let q = match resolved(s, name) {
                     Ok(q) => q,
                     Err(e) => return (Err(e), 1),
@@ -273,7 +273,7 @@ impl Server {
                 (Ok(reply), 1)
             })
             .await?;
-        encode_reply(Method::PreparedQueryExecute, &reply.with_meta(&meta))
+        encode(Method::PreparedQueryExecute, reply.with_meta(&meta)).await
     }
 
     /// The query `QueryIDOrName` names, a template expanded for it (`http-api.md` §7.2), with
@@ -281,7 +281,7 @@ impl Server {
     pub(super) async fn query_explain(&self, r: &PreparedQueryExecuteRequest) -> Reply {
         let name = name_checked(&r.query_id_or_name)?;
         let (query, meta) = self
-            .read_or_fail(0, r.max_query_time, |s, _| {
+            .read_or_fail(0, r.max_query_time, false, |s, _| {
                 // http-api.md §7.2; ruling: M4c-Q134.
                 (resolved(s, name), 1)
             })
@@ -290,7 +290,7 @@ impl Server {
             query,
             ..PreparedQueryExplainResponse::default()
         };
-        encode_reply(Method::PreparedQueryExplain, &reply.with_meta(&meta))
+        encode(Method::PreparedQueryExplain, reply.with_meta(&meta)).await
     }
 }
 
