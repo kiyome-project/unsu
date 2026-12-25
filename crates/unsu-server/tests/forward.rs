@@ -19,15 +19,16 @@ use kiyome_rpc::{CallError, EMPTY_MAP, Pool, PoolConfig, Preamble, TurmoilNet};
 use serde::de::DeserializeOwned;
 use support::{
     Cluster, ELECTION_MAX, Opts, Raw, Result, TICK, addr, enc, heal, isolate, kv_set,
-    longest_default_read, register, rpc, sim, transfer_leader, wait_until,
+    longest_default_read, register, rpc, sim, snapshot_call, snapshot_header, transfer_leader,
+    wait_until,
 };
 use tokio::time::Instant;
 use unsu_rpc::LISTENER_BUDGET;
 use unsu_state::KvRead as _;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, IndexedDirEntries, IndexedSessions, KVSRequest, KeyRequest, Session, SessionRequest,
-    SessionSpecificRequest,
+    DirEntry, IndexedDirEntries, IndexedSessions, KVSRequest, KeyRequest, RaftStats, Session,
+    SessionRequest, SessionSpecificRequest,
 };
 
 /// "At once": within this of the send, on a pool already used.
@@ -1065,6 +1066,9 @@ fn a_leader_without_its_quorum_answers_no_default_read() {
             "{}",
             first.last_contact
         );
+        // rpc.md §9.19: `0` is a leader's.
+        let stats: RaftStats = de(&rpc(&addr(leader), "Status.RaftStats", &EMPTY_MAP).await?);
+        assert!(stats.last_contact.starts_with("9."), "{stats:?}");
         let wait = Duration::from_secs(5);
         tokio::time::sleep(wait).await;
         let grew = stale_get(leader).await?.last_contact - first.last_contact;
@@ -1078,6 +1082,41 @@ fn a_leader_without_its_quorum_answers_no_default_read() {
         heal(leader, &rest);
         let reply: IndexedDirEntries = de(&rpc(&addr(leader), "KVS.Get", &get("b", |_| {})).await?);
         assert_eq!(reply.entries.unwrap()[0].key, "b");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, ARC-7
+#[test]
+fn a_leader_without_its_quorum_refuses_a_forwarded_read_and_a_save() {
+    // ruling: M5-Q38.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 5, &Opts::default());
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        let rest: Vec<_> = but(&c, leader).into_iter().filter(|i| *i != f).collect();
+        isolate(leader, &rest);
+        isolate(f, &rest);
+        tokio::time::sleep(ELECTION_MAX + SEEN).await;
+        // The follower still follows it.
+        assert_eq!(c.server(f).unwrap().leader_addr(), Some(addr(leader)));
+        let (reply, took) = timed(f, "KVS.Get", &get("a", |_| {})).await;
+        let Err(CallError::Remote(e)) = reply else {
+            panic!("{reply:?}");
+        };
+        assert_eq!(e, format!("{PREFIX}{NO_LEADER}"));
+        at(took, HOLD, Duration::ZERO);
+        // rpc.md §9.11: no hold, and without a leader a stale one is refused too.
+        for i in [leader, f] {
+            let save = snapshot_header(0, false, "");
+            let (reply, archive) = snapshot_call(&addr(i), &save, None, true).await?;
+            assert_eq!((reply.error.as_str(), archive.len()), (NO_LEADER, 0), "{i}");
+        }
+        let save = snapshot_header(0, true, "");
+        let (reply, archive) = snapshot_call(&addr(leader), &save, None, true).await?;
+        assert_eq!((reply.error.as_str(), archive.len()), (NO_LEADER, 0));
         Ok(())
     });
     sim.run().unwrap();

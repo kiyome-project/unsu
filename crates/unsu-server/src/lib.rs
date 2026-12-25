@@ -668,6 +668,11 @@
 //!   leadership transfer or a leave pauses its heartbeats, the lease is not asked: a leader cut
 //!   off in that time answers from its own state until the pause ends, `raft_multiplier` × 6 s
 //!   at most.
+//! - **Bounded stale reads beside an isolated leader** (ruling M5-Q38). With four or more servers,
+//!   a follower on its side still gets its heartbeats. A stale read there says that a leader is
+//!   known and was heard just now, so it passes every `max_stale` for as long as the partition
+//!   lasts, though the majority has moved on. Its default reads go to that leader, which refuses
+//!   them.
 //! - **An isolated leader keeps its subsystems** (ruling M4d-Q16). openraft 0.9 has no
 //!   check-quorum step-down, so an isolated leader runs its subsystems until it hears a higher
 //!   term. Its proposals and membership changes end at `propose_timeout` (M4c-Q30) and change

@@ -633,6 +633,53 @@ fn a_leave_does_not_hold_default_reads() -> Result {
     sim.run()
 }
 
+/// A leader begins to leave `leave` after the start of a transfer whose client goes away at
+/// `reset`; default reads through a follower meanwhile. One simulation per test, for `rpc`'s pool.
+fn leaves_after_a_transfer(leave: Duration, reset: Duration) -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            performance: "raft_multiplier = 5".into(),
+            ..nodes(3)
+        },
+    );
+    sim.client("test", async move {
+        let (l, others) = up(&c).await?;
+        let start = Instant::now();
+        let transfer = tokio::spawn(async move { transfer_leader(l).await.is_ok() });
+        tokio::time::sleep_until(start + leave).await;
+        let (steps, ended) = stop(&c, l, true);
+        let early = async {
+            tokio::time::sleep_until(start + reset).await;
+            transfer.abort();
+            Result::Ok(())
+        };
+        // ruling: M5-Q38. The last answer is older than the lease of 10 s when the leave's own
+        // transfer begins.
+        let (longest, ()) = tokio::try_join!(
+            longest_default_read(others[0], || ended.is_finished()),
+            early
+        )?;
+        assert!(has(&steps, "hand-over"), "{steps:?}");
+        assert!(longest <= S / 5, "{longest:?}");
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn a_late_leave_during_a_transfer_that_ends_early_holds_no_reads() -> Result {
+    leaves_after_a_transfer(S * 21 / 2, S * 11)
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn an_early_leave_during_a_transfer_that_ends_early_holds_no_reads() -> Result {
+    leaves_after_a_transfer(S / 2, S * 12)
+}
+
 // req: RFT-004, WIRE-004
 #[test]
 fn a_leader_that_leaves_without_its_quorum_is_none() -> Result {

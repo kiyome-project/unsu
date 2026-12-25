@@ -857,6 +857,110 @@ mod tests {
         sim.run().unwrap();
     }
 
+    // req: WIRE-004, ARC-7
+    #[test]
+    fn a_leader_stops_when_its_lease_ends_not_at_the_next_metrics() {
+        use std::time::Duration;
+
+        use tokio::time::Instant;
+
+        use crate::support::{Cluster, ELECTION_MAX, Opts, isolate, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let s = c.server(l).unwrap();
+            wait_until("it to lead", || s.leader_addr().is_some()).await?;
+            // As a core that stalls: without the tick openraft publishes nothing more.
+            s.0.raft.runtime_config().tick(false);
+            isolate(l, &others);
+            let cut = Instant::now();
+            let metrics = s.metrics();
+            wait_until("the end of the lease", || s.leader_addr().is_none()).await?;
+            // ruling: M5-Q38. The last answer is up to a tick of 150 ms older than the cut.
+            let took = cut.elapsed();
+            assert!(
+                took + Duration::from_millis(200) >= ELECTION_MAX
+                    && took <= ELECTION_MAX + Duration::from_millis(20),
+                "{took:?}"
+            );
+            let figure = metrics.borrow().millis_since_quorum_ack;
+            assert!(figure < Some(200), "{figure:?}");
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: WIRE-004, ARC-7
+    #[test]
+    fn a_single_server_leads_without_new_metrics() {
+        use std::time::Duration;
+
+        use crate::support::{Cluster, ELECTION_MAX, Opts, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let s = c.server(1).unwrap();
+            wait_until("it to lead", || s.leader_addr().is_some()).await?;
+            s.0.raft.runtime_config().tick(false);
+            tokio::time::sleep(2 * ELECTION_MAX + Duration::from_secs(1)).await;
+            // ruling: M5-Q38
+            assert!(s.leader_addr().is_some());
+            assert_eq!(s.contact_meta(), (true, 0));
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004, WIRE-004
+    #[test]
+    fn a_leave_does_not_prolong_what_a_transfer_allows() {
+        use std::time::Duration;
+
+        use tokio::time::Instant;
+
+        use crate::support::{Cluster, Opts, isolate, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let s = c.server(l).unwrap();
+            wait_until("it to lead", || s.leader_addr().is_some()).await?;
+            let start = Instant::now();
+            let (moving, leaving) = (s.clone(), s.clone());
+            let transfer = tokio::spawn(async move { moving.transfer_leader(None).await });
+            wait_until("the pause", || s.heartbeats_paused()).await?;
+            isolate(l, &others);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let leave = tokio::spawn(async move { leaving.hand_over().await });
+            // Past the lease. Its client goes away, and the leave's own transfer begins.
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            transfer.abort();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(s.leader_addr().is_some());
+            wait_until("no leader", || s.leader_addr().is_none()).await?;
+            // ruling: M5-Q38: one bound from the start of the first.
+            let took = start.elapsed();
+            let bound = s.transfer_bound();
+            assert!(
+                took >= bound && took <= bound + Duration::from_millis(50),
+                "{took:?}"
+            );
+            assert!(!leave.is_finished());
+            leave.await?.unwrap_err();
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
     // req: RFT-004
     #[test]
     fn a_hand_over_that_raft_ends_says_so() {

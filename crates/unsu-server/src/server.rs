@@ -43,7 +43,7 @@ use unsu_structs::go::quote;
 
 use crate::coordinates::Pending;
 use crate::endpoints::Transfers;
-use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
+use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, QuorumAck, forwarder};
 use crate::gossip::keyring_file;
 use crate::group::{GroupFile, Joining, UNSET, is_voter};
 use crate::health::HealthState;
@@ -636,6 +636,8 @@ pub(crate) struct Inner {
     pub(crate) listener_budget: Arc<Semaphore>,
     /// When a request of a leader was last accepted (rulings M4c-Q62, Q71, M5-Q9).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
+    /// When a quorum last answered this server as the leader (ruling M5-Q38).
+    pub(crate) quorum_ack: Arc<QuorumAck>,
     /// When the Raft server started (ruling M4d-Q62).
     pub(crate) raft_started: tokio::time::Instant,
     /// The servers' health after the health loop's last tick (ruling M4d-Q53).
@@ -756,8 +758,10 @@ impl Server {
 
         let replies = Arc::new(Semaphore::new(opts.blocking_reply_budget));
         let forward = forwarder(net.clone(), &cfg, opts.tls.as_ref(), Arc::clone(&replies));
+        let quorum_ack = Arc::new(QuorumAck::new(raft.metrics()));
         let server = Self(Arc::new(Inner {
-            leadership: leadership(&raft, halt.watch()),
+            leadership: leadership(&raft, halt.watch(), Arc::clone(&quorum_ack)),
+            quorum_ack,
             raft,
             machine,
             group,
@@ -1039,20 +1043,16 @@ impl Server {
     }
 
     /// The `Status.RaftStats` reply (`rpc.md` §9.19; ruling M4d-Q52): openraft's
-    /// `last_log_index` (0 when none) and `current_term`, and [`last_contact_text`].
+    /// `last_log_index` (0 when none) and `current_term`, and [`last_contact_text`]; from a leader
+    /// without its quorum the time since that last answered (ruling M5-Q38).
     pub(crate) fn raft_stats(&self) -> RaftStats {
-        // Before the metrics are borrowed (final review I1).
-        let age = self.last_contact_age();
-        let (leads, last_index, last_term) = {
-            let m = self.0.raft.metrics();
-            let m = m.borrow();
-            let leads = m.state == ServerState::Leader;
-            (leads, m.last_log_index.unwrap_or(0), m.current_term)
-        };
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        let (leads, age) = self.heard(&m);
         RaftStats {
             last_contact: last_contact_text(leads, age),
-            last_index,
-            last_term,
+            last_index: m.last_log_index.unwrap_or(0),
+            last_term: m.current_term,
         }
     }
 
@@ -1244,10 +1244,12 @@ async fn is_initialized(raft: &Raft<TypeConfig>) -> Result<bool, StartError> {
 }
 
 /// The leadership signal of [`Server::leadership`], following `raft`'s metrics until Raft
-/// stops or the machine halts (ruling M4d-Q16); then `None`. Logs each new leader meanwhile.
+/// stops or the machine halts (ruling M4d-Q16); then `None`. Logs each new leader meanwhile, and
+/// takes the time of each answer of a quorum.
 fn leadership(
     raft: &Raft<TypeConfig>,
     mut halted: watch::Receiver<bool>,
+    quorum_ack: Arc<QuorumAck>,
 ) -> watch::Receiver<Option<u64>> {
     let (tx, rx) = watch::channel(None);
     let mut metrics = raft.metrics();
@@ -1256,6 +1258,7 @@ fn leadership(
         while !*halted.borrow() {
             let now = {
                 let m = metrics.borrow_and_update();
+                quorum_ack.age(&m);
                 log_leader(&m, &mut known);
                 leading(&m)
             };
@@ -2211,7 +2214,7 @@ mod tests {
             c.wait_leader(&[1]).await?;
             let s = c.server(1).unwrap();
             let (halt, halted) = watch::channel(false);
-            let lead = leadership(&s.0.raft, halted);
+            let lead = leadership(&s.0.raft, halted, Arc::clone(&s.0.quorum_ack));
             wait_until("leadership", || lead.borrow().is_some()).await?;
             halt.send_replace(true);
             wait_until("no leadership", || lead.borrow().is_none()).await?;

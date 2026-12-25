@@ -11,7 +11,7 @@ use std::time::Duration;
 use kiyome_codec::Options;
 use kiyome_raft::openraft::{BasicNode, RaftMetrics, ServerState};
 use kiyome_rpc::{BoxIo, CallError, ClientTls, HeldReply, Net, Pool, PoolConfig, Preamble};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 use tokio::time::Instant;
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{GROUP_LEN, Target};
@@ -278,24 +278,49 @@ impl Server {
             .await
     }
 
-    /// Whether `m` shows this server as a leader that a quorum has answered within openraft's
-    /// lease, before whose end no other server can lead (ruling M5-Q38). openraft itself never
-    /// deposes a leader that hears nobody.
+    /// Whether `m`, the metrics as they are now, shows this server as a leader that a quorum has
+    /// answered within openraft's lease, before whose end no other server can lead (ruling
+    /// M5-Q38). openraft itself never deposes a leader that hears nobody.
     ///
     /// No answer at all (`None`) is no quorum either. After an election the first one comes before
     /// the entry that [`leading`] waits for can commit. A leader that restarts goes on as the
     /// leader, with that entry applied, and does not know what happened meanwhile. A single voter
-    /// is its own quorum: openraft shows 0.
+    /// is its own quorum, whatever its core does.
     ///
-    /// During a leadership transfer the lease is not asked: this server pauses the heartbeats
-    /// itself, so an old answer says nothing about a cut. One that had no quorum when the
-    /// transfer began (a leave starts one all the same) stays no leader.
+    /// During a leadership transfer the lease is not asked ([`Transfers::exempt_until`]).
+    ///
+    /// [`Transfers::exempt_until`]: crate::endpoints::Transfers::exempt_until
     pub(crate) fn leads(&self, m: &RaftMetrics<u128, BasicNode>) -> bool {
+        let exempt_until = {
+            let t = self.0.transfers.borrow();
+            // Also between a transfer that ended and the one of a leave that waited for it.
+            let paused = t.running || self.0.leaving.load(Ordering::SeqCst);
+            t.exempt_until.filter(|_| paused)
+        };
+        let exempt = exempt_until.is_some_and(|until| Instant::now() < until);
+        self.has_quorum(m) || exempt && m.state == ServerState::Leader
+    }
+
+    /// [`Server::leads`] without what a transfer allows.
+    pub(crate) fn has_quorum(&self, m: &RaftMetrics<u128, BasicNode>) -> bool {
         let lease = unsu_config::raft_timings(&self.0.config).0.election_max_ms;
-        let transfers = self.0.transfers.borrow();
+        let age = self.0.quorum_ack.age(m);
+        let alone = || {
+            let members = m.membership_config.membership();
+            members.voter_ids().eq([m.id])
+        };
         m.state == ServerState::Leader
-            && (transfers.running && transfers.had_quorum
-                || m.millis_since_quorum_ack.is_some_and(|ms| ms <= lease))
+            && (age.is_some_and(|age| age <= Duration::from_millis(lease)) || alone())
+    }
+
+    /// Whether this server leads ([`Server::leads`]), and the time since it last heard what makes
+    /// it answer: as the leader a quorum, else a leader's accepted request. `None` before any.
+    pub(crate) fn heard(&self, m: &RaftMetrics<u128, BasicNode>) -> (bool, Option<Duration>) {
+        if m.state == ServerState::Leader {
+            (self.leads(m), self.0.quorum_ack.age(m))
+        } else {
+            (false, self.last_contact_age())
+        }
     }
 
     /// The leader that `m` shows, if one takes calls now.
@@ -419,18 +444,45 @@ impl Server {
     /// the restart. A leader without its quorum ([`Server::leads`]) knows none, and counts from
     /// the last answer of a quorum.
     pub(crate) fn contact_meta(&self) -> (bool, i64) {
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        let (leads, age) = self.heard(&m);
+        if leads {
+            return (true, 0);
+        }
+        let follows = m.state != ServerState::Leader && m.current_leader.is_some();
         let nanos = |d: Duration| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX);
-        let known = {
-            let m = self.0.raft.metrics();
-            let m = m.borrow();
-            if m.state == ServerState::Leader {
-                let leads = self.leads(&m);
-                let ms = m.millis_since_quorum_ack.filter(|_| !leads);
-                return (leads, nanos(Duration::from_millis(ms.unwrap_or(0))));
-            }
-            m.current_leader.is_some()
-        };
-        let last = self.last_contact_age();
-        (known && last.is_some(), last.map_or(0, nanos))
+        (follows && age.is_some(), age.map_or(0, nanos))
+    }
+}
+
+/// When a quorum last answered this server as the leader. openraft gives the age of that answer
+/// only as it is when it publishes its metrics, up to a tick ago, or longer when its core stalls
+/// (ruling M5-Q38).
+pub(crate) struct QuorumAck(Mutex<(Metrics, Option<Instant>)>);
+
+type Metrics = watch::Receiver<RaftMetrics<u128, BasicNode>>;
+
+impl QuorumAck {
+    pub(crate) fn new(mut metrics: Metrics) -> Self {
+        metrics.mark_changed();
+        Self(Mutex::new((metrics, None)))
+    }
+
+    /// The age of the last answer now, `None` when `m` knows none. `m` is borrowed from the
+    /// metrics, so nothing newer is published meanwhile. Called for each publication: the first
+    /// call that sees one takes the time for it, a caller that is ahead of that task included.
+    pub(crate) fn age(&self, m: &RaftMetrics<u128, BasicNode>) -> Option<Duration> {
+        let mut ack = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (metrics, at) = &mut *ack;
+        // An error means that Raft stopped: nothing new comes.
+        if metrics.has_changed().unwrap_or(false) {
+            metrics.mark_unchanged();
+            // openraft rounds down.
+            *at = m
+                .millis_since_quorum_ack
+                .and_then(|ms| Instant::now().checked_sub(Duration::from_millis(ms + 1)));
+        }
+        at.map(|at| at.elapsed())
     }
 }

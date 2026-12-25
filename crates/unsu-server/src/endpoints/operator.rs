@@ -81,8 +81,12 @@ fn gates(index: u64) -> Vec<FeatureGate> {
 pub(crate) struct Transfers {
     /// One runs, and holds the heartbeats paused (ruling M4c-Q139).
     pub(crate) running: bool,
-    /// This server led with its quorum when that one began ([`Server::leads`]).
-    pub(crate) had_quorum: bool,
+    /// Until then this server leads whatever the age of its quorum's last answer
+    /// ([`Server::leads`]), while the heartbeats are paused: this server pauses them itself, so an
+    /// old answer says nothing about a cut (ruling M5-Q38). It is one [`Server::transfer_bound`]
+    /// from the start of a transfer that began with a quorum. One that begins without, which only
+    /// a leave does, leaves it as the transfer it waited for has set it.
+    pub(crate) exempt_until: Option<Instant>,
     /// The next is refused until then.
     refused_until: Option<Instant>,
 }
@@ -97,7 +101,7 @@ impl Transfer {
     /// Refused while one runs or the last failed one is too recent (unsu texts).
     fn begin(server: &Server) -> Result<Self, String> {
         let now = Instant::now();
-        let had_quorum = server.leads(&server.0.raft.metrics().borrow());
+        let had_quorum = server.has_quorum(&server.0.raft.metrics().borrow());
         let mut refused = None;
         // Inside the closure, so a transfer that ends at the same time does not undo it.
         server.0.transfers.send_if_modified(|t| {
@@ -115,7 +119,9 @@ impl Transfer {
                 ));
             } else {
                 t.running = true;
-                t.had_quorum = had_quorum;
+                if had_quorum {
+                    t.exempt_until = Some(now + server.transfer_bound());
+                }
                 server.0.raft.runtime_config().heartbeat(false);
             }
             refused.is_none()
@@ -133,9 +139,6 @@ impl Drop for Transfer {
         };
         let until = (!moved).then(|| Instant::now() + self.0.transfer_bound());
         let inner = &self.0.0;
-        // ruling: M5-Q38: the lease is asked again, and in a leave the tick is off, without which
-        // openraft publishes the age of the last answer only after a call.
-        inner.raft.external_request(|_| ());
         inner.transfers.send_modify(|t| {
             t.running = false;
             t.refused_until = until;
