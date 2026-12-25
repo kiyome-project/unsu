@@ -1428,7 +1428,7 @@ impl Server {
     }
 
     /// Logs an ERROR when the Raft configuration has this server at another address than the one
-    /// it advertises (ruling M4d-Q124). No refusal: one moved server heals ([`Self::elsewhere`]).
+    /// it advertises (ruling M4d-Q124). No refusal: one moved server mostly heals ([`Self::elsewhere`]).
     ///
     /// # Errors
     /// [`StartError::Raft`] when Raft stopped.
@@ -1446,9 +1446,10 @@ impl Server {
                 old = ?logged(&old),
                 new = %self.0.rpc_addr,
                 "the Raft configuration has this server at another address than the one it \
-                 advertises. If it moved alone, the cluster puts that right. If so many servers \
-                 moved at once that no leader is elected, start them at their old addresses and \
-                 move them one at a time"
+                 advertises. That is put right if it is the only server, or if it moved alone \
+                 and the others are a quorum without it. Otherwise no leader may be elected: \
+                 then start each moved server at its old address, and let one at a time leave \
+                 before it moves"
             );
         }
         Ok(())

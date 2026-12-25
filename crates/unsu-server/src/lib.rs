@@ -559,7 +559,10 @@
 //! - **A server at a new address** (rulings M4d-Q44, Q124). The Raft configuration holds the
 //!   address of each server, and the others reach it only there. A server that starts at another
 //!   one than that logs an ERROR with both. Move one server at a time, while all others are up,
-//!   and wait until it is a voter again: until then it counts as down.
+//!   and wait until it is a voter again: until then it counts as down. That heals only if the
+//!   others are a quorum without it. In a cluster of two they are not: after one write that the
+//!   leader could not replicate, no server can win an election, without end. There, let the server
+//!   leave first (`leave_on_terminate = true`), then start it at the new address.
 //!   - A follower hears nobody, and the leader does not move its entry. Dead-server cleanup removes
 //!     that, then the server is added as a learner and promoted after the stabilisation time. With
 //!     cleanup off, or refused for `min_quorum`, it takes `operator raft remove-peer`. Meanwhile
