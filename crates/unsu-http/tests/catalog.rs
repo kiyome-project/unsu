@@ -229,3 +229,21 @@ fn an_empty_parameter_is_400() {
         assert_eq!(get(&app, "/v1/health/service/a/b").await.text(), "[]");
     });
 }
+
+// req: API-001, API-003
+#[test]
+fn datacenters_ignores_the_datacenter() {
+    on_server("", async |app| {
+        let datacenters =
+            async |query: &str| get(&app, &format!("/v1/catalog/datacenters?{query}")).await;
+        // http-api.md §9.5, §9.6.
+        for query in ["dc=nope", "dc=unsu-ref", "filter=Nope==1"] {
+            let a = datacenters(query).await;
+            assert_eq!((a.status.as_u16(), a.text()), (200, "[\"unsu-ref\"]"));
+        }
+        // ruling: M5-Q37: Consul ignores these too.
+        for query in ["index=abc", "ns=x"] {
+            assert_eq!(datacenters(query).await.status, 400, "{query}");
+        }
+    });
+}

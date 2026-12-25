@@ -32,7 +32,7 @@ pub(crate) fn router() -> Router<Api> {
         .merge(health::router())
 }
 
-/// `X-Cache` for `?cached`, on the routes that send it (http-api.md §9.5).
+/// `X-Cache` for `?cached`, on the routes that send it; an error has none (http-api.md §9.5).
 fn add_cache_header(headers: &mut HeaderMap, p: &ReadParams) {
     if p.cached {
         // ruling: M5-Q8: there is no cache, so each read is a miss.

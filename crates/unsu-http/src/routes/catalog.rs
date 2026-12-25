@@ -31,8 +31,9 @@ pub(super) fn router() -> Router<Api> {
         .merge(route_below(NODE_SERVICES, GET, get(node_services)))
 }
 
-/// Without index headers (http-api.md §4.3). The request names no datacenter (rpc.md §5.1), so
-/// `?dc=` has no effect.
+/// Without index headers (http-api.md §4.3). Every datacenter in `?dc=` gets the same list (§9.6),
+/// and a filter is ignored (§9.5).
+// ruling: M5-Q37: the parameters that are 400 elsewhere are 400 here too.
 async fn datacenters(
     (State(api), Extension(conn), Extension(query), headers, _): Args,
 ) -> Result<Response, Response> {

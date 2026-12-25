@@ -269,6 +269,11 @@ fn cached_is_a_miss() {
                 assert_eq!(a.header("x-cache"), Some("MISS"), "{path}");
             }
         }
+        // http-api.md §9.5.
+        for path in ["/v1/catalog/services", "/v1/catalog/service/web", WEB] {
+            let a = get(&host.app, &format!("{path}?cached&filter=Nope==1")).await;
+            assert_eq!((a.status.as_u16(), a.header("x-cache")), (500, None));
+        }
         for path in [
             NODES,
             "/v1/catalog/node/ext-1",
