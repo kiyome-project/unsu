@@ -283,9 +283,15 @@ pub(crate) fn route(
     methods: &'static [Method],
     handler: MethodRouter<Api>,
 ) -> Router<Api> {
-    // `any` answers nothing here, but with it axum adds no `Allow` of its own to what `known`
-    // refuses.
-    let handler = any(async || {}).merge(handler);
+    // Never asked, since `known` refuses what is not listed. But with it axum adds no `Allow` of
+    // its own to that refusal.
+    let no_handler = any(async move |method: Method| {
+        debug_assert!(!methods.contains(&method), "{method} has no handler");
+        // unsu text
+        let problem = "unsu: this method has no handler";
+        text(StatusCode::INTERNAL_SERVER_ERROR, problem)
+    });
+    let handler = no_handler.merge(handler);
     let handler = handler.layer(from_fn(move |req, next| known(methods, req, next)));
     #[expect(clippy::disallowed_methods, reason = "with what every route shares")]
     Router::new().route(path, handler)
@@ -591,6 +597,36 @@ mod tests {
                     // http-api.md §9.14.
                     assert_eq!(header("x-consul-default-acl-policy"), policy);
                 }
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: API-004, ARC-6
+    #[test]
+    fn a_listed_method_without_a_handler_is_no_success() {
+        use crate::support::{Cluster, Opts, config, sim};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let api = Api::new(c.server(1).unwrap(), config(&c.dir(1), "", ""));
+            let app = route("/", &[Method::GET, Method::PUT], put(async || "put")).with_state(api);
+            let ask = |method| {
+                let request = Request::builder().method(method).uri("/");
+                tokio::spawn(app.clone().oneshot(request.body(Body::empty()).unwrap()))
+            };
+            let Ok(res) = ask(Method::PUT).await.unwrap();
+            assert_eq!(body(res).await, b"put");
+            let got = ask(Method::GET).await;
+            if cfg!(debug_assertions) {
+                assert!(got.unwrap_err().is_panic());
+            } else {
+                let Ok(res) = got.unwrap();
+                assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+                assert_eq!(body(res).await, b"unsu: this method has no handler");
             }
             Ok(())
         });
