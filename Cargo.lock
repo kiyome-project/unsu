@@ -2857,6 +2857,7 @@ dependencies = [
  "kiyome-gotypes",
  "kiyome-testkit",
  "serde",
+ "serde_json",
  "toml",
 ]
 

@@ -16,6 +16,7 @@ serde.workspace = true
 
 [dev-dependencies]
 kiyome-testkit.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 
 [lints]

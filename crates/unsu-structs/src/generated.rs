@@ -2679,7 +2679,7 @@ pub struct HealthCheckDefinition {
     /// Wire key `Body`, Go type `string`; omitted when zero in json.
     #[serde(rename = "Body")]
     pub body: String,
-    /// Wire key `DeregisterCriticalServiceAfter`, Go type `time.Duration`; omitted when zero in json.
+    /// Wire key `DeregisterCriticalServiceAfter`, Go type `time.Duration`; omitted when zero in json; a duration string in JSON.
     #[serde(rename = "DeregisterCriticalServiceAfter")]
     pub deregister_critical_service_after: i64,
     /// Wire key `DisableRedirects`, Go type `bool`; omitted when zero in json.
@@ -2706,7 +2706,7 @@ pub struct HealthCheckDefinition {
     /// Wire key `Header`, Go type `map[string][]string`; omitted when zero in json.
     #[serde(rename = "Header")]
     pub header: Option<IndexMap<String, Vec<String>>>,
-    /// Wire key `Interval`, Go type `time.Duration`; omitted when zero in json.
+    /// Wire key `Interval`, Go type `time.Duration`; omitted when zero in json; a duration string in JSON.
     #[serde(rename = "Interval")]
     pub interval: i64,
     /// Wire key `Method`, Go type `string`; omitted when zero in json.
@@ -2742,7 +2742,7 @@ pub struct HealthCheckDefinition {
     /// Wire key `TTL`, Go type `time.Duration`; omitted when zero in json.
     #[serde(rename = "TTL")]
     pub ttl: i64,
-    /// Wire key `Timeout`, Go type `time.Duration`; omitted when zero in json.
+    /// Wire key `Timeout`, Go type `time.Duration`; omitted when zero in json; a duration string in JSON.
     #[serde(rename = "Timeout")]
     pub timeout: i64,
     /// Wire key `UDP`, Go type `string`; omitted when zero in json.
@@ -2764,10 +2764,19 @@ impl Serialize for HealthCheckDefinition {
             st.serialize_field("Body", &self.body)?;
         }
         if !json || !self.deregister_critical_service_after.is_go_zero() {
-            st.serialize_field(
-                "DeregisterCriticalServiceAfter",
-                &self.deregister_critical_service_after,
-            )?;
+            if json {
+                st.serialize_field(
+                    "DeregisterCriticalServiceAfter",
+                    &kiyome_gotypes::duration::format_go_signed(
+                        self.deregister_critical_service_after,
+                    ),
+                )?;
+            } else {
+                st.serialize_field(
+                    "DeregisterCriticalServiceAfter",
+                    &self.deregister_critical_service_after,
+                )?;
+            }
         }
         if !json || !self.disable_redirects.is_go_zero() {
             st.serialize_field("DisableRedirects", &self.disable_redirects)?;
@@ -2794,7 +2803,14 @@ impl Serialize for HealthCheckDefinition {
             st.serialize_field("Header", &self.header)?;
         }
         if !json || !self.interval.is_go_zero() {
-            st.serialize_field("Interval", &self.interval)?;
+            if json {
+                st.serialize_field(
+                    "Interval",
+                    &kiyome_gotypes::duration::format_go_signed(self.interval),
+                )?;
+            } else {
+                st.serialize_field("Interval", &self.interval)?;
+            }
         }
         if !json || !self.method.is_go_zero() {
             st.serialize_field("Method", &self.method)?;
@@ -2830,7 +2846,14 @@ impl Serialize for HealthCheckDefinition {
             st.serialize_field("TTL", &self.ttl)?;
         }
         if !json || !self.timeout.is_go_zero() {
-            st.serialize_field("Timeout", &self.timeout)?;
+            if json {
+                st.serialize_field(
+                    "Timeout",
+                    &kiyome_gotypes::duration::format_go_signed(self.timeout),
+                )?;
+            } else {
+                st.serialize_field("Timeout", &self.timeout)?;
+            }
         }
         if !json || !self.udp.is_go_zero() {
             st.serialize_field("UDP", &self.udp)?;

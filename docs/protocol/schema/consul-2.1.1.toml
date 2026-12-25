@@ -530,10 +530,10 @@ UDP = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/struc
 H2PING = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
 OSService = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
 H2PingUseTLS = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
-Interval = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Interval = { omitempty = true, omitempty_in = "json", json = "duration", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"; a duration string in JSON: http-api.md 9.4" }
 OutputMaxSize = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
-Timeout = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
-DeregisterCriticalServiceAfter = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
+Timeout = { omitempty = true, omitempty_in = "json", json = "duration", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"; a duration string in JSON: http-api.md 9.4" }
+DeregisterCriticalServiceAfter = { omitempty = true, omitempty_in = "json", json = "duration", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"; a duration string in JSON: http-api.md 9.4" }
 ScriptArgs = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
 DockerContainerID = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
 Shell = { omitempty = true, omitempty_in = "json", evidence = "v1.16.1 agent/structs/structs.go: json:\",omitempty\"" }
