@@ -102,8 +102,8 @@ const SECRET_FLAGS: [&str; 1] = ["encrypt"];
 /// The first line of a flag error for a clap error: the recorded text for an unknown flag and
 /// for a bad bool value (cli.md §4), else unsu's own. It repeats no word that is no flag: it may
 /// be a secret that a stray blank cut off from its flag. The name of an unknown flag ends at the
-/// first character that no flag has, and behind the name of one of [`SECRET_FLAGS`], so neither
-/// `-encrypt:KEY` nor `-encryptKEY` shows a key.
+/// first character that no flag has, and behind the name of one of [`SECRET_FLAGS`] in any case, so
+/// neither `-encrypt:KEY` nor `-EncryptKEY` shows a key.
 #[must_use]
 pub fn flag_error_text(e: &clap::Error) -> String {
     use clap::error::{ContextKind, ContextValue, ErrorKind};
@@ -120,7 +120,10 @@ pub fn flag_error_text(e: &clap::Error) -> String {
         .unwrap_or_default();
     match e.kind() {
         ErrorKind::UnknownArgument if arg.starts_with('-') => {
-            let glued = |s: &&&str| name.len() > s.len() && name.starts_with(**s);
+            let glued = |s: &&&str| {
+                let start = name.get(..s.len()).unwrap_or_default();
+                name.len() > s.len() && start.eq_ignore_ascii_case(s)
+            };
             match SECRET_FLAGS.iter().find(glued) {
                 Some(secret) => format!("{FLAG_NOT_DEFINED} -{secret}…"),
                 None => format!("{FLAG_NOT_DEFINED} -{name}"),
@@ -294,6 +297,9 @@ mod tests {
             ("--encrypt:c2Vj", "-encrypt"),
             ("--encryptc2Vj", "-encrypt…"),
             ("--encrypt-c2Vj=", "-encrypt…"),
+            ("--Encryptc2Vj", "-encrypt…"),
+            ("--ENCRYPTc2Vj=x", "-encrypt…"),
+            ("--ENCRYPT", "-ENCRYPT"),
             ("--encode", "-encode"),
         ] {
             assert_eq!(
