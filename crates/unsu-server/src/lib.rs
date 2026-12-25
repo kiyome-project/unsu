@@ -215,15 +215,18 @@
 //!   terms and 64 levels deep, with at most 16 `matches` or `not matches` among them. It is
 //!   evaluated on every instance or entry the read lists, again on every rerun of a blocking read.
 //!   One evaluation takes at most 5 s, looked at before each item: the item then in work is still
-//!   finished, so an item with a very long field can add to that.
-//! - **Long reads** (ruling M5-Q40). Filters, KV lists, reruns whose last run took 1 ms and the
+//!   finished, so an item with a very long field can add minutes to that.
+//! - **Long reads** (ruling M5-Q40). Filters, all KV lists, reruns whose last run took 1 ms and the
 //!   encoding and decoding of replies from 64 KiB on run off the runtime's threads, four at a time
-//!   in the process, and wait for each other in turn. Four clients with slow filters hold up the
-//!   others' filtered reads and long lists for some seconds, nothing else. A blocked read runs
-//!   again ten times the length of its last run after that at the earliest, at most 1 s, so under
-//!   steady writes it hears of a change that much later. The first run of an unfiltered catalog or
-//!   health read, whatever its size, is on the runtime's threads; of a long list it copies only
-//!   the names and tags of `Catalog.ListServices`, the rest under a permit (ruling M5-Q43).
+//!   in the process, first come, first served. At most two of the four are filters, those of all
+//!   clients together, so other lists wait only for each other. There is no share for each client:
+//!   one that sends slow filters on its 200 connections can make the filtered reads of the others
+//!   wait for minutes, and one that asks for very long lists the other lists for some 15 s. Through
+//!   a follower such a read fails after 14 s with `RPC call timed out`. A blocked read runs again
+//!   ten times the length of its last run after that at the earliest, at most 1 s, so under steady
+//!   writes it hears of a change that much later. The first run of an unfiltered catalog or health
+//!   read, whatever its size, is on the runtime's threads; of a long list it copies only the names
+//!   and tags of `Catalog.ListServices`, the rest under a permit (ruling M5-Q43).
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
