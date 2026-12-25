@@ -13,18 +13,18 @@ publish = false
 
 [workspace.dependencies]
 # shared crates (kiyome-crates), pinned by tag
-kiyome-bexpr = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
-kiyome-http = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.13.0" }
+kiyome-bexpr = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
+kiyome-http = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.14.0" }
 
 # workspace crates
 unsu-cli = { path = "crates/unsu-cli" }
