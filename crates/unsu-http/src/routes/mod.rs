@@ -7,6 +7,7 @@ mod status;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
 use axum::{Extension, Router};
+use unsu_config::Config;
 use unsu_structs::{QuerySource, ServiceSpecificRequest};
 
 use crate::params::{Query, ReadParams};
@@ -41,9 +42,9 @@ fn add_cache_header(headers: &mut HeaderMap, p: &ReadParams) {
 }
 
 /// `Source` for `?near=` (rpc.md §5.1).
-fn source(api: &Api, conn: ConnInfo, p: &ReadParams) -> QuerySource {
+fn source(config: &Config, conn: ConnInfo, p: &ReadParams) -> QuerySource {
     QuerySource {
-        datacenter: api.config.datacenter.clone(),
+        datacenter: config.datacenter.clone(),
         node: p.near.clone(),
         ip: conn.client().ip().to_string(),
         ..QuerySource::default()
@@ -53,7 +54,7 @@ fn source(api: &Api, conn: ConnInfo, p: &ReadParams) -> QuerySource {
 /// The request for the instances of `service` that have every `?tag=` (http-api.md §9.10,
 /// rpc.md §9.17 t).
 fn service_request(
-    api: &Api,
+    config: &Config,
     conn: ConnInfo,
     query: &Query,
     p: &ReadParams,
@@ -61,11 +62,44 @@ fn service_request(
 ) -> ServiceSpecificRequest {
     let tags: Vec<String> = query.all("tag").map(str::to_owned).collect();
     query_options!(ServiceSpecificRequest, p, {
-        source: source(api, conn, p),
+        source: source(config, conn, p),
         node_meta_filters: p.node_meta.clone(),
         service_name: service.to_owned(),
         service_tag: tags.first().cloned().unwrap_or_default(),
         tag_filter: !tags.is_empty(),
         service_tags: Some(tags).filter(|t| !t.is_empty()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use unsu_config::{Source, Sources, load};
+
+    use super::*;
+
+    // req: API-004
+    #[test]
+    fn the_source_reaches_the_request() {
+        let mut sources = Sources::default();
+        let hcl = "datacenter = \"own\"\ndata_dir = \"/x\"\nbind_addr = \"192.0.2.1\"\n";
+        sources.sources.push(Source::Hcl(hcl.into()));
+        let config = load(&sources).unwrap().config;
+        let conn = ConnInfo::new(
+            "[::ffff:192.0.2.9]:4000".parse().unwrap(),
+            "192.0.2.1:8500".parse().unwrap(),
+        );
+        let query = Query::parse(Some("dc=other&near=n1")).unwrap();
+        let p = ReadParams::parse(&query, &HeaderMap::new(), "node-1").unwrap();
+        // rpc.md §5.1.
+        let want = QuerySource {
+            datacenter: "own".into(),
+            node: "n1".into(),
+            ip: "192.0.2.9".into(),
+            ..QuerySource::default()
+        };
+        assert_eq!(
+            service_request(&config, conn, &query, &p, "web").source,
+            want
+        );
+    }
 }

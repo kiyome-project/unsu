@@ -52,7 +52,7 @@ async fn nodes(
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     let (headers, reply) = read::<IndexedNodes>(&api, conn, &p, Kind::Catalog, |p| {
         Request::CatalogListNodes(Box::new(query_options!(DCSpecificRequest, p, {
-            source: source(&api, conn, p),
+            source: source(&api.config, conn, p),
             node_meta_filters: p.node_meta.clone(),
         })))
     })
@@ -80,7 +80,7 @@ async fn service(
     let name = param(&uri, SERVICE, "Missing service name")?;
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     let (mut headers, reply) = read::<IndexedServiceNodes>(&api, conn, &p, Kind::Catalog, |p| {
-        let request = service_request(&api, conn, &query, p, &name);
+        let request = service_request(&api.config, conn, &query, p, &name);
         Request::CatalogServiceNodes(Box::new(request))
     })
     .await?;

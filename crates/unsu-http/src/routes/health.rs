@@ -47,7 +47,7 @@ async fn checks(
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     let read = read(&api, conn, &p, Kind::Catalog, |p| {
         Request::HealthServiceChecks(Box::new(query_options!(ServiceSpecificRequest, p, {
-            source: source(&api, conn, p),
+            source: source(&api.config, conn, p),
             node_meta_filters: p.node_meta.clone(),
             service_name: name.clone(),
         })))
@@ -63,7 +63,7 @@ async fn state(
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     let read = read(&api, conn, &p, Kind::Catalog, |p| {
         Request::HealthChecksInState(Box::new(query_options!(ChecksInStateRequest, p, {
-            source: source(&api, conn, p),
+            source: source(&api.config, conn, p),
             node_meta_filters: p.node_meta.clone(),
             state: state.clone(),
         })))
@@ -79,7 +79,7 @@ async fn service(
     // rpc.md §9.17 t: 2 keeps the instances whose checks all pass.
     let health_filter_type = if query.passing()? { 2 } else { 0 };
     let read = read::<IndexedCheckServiceNodes>(&api, conn, &p, Kind::Service, |p| {
-        let mut request = service_request(&api, conn, &query, p, &name);
+        let mut request = service_request(&api.config, conn, &query, p, &name);
         request.health_filter_type = health_filter_type;
         Request::HealthServiceNodes(Box::new(request))
     });
