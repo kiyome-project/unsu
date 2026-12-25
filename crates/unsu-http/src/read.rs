@@ -139,7 +139,7 @@ pub(crate) async fn read<T: Indexed>(
     // ruling: M5-Q9: without a leader since its start, a server does not know the age.
     let unknown = age.last_contact == 0 && !age.known_leader;
     if bound.is_some_and(|bound| unknown || age.last_contact > bound) {
-        // Not kept beside the second one.
+        // Not kept beside the second one, nor its permit while that is waited for.
         drop((reply, charge));
         // ruling: M5-Q9: the first has waited already.
         p.index = 0;

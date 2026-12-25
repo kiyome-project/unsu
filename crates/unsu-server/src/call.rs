@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use unsu_rpc::{Method, Request, decode_request};
 
 use crate::Server;
-use crate::offload::{LARGE, offload};
+use crate::offload::{LARGE, Permit};
 
 /// An answer of [`Server::call`] as the RPC port would send it.
 pub struct RawReply {
@@ -24,15 +24,20 @@ impl RawReply {
         self.body.len()
     }
 
-    /// The answer; a large one is decoded off the runtime's threads (ruling M5-Q40).
+    /// Waits until it may be decoded: a large one takes one of the permits for long work (ruling
+    /// M5-Q40).
+    pub async fn permit(&self) -> Permit {
+        Permit::acquire(self.len() >= LARGE).await
+    }
+
+    /// The answer, decoded with the [`permit`](Self::permit) of this reply.
     ///
     /// # Errors
     /// A text for a reply that is no `T`.
-    pub async fn decode<T: DeserializeOwned>(self) -> Result<T, String> {
-        let long = self.len() >= LARGE;
+    pub fn decode<T: DeserializeOwned>(self, permit: &Permit) -> Result<T, String> {
         let Self { method, body } = self;
         let decode = move || kiyome_codec::from_slice_with(&body, Options::consul());
-        offload(long, decode).await.map_err(|_| {
+        permit.run(decode).map_err(|_| {
             // unsu text; without the decode error, which can quote the reply.
             let text = format!("unsu: cannot decode the {} reply", method.name());
             tracing::warn!("{text}");
@@ -84,12 +89,15 @@ mod tests {
         };
         let held = all_permits().await;
         for (len, waits) in [(LARGE - 1, false), (LARGE, true)] {
-            let done = reply(len).decode::<Vec<u8>>();
-            let done = tokio::time::timeout(Duration::from_secs(1), done).await;
+            let reply = reply(len);
+            let done = tokio::time::timeout(Duration::from_secs(1), reply.permit()).await;
             assert_eq!(done.is_err(), waits, "{len}");
         }
         drop(held);
         // Cut short, so no list.
-        assert!(reply(LARGE).decode::<Vec<u8>>().await.is_err());
+        let reply = reply(LARGE);
+        let permit = reply.permit().await;
+        assert!(permit.is_long());
+        assert!(reply.decode::<Vec<u8>>(&permit).is_err());
     }
 }

@@ -737,7 +737,7 @@ pub use gossip::{
     gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
 };
 pub use node::{GossipSockets, NodeOptions, ServerNode};
-pub use offload::{LARGE, offload};
+pub use offload::{LARGE, Permit};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
 pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError, start_warnings};

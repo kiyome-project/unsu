@@ -230,6 +230,31 @@ fn a_leader_without_its_quorum_is_none() {
     });
 }
 
+// req: API-006, ARC-6
+#[test]
+fn a_large_answer_read_again_needs_no_second_permit() {
+    on_three("", async |t| {
+        let large = "x".repeat(500);
+        for i in 0..200 {
+            let node =
+                json!({"Node": format!("n{i}"), "Address": "192.0.2.1", "NodeMeta": {"m": large}});
+            register(&t.leader.server, node).await;
+        }
+        t.converged().await;
+        // ruling: M5-Q43: one permit is free, for the reply that is thrown away and then for the
+        // leader's.
+        let mut held = Vec::new();
+        for _ in 0..3 {
+            held.push(unsu_server::Permit::acquire(true).await);
+        }
+        let path = format!("{NODES}?stale&max_stale=1ns");
+        let answer = tokio::time::timeout(Duration::from_secs(5), ok(&t.follower, &path)).await;
+        let answer = answer.unwrap();
+        assert!(answer.body.len() > unsu_server::LARGE + 10_000);
+        assert_eq!(consistency(&answer), "leader");
+    });
+}
+
 // req: API-006
 #[test]
 fn discovery_max_stale_makes_reads_stale() {

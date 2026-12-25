@@ -142,7 +142,8 @@ pub async fn register(server: &Server, body: Value) {
 pub async fn call<T: DeserializeOwned>(server: &Server, request: unsu_rpc::Request) -> T {
     let client = "127.0.0.1:40000".parse().unwrap();
     let reply = server.call(request, client).await.unwrap();
-    reply.decode().await.unwrap()
+    let permit = reply.permit().await;
+    reply.decode(&permit).unwrap()
 }
 
 /// Sets `key`; an empty value is stored as nil (snapshot.md §8.3, type 2).

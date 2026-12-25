@@ -31,7 +31,7 @@ async fn datacenters(
     ReadParams::parse(&query, &headers, &api.config.node_name)?;
     let request = Request::CoordinateListDatacenters(Box::new(EmptyRequest {}));
     let (maps, charge) = api.call::<Vec<DatacenterMap>>(request, conn).await?;
-    Ok(json(maps, charge).await)
+    Ok(json(maps, charge))
 }
 
 /// With `?segment=` those of that segment alone; `?filter=` has no effect.
@@ -47,7 +47,7 @@ async fn nodes(
     if let Some(segment) = query.get("segment") {
         nodes.retain(|c| c.segment == segment);
     }
-    Ok((headers, json(nodes, charge).await).into_response())
+    Ok((headers, json(nodes, charge)).into_response())
 }
 
 async fn node(
@@ -69,5 +69,5 @@ async fn node(
         // server.md §5.6: the request's spelling, whatever is stored.
         node.node.clone_from(&name);
     }
-    Ok((headers, json(nodes, charge).await).into_response())
+    Ok((headers, json(nodes, charge)).into_response())
 }

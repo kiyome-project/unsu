@@ -7,7 +7,7 @@ use axum::body::Bytes;
 use axum::http::StatusCode;
 use axum::response::Response;
 use tokio::sync::{Semaphore, SemaphorePermit};
-use unsu_server::LARGE;
+use unsu_server::{LARGE, Permit};
 
 use crate::conventions::text;
 
@@ -18,9 +18,13 @@ static ROOM: Semaphore = Semaphore::const_new(BUDGET);
 
 /// What one answer holds of the budget, from the server's reply on until its last byte is handed
 /// to the socket. Dropped, it gives that back.
+///
+/// While the answer is made from the reply, a large one holds its permit for long work here too.
+/// So at most four decoded replies exist, which can be several times as large as they are charged:
+/// what waits is a raw reply or a finished answer.
 pub(crate) struct Charge {
-    size: usize,
     held: SemaphorePermit<'static>,
+    pub permit: Permit,
 }
 
 impl Charge {
@@ -30,14 +34,12 @@ impl Charge {
     /// The 503 when there is no room for it.
     pub(crate) fn new(size: usize) -> Result<Self, Response> {
         let held = ROOM.try_acquire_many(0).map_err(|_| no_room())?;
-        let mut charge = Self { size, held };
+        let mut charge = Self {
+            held,
+            permit: Permit::default(),
+        };
         charge.resize(size)?;
         Ok(charge)
-    }
-
-    /// The size of the answer, in bytes.
-    pub(crate) fn size(&self) -> usize {
-        self.size
     }
 
     /// The answer has `size` bytes now. A larger one than the whole budget takes all of it.
@@ -45,7 +47,6 @@ impl Charge {
     /// # Errors
     /// The 503 when there is no room for what it grew by.
     pub(crate) fn resize(&mut self, size: usize) -> Result<(), Response> {
-        self.size = size;
         let kib = if size > LARGE {
             size.div_ceil(KIB).min(BUDGET)
         } else {
@@ -66,7 +67,7 @@ impl Charge {
 
     /// `res`, whose body becomes this answer, with the charge.
     pub(crate) fn on(self, mut res: Response) -> Response {
-        if self.held.num_permits() > 0 {
+        if self.held.num_permits() > 0 || self.permit.is_long() {
             // An extension can be cloned.
             res.extensions_mut().insert(Arc::new(self));
         }
@@ -129,7 +130,7 @@ mod tests {
         // ruling: M5-Q43
         let used = || BUDGET - room();
         let mut a = Charge::new(LARGE).unwrap_or_else(|_| panic!());
-        assert_eq!((used(), a.size()), (0, LARGE));
+        assert_eq!(used(), 0);
         for (size, kib) in [
             (LARGE + 1, 65),
             (200 * KIB, 200),
@@ -139,7 +140,7 @@ mod tests {
             (100 * KIB, 100),
         ] {
             assert!(a.resize(size).is_ok());
-            assert_eq!((used(), a.size()), (kib, size));
+            assert_eq!(used(), kib, "{size}");
         }
         // Another one that takes the rest, and none beside the two.
         let b = Charge::new((BUDGET - 100) * KIB);

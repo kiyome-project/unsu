@@ -51,7 +51,8 @@ impl Api {
     }
 
     /// Asks the server; gives its answer and what that holds of the budget for large ones, or a 503
-    /// (ruling M5-Q43). `failed` makes the answer to a text of the server's.
+    /// (ruling M5-Q43). A large one holds a permit for long work, so its caller makes the answer
+    /// without a wait, or drops both first. `failed` makes the answer to a text of the server's.
     async fn ask<T: DeserializeOwned>(
         &self,
         request: unsu_rpc::Request,
@@ -60,9 +61,10 @@ impl Api {
     ) -> Result<(T, Charge), Response> {
         let reply = self.server.call(request, conn.client()).await;
         let reply = reply.map_err(&failed)?;
-        // Before it waits for its decoding: replies that wait are held too.
-        let charge = Charge::new(reply.len())?;
-        Ok((reply.decode().await.map_err(failed)?, charge))
+        // Before it waits for its permit: replies that wait are held too.
+        let mut charge = Charge::new(reply.len())?;
+        charge.permit = reply.permit().await;
+        Ok((reply.decode(&charge.permit).map_err(failed)?, charge))
     }
 
     /// [`Api::ask`] for what sends no index headers: a text of the server's is a 500 (ruling
@@ -170,12 +172,12 @@ mod tests {
             c.started().await?;
             c.wait_leader(&[1]).await?;
             let server = c.server(1).unwrap();
-            for key in ["a", "b"] {
+            for (key, kib) in [("a", 60), ("b", 60), ("ab", 80)] {
                 let set = KVSRequest {
                     op: "set".into(),
                     dir_ent: DirEntry {
                         key: key.into(),
-                        value: Some(Bytes(vec![b'v'; 60 << 10])),
+                        value: Some(Bytes(vec![b'v'; kib << 10])),
                         ..DirEntry::default()
                     },
                     ..KVSRequest::default()
@@ -183,7 +185,8 @@ mod tests {
                 let set = unsu_rpc::Request::KvsApply(Box::new(set));
                 server.call(set, "127.0.0.1:40000".parse()?).await?;
             }
-            let app = router(Api::new(server, config(&c.dir(1), "", "")));
+            let api = Api::new(server, config(&c.dir(1), "", ""));
+            let app = router(api.clone());
             let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
             let get = async |path: &str| {
                 let request = Request::builder().uri(path).extension(conn);
@@ -193,9 +196,9 @@ mod tests {
                     .await
                     .unwrap()
             };
-            // ruling: M5-Q43: the reply has 120 KiB, its JSON 160.
+            // ruling: M5-Q43: the reply has 200 KiB, its JSON 267.
             let recurse = "/v1/kv/?recurse";
-            for (free, status) in [(100, 503), (150, 503), (170, 200)] {
+            for (free, status) in [(150, 503), (230, 503), (270, 200)] {
                 let held = budget::Charge::new((ALL - free) << 10).unwrap_or_else(|_| panic!());
                 let res = get(recurse).await;
                 assert_eq!(res.status().as_u16(), status, "{free}");
@@ -205,6 +208,31 @@ mod tests {
                 assert_eq!(get("/v1/status/leader").await.status(), StatusCode::OK);
                 drop((res, held));
                 assert_eq!(room(), ALL);
+            }
+            // While a reply waits for its permit it is charged, and nothing small waits.
+            let mut permits = Vec::new();
+            for _ in 0..4 {
+                permits.push(unsu_server::Permit::acquire(true).await);
+            }
+            let large = get("/v1/kv/ab?raw");
+            tokio::pin!(large);
+            let second = std::time::Duration::from_secs(1);
+            assert!(tokio::time::timeout(second, &mut large).await.is_err());
+            assert!((80..100).contains(&(ALL - room())), "{}", room());
+            assert_eq!(get("/v1/kv/a?raw").await.status(), StatusCode::OK);
+            permits.pop();
+            assert_eq!(large.await.status(), StatusCode::OK);
+            drop(permits);
+            // The decoded reply comes with its permit.
+            for (key, long) in [("ab", true), ("a", false)] {
+                let get = unsu_structs::KeyRequest {
+                    key: key.into(),
+                    ..unsu_structs::KeyRequest::default()
+                };
+                let get = unsu_rpc::Request::KvsGet(Box::new(get));
+                let answer = api.call::<unsu_structs::IndexedDirEntries>(get, conn).await;
+                let (_reply, charge) = answer.unwrap_or_else(|_| panic!());
+                assert_eq!(charge.permit.is_long(), long, "{key}");
             }
             Ok(())
         });

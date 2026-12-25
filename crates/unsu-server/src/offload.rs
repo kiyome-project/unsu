@@ -3,7 +3,7 @@
 //! those of Raft and gossip too.
 
 use tokio::runtime::{Handle, RuntimeFlavor};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 /// A reply of this many bytes takes long to encode or to decode (unsu value).
 pub const LARGE: usize = 64 << 10;
@@ -11,27 +11,54 @@ pub const LARGE: usize = 64 << 10;
 /// How much long work runs at once in the process (unsu value).
 static PERMITS: Semaphore = Semaphore::const_new(4);
 
-/// Runs `work` off the runtime's threads if it is `long`, once one of four permits is free. The
-/// permit goes when `work` ends or panics, and `work` does not run when the future is dropped
-/// before. Until it ends, nothing else in the same task runs.
-///
-/// A current-thread runtime, as the tests on turmoil have it, has no other thread to go on with:
-/// there `work` runs as it is.
-pub async fn offload<T>(long: bool, work: impl FnOnce() -> T) -> T {
-    if !long {
-        return work();
+/// The right to do long work: one of four permits, given back when it is dropped. Its holder waits
+/// for nothing: not for another one, a client, a leader or a change. The default is none, for
+/// short work.
+#[derive(Default)]
+pub struct Permit(Option<SemaphorePermit<'static>>);
+
+impl Permit {
+    /// Waits for a permit; for work that is not `long` it takes none.
+    pub async fn acquire(long: bool) -> Self {
+        // The permits are never closed.
+        Self(if long {
+            PERMITS.acquire().await.ok()
+        } else {
+            None
+        })
     }
-    // The permits are never closed.
-    let _permit = PERMITS.acquire().await;
-    match Handle::current().runtime_flavor() {
-        RuntimeFlavor::CurrentThread => work(),
-        _ => tokio::task::block_in_place(work),
+
+    /// Whether there is one, for long work.
+    #[must_use]
+    pub fn is_long(&self) -> bool {
+        self.0.is_some()
     }
+
+    /// Runs `work`, long work off the runtime's threads. Until it ends, nothing else in the same
+    /// task runs.
+    ///
+    /// A current-thread runtime, as the tests on turmoil have it, has no other thread to go on
+    /// with: there `work` runs as it is.
+    pub fn run<T>(&self, work: impl FnOnce() -> T) -> T {
+        let elsewhere =
+            self.is_long() && Handle::current().runtime_flavor() != RuntimeFlavor::CurrentThread;
+        if elsewhere {
+            tokio::task::block_in_place(work)
+        } else {
+            work()
+        }
+    }
+}
+
+/// Runs `work` with a [`Permit`] if it is `long`. The permit goes when `work` ends or panics, and
+/// `work` does not run when the future is dropped before.
+pub(crate) async fn offload<T>(long: bool, work: impl FnOnce() -> T) -> T {
+    Permit::acquire(long).await.run(work)
 }
 
 /// All four permits: long work waits until they are dropped.
 #[cfg(test)]
-pub(crate) async fn all_permits() -> tokio::sync::SemaphorePermit<'static> {
+pub(crate) async fn all_permits() -> SemaphorePermit<'static> {
     PERMITS.acquire_many(4).await.unwrap()
 }
 

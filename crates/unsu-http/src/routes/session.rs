@@ -34,7 +34,7 @@ async fn info(
         let request = query_options!(SessionSpecificRequest, p, { session_id: id.clone() });
         Request::SessionGet(Box::new(request))
     });
-    Ok(answer(read.await?).await)
+    Ok(answer(read.await?))
 }
 
 async fn list(
@@ -44,7 +44,7 @@ async fn list(
     let read = read(&api, conn, &p, Kind::Plain, |p| {
         Request::SessionList(Box::new(query_options!(SessionSpecificRequest, p, {})))
     });
-    Ok(answer(read.await?).await)
+    Ok(answer(read.await?))
 }
 
 async fn node(
@@ -56,13 +56,9 @@ async fn node(
         let request = query_options!(NodeSpecificRequest, p, { node: name.clone() });
         Request::SessionNodeSessions(Box::new(request))
     });
-    Ok(answer(read.await?).await)
+    Ok(answer(read.await?))
 }
 
-async fn answer((headers, reply, charge): (HeaderMap, IndexedSessions, Charge)) -> Response {
-    (
-        headers,
-        json(reply.sessions.unwrap_or_default(), charge).await,
-    )
-        .into_response()
+fn answer((headers, reply, charge): (HeaderMap, IndexedSessions, Charge)) -> Response {
+    (headers, json(reply.sessions.unwrap_or_default(), charge)).into_response()
 }

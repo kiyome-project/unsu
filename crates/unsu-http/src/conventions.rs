@@ -19,23 +19,24 @@ use serde::Serialize;
 use serde_json::ser::{CompactFormatter, Formatter, Serializer};
 use tokio::sync::Semaphore;
 use unsu_config::{Config, HttpConfig};
-use unsu_server::{LARGE, offload};
+use unsu_server::{LARGE, Permit};
 
 use crate::Api;
 use crate::budget::Charge;
 use crate::params::{Query, decode};
 
-/// 200 with `body` as JSON (http-api.md §3.1) and its `charge`; that of a large reply is made off
-/// the runtime's threads (ruling M5-Q40).
-pub(crate) async fn json<T: Serialize>(body: T, charge: Charge) -> Response {
-    // Dropped there too.
-    let encoded = offload(charge.size() >= LARGE, move || {
-        let mut out = Vec::new();
+/// 200 with `body` as JSON (http-api.md §3.1), made under the permit of `charge`, which goes on
+/// with the answer.
+pub(crate) fn json<T: Serialize>(body: T, charge: Charge) -> Response {
+    let mut out = Vec::new();
+    let encoded = charge.permit.run(|| {
+        // Dropped there too.
+        let body = body;
         let mut encoder = Serializer::with_formatter(&mut out, Numbers);
-        body.serialize(&mut encoder).map(|()| out)
+        body.serialize(&mut encoder)
     });
-    match encoded.await {
-        Ok(out) => charge.on(([(header::CONTENT_TYPE, "application/json")], out).into_response()),
+    match encoded {
+        Ok(()) => charge.on(([(header::CONTENT_TYPE, "application/json")], out).into_response()),
         // unsu text
         Err(_) => text(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -376,12 +377,15 @@ async fn finish_charged(
     if pretty {
         // ruling: M5-Q31
         let max = 8 * body.len() + 65_536;
-        body = offload(body.len() > LARGE, move || {
-            indent(&body, max).map_or(body, Bytes::from)
-        })
-        .await;
+        if !charge.permit.is_long() {
+            charge.permit = Permit::acquire(body.len() > LARGE).await;
+        }
+        let indented = move || indent(&body, max).map_or(body, Bytes::from);
+        body = charge.permit.run(indented);
         charge.resize(body.len())?;
     }
+    // Made; from here on it waits for an encoder or for its client.
+    charge.permit = Permit::default();
     let mut zipped = None;
     if gzip && body.len() > LARGE {
         // ruling: M5-Q43: no queue.
@@ -447,15 +451,14 @@ mod tests {
         let res = json(
             [0.0, 1.0, 1.5, 0.0001, -0.25, 0.1 + 0.2, 1e300, f64::NAN],
             charge(0),
-        )
-        .await;
+        );
         let want = "[0,1,1.5,0.0001,-0.25,0.30000000000000004,1e+300,null]";
         assert_eq!(body(res).await, want.as_bytes());
         // Not recorded; unsu's choice, `-0` too.
-        let res = json([-0.0, 1e-6, 1e-7, 1e20, 1e21], charge(0)).await;
+        let res = json([-0.0, 1e-6, 1e-7, 1e20, 1e21], charge(0));
         let want = "[-0,0.000001,1e-7,100000000000000000000,1e+21]";
         assert_eq!(body(res).await, want.as_bytes());
-        let res = json([0.0, 1.0, 0.1, -0.0, 1e-7, 1e21, f32::NAN], charge(0)).await;
+        let res = json([0.0, 1.0, 0.1, -0.0, 1e-7, 1e21, f32::NAN], charge(0));
         assert_eq!(body(res).await, b"[0,1,0.1,-0,1e-7,1e+21,null]");
     }
 
@@ -511,48 +514,36 @@ mod tests {
         assert_eq!(body(res).await, b"The path must be valid UTF-8");
     }
 
-    // req: ARC-3, API-002, API-004
-    #[tokio::test(flavor = "multi_thread")]
-    async fn large_json_waits_for_a_permit() {
-        use std::sync::mpsc::channel;
-
-        // ruling: M5-Q40: all four are taken.
-        let (started, running) = channel();
-        let release: Vec<_> = (0..4)
-            .map(|_| {
-                let (release, released) = channel::<()>();
-                let started = started.clone();
-                tokio::spawn(offload(true, move || {
-                    started.send(()).unwrap();
-                    // Ends when `release` is dropped.
-                    let _ = released.recv();
-                }));
-                release
-            })
-            .collect();
+    // req: ARC-3, ARC-6, API-002, API-004
+    #[tokio::test(start_paused = true)]
+    async fn a_large_answer_is_made_under_one_permit() {
+        // ruling: M5-Q40, Q43: none of the four is free.
+        let mut permits = Vec::new();
         for _ in 0..4 {
-            running.recv().unwrap();
+            permits.push(Permit::acquire(true).await);
         }
-        let list = || vec![0_u8; LARGE];
-        let pretty = |len: usize| {
-            let kind = [(header::CONTENT_TYPE, "application/json")];
-            finish((kind, "1".repeat(len)).into_response(), true, false)
+        let second = Duration::from_secs(1);
+        let free = || async {
+            let permit = Permit::acquire(true);
+            tokio::time::timeout(second, permit).await.is_ok()
         };
-        let short = Duration::from_millis(100);
-        let small = json(list(), charge(LARGE - 1)).await;
-        assert_eq!(small.status(), StatusCode::OK);
-        assert_eq!(pretty(LARGE).await.status(), StatusCode::OK);
-        let (large, large_pretty) = (json(list(), charge(LARGE)), pretty(LARGE + 1));
-        tokio::pin!(large, large_pretty);
-        assert!(tokio::time::timeout(short, &mut large).await.is_err());
-        assert!(
-            tokio::time::timeout(short, &mut large_pretty)
-                .await
-                .is_err()
-        );
-        drop(release);
-        assert_eq!(body(large.await).await, body(small).await);
-        assert_eq!(large_pretty.await.status(), StatusCode::OK);
+        let list = vec![1_u8; LARGE];
+        let mut reply = charge(LARGE + 1);
+        reply.permit = permits.pop().unwrap();
+        let made = json(&list, reply);
+        assert!(!free().await);
+        // `?pretty` waits for no second one, and what is made holds none.
+        let done = tokio::time::timeout(second, finish(made, true, true)).await;
+        assert!(free().await);
+        assert_eq!(done.unwrap().status(), StatusCode::OK);
+        // The JSON of a small reply that is large has to wait.
+        permits.push(Permit::acquire(true).await);
+        for (len, waits) in [(LARGE, false), (LARGE + 1, true)] {
+            let kind = [(header::CONTENT_TYPE, "application/json")];
+            let pretty = finish((kind, "1".repeat(len)).into_response(), true, false);
+            let done = tokio::time::timeout(second, pretty).await;
+            assert_eq!(done.is_err(), waits, "{len}");
+        }
     }
 
     // req: API-008
@@ -634,7 +625,7 @@ mod tests {
             let got = zipped(text(StatusCode::OK, body.clone()), false).await;
             assert_eq!(got, (gzip, body.into_bytes()), "{len}");
             // Two bytes are the quotes.
-            let got = zipped(json("x".repeat(len - 2), charge(0)).await, false).await;
+            let got = zipped(json("x".repeat(len - 2), charge(0)), false).await;
             assert_eq!((got.0, got.1.len()), (gzip, len));
         }
     }
@@ -647,12 +638,12 @@ mod tests {
             let list: Vec<u32> = (0..n).collect();
             let plain = serde_json::to_vec(&list).unwrap();
             assert_eq!(
-                zipped(json(&list, charge(plain.len())).await, false).await,
+                zipped(json(&list, charge(plain.len())), false).await,
                 (true, plain.clone())
             );
             let pretty = indent(&plain, usize::MAX).unwrap();
             assert_eq!(
-                zipped(json(&list, charge(plain.len())).await, true).await,
+                zipped(json(&list, charge(plain.len())), true).await,
                 (true, pretty)
             );
             let error = "e".repeat(plain.len());
@@ -690,15 +681,15 @@ mod tests {
         let list: Vec<u32> = (0..100_000).collect();
         let reply = charge(200 << 10);
         assert_eq!(used(), 200);
-        let made = json(&list, reply).await;
+        let made = json(&list, reply);
         assert_eq!(used(), 200);
         let plain = finish(made, false, false).await;
         assert_eq!((used(), kib(&plain)), (576, 576));
-        let pretty = finish(json(&list, charge(0)).await, true, false).await;
+        let pretty = finish(json(&list, charge(0)), true, false).await;
         assert_eq!(used(), 576 + kib(&pretty));
         drop(plain);
         assert_eq!(used(), kib(&pretty));
-        let zipped = finish(json(&list, charge(0)).await, true, true).await;
+        let zipped = finish(json(&list, charge(0)), true, true).await;
         assert!(kib(&zipped) > 64 && kib(&zipped) < 576);
         assert_eq!(used(), kib(&pretty) + kib(&zipped));
         drop(pretty);
@@ -713,13 +704,13 @@ mod tests {
         // No room: the 503 of a small answer.
         let others = charge((ALL - 300) << 10);
         for (pretty, gzip) in [(false, false), (true, true)] {
-            let res = finish(json(&list, charge(0)).await, pretty, gzip).await;
+            let res = finish(json(&list, charge(0)), pretty, gzip).await;
             assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
             assert_eq!(res.headers().get(header::CONNECTION), None);
             assert!(body(res).await.starts_with(b"unsu: "));
             assert_eq!(room(), 300);
         }
-        let small = finish(json(&list[..1_000], charge(0)).await, true, true).await;
+        let small = finish(json(&list[..1_000], charge(0)), true, true).await;
         assert_eq!(small.status(), StatusCode::OK);
         drop(others);
     }
@@ -788,7 +779,7 @@ mod tests {
     // req: ARC-6
     #[tokio::test]
     async fn what_is_no_json_is_a_500() {
-        let res = json(std::collections::BTreeMap::from([((1, 2), 3)]), charge(0)).await;
+        let res = json(std::collections::BTreeMap::from([((1, 2), 3)]), charge(0));
         assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body(res).await, b"unsu: cannot encode the answer");
     }

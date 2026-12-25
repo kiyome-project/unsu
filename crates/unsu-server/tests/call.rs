@@ -37,7 +37,9 @@ fn client() -> SocketAddr {
 }
 
 async fn call<T: DeserializeOwned>(s: &Server, request: Request) -> std::result::Result<T, String> {
-    s.call(request, client()).await?.decode().await
+    s.call(request, client())
+        .await?
+        .decode(&unsu_server::Permit::default())
 }
 
 /// `KVS.Get` of `k` on `s`, with the options `f` sets.

@@ -43,7 +43,7 @@ async fn datacenters(
         ..DatacentersRequest::default()
     }));
     let (names, charge) = api.call::<Vec<String>>(request, conn).await?;
-    let mut res = json(names, charge).await;
+    let mut res = json(names, charge);
     add_cache_header(res.headers_mut(), &p);
     Ok(res)
 }
@@ -59,7 +59,7 @@ async fn nodes(
         })))
     })
     .await?;
-    Ok((headers, json(reply.nodes.unwrap_or_default(), charge).await).into_response())
+    Ok((headers, json(reply.nodes.unwrap_or_default(), charge)).into_response())
 }
 
 async fn services(
@@ -74,11 +74,7 @@ async fn services(
         })
         .await?;
     add_cache_header(&mut headers, &p);
-    Ok((
-        headers,
-        json(reply.services.unwrap_or_default(), charge).await,
-    )
-        .into_response())
+    Ok((headers, json(reply.services.unwrap_or_default(), charge)).into_response())
 }
 
 async fn service(
@@ -99,7 +95,7 @@ async fn service(
         // On this route alone (http-api.md §9.4).
         node.service_meta.get_or_insert_default();
     }
-    Ok((headers, json(nodes, charge).await).into_response())
+    Ok((headers, json(nodes, charge)).into_response())
 }
 
 /// `null` for an unknown node (http-api.md §4.3).
@@ -121,7 +117,7 @@ async fn node(
             service.tags.get_or_insert_default();
         }
     }
-    Ok((headers, json(reply.node_services, charge).await).into_response())
+    Ok((headers, json(reply.node_services, charge)).into_response())
 }
 
 async fn node_services(
@@ -137,5 +133,5 @@ async fn node_services(
     for service in reply.node_services.services.iter_mut().flatten() {
         service.tags.get_or_insert_default();
     }
-    Ok((headers, json(reply.node_services, charge).await).into_response())
+    Ok((headers, json(reply.node_services, charge)).into_response())
 }

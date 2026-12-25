@@ -92,7 +92,7 @@ async fn entries(
         if names.is_empty() && !key.is_empty() {
             return Ok(missing(headers));
         }
-        return Ok((headers, json(names, charge).await).into_response());
+        return Ok((headers, json(names, charge)).into_response());
     }
     let read = read::<IndexedDirEntries>(&api, conn, &p, Kind::Kv, |p| {
         let request = Box::new(query_options!(KeyRequest, p, { key: key.clone() }));
@@ -111,7 +111,7 @@ async fn entries(
         let value = entries.pop().and_then(|entry| entry.value);
         return Ok(charge.on(raw(headers, value.unwrap_or_default().0)));
     }
-    Ok((headers, json(entries, charge).await).into_response())
+    Ok((headers, json(entries, charge)).into_response())
 }
 
 /// A 404 that a client can wait on: with the index headers (http-api.md §3.1).

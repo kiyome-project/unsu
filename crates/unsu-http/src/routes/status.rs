@@ -37,5 +37,5 @@ async fn answer<T: Serialize + DeserializeOwned>(
         ..DCSpecificRequest::default()
     }));
     let (answer, charge) = api.call::<T>(request, conn).await?;
-    Ok(json(answer, charge).await)
+    Ok(json(answer, charge))
 }

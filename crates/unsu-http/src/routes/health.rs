@@ -38,7 +38,7 @@ async fn node(
         let request = query_options!(NodeSpecificRequest, p, { node: name.clone() });
         Request::HealthNodeChecks(Box::new(request))
     });
-    Ok(answer(read.await?).await)
+    Ok(answer(read.await?))
 }
 
 async fn checks(
@@ -53,7 +53,7 @@ async fn checks(
             service_name: name.clone(),
         })))
     });
-    Ok(answer(read.await?).await)
+    Ok(answer(read.await?))
 }
 
 async fn state(
@@ -69,7 +69,7 @@ async fn state(
             state: state.clone(),
         })))
     });
-    Ok(answer(read.await?).await)
+    Ok(answer(read.await?))
 }
 
 async fn service(
@@ -94,13 +94,13 @@ async fn service(
         // `fixtures/api/recorded/index-tables.json`, step `service-health-service`.
         fill_tags(node.checks.get_or_insert_default());
     }
-    Ok((headers, json(nodes, charge).await).into_response())
+    Ok((headers, json(nodes, charge)).into_response())
 }
 
-async fn answer((headers, reply, charge): (HeaderMap, IndexedHealthChecks, Charge)) -> Response {
+fn answer((headers, reply, charge): (HeaderMap, IndexedHealthChecks, Charge)) -> Response {
     let mut checks = reply.health_checks.unwrap_or_default();
     fill_tags(&mut checks);
-    (headers, json(checks, charge).await).into_response()
+    (headers, json(checks, charge)).into_response()
 }
 
 /// Absent tags are `[]` (http-api.md §9.4).
