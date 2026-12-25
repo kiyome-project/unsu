@@ -563,7 +563,7 @@
 //!   - A follower hears nobody, and the leader does not move its entry. Dead-server cleanup removes
 //!     that, then the server is added as a learner and promoted after the stabilisation time. With
 //!     cleanup off, or refused for `min_quorum`, it takes `operator raft remove-peer`. Meanwhile
-//!     it calls elections. Measured under load at the default timings: 60 to 90 s until it is a
+//!     it calls elections. Measured under load at the default timings: 60 to 100 s until it is a
 //!     voter again, one or two elections, gaps of 7 to 17 s between writes, and 32 to 56 s in
 //!     which its own clients find no leader. If it wins an election, it is the leader below.
 //!   - The leader corrects its own entry as soon as it leads, also a lone server, and one that
