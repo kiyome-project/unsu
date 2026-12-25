@@ -362,9 +362,9 @@ mod tests {
     use std::time::Duration;
 
     use axum::Router;
-    use axum::body::Body;
+    use axum::body::{Body, Bytes};
     use axum::http::{StatusCode, Uri};
-    use axum::response::IntoResponse as _;
+    use axum::response::{IntoResponse as _, Response};
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
     use tokio::io::{
         AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, duplex,
@@ -385,24 +385,26 @@ mod tests {
     use crate::ConnInfo;
     use crate::body::tests::limits;
     use crate::body::{Cap, bytes};
+    use crate::budget::{Charge, body_room};
 
     /// Counts the requests that wait for the stop.
     type Waiting = Arc<Semaphore>;
 
-    /// After the seconds of the query: 1 MiB, or nothing, or the body of the request, or `stopped`
+    /// After the seconds of the query: 1 MiB, or nothing, or the body of the request, of at most
+    /// 1 KiB or as a value of the KV store, or `stopped`
     /// once the token is cancelled, or `ok`.
     fn app(stopping: &CancellationToken) -> (Router, Waiting) {
         let waiting = Waiting::new(Semaphore::new(0));
         let (stopping, count) = (stopping.clone(), Arc::clone(&waiting));
         let limits = limits("http_max_request_body_size = 1024");
+        let or_refusal =
+            |body: Result<Bytes, Response>| body.map_or_else(|r| r, Bytes::into_response);
         let answer = async move |uri: Uri, body: Body| {
             let secs = uri.query().and_then(|q| q.parse().ok()).unwrap_or(0);
             sleep(Duration::from_secs(secs)).await;
             match uri.path() {
-                "/body" => match bytes(&limits, body, Cap::General).await {
-                    Ok(body) => body.into_response(),
-                    Err(refusal) => refusal,
-                },
+                "/body" => or_refusal(bytes(&limits, body, Cap::General).await),
+                "/value" => or_refusal(bytes(&limits, body, Cap::Kv).await),
                 "/big" => vec![b'x'; 1 << 20].into_response(),
                 "/none" => StatusCode::NOT_FOUND.into_response(),
                 "/work" => tokio::task::block_in_place(|| {
@@ -1219,6 +1221,59 @@ mod tests {
         assert!(read.starts_with("HTTP/1.1 200 OK\r\n"), "{read}");
         assert!(read.contains("\r\nConnection: close\r\n"), "{read}");
         assert!(read.ends_with("\r\n\r\n/#\n"), "{read}");
+    }
+
+    // req: ARC-6, API-003, SEC-003
+    #[tokio::test]
+    async fn stalled_bodies_leave_room_for_small_ones() {
+        // ruling: M5-Q60
+        let (_server, addrs, _) = start(0, &[None]).await;
+        let send = async |length: usize, sent: usize| {
+            let mut io = TcpStream::connect(addrs[0]).await.unwrap();
+            let head = format!(
+                "PUT /value HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n"
+            );
+            io.write_all(head.as_bytes()).await.unwrap();
+            io.write_all(&vec![b'x'; sent]).await.unwrap();
+            io
+        };
+        let until_free = async |kib| {
+            let free = async {
+                while body_room() != kib {
+                    sleep(S / 100).await;
+                }
+            };
+            let free = timeout(20 * S, free).await;
+            free.unwrap_or_else(|_| panic!("{} KiB are free, not {kib}", body_room()));
+        };
+        // All but 1 MiB, which two bodies fill.
+        let others = Charge::body(255 << 20).unwrap_or_else(|_| panic!());
+        let max = 512 << 10;
+        let stalled = [send(max, max - 1).await, send(max, max - 1).await];
+        until_free(0).await;
+
+        // What shows that it is a large one is the last that is sent, so nothing is left unread.
+        let mut large = send(max, (64 << 10) + 1).await;
+        let (head, body) = read_answer(&mut large).await;
+        assert!(
+            head.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+            "{head}"
+        );
+        assert!(head.contains("\r\nConnection: close\r\n"), "{head}");
+        assert!(body.starts_with(b"unsu: other large request bodies"));
+        assert_eq!(rest(&mut large).await, b"");
+        let mut small = send(64 << 10, 64 << 10).await;
+        let (head, body) = read_answer(&mut small).await;
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        assert_eq!(body.len(), 64 << 10);
+
+        drop(stalled);
+        until_free(1 << 10).await;
+        let mut large = send(max, max).await;
+        assert_eq!(read_answer(&mut large).await.1.len(), max);
+        until_free(1 << 10).await;
+        drop(others);
+        until_free(256 << 10).await;
     }
 
     // req: ARC-6, WIRE-006

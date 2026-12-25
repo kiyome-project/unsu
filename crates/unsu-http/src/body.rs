@@ -6,7 +6,9 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use http_body_util::BodyExt as _;
 use unsu_config::Limits;
+use unsu_server::LARGE;
 
+use crate::budget::Charge;
 use crate::conventions::{NoPolicy, text, too_large};
 
 const DOCS: &str = "https://developer.hashicorp.com/docs/agent/config/config-files";
@@ -57,11 +59,13 @@ impl Cap {
     }
 }
 
-/// The whole body.
+/// The whole body. Once more than [`LARGE`] bytes of it are here, they are charged to the budget
+/// for bodies until the last part of it is dropped (ruling M5-Q60).
 ///
 /// # Errors
 /// 413 above the limit, with `Connection: close`, by `Content-Length` before anything is read;
-/// `unexpected EOF` for a body that does not come to its end (ruling M5-Q48).
+/// `unexpected EOF` for a body that does not come to its end (ruling M5-Q48); 503 without room in
+/// the budget, and the connection closes.
 pub(crate) async fn bytes(limits: &Limits, mut body: Body, cap: Cap) -> Result<Bytes, Response> {
     let max = match cap {
         Cap::General => limits.http_max_request_body_size,
@@ -75,17 +79,28 @@ pub(crate) async fn bytes(limits: &Limits, mut body: Body, cap: Cap) -> Result<B
     // Not `axum::body::to_bytes`: it keeps every piece until the end, and with chunks of one byte
     // these take 32 times the memory of what is in them.
     let mut all = Vec::new();
+    let mut charge = Charge::body(0)?;
+    let most = usize::try_from(length.unwrap_or(max)).unwrap_or(usize::MAX);
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|_| cap.cut())?;
         // Else trailers, which count for nothing.
         if let Ok(piece) = frame.into_data() {
-            if (all.len() + piece.len()) as u64 > max {
+            let size = all.len() + piece.len();
+            if size as u64 > max {
                 return Err(cap.exceeded(max, None));
+            }
+            if size > all.capacity() {
+                // Charged is what is allocated: twice as much each time, but no more than can
+                // come, and nothing for a body that may still be a small one.
+                let most = if size > LARGE { most } else { most.min(LARGE) };
+                let capacity = (2 * all.capacity()).min(most).max(size);
+                charge.resize(capacity)?;
+                all.reserve_exact(capacity - all.len());
             }
             all.extend_from_slice(&piece);
         }
     }
-    Ok(all.into())
+    Ok(charge.hold(all.into()))
 }
 
 #[cfg(test)]
@@ -101,6 +116,7 @@ pub(crate) mod tests {
     use unsu_config::{Source, Sources, load};
 
     use super::*;
+    use crate::budget::{ALL, body_room, room};
 
     /// The limits of a config with `keys` in its block `limits`.
     pub(crate) fn limits(keys: &str) -> Limits {
@@ -150,6 +166,41 @@ pub(crate) mod tests {
         }
         let text = to_bytes(res.into_body(), usize::MAX).await.unwrap();
         (status, String::from_utf8(text.into()).unwrap())
+    }
+
+    // req: API-003, ARC-6, SEC-003
+    #[tokio::test]
+    async fn a_large_body_is_charged_until_it_is_dropped() {
+        // ruling: M5-Q60
+        let limits = limits("kv_max_value_size = 500000");
+        let free = body_room();
+        // The size of a body, and the KiB it is charged with: the memory it was read into.
+        for (size, kib) in [
+            (LARGE, 0),
+            (LARGE + 1, 128),
+            (128 << 10, 128),
+            (200_000, 256),
+            (500_000, 489),
+        ] {
+            let sent = vec![b'x'; size];
+            let body = bytes(&limits, pieces(&sent, false), Cap::Kv).await.unwrap();
+            assert_eq!(body, sent);
+            assert_eq!(free - body_room(), kib, "{size}");
+            let part = body.slice(..1);
+            drop(body);
+            assert_eq!(free - body_room(), kib, "{size}");
+            drop(part);
+            assert_eq!(body_room(), free);
+        }
+        // Not more than its length, and nothing of the budget for answers.
+        let body = bytes(&limits, vec![b'x'; 70_000].into(), Cap::Kv).await;
+        assert_eq!((free - body_room(), room()), (69, ALL));
+        drop(body);
+        for (size, is_cut, status) in [(500_001, false, 413), (200_000, true, 500)] {
+            let got = bytes(&limits, pieces(&vec![b'x'; size], is_cut), Cap::Kv).await;
+            assert_eq!(refused(got).await.0, status);
+            assert_eq!(body_room(), free);
+        }
     }
 
     // req: API-003, KV-001, ARC-6
