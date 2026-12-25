@@ -37,6 +37,14 @@ pub fn raise_open_files() -> io::Result<()> {
     Ok(setrlimit(Resource::RLIMIT_NOFILE, hard, hard)?)
 }
 
+/// The number of files, sockets included, this process may have open: its soft limit.
+///
+/// # Errors
+/// When the system refuses.
+pub fn open_files() -> io::Result<u64> {
+    Ok(getrlimit(Resource::RLIMIT_NOFILE)?.0)
+}
+
 /// The IPv4 address `i` stands for, if any, and whether its interface is up.
 fn ipv4(i: &InterfaceAddress) -> Option<(bool, Ipv4Addr)> {
     let ip = i.address.as_ref()?.as_sockaddr_in()?.ip();
@@ -118,6 +126,7 @@ mod tests {
         let (_, hard) = getrlimit(nofile).unwrap();
         for soft in [hard / 2, hard] {
             setrlimit(nofile, soft, hard).unwrap();
+            assert_eq!(open_files().unwrap(), soft);
             raise_open_files().unwrap();
             assert_eq!(getrlimit(nofile).unwrap(), (hard, hard));
         }

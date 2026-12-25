@@ -77,7 +77,8 @@ tokio-rustls = "0.26.6"
 yamux = "0.14.1"
 zeroize = "1.9.2"
 # async runtime, for the servers and the tests
-tokio = { version = "1.53.3", features = ["fs", "rt", "time", "macros", "io-util", "net", "sync", "rt-multi-thread"] }
+# 1.54.0 is the first in which `try_write` works on a socket that was just accepted
+tokio = { version = "1.54.0", features = ["fs", "rt", "time", "macros", "io-util", "net", "sync", "rt-multi-thread"] }
 tokio-util = { version = "0.7.20", features = ["rt", "compat"] }
 # logging; openraft logs through it too (spec 09)
 tracing = "0.1.45"

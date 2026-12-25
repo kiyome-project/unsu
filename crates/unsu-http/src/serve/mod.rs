@@ -18,7 +18,7 @@ use std::convert::Infallible;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::{Pin, pin};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -31,14 +31,14 @@ use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 use tokio_rustls::{TlsAcceptor, rustls};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tower::ServiceExt as _;
 use tracing::{debug, warn};
 
-use self::limit::Open;
+use self::limit::{Full, Open};
 use self::timed::{Exchange, Timed};
 use crate::conventions::number_sign;
 use crate::{Api, ConnInfo, router};
@@ -52,6 +52,12 @@ const RETRY_MAX: Duration = Duration::from_secs(1);
 
 /// What a client above the limit reads (http-api.md §9.8).
 const TOO_MANY: &[u8] = b"HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/plain\r\nContent-Length: 81\r\nConnection: close\r\n\r\nYour IP is issuing too many concurrent connections, please rate limit your calls\n";
+
+/// What a client reads when all clients together are above theirs (ruling M5-Q39; unsu text).
+const NO_ROOM: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 50\r\nConnection: close\r\n\r\nToo many open connections, please try again later\n";
+
+/// How often a line that clients can cause is logged (unsu value; ruling M5-Q39).
+const LOG_EVERY: Duration = Duration::from_mins(1);
 
 /// A bound address of the API.
 pub struct Listener {
@@ -77,6 +83,9 @@ impl HttpServer {
     pub fn start(listeners: Vec<Listener>, api: Api) -> Self {
         let limits = ConnLimits {
             per_client: api.config.limits.http_max_conns_per_client,
+            // ruling: M5-Q39: the RPC port, Raft and gossip need files as well. The system does
+            // not refuse this; 1024 is its usual limit.
+            all: unsu_sys::open_files().unwrap_or(1024) / 2,
             handshake: api.config.limits.https_handshake_timeout,
         };
         let stopping = api.stopping.clone();
@@ -97,6 +106,8 @@ impl HttpServer {
 pub(crate) struct ConnLimits {
     /// The connections of one client; 0 is no limit.
     pub per_client: u32,
+    /// The connections of all clients.
+    pub all: u64,
     /// The time for the TLS handshake.
     pub handshake: Duration,
 }
@@ -115,6 +126,9 @@ pub(crate) fn start_with(
         open: Open::default(),
         tasks: tasks.clone(),
         stopping: stopping.clone(),
+        errors: Rare::default(),
+        too_many: Rare::default(),
+        no_room: Rare::default(),
     };
     for listener in listeners {
         let (accepting, stopping) = (accepting.clone(), stopping.clone());
@@ -131,22 +145,40 @@ struct Accepting {
     open: Open,
     tasks: TaskTracker,
     stopping: CancellationToken,
+    errors: Rare,
+    too_many: Rare,
+    no_room: Rare,
+}
+
+/// A line of the log that is due once in [`LOG_EVERY`].
+#[derive(Clone, Default)]
+struct Rare(Arc<Mutex<(Option<Instant>, u64)>>);
+
+impl Rare {
+    /// Whether the line is due, and how many were left out since the last.
+    fn due(&self) -> Option<u64> {
+        let mut rare = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (last, left_out) = &mut *rare;
+        if last.is_some_and(|last| last.elapsed() < LOG_EVERY) {
+            *left_out += 1;
+            return None;
+        }
+        *last = Some(Instant::now());
+        Some(std::mem::take(left_out))
+    }
 }
 
 impl Accepting {
     async fn run(self, listener: Listener) {
-        let (mut wait, mut warned) = (RETRY_MIN, false);
+        let mut wait = RETRY_MIN;
         loop {
             let (tcp, client) = match listener.tcp.accept().await {
                 Ok(accepted) => accepted,
                 Err(e) => {
-                    let on = listener.tcp.local_addr().ok();
-                    if warned {
-                        debug!(?on, "the API cannot accept a connection: {e}");
-                    } else {
-                        warn!(?on, "the API cannot accept a connection: {e}");
+                    if let Some(left_out) = self.errors.due() {
+                        let on = listener.tcp.local_addr().ok();
+                        warn!(left_out, ?on, "the API cannot accept a connection: {e}");
                     }
-                    warned = true;
                     sleep(wait).await;
                     wait = (wait * 2).min(RETRY_MAX);
                     continue;
@@ -156,14 +188,24 @@ impl Accepting {
             let Ok(conn) = prepare(&tcp, client) else {
                 continue;
             };
-            let Some(slot) = self.open.take(&conn, self.limits.per_client) else {
-                // http-api.md §9.8; ruling: M5-Q13: before TLS there is nothing to say.
-                if listener.tls.is_none() {
-                    // One write, for which the empty buffer of a new socket has room. The
-                    // locked tokio (1.54.2) tries it at once; 1.53.3 first waited for an event.
-                    let _ = tcp.try_write(TOO_MANY);
+            let slot = match self.open.take(&conn, self.limits) {
+                Ok(slot) => slot,
+                Err(full) => {
+                    let (whose, rare, answer) = match full {
+                        Full::Client => ("one client", &self.too_many, TOO_MANY),
+                        Full::All => ("all clients", &self.no_room, NO_ROOM),
+                    };
+                    if let Some(left_out) = rare.due() {
+                        let client = conn.client();
+                        warn!(left_out, %client, "refused: too many connections of {whose}");
+                    }
+                    // http-api.md §9.8; ruling: M5-Q13: before TLS there is nothing to say.
+                    if listener.tls.is_none() {
+                        // One write, for which the empty buffer of a new socket has room.
+                        let _ = tcp.try_write(answer);
+                    }
+                    continue;
                 }
-                continue;
             };
             let served = serve_conn(
                 tcp,
@@ -506,6 +548,15 @@ mod tests {
         per_client: u32,
         tls: &[Option<Arc<ServerConfig>>],
     ) -> (HttpServer, Vec<SocketAddr>, Waiting) {
+        start_with_all(per_client, u64::MAX, tls).await
+    }
+
+    /// As [`start`], with a limit over all clients.
+    async fn start_with_all(
+        per_client: u32,
+        all: u64,
+        tls: &[Option<Arc<ServerConfig>>],
+    ) -> (HttpServer, Vec<SocketAddr>, Waiting) {
         let mut listeners = Vec::new();
         let mut addrs = Vec::new();
         for tls in tls {
@@ -518,6 +569,7 @@ mod tests {
         let (app, waiting) = app(&stopping);
         let limits = ConnLimits {
             per_client,
+            all,
             handshake: 5 * S,
         };
         let server = start_with(listeners, app, limits, stopping);
@@ -581,6 +633,62 @@ mod tests {
             }
         };
         timeout(20 * S, served).await.expect("no free slot");
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test]
+    async fn one_connection_more_than_all_may_have_is_refused() {
+        let pki = Pki::new();
+        // ruling: M5-Q39: with no limit for one client, too.
+        let (_server, addrs, _) = start_with_all(0, 2, &[None, Some(pki.server(false))]).await;
+        let mut open = Vec::new();
+        for _ in 0..2 {
+            let mut io = TcpStream::connect(addrs[0]).await.unwrap();
+            assert_eq!(ask(&mut io, "/").await.1, b"ok0");
+            open.push(io);
+        }
+        let mut third = TcpStream::connect(addrs[0]).await.unwrap();
+        let (head, body) = read_answer(&mut third).await;
+        assert!(
+            head.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+            "{head}"
+        );
+        assert!(head.contains("\r\nConnection: close\r\n"), "{head}");
+        assert!(body.starts_with(b"Too many open connections"));
+        assert_eq!(rest(&mut third).await, b"");
+        let mut third = TcpStream::connect(addrs[1]).await.unwrap();
+        assert_eq!(rest(&mut third).await, b"");
+        assert_eq!(ask(&mut open[0], "/").await.1, b"ok0");
+    }
+
+    // req: ARC-6
+    #[tokio::test]
+    async fn refusals_are_logged_once_a_minute() {
+        // ruling: M5-Q39.
+        for (per_client, all, why) in [
+            (1, 9, "too many connections of one client"),
+            (9, 1, "too many connections of all clients"),
+        ] {
+            let log = logged(async {
+                // On both listeners.
+                let pki = Pki::new();
+                let tls = [None, Some(pki.server(false))];
+                let (_server, addrs, _) = start_with_all(per_client, all, &tls).await;
+                let mut first = TcpStream::connect(addrs[0]).await.unwrap();
+                ask(&mut first, "/").await;
+                for _ in 0..3 {
+                    for addr in &addrs {
+                        rest(&mut TcpStream::connect(addr).await.unwrap()).await;
+                    }
+                }
+            })
+            .await;
+            let lines: Vec<_> = log.lines().filter(|l| l.contains("too many")).collect();
+            assert_eq!(lines.len(), 1, "{log}");
+            assert!(lines[0].contains(" WARN "), "{log}");
+            assert!(lines[0].contains(why), "{log}");
+            assert!(lines[0].contains("client=127.0.0.1:"), "{log}");
+        }
     }
 
     // req: API-001
@@ -782,7 +890,7 @@ mod tests {
 
     // req: ARC-6
     #[tokio::test(start_paused = true)]
-    async fn a_failing_accept_is_tried_again_and_logged_once() {
+    async fn a_failing_accept_is_tried_again_and_logged_once_a_minute() {
         // A socket that is no listener, at its end: accept is an error at once.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut peer = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
@@ -793,21 +901,28 @@ mod tests {
         let log = logged(async {
             let limits = ConnLimits {
                 per_client: 0,
+                all: u64::MAX,
                 handshake: S,
             };
             let stopping = CancellationToken::new();
             let (app, _) = app(&stopping);
             let listeners = vec![Listener { tcp, tls: None }];
             let server = start_with(listeners, app, limits, stopping);
-            // At 0, 0.1, 0.3, 0.7, 1.5, 2.5, 3.5 and 4.5 s.
-            sleep(5 * S).await;
+            // At 0, 0.1, 0.3, 0.7, 1.5 and then every second: 63 times before 60.5 s.
+            sleep(100 * S).await;
             let start = Instant::now();
             stop(server).await;
             assert_at(start, Instant::now(), 0);
         })
         .await;
-        let count = |level: &str| log.lines().filter(|l| l.contains(level)).count();
-        assert_eq!((count(" WARN "), count(" DEBUG ")), (1, 7), "{log}");
+        let lines: Vec<_> = log
+            .lines()
+            .filter(|l| l.contains("cannot accept"))
+            .collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        assert!(lines.iter().all(|l| l.contains(" WARN ")), "{log}");
+        assert!(lines[0].contains("left_out=0 "), "{log}");
+        assert!(lines[1].contains("left_out=62 "), "{log}");
     }
 
     /// The first line of the answer to what is sent in `pieces`, 1 s after each other, on a

@@ -2746,6 +2746,7 @@ dependencies = [
  "kiyome-snapshot",
  "kiyome-testkit",
  "kiyome-xtask",
+ "nix",
  "percent-encoding",
  "proptest",
  "rcgen",
@@ -2766,6 +2767,7 @@ dependencies = [
  "unsu-server",
  "unsu-state",
  "unsu-structs",
+ "unsu-sys",
  "uuid",
  "yamux",
 ]

@@ -27,10 +27,12 @@ unsu-config.workspace = true
 unsu-rpc.workspace = true
 unsu-server.workspace = true
 unsu-structs.workspace = true
+unsu-sys.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true
 kiyome-xtask.workspace = true
+nix.workspace = true
 proptest.workspace = true
 regex.workspace = true
 tracing-subscriber.workspace = true

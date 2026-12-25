@@ -11,6 +11,7 @@ use common::{DC, put, support};
 use kiyome_core::Env;
 use kiyome_rpc::TokioNet;
 use kiyome_testkit::SeqIdGen;
+use nix::sys::resource::{Resource, getrlimit, setrlimit};
 use support::wait_until;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -177,7 +178,8 @@ fn head(answer: &str) -> (&str, u64) {
 }
 
 // req: API-006, ARC-6
-#[tokio::test]
+// A condition that never holds ends this test after 60 s, when `wait_until` gives up.
+#[tokio::test(flavor = "multi_thread")]
 async fn blocked_reads_end_with_their_client_or_the_stop() {
     let s = start_with(-1, "bootstrap = true\n", "127.0.0.1:0").await;
     wait_until("a leader", || s.server.leadership().borrow().is_some())
@@ -227,7 +229,8 @@ async fn without_a_leader_the_stop_takes_5_s() {
     s.http.shutdown().await;
     let took = start.elapsed();
     // Made again at the stop, the read would wait 7 s for a leader.
-    assert!(took < Duration::from_millis(6_500), "{took:?}");
+    let bounds = Duration::from_millis(4_500)..Duration::from_millis(5_500);
+    assert!(bounds.contains(&took), "{took:?}");
     assert_eq!(read(&mut held).await, "");
 }
 
@@ -254,4 +257,22 @@ async fn the_config_sets_the_limits() {
     let took = start.elapsed();
     let limit = Duration::from_secs(1);
     assert!(took >= limit && took < 4 * limit, "{took:?}");
+}
+
+// req: ARC-6, API-001
+#[tokio::test]
+async fn half_of_the_open_files_are_for_connections() {
+    let nofile = Resource::RLIMIT_NOFILE;
+    let (soft, hard) = getrlimit(nofile).unwrap();
+    // The limit counts when the API starts; this process has the clients' ends too.
+    setrlimit(nofile, 64, hard).unwrap();
+    let s = start("127.0.0.1:0").await;
+    setrlimit(nofile, soft, hard).unwrap();
+    let mut open = Vec::new();
+    for _ in 0..32 {
+        open.push(TcpStream::connect(s.addr).await.unwrap());
+    }
+    // ruling: M5-Q39.
+    let refusal = read(&mut TcpStream::connect(s.addr).await.unwrap()).await;
+    assert!(refusal.starts_with("HTTP/1.1 503 "), "{refusal}");
 }
