@@ -1,19 +1,24 @@
 //! What a web page in a browser may not do (ruling M5-Q10). Consul has no such check
 //! (http-api.md §9.12), so `compat_mode` turns it off. Without ACLs whoever reaches the port can
-//! read and write everything, and a browser reaches the loopback address for any page it shows.
+//! read and write everything, and a browser reaches the loopback address and the network of its
+//! machine for any page it shows.
+//!
+//! Not defended: a page whose own name was pointed at an address that is not loopback can read,
+//! since apart from its `Host` such a request looks like any client's.
 
 use std::net::IpAddr;
 
 use axum::extract::Request;
 use axum::http::uri::Authority;
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use unsu_config::Config;
 
 use crate::ConnInfo;
 use crate::conventions::text;
 
-/// Refuses a rebound name and a cross-site write.
+/// Refuses a rebound name, on a listener that is not loopback for writes only, and a cross-site
+/// write.
 ///
 /// # Errors
 /// The 403.
@@ -22,20 +27,26 @@ pub(crate) fn check(config: &Config, req: &Request) -> Result<(), Response> {
         return Ok(());
     }
     // `None` for an empty one too, as browsers always send a name; `check_host` has refused what
-    // is neither.
+    // is neither. Only `Host` counts, which is enough for HTTP/1.1 (no `h2`, ruling M5-Q14); with
+    // `h2` it would be the authority of the target.
     let host = req.headers().get(header::HOST);
     let host = host.and_then(|h| Authority::try_from(h.as_bytes()).ok());
     let conn = req.extensions().get::<ConnInfo>();
     let loopback = conn.is_none_or(|c| c.local().ip().is_loopback());
-    if loopback && host.as_ref().is_some_and(|h| !is_local(h.host(), config)) {
+    let reads = [Method::GET, Method::HEAD, Method::OPTIONS];
+    let writes = !reads.contains(req.method());
+    // A rebound page names itself in `Origin` too, so that would pass as the same origin. No page
+    // under `https` is rebound: its certificate would not match.
+    let mut origins = req.headers().get_all(header::ORIGIN).iter();
+    let page_writes = writes && origins.any(|o| !is_https(o));
+    if (loopback || page_writes) && host.as_ref().is_some_and(|h| !is_local(h.host(), config)) {
         // unsu text
         return Err(text(
             StatusCode::FORBIDDEN,
             "Host is no IP address, localhost or the node name, so a web page may have sent this request; compat_mode = true turns this check off",
         ));
     }
-    let reads = [Method::GET, Method::HEAD, Method::OPTIONS];
-    if !reads.contains(req.method())
+    if writes
         && req.headers().contains_key(header::ORIGIN)
         && !is_same_origin(req.headers(), host.as_ref())
     {
@@ -46,6 +57,11 @@ pub(crate) fn check(config: &Config, req: &Request) -> Result<(), Response> {
         ));
     }
     Ok(())
+}
+
+fn is_https(origin: &HeaderValue) -> bool {
+    let scheme = origin.to_str().ok().and_then(|o| o.split_once("://"));
+    scheme.is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("https"))
 }
 
 /// Whether no page of another site can have `host` as its own name.
@@ -68,7 +84,7 @@ fn is_same_origin(headers: &HeaderMap, host: Option<&Authority>) -> bool {
     let Some((scheme, origin)) = origin.split_once("://") else {
         return false;
     };
-    let default = match scheme {
+    let default = match scheme.to_ascii_lowercase().as_str() {
         "http" => 80,
         "https" => 443,
         _ => return false,

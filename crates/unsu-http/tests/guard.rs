@@ -5,7 +5,7 @@ mod common;
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Request, Version, header};
+use axum::http::{HeaderValue, Request, Version, header};
 use common::{Answer, on_server, request, send};
 use unsu_http::ConnInfo;
 
@@ -22,7 +22,8 @@ fn asked(method: &str, local: &str, hosts: &[&str], origins: &[&str]) -> Request
     r.headers_mut().remove(header::HOST);
     for (name, values) in [(header::HOST, hosts), (header::ORIGIN, origins)] {
         for value in values {
-            r.headers_mut().append(&name, value.parse().unwrap());
+            let value = HeaderValue::from_bytes(value.as_bytes()).unwrap();
+            r.headers_mut().append(&name, value);
         }
     }
     r
@@ -170,6 +171,34 @@ fn cross_origin_write_is_refused() {
 
 // req: SEC-010
 #[test]
+fn a_rebound_write_is_refused_everywhere() {
+    on_server("", async |app| {
+        let asked = |method, origin| asked(method, LAN, &["evil.example:8500"], origin);
+        for method in ["POST", "PUT", "DELETE"] {
+            for origin in [
+                &["http://evil.example:8500"][..],
+                &["HTTP://evil.example:8500"],
+                &["null"],
+                &["https:/"],
+                &["https://\u{e9}"],
+                &["https://evil.example:8500", "http://evil.example:8500"],
+            ] {
+                let a = send(&app, asked(method, origin)).await;
+                assert_refused(&a, &format!("{method} {origin:?}"));
+                assert!(a.text().starts_with("Host is"), "{}", a.text());
+            }
+            // Its certificate would not match (ruling M5-Q10).
+            let tls = asked(method, &["https://evil.example:8500"]);
+            assert_eq!(status(&app, tls).await, 405);
+            assert_eq!(status(&app, asked(method, &[])).await, 405);
+        }
+        let read = asked("GET", &["http://evil.example:8500"]);
+        assert_eq!(status(&app, read).await, 200);
+    });
+}
+
+// req: SEC-010
+#[test]
 fn same_origin_and_plain_writes_pass_the_guard() {
     on_server("", async |app| {
         for (local, host, origin) in [
@@ -178,7 +207,10 @@ fn same_origin_and_plain_writes_pass_the_guard() {
             (LOOPBACK, "[::1]:8500", Some("http://[::1]:8500")),
             (LAN, "consul.example", Some("https://consul.example")),
             (LAN, "consul.example:443", Some("https://consul.example")),
-            (LAN, "consul.example", Some("http://consul.example:80")),
+            (LAN, "consul.example", Some("HTTPS://consul.example:443")),
+            (LAN, "10.0.0.5", Some("http://10.0.0.5:80")),
+            (LAN, "localhost:8500", Some("http://localhost:8500")),
+            (LAN, "node-1:8500", Some("http://node-1:8500")),
             (LOOPBACK, "localhost:8500", None),
             (LAN, "consul.example", None),
         ] {
