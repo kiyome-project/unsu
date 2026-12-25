@@ -15,10 +15,12 @@ use serde::Serialize;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{Method, encode_reply};
 use unsu_state::{Data, IndexKey, Snapshot, Table, TableIndexFor as _, WatchKey, node_key};
+use unsu_structs::go::Opaque;
 use unsu_structs::{
-    DCSpecificRequest, DeregisterRequest, IndexedNodeServiceList, IndexedNodeServices,
+    DCSpecificRequest, DeregisterRequest, HealthCheck, IndexedNodeServiceList, IndexedNodeServices,
     IndexedNodes, IndexedServiceNodes, IndexedServices, Node, NodeService, NodeServiceList,
     NodeServices, NodeSpecificRequest, RegisterRequest, ServiceNode, ServiceSpecificRequest,
+    Weights,
 };
 
 use super::filter::{compile, evaluation_ends, keep};
@@ -188,6 +190,32 @@ fn refusal(text: &str) -> Served {
     Err(ErrorReply::from(text.to_owned()).into())
 }
 
+/// What `http-api.md` §9.14 stores for an absent field: `CheckID` from `Name`, `Status` `critical`.
+pub(super) fn fill_check(check: &mut HealthCheck) {
+    if check.check_id.is_empty() {
+        check.check_id.clone_from(&check.name);
+    }
+    if check.status.is_empty() {
+        "critical".clone_into(&mut check.status);
+    }
+}
+
+/// What `http-api.md` §9.20 stores: `Weights` of 0 and 0 are 1 and 1, `[]` in
+/// `Proxy.LocalServicePorts` is nil.
+pub(super) fn fill_service(service: &mut NodeService) {
+    let weights = service.weights.get_or_insert_default();
+    if **weights == Weights::default() {
+        **weights = Weights {
+            passing: 1,
+            warning: 1,
+        };
+    }
+    let ports = &mut service.proxy.local_service_ports;
+    if *ports == Opaque::Array(vec![]) {
+        *ports = Opaque::Nil;
+    }
+}
+
 /// rpc.md §9.12: a `Check` or `Checks` entry whose `ServiceID` is neither the request's
 /// service (its ID, or its name when the ID is empty) nor a service of the node, in the same
 /// spelling (`server.md` §5.6).
@@ -214,10 +242,21 @@ fn unknown_service(s: &Data, r: &RegisterRequest) -> Option<String> {
 }
 
 impl Server {
-    /// Checks the request (rpc.md §9.17 v, ruling M4c-Q131, in its order), then proposes it
-    /// if its checks name known services on the leader's latest state (§9.12); `{}` after the
-    /// commit.
+    /// Fills the request's absent fields before it is logged (ruling M5-Q53), checks it (rpc.md
+    /// §9.17 v, ruling M4c-Q131, in its order), then proposes it if its checks name known services
+    /// on the leader's latest state (§9.12); `{}` after the commit.
     pub(super) async fn catalog_register(&self, r: &RegisterRequest) -> Served {
+        let mut filled = r.clone();
+        // http-api.md §9.14; another one never gets here.
+        filled.datacenter.clone_from(&self.0.config.datacenter);
+        if let Some(service) = &mut filled.service {
+            fill_service(service);
+        }
+        let checks = filled.check.as_deref_mut().into_iter();
+        for check in checks.chain(filled.checks.iter_mut().flatten()) {
+            fill_check(check);
+        }
+        let r = &filled;
         if r.node.is_empty() {
             return refusal("Must provide node");
         }
@@ -317,7 +356,13 @@ impl Server {
 
     /// The instances of `ServiceName` as service-node entries; index `service_index`.
     pub(super) async fn catalog_service_nodes(&self, r: &ServiceSpecificRequest) -> Reply {
-        let item = |(n, svc): &(Arc<Node>, Arc<NodeService>)| service_node(n, svc);
+        let item = |(n, svc): &(Arc<Node>, Arc<NodeService>)| {
+            let mut node = service_node(n, svc);
+            // Never nil, in this method alone (http-api.md §9.4, §9.14).
+            node.service_tags.get_or_insert_default();
+            node.service_meta.get_or_insert_default();
+            node
+        };
         let filter = compile::<ServiceNode>(&r.filter).await?;
         let filtered = filter.is_some();
         let (found, meta) = self

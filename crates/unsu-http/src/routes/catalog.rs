@@ -1,5 +1,5 @@
 //! `/v1/catalog/*` (http-api.md §4.3). What is absent in the store is shown as the last table of
-//! §9.4 says: tags are never `null`.
+//! §9.4 says: tags are never `null` (on `service` by the RPC method, §9.14).
 
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
@@ -89,12 +89,7 @@ async fn service(
         })
         .await?;
     add_cache_header(&mut headers, &p);
-    let mut nodes = reply.service_nodes.unwrap_or_default();
-    for node in &mut nodes {
-        node.service_tags.get_or_insert_default();
-        // On this route alone (http-api.md §9.4).
-        node.service_meta.get_or_insert_default();
-    }
+    let nodes = reply.service_nodes.unwrap_or_default();
     Ok((headers, json(nodes, charge)).into_response())
 }
 

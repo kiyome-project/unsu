@@ -21,17 +21,20 @@ use std::time::Duration;
 
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::Serialize;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde_json::{Value, json};
 use support::{Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, rpc, sim};
 use tokio::time::Instant;
+use unsu_rpc::Request;
+use unsu_server::{Permit, Server};
 use unsu_state::{IndexKey, Table, TableIndexFor as _};
 use unsu_structs::{
-    ChecksInStateRequest, CoordinateCoordinate, DCSpecificRequest, DeregisterRequest, HealthCheck,
-    IndexedCheckServiceNodes, IndexedHealthChecks, IndexedNodeServiceList, IndexedNodeServices,
-    IndexedNodes, IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, NodeService,
-    NodeSpecificRequest, PreparedQuery, PreparedQueryRequest, QueryMeta, QuerySource,
-    RegisterRequest, ServiceQuery, ServiceSpecificRequest, TxnOp, TxnRequest, TxnResponse,
-    TxnServiceOp, Weights,
+    ChecksInStateRequest, ConnectProxyConfig, CoordinateCoordinate, DCSpecificRequest,
+    DeregisterRequest, HealthCheck, IndexedCheckServiceNodes, IndexedHealthChecks,
+    IndexedNodeServiceList, IndexedNodeServices, IndexedNodes, IndexedPreparedQueries,
+    IndexedServiceNodes, IndexedServices, Node, NodeService, NodeSpecificRequest, PreparedQuery,
+    PreparedQueryRequest, QueryMeta, QuerySource, RegisterRequest, ServiceQuery,
+    ServiceSpecificRequest, TxnOp, TxnRequest, TxnResponse, TxnServiceOp, Weights,
 };
 
 /// "At once", on a pool already used.
@@ -1309,4 +1312,234 @@ fn near_sorts_by_coordinate_distance() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+/// Runs `test` on the leading server of datacenter `unsu-ref`.
+fn on_reference<T: Future<Output = Result> + 'static>(test: impl FnOnce(Server) -> T + 'static) {
+    let mut sim = sim(60);
+    let opts = Opts {
+        hcl: "datacenter = \"unsu-ref\"".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        up(&c).await?;
+        test(c.server(1).unwrap()).await
+    });
+    sim.run().unwrap();
+}
+
+async fn called<T: DeserializeOwned>(
+    s: &Server,
+    request: Request,
+) -> std::result::Result<T, String> {
+    let client = "192.0.2.9:40000".parse().unwrap();
+    s.call(request, client).await?.decode(&Permit::default())
+}
+
+/// Registers `more` on `node`, in the form of `PUT /v1/catalog/register`.
+async fn put(s: &Server, node: &str, more: Value) -> std::result::Result<(), String> {
+    let mut r: RegisterRequest = serde_json::from_value(more).unwrap();
+    r.node = node.into();
+    r.address = "192.0.2.1".into();
+    called::<IgnoredAny>(s, Request::CatalogRegister(Box::new(r)))
+        .await
+        .map(drop)
+}
+
+/// `node`, its services and its checks, as `Catalog.NodeServices` and `Health.NodeChecks` answer.
+async fn stored(s: &Server, node: &str) -> (Option<Node>, Vec<NodeService>, Vec<HealthCheck>) {
+    let r = NodeSpecificRequest {
+        node: node.into(),
+        ..NodeSpecificRequest::default()
+    };
+    let got = called::<IndexedNodeServices>(s, Request::CatalogNodeServices(Box::new(r.clone())));
+    let (node, services) = got
+        .await
+        .unwrap()
+        .node_services
+        .map_or((None, None), |n| (n.node.map(|n| *n), n.services));
+    let services = services
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, s)| s)
+        .collect();
+    let checks = called::<IndexedHealthChecks>(s, Request::HealthNodeChecks(Box::new(r)));
+    let checks = checks.await.unwrap().health_checks.unwrap_or_default();
+    (node, services, checks)
+}
+
+/// The one service of `node`.
+async fn stored_service(s: &Server, node: &str) -> NodeService {
+    let (_, mut services, _) = stored(s, node).await;
+    assert_eq!(services.len(), 1, "{node}");
+    services.remove(0)
+}
+
+fn weights(passing: i64, warning: i64) -> Weights {
+    Weights { passing, warning }
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_registration_stores_the_recorded_defaults() {
+    on_reference(async |s| {
+        // http-api.md §9.14, `f12`
+        let service = json!({"Service": "web"});
+        let bare = json!({"Service": service, "Check": {"Name": "c"}});
+        put(&s, "one", bare.clone()).await?;
+        put(
+            &s,
+            "list",
+            json!({"Service": service, "Checks": [{"Name": "c"}]}),
+        )
+        .await?;
+        for name in ["one", "list"] {
+            let (node, services, checks) = stored(&s, name).await;
+            let node = node.unwrap();
+            assert_eq!(node.datacenter, "unsu-ref");
+            assert_eq!((node.meta, node.tagged_addresses), (None, None));
+            let want = NodeService {
+                id: "web".into(),
+                service: "web".into(),
+                weights: Some(Box::new(weights(1, 1))),
+                create_index: services[0].create_index,
+                modify_index: services[0].modify_index,
+                ..NodeService::default()
+            };
+            assert_eq!(services, [want]);
+            let want = HealthCheck {
+                node: name.into(),
+                check_id: "c".into(),
+                name: "c".into(),
+                status: "critical".into(),
+                create_index: checks[0].create_index,
+                modify_index: checks[0].modify_index,
+                ..HealthCheck::default()
+            };
+            assert_eq!(checks, [want]);
+        }
+        let mut empty = bare;
+        empty["NodeMeta"] = json!({});
+        put(&s, "empty", empty).await?;
+        let node = stored(&s, "empty").await.0.unwrap();
+        assert_eq!((node.meta, node.tagged_addresses), (Some([].into()), None));
+        // http-api.md §9.20
+        let service = json!({"Service": "s", "Proxy": {"LocalServicePorts": []}});
+        put(&s, "ports", json!({"Service": service})).await?;
+        let proxy = stored_service(&s, "ports").await.proxy;
+        assert_eq!(proxy, ConnectProxyConfig::default());
+        // What is sent is kept: a `CheckID` alone has no `Name` (§9.14, `reads`).
+        put(
+            &s,
+            "id",
+            json!({"Check": {"CheckID": "id", "Status": "passing"}}),
+        )
+        .await?;
+        let check = stored(&s, "id").await.2.remove(0);
+        let got = (check.check_id, check.name, check.status);
+        assert_eq!(got, ("id".into(), String::new(), "passing".into()));
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn a_node_names_the_datacenter_of_the_server() {
+    on_reference(async |s| {
+        // http-api.md §9.14
+        put(&s, "called", json!({"Datacenter": "unsu-ref"})).await?;
+        let mut r = RegisterRequest {
+            node: "sent".into(),
+            address: "192.0.2.1".into(),
+            ..RegisterRequest::default()
+        };
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        for node in ["called", "sent"] {
+            let node = stored(&s, node).await.0.unwrap();
+            assert_eq!(node.datacenter, "unsu-ref");
+        }
+        r.datacenter = "nope".into();
+        let e = refused(1, "Catalog.Register", &enc(&r)).await;
+        assert_eq!(e, "No path to datacenter");
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn weights_of_nothing_are_one_and_one() {
+    on_reference(async |s| {
+        // http-api.md §9.20
+        for (sent, want) in [
+            (Value::Null, weights(1, 1)),
+            (json!({}), weights(1, 1)),
+            (json!({"Passing": 0, "Warning": 0}), weights(1, 1)),
+            (json!({"Passing": 3}), weights(3, 0)),
+        ] {
+            let service = json!({"Service": "s", "Weights": sent});
+            put(&s, "n", json!({"Service": service})).await?;
+            let got = stored_service(&s, "n").await.weights;
+            assert_eq!(got.as_deref(), Some(&want), "{sent}");
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn indexes_in_a_request_count_for_nothing() {
+    on_reference(async |s| {
+        // http-api.md §9.20
+        put(&s, "before", json!({})).await?;
+        let before = stored(&s, "before").await.0.unwrap().modify_index;
+        let body = json!({
+            "CreateIndex": 1, "ModifyIndex": 1,
+            "Service": {"Service": "s", "CreateIndex": 1, "ModifyIndex": 1},
+            "Check": {"Name": "c", "CreateIndex": 1, "ModifyIndex": 1},
+        });
+        put(&s, "n", body).await?;
+        let (node, services, checks) = stored(&s, "n").await;
+        let node = node.unwrap();
+        let write = node.modify_index;
+        assert!(write > before.max(1), "{write}");
+        for got in [
+            (node.create_index, node.modify_index),
+            (services[0].create_index, services[0].modify_index),
+            (checks[0].create_index, checks[0].modify_index),
+        ] {
+            assert_eq!(got, (write, write));
+        }
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn service_nodes_answer_empty_not_nil() {
+    on_reference(async |s| {
+        // http-api.md §9.4, §9.14: `Catalog.ServiceNodes` alone.
+        put(&s, "n", json!({"Service": {"Service": "s"}})).await?;
+        let r = ServiceSpecificRequest {
+            service_name: "s".into(),
+            ..ServiceSpecificRequest::default()
+        };
+        let got = rpc(&addr(1), "Catalog.ServiceNodes", &enc(&r)).await?;
+        let node = de::<IndexedServiceNodes>(&got)
+            .service_nodes
+            .unwrap()
+            .remove(0);
+        assert_eq!(node.service_tags, Some(vec![]));
+        assert_eq!(node.service_meta, Some([].into()));
+        let service = stored_service(&s, "n").await;
+        assert_eq!((service.tags, service.meta), (None, None));
+        let got = rpc(&addr(1), "Health.ServiceNodes", &enc(&r)).await?;
+        let node = de::<IndexedCheckServiceNodes>(&got)
+            .nodes
+            .unwrap()
+            .remove(0);
+        let service = node.service.unwrap();
+        assert_eq!((service.tags, service.meta), (None, None));
+        Ok(())
+    });
 }
