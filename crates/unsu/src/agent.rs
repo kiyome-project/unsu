@@ -1232,10 +1232,10 @@ mod tests {
             }
             // Without its senders the agent waits for what else can end it.
             drop(tx);
+            assert!(!ended.is_finished());
             // Type 127 without the ignore flag is unknown: FSM-2 halts.
             assert!(server.propose(vec![0x7f, 0x80]).await.is_err());
             assert!(server.halted().is_some());
-            assert!(!ended.is_finished());
             drop(server);
             let code = tokio::time::timeout(BOUND, ended).await.unwrap().unwrap();
             assert_eq!(code, ExitCode::FAILURE, "leaving: {leaving}");
