@@ -116,7 +116,7 @@ impl<R: AsyncRead + Unpin> AsyncRead for Chunks<'_, R> {
 /// one per byte; up to 1 KiB of the archive may be read with the header, so a refused archive
 /// that fits in the header's last chunk closes with a FIN, not a reset. The left-over is the
 /// tail of the last chunk because the header is the stream's first value and `ValueReader`
-/// scans what it holds before every read (kiyome-rpc v0.8.1, still in v0.12.1): its value ends
+/// scans what it holds before every read (kiyome-rpc v0.8.1, still in v0.12.2): its value ends
 /// inside the last chunk. A kiyome-rpc upgrade must re-check this.
 async fn read_header<R: AsyncRead + Unpin>(
     io: &mut R,
