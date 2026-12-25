@@ -654,6 +654,8 @@ pub(crate) struct Inner {
     /// Asks the `autopilot` subsystem to prune the dead learners at once, no voter; coalescing
     /// (rulings M4d-Q57, Q72 (b)).
     pub(crate) autopilot_kick: Notify,
+    /// Asks the `reconciler` subsystem for a full reconcile at once; coalescing.
+    pub(crate) reconcile_kick: Notify,
     leadership: watch::Receiver<Option<u64>>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
     pub(crate) stop: CancellationToken,
@@ -687,6 +689,7 @@ impl Server {
     /// ([`StartError::LogLost`]), openraft refuses to
     /// start or to initialise, the config turns ACLs on ([`StartError::Acl`]), or the config
     /// sets a TLS verify flag and `opts.tls` is `None` ([`StartError::TlsMaterial`]).
+    #[allow(clippy::too_many_lines, reason = "one step after the other")]
     pub async fn start<N: Net>(
         net: N,
         listener: N::Listener,
@@ -770,6 +773,7 @@ impl Server {
             coordinates: Arc::default(),
             membership_lock: tokio::sync::Mutex::new(()),
             autopilot_kick: Notify::new(),
+            reconcile_kick: Notify::new(),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
@@ -1410,28 +1414,48 @@ impl Server {
 
     /// Finishes a joint membership a lost leader left behind (ruling M4c-Q109's uniform step):
     /// one change that adds no voter takes it to its new voters, and drops the removed ones as
-    /// [`Server::remove_server`] does. A uniform membership is not changed.
+    /// [`Server::remove_server`] does. A uniform membership is not changed. A server that it
+    /// drops may have come back since, so every member is reconciled at once.
     ///
     /// # Errors
     /// As [`Server::add_nonvoter`].
     pub(crate) async fn finish_joint(&self) -> Result<(), MembershipError> {
-        let joint = || {
+        let sets = || {
             let metrics = self.0.raft.metrics();
             let m = metrics.borrow();
-            m.membership_config.membership().get_joint_config().len() > 1
+            m.membership_config.membership().get_joint_config().clone()
         };
+        let joint = || sets().len() > 1;
         // The usual case does not wait for the lock.
         if !joint() {
             return Ok(());
         }
         let raft = self.0.raft.clone();
+        let mut open = None;
         self.change(|| {
-            Ok(joint().then_some(async move {
+            open = Some(sets()).filter(|sets| sets.len() > 1);
+            Ok(open.is_some().then_some(async move {
                 raft.change_membership(ChangeMembers::AddVoterIds(BTreeSet::new()), false)
                     .await
             }))
         })
-        .await
+        .await?;
+        if let Some([old, new]) = open.as_deref() {
+            let names = |a: &BTreeSet<u128>, b| {
+                let ids = a
+                    .difference(b)
+                    .map(|id| uuid::Uuid::from_u128(*id).to_string());
+                ids.collect::<Vec<_>>().join(", ")
+            };
+            // unsu text
+            tracing::info!(
+                added = names(new, old),
+                removed = names(old, new),
+                "finished a change of the Raft voters that an earlier leader had begun"
+            );
+            self.0.reconcile_kick.notify_one();
+        }
+        Ok(())
     }
 
     /// Whether `id` is a member, and a voter, of the membership now.

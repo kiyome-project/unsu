@@ -423,12 +423,16 @@ mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use kiyome_gossip::PoolError;
+    use kiyome_raft::openraft::{BasicNode, ChangeMembers};
     use unsu_fsm::Applied;
 
     use super::*;
     use crate::gossip::MemberView;
     use crate::health::{ServerHealth, Stats};
-    use crate::support::{Cluster, Opts, SimClock, addr, config, enc, kv_set, node_id, rpc, sim};
+    use crate::support::{
+        Cluster, NodeOpts, Opts, SimClock, addr, capture, config, enc, kv_set, node_id, rpc, sim,
+        wait_until, within,
+    };
     use unsu_structs::go::GoTime;
 
     /// `sec` seconds of monotonic time.
@@ -1154,8 +1158,6 @@ mod tests {
     // req: RFT-005
     #[test]
     fn a_learner_that_died_meanwhile_is_not_promoted() {
-        use kiyome_raft::openraft::ChangeMembers;
-
         let mut sim = sim(60);
         let c = Cluster::start(&mut sim, 3, &by_ip());
         sim.client("test", async move {
@@ -1187,8 +1189,6 @@ mod tests {
     // req: RFT-005
     #[test]
     fn a_learner_that_names_another_group_is_not_promoted() {
-        use kiyome_raft::openraft::ChangeMembers;
-
         // ruling: M4d-Q97: rebuilt a moment ago under its old node ID, it answers its polls, and
         // the leader's last match with it is as good as any while nothing is written.
         let mut sim = sim(60);
@@ -1291,10 +1291,6 @@ mod tests {
     // req: RFT-005, RFT-004
     #[test]
     fn a_joint_membership_a_lost_leader_left_is_finished() {
-        use kiyome_raft::openraft::ChangeMembers;
-
-        use crate::support::{wait_until, within};
-
         let mut sim = sim(120);
         let c = Cluster::start(&mut sim, 4, &by_ip());
         let cc = c.clone();
@@ -1302,25 +1298,11 @@ mod tests {
             c.started().await?;
             let l = c.wait_leader(&c.all()).await?;
             let s = c.server(l).unwrap();
-            let change = |s: &Server, change, retain| {
-                let raft = s.0.raft.clone();
-                async move { raft.change_membership(change, retain).await }
-            };
-            let learner = others(&s)[0];
-            let one = BTreeSet::from([learner]);
-            change(&s, ChangeMembers::RemoveVoters(one.clone()), true).await?;
-            let sets = |s: &Server| {
-                let m = s.metrics();
-                let m = m.borrow();
-                m.membership_config.membership().get_joint_config().len()
-            };
+            let one = BTreeSet::from([others(&s)[0]]);
+            let demotion = ChangeMembers::RemoveVoters(one.clone());
+            s.0.raft.change_membership(demotion, true).await?;
             // The leader is lost between the joint and the uniform step of a promotion.
-            let promotion = tokio::spawn(change(&s, ChangeMembers::AddVoterIds(one), false));
-            let mut metrics = s.metrics();
-            while sets(&s) == 1 {
-                metrics.changed().await?;
-            }
-            promotion.abort();
+            joint_step(&s, ChangeMembers::AddVoterIds(one)).await;
             let rest: Vec<usize> = c.all().into_iter().filter(|i| *i != l).collect();
             wait_until("the joint step everywhere", || {
                 let at = last_index(&s);
@@ -1328,18 +1310,18 @@ mod tests {
                     .all(|i| last_index(&c.server(*i).unwrap()) == at)
             })
             .await?;
-            drop((s, metrics));
+            drop(s);
             c.crash(l);
             wait_until("the crash", || c.server(l).is_none()).await?;
             let new = c.server(c.wait_leader(&rest).await?).unwrap();
             tokio::time::sleep(Duration::from_secs(2)).await;
-            assert_eq!(sets(&new), 2);
+            assert_eq!(joint_sets(&new), 2);
             let stop = CancellationToken::new();
             let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
             let lan: Arc<dyn Members> = Arc::new(Forced::default());
             tokio::spawn(run(new.clone(), lan, clock, stop.clone()));
             within(Duration::from_secs(11), "a uniform membership", || {
-                sets(&new) == 1
+                joint_sets(&new) == 1
             })
             .await?;
             // The promotion took effect.
@@ -1349,6 +1331,69 @@ mod tests {
             Ok(())
         });
         cc.run(&mut sim);
+    }
+
+    /// Starts `change` on leader `s` and stops it between the joint and the uniform step, as a
+    /// leader that is lost there leaves it.
+    async fn joint_step(s: &Server, change: ChangeMembers<u128, BasicNode>) {
+        let raft = s.0.raft.clone();
+        let change = tokio::spawn(async move { raft.change_membership(change, false).await });
+        let mut metrics = s.metrics();
+        while joint_sets(s) == 1 {
+            metrics.changed().await.unwrap();
+        }
+        change.abort();
+    }
+
+    fn joint_sets(s: &Server) -> usize {
+        let m = s.metrics();
+        let m = m.borrow();
+        m.membership_config.membership().get_joint_config().len()
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_live_server_that_an_open_change_drops_is_added_at_once() {
+        // Final review of M4d-3b, Minor 1: all left and came back, and the last to leave had
+        // begun to remove another.
+        let mut sim = sim(200);
+        let opts = NodeOpts {
+            n: 3,
+            ..NodeOpts::default()
+        };
+        let c = Cluster::start_nodes(&mut sim, &opts);
+        let (cc, logs) = (c.clone(), capture::Logs::default());
+        let (id_tx, id_rx) = std::sync::mpsc::channel();
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            wait_until("the pool", || crate::support::alive(&c, l) == 3).await?;
+            // Past the young leader's first reconcile, and far from the next one.
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let dropped = others(&s)[0];
+            id_tx.send(dropped)?;
+            let member = || s.nodes().1.contains_key(&dropped);
+            joint_step(&s, ChangeMembers::RemoveVoters(BTreeSet::from([dropped]))).await;
+            assert!(member());
+            within(Duration::from_secs(11), "the end of the change", || {
+                joint_sets(&s) == 1
+            })
+            .await?;
+            within(Duration::from_secs(2), "the server again", member).await
+        });
+        tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+        let dropped = uuid::Uuid::from_u128(id_rx.recv().unwrap());
+        let lines = logs.lines();
+        let finished: Vec<_> = lines
+            .iter()
+            .filter(|l| l.contains("that an earlier leader had begun"))
+            .collect();
+        assert_eq!(finished.len(), 1, "{lines:#?}");
+        assert!(
+            finished[0].contains(&format!("removed={dropped}")),
+            "{finished:?}"
+        );
     }
 
     /// A clock whose wall time a test moves; its monotonic time is the simulation's.
@@ -1374,8 +1419,6 @@ mod tests {
     /// tick and again within it. The first is promoted at that tick, the second at the next, at
     /// 20 s.
     fn promotions_across_wall_clock_jumps(jump: i64) {
-        use kiyome_raft::openraft::ChangeMembers;
-
         let mut sim = sim(60);
         let c = Cluster::start(&mut sim, 3, &by_ip());
         sim.client("test", async move {

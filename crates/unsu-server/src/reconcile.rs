@@ -149,8 +149,8 @@ impl Reconciler {
         }
     }
 
-    /// Reconciles every member now, once the group is named (ruling M4d-Q95) and every
-    /// [`RECONCILE_INTERVAL`] after, sooner to look at a member of another group again, and each
+    /// Reconciles every member now, once the group is named (ruling M4d-Q95), when
+    /// [`Server::finish_joint`] asks for it and every [`RECONCILE_INTERVAL`] after, sooner to look at a member of another group again, and each
     /// LAN event as it comes (`server.md` §4 step 5), until `stop`. Each handler is awaited before
     /// the next, so membership changes are made one at a time (ruling M4d-Q34). Lost events are
     /// logged; the next reconcile repairs them.
@@ -180,6 +180,7 @@ impl Reconciler {
                         biased;
                         () = &mut tick => break,
                         () = &mut named, if open => break,
+                        () = self.server.0.reconcile_kick.notified() => break,
                         e = events.recv() => e,
                     };
                     match e {
