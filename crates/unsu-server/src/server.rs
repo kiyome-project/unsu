@@ -1140,7 +1140,12 @@ impl Drop for Inner {
 fn open_log(raft_dir: &Path) -> Result<RedbLogStore<TypeConfig>, StartError> {
     let log = raft_dir.join("raft.redb");
     // The ID first: another process may be starting here, and it creates the log first.
-    if raft_dir.join("group").try_exists()? && !log.try_exists()? {
+    let there = |file: &Path| {
+        // As `private_dir` names it.
+        let named = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", raft_dir.display()));
+        file.try_exists().map_err(named)
+    };
+    if there(&raft_dir.join("group"))? && !there(&log)? {
         return Err(StartError::LogLost);
     }
     private_dir(raft_dir)?;
@@ -1748,6 +1753,19 @@ mod tests {
         assert!(e.to_string().contains("is a symlink"), "{e}");
         assert_eq!(mode(&target), 0o755);
         assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_raft_directory_that_is_none_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [file, around] = ["file", "around"].map(|n| tmp.path().join(n));
+        fs::write(&file, "").unwrap();
+        std::os::unix::fs::symlink(&around, &around).unwrap();
+        for raft in [file, around] {
+            let e = open_log(&raft).err().unwrap().to_string();
+            assert!(e.contains(&format!("{}", raft.display())), "{e}");
+        }
     }
 
     // req: RFT-003, FSM-3
