@@ -7,13 +7,24 @@ use common::{
     Host, assert_steps, get, on_host, on_server, recorded, register, register_recorded, support,
 };
 use serde_json::{Value, json};
-use unsu_structs::CoordinateCoordinate;
+use unsu_structs::Coordinate;
 
 /// Writes the coordinate of the step `update-ext1` for `node`, as the leader's flush does.
 async fn update(host: &Host, node: &str) {
+    update_in(host, node, "").await;
+}
+
+/// As [`update`], in `segment`.
+async fn update_in(host: &Host, node: &str, segment: &str) {
     let body = recorded("coordinate", "update-ext1").body;
-    let coord: CoordinateCoordinate = serde_json::from_value(body["Coord"].clone()).unwrap();
-    let entry = support::coordinate_batch(&[(node, coord)]);
+    let coordinate = Coordinate {
+        coord: serde_json::from_value(body["Coord"].clone()).unwrap(),
+        node: node.into(),
+        segment: segment.into(),
+        ..Coordinate::default()
+    };
+    // As `support::coordinate_batch`, with a segment.
+    let entry = support::raw(0x86, &support::enc(&[coordinate]));
     host.server.propose(entry).await.unwrap();
 }
 
@@ -56,19 +67,24 @@ fn nodes_lists_the_segment_asked_for() {
             .await;
             update(&host, node).await;
         }
+        let names = async |query: &str| -> Vec<String> {
+            let list = nodes(query).await;
+            let list = list.as_array().unwrap().iter();
+            list.map(|n| n["Node"].as_str().unwrap().into()).collect()
+        };
         // http-api.md §7.1; `coordinate-cluster`, steps `nodes-filter-ignored` and
         // `nodes-segment-unknown`.
         for query in ["", "segment=", "filter=Node==a"] {
-            let list = nodes(query).await;
-            let names: Vec<_> = list
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|n| &n["Node"])
-                .collect();
-            assert_eq!(names, ["a", "b"], "{query}");
+            assert_eq!(names(query).await, ["a", "b"], "{query}");
         }
         assert_eq!(nodes("segment=seg1").await, json!([]));
+        update_in(&host, "b", "seg1").await;
+        assert_eq!(names("segment=seg1").await, ["b"]);
+        assert_eq!(nodes("segment=seg1").await[0]["Segment"], "seg1");
+        assert_eq!(nodes("segment=seg2").await, json!([]));
+        // That an empty one leaves `b` in `seg1` out is unsu's choice.
+        assert_eq!(names("segment=").await, ["a", "b"]);
+        assert_eq!(names("").await, ["a", "b", "b"]);
     });
 }
 

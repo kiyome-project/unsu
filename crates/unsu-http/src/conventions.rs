@@ -36,13 +36,27 @@ pub(crate) fn json<T: Serialize>(body: &T) -> Response {
 }
 
 /// JSON whose floats are written as recorded, `0` and `0.0001`, where `serde_json` writes `0.0`
-/// (http-api.md §7.1; `fixtures/api/recorded-server/coordinate.json`).
+/// (http-api.md §7.1; `fixtures/api/recorded-server/coordinate.json`). No `f32` is recorded; that
+/// it looks the same is unsu's choice.
 struct Numbers;
 
+/// Whether `Display` writes `value` in few digits; for others it writes up to 300 zeros (unsu
+/// value).
+fn is_short(value: f64) -> bool {
+    value == 0.0 || (1e-6..1e21).contains(&value.abs())
+}
+
 impl Formatter for Numbers {
+    fn write_f32<W: ?Sized + io::Write>(&mut self, out: &mut W, value: f32) -> io::Result<()> {
+        if is_short(value.into()) {
+            write!(out, "{value}")
+        } else {
+            CompactFormatter.write_f32(out, value)
+        }
+    }
+
     fn write_f64<W: ?Sized + io::Write>(&mut self, out: &mut W, value: f64) -> io::Result<()> {
-        // unsu value: outside this range `Display` would write up to 300 zeros.
-        if value == 0.0 || (1e-6..1e21).contains(&value.abs()) {
+        if is_short(value) {
             write!(out, "{value}")
         } else {
             CompactFormatter.write_f64(out, value)
@@ -396,6 +410,12 @@ mod tests {
         let res = json(&[0.0, 1.0, 1.5, 0.0001, -0.25, 0.1 + 0.2, 1e300, f64::NAN]);
         let want = "[0,1,1.5,0.0001,-0.25,0.30000000000000004,1e+300,null]";
         assert_eq!(body(res).await, want.as_bytes());
+        // Not recorded; unsu's choice, `-0` too.
+        let res = json(&[-0.0, 1e-6, 1e-7, 1e20, 1e21]);
+        let want = "[-0,0.000001,1e-7,100000000000000000000,1e+21]";
+        assert_eq!(body(res).await, want.as_bytes());
+        let res = json(&[0.0, 1.0, 0.1, -0.0, 1e-7, 1e21, f32::NAN]);
+        assert_eq!(body(res).await, b"[0,1,0.1,-0,1e-7,1e+21,null]");
     }
 
     // req: API-001, API-004
