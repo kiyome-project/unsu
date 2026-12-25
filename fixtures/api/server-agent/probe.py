@@ -5,11 +5,12 @@ Python standard library, raw sockets, so that paths and headers go out and are s
 usage: probe.py ITEM [ARGS]     items: the functions registered with @item; the network prefix comes from $P
 
 Each answer is printed as its status, its headers as sent (without Date) and its body; a run of 20 or more equal
-characters is printed as <c*N>, a Raft index as N.
+characters is printed as <c*N>, a Raft index, a contact age and an Age above 0 as N.
 """
 import json
 import os
 import re
+import select
 import socket
 import ssl
 import sys
@@ -29,7 +30,8 @@ def item(f):
 
 def short(s, limit=600):
     s = re.sub(r"(.)\1{19,}", lambda m: f"<{m[1]}*{len(m[0])}>", s, flags=re.S)
-    s = re.sub(r'(Index":)\d+', r"\1N", s)
+    s = re.sub(r'((?<!Op)Index":)\d+', r"\1N", s)
+    s = re.sub(r"(?!0{8})[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "<uuid>", s)
     return s if len(s) <= limit else f"{s[:limit]}... ({len(s)} chars)"
 
 
@@ -134,7 +136,7 @@ def show(label, r, headers=True, limit=600):
     if headers:
         for h in r.headers:
             if not h.startswith("Date: "):
-                print(f"    {re.sub(r'(X-Consul-Index: )[0-9]+', r'\g<1>N', h)}")
+                print(f"    {re.sub(r'(X-Consul-Index: |X-Consul-Lastcontact: |Age: )[1-9][0-9]*', r'\g<1>N', h)}")
     print(f"    body {len(r.body)}: {short(r.body.decode('utf-8', 'backslashreplace'), limit)!r}")
     return r
 
@@ -398,7 +400,7 @@ def connect(port, rcvbuf=None):
 
 
 @item
-def f5(limit="1000"):
+def f5(limit="1300"):
     limit = float(limit)
     lock, lines = threading.Lock(), []
     for i in range(40):
@@ -491,8 +493,16 @@ def f5(limit="1000"):
             s = connect(port, 4096)
             s.sendall(head("GET", "/v1/kv/big/?recurse") + END)
             time.sleep(wait)
-            t, n, last = drain(s, time.monotonic())
-            return f"first read after {wait} s: {'whole answer' if last == repr(b'0' + END) else 'cut'}, {'above' if n > 27000000 else 'below'} 27 MB, then closed after {t:.0f} s"
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
+            s.settimeout(limit)
+            n, last, t0 = 0, b"", time.monotonic()
+            try:
+                while (d := s.recv(1 << 20)) and not (last := (last + d)[-5:]) == b"0" + END:
+                    n += len(d)
+            except OSError as e:
+                last = type(e).__name__
+            whole = last == b"0" + END
+            return f"first read after {wait} s: {'whole answer' if whole else 'cut short'}, {n / 1e6:.0f} MB in {time.monotonic() - t0:.0f} s"
 
         return fn
 
@@ -549,6 +559,1297 @@ def f5(limit="1000"):
     print(f"{sum(t.is_alive() for t in todo)} cases without an end after {limit:.0f} s")
     show("does /v1/kv/slow exist", raw("GET", "/v1/kv/slow"), headers=False)
     show("does /v1/kv/slow2 exist", raw("GET", "/v1/kv/slow2"), headers=False)
+
+
+# ---- F2, F3: a cluster of three -------------------------------------------------------------------------------------
+def roles():
+    """(leader, a follower) as addresses."""
+    lead = json.loads(raw("GET", "/v1/status/leader").body).split(":")[0]
+    return lead, next(a for a in (f"{P}.11", f"{P}.12", f"{P}.13") if a != lead)
+
+
+KEEP = ("Age", "X-Cache", "X-Consul-Effective-Consistency", "X-Consul-Index", "X-Consul-Knownleader", "X-Consul-Lastcontact", "X-Consul-Query-Backend")
+
+
+def hline(label, r, t=None):
+    hs = "; ".join(re.sub(r"(Index: |Lastcontact: )[1-9][0-9]*", r"\1N", h) for h in r.headers if h.split(":")[0] in KEEP)
+    took = "" if t is None else f" after {t:.1f} s"
+    print(f"  {label:74} {r.code()}{took} | {hs}")
+
+
+@item
+def f2():
+    lead, follow = roles()
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "web"}, "Check": {"CheckID": "c", "Name": "c", "ServiceID": "web", "Status": "passing"}})
+    put("/v1/kv/a", "v")
+    sid = json.loads(put("/v1/session/create", {"Node": f"server-{lead[-1]}"}).body)["ID"]
+    q = json.loads(raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "web"}}).body)["ID"]
+    time.sleep(1)
+    routes = ["catalog/datacenters", "catalog/nodes", "catalog/services", "catalog/service/web", "catalog/node/n", "catalog/node-services/n", "health/node/n", "health/checks/web",
+              "health/service/web", "health/state/any", "kv/a", "kv/?recurse", "kv/?keys", "session/list", f"session/info/{sid}", "session/node/n", "coordinate/nodes",
+              "coordinate/datacenters", "query", f"query/{q}", "query/q/execute", "query/q/explain", "operator/raft/configuration", "operator/autopilot/configuration",
+              "operator/autopilot/health", "status/leader", "agent/members", "agent/self"]
+    for who, host in (("leader", lead), ("follower", follow)):
+        for p in routes:
+            j = "&" if "?" in p else "?"
+            print(f"== {who} /v1/{p}".replace(sid, "SID").replace(q, "QID"))
+            for m in ("", "cached", "cached", "stale", "consistent", "cached&stale"):
+                hline(m or "default", raw("GET", f"/v1/{p}{j if m else ''}{m}", host=host))
+        print(f"== {who}: Cache-Control on /v1/health/service/web and /v1/catalog/services")
+        for p in ("health/service/web", "catalog/services"):
+            for cc in ("max-age=60", "max-age=0", "no-cache", "must-revalidate", "stale-if-error=60", "max-age=abc"):
+                hline(f"{p}, Cache-Control: {cc}, no ?cached", raw("GET", f"/v1/{p}", headers=[f"Cache-Control: {cc}"], host=host))
+                hline(f"{p}, Cache-Control: {cc}, ?cached", raw("GET", f"/v1/{p}?cached", headers=[f"Cache-Control: {cc}"], host=host))
+        show("Cache-Control: max-age=abc", raw("GET", "/v1/catalog/services", headers=["Cache-Control: max-age=abc"], host=host))
+        for d in ("max-age=", "max-age", "max-age=-1", "max-age=1s", "max-age=60, no-cache", "x-unknown", "stale-if-error=abc", "MAX-AGE=abc"):
+            r = raw("GET", "/v1/catalog/services", headers=[f"Cache-Control: {d}"], host=host)
+            print(f"  Cache-Control: {d}: {r.code()} {r.body.decode()!r}")
+        print(f"== {who}: Age grows; ?cached twice, 3 s apart")
+        hline("catalog/services?cached", raw("GET", "/v1/catalog/services?cached", host=host))
+        time.sleep(3)
+        hline("catalog/services?cached", raw("GET", "/v1/catalog/services?cached", host=host))
+        print(f"== {who}: Age, ?cached with nothing but the wait between two reads of an unused route")
+        for p in ("catalog/service/nosuch", "health/service/nosuch", "query/q/execute"):
+            for wait in (0, 3, 2):
+                time.sleep(wait)
+                r = raw("GET", f"/v1/{p}?cached", host=host)
+                print(f"  {p} after {wait} s: X-Cache {r.get('X-Cache')}, Age {r.get('Age') if p != 'query/q/execute' else ('0' if r.get('Age') == '0' else 'above 0')}")
+        print(f"== {who}: blocking reads, wait=1s")
+        for p in ("health/service/web", "health/service/none", "health/connect/web", "health/checks/web", "catalog/service/web", "kv/a"):
+            idx = raw("GET", f"/v1/{p}", host=host).get("X-Consul-Index")
+            for m in (f"index=1&wait=1s", f"index={idx}&wait=1s", f"index={idx}&wait=1s&stale", f"index={idx}&wait=1s&cached"):
+                t = time.monotonic()
+                r = raw("GET", f"/v1/{p}?{m}", host=host)
+                same = "same index" if r.get("X-Consul-Index") == idx else f"another index ({'lower' if int(r.get('X-Consul-Index') or 0) < int(idx) else 'higher'})"
+                hline(f"{p}?{m}, {same}".replace(f"index={idx}", "index=CURRENT"), r, time.monotonic() - t)
+        print(f"== {who}: whole answers")
+        for p in ("catalog/services", "catalog/services?cached", "health/service/web?cached", "kv/a", "session/list", "query/q/execute?cached"):
+            show(p, raw("GET", f"/v1/{p}", host=host))
+
+
+@item
+def f3():
+    lead, follow = roles()
+    put("/v1/kv/a", "v")
+    time.sleep(1)
+    no = "00000000-0000-4000-8000-0000000000ff"
+    cases = [
+        ("GET", "/v1/catalog/nodes?filter=Nope==1", None),
+        ("GET", "/v1/catalog/nodes?filter=Nope==1&stale", None),
+        ("GET", "/v1/catalog/nodes?dc=nope", None),
+        ("GET", "/v1/catalog/nodes?dc=nope&stale", None),
+        ("GET", "/v1/health/service/x?filter=Nope==1", None),
+        ("GET", "/v1/health/service/x?dc=nope", None),
+        ("PUT", "/v1/catalog/register", {}),
+        ("PUT", "/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "s", "Meta": {"a.b": "v"}}}),
+        ("PUT", "/v1/catalog/register?dc=nope", {"Node": "n", "Address": "192.0.2.1"}),
+        ("PUT", "/v1/catalog/deregister", {}),
+        ("GET", "/v1/kv/a?dc=nope", None),
+        ("GET", "/v1/kv/a?dc=nope&stale", None),
+        ("GET", "/v1/kv/?keys&dc=nope", None),
+        ("PUT", f"/v1/kv/a?acquire={no}", "v"),
+        ("PUT", "/v1/kv/a?acquire=nope", "v"),
+        ("PUT", "/v1/kv/a?dc=nope", "v"),
+        ("DELETE", "/v1/kv/a?dc=nope", None),
+        ("GET", "/v1/session/list?dc=nope", None),
+        ("GET", "/v1/session/info/nope", None),
+        ("PUT", "/v1/session/create", {"TTL": "1s"}),
+        ("PUT", "/v1/session/create", {"Node": "none"}),
+        ("PUT", "/v1/session/create", {"Behavior": "x"}),
+        ("PUT", "/v1/session/create?dc=nope", {}),
+        ("PUT", f"/v1/session/renew/{no}", None),
+        ("PUT", "/v1/session/renew/nope", None),
+        ("PUT", "/v1/session/destroy/nope", None),
+        ("PUT", "/v1/txn", [{"KV": {"Verb": "frob", "Key": "a"}}]),
+        ("PUT", "/v1/txn", [{"KV": {"Verb": "cas", "Key": "a", "Value": "dg==", "Index": 1}}]),
+        ("PUT", "/v1/txn", [{"KV": {"Verb": "get", "Key": "none"}}]),
+        ("PUT", "/v1/txn?dc=nope", [{"KV": {"Verb": "get", "Key": "a"}}]),
+        ("PUT", "/v1/txn?dc=nope", [{"KV": {"Verb": "set", "Key": "a", "Value": "dg=="}}]),
+        ("GET", "/v1/query/nope", None),
+        ("GET", f"/v1/query/{no}", None),
+        ("GET", "/v1/query/nope/execute", None),
+        ("GET", "/v1/query/nope/execute?dc=nope", None),
+        ("GET", "/v1/query?dc=nope", None),
+        ("POST", "/v1/query", {"Name": "q", "Service": {}}),
+        ("POST", "/v1/query", {"Name": "q", "Service": {"Service": "s"}, "Session": no}),
+        ("POST", "/v1/query?dc=nope", {"Name": "q", "Service": {"Service": "s"}}),
+        ("PUT", f"/v1/query/{no}", {"Name": "q", "Service": {"Service": "s"}}),
+        ("PUT", "/v1/query/nope", {"Name": "q", "Service": {"Service": "s"}}),
+        ("DELETE", f"/v1/query/{no}", None),
+        ("PUT", "/v1/coordinate/update", {"Node": "x", "Coord": {"Vec": [1], "Error": 1, "Adjustment": 0, "Height": 0}}),
+        ("GET", "/v1/coordinate/nodes?dc=nope", None),
+        ("GET", "/v1/status/leader?dc=nope", None),
+        ("DELETE", "/v1/operator/raft/peer?id=nope", None),
+        ("GET", "/v1/operator/raft/configuration?dc=nope", None),
+        ("POST", "/v1/operator/raft/transfer-leader?id=nope", None),
+        ("PUT", "/v1/operator/autopilot/configuration?dc=nope", {}),
+        ("GET", "/v1/operator/autopilot/health?dc=nope", None),
+        ("GET", "/v1/snapshot?dc=nope", None),
+        ("PUT", "/v1/snapshot", b"x"),
+    ]
+    for m, p, b in cases:
+        print(f"== {m} {p} {json.dumps(b) if isinstance(b, (dict, list)) else b or ''}".replace(no, "UNKNOWN-ID"))
+        for who, host in (("leader", lead), ("follower", follow)):
+            r = raw(m, p, b, host=host)
+            print(f"  {who:8} {r.code()} {short(r.body.decode()).replace(no, 'UNKNOWN-ID')!r}")
+    print("== whole answers, follower")
+    for m, p, b in (("GET", "/v1/catalog/nodes?dc=nope", None), ("GET", "/v1/kv/a?dc=nope", None), ("PUT", "/v1/kv/a?dc=nope", "v"), ("GET", "/v1/catalog/nodes?filter=Nope==1", None)):
+        show(f"{m} {p}", raw(m, p, b, host=follow))
+
+
+# ---- F11: parameters ------------------------------------------------------------------------------------------------
+@item
+def f11():
+    put("/v1/catalog/register", {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Tags": ["a b", "c"]}, "Check": {"CheckID": "c", "Name": "c", "ServiceID": "web", "Status": "critical"}})
+    put("/v1/kv/a", "v")
+    put("/v1/kv/p/x", "v")
+    put("/v1/kv/p/y/z", "v")
+    cur = raw("GET", "/v1/kv/a").get("X-Consul-Index")
+
+    def one(p, m="GET", body=None, timeout=60, headers=()):
+        t = time.monotonic()
+        r = raw(m, p, body, timeout=timeout, headers=headers)
+        took = time.monotonic() - t
+        b = short(r.body.decode("utf-8", "backslashreplace").replace('["c","a b"]', '["a b","c"]'), 160)  # their order varies
+        eff = f" E={r.get('X-Consul-Effective-Consistency')}" if r.get("X-Consul-Effective-Consistency") else ""
+        xc = f" X-Cache={r.get('X-Cache')}" if r.get("X-Cache") else ""
+        return f"{m} {p}".replace(f"index={cur}", "index=CURRENT") + f": {r.code()} after {took:.0f} s{eff}{xc} {b!r}"
+
+    print("== index and wait")
+    for q in ("index=0&wait=2s", "index=0", "wait=2s", "index=&wait=2s", "index=", "index=abc&wait=1s", "index=-1&wait=1s", "index=1.5", "index=+1", "index=0x10", "index=18446744073709551615&wait=1s",
+              "index=18446744073709551616", f"index={cur}&wait=abc", f"index={cur}&wait=1", f"index={cur}&wait=1S", f"index={cur}&wait=+1s", f"index={cur}&wait=%2B1s", f"index={cur}&wait=1s500ms",
+              f"index={cur}&wait=.5s", f"index={cur}&wait=1000000us", f"index={cur}&wait=1ns", "wait=abc", f"index={cur}&wait=1s&index=1", f"index=1&index={cur}&wait=1s", f"index={cur}&wait=1s&wait=abc",
+              f"index={cur}&wait=abc&wait=1s"):
+        print("  " + one(f"/v1/kv/a?{q}"))
+    print("== flags with a value")
+    for v in ("", "=", "=true", "=false", "=0", "=no"):
+        for p in (f"catalog/services?stale{v}", f"catalog/services?consistent{v}", f"catalog/services?cached{v}", f"health/service/web?passing{v}", f"kv/p?recurse{v}", f"kv/p?keys{v}", f"kv/a?raw{v}", f"kv/a?pretty{v}"):
+            print("  " + one(f"/v1/{p}"))
+    for v in ("=1", "=t", "=abc"):
+        print("  " + one(f"/v1/health/service/web?passing{v}"))
+    print("== the same flag twice, both flags, another case")
+    for q in ("catalog/services?stale&stale", "catalog/services?stale=false&consistent=false", "health/service/web?passing=false&passing=true", "health/service/web?passing=true&passing=false",
+              "health/service/web?Passing", "kv/p?Recurse", "kv/p?recurse&keys", "kv/a?raw&keys", "kv/p?recurse&raw", "kv/p/?keys&separator=/", "kv/p/?keys&separator=", "kv/p/?keys&separator", "kv/p/?recurse&separator=/"):
+        print("  " + one(f"/v1/{q}"))
+    print("== a parameter given twice")
+    for q in ("catalog/services?dc=unsu-ref&dc=nope", "catalog/services?dc=nope&dc=unsu-ref", "catalog/nodes?filter=Node==%22x%22&filter=Node==%22n1%22", "catalog/nodes?filter=Node==%22n1%22&filter=Node==%22x%22",
+              "health/service/web?tag=a+b&tag=c", "health/service/web?tag=a+b&tag=x", "health/service/web?tag=x&tag=a+b", "health/service/web?tag=", "health/service/web?tag", "catalog/service/web?tag=", "catalog/service/web?tag=c&tag=x"):
+        print("  " + one(f"/v1/{q}"))
+    print("== + and escapes in a value, odd query strings")
+    for q in ("catalog/service/web?tag=a+b", "catalog/service/web?tag=a%20b", "catalog/service/web?tag=a%2Bb", "catalog/nodes?filter=Node+==+%22n1%22", "catalog/nodes?filter=Node%2B==%2B%22n1%22", "catalog/services?dc=%zz",
+              "catalog/services?dc=nope%zz&stale", "catalog/services?dc=nope;stale", "catalog/services?dc=nope;x=1&stale", "catalog/services?&&", "catalog/services?=x", "catalog/services?dc=", "catalog/services?dc",
+              "catalog/services?unknown=1", "catalog/services?st%61le", "catalog/services?dc=%ff", "catalog/services?filter=", "catalog/services?token=x&token=y", "catalog/services?ns=", "catalog/services?ns", "catalog/services?partition=",
+              "catalog/services?ns=default", "catalog/services?partition=default", "kv/a?ns=default", "catalog/services?peer=x", "catalog/service/web?peer=x"):
+        print("  " + one(f"/v1/{q}"))
+    print("== max_stale on the leader")
+    for q in ("max_stale=abc", "stale&max_stale=abc", "stale&max_stale=", "stale&max_stale", "stale&max_stale=10", "stale&max_stale=0", "stale&max_stale=-1s", "stale&max_stale=1ns", "max_stale=1s", "stale&max_stale=1s&max_stale=abc",
+              "consistent&max_stale=1s", "stale=false&max_stale=1s"):
+        print("  " + one(f"/v1/catalog/services?{q}"))
+        print("  " + one(f"/v1/kv/a?{q}"))
+    print("== KV writes")
+    for m, q, b in (("PUT", "w?flags=", "v"), ("PUT", "w?flags", "v"), ("PUT", "w?flags=7", "v"), ("PUT", "w?flags=-1", "v"), ("PUT", "w?flags=18446744073709551615", "v"), ("PUT", "w?flags=18446744073709551616", "v"), ("PUT", "w?flags=1&flags=2", "v"),
+                    ("PUT", "w?cas=", "v"), ("PUT", "w?cas", "v"), ("PUT", "new?cas=", "v"), ("PUT", "new2?cas=0&cas=abc", "v"), ("PUT", "w?acquire=", "v"), ("PUT", "w?acquire", "v"), ("PUT", "w?release=", "v"), ("PUT", "w?acquire=&release=", "v"),
+                    ("PUT", "w?acquire=a&release=b", "v"), ("PUT", "w?acquire=a&cas=1", "v"), ("PUT", "w?recurse", "v"), ("DELETE", "w?cas=", None), ("DELETE", "w?cas=abc", None), ("DELETE", "w?cas=0", None), ("DELETE", "p/?recurse=false", None),
+                    ("DELETE", "p?recurse&cas=1", None), ("DELETE", "", None), ("DELETE", "?recurse=no", None)):
+        print("  " + one(f"/v1/kv/{q}", m, b))
+    print("  " + one("/v1/kv/?keys"))
+    print("== whole answers: a query string that does not parse")
+    show("?dc=%zz", raw("GET", "/v1/catalog/services?dc=%zz"))
+    show("PUT ?a;b", raw("PUT", "/v1/kv/w?a;b", "v"))
+    print(f"  written: {raw('GET', '/v1/kv/w').code() == '200'}")
+    show("?a;b on /v1/status/leader", raw("GET", "/v1/status/leader?a;b"))
+    put("/v1/kv/a", "v")
+    cur = raw("GET", "/v1/kv/a").get("X-Consul-Index")
+    longs = [f"/v1/kv/a?index={cur}&wait={w}" for w in ("0", "0s", "-1s", "-10m", "")] + [f"/v1/kv/a?index={cur}"]
+    out = {}
+
+    def run(p):
+        out[p] = one(p, timeout=700)
+
+    ts = [threading.Thread(target=run, args=(p,)) for p in longs]
+    t0 = time.monotonic()
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    print("== the long waits, side by side: 5 minutes and up to a sixteenth of it (18.75 s)?")
+    for p in longs:
+        m = re.search(r"after (\d+) s", out[p])
+        print("  " + out[p].replace(m[0], f"after {'300 to 319 s' if 300 <= int(m[1]) <= 319 else m[1] + ' s'}"))
+    print(f"  all ended within {'320 s' if time.monotonic() - t0 < 320 else 'more than 320 s'}")
+
+
+@item
+def f11_stale(samples="150"):
+    """max_stale on a follower: for each bound, what the answers say; LastContact 0 there means the leader answered."""
+    lead, follow = roles()
+    put("/v1/kv/a", "v")
+    put("/v1/session/create", {"Node": f"server-{lead[-1]}"})
+    time.sleep(6)
+    for q in ("", "stale", "stale&max_stale=0", "stale&max_stale=0s", "stale&max_stale=-1s", "stale&max_stale=1ns", "stale&max_stale=10s", "max_stale=10s", "stale&max_stale=abc"):
+        for p in ("catalog/nodes", "health/service/consul", "query", "kv/a", "session/list", "coordinate/nodes"):
+            eff, contact = set(), set()
+            for _ in range(20):
+                r = raw("GET", f"/v1/{p}?{q}", host=follow)
+                eff.add(r.get("X-Consul-Effective-Consistency") or "-")
+                contact.add("0" if r.get("X-Consul-Lastcontact") == "0" else "none" if r.get("X-Consul-Lastcontact") is None else "above 0")
+                time.sleep(0.011)
+            print(f"  {p}?{q}: {r.code()}, consistency {sorted(eff)}, contact {'above 0' if 'above 0' in contact else sorted(contact)[0]}{'' if r.code() == '200' else ' ' + repr(r.body.decode())}")
+    print("== every route with a bound it cannot meet (1ns), and with one it always meets (10s)")
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "web"}})
+    raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "web"}})
+    time.sleep(1)
+    for p in ("catalog/services", "catalog/service/web", "catalog/connect/web", "catalog/node/n", "catalog/node-services/n", "health/node/n", "health/checks/web", "health/state/any", "health/service/web", "health/connect/web",
+              "query/q/execute", "query/q/explain", "catalog/services?cached", "health/service/web?cached", "health/service/web?index=1", "session/node/n", "kv/?keys", "coordinate/node/server-1"):
+        for bound in ("1ns", "10s"):
+            seen, ages = set(), []
+            for _ in range(25):
+                r = raw("GET", f"/v1/{p}{'&' if '?' in p else '?'}stale&max_stale={bound}", host=follow)
+                seen.add(f"{r.code()} {r.get('X-Consul-Effective-Consistency') or '-'}{' ' + r.get('X-Consul-Query-Backend') if 'streaming' in (r.get('X-Consul-Query-Backend') or '') else ''}")
+                ages.append(int(r.get("X-Consul-Lastcontact") or 0))
+                time.sleep(0.011)
+            print(f"  {p}, max_stale={bound}: {sorted(seen)}, contact {'above 0' if any(ages) else '0'}")
+    print("== the contact ages a follower reports without a bound, then by bound: the largest age still answered as stale")
+    ages = [int(raw("GET", "/v1/catalog/nodes?stale", host=follow).get("X-Consul-Lastcontact")) for _ in range(600) if not time.sleep(0.007)]
+    print(f"  ages without a bound: from {min(ages)} to {'50 to 110' if 50 <= max(ages) <= 110 else max(ages)} ms")
+    for ms in (5, 10, 20, 30, 40):
+        st, lead_n = [], 0
+        for _ in range(int(samples) * 4):
+            r = raw("GET", f"/v1/catalog/nodes?stale&max_stale={ms}ms", host=follow)
+            if r.get("X-Consul-Effective-Consistency") == "stale":
+                st.append(int(r.get("X-Consul-Lastcontact")))
+            else:
+                lead_n += 1
+            time.sleep(0.007)
+        print(f"  max_stale={ms}ms: stale answers with ages up to {'the bound less 1' if max(st, default=0) == ms - 1 else max(st, default=0)} ms; answers from the leader: {'some' if lead_n else 'none'}")
+    for ms in (5, 20):
+        st = [int(raw("GET", f"/v1/kv/a?stale&max_stale={ms}ms", host=follow).get("X-Consul-Lastcontact")) for _ in range(300) if not time.sleep(0.007)]
+        print(f"  KV, max_stale={ms}ms: ages {'above' if max(st) > ms else 'not above'} the bound were answered")
+
+
+# ---- F6: connections of one address -----------------------------------------------------------------------------------
+@item
+def f6():
+    def drainable(s, wait=2):
+        s.settimeout(wait)
+        try:
+            d = s.recv(65536)
+            return f"read {d!r}" if d else "closed by the server without a byte"
+        except TimeoutError:
+            return f"open, nothing sent within {wait} s"
+        except OSError as e:
+            return type(e).__name__
+
+    def opened(n, port):
+        return [socket.create_connection((S1, port), 10) for _ in range(n)]
+
+    def ask(s):
+        try:
+            r = raw("GET", "/v1/status/leader", sock=s)
+            return r.status
+        except OSError as e:
+            return type(e).__name__
+
+    held = opened(200, 8500)
+    print(f"200 idle connections to 8500, the first: {drainable(held[0], 1)}, the 200th: {drainable(held[199], 1)}")
+    for i in (201, 202):
+        t = time.monotonic()
+        s = socket.create_connection((S1, 8500), 10)
+        print(f"connection {i}: accepted by TCP; {drainable(s)}")
+        s.close()
+        s = socket.create_connection((S1, 8500), 10)
+        try:
+            s.sendall(b"GET /v1/status/leader HTTP/1.1\r\nHost: x\r\n\r\n")
+            time.sleep(0.3)
+        except OSError as e:
+            print(f"  send: {type(e).__name__}")
+        print(f"connection {i} with a request: {drainable(s)}")
+        s.close()
+    print(f"a request on the 200th: {ask(held[199])}")
+    s = socket.create_connection((S1, 8501), 10)
+    print(f"HTTPS while HTTP holds 200: before the handshake {drainable(s, 1)}")
+    s.close()
+    try:
+        print(f"HTTPS while HTTP holds 200: handshake {connect(8501).version()}")
+    except OSError as e:
+        print(f"HTTPS while HTTP holds 200: handshake {type(e).__name__}: {e}")
+    held.pop().close()
+    time.sleep(0.3)
+    print(f"one closed, a new one: {ask(socket.create_connection((S1, 8500), 10))}")
+    for s in held:
+        s.close()
+    time.sleep(1)
+    held = opened(200, 8501)
+    s = socket.create_connection((S1, 8501), 10)
+    print(f"200 idle connections to 8501, the 201st: {drainable(s)}")
+    got = {}
+    for _ in range(40):
+        try:
+            c = connect(8501)
+            how = f"handshake done, then {ask(c)}"
+            c.close()
+        except OSError as e:
+            how = f"handshake refused: {type(e).__name__}"
+        got[how] = got.get(how, 0) + 1
+        time.sleep(0.05)
+    print(f"40 tries of a 201st to 8501 with a handshake at once: {'; '.join(sorted(got))}")
+    took = []
+    for _ in range(10):
+        s = socket.create_connection((S1, 8501), 10)
+        t = time.monotonic()
+        drainable(s, 5)
+        took.append(time.monotonic() - t)
+    print(f"10 silent ones: closed after at most {max(took) * 1000:.0f} ms")
+    print(f"  of the 200 idle ones the server has closed {len([x for x in held if select.select([x], [], [], 0)[0]])}")
+    print(f"HTTP while HTTPS holds 200: {ask(socket.create_connection((S1, 8500), 10))}")
+
+
+# ---- F16: a server that stops --------------------------------------------------------------------------------------------
+@item
+def f16(kill_at, hold="60"):
+    """Starts requests, and tells what each client reads after the signal that run.sh sends at the epoch time KILL_AT."""
+    kill_at, hold = float(kill_at), float(hold)
+    for i in range(30):
+        put(f"/v1/kv/big/{i}", b"a" * 512000)
+    put("/v1/kv/b", "v")
+    idx = raw("GET", "/v1/kv/b").get("X-Consul-Index")
+    out, lock = [], threading.Lock()
+
+    def say(t):
+        return f"{t - kill_at:+.1f} s"
+
+    def note(order, text):
+        with lock:
+            out.append((order, text))
+
+    def end(s, name, order, first=b""):
+        """Reads to the end of the connection."""
+        s.settimeout(hold)
+        data, t_first = first, None
+        try:
+            while True:
+                d = s.recv(1 << 20)
+                if not d:
+                    how = "closed"
+                    break
+                t_first = t_first or time.time()
+                data += d
+        except TimeoutError:
+            how = "still open"
+        except OSError as e:
+            how = type(e).__name__
+        t = time.time()
+        shown = short(data.decode("latin-1"), 700) if len(data) < 2000 else f"{len(data) / 1e6:.0f} MB, ends with {data[-7:]!r}"
+        note(order, f"{name}: first byte {say(t_first) if t_first else 'none'}, {how} {say(t)}, read {shown if isinstance(shown, str) and shown.endswith(chr(39)) else repr(shown)}")
+
+    def blocked():
+        s = socket.create_connection((S1, 8500))
+        s.sendall(f"GET /v1/kv/b?index={idx}&wait=60s HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        end(s, "blocked KV read, wait=60s", 1)
+
+    def blocked_health():
+        s = socket.create_connection((S1, 8500))
+        i = raw("GET", "/v1/health/service/consul?index=1").get("X-Consul-Index")
+        s.sendall(f"GET /v1/health/service/consul?index={i}&wait=60s HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        end(s, "blocked health read (streaming), wait=60s", 2)
+
+    def idle():
+        s = socket.create_connection((S1, 8500))
+        s.sendall(b"GET /v1/status/leader HTTP/1.1\r\nHost: x\r\n\r\n")
+        time.sleep(0.5)
+        s.recv(65536)
+        end(s, "idle keep-alive connection", 3)
+
+    def fresh():
+        time.sleep(max(0, kill_at - 1 - time.time()))
+        end(socket.create_connection((S1, 8500)), "connection without a request", 4)
+
+    def upload(delay, order):
+        def fn():
+            s = socket.create_connection((S1, 8500))
+            s.sendall(f"PUT /v1/kv/up{order} HTTP/1.1\r\nHost: x\r\nContent-Length: 6\r\n\r\nabc".encode())
+            time.sleep(max(0, kill_at + delay - time.time()))
+            try:
+                s.sendall(b"def")
+            except OSError as e:
+                note(order, f"PUT whose body ends {delay} s after the signal: send {type(e).__name__}")
+            end(s, f"PUT whose body ends {delay} s after the signal", order)
+
+        return fn
+
+    def download():
+        s = socket.socket()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        s.connect((S1, 8500))
+        s.sendall(b"GET /v1/kv/big?recurse HTTP/1.1\r\nHost: x\r\n\r\n")
+        time.sleep(max(0, kill_at + 1 - time.time()))
+        end(s, "answer of 20 MB, read from 1 s after the signal", 8)
+
+    def poll():
+        """A new connection and a request every 50 ms."""
+        last, t_ok, seq = None, None, []
+        while time.time() < kill_at + min(hold, 25):
+            try:
+                r = raw("GET", "/v1/status/leader", timeout=2)
+                now = r.status if r.status.startswith("HTTP") else "accepted, closed without an answer"
+                if r.code() == "500":
+                    now += f" {r.body.decode()}"
+            except TimeoutError:
+                now = "timeout"
+            except OSError as e:
+                now = type(e).__name__
+            if now != last:
+                seq.append(f"{'before the signal' if time.time() < kill_at else say(time.time())} {now}")
+                last = now
+            time.sleep(0.05)
+        note(9, "new connection with GET /v1/status/leader: " + "; ".join(seq))
+
+    def write_poll():
+        last, seq = None, []
+        while time.time() < kill_at + min(hold, 25):
+            try:
+                r = raw("PUT", "/v1/kv/w", "v", timeout=9)
+                now = f"{r.code()} {r.body.decode()}"
+            except TimeoutError:
+                now = "timeout"
+            except OSError as e:
+                now = type(e).__name__
+            if now != last:
+                seq.append(f"{'before the signal' if time.time() < kill_at else say(time.time())} {now}")
+                last = now
+            time.sleep(0.05)
+        note(10, "new connection with PUT /v1/kv/w: " + "; ".join(seq))
+
+    ts = [threading.Thread(target=f, daemon=True) for f in (blocked, blocked_health, idle, fresh, upload(0.05, 5), upload(2, 6), upload(8, 7), download, poll, write_poll)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(hold + 30)
+    for _, line in sorted(out):
+        print("  " + line)
+
+
+@item
+def lead1():
+    """Makes s1 the leader of the cluster (waits for 3 voters first)."""
+    for _ in range(60):
+        peers = raw("GET", "/v1/operator/autopilot/health")
+        if raw("GET", "/v1/status/leader").body == f'"{S1}:8300"'.encode() and peers.code() == "200":
+            print("  s1 leads")
+            return
+        if peers.code() == "200":
+            raw("POST", "/v1/operator/raft/transfer-leader?id=00000000-0000-4000-8000-000000000001")
+        time.sleep(1)
+    print("!!! s1 does not lead")
+
+
+# ---- F7: HTTPS -------------------------------------------------------------------------------------------------------
+def tls(alpn=None, cert=None, lo=None, hi=None, port=8501, sni=None):
+    """A TLS connection, or the exception text."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    if alpn:
+        ctx.set_alpn_protocols(alpn)
+    if cert:
+        ctx.load_cert_chain(f"/tls/{cert}.pem", f"/tls/{cert}-key.pem")
+    if hi and hi < ssl.TLSVersion.TLSv1_2:
+        ctx.set_ciphers("ALL:@SECLEVEL=0")
+    if lo:
+        ctx.minimum_version = lo
+    if hi:
+        ctx.maximum_version = hi
+    return ctx.wrap_socket(socket.create_connection((S1, port), 10), server_hostname=sni)
+
+
+def ask_tls(label, **kw):
+    try:
+        s = tls(**kw)
+    except (OSError, ssl.SSLError) as e:
+        print(f"  {label}: handshake {type(e).__name__} {getattr(e, 'reason', None) or e}")
+        return
+    try:
+        r = raw("GET", "/v1/status/leader", sock=s)
+        print(f"  {label}: {s.version()}, ALPN {s.selected_alpn_protocol()}, {s.cipher()[0]}; GET /v1/status/leader: {r.status} {r.body.decode()}")
+    except (OSError, ssl.SSLError) as e:
+        print(f"  {label}: {s.version()}, ALPN {s.selected_alpn_protocol()}, handshake done; request: {type(e).__name__} {getattr(e, 'reason', None) or e}")
+
+
+H2 = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + b"\0\0\0\4\0\0\0\0\0"  # the preface and an empty SETTINGS frame
+
+
+def h2_get(s, path="/v1/status/leader"):
+    """One GET over HTTP/2 with literal headers; returns what the frames were."""
+    s.sendall(H2)
+
+    def lit(k, v):
+        return b"\0" + bytes([len(k)]) + k + bytes([len(v)]) + v
+
+    block = lit(b":method", b"GET") + lit(b":scheme", b"https") + lit(b":path", path.encode()) + lit(b":authority", b"x")
+    s.sendall(len(block).to_bytes(3, "big") + b"\1\5\0\0\0\1" + block)
+    s.settimeout(2)
+    buf = b""
+    try:
+        while d := s.recv(65536):
+            buf += d
+    except TimeoutError:
+        pass
+    except OSError as e:
+        return f"{type(e).__name__}, {buf[:200]!r}"
+    if buf.startswith(b"HTTP/"):
+        return repr(buf[:300])
+    names = {0: "DATA", 1: "HEADERS", 3: "RST_STREAM", 4: "SETTINGS", 7: "GOAWAY", 8: "WINDOW_UPDATE"}
+    out, i = [], 0
+    while i + 9 <= len(buf):
+        n = int.from_bytes(buf[i:i + 3], "big")
+        body = buf[i + 9:i + 9 + n]
+        text = f" {body!r}" if buf[i + 3] == 0 else f" {[(int.from_bytes(body[j:j + 2], 'big'), int.from_bytes(body[j + 2:j + 6], 'big')) for j in range(0, n, 6)]}" if buf[i + 3] == 4 and n else ""
+        out.append(names.get(buf[i + 3], str(buf[i + 3])) + text)
+        i += 9 + n
+    return ", ".join(out) or "closed without a byte"
+
+
+@item
+def f7():
+    print("== ALPN")
+    for a in (None, ["http/1.1"], ["h2"], ["h2", "http/1.1"], ["http/1.1", "h2"], ["http/1.0"], ["foo"], ["foo", "http/1.1"]):
+        ask_tls(f"offered {a}", alpn=a)
+    s = tls(alpn=["h2"])
+    print(f"  HTTP/2 request after ALPN {s.selected_alpn_protocol()}: {h2_get(s)}")
+    s = tls()
+    print(f"  HTTP/2 preface without ALPN: {h2_get(s)}")
+    versions()
+    print("== a client certificate, verify_incoming off")
+    for c in (None, "client", "other"):
+        ask_tls(f"certificate {c}", cert=c)
+    print("== the certificate the server sends")
+    cert(tls())
+    f7_port()
+    print("== HTTP/2 without TLS on 8500")
+    s = socket.create_connection((S1, 8500), 10)
+    print(f"  preface (prior knowledge): {h2_get(s)}")
+    show("Upgrade: h2c", raw("GET", "/v1/status/leader", headers=["Connection: Upgrade, HTTP2-Settings", "Upgrade: h2c", "HTTP2-Settings: AAMAAABkAAQCAAAAAAIAAAAA"]))
+    print("== other protocol versions on 8500")
+    for line in (b"GET /v1/status/leader HTTP/1.0\r\n\r\n", b"GET /v1/status/leader HTTP/1.0\r\nConnection: keep-alive\r\n\r\n", b"GET /v1/status/leader HTTP/1.1\r\n\r\n", b"GET /v1/status/leader HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n",
+                 b"GET /v1/status/leader HTTP/3.0\r\nHost: x\r\n\r\n", b"GET /v1/status/leader\r\n\r\n", b"garbage\r\n\r\n", b"\x16\x03\x01\x00\x05hello\r\n\r\n"):
+        s = socket.create_connection((S1, 8500), 10)
+        s.sendall(line)
+        r = Resp(s)
+        s.settimeout(1)
+        try:
+            more = "closed" if r.closed or not s.recv(1) else "more bytes"
+        except TimeoutError:
+            more = "kept open"
+        print(f"  {line!r}: {r.status}; {[h for h in r.headers if h.split(':')[0] in ('Connection', 'Content-Type')]} {r.body.decode()!r}, {more}")
+
+
+def cert(s):
+    """Subject, issuer, names and life of the leaf certificate of a connection."""
+    with open("/tmp/leaf.pem", "w") as f:
+        f.write(ssl.DER_cert_to_PEM_cert(s.getpeercert(True)))
+    c = ssl._ssl._test_decode_cert("/tmp/leaf.pem")
+    life = (ssl.cert_time_to_seconds(c["notAfter"]) - ssl.cert_time_to_seconds(c["notBefore"])) / 3600
+    chain = s.get_unverified_chain()
+    name = lambda rdns: "/".join(v for rdn in rdns for k, v in rdn if k == "commonName")  # noqa: E731
+    text = f"  leaf: subject {name(c['subject'])!r}, issuer {name(c['issuer'])!r}, names {c.get('subjectAltName')}, life {life:.0f} h; {len(chain)} certificate(s) sent"
+    text = re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "<uuid>", text)
+    print(re.sub(r"pri-\w+", "pri-<id>", re.sub(r"ca\.[0-9a-f]{8}\.", "ca.<id>.", re.sub(r"\d{30,}", "<serial>", text))))
+
+
+def versions():
+    print("== TLS versions")
+    v = ssl.TLSVersion
+    for one in (v.TLSv1, v.TLSv1_1, v.TLSv1_2, v.TLSv1_3):
+        ask_tls(f"only {one.name}", lo=one, hi=one)
+
+
+@item
+def f7_nocert():
+    for _ in range(100):
+        try:
+            tls()
+            break
+        except ssl.SSLError as e:
+            early = e.reason
+            time.sleep(0.1)
+    else:
+        print(f"  no handshake within 10 s: {early}")
+        return
+    ask_tls("handshake, once the server has a certificate")
+    cert(tls())
+    ask_tls("handshake with a server name", sni="x.example")
+    show("GET /v1/status/leader, plain, on 8501", raw("GET", "/v1/status/leader", port=8501))
+
+
+@item
+def f7_versions():
+    versions()
+
+
+@item
+def f7_port():
+    print("== plain HTTP to 8501, and a silent TCP connection")
+    try:
+        s = socket.create_connection((S1, 8501), 5)
+    except OSError as e:
+        print(f"  8501: {type(e).__name__}")
+        return
+    s.close()
+    show("GET /v1/status/leader, plain", raw("GET", "/v1/status/leader", port=8501))
+    s = socket.create_connection((S1, 8501), 5)
+    s.sendall(b"PUT /v1/kv/a HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\nv")
+    print(f"  PUT, plain: {Resp(s).status}")
+
+
+@item
+def f7_client():
+    for c in (None, "client", "other"):
+        ask_tls(f"certificate {c}, TLS 1.3", cert=c)
+        ask_tls(f"certificate {c}, TLS 1.2", cert=c, hi=ssl.TLSVersion.TLSv1_2)
+    r = raw("GET", "/v1/status/leader")
+    print(f"  plain HTTP on 8500: {r.status}")
+
+
+@item
+def f7_handshake():
+    for name, data in (("nothing sent", b""), ("3 bytes of a ClientHello", b"\x16\x03\x01")):
+        s = socket.create_connection((S1, 8501), 5)
+        t = time.monotonic()
+        s.sendall(data)
+        s.settimeout(30)
+        d = s.recv(100)
+        print(f"  {name}: closed after {time.monotonic() - t:.1f} s, read {d!r}")
+
+
+# ---- F10: browsers, allow_write_http_from -------------------------------------------------------------------------------
+@item
+def f10_browser():
+    evil = "evil.example"
+    for m, p, b in (("GET", "/v1/kv/?keys", None), ("PUT", "/v1/kv/b", "v"), ("POST", "/v1/operator/raft/transfer-leader?id=x", ""), ("DELETE", "/v1/kv/b", None)):
+        for label, hosthdr, hs in (("as is", None, []), (f"Host: {evil}", evil, []), (f"Host: {evil}:8500", evil + ":8500", []), ("no Host", "", []), ("Host empty", " ", []), ("Host: a b", "a b", []), ("Host: a/b", "a/b", []),
+                                   (f"Origin: http://{evil}", None, [f"Origin: http://{evil}"]), ("Origin: null", None, ["Origin: null"]),
+                                   (f"Host and Origin of {evil}", evil, [f"Origin: http://{evil}"]),
+                                   ("a cross-site form", None, [f"Origin: http://{evil}", f"Referer: http://{evil}/", "Sec-Fetch-Site: cross-site", "Sec-Fetch-Mode: no-cors", "Content-Type: application/x-www-form-urlencoded"])):
+            r = raw(m, p, b, headers=hs, hosthdr=hosthdr)
+            print(f"  {m} {p}, {label}: {r.status} {short(r.body.decode())!r}{' ACCESS-CONTROL' if any(h.startswith('Access-Control') for h in r.headers) else ''}")
+    show("GET with Origin", raw("GET", "/v1/kv/?keys", headers=[f"Origin: http://{evil}"]))
+    for p, m in (("/v1/kv/b", "PUT"), ("/v1/kv/b", "DELETE"), ("/v1/catalog/register", "PUT"), ("/v1/nope", "PUT")):
+        show(f"preflight OPTIONS {p} for {m}", raw("OPTIONS", p, headers=[f"Origin: http://{evil}", f"Access-Control-Request-Method: {m}", "Access-Control-Request-Headers: x-consul-token"]))
+
+
+@item
+def f10_write(short_list=None):
+    from_ = "the probe (.50)"
+    body = {"Node": "n", "Address": "192.0.2.1"}
+    cases = [("PUT", "/v1/kv/a", "v"), ("GET", "/v1/kv/a", None), ("DELETE", "/v1/kv/a", None), ("PUT", "/v1/catalog/register", body)]
+    if short_list is None:
+        cases += [
+            ("PUT", "/v1/catalog/deregister", {"Node": "none"}), ("PUT", "/v1/txn", [{"KV": {"Verb": "set", "Key": "t", "Value": "dg=="}}]), ("PUT", "/v1/txn", [{"KV": {"Verb": "get-tree", "Key": ""}}]),
+            ("PUT", "/v1/session/create", {}), ("PUT", "/v1/session/renew/x", None), ("PUT", "/v1/session/destroy/x", None), ("GET", "/v1/session/list", None),
+            ("POST", "/v1/query", {"Name": "q", "Service": {"Service": "s"}}), ("PUT", "/v1/query/x", {}), ("DELETE", "/v1/query/x", None), ("GET", "/v1/query", None), ("GET", "/v1/query/x/execute", None),
+            ("PUT", "/v1/coordinate/update", {"Node": "x", "Coord": {"Vec": [0] * 8, "Error": 1, "Adjustment": 0, "Height": 0}}),
+            ("PUT", "/v1/agent/service/register", {"Name": "s"}), ("PUT", "/v1/agent/service/deregister/s", None), ("PUT", "/v1/agent/service/maintenance/s?enable=true", None), ("PUT", "/v1/agent/maintenance?enable=false", None),
+            ("PUT", "/v1/agent/check/register", {"Name": "c", "TTL": "10s"}), ("PUT", "/v1/agent/check/pass/c", None), ("PUT", "/v1/agent/check/warn/c", None), ("PUT", "/v1/agent/check/fail/c", None), ("PUT", "/v1/agent/check/update/c", {}),
+            ("PUT", "/v1/agent/check/deregister/c", None), ("PUT", "/v1/agent/reload", None), ("PUT", "/v1/agent/join/192.0.2.9", None), ("PUT", "/v1/agent/force-leave/x", None), ("PUT", "/v1/agent/token/default", {}),
+            ("GET", "/v1/agent/self", None), ("GET", "/v1/agent/members", None),
+            ("PUT", "/v1/operator/autopilot/configuration", {}), ("DELETE", "/v1/operator/raft/peer?id=x", None), ("POST", "/v1/operator/raft/transfer-leader?id=x", None), ("GET", "/v1/operator/raft/configuration", None),
+            ("PUT", "/v1/snapshot", b"x"), ("GET", "/v1/snapshot", None), ("PUT", "/v1/internal/service-virtual-ip", {}), ("PUT", "/v1/event/fire/e", "x"), ("PUT", "/v1/config", {"Kind": "service-defaults", "Name": "s"}), ("DELETE", "/v1/config/service-defaults/s", None),
+            ("PUT", "/v1/acl/token", {}), ("PUT", "/v1/connect/ca/configuration", {}), ("PUT", "/v1/connect/intentions/exact?source=a&destination=b", {"SourceType": "consul", "Action": "allow"}), ("PUT", "/v1/nope", "v"), ("POST", "/v1/kv/a", "v"), ("OPTIONS", "/v1/kv/a", None), ("PUT", "/v1/status/leader", None),
+        ]
+    for m, p, b in cases:
+        r = raw(m, p, b)
+        print(f"  {m} {p}, from {from_}: {r.code()} {short(r.body.decode('utf-8', 'backslashreplace'), 110) if r.get('Content-Type') != 'application/x-gzip' else '(archive)'!r}")
+    if short_list is None:
+        show("PUT /v1/kv/a", raw("PUT", "/v1/kv/a", "v"))
+        show("PUT /v1/kv/a with X-Forwarded-For of an allowed address", raw("PUT", "/v1/kv/a", "v", headers=["X-Forwarded-For: 192.0.2.7"]))
+
+
+# ---- F20: http_config --------------------------------------------------------------------------------------------------
+def debug(*names):
+    c = json.loads(raw("GET", "/v1/agent/self").body).get("DebugConfig", {})
+    print("    DebugConfig: " + ", ".join(f"{n} {json.dumps(c.get(n))}" for n in names))
+
+
+@item
+def f20_headers():
+    for label, r in (("200 read", raw("GET", "/v1/catalog/services")), ("200 write", raw("PUT", "/v1/kv/a", "v")), ("400", raw("GET", "/v1/kv/a?wait=x")), ("404 KV", raw("GET", "/v1/kv/none")), ("404 path", raw("GET", "/v1/nope")),
+                     ("404 /v2", raw("GET", "/v2/x")), ("405", raw("POST", "/v1/kv/a")), ("OPTIONS", raw("OPTIONS", "/v1/kv/a")), ("500", raw("GET", "/v1/catalog/nodes?dc=nope")), ("307", raw("GET", "/v1//kv/a")),
+                     ("400 unprintable path", raw("GET", "/v1/kv/a%0A")), ("400 malformed", raw("GET", "/v1/kv/a%zz")), ("/", raw("GET", "/")), ("403 of block_endpoints", raw("GET", "/v1/agent/self")), ("block_endpoints, another method", raw("PUT", "/v1/agent/self")),
+                     ("block_endpoints is a prefix", raw("GET", "/v1/agent/selfx"))):
+        show(label, r)
+
+
+@item
+def f20_one():
+    show("GET /v1/status/leader", raw("GET", "/v1/status/leader"))
+
+
+@item
+def f20_headersize():
+    def ok(n):
+        return raw("GET", "/v1/status/leader", headers=["X-A: " + "a" * n]).code() == "200"
+
+    lo, hi = 0, 4 << 20
+    if ok(hi):
+        print("  4 MiB accepted")
+        return
+    while hi - lo > 1:
+        m = (lo + hi) // 2
+        lo, hi = (m, hi) if ok(m) else (lo, m)
+    base = len(f"GET /v1/status/leader HTTP/1.1\r\nHost: {S1}:8500\r\nX-A: \r\n\r\n")
+    print(f"  largest header value accepted: {lo} bytes, a request head of {lo + base}")
+    show("one byte more", raw("GET", "/v1/status/leader", headers=["X-A: " + "a" * hi]))
+    r = raw("GET", "/v1/kv/" + "k" * (hi + 100))
+    print(f"  a path of {hi + 100} bytes: {r.status} {r.body[:80]!r}")
+    n = 100 if hi < 10000 else 20000
+    r = raw("GET", "/v1/status/leader", headers=[f"X-{i}: a" for i in range(n)])
+    print(f"  {n} header lines: {r.status}")
+
+
+@item
+def f20_cache():
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "web"}})
+    for p in ("catalog/services", "catalog/service/web", "health/service/web", "catalog/datacenters"):
+        for _ in range(2):
+            hline(f"/v1/{p}?cached", raw("GET", f"/v1/{p}?cached"))
+    hline("/v1/health/service/web?index=1", raw("GET", "/v1/health/service/web?index=1"))
+
+
+@item
+def f20_timeouts():
+    debug("HTTPReadTimeout", "HTTPReadHeaderTimeout", "HTTPWriteTimeout", "HTTPIdleTimeout")
+
+    def closes(label, *parts):
+        s = socket.create_connection((S1, 8500))
+        s.settimeout(60)
+        for x in parts:
+            s.sendall(x)
+        t, data = time.monotonic(), b""
+        while d := s.recv(65536):
+            data += d
+        print(f"  {label}: closed after {time.monotonic() - t:.1f} s, read {data[:60]!r}")
+
+    get = b"GET /v1/status/leader HTTP/1.1\r\nHost: x\r\n"
+    closes("header without its end (read_header_timeout 1s)", get)
+    closes("nothing sent", b"")
+    closes("body without its end (read_timeout 2s)", b"PUT /v1/kv/a HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
+    closes("idle after an answer (idle_timeout 10s)", get + b"\r\n")
+    put("/v1/kv/a", "v")
+    i = raw("GET", "/v1/kv/a").get("X-Consul-Index")
+    closes("blocked read of 5 s (write_timeout 3s)", f"GET /v1/kv/a?index={i}&wait=5s HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+
+
+# ---- F8: size of a body -------------------------------------------------------------------------------------------------
+NONE = "00000000-0000-4000-8000-0000000000ff"
+
+
+def f8_routes():
+    q = json.loads(raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "s"}}).body or b"{}").get("ID", NONE)
+    raw("PUT", "/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "SkipNodeUpdate": False})
+    return q, [
+        ("PUT", "/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1"}),
+        ("PUT", "/v1/catalog/deregister", {"Node": "none"}),
+        ("PUT", "/v1/session/create", {"Node": "n", "NodeChecks": []}),
+        ("PUT", "/v1/coordinate/update", {"Node": "n", "Coord": {"Vec": [0] * 8, "Error": 1, "Adjustment": 0, "Height": 0}}),
+        ("POST", "/v1/query", {"Name": "q2", "Service": {"Service": "s"}}),
+        ("PUT", f"/v1/query/{q}", {"Name": "q", "Service": {"Service": "s"}}),
+        ("PUT", "/v1/operator/autopilot/configuration", {}),
+        ("PUT", "/v1/internal/service-virtual-ip", {}),
+        ("PUT", "/v1/agent/service/register", {"Name": "s"}),
+        ("PUT", "/v1/txn", []),
+        ("PUT", "/v1/kv/k", None),
+        ("PUT", f"/v1/session/renew/{NONE}", {}),
+        ("PUT", f"/v1/session/destroy/{NONE}", {}),
+        ("DELETE", "/v1/kv/none", {}),
+        ("PUT", "/v1/snapshot", None),
+    ]
+
+
+def sized(b, n):
+    """`b` as JSON, filled with spaces to n bytes; the letter x n times without b."""
+    if b is None:
+        return b"x" * n
+    j = json.dumps(b).encode()
+    return j[:-1] + b" " * (n - len(j)) + j[-1:]
+
+
+@item
+def f8(*caps):
+    caps = [int(c) for c in caps] or [524288]
+    q, routes = f8_routes()
+    for m, p, b in routes:
+        for n in sorted({x for c in caps for x in (c, c + 1)}):
+            r = raw(m, p, sized(b, n))
+            print(f"  {m} {p}, {n} bytes: {r.code()} {short(r.body.decode(), 260)!r}".replace(q, "QID"))
+            if p == "/v1/query" and r.code() == "200":
+                raw("DELETE", f"/v1/query/{json.loads(r.body)['ID']}")
+    if len(caps) > 1:
+        return
+    n = caps[0]
+    print("== the KV value of the cap is stored whole")
+    put("/v1/kv/k", b"y" * n)
+    print(f"  {len(raw('GET', '/v1/kv/k?raw').body)} bytes")
+    print("== one byte too many: whole answers")
+    for m, p, b in (("PUT", "/v1/kv/k", b"x" * (n + 1)), ("PUT", "/v1/txn", sized([], n + 1)), ("PUT", "/v1/session/create", sized({}, n + 1))):
+        show(f"{m} {p}", raw(m, p, b))
+    print("== is the connection kept after a 413, is the body read")
+    for n2 in (n + 1, 10 * n):
+        s = socket.create_connection((S1, 8500), 10)
+        r = raw("PUT", "/v1/kv/k", b"x" * n2, sock=s)
+        try:
+            again = raw("GET", "/v1/status/leader", sock=s).status
+        except OSError as e:
+            again = type(e).__name__
+        print(f"  {n2} bytes: {r.status}, Connection: {r.get('Connection')}; a second request on it: {again}")
+    print("== a header that promises too much, no body sent")
+    for p in ("/v1/kv/k", "/v1/txn", "/v1/catalog/register"):
+        s = socket.create_connection((S1, 8500), 10)
+        s.sendall(f"PUT {p} HTTP/1.1\r\nHost: x\r\nContent-Length: {n + 1}\r\n\r\n".encode())
+        s.settimeout(3)
+        try:
+            d = s.recv(65536)
+        except TimeoutError:
+            d = b"nothing within 3 s"
+        print(f"  {p}: {short(d.decode(), 400)!r}")
+    print("== chunked, no Content-Length")
+    for p, b in (("/v1/kv/k", b"x" * n), ("/v1/kv/k", b"x" * (n + 1)), ("/v1/txn", sized([], n + 1)), ("/v1/catalog/register", sized({"Node": "n", "Address": "192.0.2.1"}, n + 1))):
+        s = socket.create_connection((S1, 8500), 10)
+        s.sendall(f"PUT {p} HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n{len(b):x}\r\n".encode() + b + b"\r\n0\r\n\r\n")
+        r = Resp(s)
+        print(f"  {p}, {len(b)} bytes: {r.code()} {r.body.decode()!r}")
+    s = socket.create_connection((S1, 8500), 10)
+    s.sendall(b"PUT /v1/kv/k HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nExpect: 100-continue\r\n\r\n")
+    first = Resp(s).status
+    s.sendall(b"v")
+    print(f"== Expect: 100-continue: {first}, then {Resp(s).status}")
+    print("== the cap against other checks")
+    big = b"x" * (n + 1)
+    for m, p in (("POST", "/v1/kv/k"), ("PUT", "/v1/kv/"), ("PUT", "/v1/kv/k?cas=abc"), ("PUT", "/v1/kv/k?dc=nope"), ("PUT", "/v1/catalog/register"), ("PUT", "/v1/nope")):
+        r = raw(m, p, big)
+        print(f"  {m} {p} with {n + 1} bytes that are no JSON: {r.code()} {r.body.decode()!r}")
+    print("== operations in a transaction, by kind")
+    kinds = {
+        "Node set": lambda i: {"Node": {"Verb": "set", "Node": {"Node": f"x{i}", "Address": "192.0.2.1"}}},
+        "Service set": lambda i: {"Service": {"Verb": "set", "Node": "n", "Service": {"ID": f"s{i}", "Service": "s"}}},
+        "Check set": lambda i: {"Check": {"Verb": "set", "Check": {"Node": "n", "CheckID": f"c{i}", "Name": "c", "Status": "passing"}}},
+        "KV get": lambda i: {"KV": {"Verb": "get", "Key": "k0"}},
+        "Service get": lambda i: {"Service": {"Verb": "get", "Node": "n", "Service": {"ID": "s0", "Service": "s"}}},
+    }
+    put("/v1/kv/k0", "v")
+    for k, f in kinds.items():
+        for c in (128, 129):
+            r = raw("PUT", "/v1/txn", [f(i) for i in range(c)])
+            print(f"  {c} x {k}: {r.code()} {short(r.body.decode(), 100) if r.code() != '200' else str(len(json.loads(r.body)['Results'])) + ' results'}")
+
+
+# ---- F9: JSON bodies ----------------------------------------------------------------------------------------------------
+@item
+def f9():
+    put("/v1/catalog/register", {"Node": "base", "Address": "192.0.2.1", "Check": {"CheckID": "serfHealth", "Name": "s", "Status": "passing"}})
+    q = json.loads(raw("POST", "/v1/query", {"Name": "upd", "Service": {"Service": "s"}}).body)["ID"]
+    n = [0]
+
+    def node(name):
+        r = raw("GET", f"/v1/catalog/node/{name}")
+        v = json.loads(r.body)
+        if not v:
+            return "no such node"
+        return short(json.dumps({"Node": {k: x for k, x in v["Node"].items() if k not in ("CreateIndex", "ModifyIndex")}, "Services": {k: {a: b for a, b in x.items() if a in ("Service", "Port", "Tags", "Meta")} for k, x in v["Services"].items()}}))
+
+    def reg(text, name=None, qs=""):
+        n[0] += 1
+        name = name or f"r{n[0]}"
+        r = raw("PUT", f"/v1/catalog/register{qs}", text.replace("$N", name))
+        print(f"  register{qs} {text}: {r.code()} {r.body.decode()!r}{'; ' + node(name) if r.code() == '200' else ''}")
+
+    A = '"Address": "192.0.2.1"'
+    print("== PUT /v1/catalog/register")
+    for t in (f'{{"Node": "$N", {A}, "Nope": 1}}', f'{{"node": "$N", "address": "192.0.2.9"}}', f'{{"NODE": "$N", "aDDress": "192.0.2.9", "service": {{"service": "s", "PORT": 7}}}}', f'{{"Node": "other", "Node": "$N", {A}}}',
+              f'{{"Node": "$N", "node": "other", {A}}}', f'{{"node": "other", "Node": "$N", {A}}}', f'{{"Node": "$N", {A}}} x', f'{{"Node": "$N", {A}}}{{"Node": "z"}}', f'{{"Node": "$N", {A}}}\n\n', f'  {{"Node": "$N", {A}}}',
+              f'{{"Node": "$N", {A},}}', f"{{'Node': '$N', {A}}}", f'{{"Node": null, {A}}}', f'{{"Node": "$N", "Address": null}}', f'{{"Node": 5, {A}}}', f'{{"Node": true, {A}}}', f'{{"Node": "$N", {A}, "ID": null, "NodeMeta": null, "Service": null, "Check": null, "Checks": null}}',
+              f'{{"Node": "$N", {A}, "NodeMeta": {{"a": 1}}}}', f'{{"Node": "$N", {A}, "NodeMeta": {{"a": null}}}}', f'{{"Node": "$N", {A}, "NodeMeta": [1]}}', f'{{"Node": "$N", {A}, "NodeMeta": {{"a": "1", "a": "2"}}}}',
+              f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "Port": "80"}}}}', f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "Port": 80.0}}}}', f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "Port": 80.5}}}}', f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "Port": 8e1}}}}',
+              f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "Port": 99999999999999999999}}}}', f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "Port": -1}}}}', f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "Port": 70000}}}}', f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "Tags": "a"}}}}',
+              f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "Tags": [null, "b"]}}}}', f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "EnableTagOverride": "true"}}}}', f'{{"Node": "$N", {A}, "Service": {{"Service": "s", "EnableTagOverride": 1}}}}', f'{{"Node": "$N", {A}, "Service": []}}',
+              f'{{"Node": "$N", {A}, "SkipNodeUpdate": "true"}}', f'{{"Node": "$N", {A}, "Check": {{"Name": "c", "Status": null}}}}', f'{{"Node": "$N", {A}, "Checks": [null]}}', f'{{"Node": "$N", {A}, "Node\\u0061": 1, "\\u004eodeMeta": {{"k": "\\u00e9\\ud83d"}}}}', "null", "[]", '"x"', "1", "", "   ", "{", "{}", "\ufeff{}", "true"):
+        reg(t)
+    reg(f'{{"Node": "$N", {A}, "Datacenter": "nope"}}')
+    reg(f'{{"Node": "$N", {A}, "Datacenter": "unsu-ref"}}', qs="?dc=nope")
+    reg(f'{{"Node": "$N", {A}, "Datacenter": "nope"}}', qs="?dc=unsu-ref")
+    reg(f'{{"Node": "$N", {A}}}', qs="?dc=nope")
+    reg(f'{{"Node": "$N", {A}, "Datacenter": ""}}', qs="?dc=nope")
+    reg(f'{{"Node": "$N", {A}, "WriteRequest": {{"Token": "x"}}, "Token": "x", "EnterpriseMeta": {{}}, "Namespace": "default", "Partition": "default", "PeerName": "p"}}')
+    reg(f'{{"Node": "$N", {A}, "Namespace": "other"}}')
+    reg(f'{{"Node": "$N", {A}, "Partition": "other"}}')
+
+    def plain(m, p, text, after=None):
+        r = raw(m, p, text)
+        b = r.body.decode()
+        more = f"; {after(b)}" if after and r.code() == "200" else ""
+        print(f"  {m} {p} {text}: {r.code()} {short(b)!r}{more}".replace(q, "QID"))
+
+    for route, good in (("/v1/catalog/deregister", '"Node": "none"'), ("/v1/session/create", '"Node": "base", "NodeChecks": []'), ("/v1/coordinate/update", '"Node": "none", "Coord": {"Vec": [0,0,0,0,0,0,0,0], "Error": 1, "Adjustment": 0, "Height": 0}'),
+                        (f"/v1/query/{q}", '"Name": "upd", "Service": {"Service": "s"}'), ("/v1/operator/autopilot/configuration", '"MaxTrailingLogs": 300'), ("/v1/internal/service-virtual-ip", '"Service": "none"'), ("/v1/agent/service/register", '"Name": "s"')):
+        print(f"== PUT {route}".replace(q, "QID"))
+        key = good.split('"')[1]
+        rest = good.split(",", 1)[1] if "," in good and route != "/v1/coordinate/update" else good.split(",", 1)[1] if route == "/v1/coordinate/update" else ""
+        for t in (f"{{{good}}}", f'{{{good}, "Nope": 1}}', "{" + good.replace(key, key.lower(), 1) + "}", f"{{{good}}} x", f"{{{good}}}{{}}", f'{{"{key}": null{", " + rest if rest else ""}}}', f'{{"{key}": [1]{", " + rest if rest else ""}}}', "null", "[]", '"x"', "", "  ", "{bad"):
+            plain("PUT", route, t)
+        plain("PUT", route + "?dc=nope", f'{{{good}, "Datacenter": "unsu-ref"}}')
+        plain("PUT", route, f'{{{good}, "Datacenter": "nope"}}')
+
+    print("== PUT /v1/session/create: LockDelay, TTL, Behavior, Checks")
+
+    def sess(b):
+        i = json.loads(b)["ID"]
+        v = json.loads(raw("GET", f"/v1/session/info/{i}").body)[0]
+        raw("PUT", f"/v1/session/destroy/{i}")
+        return ", ".join(f"{k} {json.dumps(v[k])}" for k in ("Name", "Node", "LockDelay", "Behavior", "TTL", "NodeChecks", "ServiceChecks"))
+
+    for t in ('"LockDelay": "5s"', '"LockDelay": 5', '"LockDelay": 0', '"LockDelay": "0"', '"LockDelay": "0s"', '"LockDelay": 5000000000', '"LockDelay": 999', '"LockDelay": 1000', '"LockDelay": 1001', '"LockDelay": "5"', '"LockDelay": ""', '"LockDelay": null', '"LockDelay": 1.5', '"LockDelay": 5e9', '"LockDelay": -1', '"LockDelay": "-1s"',
+              '"LockDelay": "60s"', '"LockDelay": "61s"', '"LockDelay": 61', '"LockDelay": true', '"LockDelay": [1]', '"lockdelay": "5s"', '"TTL": 15', '"TTL": "15s"', '"TTL": "15000ms"', '"TTL": "15"', '"TTL": "0s"', '"TTL": null', '"TTL": "24h"', '"TTL": "24h1s"', '"Behavior": ""', '"Behavior": "Release"', '"Behavior": "delete"',
+              '"NodeChecks": null', '"NodeChecks": ["none"]', '"Checks": []', '"Checks": null', '"Checks": ["none"]', '"ServiceChecks": [{"ID": "none"}]', '"ServiceChecks": ["none"]', '"ServiceChecks": []', '"ID": "x"', '"Name": 1', '"Node": "base", "Node": "none"'):
+        plain("PUT", "/v1/session/create", "{" + ("" if '"Checks"' in t or '"NodeChecks"' in t else '"NodeChecks": [], ') + t + "}", sess)
+
+    print("== POST /v1/query")
+
+    def query(b):
+        i = json.loads(b)["ID"]
+        v = json.loads(raw("GET", f"/v1/query/{i}").body)[0]
+        raw("DELETE", f"/v1/query/{i}")
+        return f"ID {'as sent' if i == NONE else 'made'}, " + json.dumps({k: v[k] for k in ("Name", "Service", "DNS")}).replace(" ", "")
+
+    for t in ('{"Name": "a", "Service": {"Service": "s"}, "Nope": 1}', '{"name": "a", "service": {"SERVICE": "s"}}', '{"Name": "a", "Service": {"Service": "s"}, "DNS": {"TTL": "10s"}}', '{"Name": "a", "Service": {"Service": "s"}, "DNS": {"TTL": 10}}',
+              '{"Name": "a", "Service": {"Service": "s"}, "DNS": {"TTL": "abc"}}', '{"Name": "a", "Service": {"Service": "s"}, "DNS": {"TTL": "-1s"}}', '{"Name": "a", "Service": {"Service": "s"}, "DNS": null}', '{"Name": "a", "Service": null}', '{"Name": "a", "Service": {"Service": "s", "Tags": "x"}}',
+              '{"Name": "a", "Service": {"Service": "s", "Failover": {"NearestN": "1"}}}', f'{{"ID": "{NONE}", "Name": "a", "Service": {{"Service": "s"}}}}', '{"Name": "a", "Service": {"Service": "s"}} x', '{"Name": null, "Service": {"Service": "s"}}', "null", "[]", "", "{bad"):
+        plain("POST", "/v1/query", t, query)
+    plain("POST", "/v1/query?dc=nope", '{"Name": "a", "Service": {"Service": "s"}, "Datacenter": "unsu-ref"}')
+    plain("POST", "/v1/query", '{"Name": "a", "Service": {"Service": "s"}, "Datacenter": "nope"}', query)
+
+    print("== PUT /v1/operator/autopilot/configuration")
+
+    def ap(_):
+        v = json.loads(raw("GET", "/v1/operator/autopilot/configuration").body)
+        return ", ".join(f"{k} {json.dumps(v[k])}" for k in ("CleanupDeadServers", "LastContactThreshold", "MaxTrailingLogs", "MinQuorum", "ServerStabilizationTime"))
+
+    for t in ('{"LastContactThreshold": 1000000000}', '{"LastContactThreshold": "1s"}', '{"LastContactThreshold": 5}', '{"LastContactThreshold": "5"}', '{"LastContactThreshold": null}', '{"lastcontactthreshold": "3s"}', '{"MaxTrailingLogs": "5"}', '{"MaxTrailingLogs": -1}', '{"MaxTrailingLogs": 1.5}', '{"MinQuorum": -1}',
+              '{"CleanupDeadServers": "false"}', '{"CleanupDeadServers": null}', '{"ServerStabilizationTime": -1}', '{"ServerStabilizationTime": "-1s"}'):
+        plain("PUT", "/v1/operator/autopilot/configuration", t, ap)
+
+    print("== PUT /v1/txn")
+    for t in ('[{"KV": {"Verb": "set", "Key": "a", "Value": "dg==", "Nope": 1}}]', '[{"kv": {"verb": "set", "key": "a", "value": "dg=="}}]', '[{"KV": {"Verb": "SET", "Key": "a"}}]', '[{"KV": {"Verb": "set", "Key": "a"}}]', '[{"KV": {"Verb": "set", "Key": "a", "Value": null}}]', '[{"KV": {"Verb": "set", "Key": "a", "Value": ""}}]',
+              '[{"KV": {"Verb": "set", "Key": "a", "Value": "dg"}}]', '[{"KV": {"Verb": "set", "Key": "a", "Value": "d g="}}]', '[{"KV": {"Verb": "set", "Key": "a", "Value": "-_8="}}]', '[{"KV": {"Verb": "set", "Key": "a", "Value": "+/8="}}]', '[{"KV": {"Verb": "set", "Key": "a", "Value": 5}}]', '[{"KV": {"Verb": "set", "Key": "a", "Flags": "5"}}]',
+              '[{"KV": {"Verb": "set", "Key": "a", "Flags": -5}}]', '[{"KV": {"Verb": null, "Key": "a"}}]', '[{"KV": {"Key": "a"}}]', "[{}]", "[null]", '[{"KV": null}]', '[{"Nope": {}}]', '[{"KV": {"Verb": "get", "Key": "a"}, "Node": {"Verb": "get", "Node": {"Node": "base"}}}]', "[] x", "null", "{}", '"x"', "", "  ", "[bad"):
+        plain("PUT", "/v1/txn", t)
+    plain("PUT", "/v1/txn?dc=nope", "[]")
+
+
+# ---- F12: what a registration stores ------------------------------------------------------------------------------------
+@item
+def f12():
+    from rpc_probe import DC, Session, enc
+
+    sess = Session(S1)
+    seq = [0]
+
+    def call(method, body):
+        seq[0] += 1
+        h, b, _ = sess.call(sess.open(), method, enc({"Datacenter": DC, **body}), seq[0])
+        if h.get("Error"):
+            return h["Error"]
+
+        def clean(v):
+            if isinstance(v, dict):
+                return {k: ("N" if k in ("CreateIndex", "ModifyIndex") else clean(x)) for k, x in sorted(v.items())}
+            return [clean(x) for x in v] if isinstance(v, list) else v
+
+        return clean(b)
+
+    A = {"Address": "192.0.2.1"}
+    put("/v1/catalog/register", {"Node": "http-bare", **A, "Service": {"Service": "http-bare"}, "Check": {"Name": "c"}})
+    put("/v1/catalog/register", {"Node": "http-dc", "Datacenter": DC, **A, "NodeMeta": {}, "TaggedAddresses": {}, "Service": {"Service": "http-dc", "Meta": {}, "Tags": [], "Weights": {"Passing": 1, "Warning": 1}}, "Check": {"Name": "c", "Definition": {"HTTP": "http://x", "Interval": "10s", "TTL": "5s"}}})
+    put("/v1/txn", [{"Node": {"Verb": "set", "Node": {"Node": "txn-bare", **A}}}, {"Service": {"Verb": "set", "Node": "txn-bare", "Service": {"Service": "txn-bare", "ID": "txn-bare"}}}, {"Check": {"Verb": "set", "Check": {"Node": "txn-bare", "Name": "c", "CheckID": "c"}}}])
+    print("Catalog.Register over 0x04 for rpc-bare:", call("Catalog.Register", {"Node": "rpc-bare", **A, "Service": {"Service": "rpc-bare"}, "Check": {"Name": "c"}}))
+    put("/v1/agent/service/register", {"Name": "agent-bare"})
+    time.sleep(2)
+    nodes = {x["Node"]: x for x in call("Catalog.ListNodes", {})["Nodes"]}
+    for n in ("http-bare", "http-dc", "txn-bare", "rpc-bare", "server-1"):
+        svc = n if n != "server-1" else "agent-bare"
+        print(f"== {n}")
+        print("  Catalog.ListNodes:   ", json.dumps(nodes[n]))
+        print("  Catalog.ServiceNodes:", json.dumps(call("Catalog.ServiceNodes", {"ServiceName": svc})["ServiceNodes"][0]))
+        ns = call("Catalog.NodeServices", {"Node": n})["NodeServices"]
+        print("  Catalog.NodeServices:", json.dumps({"Node": ns["Node"], "Service": ns["Services"][svc]}))
+        print("  Health.NodeChecks:   ", json.dumps(call("Health.NodeChecks", {"Node": n})["HealthChecks"][:1]))
+        csn = call("Health.ServiceNodes", {"ServiceName": svc})["Nodes"][0]
+        print("  Health.ServiceNodes: ", json.dumps({"Node": csn["Node"], "Service": csn["Service"]}))
+        print("  HTTP catalog/service:", short(raw("GET", f"/v1/catalog/service/{svc}").body.decode(), 2000))
+        print("  HTTP health/service: ", short(raw("GET", f"/v1/health/service/{svc}").body.decode(), 2000))
+
+
+# ---- F14: metadata of a txn answer --------------------------------------------------------------------------------------
+@item
+def f14():
+    put("/v1/kv/a", "v")
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "s"}, "Check": {"Name": "c", "CheckID": "c"}})
+    kv = lambda verb, key="a", **m: {"KV": {"Verb": verb, "Key": key, **m}}  # noqa: E731
+    node = lambda verb, name="n", **m: {"Node": {"Verb": verb, "Node": {"Node": name, "Address": "192.0.2.1", **m}}}  # noqa: E731
+    svc = lambda verb, name="s", **m: {"Service": {"Verb": verb, "Node": "n", "Service": {"ID": name, "Service": name, **m}}}  # noqa: E731
+    chk = lambda verb, name="c", **m: {"Check": {"Verb": verb, "Check": {"Node": "n", "CheckID": name, "Name": name, **m}}}  # noqa: E731
+    V = {"Value": "dg=="}
+    cases = [
+        ("empty", []), ("KV get", [kv("get")]), ("KV get-tree", [kv("get-tree")]), ("KV get, missing", [kv("get", "none")]), ("KV get-tree, nothing", [kv("get-tree", "none")]), ("KV check-index, wrong", [kv("check-index", Index=1)]),
+        ("KV check-session, wrong", [kv("check-session", Session=NONE)]), ("KV check-not-exists, exists", [kv("check-not-exists")]), ("KV check-not-exists, true", [kv("check-not-exists", "none")]), ("KV get-or-empty, missing", [kv("get-or-empty", "none")]),
+        ("Node get", [node("get")]), ("Node get, missing", [node("get", "none")]), ("Service get, missing", [svc("get", "none")]), ("Check get, missing", [chk("get", "none")]), ("Service get", [svc("get")]), ("Check get", [chk("get")]),
+        ("unknown KV verb", [kv("frob")]), ("unknown Node verb", [node("frob")]), ("unknown Service verb", [svc("frob")]), ("unknown Check verb", [chk("frob")]), ("unknown KV verb with a set", [kv("set", "b", **V), kv("frob")]), ("no operation in the entry", [{}]),
+        ("KV set", [kv("set", "b", **V)]), ("KV cas, wrong", [kv("cas", Index=1, **V)]), ("KV delete-cas, wrong", [kv("delete-cas", Index=1)]), ("KV lock, unknown session", [kv("lock", Session=NONE, **V)]), ("KV unlock, wrong", [kv("unlock", Session=NONE)]),
+        ("set, then get of a missing key", [kv("set", "b", **V), kv("get", "none")]), ("get of a missing key, then set", [kv("get", "none"), kv("set", "b", **V)]), ("get, then get of a missing key", [kv("get"), kv("get", "none")]), ("two that fail, reads", [kv("get", "x"), kv("get", "y")]), ("two that fail, writes", [kv("cas", Index=1), kv("cas", Index=1)]),
+        ("Node set", [node("set")]), ("Node cas, wrong", [node("cas", ModifyIndex=1)]), ("Node delete, missing", [node("delete", "none")]), ("Service set on a missing node", [{"Service": {"Verb": "set", "Node": "none", "Service": {"Service": "s"}}}]), ("Check set for a missing service", [chk("set", "c2", ServiceID="none")]),
+        ("Node set, empty name", [node("set", "")]), ("KV set and Node get, missing", [kv("set", "b", **V), node("get", "none")]), ("KV get and Node get", [kv("get"), node("get")]),
+    ]
+    for label, ops in cases:
+        r = raw("PUT", "/v1/txn", ops)
+        try:
+            v = json.loads(r.body)
+        except ValueError:
+            print(f"  {label}: {r.code()} {r.body.decode()!r}")
+            continue
+        meta = {k: x for k, x in v.items() if k not in ("Results", "Errors", "Index")}
+        hs = "; ".join(re.sub(r"(Index: )\d+", r"\1N", h) for h in r.headers if h.startswith("X-Consul-") and "Acl" not in h)
+        res = "null" if v["Results"] is None else f"{len(v['Results'])}"
+        print(f"  {label}: {r.code()}, Results {res}, Errors {re.sub('<uuid>', 'ID', json.dumps(v['Errors']))}, {'metadata ' + json.dumps(meta) + (' Index 0' if v.get('Index') == 0 else ' Index above 0') if meta else 'no metadata'} | {hs or 'no X-Consul headers'}")
+    print("== consistency of a read-only transaction")
+    for q in ("stale", "consistent", "cached", "index=1&wait=1s"):
+        r = raw("PUT", f"/v1/txn?{q}", [kv("get")])
+        v = json.loads(r.body)
+        print(f"  ?{q}: {r.code()} ConsistencyLevel {v.get('ConsistencyLevel')!r} KnownLeader {v.get('KnownLeader')} | {[h for h in r.headers if h.startswith('X-C') and 'Acl' not in h and 'Index' not in h]}")
+    show("KV get", raw("PUT", "/v1/txn", [kv("get")]))
+    show("KV get, missing", raw("PUT", "/v1/txn", [kv("get", "none")]))
+    show("KV cas, wrong", raw("PUT", "/v1/txn", [kv("cas", Index=1, **V)]))
+
+
+# ---- F15 ----------------------------------------------------------------------------------------------------------------
+@item
+def f15():
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "web"}})
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "native", "Port": 1, "Connect": {"Native": True}}})
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "web-proxy", "Kind": "connect-proxy", "Port": 1, "Proxy": {"DestinationServiceName": "web"}}})
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "plain"}})
+    p = "/v1/internal/service-virtual-ip"
+    for b in ("{}", '{"Service": ""}', '{"Service": "none"}', '{"Service": "none", "ManualVIPs": []}', '{"Service": "none", "ManualVIPs": ["240.9.9.9"]}', '{"Service": "plain"}', '{"Service": "plain", "ManualVIPs": ["240.9.9.1"]}', '{"Service": "web"}', '{"Service": "web", "ManualVIPs": ["240.9.9.2"]}',
+              '{"Service": "web", "ManualVIPs": ["240.9.9.2"]}', '{"Service": "native", "ManualVIPs": ["240.9.9.2"]}', '{"Service": "web", "ManualVIPs": ["x"]}', '{"Service": "web", "ManualVIPs": ["2001:db8::1"]}', '{"Service": "web", "ManualVIPs": "240.9.9.2"}', '{"Service": "web", "ManualVIPs": null}', '{"Service": "web", "Nope": 1}',
+              '{"service": "web"}', '{"Service": 1}', "null", "[]", "", "  ", "{bad", '{"Service": "web"} x'):
+        r = raw("PUT", p, b)
+        print(f"  PUT {b!r}: {r.code()} {r.get('Content-Type')} {r.body.decode()!r}")
+    for m, q in (("PUT", "?dc=nope"), ("GET", ""), ("POST", ""), ("OPTIONS", "")):
+        show(f"{m} {q}", raw(m, p + q, "{}" if m != "GET" else None))
+    for q in ("rpc/methods",):
+        r = raw("GET", f"/v1/internal/{q}")
+        v = json.loads(r.body)
+        print(f"  GET /v1/internal/{q}: {r.code()} {r.get('Content-Type')}, a list of {len(v)}, for example {sorted(v)[:3]}")
+
+
+# ---- asked for later: headers of error answers (F3), no connection limit (F6), discovery_max_stale (F11) ----------------
+@item
+def f3_headers():
+    lead, follow = roles()
+    for who, host in (("leader", lead), ("follower", follow)):
+        for p in ("session/list", "session/info/nope", "session/node/n", "coordinate/nodes", "coordinate/node/n", "coordinate/datacenters", "catalog/nodes", "catalog/services", "catalog/service/s", "catalog/connect/s", "catalog/node/n",
+                  "catalog/node-services/n", "health/node/n", "health/checks/s", "health/service/s", "health/connect/s", "health/state/any", "kv/a", "kv/?recurse", "kv/?keys", "query", "query/nope", "query/nope/execute", "query/nope/explain",
+                  "operator/raft/configuration", "operator/autopilot/configuration", "operator/autopilot/health", "operator/autopilot/state", "status/leader"):
+            j = "&" if "?" in p else "?"
+            for q in ("dc=nope", "filter=("):
+                r = raw("GET", f"/v1/{p}{j}{q}", host=host)
+                if r.code() != "200":
+                    hs = "; ".join(h for h in r.headers if h.split(":")[0] not in ("Date", "Content-Length", "Vary", "X-Consul-Default-Acl-Policy"))
+                    print(f"  {who} /v1/{p}{j}{q}: {r.code()} {short(r.body.decode(), 250)!r} | {hs}")
+        for p in ("status/leader?ns=default", "status/leader?partition=default", "status/leader?ns=", "status/peers?ns=default", "status/leader?index=abc", "status/leader?dc=nope", "status/leader?stale&consistent"):
+            r = raw("GET", f"/v1/{p}", host=host)
+            print(f"  {who} /v1/{p}: {r.code()} {r.body.decode()!r}")
+
+
+@item
+def f6_limit(n="300"):
+    held = []
+    for _ in range(int(n)):
+        s = socket.create_connection((S1, 8500), 10)
+        s.settimeout(0.02)
+        try:
+            d = s.recv(100)
+            break
+        except TimeoutError:
+            held.append(s)
+    else:
+        d = b""
+    print(f"  {len(held)} idle connections held of {n}; the next read {d[:35]!r}; a request on the last one held: {raw('GET', '/v1/status/leader', sock=held[-1]).status if held else '-'}")
+
+
+@item
+def f11_discovery():
+    lead, follow = roles()
+    put("/v1/kv/a", "v")
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "web"}})
+    raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "web"}})
+    time.sleep(1)
+    for who, host in (("leader", lead), ("follower", follow)):
+        print(f"  {who} DebugConfig DiscoveryMaxStale: {json.loads(raw('GET', '/v1/agent/self', host=host).body)['DebugConfig'].get('DiscoveryMaxStale')}")
+        for p in ("catalog/datacenters", "catalog/nodes", "catalog/services", "catalog/service/web", "catalog/connect/web", "catalog/node/n", "catalog/node-services/n", "health/node/n", "health/checks/web", "health/service/web", "health/connect/web", "health/state/any",
+                  "query", "query/q/execute", "query/q/explain", "kv/a", "kv/?keys", "session/list", "session/node/n", "coordinate/nodes", "coordinate/node/n", "operator/raft/configuration", "status/leader"):
+            j = "&" if "?" in p else "?"
+            for q in ("", "consistent", "stale", "cached", "max_stale=0s", "max_stale=1ns", "index=1&wait=1s"):
+                seen, ages = set(), []
+                for _ in range(8):
+                    r = raw("GET", f"/v1/{p}{j if q else ''}{q}", host=host)
+                    seen.add(f"{r.code()} {r.get('X-Consul-Effective-Consistency') or '-'}")
+                    ages.append(int(r.get("X-Consul-Lastcontact") or 0))
+                    time.sleep(0.011)
+                print(f"  {who} /v1/{p}{j if q else ''}{q}: {sorted(seen)}, contact {'above 0' if any(ages) else '0'}")
+        r = raw("PUT", "/v1/txn", [{"KV": {"Verb": "get", "Key": "a"}}], host=host)
+        print(f"  {who} read-only txn: {r.code()}, KnownLeader {r.get('X-Consul-Knownleader')}, contact {'0' if r.get('X-Consul-Lastcontact') == '0' else 'above 0'}")
+
+
+@item
+def f20_raw():
+    """The bytes of an answer as sent, one short and one long body, each on a connection of its own; read to the close or 1 s."""
+    put("/v1/kv/long", b"y" * 3000)
+    for req in ("GET /v1/status/leader", "GET /v1/kv/none", "GET /v1/kv/long", "GET /v1/nope", "PUT /v1/session/destroy/x"):
+        s = socket.create_connection((S1, 8500), 10)
+        s.sendall(f"{req} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n".encode())
+        s.settimeout(1)
+        d, end = b"", "closed by the server"
+        try:
+            while x := s.recv(65536):
+                d += x
+        except TimeoutError:
+            end = "kept open"
+        except OSError as e:
+            end = type(e).__name__
+        h, _, b = d.partition(b"\r\n\r\n")
+        lines = [x for x in h.decode().split("\r\n") if x.split(":")[0] in ("Content-Length", "Transfer-Encoding", "Connection", "Content-Encoding", "Date") or x.startswith("HTTP/")]
+        lines = [re.sub(r"Date: \w+, .*", "Date: <now>", x) for x in lines]
+        print(f"  {req}: {lines}, body {len(b)} bytes {short(b.decode(), 40)!r}, {end}")
+
+
+# ---- F17: the RPC port --------------------------------------------------------------------------------------------------
+@item
+def f17_header(limit="180"):
+    from rpc_probe import DC, Session, enc
+
+    head = enc({"Seq": 1, "ServiceMethod": "Status.Leader"})
+    body = enc({"Datacenter": DC})
+    limit = float(limit)
+
+    def reply(s, sid):
+        h = s.read_value(sid, 5)
+        return f"reply {json.dumps(h)} {json.dumps(s.read_value(sid, 1))}" if h else f"no reply within 5 s, {s.stream_end(sid) or 'stream open'}"
+
+    def stall(label, first, before=False, drip=0, rest=None, after=None):
+        s = Session(S1)
+        sid = s.open()
+        if before:
+            s.send(sid, head + body)
+            s.read_value(sid, 5)
+            s.read_value(sid, 1)
+        t = time.monotonic()
+        s.send(sid, first)
+        n = 0
+        end = None
+        while time.monotonic() - t < (after or limit):
+            with s.cv:
+                s.cv.wait(1)
+            end = s.stream_end(sid)
+            if end:
+                break
+            if drip and n < len(rest) and time.monotonic() - t > (n + 1) * drip:
+                s.send(sid, rest[n : n + 1])
+                n += 1
+        out = f"ended after {time.monotonic() - t:.1f} s: {re.sub(r'[0-9.]+s ', '', '; '.join(end))}" if end else f"stream still open after {time.monotonic() - t:.0f} s"
+        if not end and rest is not None:
+            s.send(sid, rest[n:])
+            out += f"; the rest sent: {reply(s, sid)}"
+        other = s.open()
+        try:
+            s.send(other, enc({"Seq": 2, "ServiceMethod": "Status.Leader"}) + body)
+            out += f"; another stream of the session: {'answers' if s.read_value(other, 5) else 'no answer'}"
+        except OSError as e:
+            out += f"; another stream: {type(e).__name__}"
+        return f"  {label}: {out}"
+
+    cases = [
+        ("1 byte of the header", head[:1], {"rest": head[1:] + body}),
+        ("half of the header", head[: len(head) // 2], {"rest": head[len(head) // 2 :] + body}),
+        ("all but the last byte of the header", head[:-1], {"rest": head[-1:] + body}),
+        ("a header, one byte every 2 s", head[:1], {"rest": head[1:] + body, "drip": 2}),
+        ("nothing on a new stream", b"", {"rest": head + body}),
+        ("a call answered, then 1 byte of the next header", head[:1], {"before": True, "rest": head[1:] + body}),
+        ("a call answered, then nothing", b"", {"before": True, "rest": head + body}),
+        ("a whole header, no body", head, {"rest": body}),
+        ("a whole header, half of the body", head + body[: len(body) // 2], {"rest": body[len(body) // 2 :]}),
+        ("a body, one byte every 2 s", head, {"rest": body, "drip": 2}),
+        ("1 byte of the header, the rest after 60 s", head[:1], {"rest": head[1:] + body, "after": 60}),
+    ]
+    got = {}
+
+    def one(c):
+        got[c[0]] = stall(c[0], c[1], **c[2])
+
+    ts = [threading.Thread(target=one, args=(c,)) for c in cases]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    for c in cases:
+        print(got.get(c[0], f"  {c[0]}: the probe failed"))
+    s = Session(S1)
+    sids = [s.open() for _ in range(300)]
+    for sid in sids:
+        s.send(sid, head[:1])
+    time.sleep(1)
+    sid = s.open()
+    s.send(sid, head + body)
+    print(f"  300 streams stalled after 1 byte, then a call on a 301st: {reply(s, sid)}; events {[x for _, x in s.events][:3]}")
+
+
+# ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------
+@item
+def f18(streaming):
+    host = f"{P}.31"
+
+    def get(path, note=""):
+        t = time.monotonic()
+        r = raw("GET", path, host=host, timeout=40)
+        names = r.body.decode()
+        if r.code() == "200" and names.startswith("["):
+            names = json.dumps([x.get("Service", {}).get("ID") or x.get("CheckID") for x in json.loads(names)])
+        hline(f"GET {path}{note}", r, time.monotonic() - t)
+        print(f"    {short(names, 200)}")
+        return r
+
+    def reg(i, status="passing"):
+        r = raw("PUT", "/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "web", "ID": i}, "Check": {"CheckID": f"c-{i}", "Name": "c", "ServiceID": i, "Status": status}}, host=host)
+        return f"{r.code()} {r.body.decode()}"
+
+    print(f"  DebugConfig: UseStreamingBackend {json.loads(raw('GET', '/v1/agent/self', host=host).body)['DebugConfig'].get('UseStreamingBackend')}")
+    print(f"  register web-1 through the client agent: {reg('web-1')}")
+    for q in ("", "?stale", "?consistent", "?cached", "?cached", "?passing", "?index=1&wait=2s", "?cached&index=1&wait=2s"):
+        get(f"/v1/health/service/web{q}")
+    for p in ("health/checks/web", "health/node/n", "health/state/any", "health/connect/web", "catalog/service/web"):
+        get(f"/v1/{p}")
+    for q in ("", "&cached"):
+        idx = get(f"/v1/health/service/web").get("X-Consul-Index")
+        out = {}
+        th = threading.Thread(target=lambda: out.update(r=get(f"/v1/health/service/web?index={idx}&wait=20s{q}", " (woken by a write after 2 s)"), t=time.monotonic()))
+        th.start()
+        time.sleep(2)
+        reg("web-2" if not q else "web-3")
+        t = time.monotonic()
+        th.join()
+        print(f"    answered {out['t'] - t:.1f} s after the write")
+    idx = raw("GET", "/v1/health/service/web", host=host).get("X-Consul-Index")
+    get(f"/v1/health/service/web?index={idx}&wait=3s", " (no write)")
+    r = raw("PUT", "/v1/agent/service/register", {"Name": "local", "Check": {"TTL": "60s"}}, host=host)
+    print(f"  a service of the client agent: {r.code()}")
+    time.sleep(3)
+    get("/v1/health/service/local")
 
 
 if __name__ == "__main__":

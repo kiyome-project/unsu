@@ -15,6 +15,8 @@ Seperator = "Seperator"
 # A recorded request line cut off mid-key ("Height"), kept verbatim: fixtures/wire/rpc-port/
 # consul-2.1.1/rpc-behaviour/M4c-o-{1,2}.txt.
 Heigh = "Heigh"
+# An answer cut at 60 bytes, inside "Vary: Accept-Encoding": fixtures/api/server-agent/logs/f20-{1,2}.txt.
+Accep = "Accep"
 # "quiting" is Consul 2.1.1's own log text: docs/protocol/server.md 5.6, fixtures/server/m4d3-nodeid/logs.
 quiting = "quiting"
 # Rust crate name (flate2), named in the M4b plan.

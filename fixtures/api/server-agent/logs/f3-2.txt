@@ -1,0 +1,194 @@
+# item f3, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== GET /v1/catalog/nodes?filter=Nope==1 
+  leader   500 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+  follower 500 'rpc error making call: Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+== GET /v1/catalog/nodes?filter=Nope==1&stale 
+  leader   500 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+  follower 500 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+== GET /v1/catalog/nodes?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/catalog/nodes?dc=nope&stale 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/health/service/x?filter=Nope==1 
+  leader   500 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+  follower 500 'rpc error making call: Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+== GET /v1/health/service/x?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== PUT /v1/catalog/register {}
+  leader   500 'Must provide node'
+  follower 500 'rpc error making call: Must provide node'
+== PUT /v1/catalog/register {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "s", "Meta": {"a.b": "v"}}}
+  leader   500 "failed inserting service: Invalid Service Meta for node n and serviceID s: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters"
+  follower 500 "rpc error making call: failed inserting service: Invalid Service Meta for node n and serviceID s: Couldn't load metadata pair ('a.b', 'v'): Key contains invalid characters"
+== PUT /v1/catalog/register?dc=nope {"Node": "n", "Address": "192.0.2.1"}
+  leader   200 'true'
+  follower 200 'true'
+== PUT /v1/catalog/deregister {}
+  leader   500 'Must provide node'
+  follower 500 'rpc error making call: Must provide node'
+== GET /v1/kv/a?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/kv/a?dc=nope&stale 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/kv/?keys&dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== PUT /v1/kv/a?acquire=UNKNOWN-ID v
+  leader   500 'raft apply failed: invalid session "UNKNOWN-ID"'
+  follower 500 'rpc error making call: raft apply failed: invalid session "UNKNOWN-ID"'
+== PUT /v1/kv/a?acquire=nope v
+  leader   500 'raft apply failed: invalid session "nope"'
+  follower 500 'rpc error making call: raft apply failed: invalid session "nope"'
+== PUT /v1/kv/a?dc=nope v
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== DELETE /v1/kv/a?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/session/list?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/session/info/nope 
+  leader   200 '[]'
+  follower 200 '[]'
+== PUT /v1/session/create {"TTL": "1s"}
+  leader   500 "Invalid Session TTL '1000000000', must be between [10s=24h0m0s]"
+  follower 500 "rpc error making call: Invalid Session TTL '1000000000', must be between [10s=24h0m0s]"
+== PUT /v1/session/create {"Node": "none"}
+  leader   500 'apply failed: Missing node registration'
+  follower 500 'rpc error making call: apply failed: Missing node registration'
+== PUT /v1/session/create {"Behavior": "x"}
+  leader   500 "Invalid Behavior setting 'x'"
+  follower 500 "rpc error making call: Invalid Behavior setting 'x'"
+== PUT /v1/session/create?dc=nope {}
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== PUT /v1/session/renew/UNKNOWN-ID 
+  leader   404 "Session id 'UNKNOWN-ID' not found"
+  follower 404 "Session id 'UNKNOWN-ID' not found"
+== PUT /v1/session/renew/nope 
+  leader   404 "Session id 'nope' not found"
+  follower 404 "Session id 'nope' not found"
+== PUT /v1/session/destroy/nope 
+  leader   200 'true'
+  follower 200 'true'
+== PUT /v1/txn [{"KV": {"Verb": "frob", "Key": "a"}}]
+  leader   409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"unknown KV operation: frob"}],"Index":N,"LastContact":0,"KnownLeader":false,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  follower 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"unknown KV operation: frob"}],"Index":N,"LastContact":0,"KnownLeader":false,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+== PUT /v1/txn [{"KV": {"Verb": "cas", "Key": "a", "Value": "dg==", "Index": 1}}]
+  leader   409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"failed to set key \\"a\\", index is stale"}]}'
+  follower 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"failed to set key \\"a\\", index is stale"}]}'
+== PUT /v1/txn [{"KV": {"Verb": "get", "Key": "none"}}]
+  leader   409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"key \\"none\\" doesn\'t exist"}],"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+  follower 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"key \\"none\\" doesn\'t exist"}],"Index":N,"LastContact":0,"KnownLeader":true,"ConsistencyLevel":"","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}'
+== PUT /v1/txn?dc=nope [{"KV": {"Verb": "get", "Key": "a"}}]
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== PUT /v1/txn?dc=nope [{"KV": {"Verb": "set", "Key": "a", "Value": "dg=="}}]
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/query/nope 
+  leader   500 'failed prepared query lookup: index error: UUID must be 36 characters'
+  follower 500 'rpc error making call: failed prepared query lookup: index error: UUID must be 36 characters'
+== GET /v1/query/UNKNOWN-ID 
+  leader   404 'Query not found'
+  follower 404 'rpc error making call: Query not found'
+== GET /v1/query/nope/execute 
+  leader   404 'Query not found'
+  follower 404 'rpc error making call: Query not found'
+== GET /v1/query/nope/execute?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/query?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== POST /v1/query {"Name": "q", "Service": {}}
+  leader   500 'Invalid prepared query: Must provide a Service name to query'
+  follower 500 'rpc error making call: Invalid prepared query: Must provide a Service name to query'
+== POST /v1/query {"Name": "q", "Service": {"Service": "s"}, "Session": "UNKNOWN-ID"}
+  leader   500 'raft apply failed: invalid session "UNKNOWN-ID"'
+  follower 500 'rpc error making call: raft apply failed: invalid session "UNKNOWN-ID"'
+== POST /v1/query?dc=nope {"Name": "q", "Service": {"Service": "s"}}
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== PUT /v1/query/UNKNOWN-ID {"Name": "q", "Service": {"Service": "s"}}
+  leader   500 "Cannot modify non-existent prepared query: 'UNKNOWN-ID'"
+  follower 500 "rpc error making call: Cannot modify non-existent prepared query: 'UNKNOWN-ID'"
+== PUT /v1/query/nope {"Name": "q", "Service": {"Service": "s"}}
+  leader   500 'Prepared Query lookup failed: failed prepared query lookup: index error: UUID must be 36 characters'
+  follower 500 'rpc error making call: Prepared Query lookup failed: failed prepared query lookup: index error: UUID must be 36 characters'
+== DELETE /v1/query/UNKNOWN-ID 
+  leader   500 "Cannot modify non-existent prepared query: 'UNKNOWN-ID'"
+  follower 500 "rpc error making call: Cannot modify non-existent prepared query: 'UNKNOWN-ID'"
+== PUT /v1/coordinate/update {"Node": "x", "Coord": {"Vec": [1], "Error": 1, "Adjustment": 0, "Height": 0}}
+  leader   500 'incompatible coordinate'
+  follower 500 'rpc error making call: incompatible coordinate'
+== GET /v1/coordinate/nodes?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/status/leader?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== DELETE /v1/operator/raft/peer?id=nope 
+  leader   500 'id "nope" was not found in the Raft configuration'
+  follower 500 'rpc error making call: id "nope" was not found in the Raft configuration'
+== GET /v1/operator/raft/configuration?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== POST /v1/operator/raft/transfer-leader?id=nope 
+  leader   500 'Could not find address for server id nope'
+  follower 500 'Could not find address for server id nope'
+== PUT /v1/operator/autopilot/configuration?dc=nope {}
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/operator/autopilot/health?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== GET /v1/snapshot?dc=nope 
+  leader   500 'No path to datacenter'
+  follower 500 'No path to datacenter'
+== PUT /v1/snapshot b'x'
+  leader   500 'failed to decompress snapshot: unexpected EOF'
+  follower 500 'failed to decompress snapshot: unexpected EOF'
+== whole answers, follower
+--- GET /v1/catalog/nodes?dc=nope
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- GET /v1/kv/a?dc=nope
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- PUT /v1/kv/a?dc=nope
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- GET /v1/catalog/nodes?filter=Nope==1
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 98
+    body 98: 'rpc error making call: Failed to create boolean expression evaluator: Selector "Nope" is not valid'

@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -23,6 +23,7 @@ Status: M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: lim
 | curl observations of 2026-12-21 against the reference cluster: `PUT` and `GET` on `/v1/internal/service-virtual-ip` and an unknown `/v1/internal/<name>` (task 8; dated curl runs like the others in this table, no recording) | observed | Section 8.2. Not fixtures. |
 | Public documentation, v2.1.x, read 2026-12-23 through a page-to-text converter: <https://developer.hashicorp.com/consul/commands/agent> (`-node-meta`, `-node`), <https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/node>, <https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/general> (`limits`), <https://developer.hashicorp.com/consul/docs/reference/service> (`meta`), <https://developer.hashicorp.com/consul/api-docs/catalog>, <https://developer.hashicorp.com/consul/api-docs/txn>, <https://developer.hashicorp.com/consul/api-docs/agent/service> | public docs | Section 4.3.1: the documented limits, and which pages state none; section 4.7: the documented 64 operations |
 | Black-box runs of one 2.1.1 server, 2026-12-23, two of each item: `fixtures/server/m4d2-meta/` (`run.sh`, `m4d2_meta_probe.py`, `logs/`, `PROVENANCE`) | observed | Section 4.3.1 and the operation limit of 4.7 |
+| Black-box runs of 2.1.1 server agents, 2026-12-25, two of each item: `fixtures/api/server-agent/` (`run.sh`, `probe.py`, `conf/`, `logs/`, `PROVENANCE`), and `fixtures/api/recorded-server/*.json` | observed | Section 9 |
 
 No Consul source was read for this document, in Phase 0 or in Phase 1 M2, apart from the MPL `api/` package at v2.1.1 (`internal.go`, `content_type.go`, and a grep over the directory) for section 8: not v1.16.1 `agent/structs`, and nothing else. `docs/protocol/licenses.md` lists what is allowed. Field sets, names and values are in the recordings; they are the reference for `compat-api` (spec 04 section 1, API-001 to API-004, API-006, BQ-1, BQ-2). This document records the conventions they share and the behaviour that is easy to get wrong.
 
@@ -51,12 +52,12 @@ No Consul source was read for this document, in Phase 0 or in Phase 1 M2, apart 
 ### 3.1 Responses
 
 - **Content types.** JSON bodies are `application/json`. Writes whose body is empty (`PUT /v1/agent/service/register`, `/v1/agent/check/*`, `/v1/agent/maintenance`, `OPTIONS`) answer `application/json; charset=utf-8` with `Content-Length: 0`. `?raw` on KV answers `text/plain; charset=utf-8`; `?format=text` on agent health answers `text/plain`. Every error is `text/plain; charset=utf-8`, except the 409 of `PUT /v1/txn` (JSON, `application/json; charset=utf-8`).
-- **Always present** (except on unknown paths, see 3.6): `Vary: Accept-Encoding` and `X-Consul-Default-ACL-Policy: allow` (the ACL default policy of this cluster, present although ACLs are off; wire casing *open*: the recordings keep lowercase header names).
+- **Always present** (except on unknown paths, see 3.6): `Vary: Accept-Encoding` and `X-Consul-Default-ACL-Policy: allow` (the ACL default policy of this cluster, present although ACLs are off; the names as sent are in 9.5: the recordings keep lowercase header names).
 - **Read endpoints that go through the server** (catalog, health, KV, session) carry `X-Consul-Index`, `X-Consul-KnownLeader: true`, `X-Consul-LastContact` and `X-Consul-Query-Backend: blocking-query`. Catalog and health reads add `X-Consul-Effective-Consistency` (`leader` by default, `consistent` or `stale` as requested). KV and session reads do not send it. Writes carry none of these headers. Agent-local reads (`/v1/agent/*`) carry none either.
 - **A 404 on a KV read** has no `Content-Type`, an empty body, and still carries `X-Consul-Index`, `X-Consul-KnownLeader` and `X-Consul-Query-Backend` (the index is the table's current index, so a client can block on a missing key).
-- **Gzip:** the `gzip` and `gzip-error` steps send `Accept-Encoding: gzip` and the bodies decode as plain JSON and text; the recorder's HTTP client decodes transparently and drops `Content-Encoding`, so whether and when the reference compresses is *open* (as are deflate and q-values).
+- **Gzip:** the `gzip` and `gzip-error` steps send `Accept-Encoding: gzip` and the bodies decode as plain JSON and text; the recorder's HTTP client decodes transparently and drops `Content-Encoding`, so whether and when the reference compresses is in 9.2 (from 1400 bytes on; never deflate).
 - **`?pretty`** indents with 4 spaces and ends the body with a newline (`["unsu-ref"]` becomes `[\n    "unsu-ref"\n]\n`). Field order in the formatted body is the server's struct order (`LockIndex, Key, Flags, Value, CreateIndex, ModifyIndex` for a KV entry), not alphabetical; recordings sort keys, so the order is visible only in the `pretty` step's raw text.
-- **JSON bodies** use PascalCase keys with the casing of the reference (`ServiceAI`, `ServiceSocketPath`, `TaggedAddresses`). Empty maps and lists are not omitted: `Meta: null` and `Tags: null` appear on catalog data registered without them, `{}` on agent-local data, `[]` for an empty result list. A KV entry with an empty value has `"Value": null`. Durations in session bodies are nanoseconds (`LockDelay: 15000000000`) but strings in the TTL (`"60s"`); in `/v1/agent/health/service/*` check definitions they are strings (`"0s"`).
+- **JSON bodies** use PascalCase keys with the casing of the reference (`ServiceAI`, `ServiceSocketPath`, `TaggedAddresses`). Empty maps and lists are not omitted: `Meta: null` and `ServiceTags: []` appear on catalog data registered without them (which field gives which: 9.4), `{}` on agent-local data, `[]` for an empty result list. A KV entry with an empty value has `"Value": null`. Durations in session bodies are nanoseconds (`LockDelay: 15000000000`) but strings in the TTL (`"60s"`); in `/v1/agent/health/service/*` check definitions they are strings (`"0s"`).
 
 ### 3.2 Consistency modes
 
@@ -67,9 +68,9 @@ Recorded (scenario `conventions`) and, where marked, seen in curl sessions (2026
 | default | `X-Consul-Effective-Consistency: leader` on catalog, health and prepared query reads (KV, session and coordinate reads do not send it). `X-Consul-KnownLeader: true`, `X-Consul-LastContact: 0`. |
 | `?stale` | `X-Consul-Effective-Consistency: stale`, `X-Consul-LastContact` is the contact age in milliseconds. Run C saw 1 to 73 ms on the 7 routes (one sample each, the value varies with the server the agent picked; 0 when the read was served by the leader). A stale read right after a write can miss it (404) because it may be answered by a server that has not applied the entry. |
 | `?stale&max_stale=10s` | Accepted; as `?stale`. |
-| `?stale&max_stale=1ns` | A bound the contact age cannot meet makes the read fall back to the leader: on `/v1/catalog/nodes`, `/v1/catalog/services` and `/v1/query` run C answered `X-Consul-Effective-Consistency: leader` and `LastContact: 0`. `/v1/health/service/consul` answered `stale` with `LastContact: 0` in the same run (the sample was probably served by the leader itself; the cause was not isolated). *Open:* the exact rule (strict comparison, the retry), and the effect on KV, session and coordinate reads, which send no `Effective-Consistency` (their `LastContact` stayed non-zero: 22, 45, 9 ms, so the bound did not make them leave the stale path, or the fallback is invisible there). |
+| `?stale&max_stale=1ns` | A bound the contact age cannot meet makes the read fall back to the leader: on `/v1/catalog/nodes`, `/v1/catalog/services` and `/v1/query` run C answered `X-Consul-Effective-Consistency: leader` and `LastContact: 0`. `/v1/health/service/consul` answered `stale` with `LastContact: 0` in the same run: the leader answers there too, only the header differs. KV, session and coordinate reads ignore the bound. The whole rule: 9.10. |
 | `?consistent` | `X-Consul-Effective-Consistency: consistent` (catalog, health, query) and `X-Consul-LastContact: 0` on every route of run C. |
-| `?cached` | Only on routes served by the agent cache (catalog and health reads; KV, session, coordinate and query reads are not cached and send no `X-Cache`). First request `X-Cache: MISS`, then `X-Cache: HIT` with an `Age` header (`0`). `Cache-Control: max-age=60` on the request also gives a HIT. `X-Consul-Effective-Consistency` stays `leader` (`stale` with `?cached&stale`). Run C: `/v1/catalog/nodes?cached` sent no `X-Cache` at all (the first request of the series, a plain 200 with `blocking-query`), `/v1/catalog/services?cached` a MISS. *Open:* which cached reads send `X-Cache`. |
+| `?cached` | Only on some routes, listed in 9.5; the others ignore it and send no `X-Cache`. First request `X-Cache: MISS`, then `X-Cache: HIT` with an `Age` header (`0`). `Cache-Control: max-age=60` beside `?cached` also gives a HIT; without `?cached` it does nothing (9.5). `X-Consul-Effective-Consistency` stays `leader` (`stale` with `?cached&stale`). Run C: `/v1/catalog/nodes?cached` sent no `X-Cache` at all (the first request of the series, a plain 200 with `blocking-query`), `/v1/catalog/services?cached` a MISS. |
 | `?cached` on `/v1/health/service/:service` | **Streaming backend, BQ-4** (run C2): `X-Consul-Query-Backend: streaming`, `X-Consul-KnownLeader: false` (even though a leader exists), `X-Cache: MISS` on the first and `HIT` after, `Age: 0`, `LastContact: 0`. The same read without `?cached` answers `X-Consul-KnownLeader: true` and `blocking-query`. See 3.4 for the same backend on a blocking read. |
 | `?stale&consistent` | 400 `Cannot specify ?stale with ?consistent, conflicting semantics.` |
 | `?cached&consistent` | 400 `Cannot specify ?cached with ?consistent, conflicting semantics.` |
@@ -87,7 +88,7 @@ Header summary for a server-routed read (catalog, health): `X-Consul-Index`, `X-
 
 Recorded (scenario `conventions`, `kv`, `index-tables`):
 
-- `?index=0` returns at once with the current index (with `wait` too: `index=0&wait=...` was not run, *open*: send it and time it; `wait=0` is a different case, 3.4.1). An index in the past returns at once. An index **ahead** of the current one blocks for the wait and returns the current index (curl 2026-12-20; again after a snapshot restore, run R2, 3.4.3). A current index with `wait=1s` (or `300ms`) returns after the wait with the same body and index. Units of `wait` are Go duration strings.
+- `?index=0` returns at once with the current index, whatever `wait` says (9.10; `wait=0` is a different case, 3.4.1). An index in the past returns at once. An index **ahead** of the current one blocks for the wait and returns the current index (curl 2026-12-20; again after a snapshot restore, run R2, 3.4.3). A current index with `wait=1s` (or `300ms`) returns after the wait with the same body and index. Units of `wait` are Go duration strings.
 - `?index=abc` is 400 `Invalid index`; `?wait=abc` is 400 `Invalid wait time` (plain text, with the `Vary` and ACL headers).
 - Indexes are per table, per prefix: a read of `app/a` answers `X-Consul-Index` equal to that key's `ModifyIndex`, a recursive or `keys` read answers the highest index of the prefix, and a missing key or prefix answers the table's index (also for a deleted key, so a delete is observable).
 
@@ -108,9 +109,9 @@ Runs below are curl sessions of 2026-12-21 against one reference cluster brought
 
 The jitter is therefore a random addition between 0 and `wait`/16 to the (clamped) wait. Each long run is one sample: they show that the default and the maximum are as stated and that the extra time is within the bound. J1 and J2 are distribution evidence for waits of 1 s and 5 s only; for 5 min and 10 min there is one sample each.
 
-Other `wait` values (run **J3**, 2026-12-21, `GET /v1/kv/<missing>?index=<current>&wait=...`, curl timeout 3 s unless noted): `wait=60` (no unit) is 400 `Invalid wait time` in 2 ms; `500ms` returns after 0.52 s and `1.5s` after 1.57 s (404, KV missing key); `wait=0`, `wait=0s` and `wait=1h` were still blocked at the 3 s timeout, and `wait=0` was still blocked at 20 s, so `0` is **not** "return at once" (it takes the default wait; 20 s is all that was observed). *Open:* a `wait=0` run to the end (5 minutes).
+Other `wait` values (run **J3**, 2026-12-21, `GET /v1/kv/<missing>?index=<current>&wait=...`, curl timeout 3 s unless noted): `wait=60` (no unit) is 400 `Invalid wait time` in 2 ms; `500ms` returns after 0.52 s and `1.5s` after 1.57 s (404, KV missing key); `wait=0`, `wait=0s` and `wait=1h` were still blocked at the 3 s timeout, and `wait=0` was still blocked at 20 s, so `0` is **not** "return at once" (it takes the default wait; run to its end in 9.10: 300 to 319 s).
 
-**Wait rule (recipe).** (1) Absent `wait`: the default of 5 m (L-default). (2) `wait` above 10 m is clamped to 10 m (L-11m, L-20m). (3) The timer is the wait plus a random 0 to wait/16 (J1, J2, L). (4) `wait=0` takes the default (J3: still blocked at 20 s; run to its end is *open*). (5) A bare `60` is 400 `Invalid wait time` (J3). (6) `wait` with `index=0` or with an index behind the current one returns at once, as without `wait`; `index=0&wait=..` itself was not run (*open*: send `?index=0&wait=2s` and time it). *Open:* whether the jitter base is the clamped or the requested wait: L-11m (+27.15 s) and L-20m (+36.09 s) are both under 37.5 (600/16) and would be under 41.25 or 75 as well, so two samples do not decide; many `wait=20m` runs with an extra above 37.5 would show a requested-wait base.
+**Wait rule (recipe).** (1) Absent `wait`: the default of 5 m (L-default). (2) `wait` above 10 m is clamped to 10 m (L-11m, L-20m). (3) The timer is the wait plus a random 0 to wait/16 (J1, J2, L). (4) `wait` of 0, negative or empty takes the default (9.10). (5) A bare `60` is 400 `Invalid wait time` (J3). (6) `wait` with `index=0` or with an index behind the current one returns at once, as without `wait` (9.10). *Open:* whether the jitter base is the clamped or the requested wait: L-11m (+27.15 s) and L-20m (+36.09 s) are both under 37.5 (600/16) and would be under 41.25 or 75 as well, so two samples do not decide; many `wait=20m` runs with an extra above 37.5 would show a requested-wait base.
 
 #### 3.4.2 What wakes what (per-table index)
 
@@ -204,11 +205,11 @@ Run **T** (2026-12-21, about 09:46 to 10:02 UTC, second cluster): a Python 3 soc
 | D, short body | `PUT /v1/kv/slowbody` with `Content-Length: 10` and 3 body bytes, then silence | **900.0 s** (15 minutes), no bytes: the connection was dropped without an answer |
 
 So: a **10 s header timeout** and a **2 minute idle timeout** hold on this agent, and a request body that stops arriving is abandoned after **15 minutes** (the read timeout). The documented figure of 30 seconds is not what the reference does for any of these. Each case was run once (the client polled once a second, the close was timed to 0.1 s): these are single samples that agree with the three figures, not a distribution.
-*Open:* the **15 minute write timeout** has no run. The method: send a request whose answer the client does not read (a large KV range, or a `/v1/agent/monitor` stream) and time the server's close; a blocking query cannot be used because it ends at most 10 minutes 37.5 s after it begins. The same four cases were not run against a server agent (port 8500 of `server-1` is not published; inside the network it would need a client container) and not against HTTPS. The earlier attempt with `nc` inside the container was discarded: `nc` here did not return when the server closed the connection (checked: it waited for its own stdin), so it could not time a close.
+The 15 minute write timeout, a server agent and HTTPS are in 9.7. The earlier attempt with `nc` inside the container was discarded: `nc` here did not return when the server closed the connection (checked: it waited for its own stdin), so it could not time a close.
 
 #### 3.4.6 What is still not measured
 
-See section 5: the distribution of the long waits (one sample each), the tombstone reaping time, `wait=0` to the end, the exact `max_stale` fallback rule, the coordinate batch delay, the streaming index rule, whether a restore clamps any route and the 15-minute write timeout.
+See section 5: the distribution of the long waits (one sample each), the tombstone reaping time, the coordinate batch delay, the streaming index rule and whether a restore clamps any route.
 
 ### 3.5 Methods
 
@@ -217,7 +218,7 @@ See section 5: the distribution of the long waits (one sample each), the tombsto
 
 ### 3.6 Unknown paths
 
-- `/v1/nope`, `/v1/`, `/v1/status/leader/` (trailing slash): 404 `text/plain; charset=utf-8`, body `Invalid URL path: not a recognized HTTP API endpoint\n`. These carry **no** `Vary` or ACL header.
+- `/v1/nope`, `/v1/`, `/v1/status/leader/` (trailing slash): 404 `text/plain; charset=utf-8`, body `Invalid URL path: not a recognized HTTP API endpoint\n`. These carry **no** `Vary` or ACL header. A path with `//`, `/./` or `/../` is a 307 and an unprintable one an empty 400, before any route is looked up (9.3).
 - `/v2/status/leader`: 404, `Invalid URL path: if attempting to use the HTTP API, ensure the path starts with '/v1/'\n`.
 - `/`: 200 text `Consul Agent: UI disabled. To enable, set ui_config.enabled=true in the agent configuration and restart.` (no UI configured on the reference).
 
@@ -246,6 +247,7 @@ Messages are verbatim from the recordings. Many validation failures are **500**,
 | Session for an unregistered node | 500 | `apply failed: Missing node registration` |
 | `PUT /v1/session/renew/<unknown>` | 404 | `Session id '<id>' not found` |
 | KV acquire with an unknown session | 500 | `raft apply failed: invalid session "<id>"` |
+| Malformed query string (`%zz`, `;`) | 500 | empty (9.10) |
 | `PUT /v1/txn` with a failing operation | 409 | `{"Results":null,"Errors":[{"OpIndex":1,"What":"failed to set key \"t/a\", index is stale"}]}` |
 
 `PUT /v1/txn` answers 409 with the same shape for an unknown verb (`unknown KV operation: frobnicate`), a `get` of a missing key (`key "t/none" doesn't exist`) and a check that names a service registered earlier in the same transaction (`unknown service ID "svc1" for check ID "chk1"`). Some of these 409 bodies also carry the query metadata (`Index`, `LastContact`, `KnownLeader`, `ConsistencyLevel`, `NotModified`, `Backend`, `ResultsFilteredByACLs`) and the `X-Consul-KnownLeader` header; others do not (compare `rollback` with `get-missing-key-in-txn` in `txn.json`). A successful empty transaction (`[]`) carries the metadata too. *Open:* which 409 bodies carry the metadata depends on the failing step's path and was not reduced to a rule.
@@ -364,15 +366,16 @@ Observed on one 2.1.1 server with default `limits` and no ACLs (`fixtures/server
 ## 5. Open items
 
 - *open:* `agent/self` `DebugConfig` (masked in `agent-node` and `agent-self`; config is `config.md`'s area); `agent/metrics`, `agent/monitor`, `agent/reload`, `agent/join`/`leave`/`force-leave`, `agent/token/*` and the `agent/connect/*` routes.
-- *open:* Blocking queries (3.4): the distribution of the long waits (one sample each of the default, 10 m, 11 m and 20 m), `wait=0` run to its end, the tombstone reaping time and the prefix index after it, the `max_stale` fallback rule, the coordinate batch delay, why the streaming read's index (214, 130) is lower than the plain read's (216, 164), hash blocking on health-by-service (BQ-3 beyond `agent/service`), whether a restore clamps any route, and the 15-minute write timeout (3.4.5). *Several of these are closed by `server.md` (sections 7, 8.1); see there.*
+- *open:* Blocking queries (3.4): the distribution of the long waits (one sample each of the default, 10 m, 11 m and 20 m), the tombstone reaping time and the prefix index after it, the coordinate batch delay, why the streaming read's index (214, 130) is lower than the plain read's (216, 164), hash blocking on health-by-service (BQ-3 beyond `agent/service`), whether a restore clamps any route. *Closed: `wait=0` and `max_stale` (9.10), the write timeout (9.7).* *Several of these are closed by `server.md` (sections 7, 8.1); see there.*
 - *open:* A woken blocking query as a fixture. The recorder is sequential; a concurrent writer step in `kiyome-xtask` would be needed. The woken-query facts of 3.4 are from curl sessions; `index-tables` records the per-table indexes without waking anything.
 - *open:* `X-Consul-Results-Filtered-By-ACLs`, `X-Consul-Default-ACL-Policy` with `acl.default_policy = deny`, and every ACL-gated response: the reference has no ACLs.
-- *open:* Warning (429) status of agent health, gzip q-values and deflate, `Content-Length` versus chunked encoding (the recordings do not keep it).
+- *open:* Warning (429) status of agent health. *Closed by 9.2: gzip q-values, deflate, `Content-Length` versus chunked encoding.*
 - *open:* `?dc=` against a second datacenter, `connect` and `ingress` health routes, `/v1/catalog/gateway-services` and the `catalog` Connect variants. (`?near=` and `?node-meta=` on catalog and health: section 7.7.)
 - *Open:* the status and body of `PUT /v1/coordinate/update` without `Coord` are unknown, because the reference process crashes instead of answering. Implementers answer an error and stay up; the exact status and text are not specified here. (section 7.1)
 - *open:* Events, config entries, ACLs, peering, the remaining operator routes (`keyring`, `usage`, `utilization`, `autopilot/state` on a cluster with non-voters), `/v1/snapshot` under ACLs, and the UI routes beyond the internal inventory are separate documents; the `/v1/internal/*` inventory is section 8. Prepared queries, coordinates, operator Raft and Autopilot and the snapshot are section 7.
 - *open:* 409 metadata fields in txn errors (3.7).
-- *open:* the configuration key of the 524 288-byte body cap on `/v1/catalog/register`, a size cap on `Catalog.Register` above 1 MiB (`rpc.md` 9.9 has the body cap in general), whether `Txn.Apply` over RPC has the 128-operation limit, more than 1000 services or checks on a node, and the text with which an agent refuses its own `node_meta` (4.3.1, 4.7).
+- *closed:* the configuration key of the 524 288-byte body cap is `limits.http_max_request_body_size` (`config.md` 5.7).
+- *open:* a size cap on `Catalog.Register` above 1 MiB (`rpc.md` 9.9 has the body cap in general), whether `Txn.Apply` over RPC has the 128-operation limit, more than 1000 services or checks on a node, and the text with which an agent refuses its own `node_meta` (4.3.1, 4.7).
 
 ## 6. Phase 1 route list
 
@@ -611,3 +614,195 @@ Absent, `null` and empty values of a catalog registration, as the reads show the
 
 - In a txn result, `Tags` and `ServiceTags` stay `null` (`fixtures/api/recorded/txn.json` and this run).
 - A node without services: `/v1/catalog/node/:n` has `"Services":{}`, `/v1/catalog/node-services/:n` has `"Services":null`. `/v1/health/node/:n` without checks is `[]`.
+
+### 9.5 Header names, `?cached` and streaming on a server [`f2`]
+
+**Header names as sent.** Every name has a capital only at its start and after each hyphen: `X-Consul-Index`, `X-Consul-Knownleader`, `X-Consul-Lastcontact`, `X-Consul-Effective-Consistency`, `X-Consul-Query-Backend`, `X-Consul-Default-Acl-Policy`, `X-Cache`, `Age`, `Vary`. The mixed-case names of the earlier sections are the documented spelling, not the wire form.
+
+**`?cached`.** Leader and follower answer alike.
+
+| Route | `X-Cache` |
+|---|---|
+| `catalog/datacenters`, `catalog/services`, `catalog/service/:s`, `health/service/:s`, `query/:id/execute`; `health/connect/:s` (seen on a blocking read) | the first read `MISS` without `Age`, later ones `HIT` with `Age` |
+| `catalog/nodes`, `catalog/node/:n`, `catalog/node-services/:n`, `health/node/:n`, `health/checks/:s`, `health/state/:s`, `query`, `query/:id`, `query/:id/explain`, KV, session, coordinate, operator, status, agent | never; the parameter has no effect |
+
+- `Age` stays `0` on the catalog and health routes, which the agent keeps fresh by itself; on `query/:id/execute` it counts the seconds since the answer was fetched.
+- `?cached&stale` is a `HIT` too, with `X-Consul-Effective-Consistency: stale`.
+- `catalog/datacenters` sends none of the index headers, with or without `?cached`.
+- **`Cache-Control` of a request** works only together with `?cached` (`max-age=0` is then a `MISS`). `max-age=` or `stale-if-error=` with something that is not a whole number (`abc`, empty, `1s`; the name in any case) is 400 `Invalid Cache-Control header.`, **also without `?cached`**. `max-age` alone, `max-age=-1` and unknown directives pass.
+
+**Streaming.** On a server, as on a client agent, `health/service/:s` and `health/connect/:s` with `?cached` or `index` above 0 answer `X-Consul-Query-Backend: streaming` and `X-Consul-Knownleader: false`. Without either, and on every other route, it is `blocking-query` and `true`.
+
+`?ns=default` on `/v1/status/leader`: see 9.10.
+
+### 9.6 Error texts and headers on a follower [`f3`, `f3-headers`]
+
+| Where the error arises | On the leader | On a follower |
+|---|---|---|
+| In the leader's RPC handler (validation, filter, unknown session of a KV `acquire`, prepared query, coordinate, Raft peer) | the plain text | **one** `rpc error making call: ` in front, whatever the route or status (404 `rpc error making call: Query not found`) |
+| `?stale` reads, answered by the follower itself | the plain text | the plain text |
+| Unknown datacenter (`?dc=nope`), every route | 500 `No path to datacenter` | the same, no prefix |
+| `PUT /v1/session/renew/<unknown>` (404), 409 of a txn, transfer to an unknown server, a snapshot that cannot be restored | the plain text | the same, no prefix |
+
+So a server never prefixes its own error; the prefix comes with the forwarding. The doubled prefix of 3.7 needs a client agent in front of a follower. `PUT /v1/catalog/register?dc=nope` and `PUT /v1/catalog/deregister?dc=nope` ignore the parameter.
+
+**Index headers of a failed read** (500, and the 404 of a query), leader and follower alike:
+
+| Route | Headers |
+|---|---|
+| catalog, `health/node`, `health/checks`, `health/state`, session, coordinate, `query` (list, get, execute, explain) | `X-Consul-Index: 1`, `X-Consul-Knownleader: false`, `X-Consul-Lastcontact: 0`, `X-Consul-Query-Backend: blocking-query`; no `X-Consul-Effective-Consistency` |
+| `health/service/:s`, `health/connect/:s`, KV, operator, status | none of them |
+
+### 9.7 Timeouts [`f5`]
+
+One table for 8500 and 8501; seconds from the last byte the client sent, unless it says otherwise.
+
+| Case | Closed after |
+|---|---|
+| nothing sent | 10 s |
+| a header without its end; the same with one byte every 2 s | 10 s from its first byte (from the accept, for the first request) |
+| idle after an answer | 120 s |
+| idle for 50 s, then a header without its end | 10 s from that header's first byte |
+| a body that stops, or arrives one byte a minute | **8500: 900 s from the start of the request**. No answer, or 400 `Request decode failed: ...i/o timeout` in one of two runs of `catalog/register`. Nothing is stored. **8501: still open after 1300 s**, in both runs. |
+| an answer of 27 MB that the client does not read | the first read after 895 s still gets all of it, after 905 s next to nothing |
+| the same answer read slowly but steadily | cut 903 to 905 s after the request, however much is still to come |
+| a TLS handshake that sends nothing, or 3 bytes | 10 s |
+
+- So all four are absolute: a client that keeps sending or reading a little does not extend them. They agree with `DebugConfig` (`HTTPReadHeaderTimeout` 10 s, `HTTPIdleTimeout` 2 m, `HTTPReadTimeout` and `HTTPWriteTimeout` 15 m), not with the documented 30 s.
+- `limits.https_handshake_timeout = "2s"` changes nothing: 10 s [`f7`]. The documented default is 5 s.
+- Why a stalled body over HTTPS is not cut was not found out; an implementation should cut it at 900 s, as on 8500.
+- Shorter values of the four `http_config` keys work as set (9.12).
+
+### 9.8 The connection limit [`f6`, `f6-limit`]
+
+`limits.http_max_conns_per_client` (200) counts the open connections of one client address over **HTTP and HTTPS together**.
+
+| The 201st connection | Answer |
+|---|---|
+| HTTP | accepted, and at once, before any request: `HTTP/1.1 429 Too Many Requests`, `Content-Type: text/plain`, `Content-Length: 81`, `Connection: close`, body `Your IP is issuing too many concurrent connections, please rate limit your calls` and a newline; then closed |
+| HTTPS, the client waits | closed after about 10 ms without a byte |
+| HTTPS, the client sends its handshake at once | mostly closed during the handshake; now and then the handshake succeeds and the 429 comes over TLS |
+
+The 200 open ones are not disturbed. Once one of them closes, a new one is served.
+
+**0 or a negative number means no limit** (300 connections held); 3 refuses the fourth.
+
+### 9.9 HTTPS and protocol versions [`f7`]
+
+**Start.** Every case with `ports.https = 8501` unless it says otherwise; a refusal is exit code 1.
+
+| Configuration | Result |
+|---|---|
+| no certificate, or only `cert_file`, or only `key_file` | **starts and serves HTTPS** with a certificate of its own from the Connect CA: issuer `pri-<8 chars>.consul.ca.<8 chars>.consul`, DNS name `server.unsu-ref.peering.<cluster id>.consul`, URI `spiffe://<cluster id>.consul/agent/server/dc/unsu-ref`, 72 h. Until that certificate exists (a moment after the leader election) a handshake gets the alert `unrecognized_name`. |
+| files that do not exist, or do not belong together | `Failed to load cert/key pair: ...` |
+| `verify_incoming` without a CA (in `tls.https` or `tls.defaults`) | `VerifyIncoming set but no CA certificates were provided` |
+| `ports.https` equal to `ports.http` | `HTTPS address 0.0.0.0:8500 already configured for HTTP` |
+| certificate and key, but no `ports.https` | starts, HTTPS stays off |
+
+**Protocol.** TLS 1.2 and 1.3 (1.0 and 1.1 get `protocol_version`); `tls.https.tls_min_version = "TLSv1_3"` leaves 1.3 alone. **ALPN offers `h2` and `http/1.1`, prefers `h2`**, and HTTP/2 works. A client that offers neither gets the alert `no_application_protocol`; one that offers nothing speaks HTTP/1.1.
+
+**Client certificates** (`tls.https.verify_incoming`, `tls.defaults.verify_incoming` with a CA, or `verify_incoming_https`; the three behave alike). Without them, any or no client certificate is accepted.
+
+| Client | TLS 1.3 | TLS 1.2 |
+|---|---|---|
+| no certificate | the handshake ends well for the client, its first read gives the alert `certificate_required` | the handshake fails, alert `handshake_failure` |
+| a certificate of another CA | the first read gives `unknown_ca` | the handshake fails, `unknown_ca` |
+| a certificate of the CA | works | works |
+
+Plain HTTP on 8500 stays open to everyone.
+
+**The wrong protocol on a port.**
+
+| Sent | Answer |
+|---|---|
+| plain HTTP to 8501 | `HTTP/1.0 400 Bad Request`, no headers, body `Client sent an HTTP request to an HTTPS server.` and a newline |
+| the HTTP/2 preface to 8500, or over TLS without ALPN | `HTTP/1.1 400 Bad Request`, `Connection: close`, no body: no `h2c` |
+| `Upgrade: h2c` to 8500 | ignored: 200 over HTTP/1.1 |
+| HTTP/1.0 | works; closed after the answer unless `Connection: keep-alive` was sent |
+| HTTP/1.1 without `Host` | 400 `400 Bad Request: missing required Host header`, closed |
+| two `Host` lines, a request line without a version, anything that is not HTTP | 400 `400 Bad Request`, closed |
+| `HTTP/3.0` in the request line | 505 `505 HTTP Version Not Supported: unsupported protocol version`, closed |
+
+### 9.10 Parameters [`f11`, `f11-stale`, `f11-discovery`]
+
+**`index` and `wait`**
+
+| Sent | Result |
+|---|---|
+| `index=0&wait=2s`, `index=&wait=2s` | at once |
+| `wait=0`, `0s`, `-1s`, empty, or absent, with a current `index` | the default wait: answered after 300 to 319 s (5 min plus up to 1/16) |
+| `index=-1`, `1.5`, `0x10`, `%2B1`, above 2^64 | 400 `Invalid index` |
+| an unreadable `wait` | 400 `Invalid wait time`, without `index` too |
+
+**Flags.** `stale`, `consistent`, `cached`, `recurse`, `keys`, `raw`, `pretty` are on when present, whatever the value: `?stale=false` is a stale read, and `DELETE /v1/kv/?recurse=no` deletes everything. **`passing` is the exception**: `false` or `0` is off, empty is on, `x` is 400 `Invalid value for ?passing`.
+
+**Names and values**
+
+- Names are case-sensitive (`?Stale` does nothing). Of a repeated single parameter the first counts. Several `tag` must all match; `tag=` (empty) matches no service.
+- `+` in a query is a space, `%2B` a plus.
+- A query string that does not parse (`%zz`, or a `;`) is **500 with an empty body** (`text/plain`), and nothing is written.
+- `keys` wins over `recurse` and `raw`.
+- `ns=` and `partition=` are accepted when empty; any value, `default` included, is 400 (text in 3.3). **`/v1/status/leader` and `/v1/status/peers` ignore both** (200), but check `dc`, `index`, `wait` and `stale` with `consistent` like every route.
+
+**`max_stale`**
+
+- `max_stale` alone **implies `stale`**; with `consistent` it is 400 `Cannot specify ?stale with ?consistent, conflicting semantics.` Not a duration (`abc`, `10`) is 400 `Invalid max_stale value "abc"`. Zero, negative and empty mean no bound.
+- When the contact age of a stale answer is above the bound, the read is done again on the leader. The comparison uses the exact age, not the milliseconds of the header: with a bound of N ms, the ages shown went up to N−1.
+
+| Read | Bound not met |
+|---|---|
+| all `blocking-query` reads of catalog and health, prepared query list, execute and explain | the leader's answer: `X-Consul-Effective-Consistency: leader`, contact 0 |
+| `health/service/:s`, `health/connect/:s` | the leader's answer with contact 0, **but the header stays `stale`** |
+| KV, session, coordinate; `?cached`; streaming (`index` above 0) | the bound is ignored |
+
+**`discovery_max_stale`** is a top-level key of the config file, a duration string, default `"0s"` (off). With `"10s"`:
+
+- A read of catalog or health without a consistency parameter becomes `?stale&max_stale=10s`: the server asked answers it itself, `X-Consul-Effective-Consistency: stale` (also on the leader), blocking and streaming reads too. When the bound is not met (`"1ns"`), the leader answers as in the table above. A read that says `?stale` itself gets no bound from it.
+- An own `max_stale` above 0 replaces the bound; `max_stale=0s` does not switch it off. `?consistent` and `?cached` win over it (`consistent`, `leader`). *Seen, not explained:* on a follower the cached reads of `catalog/services`, `catalog/service/:s` and `query/:id/execute` say `leader` with a contact above 0.
+- **No effect** on prepared queries, KV, session, coordinate, operator, status and `catalog/datacenters`.
+- A number is refused (`expected type 'string'`); `"-1s"` is accepted.
+
+**KV writes**
+
+| Sent | Answer |
+|---|---|
+| `flags=` or `cas=` empty, `abc`, `-1` | 500 `strconv.ParseUint: parsing "": invalid syntax` |
+| above 2^64 | the same with `value out of range` |
+| `acquire=` or `release=` empty | 500 `raft apply failed: missing session` |
+| two of `cas`, `acquire`, `release`; `recurse` with `cas` on `DELETE` | 400 `Conflicting flags: acquire=&release=` (the query string as sent) and a newline |
+| `DELETE /v1/kv/` without `recurse` | 400 `Missing key name` |
+
+The order of the tags in `/v1/catalog/services` varies from call to call.
+
+### 9.11 Stopping a server [`f16`]
+
+SIGTERM to the leader of three, with requests open. Times count from the signal; the port is 8500.
+
+| | `leave_on_terminate = false` (default) | `leave_on_terminate = true` |
+|---|---|---|
+| New connections | refused at once | served during the whole leave, refused from +13.6 and +13.9 s on |
+| Blocked read (`blocking-query`) | 200 at once, the unchanged value and index | the same, but only when the port closes |
+| Blocked read (streaming) | 500 `grpc: the client connection is closing` | the same, when the port closes |
+| Write during the stop | 0.05 s after the signal 200 in one run, 500 `No cluster leader` in the other; later its connection is closed | 200, but 500 `raft apply failed: leadership transfer in progress` 0.05 s after the signal and `No cluster leader` from +8.5 to 8.9 s on |
+| An answer still being sent | cut after 1 s | cut 1 s after the port closes |
+| Idle connection | closed at once (one that never sent a request: after 1 s) | closed with the port |
+| Exit code | 1, after 1.0 s (log: `Failed to stop server`, as an answer was still being sent) | 0, 14.6 to 14.8 s after the signal |
+
+So the reference stops the server first and the API last, and gives open requests one second.
+
+### 9.12 Browsers, `http_config`, listen addresses [`f10`, `f20`]
+
+**2.1.1 has no defence against browsers.** A foreign `Host`, a foreign `Origin`, `Origin: null` and a cross-site form `POST` are served like any other request, reads and writes. There is no `Access-Control-*` header anywhere; a preflight `OPTIONS` is the usual 200 with `Allow`. Only a missing or malformed `Host` is refused (400, 9.9); an empty one passes.
+
+**Keys of `http_config`** (types and defaults: `config.md` 5.8).
+
+| Key | Effect |
+|---|---|
+| `allow_write_http_from` | `PUT`, `POST` and `DELETE` on every existing route from an address outside the list are **403 `Access is restricted`** (`text/plain; charset=utf-8`, with `Vary` and the ACL header), read-only transactions and agent routes included. 127.0.0.1 is not exempt, `X-Forwarded-For` is not read. `GET` and `OPTIONS` pass. An unknown path (404) and a wrong method (405) are decided before. |
+| `block_endpoints` | 403 `Endpoint is blocked by agent configuration`, for every method. Matches the whole path, not a prefix. |
+| `response_headers` | added to 200, 400, 403, 404 (`/v1/nope` and `/v2` too), 405, 500, `OPTIONS` and `/`; **not** to the 307 and the empty 400 of 9.3 and the 400 of a malformed request. Names are sent in the form of 9.5. A header the route sets itself wins (`Content-Type`, `X-Consul-Index` of a read), except `Vary`, which is replaced. A name that is no header name is dropped without a message; a newline in a value becomes a space. |
+| `max_header_bytes` | request line and headers together may have this many bytes plus 4096 (1000: 5096 pass; default: 1 052 672 pass). One more is 431 `431 Request Header Fields Too Large`, closed. The number of lines has no limit of its own (20 000 passed). |
+| `use_cache = false` | `?cached` is ignored: no `X-Cache`, no streaming because of it. A blocking `health/service/:s` still streams. |
+| `read_timeout`, `read_header_timeout`, `write_timeout`, `idle_timeout` | the four timeouts of 9.7. A write timeout shorter than a blocked read does not end the wait: the answer comes whole when the wait ends (`wait=5s` with 3 s). |
+
+**Listen addresses** (`client_addr`, `addresses.http`, `ports.http`): `config.md` 5.2.

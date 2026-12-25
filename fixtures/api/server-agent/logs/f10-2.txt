@@ -1,0 +1,221 @@
+# item f10, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+=== start 
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  GET /v1/kv/?keys, as is: HTTP/1.1 200 OK '[]'
+  GET /v1/kv/?keys, Host: evil.example: HTTP/1.1 200 OK '[]'
+  GET /v1/kv/?keys, Host: evil.example:8500: HTTP/1.1 200 OK '[]'
+  GET /v1/kv/?keys, no Host: HTTP/1.1 400 Bad Request: missing required Host header '400 Bad Request: missing required Host header'
+  GET /v1/kv/?keys, Host empty: HTTP/1.1 200 OK '[]'
+  GET /v1/kv/?keys, Host: a b: HTTP/1.1 400 Bad Request: malformed Host header '400 Bad Request: malformed Host header'
+  GET /v1/kv/?keys, Host: a/b: HTTP/1.1 400 Bad Request: malformed Host header '400 Bad Request: malformed Host header'
+  GET /v1/kv/?keys, Origin: http://evil.example: HTTP/1.1 200 OK '[]'
+  GET /v1/kv/?keys, Origin: null: HTTP/1.1 200 OK '[]'
+  GET /v1/kv/?keys, Host and Origin of evil.example: HTTP/1.1 200 OK '[]'
+  GET /v1/kv/?keys, a cross-site form: HTTP/1.1 200 OK '[]'
+  PUT /v1/kv/b, as is: HTTP/1.1 200 OK 'true'
+  PUT /v1/kv/b, Host: evil.example: HTTP/1.1 200 OK 'true'
+  PUT /v1/kv/b, Host: evil.example:8500: HTTP/1.1 200 OK 'true'
+  PUT /v1/kv/b, no Host: HTTP/1.1 400 Bad Request: missing required Host header '400 Bad Request: missing required Host header'
+  PUT /v1/kv/b, Host empty: HTTP/1.1 200 OK 'true'
+  PUT /v1/kv/b, Host: a b: HTTP/1.1 400 Bad Request: malformed Host header '400 Bad Request: malformed Host header'
+  PUT /v1/kv/b, Host: a/b: HTTP/1.1 400 Bad Request: malformed Host header '400 Bad Request: malformed Host header'
+  PUT /v1/kv/b, Origin: http://evil.example: HTTP/1.1 200 OK 'true'
+  PUT /v1/kv/b, Origin: null: HTTP/1.1 200 OK 'true'
+  PUT /v1/kv/b, Host and Origin of evil.example: HTTP/1.1 200 OK 'true'
+  PUT /v1/kv/b, a cross-site form: HTTP/1.1 200 OK 'true'
+  POST /v1/operator/raft/transfer-leader?id=x, as is: HTTP/1.1 500 Internal Server Error 'Could not find address for server id x'
+  POST /v1/operator/raft/transfer-leader?id=x, Host: evil.example: HTTP/1.1 500 Internal Server Error 'Could not find address for server id x'
+  POST /v1/operator/raft/transfer-leader?id=x, Host: evil.example:8500: HTTP/1.1 500 Internal Server Error 'Could not find address for server id x'
+  POST /v1/operator/raft/transfer-leader?id=x, no Host: HTTP/1.1 400 Bad Request: missing required Host header '400 Bad Request: missing required Host header'
+  POST /v1/operator/raft/transfer-leader?id=x, Host empty: HTTP/1.1 500 Internal Server Error 'Could not find address for server id x'
+  POST /v1/operator/raft/transfer-leader?id=x, Host: a b: HTTP/1.1 400 Bad Request: malformed Host header '400 Bad Request: malformed Host header'
+  POST /v1/operator/raft/transfer-leader?id=x, Host: a/b: HTTP/1.1 400 Bad Request: malformed Host header '400 Bad Request: malformed Host header'
+  POST /v1/operator/raft/transfer-leader?id=x, Origin: http://evil.example: HTTP/1.1 500 Internal Server Error 'Could not find address for server id x'
+  POST /v1/operator/raft/transfer-leader?id=x, Origin: null: HTTP/1.1 500 Internal Server Error 'Could not find address for server id x'
+  POST /v1/operator/raft/transfer-leader?id=x, Host and Origin of evil.example: HTTP/1.1 500 Internal Server Error 'Could not find address for server id x'
+  POST /v1/operator/raft/transfer-leader?id=x, a cross-site form: HTTP/1.1 500 Internal Server Error 'Could not find address for server id x'
+  DELETE /v1/kv/b, as is: HTTP/1.1 200 OK 'true'
+  DELETE /v1/kv/b, Host: evil.example: HTTP/1.1 200 OK 'true'
+  DELETE /v1/kv/b, Host: evil.example:8500: HTTP/1.1 200 OK 'true'
+  DELETE /v1/kv/b, no Host: HTTP/1.1 400 Bad Request: missing required Host header '400 Bad Request: missing required Host header'
+  DELETE /v1/kv/b, Host empty: HTTP/1.1 200 OK 'true'
+  DELETE /v1/kv/b, Host: a b: HTTP/1.1 400 Bad Request: malformed Host header '400 Bad Request: malformed Host header'
+  DELETE /v1/kv/b, Host: a/b: HTTP/1.1 400 Bad Request: malformed Host header '400 Bad Request: malformed Host header'
+  DELETE /v1/kv/b, Origin: http://evil.example: HTTP/1.1 200 OK 'true'
+  DELETE /v1/kv/b, Origin: null: HTTP/1.1 200 OK 'true'
+  DELETE /v1/kv/b, Host and Origin of evil.example: HTTP/1.1 200 OK 'true'
+  DELETE /v1/kv/b, a cross-site form: HTTP/1.1 200 OK 'true'
+--- GET with Origin
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 2
+    body 2: '[]'
+--- preflight OPTIONS /v1/kv/b for PUT
+    HTTP/1.1 200 OK
+    Allow: OPTIONS,GET,PUT,DELETE
+    Content-Type: application/json; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 0
+    body 0: ''
+--- preflight OPTIONS /v1/kv/b for DELETE
+    HTTP/1.1 200 OK
+    Allow: OPTIONS,GET,PUT,DELETE
+    Content-Type: application/json; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 0
+    body 0: ''
+--- preflight OPTIONS /v1/catalog/register for PUT
+    HTTP/1.1 200 OK
+    Allow: OPTIONS,PUT
+    Content-Type: application/json; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 0
+    body 0: ''
+--- preflight OPTIONS /v1/nope for PUT
+    HTTP/1.1 404 Not Found
+    Content-Length: 53
+    Content-Type: text/plain; charset=utf-8
+    body 53: 'Invalid URL path: not a recognized HTTP API endpoint\n'
+=== start -hcl http_config { allow_write_http_from = ["192.0.2.0/24"] }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/kv/a, from the probe (.50): 403 'Access is restricted'
+  GET /v1/kv/a, from the probe (.50): 404 ''
+  DELETE /v1/kv/a, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/catalog/register, from the probe (.50): 403 'Access is restricted'
+=== start -hcl http_config { allow_write_http_from = "192.0.2.0/24" }
+    exit code 1
+    ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+    'http_config.allow_write_http_from' source data must be an array or slice, got string
+=== start -hcl http_config { allow_write_http_from = ["192.0.2.1"] }
+    exit code 1
+    ==> 1 error occurred:
+    	* allow_write_http_from: invalid cidr: 192.0.2.1
+=== start -hcl http_config { allow_write_http_from = ["x"] }
+    exit code 1
+    ==> 1 error occurred:
+    	* allow_write_http_from: invalid cidr: x
+=== start -hcl http_config { allow_write_http_from = [] }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/kv/a, from the probe (.50): 200 'true'
+  GET /v1/kv/a, from the probe (.50): 200 '[{"LockIndex":N,"Key":"a","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}]'
+  DELETE /v1/kv/a, from the probe (.50): 200 'true'
+  PUT /v1/catalog/register, from the probe (.50): 200 'true'
+=== start -hcl http_config { allow_write_http_from = ["10.89.22x.0/24"] }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/kv/a, from the probe (.50): 200 'true'
+  GET /v1/kv/a, from the probe (.50): 200 '[{"LockIndex":N,"Key":"a","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}]'
+  DELETE /v1/kv/a, from the probe (.50): 200 'true'
+  PUT /v1/catalog/register, from the probe (.50): 200 'true'
+=== start -hcl http_config { allow_write_http_from = ["192.0.2.0/24", "10.89.22x.50/32"] }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/kv/a, from the probe (.50): 200 'true'
+  GET /v1/kv/a, from the probe (.50): 200 '[{"LockIndex":N,"Key":"a","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}]'
+  DELETE /v1/kv/a, from the probe (.50): 200 'true'
+  PUT /v1/catalog/register, from the probe (.50): 200 'true'
+=== start -hcl http_config { allow_write_http_from = ["127.0.0.0/8"] }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/kv/a, from the probe (.50): 403 'Access is restricted'
+  GET /v1/kv/a, from the probe (.50): 404 ''
+  DELETE /v1/kv/a, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/catalog/register, from the probe (.50): 403 'Access is restricted'
+=== start -hcl allow_write_http_from = ["192.0.2.0/24"]
+    exit code 1
+    ==> failed to parse flags-0.hcl: 1 error occurred:
+    	* invalid config key allow_write_http_from
+=== start -allow-write-http-from=192.0.2.0/24
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/kv/a, from the probe (.50): 403 'Access is restricted'
+  GET /v1/kv/a, from the probe (.50): 404 ''
+  DELETE /v1/kv/a, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/catalog/register, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/catalog/deregister, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/txn, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/txn, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/session/create, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/session/renew/x, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/session/destroy/x, from the probe (.50): 403 'Access is restricted'
+  GET /v1/session/list, from the probe (.50): 200 '[]'
+  POST /v1/query, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/query/x, from the probe (.50): 403 'Access is restricted'
+  DELETE /v1/query/x, from the probe (.50): 403 'Access is restricted'
+  GET /v1/query, from the probe (.50): 200 '[]'
+  GET /v1/query/x/execute, from the probe (.50): 404 'Query not found'
+  PUT /v1/coordinate/update, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/service/register, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/service/deregister/s, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/service/maintenance/s?enable=true, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/maintenance?enable=false, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/check/register, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/check/pass/c, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/check/warn/c, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/check/fail/c, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/check/update/c, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/check/deregister/c, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/reload, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/join/192.0.2.9, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/force-leave/x, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/agent/token/default, from the probe (.50): 403 'Access is restricted'
+  GET /v1/agent/self, from the probe (.50): 200 '{"Config":{"Datacenter":"unsu-ref","PrimaryDatacenter":"unsu-ref","NodeName":"server-1","NodeID":"00000000-000... (12144 chars)'
+  GET /v1/agent/members, from the probe (.50): 200 '[{"Name":"server-1","Addr":"10.89.22x.11","Port":8301,"Tags":{"acls":"0","bootstrap":"1","build":"2.1.1:294ca1... (449 chars)'
+  PUT /v1/operator/autopilot/configuration, from the probe (.50): 403 'Access is restricted'
+  DELETE /v1/operator/raft/peer?id=x, from the probe (.50): 403 'Access is restricted'
+  POST /v1/operator/raft/transfer-leader?id=x, from the probe (.50): 403 'Access is restricted'
+  GET /v1/operator/raft/configuration, from the probe (.50): 200 '{"Servers":[{"ID":"00000000-0000-4000-8000-000000000001","Node":"server-1","Address":"10.89.22x.11:8300","Lead... (180 chars)'
+  PUT /v1/snapshot, from the probe (.50): 403 'Access is restricted'
+  GET /v1/snapshot, from the probe (.50): 200 '(archive)'
+  PUT /v1/internal/service-virtual-ip, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/event/fire/e, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/config, from the probe (.50): 403 'Access is restricted'
+  DELETE /v1/config/service-defaults/s, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/acl/token, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/connect/ca/configuration, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/connect/intentions/exact?source=a&destination=b, from the probe (.50): 403 'Access is restricted'
+  PUT /v1/nope, from the probe (.50): 404 'Invalid URL path: not a recognized HTTP API endpoint\n'
+  POST /v1/kv/a, from the probe (.50): 405 'method POST not allowed'
+  OPTIONS /v1/kv/a, from the probe (.50): 200 ''
+  PUT /v1/status/leader, from the probe (.50): 405 'method PUT not allowed'
+--- PUT /v1/kv/a
+    HTTP/1.1 403 Forbidden
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 20
+    body 20: 'Access is restricted'
+--- PUT /v1/kv/a with X-Forwarded-For of an allowed address
+    HTTP/1.1 403 Forbidden
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 20
+    body 20: 'Access is restricted'
+== the same from 127.0.0.1 inside the server's container
+    HTTP/1.1 403 Forbidden
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 20
+    
+    Access is restricted
+=== start -allow-write-http-from=192.0.2.0/24 -allow-write-http-from=10.89.22x.0/24
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  PUT /v1/kv/a, from the probe (.50): 200 'true'
+  GET /v1/kv/a, from the probe (.50): 200 '[{"LockIndex":N,"Key":"a","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}]'
+  DELETE /v1/kv/a, from the probe (.50): 200 'true'
+  PUT /v1/catalog/register, from the probe (.50): 200 'true'

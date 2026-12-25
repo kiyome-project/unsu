@@ -1,0 +1,140 @@
+# item f7, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+=== start -hcl ports { https = 8501 }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+  handshake, once the server has a certificate: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  leaf: subject '', issuer 'pri-<id>.consul.ca.<id>.consul', names (('DNS', 'server.unsu-ref.peering.<uuid>.consul'), ('URI', 'spiffe://<uuid>.consul/agent/server/dc/unsu-ref')), life 72 h; 1 certificate(s) sent
+  handshake with a server name: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+--- GET /v1/status/leader, plain, on 8501
+    HTTP/1.0 400 Bad Request
+    body 48: 'Client sent an HTTP request to an HTTPS server.\n'
+=== start -hcl ports { https = 8501 } tls { https { cert_file = "/tls/server.pem" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+  handshake, once the server has a certificate: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  leaf: subject '', issuer 'pri-<id>.consul.ca.<id>.consul', names (('DNS', 'server.unsu-ref.peering.<uuid>.consul'), ('URI', 'spiffe://<uuid>.consul/agent/server/dc/unsu-ref')), life 72 h; 1 certificate(s) sent
+  handshake with a server name: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+--- GET /v1/status/leader, plain, on 8501
+    HTTP/1.0 400 Bad Request
+    body 48: 'Client sent an HTTP request to an HTTPS server.\n'
+=== start -hcl ports { https = 8501 } tls { https { key_file = "/tls/server-key.pem" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+=== start -hcl ports { https = 8501 } tls { https { cert_file = "/tls/none.pem", key_file = "/tls/none.pem" } }
+    exit code 1
+    ==> Failed to load cert/key pair: open /tls/none.pem: no such file or directory
+=== start -hcl ports { https = 8501 } tls { https { cert_file = "/tls/server.pem", key_file = "/tls/client-key.pem" } }
+    exit code 1
+    ==> Failed to load cert/key pair: tls: private key does not match public key
+=== start -hcl ports { https = 8501 } tls { https { cert_file = "/tls/server.pem", key_file = "/tls/server-key.pem", verify_incoming = true } }
+    exit code 1
+    ==> VerifyIncoming set but no CA certificates were provided
+=== start -hcl ports { https = 8500 } -config-file=/m5f/https.hcl
+    exit code 1
+    ==> HTTPS address 0.0.0.0:8500 already configured for HTTP
+=== start -hcl tls { https { cert_file = "/tls/server.pem", key_file = "/tls/server-key.pem" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+=== start -config-file=/m5f/https.hcl
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+== ALPN
+  offered None: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  offered ['http/1.1']: TLSv1.3, ALPN http/1.1, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  offered ['h2']: TLSv1.3, ALPN h2, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: no answer, connection closed, b'\x00\x00$\x04\x00\x00\x00\x00\x00\x00\x05\x00\x10\x00\x00\x00\x03\x00\x00\x00\xfa\x00\x06\x00\x10\x01@\x00\x01\x00\x00\x10\x00\x00\x04\x00\x10\x00\x00\x00\t\x00\x00\x00\x01' 
+  offered ['h2', 'http/1.1']: TLSv1.3, ALPN h2, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: no answer, connection closed, b'\x00\x00$\x04\x00\x00\x00\x00\x00\x00\x05\x00\x10\x00\x00\x00\x03\x00\x00\x00\xfa\x00\x06\x00\x10\x01@\x00\x01\x00\x00\x10\x00\x00\x04\x00\x10\x00\x00\x00\t\x00\x00\x00\x01' 
+  offered ['http/1.1', 'h2']: TLSv1.3, ALPN h2, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: no answer, connection closed, b'\x00\x00$\x04\x00\x00\x00\x00\x00\x00\x05\x00\x10\x00\x00\x00\x03\x00\x00\x00\xfa\x00\x06\x00\x10\x01@\x00\x01\x00\x00\x10\x00\x00\x04\x00\x10\x00\x00\x00\t\x00\x00\x00\x01' 
+  offered ['http/1.0']: handshake SSLError TLSV1_ALERT_NO_APPLICATION_PROTOCOL
+  offered ['foo']: handshake SSLError TLSV1_ALERT_NO_APPLICATION_PROTOCOL
+  offered ['foo', 'http/1.1']: TLSv1.3, ALPN http/1.1, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  HTTP/2 request after ALPN h2: SETTINGS [(5, 1048576), (3, 250), (6, 1048896), (1, 4096), (4, 1048576), (9, 1)], SETTINGS, WINDOW_UPDATE, HEADERS, DATA b'"10.89.22x.11:8300"'
+  HTTP/2 preface without ALPN: b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\nDate: Fri, 25 Dec 2026 04:10:46 GMT\r\nContent-Length: 0\r\n\r\n'
+== TLS versions
+  only TLSv1: handshake SSLError TLSV1_ALERT_PROTOCOL_VERSION
+  only TLSv1_1: handshake SSLError TLSV1_ALERT_PROTOCOL_VERSION
+  only TLSv1_2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  only TLSv1_3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+== a client certificate, verify_incoming off
+  certificate None: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+== the certificate the server sends
+  leaf: subject 'server.unsu-ref.consul', issuer 'Consul Agent CA <serial>', names (('DNS', 'server.unsu-ref.consul'), ('DNS', 'localhost'), ('IP Address', '10.89.22x.11'), ('IP Address', '127.0.0.1')), life 8760 h; 1 certificate(s) sent
+== plain HTTP to 8501, and a silent TCP connection
+--- GET /v1/status/leader, plain
+    HTTP/1.0 400 Bad Request
+    body 48: 'Client sent an HTTP request to an HTTPS server.\n'
+  PUT, plain: HTTP/1.0 400 Bad Request
+== HTTP/2 without TLS on 8500
+  preface (prior knowledge): ConnectionResetError, b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\nDate: Fri, 25 Dec 2026 04:10:46 GMT\r\nContent-Length: 0\r\n\r\n'
+--- Upgrade: h2c
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 19
+    body 19: '"10.89.22x.11:8300"'
+== other protocol versions on 8500
+  b'GET /v1/status/leader HTTP/1.0\r\n\r\n': HTTP/1.0 200 OK; ['Content-Type: application/json'] '"10.89.22x.11:8300"', closed
+  b'GET /v1/status/leader HTTP/1.0\r\nConnection: keep-alive\r\n\r\n': HTTP/1.0 200 OK; ['Content-Type: application/json', 'Connection: keep-alive'] '"10.89.22x.11:8300"', kept open
+  b'GET /v1/status/leader HTTP/1.1\r\n\r\n': HTTP/1.1 400 Bad Request: missing required Host header; ['Content-Type: text/plain; charset=utf-8', 'Connection: close'] '400 Bad Request: missing required Host header', closed
+  b'GET /v1/status/leader HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n': HTTP/1.1 400 Bad Request; ['Content-Type: text/plain; charset=utf-8', 'Connection: close'] '400 Bad Request', closed
+  b'GET /v1/status/leader HTTP/3.0\r\nHost: x\r\n\r\n': HTTP/1.1 505 HTTP Version Not Supported: unsupported protocol version; ['Content-Type: text/plain; charset=utf-8', 'Connection: close'] '505 HTTP Version Not Supported: unsupported protocol version', closed
+  b'GET /v1/status/leader\r\n\r\n': HTTP/1.1 400 Bad Request; ['Content-Type: text/plain; charset=utf-8', 'Connection: close'] '400 Bad Request', closed
+  b'garbage\r\n\r\n': HTTP/1.1 400 Bad Request; ['Content-Type: text/plain; charset=utf-8', 'Connection: close'] '400 Bad Request', closed
+  b'\x16\x03\x01\x00\x05hello\r\n\r\n': HTTP/1.1 400 Bad Request; ['Content-Type: text/plain; charset=utf-8', 'Connection: close'] '400 Bad Request', closed
+=== start -config-file=/m5f/https.hcl -hcl tls { https { verify_incoming = true } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+  certificate None, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV13_ALERT_CERTIFICATE_REQUIRED
+  certificate None, TLS 1.2: handshake SSLError SSLV3_ALERT_HANDSHAKE_FAILURE
+  certificate client, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV1_ALERT_UNKNOWN_CA
+  certificate other, TLS 1.2: handshake SSLError TLSV1_ALERT_UNKNOWN_CA
+  plain HTTP on 8500: HTTP/1.1 200 OK
+=== start -config-file=/m5f/https.hcl -hcl verify_incoming_https = true
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+  certificate None, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV13_ALERT_CERTIFICATE_REQUIRED
+  certificate None, TLS 1.2: handshake SSLError SSLV3_ALERT_HANDSHAKE_FAILURE
+  certificate client, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV1_ALERT_UNKNOWN_CA
+  certificate other, TLS 1.2: handshake SSLError TLSV1_ALERT_UNKNOWN_CA
+  plain HTTP on 8500: HTTP/1.1 200 OK
+=== start -config-file=/m5f/https.hcl -hcl tls { defaults { verify_incoming = true } }
+    exit code 1
+    ==> VerifyIncoming set but no CA certificates were provided
+=== start -hcl ports { https = 8501 } tls { defaults { ca_file = "/tls/ca.pem", cert_file = "/tls/server.pem", key_file = "/tls/server-key.pem", verify_incoming = true } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+  certificate None, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV13_ALERT_CERTIFICATE_REQUIRED
+  certificate None, TLS 1.2: handshake SSLError SSLV3_ALERT_HANDSHAKE_FAILURE
+  certificate client, TLS 1.3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate client, TLS 1.2: TLSv1.2, ALPN None, ECDHE-ECDSA-AES128-GCM-SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"
+  certificate other, TLS 1.3: None, ALPN None, handshake done; request: SSLError TLSV1_ALERT_UNKNOWN_CA
+  certificate other, TLS 1.2: handshake SSLError TLSV1_ALERT_UNKNOWN_CA
+  plain HTTP on 8500: HTTP/1.1 200 OK
+=== start -config-file=/m5f/https.hcl -hcl limits { https_handshake_timeout = "2s" }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+  nothing sent: closed after 10.0 s, read b''
+  3 bytes of a ClientHello: closed after 10.0 s, read b''
+=== start -config-file=/m5f/https.hcl -hcl tls { https { tls_min_version = "TLSv1_3" } }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: 8501, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+    [INFO]  agent: Starting server: address=[::]:8501 network=tcp protocol=https
+== TLS versions
+  only TLSv1: handshake SSLError TLSV1_ALERT_PROTOCOL_VERSION
+  only TLSv1_1: handshake SSLError TLSV1_ALERT_PROTOCOL_VERSION
+  only TLSv1_2: handshake SSLError TLSV1_ALERT_PROTOCOL_VERSION
+  only TLSv1_3: TLSv1.3, ALPN None, TLS_AES_128_GCM_SHA256; GET /v1/status/leader: HTTP/1.1 200 OK "10.89.22x.11:8300"

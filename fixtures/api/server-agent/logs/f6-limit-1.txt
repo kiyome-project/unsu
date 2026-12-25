@@ -1,0 +1,13 @@
+# item f6-limit, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+=== start -hcl limits { http_max_conns_per_client = 0 }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  300 idle connections held of 300; the next read b''; a request on the last one held: HTTP/1.1 200 OK
+=== start -hcl limits { http_max_conns_per_client = -1 }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  300 idle connections held of 300; the next read b''; a request on the last one held: HTTP/1.1 200 OK
+=== start -hcl limits { http_max_conns_per_client = 3 }
+    Client Addr: [0.0.0.0] (HTTP: 8500, HTTPS: -1, gRPC: -1, gRPC-TLS: 8503, DNS: 8600)
+    [INFO]  agent: Starting server: address=[::]:8500 network=tcp protocol=http
+  3 idle connections held of 300; the next read b'HTTP/1.1 429 Too Many Requests\r\nCon'; a request on the last one held: HTTP/1.1 200 OK

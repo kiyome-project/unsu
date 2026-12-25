@@ -1,0 +1,101 @@
+# item f11-stale, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+  catalog/nodes?: 200, consistency ['leader'], contact 0
+  health/service/consul?: 200, consistency ['leader'], contact 0
+  query?: 200, consistency ['leader'], contact 0
+  kv/a?: 200, consistency ['-'], contact 0
+  session/list?: 200, consistency ['-'], contact 0
+  coordinate/nodes?: 200, consistency ['-'], contact 0
+  catalog/nodes?stale: 200, consistency ['stale'], contact above 0
+  health/service/consul?stale: 200, consistency ['stale'], contact above 0
+  query?stale: 200, consistency ['stale'], contact above 0
+  kv/a?stale: 200, consistency ['-'], contact above 0
+  session/list?stale: 200, consistency ['-'], contact above 0
+  coordinate/nodes?stale: 200, consistency ['-'], contact above 0
+  catalog/nodes?stale&max_stale=0: 200, consistency ['stale'], contact above 0
+  health/service/consul?stale&max_stale=0: 200, consistency ['stale'], contact above 0
+  query?stale&max_stale=0: 200, consistency ['stale'], contact above 0
+  kv/a?stale&max_stale=0: 200, consistency ['-'], contact above 0
+  session/list?stale&max_stale=0: 200, consistency ['-'], contact above 0
+  coordinate/nodes?stale&max_stale=0: 200, consistency ['-'], contact above 0
+  catalog/nodes?stale&max_stale=0s: 200, consistency ['stale'], contact above 0
+  health/service/consul?stale&max_stale=0s: 200, consistency ['stale'], contact above 0
+  query?stale&max_stale=0s: 200, consistency ['stale'], contact above 0
+  kv/a?stale&max_stale=0s: 200, consistency ['-'], contact above 0
+  session/list?stale&max_stale=0s: 200, consistency ['-'], contact above 0
+  coordinate/nodes?stale&max_stale=0s: 200, consistency ['-'], contact above 0
+  catalog/nodes?stale&max_stale=-1s: 200, consistency ['stale'], contact above 0
+  health/service/consul?stale&max_stale=-1s: 200, consistency ['stale'], contact above 0
+  query?stale&max_stale=-1s: 200, consistency ['stale'], contact above 0
+  kv/a?stale&max_stale=-1s: 200, consistency ['-'], contact above 0
+  session/list?stale&max_stale=-1s: 200, consistency ['-'], contact above 0
+  coordinate/nodes?stale&max_stale=-1s: 200, consistency ['-'], contact above 0
+  catalog/nodes?stale&max_stale=1ns: 200, consistency ['leader'], contact 0
+  health/service/consul?stale&max_stale=1ns: 200, consistency ['stale'], contact 0
+  query?stale&max_stale=1ns: 200, consistency ['leader'], contact 0
+  kv/a?stale&max_stale=1ns: 200, consistency ['-'], contact above 0
+  session/list?stale&max_stale=1ns: 200, consistency ['-'], contact above 0
+  coordinate/nodes?stale&max_stale=1ns: 200, consistency ['-'], contact above 0
+  catalog/nodes?stale&max_stale=10s: 200, consistency ['stale'], contact above 0
+  health/service/consul?stale&max_stale=10s: 200, consistency ['stale'], contact above 0
+  query?stale&max_stale=10s: 200, consistency ['stale'], contact above 0
+  kv/a?stale&max_stale=10s: 200, consistency ['-'], contact above 0
+  session/list?stale&max_stale=10s: 200, consistency ['-'], contact above 0
+  coordinate/nodes?stale&max_stale=10s: 200, consistency ['-'], contact above 0
+  catalog/nodes?max_stale=10s: 200, consistency ['stale'], contact above 0
+  health/service/consul?max_stale=10s: 200, consistency ['stale'], contact above 0
+  query?max_stale=10s: 200, consistency ['stale'], contact above 0
+  kv/a?max_stale=10s: 200, consistency ['-'], contact above 0
+  session/list?max_stale=10s: 200, consistency ['-'], contact above 0
+  coordinate/nodes?max_stale=10s: 200, consistency ['-'], contact above 0
+  catalog/nodes?stale&max_stale=abc: 400, consistency ['-'], contact none 'Invalid max_stale value "abc"'
+  health/service/consul?stale&max_stale=abc: 400, consistency ['-'], contact none 'Invalid max_stale value "abc"'
+  query?stale&max_stale=abc: 400, consistency ['-'], contact none 'Invalid max_stale value "abc"'
+  kv/a?stale&max_stale=abc: 400, consistency ['-'], contact none 'Invalid max_stale value "abc"'
+  session/list?stale&max_stale=abc: 400, consistency ['-'], contact none 'Invalid max_stale value "abc"'
+  coordinate/nodes?stale&max_stale=abc: 400, consistency ['-'], contact none 'Invalid max_stale value "abc"'
+== every route with a bound it cannot meet (1ns), and with one it always meets (10s)
+  catalog/services, max_stale=1ns: ['200 leader'], contact 0
+  catalog/services, max_stale=10s: ['200 stale'], contact above 0
+  catalog/service/web, max_stale=1ns: ['200 leader'], contact 0
+  catalog/service/web, max_stale=10s: ['200 stale'], contact above 0
+  catalog/connect/web, max_stale=1ns: ['200 leader'], contact 0
+  catalog/connect/web, max_stale=10s: ['200 stale'], contact above 0
+  catalog/node/n, max_stale=1ns: ['200 leader'], contact 0
+  catalog/node/n, max_stale=10s: ['200 stale'], contact above 0
+  catalog/node-services/n, max_stale=1ns: ['200 leader'], contact 0
+  catalog/node-services/n, max_stale=10s: ['200 stale'], contact above 0
+  health/node/n, max_stale=1ns: ['200 leader'], contact 0
+  health/node/n, max_stale=10s: ['200 stale'], contact above 0
+  health/checks/web, max_stale=1ns: ['200 leader'], contact 0
+  health/checks/web, max_stale=10s: ['200 stale'], contact above 0
+  health/state/any, max_stale=1ns: ['200 leader'], contact 0
+  health/state/any, max_stale=10s: ['200 stale'], contact above 0
+  health/service/web, max_stale=1ns: ['200 stale'], contact 0
+  health/service/web, max_stale=10s: ['200 stale'], contact above 0
+  health/connect/web, max_stale=1ns: ['200 stale'], contact 0
+  health/connect/web, max_stale=10s: ['200 stale'], contact above 0
+  query/q/execute, max_stale=1ns: ['200 leader'], contact 0
+  query/q/execute, max_stale=10s: ['200 stale'], contact above 0
+  query/q/explain, max_stale=1ns: ['200 leader'], contact 0
+  query/q/explain, max_stale=10s: ['200 stale'], contact above 0
+  catalog/services?cached, max_stale=1ns: ['200 stale'], contact above 0
+  catalog/services?cached, max_stale=10s: ['200 stale'], contact above 0
+  health/service/web?cached, max_stale=1ns: ['200 stale streaming'], contact 0
+  health/service/web?cached, max_stale=10s: ['200 stale streaming'], contact 0
+  health/service/web?index=1, max_stale=1ns: ['200 stale streaming'], contact 0
+  health/service/web?index=1, max_stale=10s: ['200 stale streaming'], contact 0
+  session/node/n, max_stale=1ns: ['200 -'], contact above 0
+  session/node/n, max_stale=10s: ['200 -'], contact above 0
+  kv/?keys, max_stale=1ns: ['200 -'], contact above 0
+  kv/?keys, max_stale=10s: ['200 -'], contact above 0
+  coordinate/node/server-1, max_stale=1ns: ['200 -'], contact above 0
+  coordinate/node/server-1, max_stale=10s: ['200 -'], contact above 0
+== the contact ages a follower reports without a bound, then by bound: the largest age still answered as stale
+  ages without a bound: from 0 to 50 to 110 ms
+  max_stale=5ms: stale answers with ages up to the bound less 1 ms; answers from the leader: some
+  max_stale=10ms: stale answers with ages up to the bound less 1 ms; answers from the leader: some
+  max_stale=20ms: stale answers with ages up to the bound less 1 ms; answers from the leader: some
+  max_stale=30ms: stale answers with ages up to the bound less 1 ms; answers from the leader: some
+  max_stale=40ms: stale answers with ages up to the bound less 1 ms; answers from the leader: some
+  KV, max_stale=5ms: ages above the bound were answered
+  KV, max_stale=20ms: ages above the bound were answered

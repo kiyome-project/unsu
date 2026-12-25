@@ -1,0 +1,703 @@
+# item f2, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== leader /v1/catalog/datacenters
+  default                                                                    200 | 
+  cached                                                                     200 | X-Cache: MISS
+  cached                                                                     200 | Age: 0; X-Cache: HIT
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT
+== leader /v1/catalog/nodes
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/catalog/services
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/catalog/service/web
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/catalog/node/n
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/catalog/node-services/n
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/health/node/n
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/health/checks/web
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/health/service/web
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  cached                                                                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+== leader /v1/health/state/any
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/kv/a
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/kv/?recurse
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/kv/?keys
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/session/list
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/session/info/SID
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/session/node/n
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/coordinate/nodes
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/coordinate/datacenters
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== leader /v1/query
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/query/QID
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/query/q/execute
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/query/q/explain
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader /v1/operator/raft/configuration
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== leader /v1/operator/autopilot/configuration
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== leader /v1/operator/autopilot/health
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== leader /v1/status/leader
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== leader /v1/agent/members
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== leader /v1/agent/self
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== leader: Cache-Control on /v1/health/service/web and /v1/catalog/services
+  health/service/web, Cache-Control: max-age=60, no ?cached                  200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: max-age=60, ?cached                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: max-age=0, no ?cached                   200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: max-age=0, ?cached                      200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: no-cache, no ?cached                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: no-cache, ?cached                       200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: must-revalidate, no ?cached             200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: must-revalidate, ?cached                200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: stale-if-error=60, no ?cached           200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: stale-if-error=60, ?cached              200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: max-age=abc, no ?cached                 400 | 
+  health/service/web, Cache-Control: max-age=abc, ?cached                    400 | 
+  catalog/services, Cache-Control: max-age=60, no ?cached                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: max-age=60, ?cached                       200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: max-age=0, no ?cached                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: max-age=0, ?cached                        200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: no-cache, no ?cached                      200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: no-cache, ?cached                         200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: must-revalidate, no ?cached               200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: must-revalidate, ?cached                  200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: stale-if-error=60, no ?cached             200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: stale-if-error=60, ?cached                200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: max-age=abc, no ?cached                   400 | 
+  catalog/services, Cache-Control: max-age=abc, ?cached                      400 | 
+--- Cache-Control: max-age=abc
+    HTTP/1.1 400 Bad Request
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 29
+    Content-Type: text/plain; charset=utf-8
+    body 29: 'Invalid Cache-Control header.'
+  Cache-Control: max-age=: 400 'Invalid Cache-Control header.'
+  Cache-Control: max-age: 200 '{"consul":[],"web":[]}'
+  Cache-Control: max-age=-1: 200 '{"consul":[],"web":[]}'
+  Cache-Control: max-age=1s: 400 'Invalid Cache-Control header.'
+  Cache-Control: max-age=60, no-cache: 200 '{"consul":[],"web":[]}'
+  Cache-Control: x-unknown: 200 '{"consul":[],"web":[]}'
+  Cache-Control: stale-if-error=abc: 400 'Invalid Cache-Control header.'
+  Cache-Control: MAX-AGE=abc: 400 'Invalid Cache-Control header.'
+== leader: Age grows; ?cached twice, 3 s apart
+  catalog/services?cached                                                    200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services?cached                                                    200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader: Age, ?cached with nothing but the wait between two reads of an unused route
+  catalog/service/nosuch after 0 s: X-Cache MISS, Age None
+  catalog/service/nosuch after 3 s: X-Cache HIT, Age 0
+  catalog/service/nosuch after 2 s: X-Cache HIT, Age 0
+  health/service/nosuch after 0 s: X-Cache MISS, Age None
+  health/service/nosuch after 3 s: X-Cache HIT, Age 0
+  health/service/nosuch after 2 s: X-Cache HIT, Age 0
+  query/q/execute after 0 s: X-Cache HIT, Age above 0
+  query/q/execute after 3 s: X-Cache HIT, Age above 0
+  query/q/execute after 2 s: X-Cache HIT, Age above 0
+== leader: blocking reads, wait=1s
+  health/service/web?index=1&wait=1s, same index                             200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web?index=CURRENT&wait=1s, same index                       200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web?index=CURRENT&wait=1s&stale, same index                 200 after 1.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web?index=CURRENT&wait=1s&cached, same index                200 after 1.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/none?index=1&wait=1s, same index                            200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/none?index=CURRENT&wait=1s, same index                      200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/none?index=CURRENT&wait=1s&stale, same index                200 after 1.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/none?index=CURRENT&wait=1s&cached, same index               200 after 1.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/connect/web?index=1&wait=1s, same index                             200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/connect/web?index=CURRENT&wait=1s, same index                       200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/connect/web?index=CURRENT&wait=1s&stale, same index                 200 after 1.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/connect/web?index=CURRENT&wait=1s&cached, same index                200 after 1.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/checks/web?index=1&wait=1s, same index                              200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/checks/web?index=CURRENT&wait=1s, same index                        200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/checks/web?index=CURRENT&wait=1s&stale, same index                  200 after 1.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/checks/web?index=CURRENT&wait=1s&cached, same index                 200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/service/web?index=1&wait=1s, same index                            200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/service/web?index=CURRENT&wait=1s, same index                      200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/service/web?index=CURRENT&wait=1s&stale, same index                200 after 1.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/service/web?index=CURRENT&wait=1s&cached, same index               200 after 1.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  kv/a?index=1&wait=1s, same index                                           200 after 0.0 s | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  kv/a?index=CURRENT&wait=1s, same index                                     200 after 1.0 s | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  kv/a?index=CURRENT&wait=1s&stale, same index                               200 after 1.0 s | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  kv/a?index=CURRENT&wait=1s&cached, same index                              200 after 1.0 s | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== leader: whole answers
+--- catalog/services
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 22
+    body 22: '{"consul":[],"web":[]}'
+--- catalog/services?cached
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 22
+    body 22: '{"consul":[],"web":[]}'
+--- health/service/web?cached
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: streaming
+    Content-Length: 641
+    body 641: '[{"Node":{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"web","Service":"web","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"n","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},... (635 chars)'
+--- kv/a
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 86
+    body 86: '[{"LockIndex":N,"Key":"a","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}]'
+--- session/list
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 212
+    body 212: '[{"ID":"<uuid>","Name":"","Node":"server-1","LockDelay":15000000000,"Behavior":"release","TTL":"","NodeChecks":["serfHealth"],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- query/q/execute?cached
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 875
+    body 875: '{"Service":"web","Nodes":[{"Node":{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"web","Service":"web","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"n","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":null,"Type":"","Interval":"","Timeout":"","Ex... (869 chars)'
+== follower /v1/catalog/datacenters
+  default                                                                    200 | 
+  cached                                                                     200 | X-Cache: MISS
+  cached                                                                     200 | Age: 0; X-Cache: HIT
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT
+== follower /v1/catalog/nodes
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+== follower /v1/catalog/services
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+== follower /v1/catalog/service/web
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+== follower /v1/catalog/node/n
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/catalog/node-services/n
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/health/node/n
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/health/checks/web
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/health/service/web
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  cached                                                                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+== follower /v1/health/state/any
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/kv/a
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/kv/?recurse
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/kv/?keys
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/session/list
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/session/info/SID
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/session/node/n
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/coordinate/nodes
+  default                                                                    200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/coordinate/datacenters
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== follower /v1/query
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/query/QID
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/query/q/execute
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+== follower /v1/query/q/explain
+  default                                                                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached                                                                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  stale                                                                      200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  consistent                                                                 200 | X-Consul-Effective-Consistency: consistent; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  cached&stale                                                               200 | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower /v1/operator/raft/configuration
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== follower /v1/operator/autopilot/configuration
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== follower /v1/operator/autopilot/health
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== follower /v1/status/leader
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== follower /v1/agent/members
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== follower /v1/agent/self
+  default                                                                    200 | 
+  cached                                                                     200 | 
+  cached                                                                     200 | 
+  stale                                                                      200 | 
+  consistent                                                                 200 | 
+  cached&stale                                                               200 | 
+== follower: Cache-Control on /v1/health/service/web and /v1/catalog/services
+  health/service/web, Cache-Control: max-age=60, no ?cached                  200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: max-age=60, ?cached                     200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: max-age=0, no ?cached                   200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: max-age=0, ?cached                      200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: no-cache, no ?cached                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: no-cache, ?cached                       200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: must-revalidate, no ?cached             200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: must-revalidate, ?cached                200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: stale-if-error=60, no ?cached           200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/service/web, Cache-Control: stale-if-error=60, ?cached              200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web, Cache-Control: max-age=abc, no ?cached                 400 | 
+  health/service/web, Cache-Control: max-age=abc, ?cached                    400 | 
+  catalog/services, Cache-Control: max-age=60, no ?cached                    200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: max-age=60, ?cached                       200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: max-age=0, no ?cached                     200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: max-age=0, ?cached                        200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: no-cache, no ?cached                      200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: no-cache, ?cached                         200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: must-revalidate, no ?cached               200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: must-revalidate, ?cached                  200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: stale-if-error=60, no ?cached             200 | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: stale-if-error=60, ?cached                200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  catalog/services, Cache-Control: max-age=abc, no ?cached                   400 | 
+  catalog/services, Cache-Control: max-age=abc, ?cached                      400 | 
+--- Cache-Control: max-age=abc
+    HTTP/1.1 400 Bad Request
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 29
+    Content-Type: text/plain; charset=utf-8
+    body 29: 'Invalid Cache-Control header.'
+  Cache-Control: max-age=: 400 'Invalid Cache-Control header.'
+  Cache-Control: max-age: 200 '{"consul":[],"web":[]}'
+  Cache-Control: max-age=-1: 200 '{"consul":[],"web":[]}'
+  Cache-Control: max-age=1s: 400 'Invalid Cache-Control header.'
+  Cache-Control: max-age=60, no-cache: 200 '{"consul":[],"web":[]}'
+  Cache-Control: x-unknown: 200 '{"consul":[],"web":[]}'
+  Cache-Control: stale-if-error=abc: 400 'Invalid Cache-Control header.'
+  Cache-Control: MAX-AGE=abc: 400 'Invalid Cache-Control header.'
+== follower: Age grows; ?cached twice, 3 s apart
+  catalog/services?cached                                                    200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  catalog/services?cached                                                    200 | Age: 0; X-Cache: HIT; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+== follower: Age, ?cached with nothing but the wait between two reads of an unused route
+  catalog/service/nosuch after 0 s: X-Cache MISS, Age None
+  catalog/service/nosuch after 3 s: X-Cache HIT, Age 0
+  catalog/service/nosuch after 2 s: X-Cache HIT, Age 0
+  health/service/nosuch after 0 s: X-Cache MISS, Age None
+  health/service/nosuch after 3 s: X-Cache HIT, Age 0
+  health/service/nosuch after 2 s: X-Cache HIT, Age 0
+  query/q/execute after 0 s: X-Cache HIT, Age above 0
+  query/q/execute after 3 s: X-Cache HIT, Age above 0
+  query/q/execute after 2 s: X-Cache HIT, Age above 0
+== follower: blocking reads, wait=1s
+  health/service/web?index=1&wait=1s, same index                             200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web?index=CURRENT&wait=1s, same index                       200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web?index=CURRENT&wait=1s&stale, same index                 200 after 1.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/web?index=CURRENT&wait=1s&cached, same index                200 after 1.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/none?index=1&wait=1s, same index                            200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/none?index=CURRENT&wait=1s, same index                      200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/none?index=CURRENT&wait=1s&stale, same index                200 after 1.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/service/none?index=CURRENT&wait=1s&cached, same index               200 after 1.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/connect/web?index=1&wait=1s, same index                             200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/connect/web?index=CURRENT&wait=1s, same index                       200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/connect/web?index=CURRENT&wait=1s&stale, same index                 200 after 1.0 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/connect/web?index=CURRENT&wait=1s&cached, same index                200 after 1.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: false; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: streaming
+  health/checks/web?index=1&wait=1s, same index                              200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/checks/web?index=CURRENT&wait=1s, same index                        200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  health/checks/web?index=CURRENT&wait=1s&stale, same index                  200 after 1.1 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  health/checks/web?index=CURRENT&wait=1s&cached, same index                 200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/service/web?index=1&wait=1s, same index                            200 after 0.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/service/web?index=CURRENT&wait=1s, same index                      200 after 1.0 s | X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  catalog/service/web?index=CURRENT&wait=1s&stale, same index                200 after 1.1 s | X-Consul-Effective-Consistency: stale; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  catalog/service/web?index=CURRENT&wait=1s&cached, same index               200 after 1.0 s | X-Cache: MISS; X-Consul-Effective-Consistency: leader; X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  kv/a?index=1&wait=1s, same index                                           200 after 0.0 s | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  kv/a?index=CURRENT&wait=1s, same index                                     200 after 1.0 s | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+  kv/a?index=CURRENT&wait=1s&stale, same index                               200 after 1.0 s | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: N; X-Consul-Query-Backend: blocking-query
+  kv/a?index=CURRENT&wait=1s&cached, same index                              200 after 1.1 s | X-Consul-Index: N; X-Consul-Knownleader: true; X-Consul-Lastcontact: 0; X-Consul-Query-Backend: blocking-query
+== follower: whole answers
+--- catalog/services
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 22
+    body 22: '{"consul":[],"web":[]}'
+--- catalog/services?cached
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: N
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 22
+    body 22: '{"consul":[],"web":[]}'
+--- health/service/web?cached
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: streaming
+    Content-Length: 641
+    body 641: '[{"Node":{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"web","Service":"web","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"n","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},... (635 chars)'
+--- kv/a
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 86
+    body 86: '[{"LockIndex":N,"Key":"a","Flags":0,"Value":"dg==","CreateIndex":N,"ModifyIndex":N}]'
+--- session/list
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 212
+    body 212: '[{"ID":"<uuid>","Name":"","Node":"server-1","LockDelay":15000000000,"Behavior":"release","TTL":"","NodeChecks":["serfHealth"],"ServiceChecks":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- query/q/execute?cached
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: N
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 881
+    body 881: '{"Service":"web","Nodes":[{"Node":{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"web","Service":"web","Tags":null,"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"n","CheckID":"c","Name":"c","Status":"passing","Notes":"","Output":"","ServiceID":"web","ServiceName":"web","ServiceTags":null,"Type":"","Interval":"","Timeout":"","Ex... (875 chars)'
