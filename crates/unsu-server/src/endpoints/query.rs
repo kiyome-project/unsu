@@ -85,6 +85,9 @@ fn queries_reply(
 /// M4c-Q136).
 // Security review F13: the instance's tags are hashed once, so the cost is linear in both lists.
 fn tags_match(tags: &IndexSet<&str>, service: &NodeService) -> bool {
+    if tags.is_empty() {
+        return true;
+    }
     let have = distinct(service.tags.iter().flatten());
     tags.iter().all(|t| match t.strip_prefix('!') {
         Some(absent) => !have.contains(absent),
