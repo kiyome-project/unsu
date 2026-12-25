@@ -581,12 +581,26 @@ impl Server {
         max_query_time: i64,
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64),
     ) -> (T, QueryMeta) {
+        self.read_until(min_index, max_query_time, |s, set| {
+            let (answer, index) = run(s, set);
+            (answer, index, false)
+        })
+        .await
+    }
+
+    /// [`read`](Self::read) of a `run` that also says whether to answer at once.
+    async fn read_until<T>(
+        &self,
+        min_index: u64,
+        max_query_time: i64,
+        mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64, bool),
+    ) -> (T, QueryMeta) {
         let wait = wait_time(max_query_time, &*self.0.rng);
         // ruling: M4c-Q57 (amended): at least 1, as a fresh cluster shows (http-api.md
         // §3.4.2), so a read blocked on a table never written waits instead of spinning.
         let at_least_1 = |s: &Snapshot, set: &mut WatchSet<Table>| {
-            let (answer, index) = run(s, set);
-            (answer, index.max(1))
+            let (answer, index, now) = run(s, set);
+            (answer, index.max(1), now)
         };
         let (answer, index) = {
             let _blocking = Counted::new(&self.0.blocking_reads);
@@ -608,11 +622,10 @@ impl Server {
         mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (Result<T, ErrorReply>, u64),
     ) -> Result<(T, QueryMeta), ErrorReply> {
         let (answer, meta) = self
-            .read(min_index, max_query_time, |s, set| {
+            .read_until(min_index, max_query_time, |s, set| {
                 let (answer, index) = run(s, set);
-                // Above any `MinQueryIndex`; an error reply carries no query meta.
-                let index = if answer.is_err() { u64::MAX } else { index };
-                (answer, index)
+                let failed = answer.is_err();
+                (answer, index, failed)
             })
             .await;
         Ok((answer?, meta))

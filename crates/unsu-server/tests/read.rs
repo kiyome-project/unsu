@@ -21,6 +21,7 @@ use unsu_state::{KvRead as _, Table};
 use unsu_structs::{
     DCSpecificRequest, DirEntry, IndexedDirEntries, IndexedKeyList, IndexedSessions, KVSRequest,
     KeyListRequest, KeyRequest, NodeSpecificRequest, QueryMeta, SessionSpecificRequest,
+    TombstoneRequest,
 };
 
 /// "At once": within this of the send, on a pool already used.
@@ -175,6 +176,122 @@ fn blocking_call_wakes_on_its_table_only() {
         );
         assert_eq!(before, 1);
         assert_eq!(index, s.reader().snapshot().index());
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// A blocking `KVS.List` of `p/` on host `i`, waiting 30 s on index `min`: its index and how long
+/// it took.
+fn blocked_list(i: usize, min: u64, allow_stale: bool) -> tokio::task::JoinHandle<(u64, Duration)> {
+    let body = enc(&KeyRequest {
+        key: "p/".into(),
+        min_query_index: min,
+        max_query_time: nanos(Duration::from_secs(30)),
+        allow_stale,
+        ..KeyRequest::default()
+    });
+    tokio::spawn(async move {
+        let start = Instant::now();
+        let reply = rpc(&addr(i), "KVS.List", &body).await.unwrap();
+        (de::<QueryMeta>(&reply).index, start.elapsed())
+    })
+}
+
+// req: WIRE-004
+#[test]
+fn a_rerun_that_reports_the_first_index_keeps_waiting() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let mine = c.propose(&c.all(), kv_set("p/a", b"1".to_vec())).await?;
+        c.converged(&c.all()).await?;
+        let f = c.all().into_iter().find(|i| *i != leader).unwrap();
+        // The client saw an index that this follower has not reached.
+        let read = blocked_list(f, mine.index + 2, true);
+        let s = c.server(f).unwrap();
+        support::wait_until("the read to block", || s.blocking_reads() == 1).await?;
+        // ruling: M4c-Q148 (tightened): another key wakes it, but its own index stays.
+        c.propose(&c.all(), kv_set("x", b"1".to_vec())).await?;
+        c.converged(&c.all()).await?;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!read.is_finished(), "{:?}", read.await?);
+        let mut last = mine.index;
+        while last <= mine.index + 2 {
+            let set = kv_set("p/a", last.to_be_bytes().to_vec());
+            last = c.propose(&c.all(), set).await?.index;
+        }
+        let (index, took) = read.await?;
+        assert_eq!(index, last);
+        assert!(took < Duration::from_secs(3), "{took:?}");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, KV-001
+#[test]
+fn a_prefix_read_started_after_a_reap_keeps_waiting() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c, vec![kv_set("p/b", b"1".to_vec())]).await?;
+        let live = c.propose(&[1], kv_set("p/a", b"1".to_vec())).await?.index;
+        let delete = enc(&KVSRequest {
+            op: "delete".into(),
+            dir_ent: DirEntry {
+                key: "p/b".into(),
+                ..DirEntry::default()
+            },
+            ..KVSRequest::default()
+        });
+        let deleted = c.propose(&[1], support::raw(2, &delete)).await?.index;
+        let s = c.server(1).unwrap();
+        // http-api.md §3.4.2: the tombstone counts, until the reap.
+        let before = blocked_list(1, deleted, false);
+        support::wait_until("the first read to block", || s.blocking_reads() == 1).await?;
+        let reap = enc(&TombstoneRequest {
+            op: "reap".into(),
+            reap_index: deleted,
+            ..TombstoneRequest::default()
+        });
+        c.propose(&[1], support::raw(5, &reap)).await?;
+        let after = blocked_list(1, deleted, false);
+        support::wait_until("both reads to block", || s.blocking_reads() == 2).await?;
+        // ruling: M4c-Q148 (tightened): the next write wakes both. The index fell for the first
+        // read only; the second one began with the lower one.
+        c.propose(&[1], kv_set("x", b"1".to_vec())).await?;
+        let (index, took) = before.await?;
+        assert_eq!(index, live);
+        assert!(took < Duration::from_secs(1), "{took:?}");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!after.is_finished(), "{:?}", after.await?);
+        after.abort();
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-004, CAT-003
+#[test]
+fn a_failing_filter_answers_at_once_at_the_highest_index() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    sim.client("test", async move {
+        up(&c, vec![register("n1")]).await?;
+        // ruling: M4c-Q126: `matches` on a number fails on the first node.
+        let body = enc(&DCSpecificRequest {
+            filter: "CreateIndex matches \"1\"".into(),
+            min_query_index: u64::MAX,
+            max_query_time: nanos(Duration::from_secs(4)),
+            ..DCSpecificRequest::default()
+        });
+        let start = Instant::now();
+        let failed = rpc(&addr(1), "Catalog.ListNodes", &body).await;
+        assert!(failed.is_err(), "{failed:?}");
+        assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
         Ok(())
     });
     sim.run().unwrap();

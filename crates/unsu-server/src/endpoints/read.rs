@@ -42,10 +42,12 @@ fn clamped(max_query_time: i64) -> u64 {
 }
 
 /// Runs `run` on the latest snapshot and answers when the index it reports is above
-/// `min_index`, at once for `min_index` 0, or when `wait` has passed. Between runs it waits
-/// for a change to what `run` put in the watch set (ruling M4c-Q58). A rerun after a wake that
-/// reports an index below `min_index` answers at once: what it watched went away, as a
-/// deregistered node reports 1 (`http-api.md` §4.3; ruling M4c-Q148).
+/// `min_index`, at once for `min_index` 0 or when `run` says so with its flag, or when `wait` has
+/// passed. Between runs it waits for a change to what `run` put in the watch set (ruling
+/// M4c-Q58). A rerun after a wake that reports an index below the first run's answers at once:
+/// what it watched went away, as a deregistered node reports 1 (`http-api.md` §4.3; ruling
+/// M4c-Q148). A first run below `min_index` is only a state behind the client's, as on a lagging
+/// follower.
 ///
 /// A restore wakes it with the answer it had (`http-api.md` §3.4.3 run R).
 ///
@@ -55,15 +57,16 @@ pub(crate) async fn block<T>(
     reader: &Reader,
     min_index: u64,
     wait: Duration,
-    mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64),
+    mut run: impl FnMut(&Snapshot, &mut WatchSet<Table>) -> (T, u64, bool),
 ) -> (T, u64) {
     let deadline = tokio::time::Instant::now() + wait;
     let mut set = WatchSet::new();
     let snapshot = reader.snapshot();
     let mut answer = run(&snapshot, &mut set);
+    let first = answer.1;
     let (mut index, restored_at) = (snapshot.index(), snapshot.restored_at());
     drop(snapshot);
-    while min_index > 0 && answer.1 <= min_index {
+    while min_index > 0 && !answer.2 && answer.1 <= min_index {
         let changed = reader.watch(&set, index);
         if tokio::time::timeout_at(deadline, changed).await.is_err() {
             break;
@@ -76,11 +79,11 @@ pub(crate) async fn block<T>(
         answer = run(&snapshot, &mut set);
         index = snapshot.index();
         // ruling: M4c-Q148
-        if answer.1 < min_index {
+        if answer.1 < first {
             break;
         }
     }
-    answer
+    (answer.0, answer.1)
 }
 
 /// The query meta of a read reply (ruling M4c-Q57): `Backend` 0, `NotModified` false and
@@ -240,10 +243,11 @@ mod tests {
     }
 
     /// A `kv_list("r/")` read: its keys and index, watching table `Kvs`.
-    fn list(s: &Snapshot, set: &mut WatchSet<Table>) -> (Vec<String>, u64) {
+    fn list(s: &Snapshot, set: &mut WatchSet<Table>) -> (Vec<String>, u64, bool) {
         set.table(Table::Kvs);
         let (entries, index) = s.kv_list("r/");
-        (entries.iter().map(|e| e.key.clone()).collect(), index)
+        let keys = entries.iter().map(|e| e.key.clone()).collect();
+        (keys, index, false)
     }
 
     // req: WIRE-004
@@ -293,7 +297,7 @@ mod tests {
         let blocked = tokio::spawn(async move {
             block(&reader, 296, Duration::from_secs(30), |s, set| {
                 set.table(Table::Sessions);
-                ((), s.index())
+                ((), s.index(), false)
             })
             .await
         });
