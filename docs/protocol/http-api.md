@@ -791,7 +791,7 @@ The warnings, each logged by `agent` and once more by `agent.auto_config`: `The 
 | `flags=` or `cas=` empty, `abc`, `-1` | 500 `strconv.ParseUint: parsing "": invalid syntax` |
 | above 2^64 | the same with `value out of range` |
 | `acquire=` or `release=` empty | 500 `raft apply failed: missing session` |
-| two of `cas`, `acquire`, `release`; `recurse` with `cas` on `DELETE` | 400 `Conflicting flags: acquire=&release=` (the query string as sent) and a newline |
+| two of `cas`, `acquire`, `release`; `recurse` with `cas` on `DELETE` | 400 `Conflicting flags: acquire=&release=` (the parameters sorted by name, each with a `=`: `?recurse&cas=1` reads `cas=1&recurse=`) and a newline |
 | `DELETE /v1/kv/` without `recurse` | 400 `Missing key name` |
 
 What the write routes check of the parameters of a read, and in which order: 9.18.
