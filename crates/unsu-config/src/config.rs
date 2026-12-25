@@ -700,6 +700,26 @@ pub(crate) fn build(
             check_tls_min_version(key, v, warnings)?;
         }
     }
+    // ruling: M5-Q34. One of the two would win without a word, a `false` over a `true` too.
+    for (old, new) in [
+        ("verify_incoming", "tls.defaults.verify_incoming"),
+        ("verify_outgoing", "tls.defaults.verify_outgoing"),
+        (
+            "verify_server_hostname",
+            "tls.defaults.verify_server_hostname",
+        ),
+        ("verify_incoming_rpc", "tls.internal_rpc.verify_incoming"),
+        ("verify_incoming_https", "tls.https.verify_incoming"),
+    ] {
+        if let (Some(a), Some(b)) = (t.bool(old), t.bool(new))
+            && a != b
+        {
+            // unsu text
+            return Err(ConfigError::Invalid(format!(
+                "{old} = {a} contradicts {new} = {b}: remove {old}, which is deprecated"
+            )));
+        }
+    }
     let defaults = t.tls("defaults", &top);
     let mut rpc_fallback = defaults.clone();
     if let Some(v) = t.bool("verify_incoming_rpc") {

@@ -658,3 +658,75 @@ fn compat_mode_is_off_by_default() {
     let c = load(&server_hcl("compat_mode = true")).unwrap().config;
     assert!(c.compat_mode);
 }
+
+/// The HCL that sets the dotted `key` to `value`.
+fn nested(key: &str, value: bool) -> String {
+    let mut parts = key.rsplit('.');
+    let last = format!("{} = {value}", parts.next().unwrap());
+    parts.fold(last, |inner, block| format!("{block} {{\n{inner}\n}}"))
+}
+
+// req: AGT-001, SEC-010
+#[test]
+fn contradicting_verify_keys_refuse_the_start() {
+    // ruling: M5-Q34
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.hcl");
+    for (old, new) in [
+        ("verify_incoming", "tls.defaults.verify_incoming"),
+        ("verify_outgoing", "tls.defaults.verify_outgoing"),
+        (
+            "verify_server_hostname",
+            "tls.defaults.verify_server_hostname",
+        ),
+        ("verify_incoming_rpc", "tls.internal_rpc.verify_incoming"),
+        ("verify_incoming_https", "tls.https.verify_incoming"),
+    ] {
+        for value in [true, false] {
+            let want = format!(
+                "{old} = {value} contradicts {new} = {}: remove {old}, which is deprecated",
+                !value
+            );
+            let both = |other| format!("{}\n{}", nested(old, value), nested(new, other));
+            assert_eq!(err(&server_hcl(&both(!value))), want);
+            load(&server_hcl(&both(value))).unwrap();
+            // From two sources, whichever is the stronger.
+            let (old, new) = (nested(old, value), nested(new, !value));
+            for (file, fragment) in [(&old, &new), (&new, &old)] {
+                std::fs::write(&path, file).unwrap();
+                let mut s = server_hcl(fragment);
+                s.sources.insert(0, Source::File(path.clone()));
+                assert_eq!(err(&s), want);
+            }
+        }
+    }
+}
+
+// req: AGT-001
+#[test]
+fn an_exception_for_one_port_is_no_contradiction() {
+    // ruling: M5-Q34
+    for general in ["verify_incoming", "tls.defaults.verify_incoming"] {
+        for (rpc, https) in [
+            ("verify_incoming_rpc", "verify_incoming_https"),
+            (
+                "tls.internal_rpc.verify_incoming",
+                "tls.https.verify_incoming",
+            ),
+        ] {
+            for value in [true, false] {
+                let tls = |special: &str| {
+                    let mut s = server_hcl(&nested(general, value));
+                    s.sources.push(Source::Hcl(nested(special, !value)));
+                    load(&s).unwrap().config.tls
+                };
+                let t = tls(https);
+                assert_eq!(t.https.verify_incoming, !value, "{https}");
+                assert_eq!(t.internal_rpc.verify_incoming, value, "{https}");
+                let t = tls(rpc);
+                assert_eq!(t.internal_rpc.verify_incoming, !value, "{rpc}");
+                assert_eq!(t.https.verify_incoming, value, "{rpc}");
+            }
+        }
+    }
+}

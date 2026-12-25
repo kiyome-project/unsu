@@ -608,12 +608,6 @@ async fn tls_https_inherits_the_defaults() {
             assert!(e.unwrap_err().starts_with("server:"));
         }
     }
-    // The block's own key counts over the top-level one.
-    let c = https(&format!(
-        "verify_incoming_https = true\n{}",
-        pki.block("https", &key, "    verify_incoming = false")
-    ));
-    assert!(!c.tls.https.verify_incoming);
     // No client is asked for a certificate, whatever `verify_server_hostname` says.
     let stranger = Pki::new();
     let tls = https_pair(&https(&defaults), &pki);
