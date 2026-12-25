@@ -38,7 +38,8 @@ pub struct Host {
 }
 
 impl Host {
-    fn new(c: &support::Cluster, i: usize, hcl: &str) -> Self {
+    /// Host `i` of `c`, which runs with `hcl`.
+    pub fn new(c: &support::Cluster, i: usize, hcl: &str) -> Self {
         let server = c.server(i).unwrap();
         let api = Api::new(server.clone(), support::config(&c.dir(i), "", hcl));
         let app = router(api.clone());

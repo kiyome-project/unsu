@@ -395,7 +395,8 @@ impl Server {
 
     /// `KnownLeader` and `LastContact` in nanoseconds for a read answered here (ruling
     /// M4c-Q62): 0 on the leader, else the time since the last served `0x55` request, 0 before
-    /// any.
+    /// any. Before any it knows no leader either: openraft names the one it stored before the
+    /// restart (ruling M5-Q9).
     pub(crate) fn contact_meta(&self) -> (bool, i64) {
         let (known, leads) = {
             let m = self.0.raft.metrics();
@@ -411,6 +412,6 @@ impl Server {
             Some(t) if !leads => i64::try_from(t.elapsed().as_nanos()).unwrap_or(i64::MAX),
             _ => 0,
         };
-        (known, since)
+        (known && (leads || last.is_some()), since)
     }
 }

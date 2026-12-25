@@ -7,8 +7,8 @@ mod common;
 use std::time::Duration;
 
 use axum::http::{HeaderValue, Uri, header};
-use common::support::{kv_set, wait_until, within};
-use common::{Answer, Host, Three, blocked, get, on_host, on_three, register, request, send};
+use common::support::{host, isolate, kv_set, wait_until, within};
+use common::{Answer, DC, Host, Three, blocked, get, on_host, on_three, register, request, send};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
@@ -95,6 +95,77 @@ fn max_stale_falls_back_to_the_leader() {
     });
 }
 
+/// Waits until the server's Raft names no leader.
+async fn no_leader(host: &Host) {
+    let metrics = host.server.metrics();
+    let none = || metrics.borrow().current_leader.is_none();
+    wait_until("no leader", none).await.unwrap();
+}
+
+/// Runs `test` with a follower that started again from its snapshot, cut off from the others,
+/// which know `ext-2` since.
+fn on_restarted<T: Future<Output = ()> + 'static>(
+    hcl: &'static str,
+    test: impl FnOnce(Host) -> T + 'static,
+) {
+    let hcl = format!("raft_snapshot_threshold = 10\nraft_trailing_logs = 0\n{hcl}");
+    on_three(&hcl.clone(), async move |t| {
+        with_web(&t).await;
+        let [leader, behind, third] = t.numbers;
+        t.cluster.purge(&t.numbers).await.unwrap();
+        t.cluster.crash(behind);
+        wait_until("the stop", || t.cluster.server(behind).is_none())
+            .await
+            .unwrap();
+        register(&t.leader.server, web("ext-2")).await;
+        isolate(behind, &[leader, third]);
+        // The API runs on the host of the test, so what it forwards leaves from there.
+        for i in [leader, third] {
+            turmoil::partition("test", host(i));
+        }
+        t.cluster.restart(behind);
+        wait_until("the start", || t.cluster.server(behind).is_some())
+            .await
+            .unwrap();
+        test(Host::new(&t.cluster, behind, &format!("{DC}{hcl}"))).await;
+    });
+}
+
+/// A stale read without a bound: from the snapshot, by a server that knows no leader.
+async fn stale_without_a_leader(host: &Host) {
+    let a = ok(host, &format!("{NODES}?stale")).await;
+    assert_eq!((contact(&a), backend(&a).1), (0, "false"));
+    assert!(a.text().contains("ext-1") && !a.text().contains("ext-2"));
+}
+
+// req: API-006
+#[test]
+fn an_unknown_age_is_above_any_bound() {
+    // ruling: M5-Q9.
+    on_restarted("", async |host| {
+        // Raft still names the leader from before, so the second read is sent there.
+        stale_without_a_leader(&host).await;
+        let a = get(&host.app, &format!("{NODES}?stale&max_stale=1h")).await;
+        assert_eq!(a.status, 500, "{}", a.text());
+
+        no_leader(&host).await;
+        stale_without_a_leader(&host).await;
+        for path in [NODES, WEB] {
+            for bound in ["1ns", "1h"] {
+                let a = get(&host.app, &format!("{path}?stale&max_stale={bound}")).await;
+                assert_eq!((a.status.as_u16(), a.text()), (500, "No cluster leader"));
+            }
+        }
+    });
+    on_restarted("discovery_max_stale = \"1h\"\n", async |host| {
+        no_leader(&host).await;
+        for path in [NODES, WEB] {
+            let a = get(&host.app, path).await;
+            assert_eq!((a.status.as_u16(), a.text()), (500, "No cluster leader"));
+        }
+    });
+}
+
 // req: API-006
 #[test]
 fn discovery_max_stale_makes_reads_stale() {
@@ -146,6 +217,14 @@ fn health_service_says_streaming() {
             ] {
                 assert_eq!(backend(&ok(host, path).await), want, "{path}");
             }
+        }
+        // http-api.md §3.2: contact 0, also where the same read without `index` shows an age.
+        for query in ["index=1", "cached"] {
+            while contact(&ok(&t.follower, &format!("{WEB}?stale")).await) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let a = ok(&t.follower, &format!("{WEB}?stale&{query}")).await;
+            assert_eq!((consistency(&a), contact(&a)), ("stale", 0), "{query}");
         }
     });
 }
@@ -309,13 +388,7 @@ fn reads_without_a_leader() {
         drop(leader);
         cluster.crash(numbers[0]);
         cluster.crash(numbers[2]);
-        wait_until("the last server to know no leader", || {
-            let metrics = follower.server.metrics();
-            let leader = metrics.borrow().current_leader;
-            leader.is_none()
-        })
-        .await
-        .unwrap();
+        no_leader(&follower).await;
         let start = Instant::now();
         let a = get(&follower.app, NODES).await;
         assert_eq!((a.status.as_u16(), a.text()), (500, "No cluster leader"));
@@ -435,20 +508,25 @@ fn stopping_answers_blocked_reads() {
         with_web(&t).await;
         for host in [&t.leader, &t.follower] {
             let mut reads = Vec::new();
-            for path in [NODES, WEB] {
+            for (path, says) in [
+                (NODES, ("blocking-query", "true")),
+                // http-api.md §9.5.
+                (WEB, ("streaming", "false")),
+            ] {
                 let now = ok(host, path).await;
                 let path = format!("{path}?index={}&wait=30s", now.index());
                 let read = blocked(&host.app, &path, &t.leader.server).await;
-                reads.push((now, read));
+                reads.push((now, read, says));
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
-            assert!(reads.iter().all(|(_, read)| !read.is_finished()));
+            assert!(reads.iter().all(|(_, read, _)| !read.is_finished()));
             host.api.stopping().cancel();
             // ruling: M5-Q15; http-api.md §9.11.
-            for (now, read) in reads {
+            for (now, read, says) in reads {
                 let a = tokio::time::timeout(AT_ONCE, read).await.unwrap().unwrap();
                 assert_eq!((a.status.as_u16(), a.index()), (200, now.index()));
                 assert_eq!(a.body, now.body);
+                assert_eq!(backend(&a), says);
             }
         }
     });

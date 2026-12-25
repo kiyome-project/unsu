@@ -135,7 +135,10 @@ pub(crate) async fn read<T: Indexed>(
         first.await
     };
     let mut reply = first.map_err(|e| failed(kind, e))?;
-    if bound.is_some_and(|bound| reply.meta().last_contact > bound) {
+    let age = reply.meta();
+    // ruling: M5-Q9: without a leader since its start, a server does not know the age.
+    let unknown = age.last_contact == 0 && !age.known_leader;
+    if bound.is_some_and(|bound| unknown || age.last_contact > bound) {
         // Not kept beside the second one.
         drop(reply);
         // ruling: M5-Q9: the first has waited already.
@@ -150,9 +153,10 @@ pub(crate) async fn read<T: Indexed>(
     }
 
     let mut meta = reply.meta();
-    // http-api.md §9.5.
-    meta.known_leader &= !streams;
     let backend = if streams {
+        // http-api.md §3.2, §9.5.
+        meta.known_leader = false;
+        meta.last_contact = 0;
         "streaming"
     } else {
         "blocking-query"
