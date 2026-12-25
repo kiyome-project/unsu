@@ -91,3 +91,22 @@ fn a_definition_shows_its_durations_as_text() {
         assert_eq!(a.json(), want);
     });
 }
+
+// req: API-005, CAT-003
+#[test]
+fn a_definition_cannot_be_filtered_on() {
+    on_host("", async |host| {
+        with_checks(&host).await;
+        // http-api.md §9.17.
+        for (path, field) in [
+            ("/v1/health/node/ext-1", "Definition"),
+            ("/v1/health/service/web", "Checks.Definition"),
+        ] {
+            let a = get(&host.app, &format!("{path}?filter={field}.Interval==a")).await;
+            let want = format!(
+                "Failed to create boolean expression evaluator: Selector \"{field}\" is not valid"
+            );
+            assert_eq!((a.status.as_u16(), a.text()), (500, &*want), "{path}");
+        }
+    });
+}

@@ -41,7 +41,7 @@ fn selectors(expr: &Expr) -> Vec<&[String]> {
 /// Parses `filter` for items of type `T`; `None` for `""`. One over [`FILTER_MAX_BYTES`] is
 /// refused unread (ruling M4c-Q141). Every selector's first segment must
 /// be a wire key of `T`, checked here so that an empty result refuses it too (ruling
-/// M4c-Q126).
+/// M4c-Q126). The definition of a check is refused as well.
 ///
 /// # Errors
 /// The refusal of rpc.md §9.17 s.
@@ -57,9 +57,16 @@ pub(super) fn compile<T: DeserializeOwned>(filter: &str) -> Result<Option<Filter
     }
     let parsed = kiyome_bexpr::parse(filter).map_err(|e| refusal(&e))?;
     let fields = kiyome_bexpr::fields_of::<T>();
-    let unknown = selectors(parsed.expr())
-        .into_iter()
-        .find(|s| s.first().is_none_or(|f| !fields.contains(&f.as_str())));
+    let unknown = selectors(parsed.expr()).into_iter().find_map(|s| {
+        let path: Vec<&str> = s.iter().map(String::as_str).collect();
+        match *path {
+            // http-api.md §9.17: whatever follows, the refusal names no more.
+            ["Definition", ..] => s.get(..1),
+            ["Checks", "Definition", ..] => s.get(..2),
+            [first, ..] if fields.contains(&first) => None,
+            _ => Some(s),
+        }
+    });
     if let Some(s) = unknown {
         return Err(refusal(&FilterError::UnknownField(s.to_vec())));
     }
@@ -82,7 +89,7 @@ pub(super) fn keep<T: Serialize>(filter: Option<&Filter>, item: &T) -> Result<bo
 
 #[cfg(test)]
 mod tests {
-    use unsu_structs::Node;
+    use unsu_structs::{CheckServiceNode, HealthCheck, Node};
 
     use super::*;
 
@@ -91,6 +98,34 @@ mod tests {
             node: name.into(),
             ..Node::default()
         }
+    }
+
+    // req: CAT-003
+    #[test]
+    fn a_definition_cannot_be_filtered_on() {
+        fn text<T: DeserializeOwned>(filter: &str) -> Option<String> {
+            compile::<T>(filter).err().map(|e| e.text)
+        }
+        // http-api.md §9.17.
+        let refused =
+            |selector: &str| Some(format!("{EVALUATOR}Selector \"{selector}\" is not valid"));
+        for filter in [
+            "Definition.Interval == \"10s\"",
+            "Definition.Nope == 1",
+            "Definition is empty",
+            "Name == c and not Definition.TTL == 1",
+        ] {
+            assert_eq!(text::<HealthCheck>(filter), refused("Definition"));
+        }
+        for filter in ["Checks.Definition.HTTP == x", "Checks.Definition is empty"] {
+            assert_eq!(
+                text::<CheckServiceNode>(filter),
+                refused("Checks.Definition")
+            );
+        }
+        // The fields of the check itself.
+        assert_eq!(text::<HealthCheck>("Interval == \"10s\""), None);
+        assert_eq!(text::<CheckServiceNode>("Checks.Interval == \"10s\""), None);
     }
 
     // req: CAT-003
