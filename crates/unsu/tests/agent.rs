@@ -14,6 +14,7 @@
 mod support;
 
 use std::fs;
+use std::net::TcpStream;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -21,6 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kiyome_rpc::{Pool, PoolConfig, Preamble, TokioNet};
+use nix::sys::resource::{Resource, getrlimit, setrlimit};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use support::port;
@@ -297,6 +299,44 @@ fn dev_agent_starts_leads_and_serves_rpc() {
     // openraft's WARN lines mean something (ruling M4d-Q120).
     assert!(!log.contains("Double call"), "{log}");
     assert_eq!(entries(tmp.path()), [""; 0].map(std::path::PathBuf::from));
+}
+
+// req: ARC-6
+#[test]
+fn the_agent_raises_its_limit_of_open_files() {
+    let nofile = Resource::RLIMIT_NOFILE;
+    let (_, hard) = getrlimit(nofile).unwrap();
+    // The agent inherits it.
+    setrlimit(nofile, 256, hard).unwrap();
+    let tmp = tmp();
+    let agent = Agent::start(&["-dev"], tmp.path());
+    let limits = fs::read_to_string(format!("/proc/{}/limits", agent.child.id())).unwrap();
+    let line = limits.lines().find(|l| l.starts_with("Max open files"));
+    let hard = hard.to_string();
+    let found: Vec<_> = line.unwrap().split_whitespace().skip(3).take(2).collect();
+    assert_eq!(found, [&hard, &hard]);
+}
+
+// req: ARC-6
+#[test]
+fn the_first_connection_that_cannot_be_accepted_is_a_warning() {
+    // For the agent: a few more than it needs by itself.
+    setrlimit(Resource::RLIMIT_NOFILE, 64, 64).unwrap();
+    let tmp = tmp();
+    let agent = Agent::start(&["-dev", "-log-level=debug"], tmp.path());
+    agent.wait_leader();
+    let conns: Vec<_> = (0..50)
+        .map_while(|_| TcpStream::connect(agent.rpc_addr()).ok())
+        .collect();
+    assert!(conns.len() > 40, "{}", conns.len());
+    let lines = |text: &str| agent.log().matches(text).count();
+    wait_until("further errors", BOUND, || lines("Accept(") >= 3);
+    assert_eq!(lines("cannot accept a connection"), 1, "{}", agent.log());
+    assert!(
+        agent
+            .log()
+            .contains(" WARN unsu_server::listen: cannot accept")
+    );
 }
 
 // req: RFT-001, RFT-003, CLI-002

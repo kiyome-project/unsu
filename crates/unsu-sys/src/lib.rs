@@ -7,6 +7,7 @@ use std::os::fd::AsFd;
 
 use nix::ifaddrs::{InterfaceAddress, getifaddrs};
 use nix::net::if_::InterfaceFlags;
+use nix::sys::resource::{Resource, getrlimit, setrlimit};
 use nix::sys::socket::{setsockopt, sockopt};
 
 /// The private IPv4 addresses of this host's interfaces that are up (`IFF_UP`, so also one
@@ -25,6 +26,15 @@ pub fn private_ipv4() -> io::Result<Vec<Ipv4Addr>> {
 /// When the system refuses.
 pub fn receive_buffer(socket: &impl AsFd, bytes: usize) -> io::Result<()> {
     Ok(setsockopt(socket, sockopt::RcvBuf, &bytes)?)
+}
+
+/// Raises this process's limit of open files, sockets included, to the most it may have.
+///
+/// # Errors
+/// When the system refuses.
+pub fn raise_open_files() -> io::Result<()> {
+    let (_, hard) = getrlimit(Resource::RLIMIT_NOFILE)?;
+    Ok(setrlimit(Resource::RLIMIT_NOFILE, hard, hard)?)
 }
 
 /// The IPv4 address `i` stands for, if any, and whether its interface is up.
@@ -98,6 +108,18 @@ mod tests {
             receive_buffer(&socket, bytes).unwrap();
             // Linux doubles it for its own bookkeeping.
             assert_eq!(getsockopt(&socket, sockopt::RcvBuf).unwrap(), 2 * bytes);
+        }
+    }
+
+    // req: ARC-6
+    #[test]
+    fn the_limit_of_open_files_is_raised_to_the_hard_one() {
+        let nofile = Resource::RLIMIT_NOFILE;
+        let (_, hard) = getrlimit(nofile).unwrap();
+        for soft in [hard / 2, hard] {
+            setrlimit(nofile, soft, hard).unwrap();
+            raise_open_files().unwrap();
+            assert_eq!(getrlimit(nofile).unwrap(), (hard, hard));
         }
     }
 

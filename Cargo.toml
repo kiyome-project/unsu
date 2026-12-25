@@ -57,8 +57,9 @@ regex-syntax = "=0.8.12"
 serde = { version = "1.0.230", features = ["derive"] }
 # kiyome-snapshot's hash
 sha2 = "0.11.3"
-# unsu-sys: interface addresses, with the flag that says whether the interface is up; SO_RCVBUF
-nix = { version = "0.32.0", features = ["net"] }
+# unsu-sys: interface addresses, with the flag that says whether the interface is up; SO_RCVBUF;
+# RLIMIT_NOFILE
+nix = { version = "0.32.0", features = ["net", "resource"] }
 thiserror = "2.0.21"
 uuid = { version = "1.28.0", features = ["v4"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std"] }

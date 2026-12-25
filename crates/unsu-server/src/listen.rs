@@ -61,8 +61,9 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
     }
 }
 
-/// Logs the connections of one listener. The first Go Raft connection it refuses is a WARN; the
-/// others are DEBUG lines, as a Go leader comes back every 2.5 s, and any host can open one.
+/// Logs the connections of one listener. The first Go Raft connection it refuses is a WARN, and so
+/// is the first accept error; the others are DEBUG lines, as a Go leader comes back every 2.5 s, any
+/// host can open a connection, and an accept that fails is tried again every second.
 pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
     const GO_RAFT: [&str; 4] = [
         GO_RAFT_REASON_0X01,
@@ -71,7 +72,12 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
         GO_RAFT_REASON_ALPN_FORWARDING,
     ];
     let warned = AtomicBool::new(false);
+    let failed = AtomicBool::new(false);
     move |report| match (&report.closed, report.peer) {
+        (Some(Closed::Accept(e)), _) if !failed.swap(true, Ordering::Relaxed) => {
+            // unsu text
+            tracing::warn!("cannot accept a connection (further errors are logged at debug): {e}");
+        }
         (Some(Closed::Refused(reason)), Some(peer))
             if GO_RAFT.contains(reason) && !warned.swap(true, Ordering::Relaxed) =>
         {

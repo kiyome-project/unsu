@@ -533,6 +533,10 @@ impl Agent {
     /// Listens on the server's ports, then starts it. An error leaves nothing running.
     pub(crate) async fn start(loaded: Loaded, env: Env) -> anyhow::Result<Self> {
         report(&loaded);
+        // Each client connection holds a file, and Raft and gossip need some, too.
+        if let Err(e) = unsu_sys::raise_open_files() {
+            warn!("cannot raise the soft limit of open files to the hard one: {e}");
+        }
         let config = Arc::new(loaded.config);
         let dir = config.data_dir.as_deref();
         let mut opts = NodeOptions::from_config(Arc::clone(&config), &**env.ids())
