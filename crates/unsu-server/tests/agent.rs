@@ -17,8 +17,9 @@ use std::time::Duration;
 use kiyome_gossip::MemberStatus;
 use kiyome_rpc::CallError;
 use support::{
-    Cluster, NodeOpts, Result, addr, archive_with, enc, heal, host, isolate, kv_set, node_uuid,
-    rpc, sim, snapshot_call, snapshot_header, transfer_leader, wait_until, within,
+    Cluster, NodeOpts, Result, addr, archive_with, enc, heal, host, isolate, kv_set,
+    longest_default_read, node_uuid, rpc, sim, snapshot_call, snapshot_header, transfer_leader,
+    wait_until, within,
 };
 use tokio::time::Instant;
 use tracing::Level;
@@ -607,15 +608,43 @@ fn a_leaving_leader_answers_as_a_server_without_one() -> Result {
 
 // req: RFT-004, WIRE-004
 #[test]
-fn a_leaving_leader_without_its_quorum_is_none() -> Result {
+fn a_leave_does_not_hold_default_reads() -> Result {
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(
+        &mut sim,
+        &NodeOpts {
+            performance: "raft_multiplier = 5".into(),
+            ..nodes(3)
+        },
+    );
+    sim.client("test", async move {
+        let (l, others) = up(&c).await?;
+        let (steps, ended) = stop(&c, l, true);
+        // ruling: M5-Q38. On the leader until another one leads, on the other to the end.
+        let handed = || !steps.lock().unwrap().is_empty();
+        let (here, through) = tokio::try_join!(
+            longest_default_read(l, handed),
+            longest_default_read(others[0], || ended.is_finished())
+        )?;
+        assert!(has(&steps, "hand-over"), "{steps:?}");
+        assert!(here <= S / 5 && through <= S / 5, "{here:?} {through:?}");
+        Ok(())
+    });
+    sim.run()
+}
+
+// req: RFT-004, WIRE-004
+#[test]
+fn a_leader_that_leaves_without_its_quorum_is_none() -> Result {
     let mut sim = sim(60);
     let c = Cluster::start_nodes(&mut sim, &nodes(3));
     sim.client("test", async move {
         let (l, others) = up(&c).await?;
         isolate(l, &others);
-        let (steps, ended) = stop(&c, l, true);
-        // ruling: M5-Q38. The leave stops openraft's tick, which else publishes its figures.
         tokio::time::sleep(5 * S / 2).await;
+        let (steps, ended) = stop(&c, l, true);
+        // ruling: M5-Q38. The pause of the heartbeats is not why it hears nobody.
+        tokio::time::sleep(S).await;
         assert!(steps.lock().unwrap().is_empty(), "{steps:?}");
         let named: String = support::call(&addr(l), "Status.Leader").await;
         assert_eq!(named, "");

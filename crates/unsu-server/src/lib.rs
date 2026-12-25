@@ -664,7 +664,10 @@
 //! - **Default reads on an isolated leader** (rulings M4c-Q59, M5-Q38). It answers them from its
 //!   own state until a quorum has not answered for openraft's lease, `raft_multiplier` × 2 s;
 //!   no other server can lead before that. Then it answers as a server without a leader does. If
-//!   the followers of a healthy leader all stall for that long, its calls are held too.
+//!   the followers of a healthy leader all stall for that long, its calls are held too. While a
+//!   leadership transfer or a leave pauses its heartbeats, the lease is not asked: a leader cut
+//!   off in that time answers from its own state until the pause ends, `raft_multiplier` × 6 s
+//!   at most.
 //! - **An isolated leader keeps its subsystems** (ruling M4d-Q16). openraft 0.9 has no
 //!   check-quorum step-down, so an isolated leader runs its subsystems until it hears a higher
 //!   term. Its proposals and membership changes end at `propose_timeout` (M4c-Q30) and change

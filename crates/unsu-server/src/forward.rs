@@ -286,9 +286,16 @@ impl Server {
     /// the entry that [`leading`] waits for can commit. A leader that restarts goes on as the
     /// leader, with that entry applied, and does not know what happened meanwhile. A single voter
     /// is its own quorum: openraft shows 0.
+    ///
+    /// During a leadership transfer the lease is not asked: this server pauses the heartbeats
+    /// itself, so an old answer says nothing about a cut. One that had no quorum when the
+    /// transfer began (a leave starts one all the same) stays no leader.
     pub(crate) fn leads(&self, m: &RaftMetrics<u128, BasicNode>) -> bool {
         let lease = unsu_config::raft_timings(&self.0.config).0.election_max_ms;
-        m.state == ServerState::Leader && m.millis_since_quorum_ack.is_some_and(|ms| ms <= lease)
+        let transfers = self.0.transfers.borrow();
+        m.state == ServerState::Leader
+            && (transfers.running && transfers.had_quorum
+                || m.millis_since_quorum_ack.is_some_and(|ms| ms <= lease))
     }
 
     /// The leader that `m` shows, if one takes calls now.

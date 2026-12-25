@@ -11,14 +11,15 @@
 mod support;
 
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{CallError, EMPTY_MAP, Pool, PoolConfig, Preamble, TurmoilNet};
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, ELECTION_MAX, Opts, Raw, Result, TICK, addr, enc, heal, isolate, kv_set, register,
-    rpc, sim, transfer_leader, wait_until,
+    Cluster, ELECTION_MAX, Opts, Raw, Result, TICK, addr, enc, heal, isolate, kv_set,
+    longest_default_read, register, rpc, sim, transfer_leader, wait_until,
 };
 use tokio::time::Instant;
 use unsu_rpc::LISTENER_BUDGET;
@@ -1147,6 +1148,73 @@ fn a_slow_quorum_is_waited_for() {
 
 // req: RFT-005, WIRE-004
 #[test]
+fn a_transfer_does_not_hold_default_reads() {
+    // ruling: M5-Q38. At this multiplier the pause of the heartbeats outlasts the lease by seconds.
+    let mut sim = sim(120);
+    let opts = Opts {
+        performance: "raft_multiplier = 5".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        let (leader, f) = up(&c).await?;
+        let start = Instant::now();
+        let transfer = tokio::spawn(async move { transfer_leader(leader).await.unwrap() });
+        // Until a second after it.
+        let done = AtomicBool::new(false);
+        let after = async {
+            transfer.await?;
+            let took = start.elapsed();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            done.store(true, Ordering::SeqCst);
+            Result::Ok(took)
+        };
+        let done = || done.load(Ordering::SeqCst);
+        let (took, here, through) = tokio::try_join!(
+            after,
+            longest_default_read(leader, done),
+            longest_default_read(f, done)
+        )?;
+        assert!(took > 5 * ELECTION_MAX, "{took:?}");
+        assert!(
+            here <= 20 * AT_ONCE && through <= 20 * AT_ONCE,
+            "{here:?} {through:?}"
+        );
+        assert_ne!(c.leader(&c.all()), Some(leader));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, WIRE-004
+#[test]
+fn a_leader_cut_off_during_a_transfer_leads_until_its_end() {
+    // ruling: M5-Q38.
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        let (leader, _) = up(&c).await?;
+        rpc(&addr(leader), "KVS.Apply", &kvs("set", "a", "")).await?;
+        let s = c.server(leader).unwrap();
+        let start = Instant::now();
+        let transfer = tokio::spawn(async move { transfer_leader(leader).await.is_ok() });
+        wait_until("the pause", || s.heartbeats_paused()).await?;
+        isolate(leader, &but(&c, leader));
+        tokio::time::sleep(ELECTION_MAX + SEEN).await;
+        assert_eq!(s.leader_addr(), Some(addr(leader)));
+        wait_until("the end of the pause", || !s.heartbeats_paused()).await?;
+        // ruling M4c-Q139: 3 times that.
+        at(start.elapsed(), 3 * ELECTION_MAX, TICK);
+        assert!(!transfer.await?);
+        assert_no_leader(leader).await?;
+        assert!(!stale_get(leader).await?.known_leader);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005, WIRE-004
+#[test]
 fn a_transfer_that_ends_early_leaves_the_leader_its_reads() {
     // ruling: M5-Q38; heartbeats are paused meanwhile (M4c-Q139).
     let mut sim = sim(120);
@@ -1157,7 +1225,9 @@ fn a_transfer_that_ends_early_leaves_the_leader_its_reads() {
         let s = c.server(leader).unwrap();
         let transfer = tokio::spawn(async move { transfer_leader(leader).await.is_ok() });
         wait_until("the pause", || s.heartbeats_paused()).await?;
-        wait_until("the end of the lease", || s.leader_addr().is_none()).await?;
+        let ack = || s.metrics().borrow().millis_since_quorum_ack;
+        let lease = u64::try_from(ELECTION_MAX.as_millis())?;
+        wait_until("the end of the lease", || ack() > Some(lease)).await?;
         transfer.abort();
         let (reply, took) = timed(leader, "KVS.Get", &get("a", |_| {})).await;
         assert!(took <= SEEN, "{took:?}");

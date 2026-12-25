@@ -81,6 +81,8 @@ fn gates(index: u64) -> Vec<FeatureGate> {
 pub(crate) struct Transfers {
     /// One runs, and holds the heartbeats paused (ruling M4c-Q139).
     pub(crate) running: bool,
+    /// This server led with its quorum when that one began ([`Server::leads`]).
+    pub(crate) had_quorum: bool,
     /// The next is refused until then.
     refused_until: Option<Instant>,
 }
@@ -95,6 +97,7 @@ impl Transfer {
     /// Refused while one runs or the last failed one is too recent (unsu texts).
     fn begin(server: &Server) -> Result<Self, String> {
         let now = Instant::now();
+        let had_quorum = server.leads(&server.0.raft.metrics().borrow());
         let mut refused = None;
         // Inside the closure, so a transfer that ends at the same time does not undo it.
         server.0.transfers.send_if_modified(|t| {
@@ -112,6 +115,7 @@ impl Transfer {
                 ));
             } else {
                 t.running = true;
+                t.had_quorum = had_quorum;
                 server.0.raft.runtime_config().heartbeat(false);
             }
             refused.is_none()
@@ -129,6 +133,9 @@ impl Drop for Transfer {
         };
         let until = (!moved).then(|| Instant::now() + self.0.transfer_bound());
         let inner = &self.0.0;
+        // ruling: M5-Q38: the lease is asked again, and in a leave the tick is off, without which
+        // openraft publishes the age of the last answer only after a call.
+        inner.raft.external_request(|_| ());
         inner.transfers.send_modify(|t| {
             t.running = false;
             t.refused_until = until;
@@ -144,12 +151,12 @@ impl Server {
         Duration::from_millis(self.0.raft.config().election_timeout_max).saturating_mul(3)
     }
 
-    /// Whether this server, leading, refuses each transfer at once (ruling M4d-Q87): one runs, or
-    /// has just failed.
-    pub(crate) fn refuses_transfers(&self) -> bool {
+    /// Whether this server, leading, refuses each transfer because the last one has just failed
+    /// (ruling M4d-Q87).
+    pub(crate) fn cools_down(&self) -> bool {
         let leads = self.0.raft.metrics().borrow().state == ServerState::Leader;
-        let t = self.0.transfers.borrow();
-        leads && (t.running || t.refused_until.is_some_and(|until| until > Instant::now()))
+        let until = self.0.transfers.borrow().refused_until;
+        leads && until.is_some_and(|until| until > Instant::now())
     }
 
     /// Steps down from the leadership as `TransferLeader` asks (ruling M4c-Q139): refuses with

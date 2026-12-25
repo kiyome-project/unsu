@@ -888,6 +888,23 @@ pub async fn transfer_leader(i: usize) -> Result {
     Ok(())
 }
 
+/// Reads a key on host `i` in default mode every 50 ms until `done`; the longest a read took, or
+/// the first error.
+pub async fn longest_default_read(i: usize, done: impl Fn() -> bool) -> Result<Duration> {
+    let read = enc(&unsu_structs::KeyRequest {
+        key: "a".into(),
+        ..unsu_structs::KeyRequest::default()
+    });
+    let mut longest = Duration::ZERO;
+    while !done() {
+        let start = tokio::time::Instant::now();
+        rpc(&addr(i), "KVS.Get", &read).await?;
+        longest = longest.max(start.elapsed());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(longest)
+}
+
 /// Cuts `i` off from each of `others`.
 pub fn isolate(i: usize, others: &[usize]) {
     for o in others {

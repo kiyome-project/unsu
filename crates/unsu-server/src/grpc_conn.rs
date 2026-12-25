@@ -220,9 +220,9 @@ async fn answer(server: &Server, request: Request<RecvStream>) -> Answer {
     };
     // ruling: M4c-Q138: held as a write (Q61).
     let hold = server.0.config.performance.rpc_hold_timeout;
-    let leader = if server.refuses_transfers() {
-        // ruling: M5-Q38: the pause of the heartbeats can outlast the lease. Held, this call would
-        // move the leadership again after the transfer that runs.
+    let leader = if server.cools_down() {
+        // A transfer often fails because no quorum answers, and such a leader counts as none
+        // (ruling M5-Q38). It refuses the next one at once all the same.
         Some(Leader::Me)
     } else {
         server.await_leader(hold).await

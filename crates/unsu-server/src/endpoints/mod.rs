@@ -831,6 +831,32 @@ mod tests {
         sim.run().unwrap();
     }
 
+    // req: RFT-004, WIRE-004
+    #[test]
+    fn a_leader_cut_off_while_it_hands_over_is_none_after_it() {
+        use std::time::Duration;
+
+        use crate::support::{Cluster, Opts, isolate, sim, wait_until};
+
+        let mut sim = sim(60);
+        // No leader subsystem runs here, whose calls would make openraft publish its metrics.
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let s = c.server(l).unwrap();
+            isolate(l, &others);
+            s.hand_over().await.unwrap_err();
+            // ruling: M5-Q38
+            wait_until("no leader", || s.leader_addr().is_none()).await?;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(s.leader_addr(), None);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
     // req: RFT-004
     #[test]
     fn a_hand_over_that_raft_ends_says_so() {
