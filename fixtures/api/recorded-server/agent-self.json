@@ -84,12 +84,12 @@
               "server": "true"
             },
             "raft": {
-              "applied_index": "26",
-              "commit_index": "26",
+              "applied_index": "<volatile>",
+              "commit_index": "<volatile>",
               "fsm_pending": "0",
               "last_contact": "0",
-              "last_log_index": "26",
-              "last_log_term": "3",
+              "last_log_index": "<volatile>",
+              "last_log_term": "<volatile>",
               "last_snapshot_index": "0",
               "last_snapshot_term": "0",
               "latest_configuration": "[{Suffrage:Voter ID:<uuid:1> Address:10.89.240.11:8300} {Suffrage:Voter ID:<uuid:2> Address:10.89.240.12:8300} {Suffrage:Voter ID:<uuid:3> Address:10.89.240.13:8300}]",
@@ -101,7 +101,7 @@
               "snapshot_version_max": "1",
               "snapshot_version_min": "0",
               "state": "Leader",
-              "term": "3"
+              "term": "<volatile>"
             },
             "runtime": {
               "arch": "amd64",

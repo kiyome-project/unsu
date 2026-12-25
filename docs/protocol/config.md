@@ -503,7 +503,7 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `client_addr = ""` | starts and listens nowhere: no HTTP, no DNS |
 | `client_addr = "0.0.0.0"`, `addresses.http = "::"` or `"[::]"` | one listener on `[::]:8500`, for IPv4 too |
 | `addresses.http = "::1"` | listens on `[::1]:8500` |
-| `addresses.http = "[::1]"`, `client_addr = "[::1]"` | exit 1 `addresses.http: invalid ip address: [::1]`. Only `[::]` may stand in brackets. |
+| `addresses.http = "[::1]"`, `client_addr = "[::1]"` | exit 1 `addresses.http: invalid ip address: [::1]`. `[::]` is accepted (above). |
 | a list with one entry (`["127.0.0.1"]`), either key, in HCL | taken as that one string |
 | a list with two entries or none | exit 1 `failed to parse <file>: decoding failed due to the following error(s):`, then `'addresses.http' expected type 'string', got unconvertible type '[]interface {}'` |
 | `client_addr = "0.0.0.0 ::"` | exit 1 (both are the same port) |

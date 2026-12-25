@@ -834,7 +834,7 @@ So the reference stops the server first and the API last, and gives open request
 
 ### 9.13 The scenarios against a leading server [`fixtures/api/recorded-server/`]
 
-`TARGET=server fixtures/api/record.sh` sends the 20 scenarios of `fixtures/api/scenarios/`, unchanged, to `server-1` (`10.89.240.11:8500`) of a fresh `reference` cluster each, after moving the leadership there (`POST /v1/operator/raft/transfer-leader?id=...`). Recorded twice, compared with `xtask fixtures diff`: no difference between the runs in any of the 20.
+`TARGET=server fixtures/api/record.sh` sends the 20 scenarios of `fixtures/api/scenarios/` to `server-1` (`10.89.240.11:8500`) of a fresh `reference` cluster each, after moving the leadership there (`POST /v1/operator/raft/transfer-leader?id=...`). Recorded twice, compared with `xtask fixtures diff`: no difference between the runs in any of the 20.
 
 Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 
@@ -851,7 +851,7 @@ Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 - `Member`: a server's `Tags`: `acls` `"0"`, `build`, `dc`, `expect` `"3"`, `ft_fs` `"1"`, `ft_si` `"1"`, `grpc_tls_port` `"8503"`, `id`, `port` `"8300"`, `raft_vsn` `"3"`, `role` `consul`, `segment` `""`, `vsn`, `vsn_max`, `vsn_min`, `wan_join_port` `"8302"`.
 - `Stats.consul`: `acl` `"disabled"`, `bootstrap`, `known_datacenters`, `leader`, `leader_addr`, `server`; no `known_servers`.
 - `Stats.raft` (only on a server): `applied_index`, `commit_index`, `fsm_pending`, `last_contact` (`"0"` on the leader), `last_log_index`, `last_log_term`, `last_snapshot_index`, `last_snapshot_term`, `latest_configuration` (one string: `[{Suffrage:Voter ID:<id> Address:10.89.240.11:8300} ...]`), `latest_configuration_index` (`"0"`), `num_peers`, `protocol_version` `"3"`, `protocol_version_max` `"3"`, `protocol_version_min` `"0"`, `snapshot_version_max` `"1"`, `snapshot_version_min` `"0"`, `state` (`Leader`), `term`.
-- The index and term values and the order of the servers in `latest_configuration` are recorded unmasked. They were equal in both runs, but depend on elections and writes: compare their form, not their values.
+- `applied_index`, `commit_index`, `last_log_index`, `last_log_term` and `term` follow writes and elections (index 24, 26 and 49, term 2 and 3 in five runs) and are masked, in the client agent's scenario too, where they do not occur.
 - `Stats.serf_wan`: the keys of `serf_lan`.
 - `xDS`: `Port` 8503, `Ports` `{"Plaintext": -1, "TLS": 8503}`; on the client agent 8502 plain, as configured there.
 - `Meta`, `Coord` and `DebugConfig` have the same form.
