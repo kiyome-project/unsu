@@ -143,9 +143,9 @@ async fn a_body_that_no_route_reads_says_nothing_about_the_next_request() {
         io.write_all(request.as_bytes()).await.unwrap();
         answer(&mut io).await.0
     };
-    // More than hyper's first read.
+    // Within hyper's first read, else the answer closes the connection (ruling M5-Q49).
     let put = |target: &str, end: &str| {
-        let body = format!("{}{end}", "x".repeat(12 << 10));
+        let body = format!("{}{end}", "x".repeat(4 << 10));
         let length = body.len();
         format!(
             "PUT {target} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n{body}"

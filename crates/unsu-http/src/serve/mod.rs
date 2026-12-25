@@ -289,8 +289,9 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin>(
                 let Ok(answer) = app.oneshot(request).await;
                 answer
             };
-            if length.is_none() {
-                // [`Timed`] would not see where the next request begins.
+            if exchange.owes_body() {
+                // ruling: M5-Q49. hyper would read once more and go on only if that was the rest,
+                // and [`Timed`] does not see where a chunked body ends.
                 let close = HeaderValue::from_static("close");
                 answer.headers_mut().insert(header::CONNECTION, close);
             }
@@ -1042,11 +1043,38 @@ mod tests {
         );
     }
 
-    /// A `PUT` to `target` whose body is a KiB less some bytes and ends in `end`, so that this
-    /// arrives with a read of its own.
+    /// A `PUT` to `target` whose body ends in `end`. For `/body` it is a KiB less some bytes, so
+    /// that this arrives with a read of its own; another route answers without a read, so there it
+    /// arrives with the header.
     pub(super) fn put(target: &str, end: &str) -> Vec<u8> {
-        let head = "HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000\r\n\r\n";
-        format!("PUT {target} {head}{end:x>1000}").into_bytes()
+        let length = if target.starts_with("/body") {
+            1000
+        } else {
+            100
+        };
+        let head = format!("HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n");
+        format!("PUT {target} {head}{end:x>length$}").into_bytes()
+    }
+
+    // req: API-003, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_to_an_unread_body_closes() {
+        for target in ["/none", "/none?1", "/big"] {
+            let request = put(target, "");
+            let body = request.len() - 100;
+            // http-api.md §9.18; ruling: M5-Q49.
+            let (mut client, _conn) = connect();
+            client.write_all(&request[..body + 10]).await.unwrap();
+            let (head, _) = read_answer(&mut client).await;
+            assert!(head.contains("\r\nConnection: close\r\n"), "{head}");
+            assert_eq!(rest(&mut client).await, b"");
+
+            let (mut client, _conn) = connect();
+            client.write_all(&request).await.unwrap();
+            let (head, _) = read_answer(&mut client).await;
+            assert!(!head.contains("Connection:"), "{head}");
+            assert_eq!(ask(&mut client, "/").await.1, b"ok0");
+        }
     }
 
     // req: API-003, ARC-6
