@@ -307,6 +307,32 @@ impl Request {
         }
     }
 
+    /// Sets the `MaxQueryTime`, in nanoseconds, of a request that can block; others stay as they
+    /// are.
+    pub fn set_max_query_time(&mut self, wait: i64) {
+        match self {
+            Self::CatalogServiceNodes(r)
+            | Self::HealthServiceChecks(r)
+            | Self::HealthServiceNodes(r) => r.max_query_time = wait,
+            Self::HealthChecksInState(r) => r.max_query_time = wait,
+            Self::KvsGet(r) | Self::KvsList(r) => r.max_query_time = wait,
+            Self::KvsListKeys(r) => r.max_query_time = wait,
+            Self::SessionGet(r) | Self::SessionList(r) => r.max_query_time = wait,
+            Self::CatalogNodeServices(r)
+            | Self::CatalogNodeServiceList(r)
+            | Self::HealthNodeChecks(r)
+            | Self::SessionNodeSessions(r)
+            | Self::CoordinateNode(r) => r.max_query_time = wait,
+            Self::CatalogListNodes(r)
+            | Self::CatalogListServices(r)
+            | Self::CoordinateListNodes(r)
+            | Self::PreparedQueryList(r) => r.max_query_time = wait,
+            Self::PreparedQueryGet(r) => r.max_query_time = wait,
+            Self::OperatorFeatureGateGet(r) => r.max_query_time = wait,
+            _ => {}
+        }
+    }
+
     /// The request's msgpack body, the inverse of [`decode_request`], in the encoding of
     /// [`encode_reply`].
     ///
@@ -479,5 +505,34 @@ mod tests {
         }
         // rpc.md §5.1: an empty map.
         assert_eq!(Request::StatusRaftStats.encode().unwrap(), [0x80]);
+    }
+
+    // req: WIRE-004, ARC-7
+    #[test]
+    fn the_wait_of_every_request_that_blocks_can_be_set() {
+        #[derive(Serialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Fields {
+            min_query_index: u64,
+            max_query_time: i64,
+        }
+        let fields = Fields {
+            min_query_index: 5,
+            max_query_time: 7,
+        };
+        let body = kiyome_codec::to_vec(&fields).unwrap();
+        for method in Method::ALL {
+            let mut request = decode_request(method, &body).unwrap();
+            let before = request.clone();
+            request.set_max_query_time(9);
+            let blocks = before.read_options().filter(|o| o.min_query_index > 0);
+            let want = blocks.map(|o| ReadOptions {
+                max_query_time: 9,
+                ..o
+            });
+            let got = request.read_options().filter(|o| o.min_query_index > 0);
+            assert_eq!(got, want, "{}", method.name());
+            assert_eq!(request == before, blocks.is_none(), "{}", method.name());
+        }
     }
 }

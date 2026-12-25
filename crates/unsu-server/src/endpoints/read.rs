@@ -47,6 +47,11 @@ pub(crate) fn longest_wait(max_query_time: i64) -> Duration {
     Duration::from_nanos(wait + wait / 16)
 }
 
+/// [`wait_time`] without its jitter.
+pub(super) fn least_wait(max_query_time: i64) -> Duration {
+    Duration::from_nanos(clamped(max_query_time))
+}
+
 /// The wait of `max_query_time` nanoseconds, clamped (`rpc.md` §9.5).
 fn clamped(max_query_time: i64) -> u64 {
     match u64::try_from(max_query_time) {

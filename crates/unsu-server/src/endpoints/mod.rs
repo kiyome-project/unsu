@@ -28,7 +28,7 @@ use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{
-    Class, FORWARDED, LEAVING, Method, NO_LEADER, NO_PATH, Request, encode_reply,
+    Class, FORWARDED, LEAVING, Method, NO_LEADER, NO_PATH, ReadOptions, Request, encode_reply,
     status_leader_reply, status_peers_reply,
 };
 use unsu_state::{Snapshot, Table};
@@ -40,7 +40,7 @@ use crate::offload::{LARGE, offload};
 use crate::{ProposeError, Server};
 pub(crate) use coordinate::{batch_entry, batch_slices};
 pub(crate) use operator::{Transfers, autopilot_defaults};
-use read::{WithMeta, block, longest_wait, query_meta, wait_time};
+use read::{WithMeta, block, least_wait, longest_wait, query_meta, wait_time};
 
 /// Why an endpoint did not answer:
 /// - `NotLeader`: unsu's own check found no leadership before proposing, so the call is
@@ -142,6 +142,27 @@ const DETACHED_BODY_MAX: usize = 64 << 10;
 // unsu text
 const LEADER_CHANGED: &str = "the leader changed during the call";
 
+/// When the wait of a read with `options` ends at the earliest, if it begins now.
+fn wait_from_now(options: ReadOptions) -> Instant {
+    Instant::now() + least_wait(options.max_query_time)
+}
+
+/// Leaves `request`, a read with `options` that is routed again, only the rest of its wait until
+/// `ends`; gives its new body.
+// ruling: M5-Q41
+fn rest_of(
+    request: &mut Arc<Request>,
+    options: &mut ReadOptions,
+    ends: Instant,
+) -> Result<Body, ErrorReply> {
+    let rest = ends.saturating_duration_since(Instant::now()).as_nanos();
+    // rpc.md §9.5: 0 would be the default wait.
+    options.max_query_time = i64::try_from(rest).unwrap_or(i64::MAX).max(1);
+    let request = Arc::make_mut(request);
+    request.set_max_query_time(options.max_query_time);
+    request.encode().map(Body::new)
+}
+
 fn leader_changed() -> ChargedReply {
     Err(ErrorReply::from(format!("{FORWARDED}{LEADER_CHANGED}")))
 }
@@ -156,6 +177,7 @@ impl Server {
     /// Dropped when the client resets the stream (ruling M4c-Q89): a write served here runs in
     /// a task of its own (ruling M4c-Q109), so it keeps its lane guard until its entry applied
     /// or the hold or `propose_timeout` ends, whichever comes first; a detached read is aborted.
+    #[allow(clippy::too_many_lines, reason = "one step after the other")]
     pub(crate) async fn handle(
         &self,
         request: Request,
@@ -168,7 +190,7 @@ impl Server {
         if !dc.is_empty() && dc != self.0.config.datacenter {
             return Err(ErrorReply::from(NO_PATH.to_owned()));
         }
-        let request = Arc::new(request);
+        let mut request = Arc::new(request);
         // ruling: M4c-Q61, Q72: the hold runs from the call's arrival.
         let hold = self.0.config.performance.rpc_hold_timeout;
         let mut deadline = Instant::now() + hold;
@@ -186,10 +208,20 @@ impl Server {
             return no_leader();
         }
         let consistent = options.is_some_and(|o| o.require_consistent);
-        let blocking = options.filter(|o| o.min_query_index > 0);
+        let mut blocking = options.filter(|o| o.min_query_index > 0);
+        // When the wait of a blocking read ends, once it has been served or forwarded, and its
+        // first body while that is charged.
+        let mut wait_ends = None;
+        let mut _charged = None;
         // Each renews the followers' leases (ruling M4d-Q107).
         let renews = consistent || class == Class::Write;
         loop {
+            if let (Some(ends), Some(options)) = (wait_ends, &mut blocking) {
+                let first = std::mem::replace(&mut body, rest_of(&mut request, options, ends)?);
+                if first.charged() > 0 {
+                    _charged = Some(first);
+                }
+            }
             // ruling: M4d-Q107: the follower holds it. Were it held here, the follower would drop
             // it once the leadership moves, and could not know that nothing applied.
             if forwarded && self.defers(renews) {
@@ -205,6 +237,7 @@ impl Server {
                     Some(Leader::Other(leader)) => {
                         let slot = blocking.map(|_| self.blocking_slot(body.len(), peer.ip()));
                         let slot = slot.transpose()?;
+                        wait_ends = wait_ends.or(blocking.map(wait_from_now));
                         // ruling: M4c-Q82: the call's own deadline.
                         let extra = blocking
                             .map_or(self.0.propose_timeout, |o| longest_wait(o.max_query_time));
@@ -238,6 +271,10 @@ impl Server {
                             // call without a leader.
                             Some(Err(e)) if e.text.strip_prefix(FORWARDED) == Some(LEAVING) => {
                                 drop(write_slot);
+                                if blocking.is_some() {
+                                    // The leader can say so after the wait (ruling M5-Q41).
+                                    deadline = Instant::now() + hold;
+                                }
                                 if !self.led_by_other(&leader, deadline).await {
                                     return no_leader();
                                 }
@@ -264,9 +301,21 @@ impl Server {
                 // ruling: M4c-Q111 (partial): answered here, so the raw bytes of a released
                 // body go. A body still charged keeps its bytes too: `Body` cannot keep a
                 // charge without them, and M4c-Q88 keeps the charge until the call ends.
-                let _charged = (body.charged() > 0).then_some(body);
+                if body.charged() == 0 {
+                    body = Body::new(Vec::new());
+                }
+                if !local {
+                    wait_ends = wait_ends.or(blocking.map(wait_from_now));
+                }
                 // Only a write proposes, so no other call is routed again.
                 let served = self.serve(&request).await;
+                // ruling: M5-Q41: the leadership may have gone while it waited, and with it the
+                // right to answer: as on a server without a leader, under a new hold.
+                let leader = || self.leader_of(&self.0.raft.metrics().borrow());
+                if served.is_ok() && wait_ends.is_some() && leader() != Some(Leader::Me) {
+                    deadline = Instant::now() + hold;
+                    continue;
+                }
                 return served.map(Body::new).map_err(|r| match r {
                     Refusal::Timeout(e) | Refusal::Reply(e) => e,
                     Refusal::NotLeader | Refusal::Changed => ErrorReply::from(NO_LEADER),
@@ -826,9 +875,10 @@ mod tests {
         fn body(method: Method, filter: &str) -> Vec<u8> {
             // `NodeService` names no node.
             let services = [Method::CatalogNodeServices, Method::CatalogNodeServiceList];
-            let filter = match services.contains(&method) {
-                true => filter.replace("Node", "ID"),
-                false => filter.to_owned(),
+            let filter = if services.contains(&method) {
+                filter.replace("Node", "ID")
+            } else {
+                filter.to_owned()
             };
             match method {
                 Method::CatalogListNodes | Method::CatalogListServices => enc(&DCSpecificRequest {
@@ -989,6 +1039,52 @@ mod tests {
             wait_until("no leader", || s.leader_addr().is_none()).await?;
             tokio::time::sleep(Duration::from_secs(5)).await;
             assert_eq!(s.leader_addr(), None);
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004, WIRE-004
+    #[test]
+    fn a_leave_fails_no_blocked_consistent_read() {
+        use std::time::Duration;
+
+        use unsu_structs::KeyRequest;
+
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            wait_until("all to know it", || {
+                let known = |i: usize| c.server(i).and_then(|s| s.leader_addr());
+                c.all().into_iter().all(|i| known(i) == Some(addr(l)))
+            })
+            .await?;
+            let mut reads = Vec::new();
+            for i in c.all() {
+                for wait_ms in (2_500..4_500).step_by(20) {
+                    let read = enc(&KeyRequest {
+                        key: "a".into(),
+                        min_query_index: 1_000,
+                        max_query_time: wait_ms * 1_000_000,
+                        require_consistent: true,
+                        ..KeyRequest::default()
+                    });
+                    let read = async move { rpc(&addr(i), "KVS.Get", &read).await };
+                    reads.push((i, wait_ms, tokio::spawn(read)));
+                    // turmoil takes few new connections in one tick.
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            }
+            s.hand_over().await?;
+            for (i, wait_ms, read) in reads {
+                // ruling: M5-Q41
+                read.await?.unwrap_or_else(|e| panic!("{i} {wait_ms}: {e}"));
+            }
             Ok(())
         });
         sim.run().unwrap();
