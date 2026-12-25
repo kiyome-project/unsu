@@ -302,6 +302,66 @@ fn three() -> NodeOpts {
     }
 }
 
+/// What server `i` answers to `Coordinate.ListDatacenters`: its one map.
+async fn datacenter(i: usize) -> DatacenterMap {
+    let reply = rpc(&addr(i), "Coordinate.ListDatacenters", &EMPTY_MAP).await;
+    let mut maps: Vec<DatacenterMap> = de(&reply.unwrap());
+    assert_eq!(maps.len(), 1);
+    maps.remove(0)
+}
+
+/// Waits until server `i` lists the coordinates of `want`.
+async fn lists(i: usize, want: &[&str]) -> DatacenterMap {
+    for _ in 0..60 {
+        let map = datacenter(i).await;
+        let list = map.coordinates.iter().flatten();
+        if list.map(|c| c.node.as_str()).eq(want.iter().copied()) {
+            return map;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    panic!("s{i} does not list {want:?}: {:?}", datacenter(i).await);
+}
+
+// req: WIRE-004, CAT-003
+#[test]
+fn datacenters_lists_the_wan_coordinates_of_the_servers() {
+    let mut sim = sim(300);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    sim.client("test", async move {
+        nodes_up(&c).await?;
+        // unsu joins no WAN pool on its own (ruling M4d-Q14), so each server is alone in its own.
+        for i in c.all() {
+            lists(i, &[&*support::host(i)]).await;
+        }
+        let first = format!(
+            "{}:{}",
+            turmoil::lookup(support::host(1)),
+            support::SERF_WAN
+        );
+        for i in [2, 3] {
+            let node = c.node(i).unwrap();
+            let wan = node.membership().wan().unwrap();
+            wan.join(std::slice::from_ref(&first)).await?;
+        }
+        for i in c.all() {
+            // http-api.md §7.1, rpc.md §9.17 o; by name is unsu's choice.
+            let map = lists(i, &["s1", "s2", "s3"]).await;
+            assert_eq!((&*map.area_id, &*map.datacenter), ("wan", "dc1"));
+            for c in map.coordinates.unwrap() {
+                assert_eq!((&*c.segment, &*c.partition), ("", ""));
+                assert_eq!(c.coord.unwrap().vec.unwrap().len(), 8);
+            }
+        }
+        c.shutdown_node(3, true).await?;
+        for i in [1, 2] {
+            lists(i, &["s1", "s2"]).await;
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 /// `server.md` §8.1, C1: readable 0 to 5 s after the reply, plus the apply.
 const BATCH_WAIT: Duration = Duration::from_secs(6);
 

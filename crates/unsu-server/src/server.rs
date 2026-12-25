@@ -10,7 +10,7 @@ use std::os::unix::fs::{
 };
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use kiyome_core::{Clock, Env, IdGen, Rng};
@@ -594,6 +594,9 @@ fn raft_config(t: &RaftTimings) -> Result<RaftConfig, StartError> {
 #[derive(Clone)]
 pub struct Server(pub(crate) Arc<Inner>);
 
+/// See [`Server::wan_coordinates_from`].
+type WanCoordinates = Box<dyn Fn() -> Vec<(String, kiyome_gossip::Coordinate)> + Send + Sync>;
+
 pub(crate) struct Inner {
     pub(crate) raft: Raft<TypeConfig>,
     pub(crate) machine: Machine,
@@ -662,6 +665,8 @@ pub(crate) struct Inner {
     pub(crate) session_expiries: AtomicU64,
     /// The coordinate updates waiting for the leader's next flush (ruling M4d-Q51).
     pub(crate) coordinates: Arc<Mutex<Pending>>,
+    /// See [`Server::wan_coordinates_from`]; unset without a WAN pool.
+    pub(crate) wan_coordinates: OnceLock<WanCoordinates>,
     /// Held around the check and the change of every membership change unsu makes on its own
     /// (ruling M4d-Q61).
     membership_lock: tokio::sync::Mutex<()>,
@@ -787,6 +792,7 @@ impl Server {
             session_timers: SessionTimers::default(),
             session_expiries: AtomicU64::new(0),
             coordinates: Arc::default(),
+            wan_coordinates: OnceLock::new(),
             membership_lock: tokio::sync::Mutex::new(()),
             autopilot_kick: Notify::new(),
             reconcile_kick: Notify::new(),

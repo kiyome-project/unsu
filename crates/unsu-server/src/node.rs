@@ -15,7 +15,7 @@ use tracing::{error, warn};
 use unsu_config::Config;
 
 use crate::bootstrap::{ExpectCtx, expect};
-use crate::gossip::{GROUP_TAG, GossipOptions, Membership, gossip_options};
+use crate::gossip::{GROUP_TAG, GossipOptions, Membership, gossip_options, server_coordinates};
 use crate::group::announce;
 use crate::health;
 use crate::join::retry_join;
@@ -213,6 +213,16 @@ impl<T: Transport> ServerNode<T> {
         let state = Arc::new(LeaderState::default());
         let lan: Arc<dyn Members> = Arc::clone(membership.lan()) as _;
         server.look_at(&lan);
+        if let Some(wan) = membership.wan() {
+            // Weak: the pools must be the last to stop (ruling M4d-Q31).
+            let (wan, dc) = (Arc::downgrade(wan), server.0.config.datacenter.clone());
+            server.wan_coordinates_from(move || {
+                let Some(wan) = wan.upgrade() else {
+                    return Vec::new();
+                };
+                server_coordinates(&wan.members(), &dc, |name| wan.coordinate_of(name))
+            });
+        }
         let ctx = LeaderCtx {
             server: server.clone(),
             lan,
