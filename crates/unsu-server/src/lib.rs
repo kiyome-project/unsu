@@ -303,6 +303,17 @@
 //!   by default, 0 for no cap), with no cap on sessions per server. A forwarded reply is at most
 //!   64 MiB (M4-Q4), 16 MiB for a blocking read (M4c-Q86); a read served here is as large as
 //!   what it answers and holds no budget.
+//! - **In-process calls** (rulings M5-Q2, Q3). [`Server::call`] takes the path of an RPC client and
+//!   counts against the same limits per IP, with these differences, which its caller must bound:
+//!   - The request and the reply are each encoded and decoded once more. A large list takes up to
+//!     about three times its size in memory while it is decoded.
+//!   - What a reply holds until written (the row above) goes when the call returns. The decoded
+//!     value that the caller then holds counts against no budget and no IP.
+//!   - The request holds no listener budget, and the 4 MiB limit of a request body does not apply:
+//!     the leader refuses a larger write by the size of its entry, but a call that a follower
+//!     forwards fails with `rpc error making call: stream closed before the reply`.
+//!   - [`Server::shutdown`] ends no read that is served here, as the RPC port does by closing its
+//!     sessions: such a read goes on until it answers or is dropped.
 //! - **Write slots** (rulings M4c-Q110 (amended), Q113). A server serves at most 64 writes at
 //!   once per client IP, 256 for the IP of a Raft member, and 1024 in all; up to 256 more per
 //!   IP wait, and a write past those is refused. Clients behind one NAT address share its 64
@@ -661,6 +672,7 @@ extern crate self as unsu_server;
 
 mod autopilot;
 mod bootstrap;
+mod call;
 mod coordinates;
 mod endpoints;
 mod forward;

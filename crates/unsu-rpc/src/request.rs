@@ -37,7 +37,7 @@ pub const SNAPSHOT_READ_FAILED: &str = "failed to read snapshot file: ";
 
 /// The request of `Coordinate.ListDatacenters`: an empty map `80` (`rpc.md` §5.1); any keys
 /// are ignored.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EmptyRequest {}
 
 /// A decoded request: one variant per [`Method`], holding its `rpc.md` §5.1 request struct.
@@ -306,6 +306,60 @@ impl Request {
             | Self::OperatorAutopilotSetConfiguration(_) => None,
         }
     }
+
+    /// The request's msgpack body, the inverse of [`decode_request`], in the encoding of
+    /// [`encode_reply`].
+    ///
+    /// # Errors
+    /// The [`encode_reply`] error.
+    pub fn encode(&self) -> Reply {
+        let method = self.method();
+        match self {
+            Self::StatusLeader(r)
+            | Self::StatusPeers(r)
+            | Self::CatalogListNodes(r)
+            | Self::CatalogListServices(r)
+            | Self::CoordinateListNodes(r)
+            | Self::PreparedQueryList(r)
+            | Self::OperatorRaftGetConfiguration(r)
+            | Self::OperatorAutopilotGetConfiguration(r)
+            | Self::OperatorServerHealth(r)
+            | Self::OperatorAutopilotState(r) => encode_reply(method, r),
+            Self::StatusRaftStats => encode_reply(method, &EmptyRequest {}),
+            Self::CatalogRegister(r) => encode_reply(method, r),
+            Self::CatalogDeregister(r) => encode_reply(method, r),
+            Self::CatalogListDatacenters(r) => encode_reply(method, r),
+            Self::CatalogServiceNodes(r)
+            | Self::HealthServiceChecks(r)
+            | Self::HealthServiceNodes(r) => encode_reply(method, r),
+            Self::CatalogNodeServices(r)
+            | Self::CatalogNodeServiceList(r)
+            | Self::HealthNodeChecks(r)
+            | Self::SessionNodeSessions(r)
+            | Self::CoordinateNode(r) => encode_reply(method, r),
+            Self::HealthChecksInState(r) => encode_reply(method, r),
+            Self::KvsApply(r) => encode_reply(method, r),
+            Self::KvsGet(r) | Self::KvsList(r) => encode_reply(method, r),
+            Self::KvsListKeys(r) => encode_reply(method, r),
+            Self::SessionApply(r) => encode_reply(method, r),
+            Self::SessionRenew(r) | Self::SessionGet(r) | Self::SessionList(r) => {
+                encode_reply(method, r)
+            }
+            Self::TxnApply(r) => encode_reply(method, r),
+            Self::CoordinateUpdate(r) => encode_reply(method, r),
+            Self::CoordinateListDatacenters(r) => encode_reply(method, r),
+            Self::PreparedQueryApply(r) => encode_reply(method, r),
+            Self::PreparedQueryGet(r) => encode_reply(method, r),
+            Self::PreparedQueryExecute(r) | Self::PreparedQueryExplain(r) => {
+                encode_reply(method, r)
+            }
+            Self::OperatorRaftRemovePeerById(r) | Self::OperatorRaftRemovePeerByAddress(r) => {
+                encode_reply(method, r)
+            }
+            Self::OperatorAutopilotSetConfiguration(r) => encode_reply(method, r),
+            Self::OperatorFeatureGateGet(r) => encode_reply(method, r),
+        }
+    }
 }
 
 /// Decodes `body` into `method`'s request struct with [`decode_body`] (ruling M4c-Q21).
@@ -380,8 +434,50 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
 pub fn encode_reply<T: Serialize>(method: Method, value: &T) -> Reply {
     kiyome_codec::to_vec_with(value, Options::consul()).map_err(|e| {
         ErrorReply::from(format!(
-            "unsu: cannot encode the {} reply: {e}",
+            "unsu: cannot encode the {} body: {e}",
             method.name()
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A request of every method with a non-default field; two methods have no fields.
+    fn one_of_each() -> impl Iterator<Item = Request> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Fields {
+            datacenter: &'static str,
+            // `DatacentersRequest` has no `Datacenter`.
+            allow_stale: bool,
+        }
+        let fields = Fields {
+            datacenter: "dc9",
+            allow_stale: true,
+        };
+        let body = kiyome_codec::to_vec(&fields).unwrap();
+        Method::ALL.into_iter().map(move |method| {
+            let request = decode_request(method, &body).unwrap();
+            let no_fields = matches!(
+                method,
+                Method::StatusRaftStats | Method::CoordinateListDatacenters
+            );
+            let default = decode_request(method, &kiyome_rpc::EMPTY_MAP).unwrap();
+            assert_eq!(request == default, no_fields, "{}", method.name());
+            request
+        })
+    }
+
+    // req: WIRE-004
+    #[test]
+    fn every_request_survives_its_own_encoding() {
+        for request in one_of_each() {
+            let bytes = request.encode().unwrap();
+            assert_eq!(decode_request(request.method(), &bytes).unwrap(), request);
+        }
+        // rpc.md §5.1: an empty map.
+        assert_eq!(Request::StatusRaftStats.encode().unwrap(), [0x80]);
+    }
 }
