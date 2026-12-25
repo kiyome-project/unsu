@@ -880,10 +880,11 @@ mod tests {
             let cut = Instant::now();
             let metrics = s.metrics();
             wait_until("the end of the lease", || s.leader_addr().is_none()).await?;
-            // ruling: M5-Q38. The last answer is up to a tick of 150 ms older than the cut.
+            // ruling: M5-Q38. The last answer is up to a tick of 150 ms older than the cut, and
+            // counts as up to another one older.
             let took = cut.elapsed();
             assert!(
-                took + Duration::from_millis(200) >= ELECTION_MAX
+                took + Duration::from_millis(350) >= ELECTION_MAX
                     && took <= ELECTION_MAX + Duration::from_millis(20),
                 "{took:?}"
             );
@@ -955,6 +956,44 @@ mod tests {
                 "{took:?}"
             );
             assert!(!leave.is_finished());
+            leave.await?.unwrap_err();
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004, WIRE-004
+    #[test]
+    fn a_leave_does_not_revive_what_an_ended_transfer_allowed() {
+        use std::time::Duration;
+
+        use tokio::time::Instant;
+
+        use crate::support::{Cluster, Opts, isolate, sim, wait_until};
+
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let others: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+            let s = c.server(l).unwrap();
+            wait_until("it to lead", || s.leader_addr().is_some()).await?;
+            let start = Instant::now();
+            let (moving, leaving) = (s.clone(), s.clone());
+            let transfer = tokio::spawn(async move { moving.transfer_leader(None).await });
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            transfer.abort();
+            wait_until("the end of the pause", || !s.heartbeats_paused()).await?;
+            isolate(l, &others);
+            wait_until("no leader", || s.leader_addr().is_none()).await?;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let leave = tokio::spawn(async move { leaving.hand_over().await });
+            // ruling: M5-Q38. Within one bound of the start of that transfer.
+            while start.elapsed() < s.transfer_bound() {
+                assert_eq!(s.leader_addr(), None, "{:?}", start.elapsed());
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
             leave.await?.unwrap_err();
             Ok(())
         });

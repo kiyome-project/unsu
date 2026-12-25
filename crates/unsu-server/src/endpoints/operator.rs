@@ -84,8 +84,8 @@ pub(crate) struct Transfers {
     /// Until then this server leads whatever the age of its quorum's last answer
     /// ([`Server::leads`]), while the heartbeats are paused: this server pauses them itself, so an
     /// old answer says nothing about a cut (ruling M5-Q38). It is one [`Server::transfer_bound`]
-    /// from the start of a transfer that began with a quorum. One that begins without, which only
-    /// a leave does, leaves it as the transfer it waited for has set it.
+    /// from the start of a transfer that began with a quorum, and ends with that transfer. Only a
+    /// leave that waited for it keeps it, also for its own transfer, which may begin without one.
     pub(crate) exempt_until: Option<Instant>,
     /// The next is refused until then.
     refused_until: Option<Instant>,
@@ -141,6 +141,9 @@ impl Drop for Transfer {
         let inner = &self.0.0;
         inner.transfers.send_modify(|t| {
             t.running = false;
+            if !inner.leaving.load(Ordering::SeqCst) {
+                t.exempt_until = None;
+            }
             t.refused_until = until;
             inner.raft.runtime_config().heartbeat(true);
         });
