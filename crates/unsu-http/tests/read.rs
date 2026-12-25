@@ -1,13 +1,13 @@
 //! Blocking, stale and consistent reads and their headers (http-api.md §3.2, §3.4, §9.5, §9.6,
 //! §9.10), on `/v1/catalog/nodes` and `/v1/health/service/web`.
-#![allow(clippy::unwrap_used, clippy::panic)] // test-only crate
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)] // test-only crate
 
 mod common;
 
 use std::time::Duration;
 
 use axum::http::{HeaderValue, Uri, header};
-use common::support::{host, isolate, kv_set, wait_until, within};
+use common::support::{Cluster, Opts, host, isolate, kv_set, sim, wait_until, within};
 use common::{Answer, DC, Host, Three, blocked, get, on_host, on_three, register, request, send};
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -164,6 +164,46 @@ fn an_unknown_age_is_above_any_bound() {
             assert_eq!((a.status.as_u16(), a.text()), (500, "No cluster leader"));
         }
     });
+}
+
+// req: API-006
+#[test]
+fn votes_are_no_contact() {
+    let mut sim = sim(120);
+    let opts = Opts {
+        hcl: DC.into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 4, &opts);
+    let driver = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let others: Vec<_> = c.all().into_iter().filter(|i| *i != leader).collect();
+        c.crash(leader);
+        c.crash(others[0]);
+        // Two are left, without a quorum. Both are asked: often only one asks for votes.
+        let left = [1, 2].map(|i| Host::new(&c, others[i], DC));
+        for host in &left {
+            no_leader(host).await;
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        for host in &left {
+            // ruling: M5-Q9; rpc.md §9.3: since it last heard from a leader.
+            let before = contact(&ok(host, &format!("{NODES}?stale")).await);
+            let a = get(&host.app, &format!("{NODES}?stale&max_stale=5s")).await;
+            assert_eq!((a.status.as_u16(), a.text()), (500, "No cluster leader"));
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let after = contact(&ok(host, &format!("{NODES}?stale")).await);
+            // The refused read held for 7 s.
+            assert!(
+                before >= 5_000 && after >= before + 9_000,
+                "{before}, {after}"
+            );
+        }
+        Ok(())
+    });
+    driver.run(&mut sim);
 }
 
 // req: API-006

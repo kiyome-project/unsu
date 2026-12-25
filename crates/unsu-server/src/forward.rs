@@ -384,7 +384,7 @@ impl Server {
         }
     }
 
-    /// Records a served `0x55` request (ruling M4c-Q62).
+    /// Records an accepted request of a leader (rulings M4c-Q62, M5-Q9).
     pub(crate) fn contact(&self) {
         *self
             .0
@@ -393,10 +393,10 @@ impl Server {
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     }
 
-    /// `KnownLeader` and `LastContact` in nanoseconds for a read answered here (ruling
-    /// M4c-Q62): 0 on the leader, else the time since the last served `0x55` request, 0 before
-    /// any. Before any it knows no leader either: openraft names the one it stored before the
-    /// restart (ruling M5-Q9).
+    /// `KnownLeader` and `LastContact` in nanoseconds for a read answered here (rulings M4c-Q62,
+    /// M5-Q9): 0 on the leader, else the time since the last accepted request of a leader, 0
+    /// before any. Before any it knows no leader either: openraft names the one it stored before
+    /// the restart.
     pub(crate) fn contact_meta(&self) -> (bool, i64) {
         let (known, leads) = {
             let m = self.0.raft.metrics();

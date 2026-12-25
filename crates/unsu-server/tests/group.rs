@@ -28,8 +28,8 @@ use kiyome_rpc::{CallError, TurmoilNet};
 use kiyome_testkit::SeqIdGen;
 use support::capture::Logs;
 use support::{
-    Cluster, NodeOpts, Opts, PORT, Raw, SERF_LAN, TICK, addr, alive, archive_with, config, enc,
-    install, kv_set, node_id, node_uuid, read_all, register, rpc, session_create, sim,
+    Cluster, NodeOpts, Opts, PORT, Raw, SERF_LAN, TICK, addr, alive, archive_with, call, config,
+    enc, install, kv_set, node_id, node_uuid, read_all, register, rpc, session_create, sim,
     snapshot_call, snapshot_header, transfer_leader, wait_until, within,
 };
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -39,7 +39,8 @@ use unsu_rpc::{GROUP_LEN, Target, group_hex};
 use unsu_server::raft::{RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
 use unsu_server::{GROUP_TAG, Server, ServerOptions, StartError, gossip_options};
 use unsu_state::KvRead as _;
-use unsu_structs::{DirEntry, KVSRequest, KeyRequest};
+use unsu_structs::go::duration::parse_go;
+use unsu_structs::{DirEntry, KVSRequest, KeyRequest, RaftStats};
 
 type Id = [u8; GROUP_LEN];
 
@@ -542,6 +543,70 @@ fn joiner_takes_the_id_from_its_leader_only() {
     let lines = logs.lines();
     let told = |l: &&String| l.contains(OUTDATED);
     assert_eq!(lines.iter().filter(told).count(), 1, "{lines:?}");
+}
+
+// req: API-006, RFT-005
+#[test]
+fn only_an_accepted_request_of_a_leader_is_a_contact() {
+    // ruling: M5-Q9.
+    let mut sim = sim(60);
+    let opts = Opts {
+        no_bootstrap: true,
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    sim.client("test", async move {
+        c.started().await?;
+        let me = c.server(1).unwrap().metrics().borrow().id;
+        let contact = async || {
+            let stats: RaftStats = call(&addr(1), "Status.RaftStats").await;
+            stats.last_contact
+        };
+        let age = async || parse_go(&contact().await).unwrap();
+        let lead = |term| Vote::new_committed(term, LEADER);
+        let vote = |term| Request::Vote(VoteRequest::new(Vote::new(term, LEADER), None));
+        assert!(ask(1, me, G, vote(1)).await.is_some());
+        assert_eq!(contact().await, "never");
+
+        // The leader that gives the group ID, so that a refusal is answered from here on.
+        assert!(succeeds(me, G, append(lead(4), None, vec![first_entry(me)])).await);
+        wait_group(&c, &[1], G).await?;
+        let second = Duration::from_secs(1);
+        assert!(age().await < second);
+        tokio::time::sleep(second).await;
+        let deposed = append(lead(2), None, Vec::new());
+        assert!(matches!(
+            ask(1, me, G, deposed).await,
+            Some(Response::Append(Ok(AppendEntriesResponse::HigherVote(_))))
+        ));
+        assert!(age().await >= second, "an append of a deposed leader");
+        let [.., chunk] = every_kind(2, LEADER);
+        assert!(matches!(
+            ask(1, me, G, chunk).await,
+            Some(Response::Snapshot(Ok(r))) if r.vote == lead(4)
+        ));
+        assert!(age().await >= second, "a snapshot of a deposed leader");
+
+        // Its log does not match, but it leads.
+        let conflict = append(lead(4), Some(log_id(4, 5)), Vec::new());
+        assert!(matches!(
+            ask(1, me, G, conflict).await,
+            Some(Response::Append(Ok(AppendEntriesResponse::Conflict)))
+        ));
+        assert!(age().await < second, "a conflict");
+        tokio::time::sleep(second).await;
+        let [.., chunk] = every_kind(4, LEADER);
+        assert!(matches!(
+            ask(1, me, G, chunk).await,
+            Some(Response::Snapshot(Ok(_)))
+        ));
+        assert!(age().await < second, "a snapshot chunk");
+        tokio::time::sleep(second).await;
+        assert!(ask(1, me, G, vote(9)).await.is_some());
+        assert!(age().await >= second, "a vote request");
+        Ok(())
+    });
+    sim.run().unwrap();
 }
 
 // req: RFT-004

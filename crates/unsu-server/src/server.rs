@@ -634,7 +634,7 @@ pub(crate) struct Inner {
     pub(crate) blocking_reads: AtomicUsize,
     /// The read budget of `0x04` sessions (ruling M4c-Q33).
     pub(crate) listener_budget: Arc<Semaphore>,
-    /// When a `0x55` request was last served (ruling M4c-Q62, Q71).
+    /// When a request of a leader was last accepted (rulings M4c-Q62, Q71, M5-Q9).
     pub(crate) last_contact: Mutex<Option<tokio::time::Instant>>,
     /// When the Raft server started (ruling M4d-Q62).
     pub(crate) raft_started: tokio::time::Instant,
@@ -1016,7 +1016,8 @@ impl Server {
         crate::coordinates::lock(&self.0.coordinates).len()
     }
 
-    /// The time since the last served `0x55` request; `None` before any (ruling M4c-Q62).
+    /// The time since the last accepted request of a leader; `None` before any (rulings M4c-Q62,
+    /// M5-Q9).
     fn last_contact_age(&self) -> Option<Duration> {
         let last = *self
             .0
@@ -1026,7 +1027,7 @@ impl Server {
         last.map(|t| t.elapsed())
     }
 
-    /// The time since the last served `0x55` request, or since the Raft server started when
+    /// The time since the last accepted request of a leader, or since the Raft server started when
     /// there was none (ruling M4d-Q62).
     pub(crate) fn contact_age(&self) -> Duration {
         self.last_contact_age()
