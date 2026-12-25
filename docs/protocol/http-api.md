@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w15`: 9.18 to 9.25 are new, with corrections to 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w16`: 9.18 to 9.25 are new, with corrections to 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -1134,7 +1134,7 @@ A wrong type for an object without a name prints the whole struct: `Check.Defini
 | the same | `"x"` | 400 `Request decode failed: time: invalid duration "x"` |
 | `Definition.Interval` in a transaction; autopilot durations | `true`; `[]` (autopilot) | 400 `strconv.ParseFloat: parsing "true": invalid syntax`, `... parsing "[]": ...` |
 
-### 9.20 Keys of a registration [`w3`, `w14`, `w15`]
+### 9.20 Keys of a registration [`w3`, `w14`, `w15`, `w16`]
 
 `PUT /v1/catalog/register` with a good node and service or check and one more key:
 
@@ -1181,6 +1181,32 @@ Refused with 500 `1 error occurred:`, newline, tab, `* `, the text and two newli
 | no default, with one entry too | `One of the Ports must be marked as Default` |
 | `Port` beside it, the same number too | `Cannot set both Port and Ports` |
 | in a `connect-proxy` | `2 errors occurred:` with `Ports cannot be set for a connect-proxy` and `Port or SocketPath must be set for a connect-proxy`, a line each |
+
+**The leader applies the same rules on `0x04`** [`w16`]. 21 services, each sent as `Catalog.Register` and to `/v1/catalog/register`: the same ones are refused, `Error` of the reply header is the text of the 500, newlines included, and what is stored is the same. `Port` beside `Ports` is refused whether it is the default entry's number, another entry's or neither. Several faults are one text, a line each, `Cannot set both Port and Ports` first: `2 errors occurred:` with it and `One of the Ports must be marked as Default`, `Only one port can be marked as default`, `Ports.Name "a" has to be unique` (this one also for two defaults of one name), `Ports.Name cannot be empty` or `Ports.Port must be greater than zero`.
+
+**A `connect-proxy` needs `Port` or `SocketPath`** [`w16`], on `0x04` and over HTTP:
+
+| `Service` with `"Kind":"connect-proxy"` and | Result |
+|---|---|
+| neither `Port` nor `Ports`; `"Ports":[]` | refused: `1 error occurred:` with `Port or SocketPath must be set for a connect-proxy` |
+| `SocketPath` only; `Port` only | stored |
+| `Ports` and `Port` | refused: `1 error occurred:` with `Ports cannot be set for a connect-proxy`; no line about both |
+| no `Port`, no `Proxy.DestinationServiceName` | refused: `2 errors occurred:` with the line about `Port or SocketPath`, then `Proxy.DestinationServiceName must be non-empty for Connect proxy services` |
+
+**An agent sends `Ports` with `Port` 0** [`w16`; the requests read from the packets that reach the leader's port 8300]. `PUT /v1/agent/service/register` on a client agent, and for the first row and for `Port` alone also on a server that follows; the leader answers with an empty `Error`:
+
+| Sent to the agent | `Port`, `Ports` in its `Catalog.Register` | `ServicePort`, `ServicePorts` on `/v1/catalog/service/:s` |
+|---|---|---|
+| `Ports` with a default of port 80, alone or as the second of two | **0**, the list as sent, `Default` `false` written out | **80**, the list |
+| `Port` 70 and `Ports` `[]`; `null`; absent | 70, `[]`; `null`; `null` | 70, `[]`; `null`; `null` |
+| a `connect-proxy` with `SocketPath` only | 0, `null` | 0, `null` |
+
+- `/v1/agent/service/:id` shows `"Port":80` beside `Ports` all the same, so what the agent shows is not what it sends. For `[]` and `null` it has no key `Ports`.
+- No default, `Port` beside `Ports`, and a `connect-proxy` with `Ports` or with neither are refused by the agent (tried on the client): 400, `Validation failed: ` and the text of the leader. Nothing is kept or sent. `Ports` beside `"Connect":{"SidecarService":{}}` is 400 `Validation failed: named service ports in the service mesh require Consul Enterprise`.
+- **The agent sends a service with `Ports` again about once a minute**: 4 requests for each in a little over four minutes, the same each time, and 1 for each of the other services. `ModifyIndex` of the service does not rise.
+- In the second run the client had the follower as its server for a while; the follower passes the request on with the same `Port` 0 and `Ports`.
+- On the leader's own agent the agent's answers and the catalog are the same. Its request was *not recorded*: it does not cross the network interface.
+- *Not recorded:* `Ports` in a service definition of the agent's configuration, `Ports` in a transaction, a leader that refuses what an agent sends, and `Ports` with `Connect` at the leader.
 
 **`Service.Proxy.LocalServicePorts`** (also `local_service_ports`) [`w14`] has the same entries and the same 400s, but **none of these rules**: all the lists above are 200 and stored as sent, `[null]` as `[{"Name":"","Port":0,"Default":false}]`, also beside a `LocalServicePort`, which it does not change. `[]` and `null` are stored as `null` and not shown.
 

@@ -1961,7 +1961,7 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
-# ---- W1 to W15: what the write routes left open -----------------------------------------------------------------------
+# ---- W1 to W16: what the write routes left open -----------------------------------------------------------------------
 NODE = {"Address": "192.0.2.1"}
 
 
@@ -2785,6 +2785,78 @@ def w15():
                     ("QueryFailoverTarget", q["Service"]["Failover"]["Targets"][0]), ("QueryTemplateOptions", q["Template"]), ("QueryDNSOptions", q["DNS"]), ("AutopilotConfig", call("Operator.AutopilotGetConfiguration", {})), ("Coordinate", [x for x in call("Coordinate.ListNodes", {})["Coordinates"] if x["Node"] == "n"][0])):
         print(f"  {what} 0x04: {flat(v)}")
     one.close()
+
+
+@item
+def w16():
+    """A service with Ports: from an agent to the leader, and sent to the leader itself; a connect-proxy without a port."""
+    from rpc_probe import DC, Session, enc
+
+    ports = lambda d, *names: json.dumps({k: d.get(k, "no key") for k in names})  # noqa: E731
+    proxy = '"Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"}'
+    a, b = '{"Name":"a","Port":80,"Default":true}', '{"Name":"b","Port":81}'
+
+    def catalog(name):
+        for x in json.loads(raw("GET", f"/v1/catalog/service/{name}").body) or [None]:
+            print(f"      /v1/catalog/service/{name}:", ports(x, "Node", "ServicePort", "ServicePorts") if x else "[]")
+
+    print("== 1. PUT /v1/agent/service/register on an agent, which syncs to the leader s1")
+    cases = [("one", f'"Ports":[{a}]'), ("two", f'"Ports":[{b},{a}]'), ("nodefault", f'"Ports":[{b}]'), ("nodefault2", f'"Ports":[{b},{{"Name":"c","Port":82}}]'), ("same", f'"Port":80,"Ports":[{a}]'), ("other", f'"Port":70,"Ports":[{a}]'),
+             ("empty", '"Port":70,"Ports":[]'), ("null", '"Port":70,"Ports":null'), ("plain", '"Port":70'), ("proxyports", f'{proxy},"Ports":[{a}]'), ("proxynone", proxy), ("proxysocket", f'{proxy},"SocketPath":"/s"'),
+             ("sidecar", f'"Ports":[{a},{b}],"Connect":{{"SidecarService":{{}}}}')]
+    for who, host in (("client", f"{P}.31"), ("follower", f"{P}.12"), ("leader", S1)):
+        print(f"-- the agent is the {who}")
+        for case, rest in cases if who == "client" else cases[:2] + [cases[8]]:
+            name = f"{who}-{case}"
+            say(f"{name} {rest}", raw("PUT", "/v1/agent/service/register", '{"Name":"%s",%s}' % (name, rest), host=host))
+            time.sleep(1.5)
+            for i in (name, f"{name}-sidecar-proxy")[: 1 + (case == "sidecar")]:
+                r = raw("GET", f"/v1/agent/service/{i}", host=host)
+                print(f"      /v1/agent/service/{i}:", ports(json.loads(r.body), "Port", "Ports", "Proxy") if r.code() == "200" else r.code())
+                catalog(i)
+
+    one = Session(S1)
+
+    def rpc(method, body):
+        h, v, _ = one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)
+        return h["Error"], v
+
+    def both(rest):
+        """The same service over 0x04 and over HTTP, each on a node of its own."""
+        n[0] += 1
+        print(f"  {rest}")
+        for how in ("0x04", "HTTP"):
+            name = f"{how.lower()}-{n[0]}"
+            body = {"Node": name, "Address": "192.0.2.1", "Service": {"ID": name, "Service": name, **json.loads("{%s}" % rest)}}
+            if how == "0x04":
+                err, _ = rpc("Catalog.Register", body)
+                print("    0x04: Error", json.dumps(err))
+            else:
+                r = raw("PUT", "/v1/catalog/register", json.dumps(body))
+                print(f"    HTTP: {r.code()} {r.body!r}")
+            _, v = rpc("Catalog.NodeServices", {"Node": name})
+            got = ((v["NodeServices"] or {}).get("Services") or {}).get(name)
+            print("      Catalog.NodeServices:", ports(got, "Kind", "Port", "Ports") if got else "not stored")
+            if got:
+                catalog(name)
+
+    n = [0]
+    print("== 2. Catalog.Register at the leader")
+    for rest in (f'"Ports":[{a}]', f'"Port":80,"Ports":[{a}]', f'"Port":70,"Ports":[{a}]', f'"Port":81,"Ports":[{a},{b}]', f'"Port":80,"Ports":[{b},{a}]', f'"Ports":[{b}]', f'"Port":81,"Ports":[{b}]', f'"Port":70,"Ports":[{b}]', '"Port":70,"Ports":[]',
+                 f'"Port":80,"Ports":[{a},{a.replace("80", "81")}]', f'"Port":80,"Ports":[{a},{a.replace("80", "81").replace(chr(34) + "a", chr(34) + "b")}]', f'"Port":80,"Ports":[{a},{{"Port":81}}]', f'"Port":80,"Ports":[{a},{{"Name":"b"}}]'):
+        both(rest)
+    print("== 3. a connect-proxy at the leader")
+    for rest in (proxy, f'{proxy},"SocketPath":"/s"', f'{proxy},"Port":1', f'{proxy},"Ports":[]', f'{proxy},"Ports":[{a}]', f'{proxy},"Port":80,"Ports":[{a}]', '"Kind":"connect-proxy"', '"Kind":"connect-proxy","Port":1'):
+        both(rest)
+    print("== 4. how often ModifyIndex of a service rises within four minutes in which nobody registers anything")
+    rose, last, end = {}, {}, time.monotonic() + 240
+    while time.monotonic() < end:
+        for name in [f"{who}-{case}" for who in ("client", "follower", "leader") for case in ("one", "two", "plain")] + ["client-empty", "client-null", "client-proxysocket"]:
+            i = json.loads(raw("GET", f"/v1/catalog/service/{name}").body)[0]["ModifyIndex"]
+            rose[name] = rose.get(name, -1) + (last.get(name) != i)
+            last[name] = i
+        time.sleep(1)
+    print("  ", json.dumps(rose))
 
 
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------

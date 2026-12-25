@@ -1,0 +1,202 @@
+# item w16, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+== 1. PUT /v1/agent/service/register on an agent, which syncs to the leader s1
+-- the agent is the client
+  client-one "Ports":[{"Name":"a","Port":80,"Default":true}]: 200 ''
+      /v1/agent/service/client-one: {"Port": 80, "Ports": [{"Name": "a", "Port": 80, "Default": true}], "Proxy": "no key"}
+      /v1/catalog/service/client-one: {"Node": "client-1", "ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+  client-two "Ports":[{"Name":"b","Port":81},{"Name":"a","Port":80,"Default":true}]: 200 ''
+      /v1/agent/service/client-two: {"Port": 80, "Ports": [{"Name": "b", "Port": 81, "Default": false}, {"Name": "a", "Port": 80, "Default": true}], "Proxy": "no key"}
+      /v1/catalog/service/client-two: {"Node": "client-1", "ServicePort": 80, "ServicePorts": [{"Name": "b", "Port": 81, "Default": false}, {"Name": "a", "Port": 80, "Default": true}]}
+  client-nodefault "Ports":[{"Name":"b","Port":81}]: 400 'Validation failed: 1 error occurred:\n\t* One of the Ports must be marked as Default\n\n'
+      /v1/agent/service/client-nodefault: 404
+      /v1/catalog/service/client-nodefault: []
+  client-nodefault2 "Ports":[{"Name":"b","Port":81},{"Name":"c","Port":82}]: 400 'Validation failed: 1 error occurred:\n\t* One of the Ports must be marked as Default\n\n'
+      /v1/agent/service/client-nodefault2: 404
+      /v1/catalog/service/client-nodefault2: []
+  client-same "Port":80,"Ports":[{"Name":"a","Port":80,"Default":true}]: 400 'Validation failed: 1 error occurred:\n\t* Cannot set both Port and Ports\n\n'
+      /v1/agent/service/client-same: 404
+      /v1/catalog/service/client-same: []
+  client-other "Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}]: 400 'Validation failed: 1 error occurred:\n\t* Cannot set both Port and Ports\n\n'
+      /v1/agent/service/client-other: 404
+      /v1/catalog/service/client-other: []
+  client-empty "Port":70,"Ports":[]: 200 ''
+      /v1/agent/service/client-empty: {"Port": 70, "Ports": "no key", "Proxy": "no key"}
+      /v1/catalog/service/client-empty: {"Node": "client-1", "ServicePort": 70, "ServicePorts": []}
+  client-null "Port":70,"Ports":null: 200 ''
+      /v1/agent/service/client-null: {"Port": 70, "Ports": "no key", "Proxy": "no key"}
+      /v1/catalog/service/client-null: {"Node": "client-1", "ServicePort": 70, "ServicePorts": null}
+  client-plain "Port":70: 200 ''
+      /v1/agent/service/client-plain: {"Port": 70, "Ports": "no key", "Proxy": "no key"}
+      /v1/catalog/service/client-plain: {"Node": "client-1", "ServicePort": 70, "ServicePorts": null}
+  client-proxyports "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"},"Ports":[{"Name":"a","Port":80,"Default":true}]: 400 'Validation failed: 2 errors occurred:\n\t* Ports cannot be set for a connect-proxy\n\t* Port or SocketPath must be set for a connect-proxy\n\n'
+      /v1/agent/service/client-proxyports: 404
+      /v1/catalog/service/client-proxyports: []
+  client-proxynone "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"}: 400 'Validation failed: 1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n'
+      /v1/agent/service/client-proxynone: 404
+      /v1/catalog/service/client-proxynone: []
+  client-proxysocket "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"},"SocketPath":"/s": 200 ''
+      /v1/agent/service/client-proxysocket: {"Port": 0, "Ports": "no key", "Proxy": {"DestinationServiceName": "x", "MeshGateway": {}, "Expose": {}}}
+      /v1/catalog/service/client-proxysocket: {"Node": "client-1", "ServicePort": 0, "ServicePorts": null}
+  client-sidecar "Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}],"Connect":{"SidecarService":{}}: 400 'Validation failed: named service ports in the service mesh require Consul Enterprise'
+      /v1/agent/service/client-sidecar: 404
+      /v1/catalog/service/client-sidecar: []
+      /v1/agent/service/client-sidecar-sidecar-proxy: 404
+      /v1/catalog/service/client-sidecar-sidecar-proxy: []
+-- the agent is the follower
+  follower-one "Ports":[{"Name":"a","Port":80,"Default":true}]: 200 ''
+      /v1/agent/service/follower-one: {"Port": 80, "Ports": [{"Name": "a", "Port": 80, "Default": true}], "Proxy": "no key"}
+      /v1/catalog/service/follower-one: {"Node": "server-2", "ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+  follower-two "Ports":[{"Name":"b","Port":81},{"Name":"a","Port":80,"Default":true}]: 200 ''
+      /v1/agent/service/follower-two: {"Port": 80, "Ports": [{"Name": "b", "Port": 81, "Default": false}, {"Name": "a", "Port": 80, "Default": true}], "Proxy": "no key"}
+      /v1/catalog/service/follower-two: {"Node": "server-2", "ServicePort": 80, "ServicePorts": [{"Name": "b", "Port": 81, "Default": false}, {"Name": "a", "Port": 80, "Default": true}]}
+  follower-plain "Port":70: 200 ''
+      /v1/agent/service/follower-plain: {"Port": 70, "Ports": "no key", "Proxy": "no key"}
+      /v1/catalog/service/follower-plain: {"Node": "server-2", "ServicePort": 70, "ServicePorts": null}
+-- the agent is the leader
+  leader-one "Ports":[{"Name":"a","Port":80,"Default":true}]: 200 ''
+      /v1/agent/service/leader-one: {"Port": 80, "Ports": [{"Name": "a", "Port": 80, "Default": true}], "Proxy": "no key"}
+      /v1/catalog/service/leader-one: {"Node": "server-1", "ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+  leader-two "Ports":[{"Name":"b","Port":81},{"Name":"a","Port":80,"Default":true}]: 200 ''
+      /v1/agent/service/leader-two: {"Port": 80, "Ports": [{"Name": "b", "Port": 81, "Default": false}, {"Name": "a", "Port": 80, "Default": true}], "Proxy": "no key"}
+      /v1/catalog/service/leader-two: {"Node": "server-1", "ServicePort": 80, "ServicePorts": [{"Name": "b", "Port": 81, "Default": false}, {"Name": "a", "Port": 80, "Default": true}]}
+  leader-plain "Port":70: 200 ''
+      /v1/agent/service/leader-plain: {"Port": 70, "Ports": "no key", "Proxy": "no key"}
+      /v1/catalog/service/leader-plain: {"Node": "server-1", "ServicePort": 70, "ServicePorts": null}
+== 2. Catalog.Register at the leader
+  "Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04: Error ""
+      Catalog.NodeServices: {"Kind": "", "Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}]}
+      /v1/catalog/service/0x04-1: {"Node": "0x04-1", "ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+    HTTP: 200 b'true'
+      Catalog.NodeServices: {"Kind": "", "Port": 80, "Ports": [{"Default": true, "Name": "a", "Port": 80}]}
+      /v1/catalog/service/http-1: {"Node": "http-1", "ServicePort": 80, "ServicePorts": [{"Name": "a", "Port": 80, "Default": true}]}
+  "Port":80,"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04: Error "1 error occurred:\n\t* Cannot set both Port and Ports\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'1 error occurred:\n\t* Cannot set both Port and Ports\n\n'
+      Catalog.NodeServices: not stored
+  "Port":70,"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04: Error "1 error occurred:\n\t* Cannot set both Port and Ports\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'1 error occurred:\n\t* Cannot set both Port and Ports\n\n'
+      Catalog.NodeServices: not stored
+  "Port":81,"Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}]
+    0x04: Error "1 error occurred:\n\t* Cannot set both Port and Ports\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'1 error occurred:\n\t* Cannot set both Port and Ports\n\n'
+      Catalog.NodeServices: not stored
+  "Port":80,"Ports":[{"Name":"b","Port":81},{"Name":"a","Port":80,"Default":true}]
+    0x04: Error "1 error occurred:\n\t* Cannot set both Port and Ports\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'1 error occurred:\n\t* Cannot set both Port and Ports\n\n'
+      Catalog.NodeServices: not stored
+  "Ports":[{"Name":"b","Port":81}]
+    0x04: Error "1 error occurred:\n\t* One of the Ports must be marked as Default\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'1 error occurred:\n\t* One of the Ports must be marked as Default\n\n'
+      Catalog.NodeServices: not stored
+  "Port":81,"Ports":[{"Name":"b","Port":81}]
+    0x04: Error "2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* One of the Ports must be marked as Default\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* One of the Ports must be marked as Default\n\n'
+      Catalog.NodeServices: not stored
+  "Port":70,"Ports":[{"Name":"b","Port":81}]
+    0x04: Error "2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* One of the Ports must be marked as Default\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* One of the Ports must be marked as Default\n\n'
+      Catalog.NodeServices: not stored
+  "Port":70,"Ports":[]
+    0x04: Error ""
+      Catalog.NodeServices: {"Kind": "", "Port": 70, "Ports": []}
+      /v1/catalog/service/0x04-9: {"Node": "0x04-9", "ServicePort": 70, "ServicePorts": []}
+    HTTP: 200 b'true'
+      Catalog.NodeServices: {"Kind": "", "Port": 70, "Ports": []}
+      /v1/catalog/service/http-9: {"Node": "http-9", "ServicePort": 70, "ServicePorts": []}
+  "Port":80,"Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"a","Port":81,"Default":true}]
+    0x04: Error "2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* Ports.Name \"a\" has to be unique\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* Ports.Name "a" has to be unique\n\n'
+      Catalog.NodeServices: not stored
+  "Port":80,"Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81,"Default":true}]
+    0x04: Error "2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* Only one port can be marked as default\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* Only one port can be marked as default\n\n'
+      Catalog.NodeServices: not stored
+  "Port":80,"Ports":[{"Name":"a","Port":80,"Default":true},{"Port":81}]
+    0x04: Error "2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* Ports.Name cannot be empty\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* Ports.Name cannot be empty\n\n'
+      Catalog.NodeServices: not stored
+  "Port":80,"Ports":[{"Name":"a","Port":80,"Default":true},{"Name":"b"}]
+    0x04: Error "2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* Ports.Port must be greater than zero\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'2 errors occurred:\n\t* Cannot set both Port and Ports\n\t* Ports.Port must be greater than zero\n\n'
+      Catalog.NodeServices: not stored
+== 3. a connect-proxy at the leader
+  "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"}
+    0x04: Error "1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n'
+      Catalog.NodeServices: not stored
+  "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"},"SocketPath":"/s"
+    0x04: Error ""
+      Catalog.NodeServices: {"Kind": "connect-proxy", "Port": 0, "Ports": null}
+      /v1/catalog/service/0x04-15: {"Node": "0x04-15", "ServicePort": 0, "ServicePorts": null}
+    HTTP: 200 b'true'
+      Catalog.NodeServices: {"Kind": "connect-proxy", "Port": 0, "Ports": null}
+      /v1/catalog/service/http-15: {"Node": "http-15", "ServicePort": 0, "ServicePorts": null}
+  "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"},"Port":1
+    0x04: Error ""
+      Catalog.NodeServices: {"Kind": "connect-proxy", "Port": 1, "Ports": null}
+      /v1/catalog/service/0x04-16: {"Node": "0x04-16", "ServicePort": 1, "ServicePorts": null}
+    HTTP: 200 b'true'
+      Catalog.NodeServices: {"Kind": "connect-proxy", "Port": 1, "Ports": null}
+      /v1/catalog/service/http-16: {"Node": "http-16", "ServicePort": 1, "ServicePorts": null}
+  "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"},"Ports":[]
+    0x04: Error "1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'1 error occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\n'
+      Catalog.NodeServices: not stored
+  "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"},"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04: Error "2 errors occurred:\n\t* Ports cannot be set for a connect-proxy\n\t* Port or SocketPath must be set for a connect-proxy\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'2 errors occurred:\n\t* Ports cannot be set for a connect-proxy\n\t* Port or SocketPath must be set for a connect-proxy\n\n'
+      Catalog.NodeServices: not stored
+  "Kind":"connect-proxy","Proxy":{"DestinationServiceName":"x"},"Port":80,"Ports":[{"Name":"a","Port":80,"Default":true}]
+    0x04: Error "1 error occurred:\n\t* Ports cannot be set for a connect-proxy\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'1 error occurred:\n\t* Ports cannot be set for a connect-proxy\n\n'
+      Catalog.NodeServices: not stored
+  "Kind":"connect-proxy"
+    0x04: Error "2 errors occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'2 errors occurred:\n\t* Port or SocketPath must be set for a connect-proxy\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n'
+      Catalog.NodeServices: not stored
+  "Kind":"connect-proxy","Port":1
+    0x04: Error "1 error occurred:\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n"
+      Catalog.NodeServices: not stored
+    HTTP: 500 b'1 error occurred:\n\t* Proxy.DestinationServiceName must be non-empty for Connect proxy services\n\n'
+      Catalog.NodeServices: not stored
+== 4. how often ModifyIndex of a service rises within four minutes in which nobody registers anything
+   {"client-one": 0, "client-two": 0, "client-plain": 0, "follower-one": 0, "follower-two": 0, "follower-plain": 0, "leader-one": 0, "leader-two": 0, "leader-plain": 0, "client-empty": 0, "client-null": 0, "client-proxysocket": 0}
+== 5. every Catalog.Register with a service that s1 received from the two agents: how often; only fields that hold something, but Port and Ports as sent
+      4 from 10.89.22x.12: {"Address": "10.89.22x.12", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000002", "Node": "server-2", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "follower-one", "Port": 0, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "Service": "follower-one", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.12", "lan_ipv4": "10.89.22x.12", "wan": "10.89.22x.12", "wan_ipv4": "10.89.22x.12"}}; reply Error ""
+      1 from 10.89.22x.12: {"Address": "10.89.22x.12", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000002", "Node": "server-2", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "follower-plain", "Port": 70, "Ports": null, "Service": "follower-plain", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.12", "lan_ipv4": "10.89.22x.12", "wan": "10.89.22x.12", "wan_ipv4": "10.89.22x.12"}}; reply Error ""
+      4 from 10.89.22x.12: {"Address": "10.89.22x.12", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000002", "Node": "server-2", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "follower-two", "Port": 0, "Ports": [{"Default": false, "Name": "b", "Port": 81}, {"Default": true, "Name": "a", "Port": 80}], "Service": "follower-two", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.12", "lan_ipv4": "10.89.22x.12", "wan": "10.89.22x.12", "wan_ipv4": "10.89.22x.12"}}; reply Error ""
+      1 from 10.89.22x.12: {"Address": "10.89.22x.31", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000004", "Node": "client-1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "client-empty", "Port": 70, "Ports": [], "Service": "client-empty", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.31", "lan_ipv4": "10.89.22x.31", "wan": "10.89.22x.31", "wan_ipv4": "10.89.22x.31"}}; reply Error ""
+      1 from 10.89.22x.12: {"Address": "10.89.22x.31", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000004", "Node": "client-1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "client-null", "Port": 70, "Ports": null, "Service": "client-null", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.31", "lan_ipv4": "10.89.22x.31", "wan": "10.89.22x.31", "wan_ipv4": "10.89.22x.31"}}; reply Error ""
+      2 from 10.89.22x.12: {"Address": "10.89.22x.31", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000004", "Node": "client-1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "client-one", "Port": 0, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "Service": "client-one", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.31", "lan_ipv4": "10.89.22x.31", "wan": "10.89.22x.31", "wan_ipv4": "10.89.22x.31"}}; reply Error ""
+      1 from 10.89.22x.12: {"Address": "10.89.22x.31", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000004", "Node": "client-1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "client-plain", "Port": 70, "Ports": null, "Service": "client-plain", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.31", "lan_ipv4": "10.89.22x.31", "wan": "10.89.22x.31", "wan_ipv4": "10.89.22x.31"}}; reply Error ""
+      1 from 10.89.22x.12: {"Address": "10.89.22x.31", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000004", "Node": "client-1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "client-proxysocket", "Kind": "connect-proxy", "Port": 0, "Ports": null, "Proxy": {"DestinationServiceName": "x"}, "Service": "client-proxysocket", "SocketPath": "/s", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.31", "lan_ipv4": "10.89.22x.31", "wan": "10.89.22x.31", "wan_ipv4": "10.89.22x.31"}}; reply Error ""
+      2 from 10.89.22x.12: {"Address": "10.89.22x.31", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000004", "Node": "client-1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "client-two", "Port": 0, "Ports": [{"Default": false, "Name": "b", "Port": 81}, {"Default": true, "Name": "a", "Port": 80}], "Service": "client-two", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.31", "lan_ipv4": "10.89.22x.31", "wan": "10.89.22x.31", "wan_ipv4": "10.89.22x.31"}}; reply Error ""
+      2 from 10.89.22x.31: {"Address": "10.89.22x.31", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000004", "Node": "client-1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "client-one", "Port": 0, "Ports": [{"Default": true, "Name": "a", "Port": 80}], "Service": "client-one", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.31", "lan_ipv4": "10.89.22x.31", "wan": "10.89.22x.31", "wan_ipv4": "10.89.22x.31"}}; reply Error ""
+      2 from 10.89.22x.31: {"Address": "10.89.22x.31", "Datacenter": "unsu-ref", "ID": "00000000-0000-4000-8000-000000000004", "Node": "client-1", "NodeMeta": {"consul-version": "2.1.1"}, "Service": {"ID": "client-two", "Port": 0, "Ports": [{"Default": false, "Name": "b", "Port": 81}, {"Default": true, "Name": "a", "Port": 80}], "Service": "client-two", "Weights": {"Passing": 1, "Warning": 1}}, "SkipNodeUpdate": true, "TaggedAddresses": {"lan": "10.89.22x.31", "lan_ipv4": "10.89.22x.31", "wan": "10.89.22x.31", "wan_ipv4": "10.89.22x.31"}}; reply Error ""
+== 6. WARN and ERROR lines of client
+      1 [ERROR] agent.anti_entropy: failed to sync remote state: error="No known Consul servers"
+      6 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/service/register from=PROBE
+      1 [ERROR] agent.http: Request error: method=PUT url=/v1/agent/service/register from=PROBE error="Validation failed: named service ports in the service mesh require Consul Enterprise"
+     10 [ERROR] agent.proxycfg: Failed to handle update from watch: kind=connect-proxy proxy=client-proxysocket service_id=client-proxysocket id=service-http-checks: error="error filling agent cache: Internal cache failure: service '' not in agent state"
+     10 [WARN]  agent.cache: handling error in Cache.Notify: cache-type=service-http-checks error="Internal cache failure: service '' not in agent state" index=0
+== 6. WARN and ERROR lines of s2
+== 6. WARN and ERROR lines of s1
+     17 [ERROR] agent.http: Request error: method=PUT url=/v1/catalog/register from=PROBE

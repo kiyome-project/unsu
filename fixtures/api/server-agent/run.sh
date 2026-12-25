@@ -247,6 +247,29 @@ f18() { # UNSU_BIN: a built unsu binary; nothing is built here
         podman logs "$C-client" 2>&1 | grep -E 'WARN|ERROR' | sed 's/^20[^ ]* //; s/from=[0-9.:]*/from=PROBE/' | sort | uniq -c | sort -rn | cut -c1-260 | head -15
     done
 }
+w16() { # s1 leads, s2 follows, a client agent; a tap at s1 reads what the two send to its port 8300
+    solo
+    podman run -d --name "$C-tap" --network "container:$C-s1" --cap-add NET_RAW -v "$HERE/tap.py:/probe/tap.py:ro,z" -v "$ROOT/fixtures/wire/rpc-port/rpc_probe.py:/probe/rpc_probe.py:ro,z" \
+        --entrypoint python3 "$PROBE_IMAGE" -I /probe/tap.py >/dev/null
+    until podman logs "$C-tap" 2>&1 | grep 'tap ready' >/dev/null; do sleep 1; done
+    agent 2 -retry-join="$P.11"
+    ready 2
+    podman run -d --name "$C-client" --network "$NET" --ip "$P.31" "$CONSUL_IMAGE" agent -datacenter=unsu-ref -data-dir=/consul/data -bind="$P.31" -client=0.0.0.0 -node=client-1 \
+        -node-id=00000000-0000-4000-8000-000000000004 -retry-join="$P.11" -hcl 'disable_update_check = true' >/dev/null
+    for _ in $(seq 1 40); do
+        podman exec "$C-client" curl -s http://127.0.0.1:8500/v1/status/leader | grep 8300 >/dev/null && break
+        sleep 1
+    done
+    sleep 5
+    probe w16
+    echo "== 5. every Catalog.Register with a service that s1 received from the two agents: how often; only fields that hold something, but Port and Ports as sent"
+    podman logs "$C-tap" 2>&1 | grep -vE "tap ready|^from $P.50:" | sort | uniq -c
+    [ "$(podman inspect "$C-tap" --format '{{.State.Running}}')" = true ] || echo "!!! the tap failed"
+    for n in client s2 s1; do
+        echo "== 6. WARN and ERROR lines of $n"
+        podman logs "$C-$n" 2>&1 | grep -E 'WARN|ERROR' | grep -iE 'sync|register|port|service' | grep -v 'agent.http: Request error: method=GET' | sed 's/^20[^ ]* //; s/from=[0-9.:]*/from=PROBE/' | sort | uniq -c | cut -c1-300 || true
+    done
+}
 
 main() {
     echo "# item $ITEM, $CONSUL_IMAGE"
@@ -277,6 +300,7 @@ main() {
             start 1 -hcl 'http_config { allow_write_http_from = ["127.0.0.1/32"] block_endpoints = ["/v1/kv/a", "/v1/nope", "/v1/kv/b/"] }'
             probe w11 ;;
         w[1-9] | w1[02345]) solo; probe "$ITEM" ;;
+        w16) w16 ;;
         f18) f18 ;;
         f7) f7 ;;
         f7-verify)
