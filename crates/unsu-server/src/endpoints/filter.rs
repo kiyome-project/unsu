@@ -23,8 +23,9 @@ pub(super) const FILTER_MAX_BYTES: usize = 64 << 10;
 // ruling: M5-Q40
 const MATCHES_MAX: usize = 16;
 
-/// How long one evaluation of a filter, over all items of a read, may take, but for the term that
-/// runs then (unsu value).
+/// How long one evaluation of a filter, over all items of a read, may take (unsu value). The term
+/// that runs then still ends: one search over a very long text can run past this, up to 51 s
+/// measured for 4 MiB.
 // ruling: M5-Q40
 const EVALUATION_MAX: Duration = Duration::from_secs(5);
 

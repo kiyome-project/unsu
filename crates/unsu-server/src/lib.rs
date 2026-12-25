@@ -214,8 +214,9 @@
 //! - **Filter cost** (rulings M4c-Q126, Q141, M5-Q40). A read's `Filter` is at most 64 KiB, 256
 //!   terms and 64 levels deep, with at most 16 `matches` or `not matches` among them. It is
 //!   evaluated on every instance or entry the read lists, again on every rerun of a blocking read.
-//!   One evaluation takes at most 5 s, looked at before each item: the item then in work is still
-//!   finished, so an item with a very long field can add minutes to that.
+//!   One evaluation takes at most 5 s, looked at before each term of each item: the term then in
+//!   work is still finished, and one search over a very long text can run past the 5 s, up to 51 s
+//!   measured for 4 MiB.
 //! - **Long reads** (ruling M5-Q40). Filters, all KV lists, reruns whose last run took 1 ms and the
 //!   encoding and decoding of replies from 64 KiB on run off the runtime's threads, four at a time
 //!   in the process, first come, first served. At most two of the four are filters, those of all
