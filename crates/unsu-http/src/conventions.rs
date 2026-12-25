@@ -1,6 +1,7 @@
 //! What every route shares: the checks of `Host` and the path, methods, the standard headers,
 //! `?pretty`, compression and `response_headers`.
 
+use axum::Router;
 use axum::body::{Bytes, HttpBody as _, to_bytes};
 use axum::extract::Request;
 use axum::http::uri::Authority;
@@ -179,11 +180,18 @@ pub(crate) async fn unknown_path(uri: Uri) -> Response {
 }
 
 /// A known route: `handler` for `methods`, which `Allow` lists in this order, with the standard
-/// headers, a parsed [`Query`] in the extensions, `?pretty` and compression.
+/// headers, a parsed [`Query`] in the extensions, `?pretty` and compression. The one way to add
+/// a route; `clippy.toml` refuses `Router::route`.
 ///
 /// A layer, since axum by itself answers HEAD with the GET handler.
-pub(crate) fn only(methods: &'static [Method], handler: MethodRouter<Api>) -> MethodRouter<Api> {
-    handler.layer(from_fn(move |req, next| known(methods, req, next)))
+pub(crate) fn route(
+    path: &str,
+    methods: &'static [Method],
+    handler: MethodRouter<Api>,
+) -> Router<Api> {
+    let handler = handler.layer(from_fn(move |req, next| known(methods, req, next)));
+    #[expect(clippy::disallowed_methods, reason = "with what every route shares")]
+    Router::new().route(path, handler)
 }
 
 async fn known(methods: &[Method], mut req: Request, next: Next) -> Response {
@@ -312,15 +320,16 @@ fn encode(plain: Bytes, pretty: bool, gzip: bool) -> (Bytes, bool) {
 }
 
 /// Whether the first `Accept-Encoding` line names `gzip` with a `q` above 0; an unreadable `q`
-/// counts as 0 (http-api.md §9.2).
+/// counts as 0 (http-api.md §9.2). That `Q` is `q` is unsu's choice.
 fn accepts_gzip(headers: &HeaderMap) -> bool {
     let accepted = headers.get(header::ACCEPT_ENCODING);
     let accepted = accepted.and_then(|v| v.to_str().ok()).unwrap_or_default();
     accepted.split(',').any(|element| {
         let mut parts = element.split(';').map(str::trim);
         let named = parts.next().is_some_and(|n| n.eq_ignore_ascii_case("gzip"));
-        let q = parts.find_map(|p| p.strip_prefix("q="));
-        named && q.is_none_or(|q| q.parse::<f64>().is_ok_and(|q| q > 0.0))
+        let mut parameters = parts.filter_map(|p| p.split_once('='));
+        let q = parameters.find(|(name, _)| name.eq_ignore_ascii_case("q"));
+        named && q.is_none_or(|(_, q)| q.parse::<f64>().is_ok_and(|q| q > 0.0))
     })
 }
 
@@ -434,6 +443,8 @@ mod tests {
         ] {
             assert!(!accepts(&[value]), "{value:?}");
         }
+        // Not recorded; unsu's choice.
+        assert!(!accepts(&["gzip;Q=0"]) && accepts(&["gzip;Q=1"]));
         assert!(!accepts(&[]));
         assert!(!accepts(&["deflate", "gzip"]));
         assert!(accepts(&["gzip", "deflate"]));

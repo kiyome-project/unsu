@@ -95,7 +95,8 @@ pub(crate) struct ReadParams {
 }
 
 impl ReadParams {
-    /// The parameters in `q` and `headers`, as this node, `node_name`, reads them.
+    /// The parameters in `q` and `headers`, as this node, `node_name`, reads them. Of several bad
+    /// ones the first in the order below is refused, which is unsu's choice.
     ///
     /// # Errors
     /// The 400 of http-api.md §3.2, §3.4, §9.5 and §9.10.
@@ -157,16 +158,18 @@ impl ReadParams {
     }
 }
 
-/// The token of a request, from the first of its three places that has one (http-api.md §3.3);
-/// the order is unsu's.
+/// The token of a request, from the first of its three places that has one (http-api.md §3.3).
+/// The order is unsu's choice, and that an empty one is none.
 fn token(q: &Query, headers: &HeaderMap) -> String {
     let header = |name| headers.get(name).and_then(|v| v.to_str().ok());
     let bearer = || header("authorization")?.strip_prefix("Bearer ");
-    let given = q.get("token").or_else(|| header("x-consul-token"));
-    given.or_else(bearer).unwrap_or_default().to_owned()
+    let places = [q.get("token"), header("x-consul-token"), bearer()];
+    let mut given = places.into_iter().flatten().filter(|t| !t.is_empty());
+    given.next().unwrap_or_default().to_owned()
 }
 
-/// Whether each `max-age=` and `stale-if-error=` has a whole number (http-api.md §9.5).
+/// Whether each `max-age=` and `stale-if-error=` has a whole number (http-api.md §9.5). That only
+/// the first line counts is unsu's choice.
 fn cache_control_is_readable(headers: &HeaderMap) -> bool {
     let Some(value) = headers.get(header::CACHE_CONTROL) else {
         return true;
@@ -410,6 +413,13 @@ mod tests {
         assert_eq!(token("", &[("authorization", "Bearer b")]), "b");
         assert_eq!(token("", &[("authorization", "Basic b")]), "");
         assert_eq!(token("", &[]), "");
+        let (header, bearer) = (("x-consul-token", "h"), ("authorization", "Bearer b"));
+        assert_eq!(token("token=q", &[bearer, header]), "q");
+        assert_eq!(token("", &[bearer, header]), "h");
+        // An empty one is none.
+        assert_eq!(token("token=", &[bearer, header]), "h");
+        assert_eq!(token("token=", &[bearer, ("x-consul-token", "")]), "b");
+        assert_eq!(token("token&token=q", &[]), "");
     }
 
     // req: API-004

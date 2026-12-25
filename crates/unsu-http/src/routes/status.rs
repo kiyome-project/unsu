@@ -10,16 +10,14 @@ use serde::de::DeserializeOwned;
 use unsu_rpc::Request;
 use unsu_structs::DCSpecificRequest;
 
-use crate::conventions::{json, only, text};
+use crate::conventions::{json, route, text};
 use crate::params::{Query, ReadParams};
 use crate::{Api, ConnInfo};
 
 const GET: &[Method] = &[Method::GET];
 
 pub(crate) fn router() -> Router<Api> {
-    Router::new()
-        .route("/v1/status/leader", only(GET, get(leader)))
-        .route("/v1/status/peers", only(GET, get(peers)))
+    route("/v1/status/leader", GET, get(leader)).merge(route("/v1/status/peers", GET, get(peers)))
 }
 
 async fn leader(
