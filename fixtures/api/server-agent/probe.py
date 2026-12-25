@@ -1961,7 +1961,7 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
-# ---- W1 to W12: what the write routes left open -----------------------------------------------------------------------
+# ---- W1 to W13: what the write routes left open -----------------------------------------------------------------------
 NODE = {"Address": "192.0.2.1"}
 
 
@@ -2552,6 +2552,23 @@ def w12():
     say("GET /v1/health/node/CASE1", raw("GET", "/v1/health/node/CASE1"))
     r = raw("PUT", "/v1/txn", [{"Check": {"Verb": "set", "Check": {"Node": "CASE1", "CheckID": "t", "Name": "t"}}}])
     say("a transaction with a check of node CASE1", r)
+
+
+@item
+def w13():
+    """Regular expressions in a filter: which one-character outputs match."""
+    from urllib.parse import quote
+
+    outs = ["a", "_", "5", "\u00e9", "\u0663", " ", "\u00a0", "\v", "\u212a", "k", "\u00e9a"]
+    for i, o in enumerate(outs):
+        r = put("/v1/catalog/register", {"Node": "n", **NODE, "Check": {"CheckID": f"c{i:02}", "Name": "c", "Status": "passing", "Output": o}})
+        assert r.code() == "200", r.body
+    # the outputs as the server holds them; serfHealth of server-1 and any other check is left out below
+    mine = lambda body: [c["Output"] for c in sorted(json.loads(body), key=lambda c: c["CheckID"]) if c["Node"] == "n"]  # noqa: E731
+    print("  stored:", ascii(mine(raw("GET", "/v1/health/state/any").body)))
+    for rx in (r"^\w$", r"^\W$", r"^\d$", r"^\D$", r"^\s$", r"^\S$", r"^[\w]$", r"^[^\w]$", r"^[\d_]$", r"\ba", r"\Ba", "(?i)^k$", "^[[:alpha:]]$", r"^\pL$", "^.$", "^[[]$", "^[a[]$", r"\Qa.b\E", "(?P<x>a)", "(?<x>a)", "a{1001}", "(a{100}){100}", r"\C", r"\z", r"\Z", "a(", "a{1000}", "(a{10}){100}", "(a{11}){100}"):
+        r = raw("GET", "/v1/health/state/any?filter=" + quote(f"Output matches `{rx}`", safe=""))
+        print(f"  {rx}: {r.code()} " + (ascii(mine(r.body)) if r.code() == "200" else repr(r.body.decode())))
 
 
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------

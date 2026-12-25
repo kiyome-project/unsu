@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w12`: 9.18 to 9.24 are new, with corrections to 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17; third round, items `w1` to `w13`: 9.18 to 9.25 are new, with corrections to 4.7, 9.10, 9.12, 9.14 and 9.15). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -82,7 +82,7 @@ Header summary for a server-routed read (catalog, health): `X-Consul-Index`, `X-
 - `?dc=unsu-ref` is accepted; an unknown datacenter is 500 `rpc error making call: No path to datacenter` (also on `/v1/status/leader`). On `/v1/catalog/nodes` the failure still carries `X-Consul-Index: 1`, `X-Consul-KnownLeader: false`.
 - `?peer=` is accepted and ignored (200). `?ns=` and `?partition=` are 400 with `Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature` and `Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature`.
 - Tokens: `X-Consul-Token`, `Authorization: Bearer` and `?token=` are all accepted with ACLs off (any value).
-- `?filter=` (go-bexpr): an unknown selector is **500** `Failed to create boolean expression evaluator: Selector "Nope" is not valid`; a syntax error is 500 with the parser's position text (`1:1 (0): no match found, expected: "(", ...`). Both were recorded on `/v1/agent/services` (agent-local, no RPC prefix) and, for the selector, `/v1/catalog/nodes` (with the doubled or single `rpc error making call: ` prefix). Which fields and operators a check knows: 9.17.
+- `?filter=` (go-bexpr): an unknown selector is **500** `Failed to create boolean expression evaluator: Selector "Nope" is not valid`; a syntax error is 500 with the parser's position text (`1:1 (0): no match found, expected: "(", ...`). Both were recorded on `/v1/agent/services` (agent-local, no RPC prefix) and, for the selector, `/v1/catalog/nodes` (with the doubled or single `rpc error making call: ` prefix). Which fields and operators a check knows: 9.17; regular expressions: 9.25.
 
 ### 3.4 Blocking queries (BQ-1, BQ-2, BQ-3, BQ-4)
 
@@ -1289,3 +1289,39 @@ Framing headers, on `PUT /v1/kv/:key`:
 | `near=none` (unknown node) | all instances |
 
 **A check whose `Node` differs from the request's in case only** is accepted by `catalog/register` (`case1` and `CASE1`; also with `Checks`, and with `ä` and `Ä`), and **the check is stored with its own spelling**. A space at the end is a difference: 500 `Node 'case4 ' for check 'c' doesn't match register request node 'case4'`. A registration of `CASE1` after `case1` changes the same node, name included. A transaction finds the node in another case, and its check keeps the spelling sent.
+
+### 9.25 Regular expressions in `?filter=` [`w13`]
+
+``Output matches `...` `` on `/v1/health/state/any`, against eleven checks whose `Output` is `a`, `_`, `5`, `é`, `٣` (U+0663), a space, a no-break space (U+00A0), a vertical tab (U+000B), `K` (Kelvin sign, U+212A), `k` and `éa`. All eleven are stored as sent.
+
+**`\w`, `\d`, `\s`, `\b` and `[[:alpha:]]` know ASCII only; `\pL`, `.` and `(?i)` know Unicode.** The vertical tab is not in `\s`.
+
+| Expression | Matches |
+|---|---|
+| `^\w$`, `^[\w]$` | `a`, `_`, `5`, `k` |
+| `^\W$`, `^[^\w]$` | `é`, U+0663, space, U+00A0, U+000B, U+212A |
+| `^\d$` | `5` |
+| `^\D$` | all one-character outputs but `5` |
+| `^\s$` | the space only |
+| `^\S$` | all one-character outputs but the space |
+| `^[\d_]$` | `_`, `5` |
+| `\ba` | `a`, `éa` (`é` is no word character, so there is a boundary after it) |
+| `\Ba` | none |
+| `(?i)^k$` | `k`, U+212A |
+| `^[[:alpha:]]$` | `a`, `k` |
+| `^\pL$` | `a`, `é`, U+212A, `k` |
+| `^.$` | all but `éa` |
+| `^[[]$`; `^[a[]$` | none; `a` (both compile: a `[` in a class is a plain character) |
+| `\Qa.b\E` | none (compiles) |
+| `(?P<x>a)`, `(?<x>a)` | `a`, `éa` |
+| `\z` | all eleven |
+| `a{1000}`, `(a{10}){100}` | none (compile) |
+
+An expression that does not compile is **500** `Failed to create boolean expression evaluator: Failed to compile regular expression "<expression>": error parsing regexp: <reason>`. The expression between the double quotes has its backslashes doubled (`"\\C"`), the part in the reason has not:
+
+| Expression | Reason |
+|---|---|
+| `a{1001}` | ``invalid repeat count: `{1001}` `` |
+| `(a{100}){100}`, `(a{11}){100}` | ``invalid repeat count: `{100}` ``: nested counts are multiplied, and 1000 is the most |
+| `\C`, `\Z` | ``invalid escape sequence: `\C` ``, ``... `\Z` `` |
+| `a(` | ``missing closing ): `a(` `` |
