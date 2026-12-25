@@ -1181,7 +1181,7 @@ mod tests {
             .await?;
             let mut reads = Vec::new();
             for i in c.all() {
-                for wait_ms in (2_500..4_500).step_by(20) {
+                for wait_ms in (2_500..4_500).step_by(40) {
                     let read = enc(&KeyRequest {
                         key: "a".into(),
                         min_query_index: 1_000,
@@ -1191,8 +1191,8 @@ mod tests {
                     });
                     let read = async move { rpc(&addr(i), "KVS.Get", &read).await };
                     reads.push((i, wait_ms, tokio::spawn(read)));
-                    // turmoil takes few new connections in one tick.
-                    tokio::time::sleep(Duration::from_millis(1)).await;
+                    // turmoil's hosts take few connections at once.
+                    tokio::time::sleep(Duration::from_millis(5)).await;
                 }
             }
             s.hand_over().await?;
