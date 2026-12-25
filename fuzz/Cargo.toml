@@ -1,0 +1,24 @@
+# Fuzz targets (spec 08, SEC-009), outside the workspace: only cargo-fuzz builds them, on the pinned
+# nightly. The job `fuzz` in .github/workflows/ci.yml has the commands; `./dev fuzz` runs them here.
+[package]
+name = "unsu-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+unsu-http = { path = "../crates/unsu-http" }
+
+[[bin]]
+name = "http_body"
+path = "fuzz_targets/http_body.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

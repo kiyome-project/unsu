@@ -718,6 +718,42 @@ impl<'de, I: Iterator<Item = (String, Option<Node>)>> MapAccess<'de> for Pairs<'
     }
 }
 
+/// The decoder for `fuzz/fuzz_targets/http_body.rs`.
+#[cfg(any(fuzzing, test))]
+pub mod fuzzing {
+    use unsu_structs::{
+        CoordinateUpdateRequest, DeregisterRequest, PreparedQuery, RegisterRequest, Session,
+    };
+
+    use super::{Package, Shape, decode};
+
+    /// Reads `data` without its first byte as the struct which that byte picks.
+    pub fn body(data: &[u8]) {
+        let Some((which, body)) = data.split_first() else {
+            return;
+        };
+        let strict = Shape::new("structs.RegisterRequest");
+        let api = Shape {
+            package: Package::Api,
+            ..Shape::new("api.RegisterRequest")
+        };
+        let alias = Shape {
+            is_alias: true,
+            is_lenient: true,
+            ignored: &[("DeregisterRequest", "Address")],
+            ..Shape::new("struct { *structs.Alias }")
+        };
+        match which % 6 {
+            0 => drop(decode::<RegisterRequest>(body, &strict)),
+            1 => drop(decode::<Vec<RegisterRequest>>(body, &api)),
+            2 => drop(decode::<DeregisterRequest>(body, &alias)),
+            3 => drop(decode::<Session>(body, &alias)),
+            4 => drop(decode::<PreparedQuery>(body, &strict)),
+            _ => drop(decode::<CoordinateUpdateRequest>(body, &strict)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
@@ -1469,5 +1505,24 @@ mod tests {
         for part in ["/Service/Proxy", "/Check/Definition", "/Service/Ports"] {
             assert_eq!(shown.pointer(part), sent.pointer(part));
         }
+    }
+
+    // req: SEC-009, ARC-6
+    #[test]
+    fn the_seeds_of_the_fuzzer_do_not_panic() {
+        let seeds = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fuzz/seeds/http_body");
+        let mut count = 0;
+        for seed in std::fs::read_dir(seeds).unwrap() {
+            let mut seed = std::fs::read(seed.unwrap().path()).unwrap();
+            // Each as every struct, whole and cut short.
+            for which in 0..6 {
+                seed[0] = which;
+                for end in 0..=seed.len() {
+                    fuzzing::body(&seed[..end]);
+                }
+            }
+            count += 1;
+        }
+        assert!(count >= 6);
     }
 }

@@ -1,0 +1,1 @@
+4{"Name":"q","Service":{"Service":"s","Failover":{"NearestN":3,"Targets":[{"Peer":"p"}]},"IgnoreCheckIDs":["c"]},"DNS":{"TTL":"10s"}}

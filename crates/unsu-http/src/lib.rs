@@ -7,7 +7,10 @@
 mod body;
 mod budget;
 mod conventions;
-#[cfg_attr(not(test), expect(dead_code, reason = "for the write routes of M5b"))]
+#[cfg_attr(
+    not(any(test, fuzzing)),
+    expect(dead_code, reason = "for the write routes of M5b")
+)]
 mod decode;
 mod guard;
 mod params;
@@ -18,6 +21,8 @@ mod serve;
 #[path = "../../unsu-server/tests/support/mod.rs"]
 mod support;
 
+#[cfg(fuzzing)]
+pub use decode::fuzzing;
 pub use serve::{HttpServer, Listener};
 
 use std::net::SocketAddr;

@@ -105,6 +105,29 @@ jobs:
             lcov.info
             target/trace/
 
+  # Fuzz smoke (spec 08, SEC-009): 60 s for each target.
+  fuzz:
+    needs: image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The versions of the workspace, and libfuzzer-sys beside them.
+      - run: cp Cargo.lock fuzz/Cargo.lock
+      # New inputs go to the first directory.
+      - run: mkdir -p fuzz/corpus/http_body
+      - run: >-
+          cargo "+$KIYOME_NIGHTLY" fuzz run http_body
+          "$PWD/fuzz/corpus/http_body" "$PWD/fuzz/seeds/http_body" --
+          -max_total_time=60 "-dict=$PWD/fuzz/http_body.dict"
+
   # Isolated job (CR-4, CR-7): the only place the BUSL reference tree is fetched.
   # No secrets beyond the read-only token, nothing is uploaded, and the scanner prints
   # file:line pointers only, never corpus text.

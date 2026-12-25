@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "xtask"]
-exclude = ["spikes"]
+exclude = ["fuzz", "spikes"]
 
 [workspace.package]
 version = "0.1.0"
@@ -103,7 +103,7 @@ toml = "1.1.8"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage_nightly)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage_nightly)", "cfg(fuzzing)"] }
 
 # ARC-6: no panics on input paths. Tests opt out via clippy.toml.
 [workspace.lints.clippy]
