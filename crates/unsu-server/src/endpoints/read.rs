@@ -6,7 +6,7 @@ use std::time::Duration;
 use kiyome_core::Rng;
 use kiyome_state::WatchSet;
 use tokio::time::Instant;
-use unsu_state::{Reader, Snapshot, Table};
+use unsu_state::{Reader, Snapshot, Table, WatchKey};
 use unsu_structs::{
     FeatureGateGetResponse, IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries,
     IndexedHealthChecks, IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
@@ -23,6 +23,13 @@ const MAX_WAIT: u64 = 600_000_000_000;
 /// A rerun after a run of this length is long work (unsu value).
 // ruling: M5-Q40
 const LONG_RUN: Duration = Duration::from_millis(1);
+
+/// A rerun begins at the earliest this many times the length of the last run after its end, but
+/// at most [`PAUSE_MAX`]: under steady writes a read spends a tenth of its time running (unsu
+/// values).
+// ruling: M5-Q40
+const PAUSE: u32 = 10;
+const PAUSE_MAX: Duration = Duration::from_secs(1);
 
 /// The timer of a blocking read whose `MaxQueryTime` is `max_query_time` nanoseconds: the
 /// wait clamped to 600 s, or 300 s when it is 0 or negative, plus a jitter of up to 1/16 of
@@ -62,8 +69,10 @@ fn clamped(max_query_time: i64) -> u64 {
 /// pins its whole store version, every value later writes replaced (final review I3).
 ///
 /// Each run of a `long` read, and each rerun of one whose last run took [`LONG_RUN`], goes
-/// [off the runtime's threads](offload), and is as free as the permits there are. A read whose time
-/// ends while it waits for one answers what it has (ruling M5-Q40).
+/// [off the runtime's threads](offload). A rerun may have to [pause](PAUSE) first, so the first
+/// change after a quiet time is answered at once, and many in a row together. The read's time and a
+/// restore end the pause and the wait for a permit as they end the wait for a change: with the
+/// answer it had (ruling M5-Q40).
 pub(crate) async fn block<T>(
     reader: &Reader,
     min_index: u64,
@@ -85,25 +94,39 @@ pub(crate) async fn block<T>(
             index: snapshot.index(),
             restored_at: snapshot.restored_at(),
             took: start.elapsed(),
+            ended: Instant::now(),
         }
     };
     let mut last = offload(long, &mut once).await;
     while min_index > 0 && !last.at_once && last.reported <= min_index {
+        let restored_at = last.restored_at;
         let rerun = async {
             reader.watch(&last.set, last.index).await;
+            let next = last.ended + (last.took * PAUSE).min(PAUSE_MAX);
             let long = long || last.took >= LONG_RUN;
-            // In the closure, so that the old answer is dropped there too.
-            offload(long, || {
-                let ran = once();
-                if ran.restored_at != last.restored_at {
-                    return true;
+            let run = async {
+                // A sleep that is over still takes up to 1 ms.
+                if next > Instant::now() {
+                    tokio::time::sleep_until(next).await;
                 }
-                // ruling: M4c-Q148
-                let fell = ran.reported < last.reported;
-                last = ran;
-                fell
-            })
-            .await
+                // In the closure, so that the old answer is dropped there too.
+                offload(long, || {
+                    let ran = once();
+                    if ran.restored_at != last.restored_at {
+                        return true;
+                    }
+                    // ruling: M4c-Q148
+                    let fell = ran.reported < last.reported;
+                    last = ran;
+                    fell
+                })
+                .await
+            };
+            tokio::select! {
+                biased;
+                stop = run => stop,
+                () = restored(reader, restored_at) => true,
+            }
         };
         if tokio::time::timeout_at(deadline, rerun)
             .await
@@ -113,6 +136,22 @@ pub(crate) async fn block<T>(
         }
     }
     (last.answer, last.reported)
+}
+
+/// Waits until a restore has replaced the state with the restore mark `mark`.
+async fn restored(reader: &Reader, mark: u64) {
+    // A restore wakes whoever watches anything, and no write has this key.
+    let mut set = WatchSet::new();
+    set.key(&WatchKey::KvKey(String::new()));
+    loop {
+        let snapshot = reader.snapshot();
+        if snapshot.restored_at() != mark {
+            return;
+        }
+        let index = snapshot.index();
+        drop(snapshot);
+        reader.watch(&set, index).await;
+    }
 }
 
 /// One run of a read.
@@ -126,6 +165,7 @@ struct Ran<T> {
     index: u64,
     restored_at: u64,
     took: Duration,
+    ended: Instant,
 }
 
 /// The query meta of a read reply (ruling M4c-Q57): `Backend` 0, `NotModified` false and
@@ -198,8 +238,11 @@ with_meta!(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use kiyome_testkit::SeededRng;
-    use unsu_state::{IndexKey, KvRead as _, Restore, Store, WatchKey, node_key, write};
+    use tokio::task::JoinHandle;
+    use unsu_state::{IndexKey, KvRead as _, Restore, Store, node_key, write};
     use unsu_structs::{DeregisterRequest, DirEntry, IndexEntry, KVSRequest, RegisterRequest};
 
     use super::*;
@@ -425,12 +468,103 @@ mod tests {
         }
     }
 
+    /// A read of `r/` blocked from index 296 for 30 s, each run of which takes `run`, and the
+    /// times its runs began.
+    fn slow_read(reader: Reader, run: Duration) -> (JoinHandle<(Vec<String>, u64)>, Began) {
+        let began = Began::default();
+        let mark = Arc::clone(&began);
+        let read = tokio::spawn(async move {
+            let run = |s: &Snapshot, set: &mut WatchSet<Table>| {
+                mark.lock().unwrap().push(Instant::now());
+                pass_time(run);
+                // Every write wakes it, none answers it.
+                let (keys, _, now) = list(s, set);
+                (keys, 296, now)
+            };
+            block(&reader, 296, Duration::from_secs(30), false, run).await
+        });
+        (read, began)
+    }
+
+    type Began = Arc<Mutex<Vec<Instant>>>;
+
+    // req: WIRE-004, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn reruns_leave_a_pause_of_ten_runs() {
+        // ruling: M5-Q40: at most 1 s.
+        for (run_ms, pause_ms) in [(20, 200), (300, 1_000)] {
+            let mut store = store_at_296();
+            let (read, began) = slow_read(store.reader(), Duration::from_millis(run_ms));
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            // Then a write every 10 ms.
+            let start = Instant::now();
+            for index in 297.. {
+                set_r_a(&mut store, index);
+                if began.lock().unwrap().len() >= 5 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let began = began.lock().unwrap().clone();
+            // The first change after a quiet time at once.
+            assert!(began[1] <= start + Duration::from_millis(1), "{run_ms}");
+            for (last, next) in began[1..].iter().zip(&began[2..]) {
+                let from = Duration::from_millis(run_ms + pause_ms);
+                let to = from + Duration::from_millis(run_ms + 11);
+                let took = *next - *last;
+                assert!(took >= from && took <= to, "{run_ms}: {took:?}");
+            }
+            read.abort();
+        }
+    }
+
+    // req: WIRE-004, ARC-6
+    #[tokio::test(start_paused = true)]
+    async fn a_restore_and_the_deadline_end_the_pause_and_the_wait_for_a_permit() {
+        // ruling: M5-Q40; http-api.md §3.4.3 run R: with the answer it had.
+        for (permits, restore) in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut store = store_at_296();
+            let start = Instant::now();
+            // The pause after the second run ends at 30.5 s, or at 29.42 s.
+            let run = Duration::from_millis(if permits { 300 } else { 20 });
+            let (read, began) = slow_read(store.reader(), run);
+            tokio::time::sleep(Duration::from_millis(29_200)).await;
+            set_r_a(&mut store, 297);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let mut held = None;
+            if !permits {
+                held = Some(all_permits().await);
+            }
+            assert_eq!(began.lock().unwrap().len(), 2);
+            set_r_a(&mut store, 298);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let then = Instant::now();
+            if restore {
+                restore_291(&mut store);
+            }
+            let (keys, index) = read.await.unwrap();
+            assert_eq!((keys, index), (vec!["r/a".to_owned()], 296));
+            let end = if restore {
+                then
+            } else {
+                start + Duration::from_secs(30)
+            };
+            let late = Instant::now() - end;
+            assert!(
+                late <= Duration::from_millis(1),
+                "{permits} {restore}: {late:?}"
+            );
+            assert_eq!(began.lock().unwrap().len(), 2);
+            drop(held);
+        }
+    }
+
     // req: WIRE-004
     #[tokio::test(start_paused = true)]
     async fn blocked_read_keeps_no_store_version() {
         let mut store = store_at_296();
         let reader = store.reader();
-        let old = std::sync::Arc::downgrade(&reader.snapshot().kv_get("r/a").0.unwrap());
+        let old = Arc::downgrade(&reader.snapshot().kv_get("r/a").0.unwrap());
         // Blocked on the sessions table, which the write below leaves alone.
         let blocked = tokio::spawn(async move {
             block(&reader, 296, Duration::from_secs(30), false, |s, set| {
