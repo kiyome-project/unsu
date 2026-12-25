@@ -306,7 +306,8 @@ fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
 }
 
 /// What the operator of a server with `cfg` should know at its start: which of its RPC and gossip
-/// ports any host can use (WIRE-006, SEC-002; the accepted risks in the crate docs).
+/// ports any host can use (WIRE-006, SEC-002; the accepted risks in the crate docs), and which
+/// gossip pool does not listen where it is announced.
 #[must_use]
 pub fn start_warnings(cfg: &Config) -> Vec<String> {
     let mut all = Vec::new();
@@ -328,12 +329,22 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
             cfg.bind_addr
         ));
     }
-    let wan = (cfg.ports.serf_wan > 0).then_some(("WAN", cfg.serf_wan, "remote"));
-    for (pool, ip, stem) in [Some(("LAN", cfg.serf_lan, "local")), wan]
+    let wan = ("WAN", cfg.serf_wan, cfg.advertise_addr_wan, "remote");
+    let wan = (cfg.ports.serf_wan > 0).then_some(wan);
+    for (pool, ip, to, stem) in [Some(("LAN", cfg.serf_lan, None, "local")), wan]
         .into_iter()
         .flatten()
     {
         let ip = ip.unwrap_or(cfg.bind_addr);
+        // What Consul announces then is not recorded.
+        let to = to.or(cfg.advertise_addr).unwrap_or(cfg.bind_addr);
+        if !ip.is_unspecified() && ip.to_canonical() != to.to_canonical() {
+            // unsu text
+            all.push(format!(
+                "the {pool} gossip pool listens on {ip} only, but is announced at {to}: unless \
+                 something passes packets on from there (NAT), the other agents cannot reach it"
+            ));
+        }
         // A file that cannot be looked for refuses the start, so it needs no warning.
         let file = || keyring_file(cfg, stem).is_some_and(|f| f.try_exists().unwrap_or(true));
         let why = if cfg.encrypt.is_none() && !file() {

@@ -1414,6 +1414,56 @@ fn rpc_open_to_others_warns_on_a_public_bind() {
     }
 }
 
+// req: AGT-001
+#[test]
+fn a_gossip_pool_that_is_not_where_it_is_announced_warns() {
+    let own = "bind_addr = \"192.0.2.1\"";
+    let any = "bind_addr = \"0.0.0.0\"\nadvertise_addr = \"192.0.2.1\"";
+    // The config, and the pool, its address and the announced one of each warning.
+    let rows: &[(&[&str], &[[&str; 3]])] = &[
+        (&[own], &[]),
+        (&[any], &[]),
+        (&[own, "serf_lan = \"0.0.0.0\"\nserf_wan = \"::\""], &[]),
+        (&[any, "serf_lan = \"192.0.2.1\""], &[]),
+        (&[own, "serf_lan = \"::ffff:192.0.2.1\""], &[]),
+        (
+            &[any, "serf_lan = \"192.0.2.7\""],
+            &[["LAN", "192.0.2.7", "192.0.2.1"]],
+        ),
+        (
+            &[own, "advertise_addr = \"192.0.2.9\""],
+            &[
+                ["LAN", "192.0.2.1", "192.0.2.9"],
+                ["WAN", "192.0.2.1", "192.0.2.9"],
+            ],
+        ),
+        (
+            &[own, "advertise_addr_wan = \"192.0.2.9\""],
+            &[["WAN", "192.0.2.1", "192.0.2.9"]],
+        ),
+        (
+            &[
+                own,
+                "serf_wan = \"192.0.2.7\"\nadvertise_addr_wan = \"192.0.2.7\"",
+            ],
+            &[],
+        ),
+        (
+            &[own, "serf_wan = \"192.0.2.7\"\nports {\n  serf_wan = -1\n}"],
+            &[],
+        ),
+    ];
+    let tmp = tempfile::tempdir().unwrap();
+    for (hcl, want) in rows {
+        let mut got = start_warnings(&config(tmp.path(), "", &hcl.join("\n")));
+        got.retain(|w| w.contains("announced"));
+        assert_eq!(got.len(), want.len(), "{hcl:?}: {got:?}");
+        for (line, parts) in got.iter().zip(*want) {
+            assert!(parts.iter().all(|p| line.contains(p)), "{parts:?}: {line}");
+        }
+    }
+}
+
 // req: SEC-002
 #[test]
 fn an_open_gossip_pool_warns_on_a_public_bind() {
@@ -1467,7 +1517,7 @@ fn an_open_gossip_pool_warns_on_a_public_bind() {
         }
         let mut cfg = (*config(tmp.path(), "", &hcl.join("\n"))).clone();
         let mut got = start_warnings(&cfg);
-        got.retain(|w| w.contains("gossip"));
+        got.retain(|w| w.contains("any host that reaches it can join"));
         assert_eq!(got.len(), pools.len(), "{hcl:?} {files:?}: {got:?}");
         for (line, pool) in got.iter().zip(*pools) {
             assert!(line.contains(pool) && !line.contains("dW5z"), "{line}");
