@@ -42,6 +42,9 @@ anyhow = "1.0.104"
 # the HTTP API's router, its service trait, and the percent signs of its URLs (ruling M5-Q20)
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 percent-encoding = "2.3.2"
+# the HTTP API's connections: `axum::serve` gives no access to the socket (ruling M5-Q20)
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 # internal gRPC on 0x08: HTTP/2 with prior knowledge (ruling M4c-Q138); `http` and `bytes` are its types
 bytes = "1.12.2"

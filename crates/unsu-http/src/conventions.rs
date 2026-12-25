@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, Ve
 use axum::middleware::{Next, from_fn};
 use axum::response::{Html, IntoResponse as _, Response};
 use axum::routing::MethodRouter;
+use hyper::ext::ReasonPhrase;
 use kiyome_http::{Coding, indent};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde::Serialize;
@@ -94,12 +95,24 @@ pub(crate) fn param(uri: &Uri, prefix: &str, missing: &'static str) -> Result<St
     Ok(param)
 }
 
-/// A 400 after which the connection closes (http-api.md §9.3, §9.9).
+/// A 400 after which the connection closes; its text is the end of the status line too
+/// (http-api.md §9.3, §9.9; `fixtures/api/server-agent/logs/f10-1.txt`).
 fn bad_request(problem: &'static str) -> Response {
     let mut res = text(StatusCode::BAD_REQUEST, problem);
     let close = HeaderValue::from_static("close");
     res.headers_mut().insert(header::CONNECTION, close);
+    let reason = problem.trim_start_matches("400 ");
+    if let Ok(reason) = ReasonPhrase::try_from(reason.as_bytes()) {
+        res.extensions_mut().insert(reason);
+    }
     res
+}
+
+/// The 400 for a raw `#` in the target, which the router cannot see: `http::Uri` ends there, so
+/// `PUT /v1/kv/config#1` would write `config` (ruling M5-Q16).
+pub(crate) fn number_sign() -> Response {
+    // unsu text
+    bad_request("400 Bad Request: a # in the URL must be sent as %23")
 }
 
 /// The 400 for a missing or malformed `Host`, with `compat_mode` too (http-api.md §9.9, §9.12;

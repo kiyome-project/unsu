@@ -8,6 +8,9 @@ mod guard;
 mod params;
 mod read;
 mod routes;
+mod serve;
+
+pub use serve::{HttpServer, Listener};
 
 use std::net::SocketAddr;
 use std::sync::Arc;

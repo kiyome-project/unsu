@@ -200,7 +200,8 @@ fn kv_keys_follow_the_recording() {
             let a = get(&host.app, &format!("/v1/kv/{sent}?raw")).await;
             assert_eq!((a.status.as_u16(), a.text()), (200, *key), "{sent}");
         }
-        // Not §9.3's answer, which takes a `#` as it is: `http::Uri` ends the path there.
+        // Not §9.3's answer, which takes a `#` as it is: `http::Uri` ends the path there. The
+        // listener refuses such a request (ruling M5-Q16).
         assert_eq!(get(&host.app, "/v1/kv/a#b?raw").await.json()[0]["Key"], "a");
     });
     // Not §9.3's answers either, which takes these as they are: `http::Uri` refuses them, so such
