@@ -7,6 +7,8 @@
 mod body;
 mod budget;
 mod conventions;
+#[cfg_attr(not(test), expect(dead_code, reason = "for the write routes of M5b"))]
+mod decode;
 mod guard;
 mod params;
 mod read;
