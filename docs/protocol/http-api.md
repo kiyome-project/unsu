@@ -250,7 +250,7 @@ Messages are verbatim from the recordings. Many validation failures are **500**,
 | Malformed query string (`%zz`, `;`) | 500 | empty (9.10) |
 | `PUT /v1/txn` with a failing operation | 409 | `{"Results":null,"Errors":[{"OpIndex":1,"What":"failed to set key \"t/a\", index is stale"}]}` |
 
-`PUT /v1/txn` answers 409 with the same shape for an unknown verb (`unknown KV operation: frobnicate`), a `get` of a missing key (`key "t/none" doesn't exist`) and a check that names a service registered earlier in the same transaction (`unknown service ID "svc1" for check ID "chk1"`). Some of these 409 bodies also carry the query metadata (`Index`, `LastContact`, `KnownLeader`, `ConsistencyLevel`, `NotModified`, `Backend`, `ResultsFilteredByACLs`) and the `X-Consul-KnownLeader` header; others do not (compare `rollback` with `get-missing-key-in-txn` in `txn.json`). A successful empty transaction (`[]`) carries the metadata too. *Open:* which 409 bodies carry the metadata depends on the failing step's path and was not reduced to a rule.
+`PUT /v1/txn` answers 409 with the same shape for an unknown verb (`unknown KV operation: frobnicate`), a `get` of a missing key (`key "t/none" doesn't exist`) and a check that names a service registered earlier in the same transaction (`unknown service ID "svc1" for check ID "chk1"`). Some of these 409 bodies also carry the query metadata (`Index`, `LastContact`, `KnownLeader`, `ConsistencyLevel`, `NotModified`, `Backend`, `ResultsFilteredByACLs`) and the `X-Consul-KnownLeader` header; others do not (compare `rollback` with `get-missing-key-in-txn` in `txn.json`). A successful empty transaction (`[]`) carries the metadata too. The rule is in 9.15: a transaction of KV reads and other reads alone carries it, one with a write never does.
 
 ## 4. Per-group notes
 
@@ -357,7 +357,7 @@ Observed on one 2.1.1 server with default `limits` and no ACLs (`fixtures/server
 
 ### 4.7 Transaction (`txn`)
 
-- `PUT /v1/txn` takes a list of `{"KV": {...}}`, `{"Node": {...}}`, `{"Service": {...}}` and `{"Check": {...}}` operations (the public txn page documents a limit of 64 operations per request, but 2.1.1 accepted 64, 65 and 128 operations and refused 129 with **413** `Transaction contains too many operations (129 > 128)`, storing none of them; the same for `Node` operations, for KV `set` operations and for both kinds mixed, which count together; `Service` and `Check` operations were not tried; `fixtures/server/m4d2-meta/logs/pernode-*.txt`). KV verbs recorded: `set`, `get`, `get-tree`, `cas`, `check-index`, `check-not-exists`, `delete`, `delete-tree`, `delete-cas`, `lock`, `unlock`. Node, service and check: `set`, `get`, `delete`.
+- `PUT /v1/txn` takes a list of `{"KV": {...}}`, `{"Node": {...}}`, `{"Service": {...}}` and `{"Check": {...}}` operations (the public txn page documents a limit of 64 operations per request, but 2.1.1 accepted 64, 65 and 128 operations and refused 129 with **413** `Transaction contains too many operations (129 > 128)`, storing none of them; the same for every kind of operation, reads too, and kinds mixed count together; `fixtures/server/m4d2-meta/logs/pernode-*.txt`, 9.14). KV verbs recorded: `set`, `get`, `get-tree`, `cas`, `check-index`, `check-not-exists`, `delete`, `delete-tree`, `delete-cas`, `lock`, `unlock`. Node, service and check: `set`, `get`, `delete`.
 - Success: 200 `{"Results": [...], "Errors": null}`. A `set` result returns the entry with `Value: null`; `get` returns it with the value. `Results` of a delete-only transaction is `[]`.
 - Failure: 409 `{"Results": null, "Errors": [{"OpIndex": n, "What": "..."}]}`; **nothing is applied** (a `set` earlier in the failing list left no key). Messages include `failed to set key "t/a", index is stale`, `failed to delete key "t/a", index is stale`, `failed index check for key "t/b", current modify index N != M`.
 - Service delete needs the service name as well (`Must provide service name (Service.Service) when service ID is provided`, 409 `OpIndex 1`).
@@ -373,7 +373,7 @@ Observed on one 2.1.1 server with default `limits` and no ACLs (`fixtures/server
 - *open:* `?dc=` against a second datacenter, `connect` and `ingress` health routes, `/v1/catalog/gateway-services` and the `catalog` Connect variants. (`?near=` and `?node-meta=` on catalog and health: section 7.7.)
 - *Open:* the status and body of `PUT /v1/coordinate/update` without `Coord` are unknown, because the reference process crashes instead of answering. Implementers answer an error and stay up; the exact status and text are not specified here. (section 7.1)
 - *open:* Events, config entries, ACLs, peering, the remaining operator routes (`keyring`, `usage`, `utilization`, `autopilot/state` on a cluster with non-voters), `/v1/snapshot` under ACLs, and the UI routes beyond the internal inventory are separate documents; the `/v1/internal/*` inventory is section 8. Prepared queries, coordinates, operator Raft and Autopilot and the snapshot are section 7.
-- *open:* 409 metadata fields in txn errors (3.7).
+- *closed:* 409 metadata fields in txn errors (9.15).
 - *closed:* the configuration key of the 524 288-byte body cap is `limits.http_max_request_body_size` (`config.md` 5.7).
 - *open:* a size cap on `Catalog.Register` above 1 MiB (`rpc.md` 9.9 has the body cap in general), whether `Txn.Apply` over RPC has the 128-operation limit, more than 1000 services or checks on a node, and the text with which an agent refuses its own `node_meta` (4.3.1, 4.7).
 
@@ -477,10 +477,11 @@ This table defines the **covered routes** for P1-Q3: a route is covered when a s
 ### 7.6 Agent self, members and host (`agent-self`)
 
 - `GET /v1/agent/self` on the client agent: `Config {Datacenter, PrimaryDatacenter, NodeName, NodeID, Revision, Server, Version, BuildDate, BindAddr}`, `DebugConfig` (masked), `Coord` (the agent's own coordinate, numbers masked), `Member`, `Stats`, `Meta {consul-network-segment, consul-version}`, `xDS` (as 4.2). `Member` is the agent's serf member in the shape of `/v1/agent/members`: `Name, Addr, Port (8301), Tags, Status (1), ProtocolMin/Max/Cur (1, 5, 2), DelegateMin/Max/Cur (2, 5, 4)`; `Tags` of a client: `build` (`2.1.1:<revision>`), `dc`, `id`, `role: node`, `segment`, `vsn`, `vsn_min`, `vsn_max`. Values of `Config` and `Member` are stable on the pinned cluster and are recorded in full.
-- `Stats` is a map of maps of **strings**: `agent {check_monitors, check_ttls, checks, services}`, `build {prerelease, revision, version, version_metadata}`, `consul {acl: "disabled", known_servers, server}`, `runtime {arch, cpu_count, goroutines, max_procs, os, version}` (the Go version string), `serf_lan {coordinate_resets, encrypted, event_queue, event_time, failed, health_score, intent_queue, left, member_time, members, query_queue, query_time}`. A **client** has no `raft` key and no `serf_wan` (a server's `Stats` was not recorded, *open*). The measured leaves (`goroutines`, `cpu_count`, `max_procs`, the serf clocks and queue lengths, `health_score`) are masked.
+- `Stats` is a map of maps of **strings**: `agent {check_monitors, check_ttls, checks, services}`, `build {prerelease, revision, version, version_metadata}`, `consul {acl: "disabled", known_servers, server}`, `runtime {arch, cpu_count, goroutines, max_procs, os, version}` (the Go version string), `serf_lan {coordinate_resets, encrypted, event_queue, event_time, failed, health_score, intent_queue, left, member_time, members, query_queue, query_time}`. A **client** has no `raft` key and no `serf_wan`; a server's `Stats` is in 9.13. The measured leaves (`goroutines`, `cpu_count`, `max_procs`, the serf clocks and queue lengths, `health_score`) are masked.
 - `GET /v1/agent/members` is a list of members (4 here, in map order). `?filter=` works on it (`Name == "server-1"`), unlike on `/v1/coordinate/nodes`: an unknown selector is 500 `Failed to create boolean expression evaluator: Selector "Nope" is not valid` and no match `[]`. `?segment=_all` is accepted. A server's `Tags` hold `acls`, `build`, `dc`, `expect`, `ft_fs`, `ft_si`, `grpc_tls_port`, `id`, `port` (`8300`), `raft_vsn`, `role: consul`, `segment`, `vsn`, `vsn_max`, `vsn_min`, `wan_join_port` (recorded for `server-1`; gossip detail is `gossip.md`).
 - `GET /v1/agent/host` answers `{Memory, CPU, Host, Disk, CollectionTime, Errors}` (recorded as a key set; the values describe the machine and are masked, `Errors` is `null`). `Memory` is an object of numbers; `CPU` a list with one object per logical CPU (`cpu, vendorId, family, model, stepping, physicalId, coreId, cores, modelName, mhz, cacheSize, flags, microcode`); `Host` `{hostname, uptime, bootTime, procs, os, platform, platformFamily, platformVersion, kernelVersion, kernelArch, virtualizationSystem, virtualizationRole, hostId}`; `Disk` `{path, fstype, total, free, used, usedPercent, inodesTotal, inodesUsed, inodesFree, inodesUsedPercent}` (curl, key names only). `Content-Type: application/json`, chunked. `PUT` is 405 `Allow: OPTIONS,GET`. A reimplementation need not return host values byte for byte: only the key set and types.
-- *Open:* `Stats` of a server (`raft`, `serf_wan`, `consul` keys), `DebugConfig` (`config.md`), `?wan` on a server, the ACL requirements (ACLs are off on the reference).
+- `Stats`, `Config` and `Member` of a server and `?wan` on it: 9.13.
+- *Open:* `DebugConfig` (`config.md`), the ACL requirements (ACLs are off on the reference).
 
 ### 7.7 `near` and `node-meta` (`near-node-meta`)
 
@@ -644,7 +645,7 @@ Absent, `null` and empty values of a catalog registration, as the reads show the
 | Unknown datacenter (`?dc=nope`), every route | 500 `No path to datacenter` | the same, no prefix |
 | `PUT /v1/session/renew/<unknown>` (404), 409 of a txn, transfer to an unknown server, a snapshot that cannot be restored | the plain text | the same, no prefix |
 
-So a server never prefixes its own error; the prefix comes with the forwarding. The doubled prefix of 3.7 needs a client agent in front of a follower. `PUT /v1/catalog/register?dc=nope` and `PUT /v1/catalog/deregister?dc=nope` ignore the parameter.
+So a server never prefixes its own error; the prefix comes with the forwarding. The doubled prefix of 3.7 needs a client agent in front of a follower. `PUT /v1/catalog/register?dc=nope` and `PUT /v1/catalog/deregister?dc=nope` ignore the parameter (9.14).
 
 **Index headers of a failed read** (500, and the 404 of a query), leader and follower alike:
 
@@ -806,3 +807,128 @@ So the reference stops the server first and the API last, and gives open request
 | `read_timeout`, `read_header_timeout`, `write_timeout`, `idle_timeout` | the four timeouts of 9.7. A write timeout shorter than a blocked read does not end the wait: the answer comes whole when the wait ends (`wait=5s` with 3 s). |
 
 **Listen addresses** (`client_addr`, `addresses.http`, `ports.http`): `config.md` 5.2.
+
+### 9.13 The scenarios against a leading server [`fixtures/api/recorded-server/`]
+
+`TARGET=server fixtures/api/record.sh` sends the 20 scenarios of `fixtures/api/scenarios/`, unchanged, to `server-1` (`10.89.240.11:8500`) of a fresh `reference` cluster each, after moving the leadership there (`POST /v1/operator/raft/transfer-leader?id=...`). Recorded twice, compared with `xtask fixtures diff`: no difference between the runs in any of the 20.
+
+Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
+
+| Scenario | What differs on the server |
+|---|---|
+| `health`, `index-tables`, `kv-smoke`, `near-node-meta`, `operator-autopilot-health` but for `?dc=`, `snapshot`, `txn` | nothing |
+| all others: error texts | no `rpc error making call: `, also for `?dc=` (9.6) |
+| `agent`, `session` | the agent's own node is `server-1`. `session` `node` asks for `client-1` and so gets `[]`. |
+| `agent-node`, `agent-self` | below |
+
+**`GET /v1/agent/self` of a server** (compare 7.6):
+
+- `Config`: `Server` true, `NodeName` `server-1`, `BindAddr` as configured (`0.0.0.0`).
+- `Member`: a server's `Tags`: `acls` `"0"`, `build`, `dc`, `expect` `"3"`, `ft_fs` `"1"`, `ft_si` `"1"`, `grpc_tls_port` `"8503"`, `id`, `port` `"8300"`, `raft_vsn` `"3"`, `role` `consul`, `segment` `""`, `vsn`, `vsn_max`, `vsn_min`, `wan_join_port` `"8302"`.
+- `Stats.consul`: `acl` `"disabled"`, `bootstrap`, `known_datacenters`, `leader`, `leader_addr`, `server`; no `known_servers`.
+- `Stats.raft` (only on a server): `applied_index`, `commit_index`, `fsm_pending`, `last_contact` (`"0"` on the leader), `last_log_index`, `last_log_term`, `last_snapshot_index`, `last_snapshot_term`, `latest_configuration` (one string: `[{Suffrage:Voter ID:<id> Address:10.89.240.11:8300} ...]`), `latest_configuration_index` (`"0"`), `num_peers`, `protocol_version` `"3"`, `protocol_version_max` `"3"`, `protocol_version_min` `"0"`, `snapshot_version_max` `"1"`, `snapshot_version_min` `"0"`, `state` (`Leader`), `term`.
+- The index and term values and the order of the servers in `latest_configuration` are recorded unmasked. They were equal in both runs, but depend on elections and writes: compare their form, not their values.
+- `Stats.serf_wan`: the keys of `serf_lan`.
+- `xDS`: `Port` 8503, `Ports` `{"Plaintext": -1, "TLS": 8503}`; on the client agent 8502 plain, as configured there.
+- `Meta`, `Coord` and `DebugConfig` have the same form.
+
+**`GET /v1/agent/members?wan=true`** on a server is the WAN pool: one entry per server, `Name` `server-1.unsu-ref`, `Port` 8302. On a client agent it is `null`.
+
+### 9.14 Request bodies [`f8`, `f9`, `f12`]
+
+**Size.** Three limits (`config.md` 5.7), each 524 288 bytes by default. A body of exactly the limit passes and is stored whole; one byte more is **413 `Request Entity Too Large`** with `Connection: close`.
+
+| Limit | Routes | Text |
+|---|---|---|
+| `limits.http_max_request_body_size` | `PUT` and `POST` of all routes tried but the three below: catalog register and deregister, session create, renew and destroy, coordinate update, query create and update, autopilot configuration, `service-virtual-ip`, agent service register | `Request body too large, max size: 524288 bytes`; no `X-Consul-Default-Acl-Policy` header |
+| `limits.kv_max_value_size` | `PUT /v1/kv/:key` | `Request body(524289 bytes) too large, max size: 524288 bytes. See https://developer.hashicorp.com/docs/agent/config/config-files#kv_max_value_size.` |
+| `limits.txn_max_req_len`; without it, the value of `kv_max_value_size` | `PUT /v1/txn` | the same, ending in `#txn_max_req_len.` |
+| none | `PUT /v1/snapshot`; `DELETE` | |
+
+- The three do not add up: with 1000, 2000 and 3000 the KV route takes 2000 and `txn` 3000.
+- **The answer comes from the `Content-Length` alone**, before the body arrives. A chunked body is counted while it is read, with other texts: KV `Request body too large. Max allowed is 524288 bytes.`, txn `Request body too large, max size: 524288 bytes. See ...#txn_max_req_len.`
+- Checked before the size: the path (404); on KV also the method (405), the empty key (400) and `cas=` (500). Checked after it: the datacenter and the JSON.
+- `Expect: 100-continue` gets `100 Continue`.
+- `limits.http_max_request_body_size = 0` refuses the start: `limits.http_max_request_body_size must be strictly positive, was: 0`.
+
+**Operations of a transaction.** 128 pass and 129 are 413 (text in 4.7), for `Node`, `Service`, `Check` and KV alike, reads included.
+
+**JSON decoding** [`f9`]. Tried on `catalog/register`, `catalog/deregister`, `session/create`, `coordinate/update`, `query` (create and update), `operator/autopilot/configuration`, `internal/service-virtual-ip`, `agent/service/register` and `txn`. The same everywhere unless the next table says otherwise:
+
+| Sent | Result |
+|---|---|
+| a key in another case (`node`, `NODE`) | accepted, on every level |
+| the same key twice, or in two cases | the **last** one counts, whatever its case |
+| an unknown key | 400 `json: unknown field "Nope"` |
+| bytes after the value (`{...} x`, `{...}{}`) | ignored |
+| `null` for a field | the zero value, as if absent; in a map of strings `""`; in a list of strings `""` |
+| `null` as the whole body | an empty object |
+| a wrong type | 400 `json: cannot unmarshal string into Go struct field NodeService.Service.Port of type int`; no conversion: `"80"`, `80.0`, `8e1` and a number above 64 bits are no integers, `"true"` and `1` are no bools |
+| an integer out of any sensible range (`Port` -1, 70000) | stored |
+| an empty body, or only white space | 400 `EOF` |
+| `{`; a trailing comma; a byte order mark | 400 with the decoder's text (`unexpected EOF`; `invalid character '}' looking for beginning of object key string`; `invalid character 'ï' looking for beginning of value`) |
+
+In front of these texts stands `Request decode failed: `, on `txn` `Failed to parse body: `, on autopilot `Error parsing autopilot config: `.
+
+| Route | What differs |
+|---|---|
+| `session/create` | an **unknown key is ignored** (so is `Datacenter`); an empty body (length 0) creates a default session, white space alone is 400 |
+| `query/:id` (update) | an empty body is an empty object: 500 `Invalid prepared query: Must be bound to a session` |
+| `catalog/register`, `catalog/deregister` | `Namespace` is 400 `json: unknown field "Namespace" - Namespaces are a Consul Enterprise feature`; `Partition`, `WriteRequest` are plain unknown keys |
+| `coordinate/update` with `null`, `query` (create) with `null`, `catalog/register` with `"Checks": [null]`, `txn` with `[null]` | **no answer: the connection is closed**, the server runs on. As in 9.4, no model for an implementation. |
+| `txn` | `{"KV": null}` and `{}` are operations that do nothing; an entry with `KV` and `Node` runs the `KV` alone. Verbs match exactly (`SET` is 409 `unknown KV operation: SET`). `Value` must be standard base64 with padding (`dg`, `-_8=` are 400 `illegal base64 data at input byte 0`), `null` or `""` is an empty value. |
+
+**`Datacenter` in the body against `?dc=`**
+
+| Route | Which counts |
+|---|---|
+| `catalog/register`, `catalog/deregister`, `internal/service-virtual-ip` | the body; `?dc=` is **ignored** |
+| `coordinate/update` | `?dc=`, and the body without it |
+| `session/create` | `?dc=`; the body's is ignored |
+| `txn` | `?dc=` |
+| `query`, `operator/autopilot/configuration`, `agent/service/register` | `Datacenter` is an unknown key: 400 |
+
+An unknown one is 500 `No path to datacenter`.
+
+**Durations**
+
+| Field | String | Number |
+|---|---|---|
+| `LockDelay` (session) | a Go duration; `"5"` and `""` are 400 `time: missing unit in duration "5"`, `time: invalid duration ""` | **below 1000: seconds, from 1000 on: nanoseconds** (`5` is 5 s, `999` 999 s, `1000` 1 µs); a fraction is cut (`1.5` is 1 s) |
+| `TTL` (session), `DNS.TTL` (query) | a Go duration, stored as sent (`"15000ms"`) | 400 |
+| `LastContactThreshold`, `ServerStabilizationTime` (autopilot) | a Go duration | nanoseconds (`5` is `5ns`) |
+| in a check's `Definition` | 9.4 | 9.4 |
+
+- `LockDelay` `null` or absent is 15 s. A bool or a list is 0. There is **no upper limit** (`"61s"`, 999 s are stored), and a negative one is accepted (`-1` is stored as -1 s; `"-1s"` as -1 000 000 000 s, a fault).
+- Session `TTL` `"15"` is 500 `Session TTL '15' invalid: time: missing unit in duration "15"`; `"0s"` is accepted; `"24h1s"` is refused with the text of 3.7. `Behavior` must match exactly (`Release` is 500), `""` is `release`. `NodeChecks: null` or `Checks: null` is not the default `serfHealth` but what was sent.
+- A query's `ID` in a create is 500 `ID must be empty when creating a new prepared query`; `DNS.TTL` errors are 500 `Invalid prepared query: Bad DNS TTL 'abc': time: invalid duration "abc"` and `Invalid prepared query: DNS TTL '-1000000000', must be >=0`.
+- **`PUT /v1/operator/autopilot/configuration` replaces the whole configuration**: a field that is left out goes back to its default. `null` for one of the two durations is `0s`, for the other fields the default.
+
+**What a registration stores** [`f12`], read over `0x04` after a registration with only `Node`, `Address`, `Service.Service` and `Check.Name`. HTTP, `PUT /v1/txn` and `Catalog.Register` on `0x04` store the same:
+
+| Field | Stored | Shown on HTTP |
+|---|---|---|
+| `Datacenter` of the node | the server's datacenter | the same |
+| node `Meta`, `TaggedAddresses` | `null`; `{}` if sent as `{}` | the same |
+| service `Tags` | `null`; `[]` if sent as `[]` (`Catalog.NodeServices`, `Health.ServiceNodes`) | `[]` |
+| service `Meta` | `null`; `{}` if sent as `{}` | as 9.4 |
+| service `Weights` | `{"Passing": 1, "Warning": 1}` | the same |
+| service `ID` | the service's name | the same |
+| check `ServiceTags` | `null` | `[]` |
+| check `Status`, `CheckID` | `critical`, the name | the same |
+
+`Catalog.ServiceNodes` alone turns `ServiceTags` and `ServiceMeta` into `[]` and `{}` in its RPC answer. So `ServiceMeta` `{}` on `/v1/catalog/service/:s` comes from the RPC method, not from the store. An agent's own service is stored with `TaggedAddresses` `{}`.
+
+### 9.15 Metadata of a transaction's answer [`f14`]
+
+The metadata are the body keys `Index`, `LastContact`, `KnownLeader`, `ConsistencyLevel` (always `""`), `NotModified`, `Backend` (0), `ResultsFilteredByACLs`, after `Results` and `Errors`; with them go the headers `X-Consul-Knownleader` and `X-Consul-Lastcontact` (never `X-Consul-Index`).
+
+| Transaction | Metadata |
+|---|---|
+| **every operation reads**: KV `get`, `get-tree`, `get-or-empty`, `check-index`, `check-session`, `check-not-exists`; `get` of a node, service or check; an empty entry; no operation at all | **yes**, with 200 and with 409 alike |
+| only KV operations, one or more with an unknown verb, no write | yes, but `Index` 0 and `KnownLeader` false |
+| one operation or more writes, or a node, service or check operation has an unknown verb | **no**, with 200 and with 409 alike, whichever operation failed |
+
+- An unknown KV verb does not make a transaction a write; an unknown verb of the other kinds does.
+- `?stale`, `?consistent`, `?cached`, `index` and `wait` change nothing on a server that leads.
+- A 409 names every failing operation, not only the first (`OpIndex` 0 and 1 for two missing keys). An empty `Verb` is `unknown KV operation: `.

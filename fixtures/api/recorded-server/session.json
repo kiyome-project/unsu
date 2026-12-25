@@ -1,0 +1,522 @@
+{
+  "scenario": "session",
+  "steps": [
+    {
+      "name": "list-empty",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:1>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-defaults",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:1>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "info-defaults",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/info/${s1}"
+      },
+      "response": {
+        "body": [
+          {
+            "Behavior": "release",
+            "CreateIndex": "<index:2>",
+            "ID": "<uuid:1>",
+            "LockDelay": 15000000000,
+            "ModifyIndex": "<index:2>",
+            "Name": "",
+            "Node": "server-1",
+            "NodeChecks": [
+              "serfHealth"
+            ],
+            "ServiceChecks": null,
+            "TTL": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "list",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [
+          {
+            "Behavior": "release",
+            "CreateIndex": "<index:2>",
+            "ID": "<uuid:1>",
+            "LockDelay": 15000000000,
+            "ModifyIndex": "<index:2>",
+            "Name": "",
+            "Node": "server-1",
+            "NodeChecks": [
+              "serfHealth"
+            ],
+            "ServiceChecks": null,
+            "TTL": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/node/client-1"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "renew-no-ttl",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/renew/${s1}"
+      },
+      "response": {
+        "body": [
+          {
+            "Behavior": "release",
+            "CreateIndex": "<index:2>",
+            "ID": "<uuid:1>",
+            "LockDelay": 15000000000,
+            "ModifyIndex": "<index:2>",
+            "Name": "",
+            "Node": "server-1",
+            "NodeChecks": [
+              "serfHealth"
+            ],
+            "ServiceChecks": null,
+            "TTL": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "destroy",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/destroy/${s1}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "destroy-again",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/destroy/${s1}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "create-full",
+      "request": {
+        "body": {
+          "Behavior": "delete",
+          "Checks": [
+            "serfHealth"
+          ],
+          "LockDelay": "5s",
+          "Name": "full",
+          "Node": "client-1",
+          "TTL": "60s"
+        },
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "ID": "<uuid:2>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "info-full",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/info/${s2}"
+      },
+      "response": {
+        "body": [
+          {
+            "Behavior": "delete",
+            "CreateIndex": "<index:3>",
+            "ID": "<uuid:2>",
+            "LockDelay": 5000000000,
+            "ModifyIndex": "<index:3>",
+            "Name": "full",
+            "Node": "client-1",
+            "NodeChecks": [
+              "serfHealth"
+            ],
+            "ServiceChecks": null,
+            "TTL": "60s"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "info-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/info/<uuid:3>"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "list-full",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/list"
+      },
+      "response": {
+        "body": [
+          {
+            "Behavior": "delete",
+            "CreateIndex": "<index:3>",
+            "ID": "<uuid:2>",
+            "LockDelay": 5000000000,
+            "ModifyIndex": "<index:3>",
+            "Name": "full",
+            "Node": "client-1",
+            "NodeChecks": [
+              "serfHealth"
+            ],
+            "ServiceChecks": null,
+            "TTL": "60s"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-full",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/node/client-1"
+      },
+      "response": {
+        "body": [
+          {
+            "Behavior": "delete",
+            "CreateIndex": "<index:3>",
+            "ID": "<uuid:2>",
+            "LockDelay": 5000000000,
+            "ModifyIndex": "<index:3>",
+            "Name": "full",
+            "Node": "client-1",
+            "NodeChecks": [
+              "serfHealth"
+            ],
+            "ServiceChecks": null,
+            "TTL": "60s"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/node/nope"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-index": "<index:3>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "renew-ttl",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/renew/${s2}"
+      },
+      "response": {
+        "body": [
+          {
+            "Behavior": "delete",
+            "CreateIndex": "<index:3>",
+            "ID": "<uuid:2>",
+            "LockDelay": 5000000000,
+            "ModifyIndex": "<index:3>",
+            "Name": "full",
+            "Node": "client-1",
+            "NodeChecks": [
+              "serfHealth"
+            ],
+            "ServiceChecks": null,
+            "TTL": "60s"
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "renew-unknown",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/renew/<uuid:3>"
+      },
+      "response": {
+        "body": {
+          "text": "Session id '<uuid:3>' not found"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 404
+      }
+    },
+    {
+      "name": "create-ttl-too-short",
+      "request": {
+        "body": {
+          "TTL": "1s"
+        },
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "text": "Invalid Session TTL '1000000000', must be between [10s=24h0m0s]"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-bad-behavior",
+      "request": {
+        "body": {
+          "Behavior": "explode"
+        },
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "text": "Invalid Behavior setting 'explode'"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-unknown-node",
+      "request": {
+        "body": {
+          "Node": "nope"
+        },
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "text": "apply failed: Missing node registration"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "create-malformed",
+      "request": {
+        "body": {
+          "text": "{bad"
+        },
+        "method": "PUT",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "text": "Request decode failed: invalid character 'b' looking for beginning of object key string"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 400
+      }
+    },
+    {
+      "name": "create-get",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/session/create"
+      },
+      "response": {
+        "body": {
+          "text": "method GET not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    },
+    {
+      "name": "destroy-last",
+      "request": {
+        "body": null,
+        "method": "PUT",
+        "path": "/v1/session/destroy/${s2}"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    }
+  ]
+}

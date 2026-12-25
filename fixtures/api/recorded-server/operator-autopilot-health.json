@@ -1,0 +1,61 @@
+{
+  "scenario": "operator-autopilot-health",
+  "steps": [
+    {
+      "name": "health",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/health"
+      },
+      "response": {
+        "body": {
+          "FailureTolerance": 1,
+          "Healthy": true,
+          "Servers": "<volatile>"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "health-dc-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/operator/autopilot/health?dc=nope"
+      },
+      "response": {
+        "body": {
+          "text": "No path to datacenter"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 500
+      }
+    },
+    {
+      "name": "health-post",
+      "request": {
+        "body": null,
+        "method": "POST",
+        "path": "/v1/operator/autopilot/health"
+      },
+      "response": {
+        "body": {
+          "text": "method POST not allowed"
+        },
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 405
+      }
+    }
+  ]
+}

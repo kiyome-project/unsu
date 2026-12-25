@@ -586,7 +586,7 @@ Reloadable: not stated for any (*open*).
 | Key | Type | Default |
 |---|---|---|
 | `limits.http_max_conns_per_client` | int | 200 (reloadable, docs); what the 201st gets: `http-api.md` 9.8 |
-| `limits.http_max_request_body_size` | int bytes | 524288 (observed: `consul validate` accepts it, `DebugConfig` `HTTPMaxRequestBodySize`; effect: `http-api.md` section 9) |
+| `limits.http_max_request_body_size` | int bytes | 524288 (observed: `consul validate` accepts it, `DebugConfig` `HTTPMaxRequestBodySize`; effect: `http-api.md` 9.14) |
 | `limits.https_handshake_timeout` | duration | 5s (docs). **Observed: no effect.** A stalled handshake ends after 10 s, also with `"2s"` (`http-api.md` 9.7). |
 | `limits.rpc_handshake_timeout` | duration | 5s |
 | `limits.rpc_client_timeout` | duration | 60s |

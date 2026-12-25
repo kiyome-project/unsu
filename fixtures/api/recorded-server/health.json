@@ -1,0 +1,868 @@
+{
+  "scenario": "health",
+  "steps": [
+    {
+      "name": "register-ext1",
+      "request": {
+        "body": {
+          "Address": "192.0.2.51",
+          "Checks": [
+            {
+              "CheckID": "web1-ok",
+              "Name": "web ok",
+              "Output": "fine",
+              "ServiceID": "web1",
+              "Status": "passing"
+            },
+            {
+              "CheckID": "node-warn",
+              "Name": "node warn",
+              "Output": "slow",
+              "Status": "warning"
+            }
+          ],
+          "Node": "ext-1",
+          "Service": {
+            "ID": "web1",
+            "Port": 8080,
+            "Service": "web",
+            "Tags": [
+              "v1"
+            ]
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "register-ext2",
+      "request": {
+        "body": {
+          "Address": "192.0.2.52",
+          "Check": {
+            "CheckID": "web2-bad",
+            "Name": "web bad",
+            "Output": "down",
+            "ServiceID": "web2",
+            "Status": "critical"
+          },
+          "Node": "ext-2",
+          "Service": {
+            "ID": "web2",
+            "Port": 8081,
+            "Service": "web",
+            "Tags": [
+              "v2"
+            ]
+          }
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/register"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-ext1",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/node/ext-1"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "node-warn",
+            "CreateIndex": "<index:1>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:1>",
+            "Name": "node warn",
+            "Node": "ext-1",
+            "Notes": "",
+            "Output": "slow",
+            "ServiceID": "",
+            "ServiceName": "",
+            "ServiceTags": [],
+            "Status": "warning",
+            "Timeout": "",
+            "Type": ""
+          },
+          {
+            "CheckID": "web1-ok",
+            "CreateIndex": "<index:1>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:1>",
+            "Name": "web ok",
+            "Node": "ext-1",
+            "Notes": "",
+            "Output": "fine",
+            "ServiceID": "web1",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "v1"
+            ],
+            "Status": "passing",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "node-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/node/nope"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "checks-web",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/checks/web"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "web1-ok",
+            "CreateIndex": "<index:1>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:1>",
+            "Name": "web ok",
+            "Node": "ext-1",
+            "Notes": "",
+            "Output": "fine",
+            "ServiceID": "web1",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "v1"
+            ],
+            "Status": "passing",
+            "Timeout": "",
+            "Type": ""
+          },
+          {
+            "CheckID": "web2-bad",
+            "CreateIndex": "<index:2>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:2>",
+            "Name": "web bad",
+            "Node": "ext-2",
+            "Notes": "",
+            "Output": "down",
+            "ServiceID": "web2",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "v2"
+            ],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "checks-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/checks/nope"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-web",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/web"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "node-warn",
+                "CreateIndex": "<index:1>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:1>",
+                "Name": "node warn",
+                "Node": "ext-1",
+                "Notes": "",
+                "Output": "slow",
+                "ServiceID": "",
+                "ServiceName": "",
+                "ServiceTags": [],
+                "Status": "warning",
+                "Timeout": "",
+                "Type": ""
+              },
+              {
+                "CheckID": "web1-ok",
+                "CreateIndex": "<index:1>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:1>",
+                "Name": "web ok",
+                "Node": "ext-1",
+                "Notes": "",
+                "Output": "fine",
+                "ServiceID": "web1",
+                "ServiceName": "web",
+                "ServiceTags": [
+                  "v1"
+                ],
+                "Status": "passing",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.51",
+              "CreateIndex": "<index:1>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:1>",
+              "Node": "ext-1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:1>",
+              "EnableTagOverride": false,
+              "ID": "web1",
+              "Meta": null,
+              "ModifyIndex": "<index:1>",
+              "PeerName": "",
+              "Port": 8080,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "web",
+              "Tags": [
+                "v1"
+              ],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          },
+          {
+            "Checks": [
+              {
+                "CheckID": "web2-bad",
+                "CreateIndex": "<index:2>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:2>",
+                "Name": "web bad",
+                "Node": "ext-2",
+                "Notes": "",
+                "Output": "down",
+                "ServiceID": "web2",
+                "ServiceName": "web",
+                "ServiceTags": [
+                  "v2"
+                ],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.52",
+              "CreateIndex": "<index:2>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:2>",
+              "Node": "ext-2",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:2>",
+              "EnableTagOverride": false,
+              "ID": "web2",
+              "Meta": null,
+              "ModifyIndex": "<index:2>",
+              "PeerName": "",
+              "Port": 8081,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "web",
+              "Tags": [
+                "v2"
+              ],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-web-passing",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/web?passing"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-web-tag",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/web?tag=v2"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "web2-bad",
+                "CreateIndex": "<index:2>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:2>",
+                "Name": "web bad",
+                "Node": "ext-2",
+                "Notes": "",
+                "Output": "down",
+                "ServiceID": "web2",
+                "ServiceName": "web",
+                "ServiceTags": [
+                  "v2"
+                ],
+                "Status": "critical",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.52",
+              "CreateIndex": "<index:2>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:2>",
+              "Node": "ext-2",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:2>",
+              "EnableTagOverride": false,
+              "ID": "web2",
+              "Meta": null,
+              "ModifyIndex": "<index:2>",
+              "PeerName": "",
+              "Port": 8081,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "web",
+              "Tags": [
+                "v2"
+              ],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-web-filter",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/web?filter=Service.Port%20%3D%3D%208080"
+      },
+      "response": {
+        "body": [
+          {
+            "Checks": [
+              {
+                "CheckID": "node-warn",
+                "CreateIndex": "<index:1>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:1>",
+                "Name": "node warn",
+                "Node": "ext-1",
+                "Notes": "",
+                "Output": "slow",
+                "ServiceID": "",
+                "ServiceName": "",
+                "ServiceTags": [],
+                "Status": "warning",
+                "Timeout": "",
+                "Type": ""
+              },
+              {
+                "CheckID": "web1-ok",
+                "CreateIndex": "<index:1>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:1>",
+                "Name": "web ok",
+                "Node": "ext-1",
+                "Notes": "",
+                "Output": "fine",
+                "ServiceID": "web1",
+                "ServiceName": "web",
+                "ServiceTags": [
+                  "v1"
+                ],
+                "Status": "passing",
+                "Timeout": "",
+                "Type": ""
+              }
+            ],
+            "Node": {
+              "Address": "192.0.2.51",
+              "CreateIndex": "<index:1>",
+              "Datacenter": "unsu-ref",
+              "ID": "",
+              "Meta": null,
+              "ModifyIndex": "<index:1>",
+              "Node": "ext-1",
+              "TaggedAddresses": null
+            },
+            "Service": {
+              "Address": "",
+              "Connect": {},
+              "CreateIndex": "<index:1>",
+              "EnableTagOverride": false,
+              "ID": "web1",
+              "Meta": null,
+              "ModifyIndex": "<index:1>",
+              "PeerName": "",
+              "Port": 8080,
+              "Proxy": {
+                "Expose": {},
+                "MeshGateway": {},
+                "Mode": ""
+              },
+              "Service": "web",
+              "Tags": [
+                "v1"
+              ],
+              "Weights": {
+                "Passing": 1,
+                "Warning": 1
+              }
+            }
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "service-unknown",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/service/nope"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "state-any",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/any?filter=Node%20matches%20%22ext-.*%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "node-warn",
+            "CreateIndex": "<index:1>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:1>",
+            "Name": "node warn",
+            "Node": "ext-1",
+            "Notes": "",
+            "Output": "slow",
+            "ServiceID": "",
+            "ServiceName": "",
+            "ServiceTags": [],
+            "Status": "warning",
+            "Timeout": "",
+            "Type": ""
+          },
+          {
+            "CheckID": "web1-ok",
+            "CreateIndex": "<index:1>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:1>",
+            "Name": "web ok",
+            "Node": "ext-1",
+            "Notes": "",
+            "Output": "fine",
+            "ServiceID": "web1",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "v1"
+            ],
+            "Status": "passing",
+            "Timeout": "",
+            "Type": ""
+          },
+          {
+            "CheckID": "web2-bad",
+            "CreateIndex": "<index:2>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:2>",
+            "Name": "web bad",
+            "Node": "ext-2",
+            "Notes": "",
+            "Output": "down",
+            "ServiceID": "web2",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "v2"
+            ],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "state-passing",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/passing?filter=Node%20matches%20%22ext-.*%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "web1-ok",
+            "CreateIndex": "<index:1>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:1>",
+            "Name": "web ok",
+            "Node": "ext-1",
+            "Notes": "",
+            "Output": "fine",
+            "ServiceID": "web1",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "v1"
+            ],
+            "Status": "passing",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "state-warning",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/warning?filter=Node%20matches%20%22ext-.*%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "node-warn",
+            "CreateIndex": "<index:1>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:1>",
+            "Name": "node warn",
+            "Node": "ext-1",
+            "Notes": "",
+            "Output": "slow",
+            "ServiceID": "",
+            "ServiceName": "",
+            "ServiceTags": [],
+            "Status": "warning",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "state-critical",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/critical?filter=Node%20matches%20%22ext-.*%22"
+      },
+      "response": {
+        "body": [
+          {
+            "CheckID": "web2-bad",
+            "CreateIndex": "<index:2>",
+            "Definition": {},
+            "ExposedPort": 0,
+            "Interval": "",
+            "ModifyIndex": "<index:2>",
+            "Name": "web bad",
+            "Node": "ext-2",
+            "Notes": "",
+            "Output": "down",
+            "ServiceID": "web2",
+            "ServiceName": "web",
+            "ServiceTags": [
+              "v2"
+            ],
+            "Status": "critical",
+            "Timeout": "",
+            "Type": ""
+          }
+        ],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "state-unknown-name",
+      "request": {
+        "body": null,
+        "method": "GET",
+        "path": "/v1/health/state/bogus"
+      },
+      "response": {
+        "body": [],
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow",
+          "x-consul-effective-consistency": "leader",
+          "x-consul-index": "<index:2>",
+          "x-consul-knownleader": "true",
+          "x-consul-query-backend": "blocking-query"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "cleanup-ext1",
+      "request": {
+        "body": {
+          "Node": "ext-1"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/deregister"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "cleanup-ext2",
+      "request": {
+        "body": {
+          "Node": "ext-2"
+        },
+        "method": "PUT",
+        "path": "/v1/catalog/deregister"
+      },
+      "response": {
+        "body": true,
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    }
+  ]
+}
