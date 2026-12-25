@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/obj-equals-block.hcl: At 1:8: Unknown token: 1:8 ASSIGN =
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/obj-equals-block.hcl: At 1:8: Unknown token: 1:8 ASSIGN =
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:8: Unknown token: 1:8 ASSIGN =

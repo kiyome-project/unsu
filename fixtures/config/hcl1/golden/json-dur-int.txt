@@ -1,0 +1,10 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-dur-int.json: decoding failed due to the following error(s):
+stderr:
+stderr: 'session_ttl_min' expected type 'string', got unconvertible type 'float64'
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-dur-int.json: decoding failed due to the following error(s):
+stderr:
+stderr: 'session_ttl_min' expected type 'string', got unconvertible type 'float64'

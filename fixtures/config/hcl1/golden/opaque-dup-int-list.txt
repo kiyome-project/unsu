@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/opaque-dup-int-list.hcl: At 9:11: root.service[0].proxy[0].config[0].l: unknown type *ast.ListType
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/opaque-dup-int-list.hcl: At 9:11: root.service[0].proxy[0].config[0].l: unknown type *ast.ListType
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 9:11: root.service[0].proxy[0].config[0].l: unknown type *ast.ListType

@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/extra-bracket.hcl: At 2:1: expected: IDENT | STRING | ASSIGN | LBRACE got: RBRACK
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/extra-bracket.hcl: At 2:1: expected: IDENT | STRING | ASSIGN | LBRACE got: RBRACK
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 2:1: expected: IDENT | STRING | ASSIGN | LBRACE got: RBRACK

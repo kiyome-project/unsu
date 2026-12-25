@@ -36,17 +36,17 @@ Policy (D-11):
 | Mux | yamux | 0.14.1 |
 | Serialization | serde / serde_json / serde_with / serde_path_to_error | 1.0.230 / 1.0.154 / 3.24.0 / 0.1.20 |
 | msgpack | shared in-house codec (ronin ADR-0013) | — |
-| HCL (agent config, ACL rules, config entries) | hcl-rs / hcl-edit | 0.19.9 / 0.9.8 |
+| HCL (agent config, ACL rules, config entries) | in-house HCL1 reader, `crates/unsu-config/src/hcl1.rs` (M4d-Q121): hcl-rs reads HCL2, which takes some HCL1 files for something else | — |
 | Templates (UI) | askama | 0.16.1 |
 | Asset embed | rust-embed | 8.13.0 |
 | CLI | clap / comfy-table / owo-colors / rpassword | 4.6.7 / 8.0.1 / 4.4.0 / 7.5.4 |
 | Errors | thiserror / anyhow | 2.0.21 / 1.0.104 |
-| Observability | tracing / tracing-subscriber / opentelemetry / metrics / metrics-exporter-prometheus | 0.1.44 / 0.3.23 / 0.33.1 / 0.24.6 / 0.18.3 |
+| Observability | tracing / tracing-subscriber / opentelemetry / metrics / metrics-exporter-prometheus | 0.1.44 / 0.3.24 (`fmt` only, no defaults: the agent's plain log lines, M4d-Q108) / 0.33.1 / 0.24.6 / 0.18.3 |
 | Time / IDs | jiff / uuid | 0.2.38 / 1.28.0 |
 | Docker checks | bollard | 0.21.1 |
 | OS service checks (Linux) | zbus (systemd D-Bus) | **new** |
-| Linux | nix / procfs / sysinfo | 0.31.3 / 0.18.0 / 0.39.6 |
-| Misc | regex / globset / semver / ipnet / url / bytes / rand / moka / backon / governor | 1.13.1 / 0.4.20 / 1.0.28 / 2.12.2 / 2.5.8 / 1.12.1 / 0.10.3 / 0.12.16 / 1.6.0 / 0.10.4 |
+| Linux | nix / procfs / sysinfo | 0.32.0 (`net` only, in `unsu-sys`: `getifaddrs` for the advertise address, config.md §9.10; `if-addrs` reports whether an interface has a link, not whether it is up; and `SO_RCVBUF` of the gossip sockets, gossip.md §8.7) / 0.18.0 / 0.39.6 |
+| Misc | regex / globset / semver / ipnet / url / bytes / rand / moka / backon / governor / tempfile | 1.13.1 / 0.4.20 / 1.0.28 / 2.12.2 / 2.5.8 / 1.12.1 / 0.10.3 / 0.12.16 / 1.6.0 / 0.10.4 / 3.27.0 (the data directory of `-dev`, M4d-Q105; also in tests) |
 | OpenAPI | utoipa | 6.0.0 |
 | systemd | sd-notify | 0.5.0 |
 

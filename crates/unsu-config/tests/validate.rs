@@ -7,7 +7,7 @@ mod common;
 use std::net::{IpAddr, Ipv4Addr};
 
 use common::{err, golden, hcl, server_hcl, sources_from_cmd};
-use unsu_config::{Flags, Secret, Source, Sources, load};
+use unsu_config::{Config, Flags, Secret, Source, Sources, load, resolve_advertise};
 
 const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -348,6 +348,23 @@ fn bad_values_name_their_key() {
             "Advertise address cannot be 0.0.0.0, :: or [::]",
         ),
         (
+            "advertise_addr = \"::ffff:0.0.0.0\"",
+            "Advertise address cannot be 0.0.0.0, :: or [::]",
+        ),
+        // unsu text (M4c-Q50): Consul's was not recorded.
+        (
+            "advertise_addr_wan = \"0.0.0.0\"",
+            "advertise_addr_wan cannot be 0.0.0.0, :: or [::]",
+        ),
+        (
+            "advertise_addr_wan = \"::\"",
+            "advertise_addr_wan cannot be 0.0.0.0, :: or [::]",
+        ),
+        (
+            "advertise_addr_wan = \"::ffff:0.0.0.0\"",
+            "advertise_addr_wan cannot be 0.0.0.0, :: or [::]",
+        ),
+        (
             "ports {\n  dns = 3000000000\n}",
             "ports.dns: 3000000000 is out of range",
         ),
@@ -394,5 +411,122 @@ fn zero_and_negative_timeouts_are_refused() {
         }
         let fragment = format!("{block} {{\n  {key} = \"1ms\"\n}}");
         load(&server_hcl(&fragment)).unwrap();
+    }
+}
+
+// req: AGT-001, ARC-6
+#[test]
+fn zero_intervals_are_refused() {
+    // ruling: M4d-Q102. `retry_interval = "0s"` was a loop without a pause.
+    let load_with = |fragment: &str| load(&server_hcl(fragment)).unwrap();
+    for (open, key, close) in [
+        ("", "retry_interval", ""),
+        ("", "reconnect_timeout", ""),
+        ("", "reconnect_timeout_wan", ""),
+        ("autopilot {\n  ", "last_contact_threshold", "\n}"),
+    ] {
+        for v in ["0s", "-5s"] {
+            let e = err(&server_hcl(&format!("{open}{key} = \"{v}\"{close}")));
+            let want = format!("{key}: duration must be positive: \"{v}\"");
+            assert!(e.ends_with(&want), "{e}");
+        }
+        load_with(&format!("{open}{key} = \"1ms\"{close}"));
+    }
+    for n in [0, -1] {
+        assert_eq!(
+            err(&server_hcl(&format!("raft_snapshot_threshold = {n}"))),
+            format!("raft_snapshot_threshold cannot be {n}. Must be greater than zero")
+        );
+    }
+    load_with("raft_snapshot_threshold = 1");
+
+    let c = load_with("").config;
+    assert_eq!(c.retry_interval.as_secs(), 30);
+    assert_eq!((c.reconnect_timeout, c.reconnect_timeout_wan), (None, None));
+    assert_eq!(c.autopilot.last_contact_threshold.as_millis(), 200);
+    // golden `validate-sttlneg`: accepted; 0 and below read as unset.
+    for (v, want) in [("-5s", None), ("0s", None), ("30s", Some(30))] {
+        let c = load_with(&format!("session_ttl_min = \"{v}\"")).config;
+        assert_eq!(c.session_ttl_min.map(|d| d.as_secs()), want, "{v}");
+    }
+    let c = load_with("autopilot {\n  server_stabilization_time = \"0s\"\n}").config;
+    assert!(c.autopilot.server_stabilization_time.is_zero());
+    // unsu does not retry WAN joins, so nothing can spin.
+    let loaded = load_with("retry_interval_wan = \"0s\"");
+    assert_eq!(loaded.ignored, ["retry_interval_wan"]);
+}
+
+const PRIVATE: Ipv4Addr = Ipv4Addr::new(10, 89, 250, 60);
+const SHARED: Ipv4Addr = Ipv4Addr::new(100, 64, 7, 60);
+
+/// The config of `fragment` after `resolve_advertise` with `private`, or its error text.
+fn advertised(fragment: &str, private: &[Ipv4Addr]) -> Result<Config, String> {
+    let mut c = load(&server_hcl(fragment)).unwrap().config;
+    resolve_advertise(&mut c, private).map_err(|e| e.to_string())?;
+    Ok(c)
+}
+
+// req: AGT-001
+#[test]
+fn unspecified_bind_advertises_the_private_address() {
+    // config.md §9.10, d4, e1 and e8.
+    for ip in [PRIVATE, SHARED] {
+        // The last is `0.0.0.0` to the system.
+        for bind in ["0.0.0.0", "::ffff:0.0.0.0"] {
+            let c = advertised(&format!("bind_addr = \"{bind}\""), &[ip]).unwrap();
+            assert_eq!(c.advertise_addr, Some(ip.into()), "{bind}");
+            assert_eq!(c.advertise_addr_wan, None, "follows advertise_addr");
+            assert_eq!(c.bind_addr.to_string(), bind);
+        }
+    }
+}
+
+// req: AGT-001
+#[test]
+fn several_private_addresses_refuse_start() {
+    // config.md §9.10, d1 to d3, e2 and e3.
+    for private in [
+        &[PRIVATE, SHARED][..],
+        &[PRIVATE, SHARED, Ipv4Addr::new(10, 0, 0, 1)],
+    ] {
+        assert_eq!(
+            advertised("", private).unwrap_err(),
+            "Multiple private IPv4 addresses found. Please configure one with 'bind' and/or 'advertise'."
+        );
+    }
+}
+
+// req: AGT-001
+#[test]
+fn no_private_address_keeps_the_refusal() {
+    // rulings: M4c-Q50, M4d-Q103: an IPv4 address does not stand in for `::` (config.md §9.10, e15).
+    for (bind, private) in [
+        ("0.0.0.0", &[][..]),
+        ("::ffff:0.0.0.0", &[]),
+        ("::", &[]),
+        ("::", &[PRIVATE]),
+        ("::", &[PRIVATE, SHARED]),
+    ] {
+        assert_eq!(
+            advertised(&format!("bind_addr = \"{bind}\""), private).unwrap_err(),
+            format!(
+                "bind_addr {bind} is unspecified: set advertise_addr to the address other servers reach this one at"
+            )
+        );
+    }
+}
+
+// req: AGT-001
+#[test]
+fn a_set_advertise_address_is_never_replaced() {
+    for private in [&[][..], &[PRIVATE], &[PRIVATE, SHARED]] {
+        let c = advertised("advertise_addr = \"192.0.2.9\"", private).unwrap();
+        assert_eq!(c.advertise_addr, Some([192, 0, 2, 9].into()));
+        // A specified bind address is what `advertise_addr` follows.
+        let c = advertised("bind_addr = \"192.0.2.1\"", private).unwrap();
+        assert_eq!(c.advertise_addr, None);
+        let c = advertised("advertise_addr_wan = \"192.0.2.8\"", &[PRIVATE]).unwrap();
+        assert_eq!(c.advertise_addr, Some(PRIVATE.into()));
+        assert_eq!(c.advertise_addr_wan, Some([192, 0, 2, 8].into()));
     }
 }

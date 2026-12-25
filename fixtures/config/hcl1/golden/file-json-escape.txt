@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/file-json-escape.hcl: 1:24: illegal char escape
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/file-json-escape.hcl: 1:24: illegal char escape
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: 1:24: illegal char escape

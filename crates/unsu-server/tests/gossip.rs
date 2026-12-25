@@ -701,6 +701,44 @@ fn lan_merge_refuses_another_datacenter_and_a_taken_id() -> Result {
     sim.run()
 }
 
+// req: WIRE-001
+#[test]
+fn a_renamed_member_joins_at_once_after_its_old_name_left() -> Result {
+    // server.md §5.6 (NI-A): the same node ID under another name. s1 still names the old one, as
+    // left, to a joiner (gossip.md §13.8).
+    let mut sim = sim(60);
+    let hosts = Hosts::default();
+    let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+    let c = |i: usize| cfg(dirs[i - 1].path(), i, "");
+    spawn(&mut sim, &hosts, Spec::new(1, c(1)));
+    let mut old = Spec::new(2, c(2)).join(1, LAN);
+    old.leave_at = Some(3);
+    spawn(&mut sim, &hosts, old);
+    // One join, once the old name has left; its result is the first one.
+    let mut new = Spec::new(3, c(3)).join(1, LAN).after(15);
+    new.id = node_id(2);
+    spawn(&mut sim, &hosts, new);
+    let h = hosts.clone();
+    sim.client("test", async move {
+        tokio::time::sleep(Duration::from_secs(14)).await;
+        assert_eq!(*h.shut.lock().unwrap(), vec![2]);
+        within(Duration::from_secs(5), "the join to end", || {
+            h.joined(3, 1).is_some()
+        })
+        .await?;
+        assert_eq!(h.joined(3, 1), Some(Ok(1)));
+        within(Duration::from_secs(5), "s1 lists the new name", || {
+            h.alive(1, false) == vec![host(1), host(3)]
+        })
+        .await?;
+        let members = h.node(1).unwrap().lan().members();
+        let old = members.iter().find(|m| m.name == host(2));
+        assert_eq!(old.map(|m| m.status), Some(MemberStatus::Left));
+        Ok(())
+    });
+    sim.run()
+}
+
 // req: WIRE-003
 #[test]
 fn wan_merge_refuses_a_client() -> Result {

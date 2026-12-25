@@ -836,46 +836,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
-name = "hcl-edit"
-version = "0.9.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c786ecdd2baeb64c6d1d3598261dbb388b8e58f6f7b14d6eac24fc78c43c595e"
-dependencies = [
- "fnv",
- "hcl-primitives",
- "pratt",
- "vecmap-rs",
- "winnow",
-]
-
-[[package]]
-name = "hcl-primitives"
-version = "0.1.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c35ea757c1bdfa0bdfe8f65771be944d199a7f379b739c8f6fe2ad2f92d18ecb"
-dependencies = [
- "itoa",
- "kstring",
- "ryu",
- "serde",
- "unicode-ident",
-]
-
-[[package]]
-name = "hcl-rs"
-version = "0.19.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3602c1962a1e872d121b8703211cfa7a92e064dc92fe7be558b1f738417c523e"
-dependencies = [
- "hcl-edit",
- "hcl-primitives",
- "indexmap",
- "itoa",
- "serde",
- "vecmap-rs",
-]
-
-[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1050,8 +1010,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-bexpr"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "regex",
  "serde",
@@ -1060,8 +1020,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-codec"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1069,8 +1029,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-core"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "getrandom 0.4.4",
  "jiff",
@@ -1082,8 +1042,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-gossip"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -1106,8 +1066,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-gotypes"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "base64 0.22.1",
  "indexmap",
@@ -1118,8 +1078,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-raft"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "openraft",
  "postcard",
@@ -1131,8 +1091,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-rpc"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "kiyome-codec",
  "rustls",
@@ -1148,8 +1108,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-snapshot"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -1163,8 +1123,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-state"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "arc-swap",
  "imbl",
@@ -1173,8 +1133,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-testkit"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "flate2",
  "jiff",
@@ -1187,8 +1147,8 @@ dependencies = [
 
 [[package]]
 name = "kiyome-xtask"
-version = "0.11.0"
-source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.11.0#66001eed824373e27395509da1e1cbf7434b8d79"
+version = "0.12.2"
+source = "git+https://github.com/kiyome-project/kiyome-crates?tag=v0.12.2#8fefb35fd90ab4fbd3e7a39694092776071befd7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1205,16 +1165,6 @@ dependencies = [
  "toml",
  "ureq",
  "walkdir",
-]
-
-[[package]]
-name = "kstring"
-version = "2.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a09b82a7f771ed02dc0dd9b27130a0fa5499fa15ed3027116c1e5e4e591bd9e"
-dependencies = [
- "serde",
- "static_assertions",
 ]
 
 [[package]]
@@ -1269,6 +1219,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1299,6 +1258,19 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
+dependencies = [
+ "bitflags",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -1536,12 +1508,6 @@ checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
  "zerocopy",
 ]
-
-[[package]]
-name = "pratt"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17e0a4425d076f0718b820673a38fbf3747080c61017eeb0dd79bc7e472b8bb8"
 
 [[package]]
 name = "predicates"
@@ -1942,12 +1908,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ryu"
-version = "1.0.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
-
-[[package]]
 name = "safe_arch"
 version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2066,6 +2026,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+]
+
+[[package]]
+name = "sharded-slab"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
+dependencies = [
+ "lazy_static",
 ]
 
 [[package]]
@@ -2240,6 +2209,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bf63baf9f5039dadc247375c29eb13706706cfde997d0330d05aa63a77d8820"
 
 [[package]]
+name = "thread_local"
+version = "1.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
 name = "time"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2412,6 +2390,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracing-subscriber"
+version = "0.3.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
+dependencies = [
+ "sharded-slab",
+ "thread_local",
+ "tracing-core",
+]
+
+[[package]]
 name = "turmoil"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2457,7 +2446,25 @@ dependencies = [
  "anyhow",
  "assert_cmd",
  "clap",
+ "kiyome-codec",
+ "kiyome-core",
+ "kiyome-gossip",
+ "kiyome-rpc",
+ "nix",
  "predicates",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "unsu-cli",
+ "unsu-config",
+ "unsu-rpc",
+ "unsu-server",
+ "unsu-structs",
+ "unsu-sys",
+ "uuid",
 ]
 
 [[package]]
@@ -2491,15 +2498,19 @@ version = "0.1.0"
 [[package]]
 name = "unsu-cli"
 version = "0.1.0"
+dependencies = [
+ "clap",
+]
 
 [[package]]
 name = "unsu-config"
 version = "0.1.0"
 dependencies = [
- "hcl-rs",
  "kiyome-gotypes",
+ "proptest",
  "rcgen",
  "rustls",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
@@ -2597,6 +2608,7 @@ dependencies = [
  "rcgen",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -2646,6 +2658,9 @@ dependencies = [
 [[package]]
 name = "unsu-sys"
 version = "0.1.0"
+dependencies = [
+ "nix",
+]
 
 [[package]]
 name = "unsu-telemetry"
@@ -2736,15 +2751,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4417835826b78aa6265724624d424df2b1e6e71a33329227d8b04a88950780dc"
 dependencies = [
  "anyerror",
-]
-
-[[package]]
-name = "vecmap-rs"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "58c1dc449b873236909c7f325adf395071c209047737d831183e95c692413adf"
-dependencies = [
- "serde",
 ]
 
 [[package]]

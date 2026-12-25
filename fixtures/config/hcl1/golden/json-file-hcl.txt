@@ -1,0 +1,6 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-file-hcl.json: invalid character 'd' looking for beginning of value
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-file-hcl.json: invalid character 'd' looking for beginning of value

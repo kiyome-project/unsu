@@ -1,0 +1,15 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/braces-null-int.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'raft_trailing_logs' expected type 'int', got unconvertible type 'string'
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/braces-null-int.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'raft_trailing_logs' expected type 'int', got unconvertible type 'string'
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'raft_trailing_logs' expected type 'int', got unconvertible type 'string'

@@ -1,6 +1,6 @@
 [package]
 name = "unsu"
-description = "unsu: the single binary (argument dispatch only)."
+description = "unsu: the single binary (argument dispatch and the agent)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,10 +11,28 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+kiyome-core.workspace = true
+kiyome-gossip.workspace = true
+kiyome-rpc.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+unsu-cli.workspace = true
+unsu-config.workspace = true
+unsu-server.workspace = true
+unsu-sys.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 assert_cmd.workspace = true
+kiyome-codec.workspace = true
+nix = { workspace = true, features = ["fs", "signal"] }
 predicates.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+unsu-rpc.workspace = true
+unsu-structs.workspace = true
 
 [lints]
 workspace = true

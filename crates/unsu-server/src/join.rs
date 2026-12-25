@@ -8,6 +8,8 @@ use kiyome_core::Clock;
 use kiyome_gossip::{Pool, Transport};
 use tracing::{info, warn};
 
+use crate::raft::logged;
+
 /// Why a server that ran out of join attempts exits (`config.md` §9.2 `fail-retry-max`).
 pub(crate) const EXHAUSTED: &str = "agent: max join LAN retry exhausted, exiting";
 
@@ -51,7 +53,7 @@ pub(crate) async fn retry_join(
             }
             Err(e) => {
                 // unsu text
-                warn!(attempt, error = %e, "retry_join: attempt failed");
+                warn!(attempt, error = ?logged(&e), "retry_join: attempt failed");
                 if max > 0 && attempt > u64::from(max) {
                     return Err(EXHAUSTED.to_owned());
                 }
@@ -68,12 +70,13 @@ mod tests {
     use kiyome_testkit::FakeClock;
 
     use super::*;
+    use crate::support::capture;
 
     struct Refused;
 
     impl Joiner for Refused {
         fn join(&self, _: &[String]) -> impl Future<Output = Result<usize, String>> + Send {
-            std::future::ready(Err("refused".to_owned()))
+            std::future::ready(Err("remote error: a\nforged".to_owned()))
         }
     }
 
@@ -90,6 +93,8 @@ mod tests {
         let clock = Arc::new(FakeClock::default());
         let attempts = Arc::new(AtomicU64::new(0));
         let (c, a) = (Arc::clone(&clock), Arc::clone(&attempts));
+        let logs = capture::Logs::default();
+        let _guard = tracing::subscriber::set_default(logs.clone());
         let task = tokio::spawn(async move {
             let addrs = ["10.0.0.1".to_owned()];
             retry_join(&Refused, &addrs, Duration::from_secs(30), 3, &*c, &a).await
@@ -109,5 +114,11 @@ mod tests {
         // `retry_max` 3: four attempts (config.md §9.2), then the documented text.
         assert_eq!(task.await.unwrap(), Err(EXHAUSTED.to_owned()));
         assert_eq!(attempts.load(Ordering::SeqCst), 4);
+        // The text can be the peer's.
+        let lines = logs.lines();
+        assert!(
+            lines.len() == 4 && lines[0].contains(r"a\nforged"),
+            "{lines:?}"
+        );
     }
 }

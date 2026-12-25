@@ -401,6 +401,33 @@ fn crashed_server_recovers_from_disk() {
 
 // req: RFT-001
 #[test]
+fn a_new_leader_is_logged_on_each_server() {
+    let mut sim = sim(300);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    let (cc, logs) = (c.clone(), support::capture::Logs::default());
+    let seen = logs.clone();
+    let named = move |l: usize| {
+        let (id, address) = (uuid::Uuid::from_u128(support::node_id(l, 3)), addr(l));
+        let line = |t: &String| {
+            t.contains("new Raft leader") && t.contains(&id.to_string()) && t.contains(&address)
+        };
+        seen.lines().iter().filter(|t| line(t)).count()
+    };
+    sim.client("test", async move {
+        c.started().await?;
+        let old = c.wait_leader(&c.all()).await?;
+        wait_until("three lines", || named(old) >= 3).await?;
+        c.crash(old);
+        let rest = but(&c, old);
+        let new = c.wait_leader(&rest).await?;
+        wait_until("two lines", || named(new) >= 2).await?;
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
+}
+
+// req: RFT-001
+#[test]
 fn isolated_leader_cannot_commit() {
     let mut sim = sim(300);
     let timeout = 2 * ELECTION_MIN;

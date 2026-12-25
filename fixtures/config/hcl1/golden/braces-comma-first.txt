@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/braces-comma-first.hcl: expected: STRING got: COMMA
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/braces-comma-first.hcl: expected: STRING got: COMMA
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: expected: STRING got: COMMA

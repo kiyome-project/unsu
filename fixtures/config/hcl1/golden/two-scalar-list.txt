@@ -1,0 +1,15 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/two-scalar-list/1.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'retry_join' source data must be an array or slice, got string
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/two-scalar-list/1.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'retry_join' source data must be an array or slice, got string
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'retry_join' source data must be an array or slice, got string

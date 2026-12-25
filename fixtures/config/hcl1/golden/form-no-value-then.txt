@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/form-no-value-then.hcl: At 2:1: Unknown token: 2:1 IDENT raft_trailing_logs
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/form-no-value-then.hcl: At 2:1: Unknown token: 2:1 IDENT raft_trailing_logs
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 2:1: Unknown token: 2:1 IDENT raft_trailing_logs

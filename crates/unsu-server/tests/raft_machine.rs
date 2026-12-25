@@ -38,6 +38,7 @@ use kiyome_raft::openraft::{
 use kiyome_snapshot::Limits;
 use kiyome_testkit::FakeClock;
 use serde::Serialize;
+use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, oneshot};
 use unsu_fsm::{Applied, DEFAULT_RESTORE_LIMITS, Fsm, RestoreLimits, SnapshotError};
@@ -1672,7 +1673,7 @@ async fn a_failed_build_that_cannot_be_discarded_is_an_error() {
 // req: RFT-003, FSM-3
 #[tokio::test]
 async fn a_pair_with_a_state_this_version_refuses_is_kept_and_refuses_the_start() {
-    // ruling: M4d-Q93: its archive is whole, so it is no corrupt pair: an older version wrote it.
+    // ruling: M4d-Q93: its archive is whole, so it is no corrupt pair: another version wrote it.
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock());
     for i in 1..=2 {
@@ -1680,31 +1681,154 @@ async fn a_pair_with_a_state_this_version_refuses_is_kept_and_refuses_the_start(
         m.build_snapshot().await.unwrap();
     }
     drop(m);
-    let node = |name: &str, id: &str| RegisterRequest {
-        node: name.into(),
-        id: id.into(),
-        ..RegisterRequest::default()
+    let node = |name: &str, id: &str| {
+        let node = RegisterRequest {
+            node: name.into(),
+            id: id.into(),
+            ..RegisterRequest::default()
+        };
+        (0, enc(&node))
     };
-    let names = pairs(tmp.path());
-    let newest = names.iter().rfind(|n| n.ends_with(".snap")).unwrap();
-    let archive = archive_of(&[node("n1", "i1"), node("N1", "i2")]);
-    std::fs::write(tmp.path().join(newest), &archive).unwrap();
-    let limits = DEFAULT_RESTORE_LIMITS;
-    let refused = Machine::open(tmp.path(), limits, HaltCell::default(), clock());
-    let text = refused.map(drop).unwrap_err().to_string();
-    for part in [
-        newest
-            .strip_suffix(".snap")
-            .unwrap()
-            .trim_start_matches('0'),
-        "have names that differ only in case",
-        "an older version of unsu",
-        "reset the data directory",
+    let whole = files(tmp.path());
+    let number = "00000000000000000002";
+    let json = std::str::from_utf8(&whole[&format!("{number}.json")]).unwrap();
+    let json = json.split_once('\n').map_or(json, |(_, json)| json);
+    let unknown_id = json.replace("\"0-1-2-2\"", "\"v2\"");
+    let mut newer =
+        kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
+    newer.version = 2;
+    let meta = b"{\"Version\":\"next\"}";
+    let sums = format!("{}  meta.json\n{}  state.bin\n", sha256(meta), sha256(b""));
+    let odd_meta = support::tar_gz(&[
+        ("meta.json", b'0', meta),
+        ("state.bin", b'0', b""),
+        ("SHA256SUMS", b'0', sums.as_bytes()),
+    ]);
+    let archive = |meta, bin: &[u8]| kiyome_snapshot::write_archive(Vec::new(), meta, bin, 0);
+    for (ext, bytes, why) in [
+        (
+            "snap",
+            archive_of(&[node("n1", "i1"), node("N1", "i2")]),
+            "have names that differ only in case",
+        ),
+        (
+            "snap",
+            archive_of(&[(63, enc(&0))]),
+            "unrecognized snapshot record type 63",
+        ),
+        (
+            "snap",
+            archive_of(&[(64, enc(&0))]),
+            "record type 64 is an Enterprise",
+        ),
+        (
+            "snap",
+            archive_of(&[(0, enc(&0))]),
+            "snapshot record type 0: ",
+        ),
+        ("snap", archive(&newer, b"").unwrap(), "version 2"),
+        (
+            "snap",
+            archive(
+                &kiyome_snapshot::SnapshotMeta {
+                    version: 1,
+                    ..newer.clone()
+                },
+                b"\xc1",
+            )
+            .unwrap(),
+            "state.bin header",
+        ),
+        ("snap", odd_meta, "invalid type: string"),
+        ("json", summed(&unknown_id), "\"v2\""),
+        (
+            "json",
+            summed("{\"v\":2}"),
+            "snapshot metadata: missing field",
+        ),
+        ("json", json.into(), "snapshot metadata without a checksum"),
     ] {
-        assert!(text.contains(part), "{text}");
+        for (name, bytes) in &whole {
+            std::fs::write(tmp.path().join(name), bytes).unwrap();
+        }
+        std::fs::write(tmp.path().join(format!("{number}.{ext}")), &bytes).unwrap();
+        let before = files(tmp.path());
+        let limits = DEFAULT_RESTORE_LIMITS;
+        let refused = Machine::open(tmp.path(), limits, HaltCell::default(), clock());
+        let text = refused.map(drop).expect_err(why).to_string();
+        for part in [
+            "snapshot pair 2 ",
+            why,
+            "an older version of unsu wrote it, reset the data directory",
+            "a newer one did, start that version again",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        assert_eq!(files(tmp.path()), before);
     }
-    assert_eq!(pairs(tmp.path()), names);
-    assert_eq!(std::fs::read(tmp.path().join(newest)).unwrap(), archive);
+}
+
+/// The files of `dir` and what they hold.
+fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let read = |name: String| {
+        let bytes = std::fs::read(dir.join(&name)).unwrap();
+        (name, bytes)
+    };
+    pairs(dir).into_iter().map(read).collect()
+}
+
+fn sha256(data: &[u8]) -> String {
+    let hex: Vec<_> = Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    hex.concat()
+}
+
+/// `json` with its checksum, as in a pair's `.json`.
+fn summed(json: &str) -> Vec<u8> {
+    format!("{}\n{json}", sha256(json.as_bytes())).into()
+}
+
+// req: RFT-003, FSM-3
+#[tokio::test]
+async fn a_damaged_pair_is_passed_over_for_the_older_one() {
+    // rulings: M4c-Q51, M4d-Q93: damage refuses no start, and never loads as another state.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    for i in 1..=2 {
+        m.apply(vec![kv_set(i, "a")]).await.unwrap();
+        m.build_snapshot().await.unwrap();
+    }
+    drop(m);
+    let whole = files(tmp.path());
+    for ext in ["json", "snap"] {
+        let name = format!("00000000000000000002.{ext}");
+        let good = &whole[&name];
+        let mut damaged = Vec::new();
+        for i in 0..good.len() {
+            for bit in 0..8 {
+                let mut d = good.clone();
+                d[i] ^= 1 << bit;
+                damaged.push(d);
+            }
+            damaged.push(good[..i].to_vec());
+            let (mut head, mut tail) = (good.clone(), good.clone());
+            head[..=i].fill(0);
+            tail[i..].fill(0);
+            damaged.extend([head, tail]);
+        }
+        for d in damaged {
+            std::fs::write(tmp.path().join(&name), &d).unwrap();
+            let m = open(tmp.path(), clock());
+            let applied = m.applied().map(|id| id.index);
+            // Some bits of a gzip header mean nothing.
+            let same = ext == "snap" && applied == Some(2);
+            let shown = String::from_utf8_lossy(&d);
+            assert!(applied == Some(1) || same, "{name}: {applied:?} {shown}");
+        }
+        std::fs::write(tmp.path().join(&name), good).unwrap();
+    }
 }
 
 /// Builds `m`'s kept capture and returns the snapshot's log index.
@@ -1919,12 +2043,11 @@ async fn an_archive_with_an_id_twice_or_folded_names_is_refused_at_apply() {
 }
 
 /// A Consul archive of `records` with `Index` 30.
-fn archive_of(records: &[RegisterRequest]) -> Vec<u8> {
+fn archive_of(records: &[(u8, Vec<u8>)]) -> Vec<u8> {
     let mut bin = Vec::new();
     kiyome_snapshot::StateBin::write_header(&mut bin, 30).unwrap();
-    for record in records {
-        // `snapshot.md` §5: type 0 is Register.
-        kiyome_snapshot::StateBin::write_record(&mut bin, 0, &enc(record));
+    for (kind, record) in records {
+        kiyome_snapshot::StateBin::write_record(&mut bin, *kind, record);
     }
     let meta =
         kiyome_snapshot::SnapshotMeta::new(1, 30, 0, kiyome_snapshot::Configuration::default(), 0);
@@ -1936,7 +2059,8 @@ async fn refused_at_apply(records: [RegisterRequest; 2], text: &str) {
     // rulings: M4d-Q109, Q111: forced past the proposer's check, every server refuses it the same.
     let tmp = tempfile::tempdir().unwrap();
     let mut m = open(tmp.path(), clock());
-    let archive = archive_of(&records);
+    // `snapshot.md` §5: type 0 is Register.
+    let archive = archive_of(&records.map(|r| (0, enc(&r))));
     assert_eq!(m.check_user(&archive).unwrap_err().to_string(), text);
     m.apply(vec![membership(1), kv_set(2, "old")])
         .await

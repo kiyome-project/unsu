@@ -291,11 +291,14 @@ pub trait Endpoints: Clone + Send + Sync + 'static {
     ///
     /// The future is dropped when the client resets the stream during the call (ruling
     /// M4c-Q89), so it must be cancel-safe at every `.await`.
+    ///
+    /// `forwarded`: another server forwarded the call to this one (ruling M4d-Q118).
     fn call(
         &self,
         request: Request,
         body: Body,
         peer: SocketAddr,
+        forwarded: bool,
     ) -> impl Future<Output = ChargedReply> + Send;
 
     /// Whether this server takes a call that another one forwarded to `to` (ruling M4d-Q118).
@@ -332,20 +335,20 @@ impl<E: Endpoints> Router for RpcRouter<E> {
 
     // ruling: M4d-Q4
     async fn call_charged(&self, method: String, mut body: Body, peer: SocketAddr) -> ChargedReply {
-        let method = match forwarded(&method) {
+        let (method, forwarded) = match forwarded(&method) {
             // Before the body is decoded: this server may be one that took the leader's address.
             Some((_, to)) if !self.0.takes(&to) => {
                 return Err(ErrorReply::from(NO_LEADER.to_owned()));
             }
-            Some((method, _)) => method,
-            None => parse_method(&method)?,
+            Some((method, _)) => (method, true),
+            None => (parse_method(&method)?, false),
         };
         let request = decode_request(method, &body)?;
         // ruling: M4c-Q88, Q111: a small body holds no listener budget while its call waits.
         if body.len() <= RELEASE_BODY_MAX {
             body.release();
         }
-        self.0.call(request, body, peer).await
+        self.0.call(request, body, peer, forwarded).await
     }
 }
 

@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/opaque-label-then-plain.hcl: At -: root.service[0].proxy[0].config[0].a[1]: map must have string keys
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/opaque-label-then-plain.hcl: At -: root.service[0].proxy[0].config[0].a[1]: map must have string keys
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At -: root.service[0].proxy[0].config[0].a[1]: map must have string keys

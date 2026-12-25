@@ -1,0 +1,12 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-nest-lists-100.json: 1 error occurred:
+stderr: 	* invalid config key foo_bar
+stderr:
+stderr:
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-nest-lists-100.json: 1 error occurred:
+stderr: 	* invalid config key foo_bar
+stderr:
+stderr:

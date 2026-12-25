@@ -292,6 +292,23 @@ impl Server {
         })
     }
 
+    /// Waits until `deadline` for this server to see another leader than `leader`, or none;
+    /// `false` when it did not.
+    pub(crate) async fn led_by_other(&self, leader: &Peer, deadline: Instant) -> bool {
+        let same = Some(Leader::Other(leader.clone()));
+        self.wait_for(deadline, |m| (self.leader_of(m) != same).then_some(()))
+            .await
+            .is_some()
+    }
+
+    /// Whether this server, as the leader, answers a write or a consistent read (`renews`) as a
+    /// server without a leader does, because it leaves: each renews the followers' leases, so
+    /// under a steady load no other server could win (ruling M4d-Q107). What it took before is
+    /// finished.
+    pub(crate) fn defers(&self, renews: bool) -> bool {
+        renews && self.0.leaving.load(Ordering::SeqCst)
+    }
+
     /// What this server puts on a call it forwards to `leader`: at that address may be another
     /// server by now, one that leads a group of its own (ruling M4d-Q118).
     pub(crate) fn target(&self, leader: &Peer) -> Target {

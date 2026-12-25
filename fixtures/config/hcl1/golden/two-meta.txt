@@ -1,0 +1,15 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+NodeMeta = absent
+NodeMeta.a = "1"
+NodeMeta.b = "2"
+NodeMeta.c = "2"
+## agent, -hcl
+running
+NodeMeta = absent
+NodeMeta.a = "1"
+NodeMeta.b = "2"
+NodeMeta.c = "2"

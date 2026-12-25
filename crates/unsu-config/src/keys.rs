@@ -1,6 +1,7 @@
 //! The known-key table (ruling M4c-Q23): the keys of config.md §4, §5.1 to
-//! §5.7 and §9.2, and the block names of §6. A key in `used` is read into
-//! [`crate::Config`]; the others are accepted and listed as ignored.
+//! §5.7 and §9.2, and the block names of §6. A key marked `U` has an
+//! effect; the others are accepted and listed as ignored, though
+//! [`crate::Config`] holds some of them already.
 
 use std::collections::BTreeSet;
 
@@ -15,6 +16,7 @@ enum Ty {
     Any,
     Bool,
     Int,
+    Float,
     Str,
     /// A Go duration string.
     Dur,
@@ -22,9 +24,13 @@ enum Ty {
     List,
     /// A map of strings.
     StrMap,
+    /// One object, whose keys unsu does not check.
+    Obj,
+    /// A list of such objects, or one of them.
+    Objs,
 }
 
-/// A known key: its dotted path, its type and whether unsu reads it.
+/// A known key: its dotted path, its type and whether it has an effect in unsu.
 struct Key(&'static str, Ty, bool);
 
 const U: bool = true;
@@ -38,7 +44,7 @@ const KEYS: &[Key] = &[
     Key("server", Ty::Bool, U),
     Key("bootstrap_expect", Ty::Int, U),
     Key("bind_addr", Ty::Str, U),
-    Key("client_addr", Ty::Str, U),
+    Key("client_addr", Ty::Str, I),
     Key("retry_join", Ty::List, U),
     Key("log_level", Ty::Str, U),
     Key("enable_script_checks", Ty::Bool, I),
@@ -62,7 +68,7 @@ const KEYS: &[Key] = &[
     Key("retry_max", Ty::Int, U),
     Key("retry_join_wan", Ty::List, I),
     Key("retry_interval_wan", Ty::Dur, I),
-    Key("rejoin_after_leave", Ty::Bool, U),
+    Key("rejoin_after_leave", Ty::Bool, I),
     Key("bootstrap", Ty::Bool, U),
     Key("autopilot.cleanup_dead_servers", Ty::Bool, U),
     Key("autopilot.last_contact_threshold", Ty::Dur, U),
@@ -78,13 +84,13 @@ const KEYS: &[Key] = &[
     Key("log_rotate_max_files", Ty::Any, I),
     Key("log_json", Ty::Any, I),
     Key("enable_syslog", Ty::Any, I),
-    Key("syslog_facility", Ty::Any, I),
+    Key("syslog_facility", Ty::Str, I),
     Key("disable_update_check", Ty::Bool, I),
     Key("enable_debug", Ty::Bool, I),
     // §5.2: ports and addresses
-    Key("ports.dns", Ty::Int, U),
-    Key("ports.http", Ty::Int, U),
-    Key("ports.https", Ty::Int, U),
+    Key("ports.dns", Ty::Int, I),
+    Key("ports.http", Ty::Int, I),
+    Key("ports.https", Ty::Int, I),
     Key("ports.grpc", Ty::Int, U),
     Key("ports.grpc_tls", Ty::Int, U),
     Key("ports.serf_lan", Ty::Int, U),
@@ -173,7 +179,7 @@ const KEYS: &[Key] = &[
     Key("dns_config.allow_stale", Ty::Bool, I),
     Key("dns_config.max_stale", Ty::Dur, I),
     Key("dns_config.node_ttl", Ty::Dur, I),
-    Key("dns_config.service_ttl", Ty::Any, I),
+    Key("dns_config.service_ttl", Ty::StrMap, I),
     Key("dns_config.enable_truncate", Ty::Bool, I),
     Key("dns_config.only_passing", Ty::Bool, I),
     Key("dns_config.recursor_strategy", Ty::Str, I),
@@ -194,8 +200,8 @@ const KEYS: &[Key] = &[
     Key("connect.enabled", Ty::Bool, I),
     Key("connect.enable_mesh_gateway_wan_federation", Ty::Bool, I),
     Key("connect.ca_provider", Ty::Str, I),
-    Key("connect.ca_config", Ty::Any, I),
-    Key("ui_config.enabled", Ty::Bool, U),
+    Key("connect.ca_config", Ty::Obj, I),
+    Key("ui_config.enabled", Ty::Bool, I),
     Key("ui_config.dir", Ty::Str, I),
     Key("ui_config.content_path", Ty::Str, I),
     Key("ui_config.metrics_provider", Ty::Any, I),
@@ -219,20 +225,20 @@ const KEYS: &[Key] = &[
     Key("auto_config.authorization.static", Ty::Any, I),
     // shortcut: §5.6 lists telemetry keys with a `circonus_*` family, so the
     // whole block is accepted; list its keys when unsu reads telemetry.
-    Key("telemetry", Ty::Any, I),
+    Key("telemetry", Ty::Obj, I),
     // §5.7: limits and performance
     Key("limits.http_max_conns_per_client", Ty::Int, I),
     Key("limits.https_handshake_timeout", Ty::Dur, I),
     Key("limits.rpc_handshake_timeout", Ty::Dur, U),
     Key("limits.rpc_client_timeout", Ty::Dur, U),
     Key("limits.rpc_max_conns_per_client", Ty::Int, U),
-    Key("limits.rpc_rate", Ty::Any, I),
+    Key("limits.rpc_rate", Ty::Float, I),
     Key("limits.rpc_max_burst", Ty::Int, I),
     Key("limits.request_limits.mode", Ty::Str, I),
     Key("limits.request_limits.read_rate", Ty::Any, I),
     Key("limits.request_limits.write_rate", Ty::Any, I),
-    Key("limits.kv_max_value_size", Ty::Int, U),
-    Key("limits.txn_max_req_len", Ty::Int, U),
+    Key("limits.kv_max_value_size", Ty::Int, I),
+    Key("limits.txn_max_req_len", Ty::Int, I),
     // ruling: M4c-Q10 (unsu only)
     Key("limits.restore_max_bytes", Ty::Int, U),
     Key("limits.restore_max_elements", Ty::Int, U),
@@ -242,13 +248,15 @@ const KEYS: &[Key] = &[
     Key("performance.grpc_keepalive_interval", Ty::Dur, I),
     Key("performance.grpc_keepalive_timeout", Ty::Dur, I),
     Key("performance.enable_xds_load_balancing", Ty::Bool, I),
-    Key("ui", Ty::Bool, U),
+    Key("ui", Ty::Bool, I),
     // §6: service, check and watch definitions
-    Key("service", Ty::Any, I),
-    Key("services", Ty::Any, I),
-    Key("check", Ty::Any, I),
-    Key("checks", Ty::Any, I),
-    Key("watches", Ty::Any, I),
+    Key("service", Ty::Obj, I),
+    Key("services", Ty::Objs, I),
+    Key("check", Ty::Obj, I),
+    Key("checks", Ty::Objs, I),
+    Key("watches", Ty::Objs, I),
+    // §3.2, the fixtures' map of strings
+    Key("http_config.response_headers", Ty::StrMap, I),
     // §9.2: server subset
     Key("raft_protocol", Ty::Int, U),
     Key("raft_snapshot_threshold", Ty::Int, U),
@@ -280,80 +288,71 @@ const KEYS: &[Key] = &[
 pub(crate) struct Report {
     pub(crate) warnings: Vec<String>,
     pub(crate) ignored: BTreeSet<String>,
+    pub(crate) exposed: Vec<String>,
 }
 
-/// Checks every key of `map` (below `prefix`) against the table: an unknown
-/// key fails, a value of the wrong type fails, and a key that is known only
-/// when case is ignored fails if it is a security key and is otherwise
-/// removed with a warning.
+/// Checks every key of `map` (below `prefix`) against the table and gives it the form that
+/// [`crate::config::build`] reads: names in lower case, and no list of one in place of its
+/// element. An unknown key fails, and so does a value of the wrong type.
 pub(crate) fn check(map: &mut Map, prefix: &str, report: &mut Report) -> Result<(), ConfigError> {
     let keys: Vec<String> = map.keys().cloned().collect();
     for key in keys {
-        let path = if prefix.is_empty() {
-            key.clone()
-        } else {
-            format!("{prefix}.{key}")
-        };
-        // A key with a dot would pass as a dotted path and then never be read.
-        if key.contains('.') {
-            return Err(ConfigError::UnknownKey(path));
-        }
-        if let Some(Key(_, ty, used)) = KEYS.iter().find(|k| k.0 == path) {
-            if let Some(node) = map.get(&key) {
-                check_type(&path, *ty, node)?;
+        let below = |key: &str| {
+            if prefix.is_empty() {
+                key.to_owned()
+            } else {
+                format!("{prefix}.{key}")
             }
+        };
+        // ruling: M4d-Q121. A name counts in any case, but not beside its lower-case spelling
+        // (config.md §3.1, "Upper and lower case of names").
+        let name = key.to_ascii_lowercase();
+        let path = below(&name);
+        // A key with a dot would pass as a dotted path and then never be read.
+        if key.contains('.')
+            || !KEYS.iter().any(|k| is_under(k.0, &path))
+            || (key != name && map.contains_key(&name))
+        {
+            return Err(ConfigError::UnknownKey(below(&key)));
+        }
+        let Some(mut node) = map.remove(&key) else {
+            continue;
+        };
+        if let Some(Key(_, ty, used)) = KEYS.iter().find(|k| k.0 == path) {
+            check_type(&path, *ty, &mut node)?;
             if !used {
                 report.ignored.insert(path);
             }
-        } else if KEYS.iter().any(|k| is_under(k.0, &path, false)) {
-            match map.get_mut(&key) {
-                Some(Node::Map(inner)) => check(inner, &path, report)?,
-                Some(other) => return Err(wrong_type(path, "map", other)),
-                None => {}
-            }
-        } else if KEYS.iter().any(|k| is_under(k.0, &path, true)) {
-            // ruling: M4c-Q23 (amended). A security key is never dropped with a warning.
-            if path.split('.').any(is_security) {
-                // unsu text
-                return Err(ConfigError::Invalid(format!(
-                    "config key {path} is refused: security keys are case-sensitive"
-                )));
-            }
-            // ruling: M4c-Q23, config.md §2 observed `DataCenter` is not rejected.
-            // unsu text: Consul prints no warning that was recorded.
-            report.warnings.push(format!(
-                "config key {path} is ignored: keys are case-sensitive"
-            ));
-            map.remove(&key);
         } else {
-            return Err(ConfigError::UnknownKey(path));
+            unwrap(&mut node, 1);
+            match &mut node {
+                Node::Map(inner) => check(inner, &path, report)?,
+                other => return Err(wrong_type(path, "map", other)),
+            }
         }
+        map.insert(name, node);
     }
     Ok(())
 }
 
-/// Whether a key segment names a security setting, case ignored: `tls`, `acl`,
-/// `encrypt*`, `verify_*` or a TLS file (rulings M4c-Q23, amended; M4c-Q75, amended).
-fn is_security(segment: &str) -> bool {
-    let s = segment.to_ascii_lowercase();
-    matches!(
-        s.as_str(),
-        "tls" | "acl" | "ca_file" | "ca_path" | "cert_file" | "key_file"
-    ) || s.starts_with("encrypt")
-        || s.starts_with("verify_")
+/// Whether `known` is `path` or lies below it.
+fn is_under(known: &str, path: &str) -> bool {
+    known
+        .strip_prefix(path)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
-/// Whether `known` is `path` or lies below it.
-fn is_under(known: &str, path: &str, ignore_case: bool) -> bool {
-    let Some(head) = known.get(..path.len()) else {
-        return false;
-    };
-    let same = if ignore_case {
-        head.eq_ignore_ascii_case(path)
-    } else {
-        head == path
-    };
-    same && matches!(known.as_bytes().get(path.len()), None | Some(b'.'))
+/// Takes a list of one off its element, up to `levels` times (config.md §3.2, "A list with one
+/// element in place of its element").
+fn unwrap(node: &mut Node, levels: usize) {
+    for _ in 0..levels {
+        if let Node::List(items) = node
+            && items.len() == 1
+            && let Some(item) = items.pop()
+        {
+            *node = item;
+        }
+    }
 }
 
 fn wrong_type(path: String, want: &'static str, node: &Node) -> ConfigError {
@@ -364,31 +363,72 @@ fn wrong_type(path: String, want: &'static str, node: &Node) -> ConfigError {
     }
 }
 
-fn check_type(path: &str, ty: Ty, node: &Node) -> Result<(), ConfigError> {
-    match (ty, node) {
+fn check_type(path: &str, ty: Ty, node: &mut Node) -> Result<(), ConfigError> {
+    unwrap(
+        node,
+        match ty {
+            Ty::Any | Ty::List | Ty::Objs => 0,
+            Ty::StrMap | Ty::Obj => 1,
+            Ty::Bool | Ty::Int | Ty::Float | Ty::Str | Ty::Dur => 2,
+        },
+    );
+    match (ty, &mut *node) {
         (Ty::Any, _)
         | (Ty::Bool, Node::Bool(_))
         | (Ty::Int, Node::Int(_))
-        | (Ty::Str, Node::Str(_)) => Ok(()),
+        | (Ty::Float, Node::Int(_) | Node::Float(_))
+        | (Ty::Str, Node::Str(_))
+        | (Ty::Obj, Node::Map(_)) => Ok(()),
+        (Ty::Int, Node::Float(f)) => {
+            // ruling: M4d-Q121, `1e3` is an integer; Consul cuts a fraction off and wraps.
+            // Without a fraction `f64` prints its digits alone.
+            let Ok(i) = f.to_string().parse() else {
+                return Err(wrong_type(path.to_owned(), "int", node));
+            };
+            *node = Node::Int(i);
+            Ok(())
+        }
         (Ty::Dur, Node::Str(s)) => parse_duration(path, s).map(drop),
         (Ty::List, Node::List(items)) => {
-            for (i, item) in items.iter().enumerate() {
+            for (i, item) in items.iter_mut().enumerate() {
                 // unsu text: the `[i]` path form; Consul's was not recorded.
-                check_type(&format!("{path}[{i}]"), Ty::Str, item)?;
+                check_item(&format!("{path}[{i}]"), Ty::Str, item)?;
             }
             Ok(())
         }
         (Ty::StrMap, Node::Map(m)) => {
             for (k, v) in m {
-                check_type(&format!("{path}.{k}"), Ty::Str, v)?;
+                check_item(&format!("{path}.{k}"), Ty::Str, v)?;
             }
+            Ok(())
+        }
+        (Ty::Objs, Node::List(items)) => {
+            for (i, item) in items.iter_mut().enumerate() {
+                check_item(&format!("{path}[{i}]"), Ty::Obj, item)?;
+            }
+            Ok(())
+        }
+        // As a list, so that another source's appends to it.
+        (Ty::Objs, Node::Map(m)) => {
+            *node = Node::List(vec![Node::Map(std::mem::take(m))]);
             Ok(())
         }
         (Ty::Bool, _) => Err(wrong_type(path.to_owned(), "bool", node)),
         (Ty::Int, _) => Err(wrong_type(path.to_owned(), "int", node)),
+        (Ty::Float, _) => Err(wrong_type(path.to_owned(), "float64", node)),
         (Ty::Str | Ty::Dur, _) => Err(wrong_type(path.to_owned(), "string", node)),
-        (Ty::List, _) => Err(wrong_type(path.to_owned(), "slice", node)),
-        (Ty::StrMap, _) => Err(wrong_type(path.to_owned(), "map", node)),
+        (Ty::List | Ty::Objs, _) => Err(wrong_type(path.to_owned(), "slice", node)),
+        (Ty::StrMap | Ty::Obj, _) => Err(wrong_type(path.to_owned(), "map", node)),
+    }
+}
+
+/// A value inside a list or a map: only one list of one stands for it.
+fn check_item(path: &str, ty: Ty, item: &mut Node) -> Result<(), ConfigError> {
+    unwrap(item, 1);
+    match (ty, &*item) {
+        (Ty::Str, Node::Str(_)) | (Ty::Obj, Node::Map(_)) => Ok(()),
+        (Ty::Str, _) => Err(wrong_type(path.to_owned(), "string", item)),
+        _ => Err(wrong_type(path.to_owned(), "map", item)),
     }
 }
 
@@ -403,7 +443,7 @@ mod tests {
             for b in KEYS.iter().skip(i + 1) {
                 assert_ne!(a.0, b.0);
                 assert!(
-                    !is_under(a.0, b.0, false) && !is_under(b.0, a.0, false),
+                    !is_under(a.0, b.0) && !is_under(b.0, a.0),
                     "{} {}",
                     a.0,
                     b.0

@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/mixed-int-string.hcl: strconv.ParseInt: parsing "dc2": invalid syntax
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/mixed-int-string.hcl: strconv.ParseInt: parsing "dc2": invalid syntax
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: strconv.ParseInt: parsing "dc2": invalid syntax

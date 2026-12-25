@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+RaftTrailingLogs = 9223372036854775807
+## agent, -hcl
+running
+RaftTrailingLogs = 9223372036854775807

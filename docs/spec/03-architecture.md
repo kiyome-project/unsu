@@ -21,7 +21,7 @@ unsu/
 ├─ .devcontainer/                  # devcontainer.json (same image digest)
 ├─ rust-toolchain.toml             # channel = "1.99.0" (same as ronin)
 ├─ crates/
-│  ├─ unsu/                        # bin: argument dispatch only
+│  ├─ unsu/                        # bin: argument dispatch, and the agent's runner (config, log, sockets, signals, exit code; M4d-Q105)
 │  ├─ unsu-structs/                # domain model: Node, Service, Check, KV entry, Session, ACL objects,
 │  │                               #   config entries, CA roots, intentions; generated from docs/protocol/schema (ADR-0014)
 │  ├─ unsu-rpc/                    # Consul RPC port: preamble, mux/TLS, msgpack-RPC endpoints, forwarding (on shared framing)

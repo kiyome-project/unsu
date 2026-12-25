@@ -1,6 +1,7 @@
 //! Config errors. `Display` is the innermost Consul message (ruling: M4c-Q35);
 //! the `Config validation failed: ...` wrappers are the CLI's.
 
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 /// Why a config could not be loaded. No variant carries a secret value.
@@ -29,6 +30,15 @@ pub enum ConfigError {
         /// Where it failed.
         detail: String,
     },
+    /// A key of one file or fragment that is unknown or of the wrong type. `Display` leaves the
+    /// source out (ruling M4c-Q35).
+    #[error("{error}")]
+    Key {
+        /// The file path or `-hcl`.
+        source_name: String,
+        /// The [`ConfigError::UnknownKey`] or [`ConfigError::WrongType`].
+        error: Box<ConfigError>,
+    },
     /// A file that could not be read. unsu text: Consul's was not recorded.
     #[error("Error reading {}: {message}", path.display())]
     Read {
@@ -44,4 +54,15 @@ pub enum ConfigError {
     /// (config.md §9.2, §9.8).
     #[error("{0}")]
     Invalid(String),
+    /// The address others would reach this node at is unspecified (rulings M4c-Q50, M4d-Q103).
+    // unsu text
+    #[error(
+        "{key} {ip} is unspecified: set advertise_addr to the address other servers reach this one at"
+    )]
+    Unspecified {
+        /// The key that sets the address.
+        key: &'static str,
+        /// The address.
+        ip: IpAddr,
+    },
 }

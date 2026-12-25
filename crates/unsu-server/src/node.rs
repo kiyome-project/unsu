@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use kiyome_core::{Env, IdGen, ShutdownError, Supervisor};
 use kiyome_gossip::Transport;
+use kiyome_raft::openraft::error::Fatal;
+use kiyome_raft::openraft::{BasicNode, RaftMetrics};
 use kiyome_rpc::Net;
 use tokio::sync::watch;
 use tracing::{error, warn};
@@ -18,7 +20,9 @@ use crate::group::announce;
 use crate::health;
 use crate::join::retry_join;
 use crate::leader::{LeaderCtx, LeaderState, Members, REVOKE_GRACE, leader_loop};
-use crate::server::{Bootstrap, Server, ServerOptions, StartError};
+use crate::propose::ProposeError;
+use crate::raft::{HaltCell, logged};
+use crate::server::{Bootstrap, Server, ServerOptions, StartError, stopped};
 
 /// How long each supervisor step of [`ServerNode::shutdown`] waits (unsu value): one second
 /// past a revoke's grace, so the `leader` child outlasts a revoke that reaches it.
@@ -76,6 +80,7 @@ impl NodeOptions {
             return Err(StartError::RetryJoinEntry);
         }
         let mut server = ServerOptions::from_config(cfg, ids)?;
+        server.pooled = true;
         let cfg = Arc::clone(&server.config);
         if cfg.bootstrap_expect == 1 {
             server.bootstrap = Bootstrap::Single; // config.md §3
@@ -91,6 +96,49 @@ impl NodeOptions {
             retry_max: cfg.retry_max,
         })
     }
+}
+
+/// Tells `fatal` why the node must exit, unless it knows a reason already: the first one stays.
+fn report(fatal: &watch::Sender<Option<String>>, why: String) {
+    fatal.send_if_modified(|first| {
+        let none = first.is_none();
+        first.get_or_insert(why);
+        none
+    });
+}
+
+/// The channel of [`ServerNode::fatal`], told by a task on `root` when Raft stops other than by
+/// [`Server::shutdown`], as it does after every halt (ruling M4d-Q106). Each reason is logged.
+/// `root` stops last, so during a shutdown too.
+fn fatal_on_stop(
+    root: &Supervisor,
+    mut raft: watch::Receiver<RaftMetrics<u128, BasicNode>>,
+    halt: HaltCell,
+) -> Arc<watch::Sender<Option<String>>> {
+    let fatal = Arc::new(watch::Sender::new(None));
+    let tx = Arc::clone(&fatal);
+    drop(root.spawn(|stop| async move {
+        let report = |why: String| {
+            // It can quote an entry or a snapshot of a peer.
+            error!("{:?}", logged(&why));
+            report(&tx, why);
+        };
+        let ended = raft.wait_for(|m| m.running_state.is_err());
+        drop(stop.run_until_cancelled(ended).await);
+        match stopped(&raft) {
+            None | Some(Fatal::Stopped) => {}
+            Some(_) if halt.get().is_some() => {}
+            // unsu text
+            Some(e) => report(format!("Raft stopped: {e}")),
+        }
+        // Raft does not wait for the entry its state machine applies, which can still halt it.
+        let mut halted = halt.watch();
+        drop(stop.run_until_cancelled(halted.wait_for(|h| *h)).await);
+        if let Some(reason) = halt.get() {
+            report(ProposeError::Halted(reason.to_owned()).to_string());
+        }
+    }));
+    fatal
 }
 
 /// A running server node. Clones share it.
@@ -127,6 +175,7 @@ impl<T: Transport> ServerNode<T> {
     ///
     /// # Errors
     /// [`StartError`] from [`Server::start`] or [`Membership::start`].
+    #[allow(clippy::too_many_lines, reason = "one step after the other")]
     pub async fn start<N: Net>(
         net: N,
         rpc: N::Listener,
@@ -138,6 +187,7 @@ impl<T: Transport> ServerNode<T> {
         let root = Supervisor::new("node");
         let pools = root.child("membership");
         let started = Box::pin(async {
+            server.log_other_address().await?;
             // ruling: M4d-Q97: from the first moment of the pool.
             let group = server.group_tag().await?;
             let tags = &mut opts.gossip.lan.serf.tags;
@@ -162,6 +212,7 @@ impl<T: Transport> ServerNode<T> {
         let leader = root.child("leader");
         let state = Arc::new(LeaderState::default());
         let lan: Arc<dyn Members> = Arc::clone(membership.lan()) as _;
+        server.look_at(&lan);
         let ctx = LeaderCtx {
             server: server.clone(),
             lan,
@@ -205,7 +256,7 @@ impl<T: Transport> ServerNode<T> {
             }));
         }
         let join = root.child("join");
-        let fatal = Arc::new(watch::Sender::new(None));
+        let fatal = fatal_on_stop(&root, server.metrics(), server.0.halt.clone());
         let attempts = Arc::new(AtomicU64::new(0));
         if !opts.retry_join.is_empty() {
             let (pool, clock) = (Arc::clone(membership.lan()), Arc::clone(env.clock()));
@@ -218,7 +269,7 @@ impl<T: Transport> ServerNode<T> {
                 };
                 if let Err(e) = joined {
                     error!(error = %e, "Retry join failed"); // config.md §9.2
-                    fatal.send_replace(Some(e));
+                    report(&fatal, e);
                 }
             }));
         }
@@ -250,7 +301,8 @@ impl<T: Transport> ServerNode<T> {
     }
 
     /// Why the node must exit, once it must: `retry_join` ran out of attempts (`config.md`
-    /// §9.2).
+    /// §9.2), or the state machine halted or Raft stopped otherwise (ruling M4d-Q106), also
+    /// during [`ServerNode::shutdown`]; the reason stays readable after it. A shutdown is none.
     #[must_use]
     pub fn fatal(&self) -> watch::Receiver<Option<String>> {
         self.0.fatal.subscribe()
@@ -297,10 +349,17 @@ impl<T: Transport> ServerNode<T> {
     }
 
     /// Stops the node one child at a time (ruling M4d-Q31): the leader loop and its
-    /// subsystems; `bootstrap_expect` and `retry_join`; with `leave`, a graceful leave of both
-    /// pools; the server (drain, then Raft); the pools; then the root supervisor with whatever
-    /// is left. The pools are waited for only when this is the last handle; otherwise they are
-    /// only stopped.
+    /// subsystems; `bootstrap_expect` and `retry_join`; the server (drain, then Raft); the pools;
+    /// then the root supervisor with whatever is left. The pools are waited for only when this is
+    /// the last handle; otherwise they are only stopped.
+    ///
+    /// With `leave` a leader hands over first, and before the server stops, the node leaves both
+    /// pools and waits until it is out of the Raft membership (ruling M4d-Q107). A step
+    /// that fails is logged and holds up no other. Each is bounded, except that the server waits
+    /// for an install of a snapshot that runs (ruling M4d-Q84).
+    ///
+    /// A caller that drops `shutdown(true)` before it ends must end the process: the server runs
+    /// on, but never stands for election again, and refuses work if it leads.
     pub async fn shutdown(self, leave: bool) {
         let steps = Arc::clone(&self.0.log);
         let log = |step: String| {
@@ -316,6 +375,16 @@ impl<T: Transport> ServerNode<T> {
                 format!("{name}: {e}")
             }
         };
+        if leave {
+            log(match self.0.server.hand_over().await {
+                Ok(()) => "hand-over".into(),
+                Err(e) => {
+                    // unsu text
+                    warn!(error = ?logged(&e), "leaving without another leader");
+                    format!("hand-over: {e}")
+                }
+            });
+        }
         let (clock, root) = (Arc::clone(self.0.env.clock()), self.0.root.clone());
         let stopped = self.0.leader.shutdown(&*clock, SHUTDOWN_GRACE).await;
         log(supervisor("leader", stopped));
@@ -328,6 +397,11 @@ impl<T: Transport> ServerNode<T> {
         if leave {
             self.0.membership.leave().await;
             log("leave".into());
+            let removed = self.0.server.removed().await;
+            if !removed {
+                self.0.server.log_unseen_removal();
+            }
+            log(if removed { "removed" } else { "still a member" }.into());
         }
         self.0.server.clone().shutdown().await;
         log("server".into());
@@ -344,5 +418,44 @@ impl<T: Transport> ServerNode<T> {
             "root",
             root.shutdown(&*clock, SHUTDOWN_GRACE).await,
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiyome_testkit::FakeClock;
+
+    use super::*;
+
+    // req: RFT-004
+    #[test]
+    fn the_first_fatal_reason_stays() {
+        let (tx, mut rx) = watch::channel(None);
+        report(&tx, "first".into());
+        assert_eq!(rx.borrow_and_update().as_deref(), Some("first"));
+        report(&tx, "second".into());
+        assert_eq!(rx.borrow().as_deref(), Some("first"));
+        assert!(!rx.has_changed().unwrap());
+    }
+
+    // req: RFT-004, FSM-2
+    #[tokio::test]
+    async fn a_halt_after_raft_stopped_reaches_fatal() {
+        for ended in [Fatal::Stopped, Fatal::Panicked] {
+            let (root, halt) = (Supervisor::new("node"), HaltCell::default());
+            let (raft, metrics) = watch::channel(RaftMetrics::new_initial(1));
+            let fatal = fatal_on_stop(&root, metrics, halt.clone());
+            raft.send_modify(|m| m.running_state = Err(ended.clone()));
+            for _ in 0..5 {
+                tokio::task::yield_now().await;
+            }
+            let first = fatal.borrow().clone();
+            assert_eq!(first.is_some(), ended == Fatal::Panicked);
+            halt.set("late".into());
+            let clock = FakeClock::default();
+            root.shutdown(&clock, SHUTDOWN_GRACE).await.unwrap();
+            let text = first.unwrap_or_else(|| "the server halted: late".into());
+            assert_eq!(*fatal.borrow(), Some(text));
+        }
     }
 }

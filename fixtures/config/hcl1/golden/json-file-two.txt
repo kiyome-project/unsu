@@ -1,0 +1,6 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-file-two.json: invalid character '{' after top-level value
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-file-two.json: invalid character '{' after top-level value

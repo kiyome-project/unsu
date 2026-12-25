@@ -1,0 +1,8 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+ACLResolverSettings.Datacenter = "dc3"
+Datacenter = "dc3"
+PrimaryDatacenter = "dc3"

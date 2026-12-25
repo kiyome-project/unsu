@@ -509,6 +509,8 @@ fn joiner_takes_the_id_from_its_leader_only() {
             let old = append(lead(2), Some(LogId::default()), Vec::new());
             assert!(ask(1, me, H, old).await.is_none());
         }
+        let [.., chunk] = every_kind(2, LEADER);
+        assert!(ask(1, me, H, chunk).await.is_none());
         unknown("an append of an old leader").await;
 
         // openraft's first heartbeat names no log ID, so its success shows no match.
@@ -2143,64 +2145,6 @@ fn a_learner_cut_off_before_it_has_the_id_is_added_again() {
     cc.run(&mut sim);
 }
 
-// req: RFT-004, RFT-005
-#[test]
-fn a_server_that_two_groups_add_deposes_neither_leader() {
-    // ruling: M4d-Q96 (amended): it answered the live leader with the vote of a server rebuilt
-    // under a member's node ID, whom that leader then followed.
-    let mut sim = sim(300);
-    let join = ["s2", "s3"].map(|h| format!("\"{}\"", sim.lookup(h)));
-    let opts = NodeOpts {
-        n: 3,
-        hcl: PURGES.into(),
-        start_after: [0, 0, 0, 60].map(Duration::from_secs).to_vec(),
-        host_hcl: vec![format!("retry_join = [{}]", join.join(", "))],
-        ..NodeOpts::default()
-    };
-    let c = Cluster::start_nodes(&mut sim, &opts);
-    c.add_node(&mut sim, &opts);
-    let cc = c.clone();
-    sim.client("test", async move {
-        let others = [2, 3];
-        c.wait_leader(&[1, 2, 3]).await?;
-        let id = one_group(&c, &[1, 2, 3]).await?;
-        c.replace_node_bootstrapping(1, node_uuid(1));
-        wait_until("the new start", || c.starts(1) == 2).await?;
-        let l = c.wait_leader(&others).await?;
-        c.wait_leader(&[1]).await?;
-        write_keys(&c, &others).await?;
-        write_keys(&c, &[1]).await?;
-        let (live, stray) = (
-            vote_of(&c.server(l).unwrap()),
-            vote_of(&c.server(1).unwrap()),
-        );
-        assert!(stray < live);
-        let now = |i: usize| c.server(i).map(|s| vote_of(&s));
-        // Both add server 4. The live leader's snapshot is slow, and so is the stray's later.
-        until_vote(&c, 4, live.leader_id.node_id, Duration::from_secs(90)).await;
-        assert_eq!((now(4), group_of(&c, 4)), (Some(live), None));
-        turmoil::hold("s4", support::host(l));
-        // Time for an election by the stray; dials wait too, and turmoil queues 64 at most.
-        until_vote(&c, 4, stray.leader_id.node_id, Duration::from_secs(5)).await;
-        turmoil::hold("s4", "s1");
-        turmoil::release("s4", support::host(l));
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        assert_eq!(now(l), Some(live), "the live leader");
-        c.propose(&others, kv_set("later", b"v".to_vec())).await?;
-        turmoil::release("s4", "s1");
-        tokio::time::sleep(Duration::from_secs(20)).await;
-        assert_eq!(now(l), Some(live), "the live leader");
-        assert_eq!(now(1), Some(stray), "the stray");
-        assert_eq!(one_group(&c, &[2, 3, 4]).await?, id);
-        let state = c.converged(&[2, 3, 4]).await?;
-        let mut keys = (0..100).map(|i| format!("key{i}"));
-        assert!(keys.all(|k| state.kv_get(&k).0.is_some()));
-        assert!(state.kv_get("later").0.is_some());
-        Ok(())
-    });
-    cc.run(&mut sim);
-}
-
 /// Waits at most `limit` until host `i` follows `leader`, to the tick.
 async fn until_vote(c: &Cluster, i: usize, leader: u128, limit: Duration) {
     let end = tokio::time::Instant::now() + limit;
@@ -2414,6 +2358,43 @@ fn an_id_that_was_not_stored_is_stored_later() {
     });
 }
 
+/// Host `name`: a LAN member with node ID `node_uuid(id)` that is no server, whatever `tags` makes
+/// of the tags an unsu server has, asked again every 3 s. It joins host 1.
+fn pool_member(
+    sim: &mut turmoil::Sim<'_>,
+    name: &'static str,
+    id: usize,
+    tags: impl Fn(BTreeMap<String, String>) -> BTreeMap<String, String> + Clone + 'static,
+) {
+    sim.host(name, move || {
+        let tags = tags.clone();
+        async move {
+            let ip = turmoil::lookup(name);
+            let dir = tempfile::tempdir()?;
+            let hcl = format!("node_name = \"{name}\"\nbind_addr = \"{ip}\"\n");
+            let cfg = config(dir.path(), "", &hcl);
+            let mut lan = gossip_options(&cfg, node_uuid(id), ip)?.lan;
+            lan.serf.tags = tags(lan.serf.tags);
+            (lan.snapshot_path, lan.keyring_path) = (None, None);
+            let (pool, _events) = Pool::start(
+                TurmoilTransport,
+                turmoil::net::UdpSocket::bind(("0.0.0.0", SERF_LAN)).await?,
+                turmoil::net::TcpListener::bind(("0.0.0.0", SERF_LAN)).await?,
+                lan,
+                support::env(id),
+                CancellationToken::new(),
+            )
+            .await?;
+            loop {
+                let to = [format!("{}:{SERF_LAN}", turmoil::lookup("s1"))];
+                let _ = pool.join(&to).await;
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                let _ = pool.set_tags(tags(pool.local_member().tags)).await;
+            }
+        }
+    });
+}
+
 // req: RFT-004, WIRE-005
 #[test]
 fn a_go_member_has_no_part_in_naming() {
@@ -2427,31 +2408,12 @@ fn a_go_member_has_no_part_in_naming() {
         ..NodeOpts::default()
     };
     let c = Cluster::start_nodes(&mut sim, &opts);
-    let go = node_uuid(9);
-    sim.host("g1", move || async move {
-        let ip = turmoil::lookup("g1");
-        let dir = tempfile::tempdir()?;
-        let hcl = format!("node_name = \"g1\"\nbind_addr = \"{ip}\"\n");
-        let mut lan = gossip_options(&config(dir.path(), "", &hcl), go, ip)?.lan;
-        let v: serde_json::Value = serde_json::from_str(TAGS)?;
-        lan.serf.tags = serde_json::from_value(v["member"]["Tags"].clone())?;
-        lan.serf.tags.insert("id".into(), go.to_string());
-        (lan.snapshot_path, lan.keyring_path) = (None, None);
-        let (pool, _events) = Pool::start(
-            TurmoilTransport,
-            turmoil::net::UdpSocket::bind(("0.0.0.0", SERF_LAN)).await?,
-            turmoil::net::TcpListener::bind(("0.0.0.0", SERF_LAN)).await?,
-            lan,
-            support::env(9),
-            CancellationToken::new(),
-        )
-        .await?;
-        loop {
-            let to = [format!("{}:{SERF_LAN}", turmoil::lookup("s1"))];
-            let _ = pool.join(&to).await;
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        }
-    });
+    let mut tags: BTreeMap<String, String> = {
+        let v: serde_json::Value = serde_json::from_str(TAGS).unwrap();
+        serde_json::from_value(v["member"]["Tags"].clone()).unwrap()
+    };
+    tags.insert("id".into(), node_uuid(9).to_string());
+    pool_member(&mut sim, "g1", 9, move |_| tags.clone());
     let cc = c.clone();
     let logs = Logs::default();
     let lines = logs.clone();
@@ -2483,4 +2445,720 @@ fn a_go_member_has_no_part_in_naming() {
             .iter()
             .any(|l| l.contains("not adding Consul (Go) server g1"))
     );
+}
+
+const HELD: &str = "this server joins no Raft group";
+
+/// The node ID of a stray in the tests of ruling M4d-Q119: above all others, so that its vote wins
+/// over the live leader's of the same term.
+const STRAY: uuid::Uuid = uuid::Uuid::from_u128(u128::MAX >> 1);
+
+/// `n` servers and `later` ones that start at `start`; each joins through all before it, server 1
+/// first.
+fn with_later_ones(
+    sim: &mut turmoil::Sim<'static>,
+    n: usize,
+    later: usize,
+    start: u64,
+    expect: &str,
+) -> Cluster {
+    let join = (1..=n).map(|i| format!("\"{}\"", sim.lookup(support::host(i))));
+    let join = format!("retry_join = [{}]\n", join.collect::<Vec<_>>().join(", "));
+    let mut opts = NodeOpts {
+        n,
+        host_hcl: vec![join; n],
+        ..NodeOpts::default()
+    };
+    opts.start_after = vec![Duration::ZERO; n];
+    for _ in 0..later {
+        opts.start_after.push(Duration::from_secs(start));
+        opts.host_hcl.push(expect.to_owned());
+    }
+    let c = Cluster::start_nodes(sim, &opts);
+    for _ in 0..later {
+        c.add_node(sim, &opts);
+    }
+    c
+}
+
+/// Makes server 1 a stray, once another of the first `n` leads and it has the group's ID, which it
+/// returns; waits until it is out of the live group.
+async fn stray_at_1(c: &Cluster, n: usize) -> support::Result<Id> {
+    let all: Vec<_> = (1..=n).collect();
+    let mut l = c.wait_leader(&all).await?;
+    while l == 1 {
+        transfer_leader(l).await?;
+        l = c.wait_leader(&all).await?;
+    }
+    let id = one_group(c, &all).await?;
+    c.replace_node_bootstrapping(1, STRAY);
+    wait_until("the new start", || c.starts(1) == 2).await?;
+    c.wait_leader(&[1]).await?;
+    let old = node_uuid(1).as_u128();
+    within(Duration::from_secs(60), "the old entry goes", || {
+        c.leader(&all[1..])
+            .is_some_and(|l| !membership(c, l).0.contains(&old))
+    })
+    .await?;
+    Ok(id)
+}
+
+/// Asserts that `joiners` take nothing from any group for 60 s, nor a write.
+async fn held(c: &Cluster, joiners: &[usize]) -> support::Result {
+    let end = tokio::time::Instant::now() + Duration::from_secs(60);
+    let mut n = 0;
+    while tokio::time::Instant::now() < end {
+        for i in joiners {
+            let write = kv_set(&format!("held{i}-{n}"), b"v".to_vec());
+            let reply = rpc(&addr(*i), "KVS.Apply", &write[1..]).await;
+            let refused = matches!(&reply, Err(CallError::Remote(e)) if e == "No cluster leader");
+            assert!(refused, "s{i}, {n}: {reply:?}");
+            let s = c.server(*i).unwrap();
+            assert!(s.group().is_none() && !s.raft_data().await, "s{i}, {n}");
+            n += 1;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    Ok(())
+}
+
+/// Waits until `joiners` are voters of the group `id` of `live`, and asserts that a write through
+/// each of them is in it.
+async fn joined(c: &Cluster, live: &[usize], joiners: &[usize], id: Id) -> support::Result {
+    within(Duration::from_secs(120), "the promotion", || {
+        let voters = c.leader(live).map(|l| membership(c, l).1);
+        voters.is_some_and(|v| {
+            let node = |i: &usize| c.server(*i).unwrap().metrics().borrow().id;
+            joiners.iter().all(|i| v.contains(&node(i)))
+        })
+    })
+    .await?;
+    for i in joiners {
+        let write = kv_set(&format!("joined{i}"), b"v".to_vec());
+        rpc(&addr(*i), "KVS.Apply", &write[1..]).await?;
+    }
+    let every = [live, joiners].concat();
+    assert_eq!(one_group(c, &every).await?, id);
+    let state = c.converged(&every).await?;
+    let has = |i: &usize| state.kv_get(&format!("joined{i}")).0.is_some();
+    assert!(joiners.iter().all(has));
+    Ok(())
+}
+
+fn count(logs: &Logs, text: &str) -> usize {
+    logs.lines().iter().filter(|l| l.contains(text)).count()
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_new_server_beside_a_stray_takes_no_id() {
+    // ruling: M4d-Q119. The new server's first contact is the stray.
+    let mut sim = sim(400);
+    let c = with_later_ones(&mut sim, 5, 1, 60, "");
+    let cc = c.clone();
+    let logs = Logs::default();
+    sim.client("test", async move {
+        let id = stray_at_1(&c, 5).await?;
+        let l = c.wait_leader(&[2, 3, 4, 5]).await?;
+        let votes = || [l, 1].map(|i| vote_of(&c.server(i).unwrap()));
+        let before = votes();
+        let rebuilt = if l == 5 { 4 } else { 5 };
+        c.replace_node(rebuilt, uuid::Uuid::from_u128(0xcafe));
+        wait_until("the start", || c.starts(rebuilt) == 2).await?;
+        wait_until("server 6", || c.server(6).is_some()).await?;
+        held(&c, &[rebuilt, 6]).await?;
+        let live: Vec<_> = (2..=5).filter(|i| *i != rebuilt).collect();
+        // Both added them, and neither heard of the other through them.
+        assert_eq!(votes(), before);
+        c.shutdown_node(1, true).await?;
+        joined(&c, &live, &[rebuilt, 6], id).await
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, HELD), 2);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_crashed_stray_holds_up_no_joiner() {
+    // ruling: M4d-Q119: it stays in the pool as failed for 72 h.
+    let mut sim = sim(300);
+    let c = with_later_ones(&mut sim, 3, 1, 100, "");
+    let cc = c.clone();
+    let logs = Logs::default();
+    sim.client("test", async move {
+        let id = stray_at_1(&c, 3).await?;
+        c.crash(1);
+        wait_until("the failure", || alive(&c, 2) == 2).await?;
+        support::until(Duration::from_secs(99)).await;
+        wait_until("server 4", || c.server(4).is_some()).await?;
+        wait_until("the ID", || group_of(&c, 4) == Some(id)).await?;
+        joined(&c, &[2, 3], &[4], id).await
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, HELD), 0);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_forged_second_id_costs_the_cluster_nothing() {
+    // ruling: M4d-Q119: what a joiner that refuses every frame costs its cluster, and how it ends.
+    let mut sim = sim(300);
+    let c = with_later_ones(&mut sim, 3, 1, 40, "");
+    pool_member(&mut sim, "g1", 9, |mut tags| {
+        tags.insert(GROUP_TAG.into(), group_hex(&H));
+        tags
+    });
+    let cc = c.clone();
+    let logs = Logs::default();
+    let lines = logs.clone();
+    sim.client("test", async move {
+        let first = [1, 2, 3];
+        let l = c.wait_leader(&first).await?;
+        let id = one_group(&c, &first).await?;
+        let vote = vote_of(&c.server(l).unwrap());
+        wait_until("server 4", || c.server(4).is_some()).await?;
+        let s4 = node_uuid(4).as_u128();
+        wait_until("the learner", || membership(&c, l).0.contains(&s4)).await?;
+        let tries = || count(&lines, "error replication to target");
+        let before = tries();
+        for i in 0..60 {
+            let start = tokio::time::Instant::now();
+            for to in first {
+                let write = kv_set(&format!("k{i}-{to}"), b"v".to_vec());
+                rpc(&addr(to), "KVS.Apply", &write[1..]).await?;
+            }
+            assert!(start.elapsed() < Duration::from_secs(1), "{i}");
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        assert_eq!(vote_of(&c.server(l).unwrap()), vote);
+        assert_eq!(serf_health(&c, l, "s4").as_deref(), Some("passing"));
+        assert!(group_of(&c, 4).is_none() && !c.server(4).unwrap().raft_data().await);
+        // openraft logs each; its pause after one is 500 ms.
+        let tries = tries() - before;
+        assert!((30..=130).contains(&tries), "{tries}");
+        turmoil::partition("g1", "s1");
+        turmoil::partition("g1", "s2");
+        turmoil::partition("g1", "s3");
+        turmoil::partition("g1", "s4");
+        joined(&c, &first, &[4], id).await
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, HELD), 1);
+}
+
+// req: RFT-004
+#[test]
+fn bootstrap_expect_beside_two_groups_forms_none() {
+    // ruling: M4d-Q97, Q119.
+    let mut sim = sim(400);
+    let c = with_later_ones(&mut sim, 3, 3, 60, "bootstrap_expect = 3");
+    let cc = c.clone();
+    sim.client("test", async move {
+        let id = stray_at_1(&c, 3).await?;
+        let new = [4, 5, 6];
+        wait_until("the starts", || new.iter().all(|i| c.server(*i).is_some())).await?;
+        held(&c, &new).await?;
+        c.shutdown_node(1, true).await?;
+        joined(&c, &[2, 3], &new, id).await
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_joiner_that_follows_a_leader_does_not_change_groups() {
+    // ruling: M4d-Q119: it holds a vote, and no ID yet, when the stray comes, whose vote is higher.
+    let mut sim = sim(300);
+    let c = with_later_ones(&mut sim, 3, 1, 30, "");
+    let cc = c.clone();
+    sim.client("test", async move {
+        let first = [1, 2, 3];
+        let mut l = c.wait_leader(&first).await?;
+        while l == 1 {
+            transfer_leader(l).await?;
+            l = c.wait_leader(&first).await?;
+        }
+        let id = one_group(&c, &first).await?;
+        write_keys(&c, &first).await?;
+        let live = vote_of(&c.server(l).unwrap());
+        until_vote(&c, 4, live.leader_id.node_id, Duration::from_secs(60)).await;
+        turmoil::partition("s4", support::host(l));
+        assert_eq!(vote_of(&c.server(4).unwrap()), live);
+        assert_eq!(group_of(&c, 4), None);
+        c.replace_node_bootstrapping(1, STRAY);
+        wait_until("the new start", || c.starts(1) == 2).await?;
+        c.wait_leader(&[1]).await?;
+        while vote_of(&c.server(1).unwrap()) < live {
+            c.restart(1);
+            wait_until("the stop", || c.server(1).is_none()).await?;
+            c.wait_leader(&[1]).await?;
+        }
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert_eq!(vote_of(&c.server(4).unwrap()), live);
+        assert_eq!(group_of(&c, 4), None);
+        turmoil::repair("s4", support::host(l));
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert_eq!(group_of(&c, 4), None);
+        c.shutdown_node(1, true).await?;
+        // No promotion: turmoil never sends again what the cut lost, so the leader's RPC session to
+        // server 4 hangs.
+        wait_group(&c, &[2, 3, 4], id).await
+    });
+    cc.run(&mut sim);
+}
+
+/// Host `name` with node ID `node_uuid(id)` and the group tag `tag`, by [`pool_member`].
+fn shows(sim: &mut turmoil::Sim<'_>, name: &'static str, id: usize, tag: Id) {
+    pool_member(sim, name, id, move |mut tags| {
+        tags.insert(GROUP_TAG.into(), group_hex(&tag));
+        tags
+    });
+}
+
+/// One server, which waits for others.
+fn alone() -> NodeOpts {
+    NodeOpts {
+        n: 1,
+        host_hcl: vec!["bootstrap_expect = 3".into()],
+        ..NodeOpts::default()
+    }
+}
+
+// req: RFT-004
+#[test]
+fn a_joiner_serves_the_one_group_that_its_pool_shows() {
+    // ruling: M4d-Q119.
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(&mut sim, &alone());
+    shows(&mut sim, "g1", 8, H);
+    shows(&mut sim, "g2", 9, G);
+    sim.partition("s1", "g1");
+    sim.partition("s1", "g2");
+    let cc = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let me = node_uuid(1).as_u128();
+        // A heartbeat without a log ID gives no group ID.
+        let served = async || {
+            let mut out = Vec::new();
+            for id in [H, G, ZEROS] {
+                let vote = Vote::new_committed(1, STRANGER);
+                out.push(
+                    ask(1, me, id, append(vote, None, Vec::new()))
+                        .await
+                        .is_some(),
+                );
+            }
+            <[bool; 3]>::try_from(out).unwrap()
+        };
+        // In no pool yet: a leader that still has this node ID in its membership can be of any
+        // group. One without an ID can form its group.
+        assert_eq!(served().await, [false, false, true]);
+        turmoil::repair("s1", "g1");
+        wait_until("the first", || alive(&c, 1) == 2).await?;
+        // The next server it asks may show another one.
+        assert_eq!(served().await, [false, false, true]);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(served().await, [true, false, true]);
+        turmoil::repair("s1", "g2");
+        wait_until("the second", || alive(&c, 1) == 3).await?;
+        assert_eq!(served().await, [false; 3]);
+        assert_eq!(group_of(&c, 1), None);
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+/// Sends server 1, which joins, a heartbeat of a leader of each of `ids` every 500 ms for `secs`
+/// seconds.
+async fn heartbeats(ids: &[Id], secs: u64) {
+    for _ in 0..2 * secs {
+        for id in ids {
+            let beat = append(Vote::new_committed(1, STRANGER), None, Vec::new());
+            ask(1, node_uuid(1).as_u128(), *id, beat).await;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+// req: RFT-004
+#[test]
+fn a_held_joiner_says_so_once() {
+    // ruling: M4d-Q119: also while it follows a leader without an ID, whose group shows zeros.
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(&mut sim, &alone());
+    shows(&mut sim, "g1", 8, H);
+    shows(&mut sim, "g2", 9, ZEROS);
+    let (cc, logs) = (c.clone(), Logs::default());
+    let lines = logs.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        wait_until("both", || alive(&c, 1) == 3).await?;
+        heartbeats(&[H, ZEROS], 20).await;
+        assert_eq!(count(&lines, HELD), 1);
+        // Another hold, later.
+        heartbeats(&[ZEROS], 10).await;
+        heartbeats(&[H, ZEROS], 4).await;
+        assert_eq!(count(&lines, HELD), 1);
+        heartbeats(&[H, ZEROS], 4).await;
+        assert_eq!(count(&lines, HELD), 2);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
+}
+
+// req: RFT-004
+#[test]
+fn a_joiner_whose_pool_lacks_the_leader_is_sent_to_the_lan_join() {
+    // ruling: M4d-Q119: no stray is there to stop, first with nobody in its pool, then with a
+    // server of another group.
+    let mut sim = sim(200);
+    let c = Cluster::start_nodes(&mut sim, &alone());
+    shows(&mut sim, "g1", 8, H);
+    sim.partition("s1", "g1");
+    let (cc, logs) = (c.clone(), Logs::default());
+    sim.client("test", async move {
+        c.started().await?;
+        heartbeats(&[G], 10).await;
+        turmoil::repair("s1", "g1");
+        wait_until("the other", || alive(&c, 1) == 2).await?;
+        heartbeats(&[G], 10).await;
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, HELD), 1);
+    let lines = logs.lines();
+    let line = lines.iter().find(|l| l.contains(HELD)).unwrap();
+    assert!(
+        line.contains("`retry_join`, `encrypt`, port 8301"),
+        "{line}"
+    );
+    assert!(!line.contains("stray"), "{line}");
+}
+
+// req: RFT-004
+#[test]
+fn a_joiner_held_by_a_tag_that_changes_says_so() {
+    // ruling: M4d-Q119: a forged tag, a new one every 3 s.
+    let mut sim = sim(300);
+    let c = with_later_ones(&mut sim, 3, 1, 40, "");
+    let n = std::cell::Cell::new(0_u8);
+    pool_member(&mut sim, "g1", 9, move |mut tags| {
+        n.set(n.get() + 1);
+        tags.insert(GROUP_TAG.into(), group_hex(&[n.get(); 16]));
+        tags
+    });
+    let (cc, logs) = (c.clone(), Logs::default());
+    sim.client("test", async move {
+        c.wait_leader(&[1, 2, 3]).await?;
+        wait_until("server 4", || c.server(4).is_some()).await?;
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(group_of(&c, 4), None);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(count(&logs, HELD), 1);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_new_server_that_meets_a_stray_first_takes_no_id() {
+    // ruling: M4d-Q119: a stray that asks nobody to join; the new server asks it first, and brings
+    // the two pools together with the next one it asks.
+    let mut sim = sim(300);
+    let mut opts = NodeOpts {
+        n: 3,
+        ..NodeOpts::default()
+    };
+    opts.start_after = [0, 0, 0, 60_100].map(Duration::from_millis).to_vec();
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let first = [1, 2, 3];
+        let mut l = c.wait_leader(&first).await?;
+        while l == 1 {
+            transfer_leader(l).await?;
+            l = c.wait_leader(&first).await?;
+        }
+        let id = one_group(&c, &first).await?;
+        support::until(Duration::from_secs(60)).await;
+        c.replace_node_bootstrapping(1, STRAY);
+        wait_until("the new start", || c.starts(1) == 2).await?;
+        c.wait_leader(&[1]).await?;
+        assert_eq!(alive(&c, 1), 1);
+        wait_until("server 4", || c.server(4).is_some()).await?;
+        held(&c, &[4]).await?;
+        assert_eq!(alive(&c, 1), 4);
+        c.shutdown_node(1, true).await?;
+        joined(&c, &[2, 3], &[4], id).await
+    });
+    cc.run(&mut sim);
+}
+
+/// Server 1 of three is a stray, and the group of the leader `l` needs the vote of `voter`, which is
+/// in its membership and holds nothing. Asserts that neither group gets it and no write is lost
+/// (ruling M4d-Q119), and that all goes on once the stray stops.
+async fn waits_for_the_end_of_a_stray(c: &Cluster, l: usize, voter: usize) -> support::Result {
+    c.wait_leader(&[1]).await?;
+    let live = [l, voter];
+    let (stray, starts) = (group_of(c, 1).unwrap(), c.starts(voter));
+    let mut acked = Vec::new();
+    let end = tokio::time::Instant::now() + Duration::from_secs(60);
+    for n in 0.. {
+        if tokio::time::Instant::now() > end {
+            break;
+        }
+        for i in live {
+            let key = format!("w{i}-{n}");
+            let write = kv_set(&key, b"v".to_vec());
+            if rpc(&addr(i), "KVS.Apply", &write[1..]).await.is_ok() {
+                acked.push(key);
+            }
+        }
+        assert_eq!(group_of(c, voter), None, "{n}");
+        assert!(membership(c, voter).1.is_empty(), "{n}");
+        assert_eq!(group_of(c, 1), Some(stray), "{n}");
+        assert_ne!(group_of(c, l), Some(stray), "{n}");
+    }
+    let before = group_of(c, l);
+    // It had no quorum.
+    assert_eq!(acked, Vec::<String>::new());
+    c.shutdown_node(1, true).await?;
+    c.wait_leader(&live).await?;
+    for n in 0..60 {
+        let write = kv_set("after", b"v".to_vec());
+        if rpc(&addr(voter), "KVS.Apply", &write[1..]).await.is_ok() {
+            break;
+        }
+        assert!(n < 59);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    let id = one_group(c, &live).await?;
+    assert!(id != stray && before.is_none_or(|b| b == id));
+    assert_eq!(c.starts(voter), starts);
+    let state = c.converged(&live).await?;
+    assert!(state.kv_get("after").0.is_some());
+    Ok(())
+}
+
+/// The one line of the held server. It lists the stray, server 1, and says how to tell: by the line
+/// that the founder of a group logs.
+fn held_once(logs: &Logs) {
+    let lines = logs.lines();
+    let held: Vec<_> = lines.iter().filter(|l| l.contains(HELD)).collect();
+    let [line] = &held[..] else {
+        panic!("{held:#?}")
+    };
+    let (_, stray) = line.split_once("\"s1\" (").unwrap();
+    let founded = format!("new Raft group group={}", &stray[..32]);
+    assert_eq!(count(logs, &founded), 1, "{lines:#?}");
+    // One step, one check, and nothing that could empty the wrong server.
+    for text in [
+        "`new Raft group`",
+        "`Found expected number of peers, attempting bootstrap`",
+        "Stop every server of the group",
+        "check that it is not the one with your data",
+    ] {
+        assert!(line.contains(text), "{text}: {line}");
+    }
+    assert!(!line.contains("empty"), "{line}");
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_group_that_forms_beside_a_stray_waits_for_its_end() {
+    // ruling: M4d-Q119 (amended): server 1 is lost and rebuilt when it and server 2 have just formed
+    // the group, whose log has not reached server 3.
+    let mut sim = sim(400);
+    // Server 2 comes last and asks 1, so 3 hears of it by gossip only.
+    let join = ["s3", "s1"].map(|h| format!("retry_join = [\"{}\"]", sim.lookup(h)));
+    let opts = NodeOpts {
+        n: 3,
+        expect: 3,
+        host_hcl: join.to_vec(),
+        start_after: vec![Duration::ZERO, Duration::from_secs(5)],
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    let logs = Logs::default();
+    sim.client("test", async move {
+        // From here to the group ID it takes a few ms.
+        while [1, 2].iter().all(|i| membership(&c, *i).1.is_empty()) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        support::isolate(3, &[1, 2]);
+        wait_until("the group ID", || group_of(&c, 2).is_some()).await?;
+        assert!(membership(&c, 3).1.is_empty());
+        support::heal(3, &[1, 2]);
+        c.replace_node_bootstrapping(1, STRAY);
+        wait_until("the new start", || c.starts(1) == 2).await?;
+        waits_for_the_end_of_a_stray(&c, 2, 3).await
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    held_once(&logs);
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn a_voter_rebuilt_empty_beside_a_stray_waits_for_its_end() {
+    // ruling: M4d-Q119 (amended): under its old node ID, and the other voter is the stray. The
+    // leader runs on.
+    let mut sim = sim(400);
+    let join = ["s2", "s3"].map(|h| format!("\"{}\"", sim.lookup(h)));
+    let opts = NodeOpts {
+        n: 3,
+        host_hcl: vec![format!("retry_join = [{}]", join.join(", "))],
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    let logs = Logs::default();
+    sim.client("test", async move {
+        let mut l = c.wait_leader(&c.all()).await?;
+        while l == 1 {
+            transfer_leader(l).await?;
+            l = c.wait_leader(&c.all()).await?;
+        }
+        let id = one_group(&c, &c.all()).await?;
+        write_keys(&c, &c.all()).await?;
+        let voter = 5 - l;
+        c.replace_node_bootstrapping(1, STRAY);
+        c.replace_node(voter, node_uuid(voter));
+        wait_until("the new starts", || {
+            [1, voter].iter().all(|i| c.starts(*i) == 2)
+        })
+        .await?;
+        waits_for_the_end_of_a_stray(&c, l, voter).await?;
+        assert_eq!(c.starts(l), 1);
+        assert_eq!(group_of(&c, voter), Some(id));
+        let state = c.converged(&[l, voter]).await?;
+        let mut keys = (0..100).map(|i| format!("key{i}"));
+        assert!(keys.all(|k| state.kv_get(&k).0.is_some()));
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    held_once(&logs);
+}
+
+// req: RFT-004
+#[test]
+fn a_voter_held_while_there_is_no_leader_says_so_once() {
+    // ruling: M4d-Q119: the leader is dead and a forged tag holds the voter that was rebuilt
+    // empty, so only the vote requests of the third reach it, at the default timings.
+    let mut sim = sim(400);
+    let join = ["s1", "s2", "s3"].map(|h| format!("\"{}\"", sim.lookup(h)));
+    let opts = NodeOpts {
+        n: 3,
+        performance: "raft_multiplier = 5".into(),
+        hcl: format!("retry_join = [{}]", join.join(", ")),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    shows(&mut sim, "g1", 9, H);
+    let (cc, logs) = (c.clone(), Logs::default());
+    let lines = logs.clone();
+    sim.client("test", async move {
+        let mut l = c.wait_leader(&c.all()).await?;
+        // Host 1 is the one the forged member joins.
+        while l == 1 {
+            transfer_leader(l).await?;
+            l = c.wait_leader(&c.all()).await?;
+        }
+        one_group(&c, &c.all()).await?;
+        let follower = 5 - l;
+        c.replace_node(1, node_uuid(1));
+        c.shutdown_node(l, false).await?;
+        wait_until("the new start", || c.starts(1) == 2).await?;
+        wait_until("the pool", || alive(&c, 1) == 3).await?;
+        let me = node_uuid(follower).as_u128();
+        let vote = || vote_of(&c.server(follower).unwrap());
+        within(Duration::from_secs(60), "the first election", || {
+            vote().leader_id().voted_for() == Some(me)
+        })
+        .await?;
+        let first = vote();
+        for _ in 0..120 {
+            // A candidate, which sends no appends.
+            assert!(!vote().committed && vote().leader_id().voted_for() == Some(me));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        assert!(vote() > first);
+        assert_eq!(group_of(&c, 1), None);
+        assert_eq!(count(&lines, HELD), 1);
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs, || cc.run(&mut sim));
+}
+
+// req: RFT-004, RFT-002
+#[test]
+fn a_voter_rebuilt_empty_under_its_node_id_is_refilled_by_its_leader() {
+    // ruling: M4d-Q120: the leader runs on, and has purged its log, but not past what it knew the
+    // voter to hold.
+    let mut sim = sim(300);
+    let opts = NodeOpts {
+        n: 3,
+        // The purge stays this many entries behind.
+        hcl: "raft_snapshot_threshold = 60\nraft_trailing_logs = 0".into(),
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cc = c.clone();
+    let logs = Logs::default();
+    sim.client("test", async move {
+        let l = c.wait_leader(&c.all()).await?;
+        // Host 1 is the one the others join: any other joins by itself.
+        let voter = if l == 3 { 2 } else { 3 };
+        let id = one_group(&c, &c.all()).await?;
+        let leader = c.server(l).unwrap();
+        let purged = || leader.metrics().borrow().purged.map(|p| p.index);
+        while purged().is_none() {
+            write_keys(&c, &c.all()).await?;
+        }
+        let vote = vote_of(&leader);
+        let node = node_uuid(voter);
+        let known = || {
+            let m = leader.metrics();
+            let known = m.borrow().replication.as_ref().map(|r| r[&node.as_u128()]);
+            known.flatten().map(|id| id.index)
+        };
+        let held = known();
+        c.replace_node(voter, node);
+        for starts in 2..=3 {
+            wait_until("the new start", || c.starts(voter) == starts).await?;
+            let key = format!("after{starts}");
+            c.propose(&[l], kv_set(&key, b"v".to_vec())).await?;
+            let state = c.converged(&c.all()).await?;
+            assert!(
+                ["key0", "key99", &key]
+                    .iter()
+                    .all(|k| state.kv_get(k).0.is_some())
+            );
+            assert_eq!(one_group(&c, &c.all()).await?, id);
+            // Its own answer, not the leader's.
+            let read = enc(&KeyRequest {
+                key: key.clone(),
+                allow_stale: true,
+                ..KeyRequest::default()
+            });
+            let found = rpc(&addr(voter), "KVS.Get", &read).await?;
+            assert!(found.windows(key.len()).any(|w| w == key.as_bytes()));
+            assert!(purged() < held, "{:?} {held:?}", purged());
+            if starts == 2 {
+                c.restart_node(voter);
+            }
+        }
+        assert_eq!((c.starts(l), vote_of(&leader)), (1, vote));
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    // All that tells of the loss, under a target that the agent's log shows (rulings M4d-Q120,
+    // Q125).
+    let line = |l: &&String| l.contains("follower log is reverted;");
+    let lines = logs.lines();
+    let lines: Vec<_> = lines.iter().filter(line).collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("openraft::progress::entry "));
 }

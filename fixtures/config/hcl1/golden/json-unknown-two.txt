@@ -1,0 +1,14 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-unknown-two.json: 2 errors occurred:
+stderr: 	* invalid config key bar_foo
+stderr: 	* invalid config key foo_bar
+stderr:
+stderr:
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-unknown-two.json: 2 errors occurred:
+stderr: 	* invalid config key bar_foo
+stderr: 	* invalid config key foo_bar
+stderr:
+stderr:

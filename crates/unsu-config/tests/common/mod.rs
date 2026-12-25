@@ -3,8 +3,11 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::panic)] // test-only helpers
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use unsu_config::{Secret, Source, Sources};
+use kiyome_gotypes::duration::format_go;
+use serde_json::{Value, json};
+use unsu_config::{Config, Secret, Source, Sources, raft_timings};
 
 /// `fixtures/config`.
 pub fn fixtures() -> PathBuf {
@@ -149,5 +152,34 @@ pub fn err(s: &Sources) -> String {
     match unsu_config::load(s) {
         Ok(l) => panic!("expected an error, loaded {:?}", l.config),
         Err(e) => e.to_string(),
+    }
+}
+
+/// The `DebugConfig` field `name` of `c`, as in a `.fields` file.
+pub fn field(c: &Config, name: &str) -> Value {
+    let dur = |d: Option<Duration>| json!(format_go(d.unwrap_or(Duration::ZERO)));
+    match name {
+        "Datacenter" => json!(c.datacenter),
+        "NodeName" => json!(c.node_name),
+        "RetryJoinLAN" => json!(c.retry_join),
+        "ServerPort" => json!(c.ports.server),
+        "DNSPort" => json!(c.ports.dns),
+        "SerfPortLAN" => json!(c.ports.serf_lan),
+        "NodeMeta" => json!(c.node_meta),
+        "LeaveOnTerm" => json!(c.leave_on_terminate),
+        "SkipLeaveOnInt" => json!(c.skip_leave_on_interrupt),
+        "SessionTTLMin" => dur(c.session_ttl_min),
+        "RetryJoinIntervalLAN" => dur(Some(c.retry_interval)),
+        "RetryJoinMaxAttemptsLAN" => json!(c.retry_max),
+        "ReconnectTimeoutLAN" => dur(c.reconnect_timeout),
+        "ReconnectTimeoutWAN" => dur(c.reconnect_timeout_wan),
+        "RaftProtocol" => json!(c.raft_protocol),
+        "RaftSnapshotThreshold" => json!(c.raft_snapshot_threshold),
+        "RaftSnapshotInterval" => dur(c.raft_snapshot_interval),
+        "RaftTrailingLogs" => json!(c.raft_trailing_logs),
+        "ConsulRaftElectionTimeout" => dur(Some(Duration::from_millis(
+            raft_timings(c).0.election_min_ms,
+        ))),
+        other => panic!("field {other} is not mapped"),
     }
 }

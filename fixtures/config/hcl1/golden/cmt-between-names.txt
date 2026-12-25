@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+TLS.HTTPS.TLSMinVersion = "TLSv1_1"
+## agent, -hcl
+running
+TLS.HTTPS.TLSMinVersion = "TLSv1_1"

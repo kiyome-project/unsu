@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/hd-no-delimiter.hcl: At 1:21: zero-length heredoc anchor
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/hd-no-delimiter.hcl: At 1:21: zero-length heredoc anchor
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:21: zero-length heredoc anchor

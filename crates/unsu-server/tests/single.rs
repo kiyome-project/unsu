@@ -10,7 +10,7 @@
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::poll_fn;
 use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
@@ -18,10 +18,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::Poll;
 use std::time::Duration;
 
+use kiyome_raft::log_store::RedbLogStore;
 use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::network::{RPCOption, RaftNetwork as _, RaftNetworkFactory as _};
 use kiyome_raft::openraft::raft::VoteRequest;
-use kiyome_raft::openraft::{BasicNode, Vote};
+use kiyome_raft::openraft::storage::{RaftLogStorage as _, RaftLogStorageExt as _};
+use kiyome_raft::openraft::{
+    BasicNode, CommittedLeaderId, Entry, EntryPayload, LogId, Membership, SnapshotMeta, Vote,
+};
 use kiyome_rpc::rustls::pki_types::ServerName;
 use kiyome_rpc::{ClientTls, Preamble, RequestHeader, ResponseHeader, TurmoilNet, ValueReader};
 use kiyome_testkit::{FakeClock, SeqIdGen};
@@ -31,8 +35,8 @@ use tokio_util::compat::{FuturesAsyncReadCompatExt as _, TokioAsyncReadCompatExt
 use tracing::instrument::WithSubscriber as _;
 use unsu_fsm::DEFAULT_RESTORE_LIMITS;
 use unsu_rpc::{GROUP_LEN, Group, RaftConnector};
-use unsu_server::raft::{MAX_ENTRY, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
-use unsu_server::{ProposeError, Server, ServerOptions, StartError};
+use unsu_server::raft::{MAX_ENTRY, MachineError, RAFT_BUDGET, TypeConfig, UNSU_RAFT_FRAME};
+use unsu_server::{ProposeError, Server, ServerOptions, StartError, start_warnings};
 use unsu_state::KvRead as _;
 
 // req: RFT-001, ARC-7
@@ -429,7 +433,7 @@ fn tls_verify_flags_without_material_refuse_start() {
 fn unspecified_advertise_address_refuses_start() {
     // ruling: M4c-Q50.
     let tmp = tempfile::tempdir().unwrap();
-    for bind in ["0.0.0.0", "::"] {
+    for bind in ["0.0.0.0", "::", "::ffff:0.0.0.0"] {
         let hcl = format!("bind_addr = \"{bind}\"");
         let r = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default());
         let e = r.unwrap_err();
@@ -445,9 +449,12 @@ fn unspecified_advertise_address_refuses_start() {
             .starts_with("advertise_addr 0.0.0.0 is unspecified"),
         "{e}"
     );
-    let hcl = "bind_addr = \"0.0.0.0\"\nadvertise_addr = \"192.0.2.9\"";
-    let opts = ServerOptions::from_config(config(tmp.path(), "", hcl), &SeqIdGen::default());
-    assert_eq!(opts.unwrap().rpc_addr, "192.0.2.9:8300");
+    // Gossip announces a mapped address as the IPv4 one.
+    for ip in ["192.0.2.9", "::ffff:192.0.2.9"] {
+        let hcl = format!("bind_addr = \"0.0.0.0\"\nadvertise_addr = \"{ip}\"");
+        let opts = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default());
+        assert_eq!(opts.unwrap().rpc_addr, "192.0.2.9:8300");
+    }
 }
 
 /// Opens a `0x55` connection to `s1` and sends `bytes` after the type byte and a group ID of
@@ -632,6 +639,63 @@ fn unauthorized_raft_connection_takes_no_permits() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+// req: WIRE-005
+#[test]
+fn the_first_go_raft_connection_is_refused_with_a_warning() {
+    use unsu_rpc::{
+        GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
+        GO_RAFT_REASON_ALPN_RAFT,
+    };
+    // rpc.md §1, §8.4: a type byte, or an ALPN name of native TLS.
+    for (byte, alpn, reason) in [
+        (0x01, "", GO_RAFT_REASON_0X01),
+        (0x09, "", GO_RAFT_REASON_0X09),
+        (0, "consul/raft", GO_RAFT_REASON_ALPN_RAFT),
+        (0, "consul/raft-forwarding", GO_RAFT_REASON_ALPN_FORWARDING),
+    ] {
+        let pki = Pki::new();
+        let opts = Opts {
+            hcl: pki.hcl(""),
+            ..Opts::default()
+        };
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &opts);
+        let logs = support::capture::Logs::default();
+        let seen = logs.clone();
+        let warned = move |text: &str| seen.count(tracing::Level::WARN, text);
+        sim.client("test", async move {
+            c.started().await?;
+            let refused = async |byte: u8, alpn: &str| -> support::Result {
+                let mut config = (*pki.client("server.dc1.consul")).clone();
+                config.alpn_protocols = vec![alpn.into()];
+                let tls = (!alpn.is_empty()).then(|| ClientTls {
+                    byte: None,
+                    config: Arc::new(config),
+                    server_name: ServerName::try_from("server.dc1.consul").unwrap(),
+                });
+                let preamble = Preamble { tls, byte };
+                let wait = Duration::from_secs(5);
+                let mut io = kiyome_rpc::dial(&TurmoilNet, &addr(1), &preamble, wait).await?;
+                let read = tokio::time::timeout(wait, io.read(&mut [0; 1])).await?;
+                assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+                Ok(())
+            };
+            // Refused for another reason: 0x07.
+            refused(0x07, "").await?;
+            assert_eq!(warned("connection"), 0);
+            refused(byte, alpn).await?;
+            assert_eq!(warned(reason), 1, "{reason}");
+            assert_eq!(warned(" peer=192.168.0."), 1);
+            // Not again, whichever it is.
+            refused(byte, alpn).await?;
+            refused(0x01, "").await?;
+            assert_eq!(warned("(WIRE-005)"), 1);
+            Ok(())
+        });
+        tracing::subscriber::with_default(logs, || sim.run()).unwrap();
+    }
 }
 
 // req: ARC-7
@@ -985,17 +1049,10 @@ fn a_first_snapshot_that_cannot_be_written_costs_no_write() {
 // req: RFT-003, FSM-3
 #[test]
 fn a_second_server_on_a_data_directory_changes_nothing_in_it() {
-    // Without a `node-id` file there, and with one (`node_id` keeps the first from writing it).
-    for (hcl, node_id_file) in [
-        ("node_id = \"00000000-0000-4000-8000-000000000007\"", false),
-        ("", true),
-    ] {
+    // Without a `node-id` file there, and with one.
+    for node_id_file in [false, true] {
         let mut sim = sim(60);
-        let opts = Opts {
-            hcl: hcl.into(),
-            ..Opts::default()
-        };
-        let c = Cluster::start(&mut sim, 1, &opts);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
         sim.client("test", async move {
             c.started().await?;
             c.wait_leader(&[1]).await?;
@@ -1003,8 +1060,10 @@ fn a_second_server_on_a_data_directory_changes_nothing_in_it() {
             let snapshots = c.snapshots(1);
             std::fs::write(snapshots.join("staging"), b"staged")?;
             std::fs::write(snapshots.join(format!("{:020}.snap.tmp", 9)), b"written")?;
+            if !node_id_file {
+                std::fs::remove_file(c.dir(1).join("node-id"))?;
+            }
             let before = files(&c.dir(1));
-            assert_eq!(before.contains_key("node-id"), node_id_file);
             let logs = support::capture::Logs::default();
             let e = start_on(&c.dir(1), &logs).await?.err().unwrap();
             assert!(matches!(e, StartError::Log(_)), "{e:?}");
@@ -1051,6 +1110,421 @@ fn of_two_first_starts_only_the_one_with_the_lock_keeps_its_node_id() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+/// The node ID the directories of the next tests belong to, and another one.
+const OWN: &str = "00000000-0000-4000-8000-000000000007";
+const NEW: &str = "00000000-0000-4000-8000-000000000008";
+
+/// The options of a start on `dir` with `node_id`, if any, and `bootstrap = true`.
+fn with_node_id(dir: &std::path::Path, node_id: Option<&str>) -> Result<ServerOptions, StartError> {
+    let id = node_id.map_or(String::new(), |id| format!("\nnode_id = \"{id}\""));
+    let cfg = config(dir, "", &format!("bootstrap = true{id}"));
+    ServerOptions::from_config(cfg, &SeqIdGen::default())
+}
+
+/// The text of the refusal of `r`, which is about the node ID.
+fn node_id_refusal(r: Result<Server, StartError>) -> String {
+    match r {
+        Err(StartError::NodeId(text)) => text,
+        r => panic!("{:?}", r.err()),
+    }
+}
+
+// req: RFT-001, RFT-003
+#[test]
+fn configured_node_id_is_kept_for_later_starts() {
+    // ruling: M4d-Q104.
+    let mut sim = sim(60);
+    sim.client("s1", async move {
+        let tmp = tempfile::tempdir()?;
+        let logs = support::capture::Logs::default();
+        let own = uuid::Uuid::parse_str(OWN)?.as_u128();
+        let mut last = None;
+        for (i, node_id) in [Some(OWN), None, Some(OWN)].into_iter().enumerate() {
+            let opts = with_node_id(tmp.path(), node_id)?;
+            assert_eq!(opts.node_id, own, "start {i}");
+            let s = start_with(opts, &logs).await?.unwrap();
+            assert_eq!(std::fs::read_to_string(tmp.path().join("node-id"))?, OWN);
+            support::wait_until("a leader", || s.leadership().borrow().is_some()).await?;
+            s.propose(kv_set(&format!("k{i}"), b"v".to_vec())).await?;
+            let data = s.reader().snapshot();
+            assert!((0..=i).all(|n| data.kv_get(&format!("k{n}")).0.is_some()));
+            let metrics = s.metrics();
+            assert!(metrics.borrow().last_log_index > last, "the same log");
+            last = metrics.borrow().last_log_index;
+            s.shutdown().await;
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// What a Raft store of [`raft_data`] holds.
+#[derive(Debug, Clone, Copy)]
+enum Holds {
+    Entry,
+    /// And a snapshot pair of a version of unsu that this one does not read.
+    PurgeMark,
+    Vote,
+}
+
+/// A data directory whose Raft data is only `what`; with a `node-id` file that names [`OWN`].
+async fn raft_data(dir: &std::path::Path, what: Holds) -> support::Result {
+    let (snapshots, me) = (dir.join("raft/snapshots"), 7);
+    std::fs::create_dir_all(&snapshots)?;
+    std::fs::write(dir.join("node-id"), OWN)?;
+    let mut store = RedbLogStore::<TypeConfig>::open(dir.join("raft/raft.redb"))?;
+    let at = LogId::new(CommittedLeaderId::new(1, me), 9);
+    match what {
+        Holds::Entry => {
+            let members = Membership::new(vec![BTreeSet::from([me])], None);
+            store
+                .blocking_append([Entry {
+                    log_id: LogId::default(),
+                    payload: EntryPayload::Membership(members),
+                }])
+                .await?;
+        }
+        Holds::PurgeMark => {
+            store.purge(at).await?;
+            let meta = SnapshotMeta::<u128, BasicNode> {
+                last_log_id: Some(at),
+                ..SnapshotMeta::default()
+            };
+            let name = |ext: &str| snapshots.join(format!("{:020}.{ext}", 1));
+            std::fs::write(name("json"), serde_json::to_vec(&meta)?)?;
+            std::fs::write(name("snap"), b"archive")?;
+        }
+        Holds::Vote => store.save_vote(&Vote::new(1, me)).await?,
+    }
+    Ok(())
+}
+
+// req: RFT-001, RFT-003
+#[test]
+fn another_node_id_on_old_raft_data_refuses_start() {
+    // ruling: M4d-Q104: the log and the other servers' membership hold the old ID.
+    let mut sim = sim(60);
+    sim.client("s1", async move {
+        let logs = support::capture::Logs::default();
+        // Each open of the store rewrites it.
+        let kept = |dir: &std::path::Path| {
+            let mut files = files(dir);
+            files.remove("raft/raft.redb");
+            files
+        };
+        for what in [Holds::Entry, Holds::PurgeMark, Holds::Vote] {
+            let tmp = tempfile::tempdir()?;
+            let dir = tmp.path();
+            raft_data(dir, what).await?;
+            let before = kept(dir);
+            let r = start_with(with_node_id(dir, Some(NEW))?, &logs).await?;
+            // Also before the pair of `PurgeMark` is refused: that text would send the operator
+            // to another version of unsu with the wrong node ID.
+            let file = dir.join("node-id").display().to_string();
+            keeps_the_data(
+                &node_id_refusal(r),
+                &format!("node_id {NEW} is configured, but the file {file} says {OWN}"),
+                &format!(
+                    "Set node_id to {OWN}; change the file only if a WARN said that its ID could \
+                     not be checked"
+                ),
+            );
+            assert!(kept(dir) == before, "{what:?}: a file changed");
+
+            // A file that names no ID may have named another one. Without `node_id`, the options
+            // refuse it.
+            let none = format!("the file {file} holds no node ID");
+            for bytes in [&b""[..], b"garbage", b"\xff\xfe"] {
+                std::fs::write(&file, bytes)?;
+                let r = start_with(with_node_id(dir, Some(NEW))?, &logs).await?;
+                let e = with_node_id(dir, None).unwrap_err().to_string();
+                for text in [node_id_refusal(r), e] {
+                    keeps_the_data(
+                        text.trim_start_matches("node ID: "),
+                        &none,
+                        "Write the ID this server had into the file, do not delete it",
+                    );
+                }
+                assert_eq!(std::fs::read(&file)?, bytes);
+            }
+
+            // Without the file, a new ID would be drawn for the old data.
+            std::fs::remove_file(dir.join("node-id"))?;
+            let before = kept(dir);
+            let r = start_with(with_node_id(dir, None)?, &logs).await?;
+            keeps_the_data(
+                &node_id_refusal(r),
+                &format!("there is Raft data, but the file {file} is missing"),
+                "Set node_id to the ID this server had",
+            );
+            assert!(kept(dir) == before, "{what:?}: a file changed");
+
+            // The ID it had gets past the check, and is written: as nothing confirms it, with a
+            // line that says so.
+            let unchecked = |logs: &support::capture::Logs| {
+                let named =
+                    |l: &String| [OWN, &file, "not be checked"].iter().all(|t| l.contains(t));
+                logs.lines().iter().filter(|l| named(l)).count()
+            };
+            assert_eq!(unchecked(&logs), 0, "{what:?}");
+            let r = start_with(with_node_id(dir, Some(OWN))?, &logs).await?;
+            assert_eq!(unchecked(&logs), 1, "{what:?}: {:?}", logs.lines());
+            match (what, r) {
+                (Holds::PurgeMark, Err(StartError::Machine(MachineError::RefusedState(1, _)))) => {}
+                (Holds::Entry | Holds::Vote, Ok(s)) => s.shutdown().await,
+                (_, r) => panic!("{what:?}: {:?}", r.err()),
+            }
+            assert_eq!(std::fs::read_to_string(dir.join("node-id"))?, OWN);
+            // Said once: the file names it now.
+            let r = start_with(with_node_id(dir, Some(OWN))?, &logs).await?;
+            if let Ok(s) = r {
+                s.shutdown().await;
+            }
+            assert_eq!(unchecked(&logs), 1, "{what:?}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// Checks a refusal that starts with `start`: it says what to do first, where the ID this server
+/// had is found, and never to delete what may be the only copy of the data.
+fn keeps_the_data(text: &str, start: &str, first: &str) {
+    assert!(text.starts_with(start), "{text}");
+    let place = "The ID this server had is in the log lines of the last start after which it had a \
+                 leader, not of a refused start and not of one that logged that its node ID could \
+                 not be checked";
+    let (first, place) = (text.find(first), text.find(place));
+    assert!(first.is_some() && first < place, "{text}");
+    for part in [
+        "catalog of the other servers",
+        "Keep the data directory",
+        "the only copy",
+        "take bootstrap or bootstrap_expect = 1 out of its config",
+    ] {
+        assert!(text.contains(part), "no {part:?} in {text}");
+    }
+    assert!(!text.contains("remove the data directory"), "{text}");
+}
+
+// req: RFT-001, RFT-003
+#[test]
+fn a_lost_log_is_refused_before_another_node_id() {
+    // ruling: M4d-Q113: its way out holds whatever the ID is.
+    let mut sim = sim(60);
+    sim.client("s1", async move {
+        let logs = support::capture::Logs::default();
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        raft_data(dir, Holds::PurgeMark).await?;
+        std::fs::remove_file(dir.join("raft/raft.redb"))?;
+        for node_id in [Some(NEW), Some(OWN), None] {
+            let e = start_with(with_node_id(dir, node_id)?, &logs).await?.err();
+            assert!(matches!(e, Some(StartError::LogLost)), "{node_id:?}: {e:?}");
+            assert_eq!(std::fs::read_to_string(dir.join("node-id"))?, OWN);
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-001, RFT-003
+#[test]
+fn another_node_id_without_raft_data_wins() {
+    // ruling: M4d-Q104.
+    let mut sim = sim(60);
+    sim.client("s1", async move {
+        let logs = support::capture::Logs::default();
+        // The ID of an earlier start, one of a server that never joined, and an unreadable one.
+        for (stored, store) in [(OWN, false), (OWN, true), ("garbage", false)] {
+            let tmp = tempfile::tempdir()?;
+            let (dir, file) = (tmp.path(), tmp.path().join("node-id"));
+            std::fs::write(&file, stored)?;
+            if store {
+                std::fs::create_dir(dir.join("raft"))?;
+                drop(RedbLogStore::<TypeConfig>::open(
+                    dir.join("raft/raft.redb"),
+                )?);
+            }
+            // A start that fails before the new file is whole leaves the old one.
+            let aside = dir.join("node-id.tmp");
+            std::fs::create_dir(&aside)?;
+            let e = start_with(with_node_id(dir, Some(NEW))?, &logs)
+                .await?
+                .err();
+            assert!(matches!(e, Some(StartError::Io(_))), "{e:?}");
+            assert_eq!(std::fs::read_to_string(&file)?, stored);
+            std::fs::remove_dir(&aside)?;
+            // Left by a crash while it was written.
+            std::fs::write(&aside, "0000")?;
+            std::fs::set_permissions(&aside, std::fs::Permissions::from_mode(0o600))?;
+
+            let s = start_with(with_node_id(dir, Some(NEW))?, &logs)
+                .await?
+                .unwrap();
+            s.shutdown().await;
+            assert_eq!(std::fs::read_to_string(&file)?, NEW);
+            assert_eq!(
+                std::fs::metadata(&file)?.permissions().mode() & 0o777,
+                0o600
+            );
+            assert!(!aside.exists());
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-006
+#[test]
+fn rpc_open_to_others_warns_on_a_public_bind() {
+    let tmp = tempfile::tempdir().unwrap();
+    // The address, verify_incoming, verify_server_hostname, server, and who can use the port.
+    let (any, ca) = (Some("any host that reaches it"), Some("of the CA"));
+    for (bind, incoming, hostname, server, who) in [
+        ("0.0.0.0", false, false, true, any),
+        ("10.0.0.1", false, false, true, any),
+        ("::", false, false, true, any),
+        ("0.0.0.0", false, true, true, any),
+        ("0.0.0.0", true, false, true, ca),
+        ("127.0.0.1", false, false, true, None),
+        ("::1", false, false, true, None),
+        ("::ffff:127.0.0.1", false, false, true, None),
+        ("0.0.0.0", true, true, true, None),
+        ("10.0.0.1", true, true, true, None),
+        // A client serves no RPC port.
+        ("0.0.0.0", false, false, false, None),
+    ] {
+        let hcl = format!(
+            "bind_addr = \"{bind}\"\ntls {{\n  internal_rpc {{\n    verify_incoming = {incoming}\n    \
+             verify_server_hostname = {hostname}\n  }}\n}}"
+        );
+        let mut cfg = (*config(tmp.path(), "", &hcl)).clone();
+        cfg.server = server;
+        let mut got = start_warnings(&cfg);
+        got.retain(|w| w.contains("the RPC port"));
+        assert_eq!(got.len(), usize::from(who.is_some()), "{hcl}: {got:?}");
+        if let Some(who) = who {
+            for text in [bind, "verify_incoming", "verify_server_hostname", who] {
+                assert!(got[0].contains(text), "{text}: {got:?}");
+            }
+        }
+    }
+}
+
+// req: AGT-001
+#[test]
+fn a_gossip_pool_that_is_not_where_it_is_announced_warns() {
+    let own = "bind_addr = \"192.0.2.1\"";
+    let any = "bind_addr = \"0.0.0.0\"\nadvertise_addr = \"192.0.2.1\"";
+    // The config, and the pool, its address and the announced one of each warning.
+    let rows: &[(&[&str], &[[&str; 3]])] = &[
+        (&[own], &[]),
+        (&[any], &[]),
+        (&[own, "serf_lan = \"0.0.0.0\"\nserf_wan = \"::\""], &[]),
+        (&[any, "serf_lan = \"192.0.2.1\""], &[]),
+        (&[own, "serf_lan = \"::ffff:192.0.2.1\""], &[]),
+        (
+            &[any, "serf_lan = \"192.0.2.7\""],
+            &[["LAN", "192.0.2.7", "192.0.2.1"]],
+        ),
+        (
+            &[own, "advertise_addr = \"192.0.2.9\""],
+            &[
+                ["LAN", "192.0.2.1", "192.0.2.9"],
+                ["WAN", "192.0.2.1", "192.0.2.9"],
+            ],
+        ),
+        (
+            &[own, "advertise_addr_wan = \"192.0.2.9\""],
+            &[["WAN", "192.0.2.1", "192.0.2.9"]],
+        ),
+        (
+            &[
+                own,
+                "serf_wan = \"192.0.2.7\"\nadvertise_addr_wan = \"192.0.2.7\"",
+            ],
+            &[],
+        ),
+        (
+            &[own, "serf_wan = \"192.0.2.7\"\nports {\n  serf_wan = -1\n}"],
+            &[],
+        ),
+    ];
+    let tmp = tempfile::tempdir().unwrap();
+    for (hcl, want) in rows {
+        let mut got = start_warnings(&config(tmp.path(), "", &hcl.join("\n")));
+        got.retain(|w| w.contains("announced"));
+        assert_eq!(got.len(), want.len(), "{hcl:?}: {got:?}");
+        for (line, parts) in got.iter().zip(*want) {
+            assert!(parts.iter().all(|p| line.contains(p)), "{parts:?}: {line}");
+        }
+    }
+}
+
+// req: SEC-002
+#[test]
+fn an_open_gossip_pool_warns_on_a_public_bind() {
+    const KEY: &str = "encrypt = \"dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=\"";
+    const TLS: &str = "tls {\n  internal_rpc {\n    verify_incoming = true\n    verify_server_hostname = true\n  }\n}";
+    let open = "bind_addr = \"0.0.0.0\"";
+    let own = "bind_addr = \"127.0.0.1\"";
+    let (lan, wan) = ("the LAN gossip port", "the WAN gossip port");
+    // The config, the keyring files of an earlier start, and the pools that are open.
+    let rows: &[(&[&str], &[&str], &[&str])] = &[
+        (&[open], &[], &[lan, wan]),
+        (&["bind_addr = \"::\""], &[], &[lan, wan]),
+        (&[open, TLS], &[], &[lan, wan]),
+        (&[own], &[], &[]),
+        (&["bind_addr = \"::ffff:127.0.0.1\""], &[], &[]),
+        // Each pool by its own address.
+        (&[own, "serf_lan = \"0.0.0.0\""], &[], &[lan]),
+        (&[own, "serf_wan = \"192.0.2.7\""], &[], &[wan]),
+        (
+            &[open, "serf_lan = \"127.0.0.1\"\nserf_wan = \"::1\""],
+            &[],
+            &[],
+        ),
+        (&[open, "ports {\n  serf_wan = -1\n}"], &[], &[lan]),
+        (&[open, KEY], &[], &[]),
+        (
+            &[open, KEY, "encrypt_verify_incoming = false"],
+            &[],
+            &[lan, wan],
+        ),
+        // A keyring file counts, unless it is not read.
+        (&[open], &["local"], &[wan]),
+        (&[open], &["local", "remote"], &[]),
+        (
+            &[open, "encrypt_verify_incoming = false"],
+            &["local", "remote"],
+            &[lan, wan],
+        ),
+        (
+            &[open, "disable_keyring_file = true"],
+            &["local", "remote"],
+            &[lan, wan],
+        ),
+    ];
+    for (hcl, files, pools) in rows {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("serf")).unwrap();
+        for stem in *files {
+            let file = tmp.path().join(format!("serf/{stem}.keyring"));
+            std::fs::write(file, "[]").unwrap();
+        }
+        let mut cfg = (*config(tmp.path(), "", &hcl.join("\n"))).clone();
+        let mut got = start_warnings(&cfg);
+        got.retain(|w| w.contains("any host that reaches it can join"));
+        assert_eq!(got.len(), pools.len(), "{hcl:?} {files:?}: {got:?}");
+        for (line, pool) in got.iter().zip(*pools) {
+            assert!(line.contains(pool) && !line.contains("dW5z"), "{line}");
+        }
+        cfg.server = false;
+        assert_eq!(start_warnings(&cfg), [""; 0]);
+    }
 }
 
 // req: AGT-001

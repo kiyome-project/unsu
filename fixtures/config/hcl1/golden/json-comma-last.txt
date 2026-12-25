@@ -1,0 +1,6 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-comma-last.json: invalid character '}' looking for beginning of object key string
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-comma-last.json: invalid character '}' looking for beginning of object key string

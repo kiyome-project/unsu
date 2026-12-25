@@ -13,25 +13,27 @@ publish = false
 
 [workspace.dependencies]
 # shared crates (kiyome-crates), pinned by tag
-kiyome-bexpr = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
-kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.11.0" }
+kiyome-bexpr = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-codec = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-gotypes = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-testkit = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-xtask = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-snapshot = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-state = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-rpc = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-gossip = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-raft = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
+kiyome-core = { git = "https://github.com/kiyome-project/kiyome-crates", tag = "v0.12.2" }
 
 # workspace crates
+unsu-cli = { path = "crates/unsu-cli" }
 unsu-config = { path = "crates/unsu-config" }
 unsu-fsm = { path = "crates/unsu-fsm" }
 unsu-rpc = { path = "crates/unsu-rpc" }
 unsu-server = { path = "crates/unsu-server" }
 unsu-state = { path = "crates/unsu-state" }
 unsu-structs = { path = "crates/unsu-structs" }
+unsu-sys = { path = "crates/unsu-sys" }
 unsu-testkit = { path = "crates/unsu-testkit" }
 
 # runtime
@@ -53,8 +55,12 @@ regex = "=1.13.2"
 regex-automata = "=0.4.19"
 regex-syntax = "=0.8.12"
 serde = { version = "1.0.230", features = ["derive"] }
+# kiyome-snapshot's hash
+sha2 = "0.11.3"
+# unsu-sys: interface addresses, with the flag that says whether the interface is up; SO_RCVBUF;
+# RLIMIT_NOFILE
+nix = { version = "0.32.0", features = ["net", "resource"] }
 thiserror = "2.0.21"
-hcl-rs = "0.19.9"
 uuid = { version = "1.28.0", features = ["v4"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std"] }
 rustls-webpki = "0.103.17"
@@ -67,6 +73,10 @@ tokio = { version = "1.53.3", features = ["fs", "rt", "time", "macros", "io-util
 tokio-util = { version = "0.7.20", features = ["rt", "compat"] }
 # logging; openraft logs through it too (spec 09)
 tracing = "0.1.45"
+# the agent's log; no `env-filter`, `ansi` or `tracing-log` (ruling M4d-Q108)
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt"] }
+# the data directory of `-dev`, and tests
+tempfile = "3.27.0"
 
 # test
 dhat = "0.3.3"
@@ -77,7 +87,6 @@ assert_cmd = "2.2.2"
 predicates = "3.1.4"
 proptest = "1.12.0"
 serde_json = "1.0.157"
-tempfile = "3.27.0"
 toml = "1.1.8"
 
 [workspace.lints.rust]

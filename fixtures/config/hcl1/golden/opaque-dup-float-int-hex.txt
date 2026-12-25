@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/opaque-dup-float-int-hex.hcl: strconv.ParseFloat: parsing "0x10": invalid syntax
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/opaque-dup-float-int-hex.hcl: strconv.ParseFloat: parsing "0x10": invalid syntax
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: strconv.ParseFloat: parsing "0x10": invalid syntax

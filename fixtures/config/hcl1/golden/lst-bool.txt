@@ -1,0 +1,15 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/lst-bool.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'retry_join[1]' expected type 'string', got unconvertible type 'bool'
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/lst-bool.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'retry_join[1]' expected type 'string', got unconvertible type 'bool'
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'retry_join[1]' expected type 'string', got unconvertible type 'bool'

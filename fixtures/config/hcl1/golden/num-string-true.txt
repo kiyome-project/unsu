@@ -1,0 +1,15 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/num-string-true.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'syslog_facility' expected type 'string', got unconvertible type 'bool'
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/num-string-true.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'syslog_facility' expected type 'string', got unconvertible type 'bool'
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'syslog_facility' expected type 'string', got unconvertible type 'bool'

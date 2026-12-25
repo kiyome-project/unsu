@@ -1,0 +1,2 @@
+raft_trailing_logs = 101
+raft_trailing_logs = "x"

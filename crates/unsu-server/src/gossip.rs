@@ -2,13 +2,12 @@
 //! tags, the timings, the keyring files and the merge checks, and [`Membership`], which runs both
 //! pools and fans the LAN events out to subscribers (ruling M4d-Q15).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -27,7 +26,7 @@ use unsu_config::{Config, Secret};
 use zeroize::Zeroizing;
 
 use crate::group::UNSET;
-use crate::server::{StartError, private_dir};
+use crate::server::{StartError, private_dir, write_aside};
 
 /// The Serf tag that carries the unsu version on every unsu server (ruling M4d-Q10).
 pub const UNSU_TAG: &str = "unsu"; // ruling: M4d-Q10
@@ -342,12 +341,19 @@ fn pool_config(
     let mut p = PoolConfig::new(ml, serf);
     // gossip.md §5: `serf/{local,remote}.{snapshot,keyring}`; rulings M4d-Q12, Q13
     let dir = cfg.data_dir.as_ref().map(|d| d.join("serf"));
-    p.snapshot_path = dir.as_ref().map(|d| d.join(format!("{stem}.snapshot")));
-    if !cfg.disable_keyring_file {
-        p.keyring_path = dir.map(|d| d.join(format!("{stem}.keyring")));
-    }
+    p.snapshot_path = dir.map(|d| d.join(format!("{stem}.snapshot")));
+    p.keyring_path = keyring_file(cfg, stem);
     p.merge_check = Some(check);
     Ok(p)
+}
+
+/// The keyring file of the pool `stem` (gossip.md §5), unless `cfg` keeps the keys in memory only.
+pub(crate) fn keyring_file(cfg: &Config, stem: &str) -> Option<PathBuf> {
+    let dir = cfg
+        .data_dir
+        .as_deref()
+        .filter(|_| !cfg.disable_keyring_file);
+    dir.map(|d| d.join("serf").join(format!("{stem}.keyring")))
 }
 
 fn gossip(e: impl fmt::Display) -> StartError {
@@ -367,12 +373,14 @@ fn bad_key(e: KeyError) -> StartError {
 
 /// The LAN merge check (`gossip.md` §2, §13.8; rulings M4d-Q33, Q41): refuses a member of
 /// another datacenter, one with a network segment, one whose `id` is not a canonical UUID, and
-/// one whose node ID another name holds in `ids`. It only reads `ids`: a member it passes may
-/// still be dropped by memberlist, so the event pump records the accepted ones. It runs under
-/// the memberlist core lock, so it never calls into the pool.
+/// one whose node ID another name holds in `ids` or in the same join. A member that left holds no
+/// ID; the other rules apply to it too. It only reads `ids`: a member it passes may still be
+/// dropped by memberlist, so the event pump records the accepted ones. It runs under the
+/// memberlist core lock, so it never calls into the pool.
 fn lan_check(dc: String, ids: Ids) -> MergeCheck {
     Arc::new(move |members: &[SerfMember]| {
         let held = ids.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut joining = BTreeMap::new();
         for m in members {
             let tag = |k: &str| m.tags.get(k).map_or("", String::as_str);
             let (name, theirs, id) = (&m.name, tag("dc"), tag("id"));
@@ -388,7 +396,7 @@ fn lan_check(dc: String, ids: Ids) -> MergeCheck {
                     tag("segment")
                 ));
             }
-            if id.is_empty() {
+            if id.is_empty() || m.status == MemberStatus::Left {
                 continue;
             }
             let Some(key) = canonical_id(id) else {
@@ -396,7 +404,9 @@ fn lan_check(dc: String, ids: Ids) -> MergeCheck {
                     "member {name} has node ID {id:?}, not a lowercase hyphenated UUID"
                 ));
             };
-            if let Some(other) = held.get(&key).filter(|n| *n != name) {
+            let first = *joining.entry(key).or_insert(name);
+            let other = held.get(&key).unwrap_or(first);
+            if other != name {
                 return Err(format!(
                     "member {name} has node ID {id}, which member {other} holds"
                 ));
@@ -599,6 +609,10 @@ impl<T: Transport> Membership<T> {
                 ));
             }
         };
+        // Both pools' directory once, so one WARN about its owner.
+        for dir in serf_dirs(&lan_cfg, wan.as_ref().map(|(_, cfg)| cfg)) {
+            private_dir(&dir)?;
+        }
         prepare(&mut lan_cfg, encrypt.as_ref(), "LAN")?;
         let mut wan = wan;
         if let Some((_, cfg)) = &mut wan {
@@ -715,15 +729,20 @@ async fn leave<T: Transport>(p: &Pool<T>, name: &str) {
     }
 }
 
-/// Makes the `serf` directory and the first keyring file, then leaves the pool's keys to the
-/// file (rulings M4d-Q12, Q32).
-// shortcut: the keyring and directory I/O blocks the async start path (a few bytes, once);
+/// The directories of the pools' files: `serf/`, mode 0700 (config.md §9.6), unless the options
+/// were built by hand.
+fn serf_dirs(lan: &PoolConfig, wan: Option<&PoolConfig>) -> BTreeSet<PathBuf> {
+    let file = |c: &'_ PoolConfig| c.snapshot_path.clone().or_else(|| c.keyring_path.clone());
+    let files = [Some(lan), wan].into_iter().flatten().filter_map(file);
+    files
+        .filter_map(|f| f.parent().map(Path::to_owned))
+        .collect()
+}
+
+/// Makes the first keyring file, then leaves the pool's keys to the file (rulings M4d-Q12, Q32).
+// shortcut: the keyring I/O blocks the async start path (a few bytes, once);
 // move it into `spawn_blocking` when the files grow or start becomes latency-bound.
 fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(), StartError> {
-    let dir = cfg.snapshot_path.as_deref().or(cfg.keyring_path.as_deref());
-    if let Some(dir) = dir.and_then(Path::parent) {
-        serf_dir(dir)?;
-    }
     let Some(path) = cfg.keyring_path.as_deref() else {
         return Ok(());
     };
@@ -751,64 +770,16 @@ fn prepare(cfg: &mut PoolConfig, key: Option<&Secret>, pool: &str) -> Result<(),
     Ok(())
 }
 
-/// Makes `dir` (`serf/`) with mode 0700 (`config.md` §9.6), or tightens an existing one. A
-/// symlink is refused, so no mode change reaches its target.
-fn serf_dir(dir: &Path) -> Result<(), StartError> {
-    private_dir(dir)?;
-    let meta = fs::symlink_metadata(dir)?;
-    if meta.file_type().is_symlink() {
-        // unsu text
-        return Err(StartError::Gossip(format!(
-            "{} is a symlink: make it a directory owned by this user",
-            dir.display()
-        )));
-    }
-    // An existing directory keeps its mode, so a wider one is tightened.
-    if meta.permissions().mode() & 0o077 != 0 {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
-            // unsu text
-            StartError::Gossip(format!("{}: cannot set mode 0700: {e}", dir.display()))
-        })?;
-    }
-    Ok(())
-}
-
 /// Writes `["<key>"]` on one line without a newline, mode 0600, as Consul's first start does
-/// (`gossip.md` §8.5, `config.md` §9.6; ruling M4d-Q32), as kiyome's `write_keyring_file` does:
-/// a new `<path>.tmp` (never an existing file or a symlink), synced, renamed over `path`, then
-/// the directory synced. On an error before the rename the temporary file is removed.
+/// (`gossip.md` §8.5, `config.md` §9.6; ruling M4d-Q32), through [`write_aside`], then syncs the
+/// directory.
 fn write_first_keyring(path: &Path, key: &str) -> io::Result<()> {
     // Standard base64 needs no JSON escape; one buffer, sized up front, so no unzeroized copy.
     let mut body = Zeroizing::new(String::with_capacity(key.len() + 4));
     body.push_str("[\"");
     body.push_str(key);
     body.push_str("\"]");
-    let tmp = path.with_extension("keyring.tmp");
-    let create = || {
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-    };
-    // A stale temporary file (or a symlink) is removed once: `mode` applies only on creation,
-    // and `create_new` never follows a symlink.
-    let mut f = match create() {
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            fs::remove_file(&tmp)?;
-            create()?
-        }
-        other => other?,
-    };
-    let written = f
-        .write_all(body.as_bytes())
-        .and_then(|()| f.sync_all())
-        .and_then(|()| fs::rename(&tmp, path));
-    if let Err(e) = written {
-        // Best effort: the error that matters is the write's.
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
+    write_aside(path, body.as_bytes())?;
     if let Some(dir) = path.parent() {
         fs::File::open(dir)?.sync_all()?;
     }
@@ -888,6 +859,8 @@ async fn drain(mut rx: EventStream, stop: CancellationToken) {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use std::time::Duration;
 
     use kiyome_gossip::internals::serf::{Serf, SerfDelegate, encode_tags};
@@ -1000,6 +973,48 @@ mod tests {
 
     // req: WIRE-001
     #[test]
+    fn a_member_that_left_holds_no_id_in_a_join() {
+        // gossip.md §13.8: left members are excepted from the ID rule, and from it alone.
+        let (_, check) = held();
+        let left = |mut m: SerfMember| {
+            m.status = MemberStatus::Left;
+            m
+        };
+        let old = left(dc1("old", S2));
+        assert_eq!(check(std::slice::from_ref(&old)), Ok(()));
+        let id = "00000000-0000-4000-8000-000000000003";
+        let (old, new) = (left(dc1("old", id)), dc1("new", id));
+        assert_eq!(check(&[old.clone(), new.clone()]), Ok(()));
+        assert_eq!(check(&[new, old]), Ok(()));
+        for m in [
+            member("old", &[("dc", "dc2"), ("id", id)]),
+            member("old", &[("dc", "dc1"), ("id", id), ("segment", "a")]),
+        ] {
+            assert!(check(&[left(m)]).is_err());
+        }
+        let odd = left(dc1("old", &S2.to_uppercase()));
+        assert_eq!(check(&[odd]), Ok(()));
+    }
+
+    // req: WIRE-001, SEC-004
+    #[test]
+    fn two_members_of_one_join_with_one_id_are_refused() {
+        // gossip.md §2, §13.8
+        let (_, check) = held();
+        let id = "00000000-0000-4000-8000-000000000003";
+        let (a, b) = (dc1("a", id), dc1("b", id));
+        assert_eq!(
+            check(&[a.clone(), dc1("s2", S2), b]).unwrap_err(),
+            format!("member b has node ID {id}, which member a holds")
+        );
+        assert_eq!(check(&[a.clone(), a]), Ok(()));
+        // Members without an ID share none.
+        let none = |name| member(name, &[("dc", "dc1")]);
+        assert_eq!(check(&[none("a"), none("b")]), Ok(()));
+    }
+
+    // req: WIRE-001
+    #[test]
     fn events_and_a_rebuild_keep_the_ids_of_accepted_members() {
         let (ids, _) = held();
         let s2 = canonical_id(S2).unwrap();
@@ -1101,21 +1116,44 @@ mod tests {
 
     // req: SEC-004
     #[test]
-    fn a_symlinked_serf_dir_is_refused_and_its_target_kept() {
+    fn the_pools_share_one_directory() {
+        // It is made, and its owner looked at, once for both.
+        for hcl in ["", "disable_keyring_file = true"] {
+            let cfg = crate::support::config(Path::new("/d"), "", hcl);
+            let ip = [192, 0, 2, 1].into();
+            let opts = gossip_options(&cfg, uuid::Uuid::from_u128(1), ip).unwrap();
+            let wan = opts.wan.as_ref();
+            assert!(wan.is_some());
+            assert_eq!(serf_dirs(&opts.lan, wan), [PathBuf::from("/d/serf")].into());
+        }
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_symlinked_private_dir_is_refused_and_its_target_kept() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("target");
         fs::create_dir(&target).unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
         let serf = dir.path().join("serf");
         std::os::unix::fs::symlink(&target, &serf).unwrap();
-        let e = serf_dir(&serf).unwrap_err();
+        let e = private_dir(&serf).unwrap_err();
         assert!(e.to_string().contains("is a symlink"), "{e}");
         assert_eq!(mode(&target), 0o755);
+        // Its target is gone, and is not made.
+        fs::remove_dir(&target).unwrap();
+        let e = private_dir(&serf).unwrap_err().to_string();
+        let want = format!("{} is a symlink", serf.display());
+        assert!(e.starts_with(&want) && !target.exists(), "{e}");
+        let file = dir.path().join("file");
+        fs::write(&file, "").unwrap();
+        let e = private_dir(&file).unwrap_err().to_string();
+        assert!(e.starts_with(&format!("{}: ", file.display())), "{e}");
         // A real directory that is too wide is tightened.
         let real = dir.path().join("real");
         fs::create_dir(&real).unwrap();
         fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
-        serf_dir(&real).unwrap();
+        private_dir(&real).unwrap();
         assert_eq!(mode(&real), 0o700);
     }
 

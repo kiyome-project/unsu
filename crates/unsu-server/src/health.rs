@@ -35,6 +35,7 @@ use crate::Server;
 use crate::gossip::MemberView;
 use crate::group::Groups;
 use crate::leader::Members;
+use crate::raft::logged;
 use crate::reconcile::{ServerMember, server_member};
 
 /// How often the health of the servers is recomputed (`server.md` §10).
@@ -486,7 +487,7 @@ async fn tick(
                 Err(e) => {
                     if failing.insert(n.id) {
                         // server.md §9.1: once per failure streak (ruling M4d-Q53).
-                        warn!(server = %name, address = %n.addr, error = %e, "error getting server health from server");
+                        warn!(server = ?logged(&name), address = ?logged(&n.addr), error = ?logged(&e), "error getting server health from server");
                     }
                     None
                 }
@@ -1425,13 +1426,14 @@ mod tests {
     #[tokio::test]
     async fn failing_server_is_logged_once_per_streak() {
         let poll = Arc::new(Scripted::default());
-        let refused = || Err(CallError::Remote("x".into()));
+        let refused = || Err(CallError::Remote("x\nforged".into()));
         let ok = recorded("m4d/logs/a-2.txt").pop().unwrap();
         poll.answer(
             "10.0.0.2:8300",
             vec![refused(), refused(), Ok(ok), refused()],
         );
-        let members = [member("s2", 2, "10.0.0.2", MemberStatus::Alive)];
+        // A peer chooses its name and its error text.
+        let members = [member("s2\n\x1bforged", 2, "10.0.0.2", MemberStatus::Alive)];
         let v = view(2, 1, Some(1), stats(0, 26, 2));
         let logs = capture::Logs::default();
         let mut failing = BTreeSet::new();
@@ -1445,7 +1447,9 @@ mod tests {
             .filter(|l| l.contains("error getting server health from server"))
             .collect();
         assert_eq!(warned.len(), 2, "{warned:?}");
-        assert!(warned[0].contains("server=s2"), "{warned:?}");
+        for field in [r#"server="s2\n\u{1b}forged""#, r#"error="x\nforged""#] {
+            assert!(warned[0].contains(field), "{warned:?}");
+        }
         assert_eq!(failing, BTreeSet::from([2]));
     }
 

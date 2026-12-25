@@ -11,12 +11,13 @@
 //!   the lock, checked against the apply ceiling, and that capture written as
 //!   a Consul archive off the apply path, in `spawn_blocking`. The
 //!   directory holds `<n>.snap` (the archive, mode 0600) and `<n>.json`
-//!   (openraft's metadata, written last); `n` counts up and the two newest
-//!   pairs are kept. Opening removes leftovers of an interrupted write and
-//!   loads the newest pair that reads, falling back to the older one, but
-//!   refuses a whole archive with a state this version refuses. An archive
-//!   is written while the state is encoded, and openraft reads a pair from
-//!   its files, so neither is held in memory (ruling M4d-Q101).
+//!   (a checksum and openraft's metadata, written last); `n` counts up and
+//!   the two newest pairs are kept. Opening removes leftovers of an
+//!   interrupted write and loads the newest pair that reads, falling back to
+//!   the older one, but refuses a whole pair in a form this version does not
+//!   know, or with a state it refuses. An archive is written while the state
+//!   is encoded, and openraft reads a pair from its files, so neither is held
+//!   in memory (ruling M4d-Q101).
 //! - **User restores (M4c-Q91, Q104).** `RestorePart` entries stage an
 //!   archive in the file `staging`, up to a cluster-wide ceiling; a `Restore`
 //!   entry decodes it under the cluster-wide apply limits (M4c-Q115), not the
@@ -42,7 +43,8 @@ use kiyome_raft::openraft::{
     AnyError, BasicNode, Entry, EntryPayload, LogId, OptionalSend, RaftSnapshotBuilder, Snapshot,
     SnapshotMeta, StorageError, StorageIOError, StoredMembership,
 };
-use kiyome_snapshot::{Configuration, EndError, Server, check_archive_end};
+use kiyome_snapshot::{ArchiveError, Configuration, EndError, Server, check_archive_end};
+use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
 use unsu_fsm::{
     Applied, Fsm, NO_RESTORE_LIMITS, PreparedRestore, RestoreLimits, SavedSize, SnapshotError,
@@ -102,7 +104,7 @@ impl HaltCell {
     }
 
     /// Records `reason` unless a reason is recorded already.
-    fn set(&self, reason: String) {
+    pub(crate) fn set(&self, reason: String) {
         // The first reason stays.
         if self.0.0.set(reason).is_ok() {
             self.0.1.send_replace(true);
@@ -158,6 +160,14 @@ pub enum MachineError {
     /// A snapshot's openraft metadata.
     #[error("snapshot metadata: {0}")]
     Meta(#[from] serde_json::Error),
+    /// A pair's `.json` that is not what was written.
+    // unsu text
+    #[error("snapshot metadata does not match its checksum")]
+    MetaChecksum,
+    /// A pair's `.json` of a version of unsu that wrote no checksum.
+    // unsu text
+    #[error("snapshot metadata without a checksum")]
+    MetaNoChecksum,
     /// The archive, or the state in it.
     #[error(transparent)]
     Snapshot(#[from] SnapshotError),
@@ -188,14 +198,15 @@ pub enum MachineError {
     /// A snapshot shorter than the staged length its ID names.
     #[error("snapshot {0:?} is shorter than its staged length")]
     ShortStage(String),
-    /// The state in one of this server's own pairs, whose archive is whole: not corrupt, so the
-    /// older pair is no way out (ruling M4d-Q93).
+    /// One of this server's own pairs that is whole, not corrupt, so the older pair is no way out
+    /// (ruling M4d-Q93).
     // unsu text
     #[error(
-        "snapshot pair {0} is whole, but this version refuses the state in it: {1}. If an older \
-         version of unsu wrote it, reset the data directory of every server of the cluster"
+        "snapshot pair {0} is whole, but this version refuses it: {1}. If an older \
+         version of unsu wrote it, reset the data directory of every server of the cluster; if a \
+         newer one did, start that version again"
     )]
-    RefusedState(u64, SnapshotError),
+    RefusedState(u64, Box<Self>),
     /// No snapshot pair number is left: a pair is numbered `u64::MAX`.
     #[error("snapshot pair numbers are exhausted")]
     PairsExhausted,
@@ -381,12 +392,13 @@ impl Machine {
             // ruling: M4c-Q51: the node's own pairs are not limited.
             loaded = read_pair(dir, n)
                 .and_then(|(meta, data)| machine.load(&meta, &data, NO_RESTORE_LIMITS).map(drop));
+            loaded = match loaded {
+                // This version would lose what the older pair lacks.
+                Err(e) if is_whole(&e) => return Err(MachineError::RefusedState(n, Box::new(e))),
+                other => other,
+            };
             let Err(e) = &loaded else { break };
-            // Its checksums hold, so this version would lose what the older pair lacks.
-            if let Err(MachineError::Snapshot(e @ SnapshotError::State(_))) = loaded {
-                return Err(MachineError::RefusedState(n, e));
-            }
-            tracing::error!("snapshot pair {n} not loaded: {e}"); // unsu text
+            tracing::error!("snapshot pair {n} not loaded: {:?}", logged(&e.to_string())); // unsu text
             skipped.push((n, is_corrupt(e)));
         }
         loaded?;
@@ -922,7 +934,7 @@ impl Machine {
     fn publish(&self, n: u64, meta: &Meta) -> Result<(), MachineError> {
         let json = serde_json::to_vec(meta)?;
         write_synced(&tmp(&path(&self.dir, n, "json")), |f| {
-            Ok(f.write_all(&json)?)
+            Ok(f.write_all(&[&checksum(&json)[..], &json].concat())?)
         })?;
         let staged = parse_id(&meta.snapshot_id).is_some_and(|(_, s)| s.is_some());
         let _files = lock(&self.files);
@@ -959,6 +971,25 @@ impl Machine {
         pairs.retain(|n| self.skipped.iter().all(|(skipped, _)| skipped != n));
         pairs.pop().map(|n| open_pair(&self.dir, n)).transpose()
     }
+}
+
+/// Whether the pair that did not load for `e` is what an unsu wrote, but none that this version
+/// reads: its checksums are verified before any of these errors (rulings M4d-Q80, Q93).
+fn is_whole(e: &MachineError) -> bool {
+    matches!(
+        e,
+        MachineError::Meta(_)
+            | MachineError::MetaNoChecksum
+            | MachineError::SnapshotId(_)
+            | MachineError::Snapshot(
+                SnapshotError::State(_)
+                    | SnapshotError::StateBin(_)
+                    | SnapshotError::UnknownRecord(_)
+                    | SnapshotError::Enterprise(_)
+                    | SnapshotError::Decode { .. }
+                    | SnapshotError::Archive(ArchiveError::Version(_) | ArchiveError::Meta(_))
+            )
+    )
 }
 
 /// Whether `e` means the pair itself is bad, so a newer pair that fails
@@ -1089,10 +1120,27 @@ fn install(inner: &mut Inner, r: u64, prepared: PreparedRestore) -> Result<Appli
     })
 }
 
+/// The first line of a pair's `.json`: the SHA-256 of `json`, the rest of the file, in hex. First, so
+/// that a file that is cut is no older one without it.
+fn checksum(json: &[u8]) -> Vec<u8> {
+    let sum = Sha256::digest(json);
+    let hex: Vec<_> = sum.iter().map(|b| format!("{b:02x}")).collect();
+    (hex.concat() + "\n").into()
+}
+
+/// The metadata in a pair's `.json`. [`MachineError::Meta`] only when its checksum holds.
+fn read_meta(file: &[u8]) -> Result<Meta, MachineError> {
+    match file.split_at_checked(65) {
+        Some((sum, json)) if sum == checksum(json) => Ok(serde_json::from_slice(json)?),
+        _ if serde_json::from_slice::<Meta>(file).is_ok() => Err(MachineError::MetaNoChecksum),
+        _ => Err(MachineError::MetaChecksum),
+    }
+}
+
 /// The snapshot pair `n` in `dir`: its metadata, and its archive followed by
 /// its staging if it has one, to read from the files.
 fn open_pair(dir: &Path, n: u64) -> Result<(Meta, SnapshotBuf), MachineError> {
-    let meta: Meta = serde_json::from_slice(&fs::read(path(dir, n, "json"))?)?;
+    let meta = read_meta(&fs::read(path(dir, n, "json"))?)?;
     let archive = File::open(path(dir, n, "snap"))?;
     let staged = parse_id(&meta.snapshot_id).is_some_and(|(_, s)| s.is_some());
     let stage = staged
@@ -1243,9 +1291,7 @@ pub(crate) fn has_pair(dir: &Path) -> io::Result<bool> {
     if !dir.try_exists()? {
         return Ok(false);
     }
-    let nothing = |json: &[u8]| {
-        serde_json::from_slice::<Meta>(json).is_ok_and(|meta| meta.last_log_id.is_none())
-    };
+    let nothing = |json: &[u8]| read_meta(json).is_ok_and(|meta| meta.last_log_id.is_none());
     for n in pairs(dir)? {
         if path(dir, n, "snap").try_exists()? && !nothing(&fs::read(path(dir, n, "json"))?) {
             return Ok(true);
@@ -1723,7 +1769,7 @@ pub(crate) mod tests {
         assert_eq!(
             [first],
             [
-                r#" message=node registration refused error="failed inserting node: Error while renaming Node ID: \"i2\": Node name n1\nforged is reserved by node i1 with name n1\nforged (192.0.2.1)""#
+                r#"unsu_server::raft::machine message=node registration refused error="failed inserting node: Error while renaming Node ID: \"i2\": Node name n1\nforged is reserved by node i1 with name n1\nforged (192.0.2.1)""#
             ]
         );
     }

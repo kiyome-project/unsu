@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/obj-string-only.hcl: At 1:15: key '"dns"' expected start of object ('{') or assignment ('=')
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/obj-string-only.hcl: At 1:15: key '"dns"' expected start of object ('{') or assignment ('=')
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:15: key '"dns"' expected start of object ('{') or assignment ('=')

@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/form-no-value-in-block.hcl: At 1:15: Unknown token: 1:15 RBRACE }
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/form-no-value-in-block.hcl: At 1:15: Unknown token: 1:15 RBRACE }
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:15: Unknown token: 1:15 RBRACE }

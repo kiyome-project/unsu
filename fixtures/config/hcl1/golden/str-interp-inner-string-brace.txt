@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/str-interp-inner-string-brace.hcl: At 1:27: expected: IDENT | STRING | ASSIGN | LBRACE got: RBRACE
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/str-interp-inner-string-brace.hcl: At 1:27: expected: IDENT | STRING | ASSIGN | LBRACE got: RBRACE
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:27: expected: IDENT | STRING | ASSIGN | LBRACE got: RBRACE

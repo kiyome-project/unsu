@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/pos-syntax-and-unknown.hcl: At 2:14: Unknown token: 2:14 IDENT dc2
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/pos-syntax-and-unknown.hcl: At 2:14: Unknown token: 2:14 IDENT dc2
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 2:14: Unknown token: 2:14 IDENT dc2

@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/braces-position-second.hcl: 3:3: illegal char: '
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/braces-position-second.hcl: 3:3: illegal char: '
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: 3:3: illegal char: '

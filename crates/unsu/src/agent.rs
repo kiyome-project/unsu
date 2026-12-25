@@ -1,0 +1,1111 @@
+//! `unsu agent`: the flags, and a server from its start to its exit code (rulings M4d-Q105,
+//! Q106). Client agents come later.
+
+use std::fs::{self, Permissions};
+use std::io;
+use std::net::{IpAddr, SocketAddr};
+use std::os::unix::fs::PermissionsExt as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context as _, anyhow};
+use clap::ArgMatches;
+use clap::builder::{PathBufValueParser, StringValueParser, TypedValueParser as _};
+use kiyome_core::Env;
+use kiyome_gossip::TokioTransport;
+use kiyome_rpc::TokioNet;
+use tempfile::TempDir;
+use tokio::net::{TcpListener, UdpSocket};
+use tokio::runtime::{Handle, Runtime};
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::{mpsc, oneshot};
+use tracing::{error, info, warn};
+use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
+use unsu_config::{Config, ConfigError, Flags, Format, Loaded, Secret, Source, Sources, load};
+use unsu_server::{Bootstrap, GossipSockets, NodeOptions, ServerNode, StartError, start_warnings};
+
+use crate::logging::{self, Stderr};
+use crate::say;
+
+/// How long a `-dev` agent that ends at once waits for its tasks before it removes its directory
+/// (unsu value).
+const DEV_GRACE: Duration = Duration::from_secs(1);
+
+/// The kernel receive buffer asked for a gossip socket (gossip.md §8.7).
+const UDP_BUFFER: usize = 2 << 20;
+
+/// The agent flags of `fixtures/cli/golden/help-agent.stdout` that unsu does not have.
+const UNSUPPORTED: &[&str] = &[
+    "allow-write-http-from",
+    "alt-domain",
+    "auto-reload-config",
+    "check_output_max_size",
+    "default-query-time",
+    "disable-host-node-id",
+    "dns-port",
+    "domain",
+    "enable-local-script-checks",
+    "enable-script-checks",
+    "grpc-port",
+    "grpc-tls-port",
+    "http-port",
+    "https-port",
+    "join",
+    "join-wan",
+    "log-file",
+    "log-json",
+    "log-rotate-bytes",
+    "log-rotate-duration",
+    "log-rotate-max-files",
+    "max-query-time",
+    "non-voting-server",
+    "pid-file",
+    "primary-gateway",
+    "protocol",
+    "read-replica",
+    "recursor",
+    "retry-interval-wan",
+    "retry-join-wan",
+    "retry-max-wan",
+    "segment",
+    "serf-lan-allowed-cidrs",
+    "serf-wan-allowed-cidrs",
+    "syslog",
+    "token-dirs",
+    "ui-content-path",
+    "ui-dir",
+];
+
+/// The error `text` of a flag; for one of [`UNSUPPORTED`] one that says so (ruling M4d-Q105).
+pub(crate) fn unsupported(text: &str) -> String {
+    let name = text.strip_prefix(FLAG_NOT_DEFINED).map(str::trim);
+    match name.and_then(|n| n.strip_prefix('-')) {
+        Some(name) if UNSUPPORTED.contains(&name) => {
+            format!("flag -{name} is not supported by unsu yet")
+        }
+        _ => text.to_owned(),
+    }
+}
+
+fn format(v: &str) -> Result<Format, &'static str> {
+    match v {
+        "hcl" => Ok(Format::Hcl),
+        "json" => Ok(Format::Json),
+        _ => Err("must be 'hcl' or 'json'"),
+    }
+}
+
+/// The flags of cli.md §5.1 that unsu has. As with Go's `flag`, the last of a repeated one counts.
+#[derive(clap::Args)]
+#[command(args_override_self = true)]
+pub(crate) struct Args {
+    /// Run as a server
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    server: Option<bool>,
+    /// Run one development server on loopback, with a data directory in the temporary directory that
+    /// is removed at the end, but not after a kill (SIGKILL, SIGQUIT) or a crash
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    dev: Option<bool>,
+    /// A config file, JSON or HCL by its extension; repeatable
+    #[arg(long, value_name = "PATH", value_parser = PathBufValueParser::new().map(Source::File))]
+    config_file: Vec<Source>,
+    /// A directory of .json and .hcl config files, read in the order of their names; repeatable
+    #[arg(long, value_name = "PATH", value_parser = PathBufValueParser::new().map(Source::Dir))]
+    config_dir: Vec<Source>,
+    /// The format of all config files, whatever their extension: hcl or json
+    #[arg(long, value_name = "FORMAT", value_parser = format)]
+    config_format: Option<Format>,
+    /// A piece of HCL config, which counts over files and flags; repeatable
+    #[arg(long, value_name = "FRAGMENT", value_parser = StringValueParser::new().map(Source::Hcl))]
+    hcl: Vec<Source>,
+    /// Where the agent keeps its state
+    #[arg(long, value_name = "PATH")]
+    data_dir: Option<String>,
+    /// The name of this node, unique in the cluster; the hostname by default
+    #[arg(long, value_name = "NAME")]
+    node: Option<String>,
+    /// The ID of this node, a UUID; a random one that the data directory keeps by default
+    #[arg(long, value_name = "UUID")]
+    node_id: Option<String>,
+    /// Metadata of this node; repeatable
+    #[arg(long, value_name = "KEY:VALUE")]
+    node_meta: Vec<String>,
+    /// The datacenter of this node
+    #[arg(long, value_name = "NAME")]
+    datacenter: Option<String>,
+    /// Lead a new cluster alone
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    bootstrap: Option<bool>,
+    /// Form a cluster once this many servers are there
+    #[arg(long, value_name = "N")]
+    bootstrap_expect: Option<i64>,
+    /// The address of a server to join, tried until one answers; repeatable
+    #[arg(long, value_name = "ADDRESS")]
+    retry_join: Vec<String>,
+    /// The time between two attempts to join
+    #[arg(long, value_name = "DURATION")]
+    retry_interval: Option<String>,
+    /// The attempts to join before the agent gives up; 0 for no limit
+    #[arg(long, value_name = "N")]
+    retry_max: Option<i64>,
+    /// Rejoin the cluster after a leave; no effect yet
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    rejoin: Option<bool>,
+    /// The address the server and gossip ports listen on
+    #[arg(long, value_name = "ADDRESS")]
+    bind: Option<String>,
+    /// The address other agents reach this one at
+    #[arg(long, value_name = "ADDRESS")]
+    advertise: Option<String>,
+    /// The address servers of other datacenters reach this one at
+    #[arg(long, value_name = "ADDRESS")]
+    advertise_wan: Option<String>,
+    /// The address clients use this agent at; no effect yet
+    #[arg(long, value_name = "ADDRESS")]
+    client: Option<String>,
+    /// The port of the server RPC
+    #[arg(long, value_name = "PORT")]
+    server_port: Option<i64>,
+    /// The address of the LAN gossip
+    #[arg(long, value_name = "ADDRESS")]
+    serf_lan_bind: Option<String>,
+    /// The port of the LAN gossip
+    #[arg(long, value_name = "PORT")]
+    serf_lan_port: Option<i64>,
+    /// The address of the WAN gossip
+    #[arg(long, value_name = "ADDRESS")]
+    serf_wan_bind: Option<String>,
+    /// The port of the WAN gossip; -1 turns it off
+    #[arg(long, value_name = "PORT")]
+    serf_wan_port: Option<i64>,
+    /// The gossip key, base64; every user of this host can read a command line, so prefer a file
+    #[arg(long, value_name = "KEY", value_parser = StringValueParser::new().map(Secret::new))]
+    encrypt: Option<Secret>,
+    /// Keep the gossip keys in memory only
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    disable_keyring_file: Option<bool>,
+    /// The Raft protocol version; 3 is the only one
+    #[arg(long, value_name = "N")]
+    raft_protocol: Option<i64>,
+    /// Serve the web UI; no effect yet
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    ui: Option<bool>,
+    /// The least severe lines to log: trace, debug, info, warn or error
+    #[arg(long, value_name = "LEVEL")]
+    log_level: Option<String>,
+}
+
+impl Args {
+    /// What [`load`] reads; `given` is what the flags were parsed from, for their order.
+    pub(crate) fn sources(self, given: &ArgMatches) -> Sources {
+        let mut sources: Vec<(usize, Source)> = Vec::new();
+        for (id, values) in [
+            ("config_file", self.config_file),
+            ("config_dir", self.config_dir),
+            ("hcl", self.hcl),
+        ] {
+            sources.extend(given.indices_of(id).into_iter().flatten().zip(values));
+        }
+        sources.sort_by_key(|(at, _)| *at);
+        Sources {
+            sources: sources.into_iter().map(|(_, s)| s).collect(),
+            format: self.config_format,
+            flags: Flags {
+                dev: self.dev.unwrap_or(false),
+                server: self.server,
+                bootstrap: self.bootstrap,
+                bootstrap_expect: self.bootstrap_expect,
+                retry_join: self.retry_join,
+                retry_interval: self.retry_interval,
+                retry_max: self.retry_max,
+                data_dir: self.data_dir,
+                node: self.node,
+                node_id: self.node_id,
+                bind: self.bind,
+                advertise: self.advertise,
+                advertise_wan: self.advertise_wan,
+                serf_lan_bind: self.serf_lan_bind,
+                serf_wan_bind: self.serf_wan_bind,
+                serf_lan_port: self.serf_lan_port,
+                serf_wan_port: self.serf_wan_port,
+                server_port: self.server_port,
+                client: self.client,
+                datacenter: self.datacenter,
+                encrypt: self.encrypt,
+                disable_keyring_file: self.disable_keyring_file,
+                raft_protocol: self.raft_protocol,
+                ui: self.ui,
+                rejoin: self.rejoin,
+                node_meta: self.node_meta,
+                log_level: self.log_level,
+            },
+        }
+    }
+}
+
+/// A signal the agent handles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Signal {
+    /// SIGTERM.
+    Terminate,
+    /// SIGINT.
+    Interrupt,
+    /// SIGHUP.
+    Hangup,
+}
+
+/// Whether the agent leaves its cluster at `s` (config.md §9.9).
+fn leaves(cfg: &Config, s: Signal) -> bool {
+    match s {
+        Signal::Terminate => cfg.leave_on_terminate,
+        Signal::Interrupt => !cfg.skip_leave_on_interrupt,
+        Signal::Hangup => false,
+    }
+}
+
+/// Handles the signals from now on.
+fn signals() -> io::Result<mpsc::Receiver<Signal>> {
+    let (tx, rx) = mpsc::channel(8);
+    for (kind, s) in [
+        (SignalKind::terminate(), Signal::Terminate),
+        (SignalKind::interrupt(), Signal::Interrupt),
+        (SignalKind::hangup(), Signal::Hangup),
+    ] {
+        let (mut stream, tx) = (signal(kind)?, tx.clone());
+        tokio::spawn(
+            async move { while stream.recv().await.is_some() && tx.send(s).await.is_ok() {} },
+        );
+    }
+    Ok(rx)
+}
+
+/// The next signal that ends the agent. Without its handler a SIGHUP would, too.
+async fn ending(signals: &mut mpsc::Receiver<Signal>) -> Signal {
+    loop {
+        match signals.recv().await {
+            Some(Signal::Hangup) => {
+                warn!("SIGHUP: unsu cannot reload its config yet, nothing changes");
+            }
+            Some(s) => return s,
+            None => std::future::pending().await,
+        }
+    }
+}
+
+/// Why the agent does not start, as it is told without a log (config.md §9.8).
+fn refused(why: &str) -> String {
+    format!("==> {why}\n")
+}
+
+/// Runs the agent of `sources` until it ends.
+pub(crate) fn run(sources: Sources) -> ExitCode {
+    let err = match Stderr::new(io::stderr()) {
+        Ok(err) => err,
+        Err(e) => {
+            let _ = say(io::stderr(), &format!("==> cannot start a thread: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let ended = run_dev_or_server(sources, &err);
+    err.end(ended.as_ref().err().map(|e| refused(&format!("{e:#}"))));
+    ended.unwrap_or(ExitCode::FAILURE)
+}
+
+fn run_dev_or_server(sources: Sources, err: &Stderr) -> anyhow::Result<ExitCode> {
+    let rt = Runtime::new().context("cannot start the runtime")?;
+    let signals = {
+        let _in_rt = rt.enter();
+        signals().context("cannot handle signals")?
+    };
+    // Here and not in the start, which a signal can cut short.
+    let dev = sources.flags.dev.then(|| {
+        tempfile::Builder::new()
+            .prefix("unsu-dev-")
+            .permissions(Permissions::from_mode(0o700))
+            .tempdir()
+    });
+    let dev = dev
+        .transpose()
+        .context("cannot create the temporary directory of -dev")?;
+    let path = dev.as_ref().map(|d| d.path().to_owned());
+    let code = until_end(&rt, serve(sources, path, signals, err.clone()));
+    if let Some(dir) = dev {
+        remove(rt, dir).context("cannot remove the temporary directory of -dev")?;
+    } else {
+        // The process ends now. What a signal cut short must not see its runtime go before.
+        std::mem::forget(rt);
+    }
+    Ok(code)
+}
+
+/// Runs `agent` on `rt`. After a panic, which its hook has logged, the process ends in order too, so
+/// the log is written and the directory of `-dev` goes.
+fn until_end(rt: &Runtime, agent: impl Future<Output = ExitCode>) -> ExitCode {
+    catch_unwind(AssertUnwindSafe(|| rt.block_on(agent))).unwrap_or(ExitCode::FAILURE)
+}
+
+/// Removes `dir`, the directory of `-dev`, once the tasks of `rt` have ended, which can still write
+/// there, or after [`DEV_GRACE`].
+fn remove(rt: Runtime, dir: TempDir) -> io::Result<()> {
+    rt.shutdown_timeout(DEV_GRACE);
+    dir.close()
+}
+
+/// Starts the agent and runs it until it ends; `dev` is the data directory of `-dev`.
+async fn serve(
+    sources: Sources,
+    dev: Option<PathBuf>,
+    mut signals: mpsc::Receiver<Signal>,
+    err: Stderr,
+) -> ExitCode {
+    let (rt, is_dev) = (Handle::current(), dev.is_some());
+    let (starting, cut_short) = oneshot::channel::<()>();
+    // On a thread of its own: it reads the log and the snapshot in synchronous calls, and with one
+    // CPU no signal would arrive meanwhile (ruling M4d-Q106).
+    let mut start = tokio::task::spawn_blocking(move || {
+        rt.block_on(async {
+            tokio::select! {
+                agent = start(sources, dev, err) => agent,
+                _ = cut_short => None,
+            }
+        })
+    });
+    let agent = tokio::select! {
+        agent = &mut start => agent,
+        s = ending(&mut signals) => {
+            warn!(signal = ?s, "ending during the start");
+            drop(starting);
+            // Every write of a start is crash-safe, so only `-dev`, which removes them, waits.
+            if is_dev {
+                let _ = tokio::time::timeout(DEV_GRACE, start).await;
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    match agent {
+        Ok(Some(agent)) => agent.run_until(signals).await,
+        // The reason is on stderr; a panic's too.
+        Ok(None) | Err(_) => ExitCode::FAILURE,
+    }
+}
+
+/// Reads the config, begins the log and starts the agent; `None`, with the reason on stderr, when
+/// one of them fails.
+async fn start(sources: Sources, dev: Option<PathBuf>, err: Stderr) -> Option<Agent> {
+    let out = err.clone();
+    let ready = configure(&sources, dev).and_then(|loaded| {
+        logging::init(&loaded.config.log_level, move |line| out.push(line))?;
+        Ok((loaded, Env::system().map_err(|e| e.to_string())?))
+    });
+    drop(sources);
+    let (loaded, env) = ready
+        .map_err(|why| err.push(refused(&why).into_bytes()))
+        .ok()?;
+    let agent = Agent::start(loaded, env).await;
+    agent
+        .map_err(|e| error!("the agent does not start: {e}"))
+        .ok()
+}
+
+/// Loads the config, with `dev` for its data directory, and settles which address it advertises.
+///
+/// # Errors
+/// Why the agent cannot run with it.
+fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> {
+    let mut loaded = load(sources).map_err(|e| refusal(&e))?;
+    let config = &mut loaded.config;
+    if !config.server {
+        // unsu text
+        return Err(
+            "unsu has no client agents yet: run a server with -server (or server = true in a \
+             file), or a development server with -dev"
+                .to_owned(),
+        );
+    }
+    let private = unsu_sys::private_ipv4()
+        .map_err(|e| format!("cannot list the addresses of this host: {e}"))?;
+    unsu_config::resolve_advertise(config, &private).map_err(|e| refusal(&e))?;
+    if let Some(dev) = dev
+        && let Some(given) = config.data_dir.replace(dev)
+    {
+        // unsu text (ruling M4d-Q105)
+        loaded.warnings.push(format!(
+            "-dev keeps no data: the data directory {} is not used",
+            given.display()
+        ));
+    }
+    Ok(loaded)
+}
+
+/// `e` as the agent prints it: with its file, and in the wrapper of config.md §9.8 for an unknown
+/// key and of §3.1 for a wrong type (ruling M4c-Q35).
+fn refusal(e: &ConfigError) -> String {
+    match e {
+        ConfigError::Key { source_name, error } => match **error {
+            ConfigError::WrongType { .. } => format!(
+                "failed to parse {source_name}: decoding failed due to the following error(s):\n\n{error}"
+            ),
+            _ => format!("failed to parse {source_name}: 1 error occurred:\n\t* {error}\n\n"),
+        },
+        _ => e.to_string(),
+    }
+}
+
+/// Logs what the operator should know of a config, never a value of an ignored key.
+fn report(loaded: &Loaded) {
+    for warning in loaded
+        .warnings
+        .iter()
+        .chain(&start_warnings(&loaded.config))
+        .chain(&loaded.exposed)
+    {
+        warn!("{warning}");
+    }
+    if !loaded.ignored.is_empty() {
+        info!(
+            "config keys that have no effect in unsu yet: {}",
+            loaded.ignored.join(", ")
+        );
+    }
+    let dir = loaded.config.data_dir.as_deref();
+    let mode = dir
+        .and_then(|d| fs::metadata(d).ok())
+        .map(|m| m.permissions().mode() & 0o777);
+    if let (Some(dir), Some(mode)) = (dir, mode)
+        && mode & 0o077 != 0
+    {
+        warn!(
+            "other users can get into the data directory {} (mode {mode:04o}): give it mode 0700",
+            dir.display()
+        );
+    }
+}
+
+/// `ports.<key>` of `ip`.
+fn at(key: &str, ip: IpAddr, port: i32) -> anyhow::Result<SocketAddr> {
+    let port = u16::try_from(port).with_context(|| format!("ports.{key}: {port} is not a port"))?;
+    Ok(SocketAddr::new(ip, port))
+}
+
+async fn listen(key: &str, addr: SocketAddr) -> anyhow::Result<TcpListener> {
+    let bound = TcpListener::bind(addr).await;
+    bound.map_err(|e| anyhow!("ports.{key}: cannot listen on {addr} (TCP): {e}"))
+}
+
+/// The sockets of a gossip pool.
+async fn gossip(key: &str, addr: SocketAddr) -> anyhow::Result<(UdpSocket, TcpListener)> {
+    let udp = async {
+        let udp = UdpSocket::bind(addr).await?;
+        unsu_sys::receive_buffer(&udp, UDP_BUFFER)?;
+        Ok::<_, io::Error>(udp)
+    };
+    let udp = udp
+        .await
+        .map_err(|e| anyhow!("ports.{key}: cannot listen on {addr} (UDP): {e}"))?;
+    Ok((udp, listen(key, addr).await?))
+}
+
+/// `e`, with the data directory it is about where its text leaves that out.
+fn named(e: StartError, dir: Option<&Path>) -> anyhow::Error {
+    match (&e, dir) {
+        (
+            StartError::Io(_)
+            | StartError::Machine(_)
+            | StartError::Log(_)
+            | StartError::LogPurged(_)
+            | StartError::LogLost,
+            Some(dir),
+        ) => anyhow!("data directory {}: {e}", dir.display()),
+        _ => e.into(),
+    }
+}
+
+/// A running agent: a server.
+pub(crate) struct Agent {
+    config: Arc<Config>,
+    node: ServerNode<TokioTransport>,
+}
+
+impl Agent {
+    /// Listens on the server's ports, then starts it. An error leaves nothing running.
+    pub(crate) async fn start(loaded: Loaded, env: Env) -> anyhow::Result<Self> {
+        report(&loaded);
+        // Each client connection holds a file, and Raft and gossip need some, too.
+        if let Err(e) = unsu_sys::raise_open_files() {
+            warn!("cannot raise the soft limit of open files to the hard one: {e}");
+        }
+        let config = Arc::new(loaded.config);
+        let dir = config.data_dir.as_deref();
+        let mut opts = NodeOptions::from_config(Arc::clone(&config), &**env.ids())
+            .map_err(|e| named(e, dir))?;
+        if config.dev {
+            opts.server.bootstrap = Bootstrap::Single;
+        }
+        let ports = config.ports;
+        let rpc = at("server", config.bind_addr, ports.server)?;
+        let lan = config.serf_lan.unwrap_or(config.bind_addr);
+        let lan = at("serf_lan", lan, ports.serf_lan)?;
+        let listener = listen("server", rpc).await?;
+        let mut sockets = GossipSockets {
+            transport: TokioTransport,
+            lan: gossip("serf_lan", lan).await?,
+            wan: None,
+        };
+        let mut wan = None;
+        if opts.gossip.wan.is_some() {
+            let ip = config.serf_wan.unwrap_or(config.bind_addr);
+            let addr = wan.insert(at("serf_wan", ip, ports.serf_wan)?);
+            sockets.wan = Some(gossip("serf_wan", *addr).await?);
+        }
+        let (id, advertise) = (opts.server.node_id, opts.server.rpc_addr.clone());
+        let node = ServerNode::start(TokioNet, listener, sockets, opts, env)
+            .await
+            .map_err(|e| named(e, dir))?;
+        // Only now: the ID of a refused start can be wrong or freshly drawn, and the refusals send
+        // the operator to this line for the right one (ruling M4d-Q104).
+        info!(
+            version = env!("CARGO_PKG_VERSION"),
+            node_id = %uuid::Uuid::from_u128(id),
+            node_name = config.node_name,
+            datacenter = config.datacenter,
+            data_dir = %dir.unwrap_or(Path::new("")).display(),
+            %advertise,
+            %rpc,
+            serf_lan = %lan,
+            serf_wan = %wan.map_or_else(|| "off".to_owned(), |a| a.to_string()),
+            "unsu server started"
+        );
+        Ok(Self { config, node })
+    }
+
+    /// Runs until a signal or [`ServerNode::fatal`] ends the agent, then stops the server in order;
+    /// its exit code (config.md §9.9; ruling M4d-Q106). A second signal cuts the stop short.
+    pub(crate) async fn run_until(self, mut signals: mpsc::Receiver<Signal>) -> ExitCode {
+        let mut fatal = self.node.fatal();
+        let leave = tokio::select! {
+            s = ending(&mut signals) => {
+                let leave = leaves(&self.config, s);
+                info!(signal = ?s, leaving = if leave { "yes" } else { "no" }, "stopping");
+                leave
+            }
+            _ = fatal.wait_for(Option::is_some) => false,
+        };
+        tokio::select! {
+            () = self.node.shutdown(leave) => {}
+            s = ending(&mut signals) => {
+                warn!(signal = ?s, "ending at once, before the server has stopped");
+                return ExitCode::FAILURE;
+            }
+        }
+        if let Some(reason) = fatal.borrow().as_deref() {
+            // It can quote a peer.
+            error!("the agent had to end: {reason:?}");
+            return ExitCode::FAILURE;
+        }
+        if leave {
+            // Whether it is out of the cluster, `ServerNode::shutdown` says.
+            info!("the server has stopped after a leave");
+            ExitCode::SUCCESS
+        } else {
+            info!("the server has stopped without a leave");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::ffi::OsString;
+
+    use clap::CommandFactory as _;
+
+    use super::*;
+    use crate::logging::captured::Log;
+    use crate::{Cli, Command, parse, support};
+
+    /// Shows one setting.
+    type Shown = fn(&Config) -> String;
+
+    /// What `unsu agent <args>` loads.
+    fn sources(args: &[&str]) -> Sources {
+        let args = ["unsu", "agent"].iter().chain(args);
+        let Ok((cli, given)) = parse(args.map(OsString::from).collect()) else {
+            panic!("refused");
+        };
+        let Command::Agent(args) = cli.command else {
+            panic!("another command");
+        };
+        args.sources(given.subcommand_matches("agent").unwrap())
+    }
+
+    fn config(args: &[&str]) -> Config {
+        load(&sources(args)).unwrap().config
+    }
+
+    // req: CLI-002
+    #[test]
+    fn leave_follows_the_two_settings() {
+        // config.md §9.9: signal, leave_on_terminate, skip_leave_on_interrupt, leaves.
+        for (s, on_term, skip_int, want) in [
+            (Signal::Terminate, false, true, false),
+            (Signal::Terminate, false, false, false),
+            (Signal::Terminate, true, true, true),
+            (Signal::Terminate, true, false, true),
+            (Signal::Interrupt, false, true, false),
+            (Signal::Interrupt, false, false, true),
+            (Signal::Interrupt, true, true, false),
+            (Signal::Interrupt, true, false, true),
+        ] {
+            let hcl =
+                format!("leave_on_terminate = {on_term}\nskip_leave_on_interrupt = {skip_int}");
+            let cfg = config(&["-dev", "-hcl", &hcl]);
+            assert_eq!(leaves(&cfg, s), want, "{s:?} {hcl}");
+        }
+        let cfg = config(&["-dev", "-hcl", "skip_leave_on_interrupt = false"]);
+        assert!(!leaves(&cfg, Signal::Hangup));
+        // The defaults of a server (config.md §9.2).
+        let cfg = config(&["-dev"]);
+        assert!(!leaves(&cfg, Signal::Terminate));
+        assert!(!leaves(&cfg, Signal::Interrupt));
+    }
+
+    // req: CLI-002
+    #[test]
+    #[allow(clippy::too_many_lines)] // a table
+    fn every_flag_reaches_the_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = |name: &str| tmp.path().join(name).display().to_string();
+        let (hcl, sub, odd) = (path("a.hcl"), path("conf.d"), path("noext"));
+        fs::create_dir(&sub).unwrap();
+        for file in [&hcl, &format!("{sub}/b.hcl"), &odd] {
+            fs::write(file, "node_name = \"from-file\"\n").unwrap();
+        }
+        let id = "00000000-0000-4000-8000-000000000001";
+        let key = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=";
+        let on = "true";
+        // cli.md §5.1: the flag, its value, the flags it needs, what shows it, and how.
+        let rows: &[(&str, &str, &[&str], Shown, &str)] = &[
+            ("server", on, &[], |c| c.server.to_string(), on),
+            ("dev", on, &[], |c| c.dev.to_string(), on),
+            (
+                "config-file",
+                &hcl,
+                &[],
+                |c| c.node_name.clone(),
+                "from-file",
+            ),
+            (
+                "config-dir",
+                &sub,
+                &[],
+                |c| c.node_name.clone(),
+                "from-file",
+            ),
+            (
+                "config-format",
+                "hcl",
+                &["-config-file", &odd],
+                |c| c.node_name.clone(),
+                "from-file",
+            ),
+            (
+                "hcl",
+                "node_name = \"n9\"",
+                &[],
+                |c| c.node_name.clone(),
+                "n9",
+            ),
+            (
+                "data-dir",
+                "/d",
+                &[],
+                |c| c.data_dir.as_ref().unwrap().display().to_string(),
+                "/d",
+            ),
+            ("node", "n1", &[], |c| c.node_name.clone(), "n1"),
+            ("node-id", id, &[], |c| c.node_id.clone().unwrap(), id),
+            (
+                "node-meta",
+                "k:v:w",
+                &[],
+                |c| format!("{:?}", c.node_meta),
+                "{\"k\": \"v:w\"}",
+            ),
+            ("datacenter", "dc7", &[], |c| c.datacenter.clone(), "dc7"),
+            (
+                "bootstrap",
+                on,
+                &["-server"],
+                |c| c.bootstrap.to_string(),
+                on,
+            ),
+            (
+                "bootstrap-expect",
+                "3",
+                &["-server"],
+                |c| c.bootstrap_expect.to_string(),
+                "3",
+            ),
+            (
+                "retry-join",
+                "192.0.2.1",
+                &[],
+                |c| c.retry_join.join(","),
+                "192.0.2.1",
+            ),
+            (
+                "retry-interval",
+                "7s",
+                &[],
+                |c| format!("{:?}", c.retry_interval),
+                "7s",
+            ),
+            ("retry-max", "4", &[], |c| c.retry_max.to_string(), "4"),
+            ("rejoin", on, &[], |c| c.rejoin_after_leave.to_string(), on),
+            (
+                "bind",
+                "127.0.0.2",
+                &[],
+                |c| c.bind_addr.to_string(),
+                "127.0.0.2",
+            ),
+            (
+                "advertise",
+                "192.0.2.2",
+                &[],
+                |c| c.advertise_addr.unwrap().to_string(),
+                "192.0.2.2",
+            ),
+            (
+                "advertise-wan",
+                "192.0.2.3",
+                &[],
+                |c| c.advertise_addr_wan.unwrap().to_string(),
+                "192.0.2.3",
+            ),
+            (
+                "client",
+                "127.0.0.3",
+                &[],
+                |c| format!("{:?}", c.client_addr),
+                "[127.0.0.3]",
+            ),
+            (
+                "server-port",
+                "1001",
+                &[],
+                |c| c.ports.server.to_string(),
+                "1001",
+            ),
+            (
+                "serf-lan-bind",
+                "127.0.0.4",
+                &[],
+                |c| c.serf_lan.unwrap().to_string(),
+                "127.0.0.4",
+            ),
+            (
+                "serf-lan-port",
+                "1002",
+                &[],
+                |c| c.ports.serf_lan.to_string(),
+                "1002",
+            ),
+            (
+                "serf-wan-bind",
+                "127.0.0.5",
+                &[],
+                |c| c.serf_wan.unwrap().to_string(),
+                "127.0.0.5",
+            ),
+            (
+                "serf-wan-port",
+                "-1",
+                &[],
+                |c| c.ports.serf_wan.to_string(),
+                "-1",
+            ),
+            (
+                "encrypt",
+                key,
+                &[],
+                |c| c.encrypt.as_ref().unwrap().expose().to_owned(),
+                key,
+            ),
+            (
+                "disable-keyring-file",
+                on,
+                &[],
+                |c| c.disable_keyring_file.to_string(),
+                on,
+            ),
+            ("ui", on, &[], |c| c.ui.to_string(), on),
+            ("log-level", "warn", &[], |c| c.log_level.clone(), "warn"),
+        ];
+        for (name, value, needs, shown, want) in rows {
+            let spaced = if *value == on {
+                vec![format!("-{name}")]
+            } else {
+                vec![format!("-{name}"), (*value).to_owned()]
+            };
+            for flag in [
+                spaced,
+                vec![format!("-{name}={value}")],
+                vec![format!("--{name}={value}")],
+            ] {
+                let mut args = vec!["-data-dir=/x"];
+                args.extend(*needs);
+                args.extend(flag.iter().map(String::as_str));
+                assert_eq!(shown(&config(&args)), *want, "{args:?}");
+            }
+        }
+        fs::write(&odd, "{\"node_name\": \"from-json\"}").unwrap();
+        let args = ["-data-dir=/x", "-config-format=json", "-config-file", &odd];
+        assert_eq!(config(&args).node_name, "from-json");
+        // 3 is the only version, and the default.
+        for args in [
+            &["-raft-protocol", "2"][..],
+            &["-raft-protocol=2"],
+            &["--raft-protocol=2"],
+        ] {
+            let e = load(&sources(&[&["-data-dir=/x"], args].concat())).unwrap_err();
+            assert!(e.to_string().starts_with("raft_protocol version 2"), "{e}");
+        }
+
+        let mut cmd = Cli::command();
+        cmd.build();
+        let agent = cmd.find_subcommand("agent").unwrap();
+        let known: BTreeSet<&str> = agent
+            .get_arguments()
+            .filter_map(clap::Arg::get_long)
+            .collect();
+        let tested = rows
+            .iter()
+            .map(|r| r.0)
+            .chain(["raft-protocol", "help"])
+            .collect();
+        assert_eq!(known, tested);
+    }
+
+    // req: CLI-002
+    #[test]
+    fn sources_keep_their_order_and_the_last_of_a_repeated_flag_counts() {
+        let given = sources(&[
+            "-hcl=a",
+            "-config-dir",
+            "b",
+            "-node=n1",
+            "-config-file=c",
+            "-hcl",
+            "d",
+            "-node",
+            "n2",
+            "-config-dir=e",
+            "-retry-join=x",
+            "-ui",
+            "-retry-join=y",
+            "-ui=false",
+        ]);
+        assert_eq!(
+            format!("{:?}", given.sources),
+            r#"[Hcl(<1 bytes>), Dir("b"), File("c"), Hcl(<1 bytes>), Dir("e")]"#
+        );
+        assert!(matches!(&given.sources[3], Source::Hcl(text) if text == "d"));
+        assert_eq!(given.flags.node.as_deref(), Some("n2"));
+        assert_eq!(given.flags.ui, Some(false));
+        assert_eq!(given.flags.retry_join, ["x", "y"]);
+    }
+
+    // req: AGT-001, SEC-004
+    #[test]
+    fn load_warnings_are_logged_at_start() {
+        let hcl = "log_json = true\nprimary_datacenter = \"a-value\"\n\
+                   acl {\n  tokens {\n    default = \"a-value\"\n  }\n}\n\
+                   bind_addr = \"192.0.2.1\"";
+        let mut loaded = load(&sources(&["-server", "-data-dir=/x", "-hcl", hcl])).unwrap();
+        assert_eq!(loaded.ignored.len(), 3, "{:?}", loaded.ignored);
+        loaded.warnings = vec!["the first".into(), "the second".into()];
+        let log = Log::of("info", || report(&loaded));
+        let lines = |level: &str, text: &str| {
+            let found = |l: &&str| l.contains(&format!(" {level} ")) && l.contains(text);
+            log.lines().filter(found).count()
+        };
+        for text in [
+            "the first",
+            "the second",
+            "without tls.internal_rpc.verify_incoming",
+        ] {
+            assert_eq!(lines("WARN", text), 1, "{text}: {log}");
+        }
+        assert_eq!(log.matches(" INFO ").count(), 1, "{log}");
+        assert_eq!(lines("INFO", &loaded.ignored.join(", ")), 1, "{log}");
+        assert!(!log.contains("a-value"), "{log}");
+    }
+
+    // req: SEC-004
+    #[test]
+    fn the_dev_directory_goes_after_the_tasks_that_write_there() {
+        let (rt, dir) = (Runtime::new().unwrap(), tempfile::tempdir().unwrap());
+        let path = dir.path().to_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let raft = path.join("raft");
+        rt.spawn_blocking(move || {
+            tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = fs::create_dir_all(raft);
+            tx.send(()).unwrap();
+        });
+        rx.recv().unwrap();
+        remove(rt, dir).unwrap();
+        rx.recv().unwrap();
+        assert!(!path.exists());
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_panic_of_the_main_thread_ends_with_exit_1() {
+        let rt = Runtime::new().unwrap();
+        assert_eq!(
+            until_end(&rt, async { ExitCode::SUCCESS }),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            until_end(&rt, async { panic!("on purpose") }),
+            ExitCode::FAILURE
+        );
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_key_that_others_can_read_is_warned_about() {
+        const KEY: &str = "dW5zdS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDAwMDE=";
+        let tmp = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: &str, mode| {
+            let path = tmp.path().join(name);
+            fs::write(&path, text).unwrap();
+            fs::set_permissions(&path, Permissions::from_mode(mode)).unwrap();
+            path.display().to_string()
+        };
+        let encrypt = format!("encrypt = \"{KEY}\"");
+        let sub = tmp.path().join("conf.d");
+        fs::create_dir(&sub).unwrap();
+        let open = file("open.hcl", &encrypt, 0o604);
+        // Read by a group on purpose, or without a key.
+        let group = file("group.hcl", &encrypt, 0o640);
+        let other = file("other.hcl", "log_level = \"warn\"", 0o644);
+        let listed = file(
+            "conf.d/a.json",
+            &format!("{{\"Encrypt\": \"{KEY}\"}}"),
+            0o644,
+        );
+        let (tls_open, tls_own) = (file("open.pem", "", 0o644), file("own.pem", "", 0o600));
+        let tls =
+            |key: &str| format!("tls {{\n  internal_rpc {{\n    key_file = \"{key}\"\n  }}\n}}");
+        let (tls_open_hcl, tls_own_hcl) = (tls(&tls_open), tls(&tls_own));
+        let sub = sub.display().to_string();
+        let line = "command line";
+        // The flags, and what each line names.
+        let rows: &[(&[&str], &[&str])] = &[
+            (&[], &[]),
+            (&["-encrypt", KEY], &[line]),
+            (&["-hcl", &encrypt], &[line]),
+            // One line, however often it is there.
+            (&["-hcl", &encrypt, "-encrypt", KEY], &[line]),
+            (&["-config-file", &open], &[&open]),
+            (&["-config-file", &group, "-config-file", &other], &[]),
+            (
+                &["-config-file", &open, "-config-dir", &sub, "-encrypt", KEY],
+                &[&open, &listed, line],
+            ),
+            (&["-hcl", &tls_open_hcl], &[&tls_open]),
+            (&["-hcl", &tls_own_hcl], &[]),
+        ];
+        for (args, want) in rows {
+            let args = [&["-server", "-data-dir=/x", "-bind=127.0.0.1"], *args].concat();
+            let loaded = load(&sources(&args)).unwrap();
+            let log = Log::of("info", || report(&loaded));
+            let warned: Vec<&str> = log.lines().filter(|l| l.contains(" WARN ")).collect();
+            assert_eq!(warned.len(), want.len(), "{args:?}: {log}");
+            for (l, want) in warned.iter().zip(*want) {
+                assert!(l.contains(want), "{l}");
+                assert!(l.contains("every user of this host"), "{l}");
+            }
+            assert!(!log.contains(&KEY[..40]), "{log}");
+        }
+    }
+
+    // req: AGT-001
+    #[test]
+    fn the_config_gets_its_advertise_address_from_the_interfaces() {
+        // No socket is opened. Which addresses this host has differs.
+        let args = ["-server", "-data-dir=/x", "-bind=0.0.0.0"];
+        let mut want = config(&args);
+        let private = unsu_sys::private_ipv4().unwrap();
+        let resolved = unsu_config::resolve_advertise(&mut want, &private);
+        match (configure(&sources(&args), None), resolved) {
+            (Ok(got), Ok(())) => {
+                assert!(want.advertise_addr.is_some());
+                assert_eq!(got.config.advertise_addr, want.advertise_addr);
+            }
+            (Err(got), Err(e)) => assert_eq!(got, e.to_string()),
+            (got, want) => panic!("{got:?} {want:?}"),
+        }
+    }
+
+    /// A development agent on loopback, with data in `dir`.
+    async fn dev(dir: &Path, hcl: &str) -> Agent {
+        for _ in 0..20 {
+            let ports = ["server", "serf-lan", "serf-wan"]
+                .map(|name| format!("-{name}-port={}", support::port()));
+            let mut args: Vec<&str> = ports.iter().map(String::as_str).collect();
+            args.extend(["-dev", "-hcl", hcl]);
+            let loaded = configure(&sources(&args), Some(dir.to_owned())).unwrap();
+            match Agent::start(loaded, Env::system().unwrap()).await {
+                Ok(agent) => return agent,
+                Err(e) if e.to_string().contains("Address already in use") => {}
+                Err(e) => panic!("{e}"),
+            }
+        }
+        panic!("no free port");
+    }
+
+    // req: RFT-004, FSM-2
+    #[tokio::test(flavor = "multi_thread")]
+    async fn halted_agent_exits_1() {
+        const BOUND: Duration = Duration::from_secs(60);
+        for leaving in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let agent = dev(tmp.path(), "leave_on_terminate = true").await;
+            let (server, steps) = (agent.node.server().clone(), agent.node.shutdown_log());
+            let mut leads = server.leadership();
+            let led = tokio::time::timeout(BOUND, leads.wait_for(Option::is_some)).await;
+            drop(led.unwrap().unwrap());
+            let (tx, rx) = mpsc::channel(1);
+            let ended = tokio::spawn(agent.run_until(rx));
+            if leaving {
+                tx.send(Signal::Terminate).await.unwrap();
+                let begun = async {
+                    while steps.lock().unwrap().is_empty() {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                };
+                tokio::time::timeout(BOUND, begun).await.unwrap();
+            }
+            // Without its senders the agent waits for what else can end it.
+            drop(tx);
+            // Type 127 without the ignore flag is unknown: FSM-2 halts.
+            assert!(server.propose(vec![0x7f, 0x80]).await.is_err());
+            assert!(server.halted().is_some());
+            assert!(!ended.is_finished());
+            drop(server);
+            let code = tokio::time::timeout(BOUND, ended).await.unwrap().unwrap();
+            assert_eq!(code, ExitCode::FAILURE, "leaving: {leaving}");
+            let left = steps.lock().unwrap().iter().any(|s| s == "leave");
+            assert_eq!(left, leaving);
+        }
+    }
+}

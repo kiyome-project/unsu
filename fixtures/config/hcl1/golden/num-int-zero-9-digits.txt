@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/num-int-zero-9-digits.hcl: At 1:26: illegal octal number
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/num-int-zero-9-digits.hcl: At 1:26: illegal octal number
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 1:26: illegal octal number

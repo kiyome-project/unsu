@@ -1,0 +1,3 @@
+syslog_facility = <<
+a
+

@@ -283,8 +283,8 @@ async fn revoke(clock: &dyn Clock, t: Held) {
 /// quiet follower's last contact stays at about `every` (at most 100 ms) below the 200 ms
 /// autopilot threshold, while openraft's own heartbeat, which is also each `AppendEntries`
 /// deadline, stays `N × 100 ms` (M4c-Q13, Q29). It skips while a leadership transfer holds
-/// heartbeats paused (M4c-Q139): openraft's trigger ignores that pause. A trigger error, Raft
-/// stopped or failed, ends it with one line.
+/// heartbeats paused (M4c-Q139), and for good once this server leaves (M4d-Q107): openraft's
+/// trigger ignores both. A trigger error, Raft stopped or failed, ends it with one line.
 async fn contact_ticker(
     server: Server,
     clock: Arc<dyn Clock>,
@@ -292,7 +292,7 @@ async fn contact_ticker(
     stop: CancellationToken,
 ) {
     while stop.run_until_cancelled(clock.sleep(every)).await.is_some() {
-        if server.heartbeats_paused() {
+        if server.heartbeats_paused() || server.defers(true) {
             continue;
         }
         let trigger = server.0.raft.trigger();
@@ -627,8 +627,7 @@ mod tests {
             start!("reconciler", |s| s
                 .propose_own(crate::support::register("n1")));
             start!("add", |s| s.add_nonvoter(8, "192.0.2.8:8300".into()));
-            start!("readdress", |s| s
-                .readdress_learner(7, "192.0.2.9:8300".into()));
+            start!("readdress", |s| s.readdress(7, "192.0.2.9:8300".into()));
             start!("promote", |s| s.promote(BTreeMap::new));
             start!("remove", |s| s.remove_server(9));
             tokio::time::sleep(Duration::from_secs(8)).await;

@@ -1,0 +1,13 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+HTTPResponseHeaders = absent
+HTTPResponseHeaders.a = "x\n"
+HTTPResponseHeaders.b = "y"
+## agent, -hcl
+running
+HTTPResponseHeaders = absent
+HTTPResponseHeaders.a = "x\n"
+HTTPResponseHeaders.b = "y"

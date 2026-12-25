@@ -4,10 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write as _};
-use std::net::SocketAddr;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::net::{IpAddr, SocketAddr};
+use std::os::unix::fs::{
+    DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
+};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -16,7 +18,7 @@ use kiyome_raft::durable;
 use kiyome_raft::log_store::{RedbLogStore, StoreError};
 use kiyome_raft::network::StreamNetworkFactory;
 use kiyome_raft::openraft::error::{
-    ChangeMembershipError, ClientWriteError, InitializeError, RaftError,
+    ChangeMembershipError, ClientWriteError, Fatal, InitializeError, RaftError,
 };
 use kiyome_raft::openraft::raft::ClientWriteResponse;
 use kiyome_raft::openraft::storage::RaftLogStorage as _;
@@ -42,13 +44,14 @@ use unsu_structs::go::quote;
 use crate::coordinates::Pending;
 use crate::endpoints::Transfers;
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
-use crate::group::{GroupFile, UNSET, is_voter};
+use crate::gossip::keyring_file;
+use crate::group::{GroupFile, Joining, UNSET, is_voter};
 use crate::health::HealthState;
-use crate::listen::{IpSlots, Serving, WriteSlots, listener_config};
+use crate::listen::{IpSlots, Serving, WriteSlots, listener_config, log_reports};
 use crate::propose::ProposeError;
 use crate::raft::{
     APPLY_RESTORE_LIMITS, HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig,
-    UNSU_RAFT_FRAME, has_pair, sync_dir,
+    UNSU_RAFT_FRAME, has_pair, logged, sync_dir,
 };
 use crate::session_ttl::SessionTimers;
 
@@ -72,8 +75,6 @@ pub struct ServerOptions {
     pub config: Arc<Config>,
     /// The openraft node ID, the `u128` of the node UUID (ruling M4c-Q16, M4-Q8).
     pub node_id: u128,
-    /// Whether `node_id` is new, so [`Server::start`] writes it to `data_dir/node-id`.
-    pub new_node_id: bool,
     /// The RPC address other servers and clients reach this server at.
     pub rpc_addr: String,
     /// How a new log is initialised.
@@ -91,6 +92,9 @@ pub struct ServerOptions {
     /// install is held to (ruling M4d-Q77). Lowered only by tests.
     #[doc(hidden)]
     pub snapshot_limits: RestoreLimits,
+    /// Whether it runs in a node with a LAN pool, which it looks at before it joins a group
+    /// ([`Server::may_join`]).
+    pub(crate) pooled: bool,
 }
 
 /// What to do with a server whose Raft data is lost; the crate docs explain it.
@@ -110,7 +114,9 @@ pub enum StartError {
     #[error("data_dir is not set")]
     NoDataDir,
     /// The node ID in the config or in `data_dir/node-id` is not a UUID, or another start wrote
-    /// that file after this one had drawn its own ID.
+    /// that file after this one had drawn its own ID; or there is Raft data of another node ID
+    /// than the config's, or of one that neither the config nor that file names (ruling
+    /// M4d-Q104).
     // unsu text
     #[error("node ID: {0}")]
     NodeId(String),
@@ -184,9 +190,9 @@ pub enum StartError {
 
 impl ServerOptions {
     /// The options of `cfg`: the node ID from `node_id`, else from `data_dir/node-id`, else a
-    /// new one from `ids`, which [`Server::start`] writes there (mode 0600, ruling M4c-Q16);
-    /// nothing in `data_dir` changes here. The RPC address from `advertise_addr` (else
-    /// `bind_addr`) and `ports.server`; [`Bootstrap::Single`] for
+    /// new one from `ids`; [`Server::start`] writes it there (mode 0600, rulings M4c-Q16,
+    /// M4d-Q104), and nothing in `data_dir` changes here. The RPC address from
+    /// `advertise_addr` (else `bind_addr`) and `ports.server`; [`Bootstrap::Single`] for
     /// `bootstrap = true`; and `propose_timeout` from `performance.rpc_hold_timeout`
     /// (ruling M4c-Q30).
     ///
@@ -203,11 +209,9 @@ impl ServerOptions {
             None => ("bind_addr", cfg.bind_addr),
         };
         // ruling: M4c-Q50: the address goes into the Raft membership for good.
-        if ip.is_unspecified() {
-            // unsu text
-            return Err(StartError::Advertise(format!(
-                "{key} {ip} is unspecified: set advertise_addr to the address other servers reach this one at"
-            )));
+        if ip.to_canonical().is_unspecified() {
+            let e = ConfigError::Unspecified { key, ip };
+            return Err(StartError::Advertise(e.to_string()));
         }
         let t = &cfg.tls.internal_rpc;
         // Before `rpc_tls`, which refuses a half pair in its own words.
@@ -215,11 +219,17 @@ impl ServerOptions {
             refuse_verify_without_material(t)?;
         }
         let tls = rpc_tls(&cfg)?;
-        let known = node_id(cfg.node_id.as_deref(), data_dir)?;
+        let known = match &cfg.node_id {
+            Some(id) => Some(
+                parse_node_id(id)
+                    .map_err(|e| StartError::NodeId(format!("node_id: {id:?}: {e}")))?,
+            ),
+            None => stored_node_id(data_dir)?,
+        };
         Ok(Self {
             node_id: known.unwrap_or_else(|| ids.generate().as_u128()),
-            new_node_id: known.is_none(),
-            rpc_addr: SocketAddr::new(ip, port).to_string(),
+            // As gossip announces it, so that both name this server the same way.
+            rpc_addr: SocketAddr::new(ip.to_canonical(), port).to_string(),
             bootstrap: if cfg.bootstrap {
                 Bootstrap::Single
             } else {
@@ -230,6 +240,7 @@ impl ServerOptions {
             propose_timeout: cfg.performance.rpc_hold_timeout,
             blocking_reply_budget: BLOCKING_REPLY_BUDGET,
             snapshot_limits: APPLY_RESTORE_LIMITS,
+            pooled: false,
             config: cfg,
         })
     }
@@ -294,6 +305,66 @@ fn refuse_acls(cfg: &Config) -> Result<(), StartError> {
     )))
 }
 
+/// What the operator of a server with `cfg` should know at its start: which of its RPC and gossip
+/// ports any host can use (WIRE-006, SEC-002; the accepted risks in the crate docs), and which
+/// gossip pool does not listen where it is announced.
+#[must_use]
+pub fn start_warnings(cfg: &Config) -> Vec<String> {
+    let mut all = Vec::new();
+    if !cfg.server {
+        return all;
+    }
+    let open = |ip: IpAddr| !ip.to_canonical().is_loopback();
+    let rpc = &cfg.tls.internal_rpc;
+    if open(cfg.bind_addr) && !(rpc.verify_incoming && rpc.verify_server_hostname) {
+        let who = if rpc.verify_incoming {
+            "any host with a certificate of the CA, a client agent's too, can act as a server"
+        } else {
+            "any host that reaches it can read and change all data"
+        };
+        // unsu text
+        all.push(format!(
+            "the RPC port listens on {} without tls.internal_rpc.verify_incoming and \
+             tls.internal_rpc.verify_server_hostname both set: {who}",
+            cfg.bind_addr
+        ));
+    }
+    let wan = ("WAN", cfg.serf_wan, cfg.advertise_addr_wan, "remote");
+    let wan = (cfg.ports.serf_wan > 0).then_some(wan);
+    for (pool, ip, to, stem) in [Some(("LAN", cfg.serf_lan, None, "local")), wan]
+        .into_iter()
+        .flatten()
+    {
+        let ip = ip.unwrap_or(cfg.bind_addr);
+        // What Consul announces then is not recorded.
+        let to = to.or(cfg.advertise_addr).unwrap_or(cfg.bind_addr);
+        if !ip.is_unspecified() && ip.to_canonical() != to.to_canonical() {
+            // unsu text
+            all.push(format!(
+                "the {pool} gossip pool listens on {ip} only, but is announced at {to}: unless \
+                 something passes packets on from there (NAT), the other agents cannot reach it"
+            ));
+        }
+        // A file that cannot be looked for refuses the start, so it needs no warning.
+        let file = || keyring_file(cfg, stem).is_some_and(|f| f.try_exists().unwrap_or(true));
+        let why = if cfg.encrypt.is_none() && !file() {
+            "without a gossip key (encrypt)"
+        } else if !cfg.encrypt_verify_incoming {
+            "with encrypt_verify_incoming = false, so it takes plaintext"
+        } else {
+            continue;
+        };
+        if open(ip) {
+            // unsu text
+            all.push(format!(
+                "the {pool} gossip port listens on {ip} {why}: any host that reaches it can join \
+                 the pool, as a server too"
+            ));
+        }
+    }
+    all
+}
+
 /// Refuses options the server must not run with, whoever built them.
 fn refuse(opts: &ServerOptions) -> Result<(), StartError> {
     refuse_acls(&opts.config)?;
@@ -304,64 +375,181 @@ fn refuse(opts: &ServerOptions) -> Result<(), StartError> {
     Ok(())
 }
 
-/// The node ID of `configured`, else of the `node-id` file in `data_dir`, if there is one.
-fn node_id(configured: Option<&str>, data_dir: &Path) -> Result<Option<u128>, StartError> {
-    let parse = |text: &str| {
-        uuid::Uuid::parse_str(text.trim())
-            .map(|u| Some(u.as_u128()))
-            .map_err(|e| StartError::NodeId(format!("{text:?}: {e}")))
-    };
-    if let Some(id) = configured {
-        return parse(id);
-    }
-    // ruling: M4c-Q16.
-    match fs::read_to_string(data_dir.join("node-id")) {
-        Ok(text) => parse(&text),
+fn parse_node_id(text: &str) -> Result<u128, uuid::Error> {
+    uuid::Uuid::parse_str(text.trim()).map(|u| u.as_u128())
+}
+
+/// The refusal of a start whose node ID and data do not go together: `why`, what to do `first`,
+/// and where the ID this server had is found: not in the lines of a start whose ID was wrong or
+/// freshly drawn. It never advises to delete the data (ruling M4d-Q104, amended).
+fn node_id_refusal(why: &str, first: &str) -> StartError {
+    // unsu text
+    StartError::NodeId(format!(
+        "{why}. {first}. The ID this server had is in the log lines of the last start after which \
+         it had a leader, not of a refused start and not of one that logged that its node ID could \
+         not be checked, and in the catalog of the other servers. Keep the data directory, it can \
+         hold the only copy of the cluster's data. Move it away only when the other servers have a \
+         leader and this one is out of the cluster (operator raft remove-peer), and take bootstrap \
+         or bootstrap_expect = 1 out of its config before it starts empty"
+    ))
+}
+
+/// The node ID in the `node-id` file in `data_dir`, if there is one (ruling M4c-Q16).
+fn stored_node_id(data_dir: &Path) -> Result<Option<u128>, StartError> {
+    let file = data_dir.join("node-id");
+    match fs::read(&file) {
+        Ok(bytes) => match parse_node_id(&String::from_utf8_lossy(&bytes)) {
+            Ok(id) => Ok(Some(id)),
+            Err(e) => Err(node_id_refusal(
+                &format!("the file {} holds no node ID ({e})", file.display()),
+                "Write the ID this server had into the file, do not delete it",
+            )),
+        },
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
 }
 
-/// Writes the node ID of `opts`, if it is a new one, to the `node-id` file in `data_dir`, whose
-/// lock the caller holds; the caller syncs `data_dir` before Raft uses the ID.
-fn keep_node_id(data_dir: &Path, opts: &ServerOptions) -> Result<(), StartError> {
-    if !opts.new_node_id {
-        return Ok(());
-    }
+/// Makes the `node-id` file in `data_dir`, whose lock the caller holds, name the node ID of
+/// `opts`; the caller syncs `data_dir` before Raft uses the ID. `raft_data`: whether the Raft log
+/// holds anything.
+///
+/// # Errors
+/// [`StartError::NodeId`], with nothing changed, when that would put old Raft data under a new
+/// node ID (ruling M4d-Q104), or when another start wrote the file meanwhile.
+fn keep_node_id(data_dir: &Path, opts: &ServerOptions, raft_data: bool) -> Result<(), StartError> {
+    let configured = opts.config.node_id.is_some();
     let file = data_dir.join("node-id");
-    // Another start wrote it since this one looked: its ID is the one in the log.
-    if file.try_exists()? {
-        // unsu text
-        return Err(StartError::NodeId(
-            "another start has written the node-id file meanwhile: start again".to_owned(),
-        ));
+    let own = uuid::Uuid::from_u128(opts.node_id);
+    // unsu texts
+    match stored_node_id(data_dir) {
+        Ok(Some(id)) if id == opts.node_id => return Ok(()),
+        // Whatever the file holds: nothing depends on it.
+        _ if configured && !raft_data => {}
+        Ok(Some(id)) if configured => {
+            let id = uuid::Uuid::from_u128(id);
+            return Err(node_id_refusal(
+                &format!(
+                    "node_id {own} is configured, but the file {} says {id}, and there is Raft \
+                     data, which belongs to the ID this server had",
+                    file.display()
+                ),
+                &format!(
+                    "Set node_id to {id}; change the file only if a WARN said that its ID could \
+                     not be checked"
+                ),
+            ));
+        }
+        Ok(Some(_)) => {
+            return Err(StartError::NodeId(
+                "another start has written the node-id file meanwhile: start again".to_owned(),
+            ));
+        }
+        Ok(None) if raft_data && !configured => {
+            return Err(node_id_refusal(
+                &format!(
+                    "there is Raft data, but the file {} is missing and no node_id is configured",
+                    file.display()
+                ),
+                "Set node_id to the ID this server had",
+            ));
+        }
+        Ok(None) => {}
+        Err(e) => return Err(e),
     }
-    let text = uuid::Uuid::from_u128(opts.node_id).to_string();
-    Ok(write_aside(&file, text.as_bytes())?)
+    write_aside(&file, own.to_string().as_bytes())?;
+    if raft_data {
+        tracing::warn!(
+            "node ID {own} written to {}, which was missing; it could not be checked against the \
+             Raft data. With a wrong ID this server is not the one its log and the other servers \
+             know, and may never have a leader: then correct it in node_id and in that file",
+            file.display()
+        );
+    }
+    Ok(())
 }
 
-/// Writes `bytes` to `file` (mode 0600) aside, as `<file>.tmp`, and renames it, so a crash never
-/// leaves a short file; the caller syncs the directory.
+/// Writes `bytes` to `file` (mode 0600) aside, as a new `<file>.tmp` (never an existing file or a
+/// symlink), and renames it, so a crash never leaves a short file; the caller syncs the directory.
+/// On an error the temporary file is removed.
 pub(crate) fn write_aside(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    let tmp = file.with_extension("tmp");
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    fs::rename(&tmp, file)
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = Path::new(&tmp);
+    let create = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(tmp)
+    };
+    // A stale temporary file (or a symlink) is removed once: `mode` applies only on creation,
+    // and `create_new` never follows a symlink.
+    let mut f = match create() {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            fs::remove_file(tmp)?;
+            create()?
+        }
+        other => other?,
+    };
+    let written = f
+        .write_all(bytes)
+        .and_then(|()| f.sync_all())
+        .and_then(|()| fs::rename(tmp, file));
+    if written.is_err() {
+        // Best effort: the error that matters is the write's.
+        let _ = fs::remove_file(tmp);
+    }
+    written
 }
 
 /// Creates `dir` and its missing parents with mode 0700: the Raft log holds user archives, CA
-/// key included, as the snapshot files do (SEC-004, final review M6). An existing one is kept.
+/// key included, as the snapshot files do (SEC-004, final review M6). An existing `dir` is
+/// tightened to that mode; a symlink is refused, so no mode change reaches its target. One of
+/// another user gets a WARN.
 pub(crate) fn private_dir(dir: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
+    let made = fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(dir)
+        .create(dir);
+    // Also for a link to nothing, which `create` calls a file that exists.
+    if fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        // unsu text
+        return Err(io::Error::other(format!(
+            "{} is a symlink: make it a directory owned by this user",
+            dir.display()
+        )));
+    }
+    made.map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", dir.display())))?;
+    let meta = fs::symlink_metadata(dir)?;
+    if meta.permissions().mode() & 0o077 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
+            // unsu text
+            io::Error::new(
+                e.kind(),
+                format!("{}: cannot set mode 0700: {e}", dir.display()),
+            )
+        })?;
+    }
+    // The owner of this directory is the user of this process.
+    let me = fs::metadata("/proc/self").map(|m| m.uid());
+    if let Some(warning) = me.ok().and_then(|me| of_another(dir, meta.uid(), me)) {
+        tracing::warn!("{warning}");
+    }
+    Ok(())
+}
+
+/// What to say of `dir`, a directory of the user ID `owner`, when this process runs as `me`. No
+/// refusal: root can read both, so a server that moved to another service user would not start.
+fn of_another(dir: &Path, owner: u32, me: u32) -> Option<String> {
+    // unsu text
+    (owner != me).then(|| {
+        format!(
+            "{} belongs to user {owner}, and this server runs as user {me}: user {owner} can read \
+             the server's data there; change its owner",
+            dir.display()
+        )
+    })
 }
 
 /// The dialer of outgoing Raft connections.
@@ -411,7 +599,7 @@ pub(crate) struct Inner {
     pub(crate) machine: Machine,
     /// The Raft group ID (ruling M4d-Q94).
     pub(crate) group: GroupFile,
-    halt: HaltCell,
+    pub(crate) halt: HaltCell,
     pub(crate) clock: Arc<dyn Clock>,
     /// The jitter of blocking reads (ruling M4c-Q58, ARC-7).
     pub(crate) rng: Arc<dyn Rng>,
@@ -455,9 +643,13 @@ pub(crate) struct Inner {
     /// The members that show another group's ID, and since when without a break
     /// ([`Server::groups`]).
     pub(crate) strangers: Mutex<BTreeMap<String, Duration>>,
+    /// With [`ServerOptions::pooled`]: what [`Server::may_join`] looks at.
+    pub(crate) joining: Option<Joining>,
     /// The leadership transfer that holds heartbeats paused, if one runs (rulings M4c-Q139,
     /// M4d-Q87).
     pub(crate) transfers: watch::Sender<Transfers>,
+    /// Set for good when this server begins to hand over because it leaves (ruling M4d-Q107).
+    pub(crate) leaving: AtomicBool,
     /// The `:authority` of the latest gRPC calls served here, for the tests.
     pub(crate) grpc_authorities: Mutex<Vec<String>>,
     /// Permits for `TransferLeader` relays to the leader (ruling M4c-Q147).
@@ -474,6 +666,8 @@ pub(crate) struct Inner {
     /// Asks the `autopilot` subsystem to prune the dead learners at once, no voter; coalescing
     /// (rulings M4d-Q57, Q72 (b)).
     pub(crate) autopilot_kick: Notify,
+    /// Asks the `reconciler` subsystem for a full reconcile at once; coalescing.
+    pub(crate) reconcile_kick: Notify,
     leadership: watch::Receiver<Option<u64>>,
     /// Cancelled by `shutdown` and `Drop`: stops the listener and detached forwarded reads.
     pub(crate) stop: CancellationToken,
@@ -501,12 +695,13 @@ impl Server {
     ///
     /// # Errors
     /// [`StartError`] when the data directory, the log, the snapshots or the group ID
-    /// (`data_dir/raft/group`) cannot be opened, another
-    /// start gave the directory its node ID meanwhile ([`StartError::NodeId`]), the
+    /// (`data_dir/raft/group`) cannot be opened, the Raft data belongs to another node ID or
+    /// another start gave the directory its own meanwhile ([`StartError::NodeId`]), the
     /// log is purged beyond the snapshots ([`StartError::LogPurged`]) or lost
     /// ([`StartError::LogLost`]), openraft refuses to
     /// start or to initialise, the config turns ACLs on ([`StartError::Acl`]), or the config
     /// sets a TLS verify flag and `opts.tls` is `None` ([`StartError::TlsMaterial`]).
+    #[allow(clippy::too_many_lines, reason = "one step after the other")]
     pub async fn start<N: Net>(
         net: N,
         listener: N::Listener,
@@ -523,8 +718,9 @@ impl Server {
         let raft_dir = data_dir.join("raft");
         // First: its file lock keeps a second process from changing the running server's files.
         let mut log = open_log(&raft_dir)?;
-        let group = open_group(&mut log, &raft_dir, &opts.bootstrap).await?;
-        keep_node_id(data_dir, &opts)?;
+        // Before `Machine::open`, whose refusal can send the operator to another version of unsu:
+        // that one must not start under a wrong node ID.
+        let group = open_group(&mut log, data_dir, &opts).await?;
         let halt = HaltCell::default();
         let machine = Machine::open(
             &raft_dir.join("snapshots"),
@@ -579,7 +775,9 @@ impl Server {
             raft_started,
             health: Mutex::default(),
             strangers: Mutex::default(),
+            joining: opts.pooled.then(Joining::default),
             transfers: watch::Sender::default(),
+            leaving: AtomicBool::new(false),
             grpc_authorities: Mutex::default(),
             grpc_relays: Arc::new(Semaphore::new(crate::grpc_conn::RELAYS_MAX)),
             session_timers: SessionTimers::default(),
@@ -587,6 +785,7 @@ impl Server {
             coordinates: Arc::default(),
             membership_lock: tokio::sync::Mutex::new(()),
             autopilot_kick: Notify::new(),
+            reconcile_kick: Notify::new(),
             rpc_addr: opts.rpc_addr.clone(),
             blocking_ips: IpSlots::default(),
             detached: Arc::new(Semaphore::new(crate::endpoints::DETACHED_MAX)),
@@ -614,7 +813,7 @@ impl Server {
             Arc::new(dispatch_table()),
             listener_config(&cfg, opts.tls.as_ref()),
             serving,
-            |report| tracing::debug!(?report, "RPC connection"),
+            log_reports(),
             server.0.stop.clone(),
         );
         *server.listener() = Some(tokio::spawn(listening));
@@ -934,7 +1133,11 @@ impl Drop for Inner {
             }
             requests.close();
             requests.wait().await;
-            let _ = raft.shutdown().await;
+            // openraft warns of a second shutdown. Not `stop`: a `shutdown` dropped halfway has
+            // set that, and Raft still runs.
+            if raft.metrics().borrow().running_state.is_ok() {
+                let _ = raft.shutdown().await;
+            }
         });
     }
 }
@@ -948,39 +1151,49 @@ impl Drop for Inner {
 fn open_log(raft_dir: &Path) -> Result<RedbLogStore<TypeConfig>, StartError> {
     let log = raft_dir.join("raft.redb");
     // The ID first: another process may be starting here, and it creates the log first.
-    if raft_dir.join("group").try_exists()? && !log.try_exists()? {
+    let there = |file: &Path| {
+        // As `private_dir` names it.
+        let named = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", raft_dir.display()));
+        file.try_exists().map_err(named)
+    };
+    if there(&raft_dir.join("group"))? && !there(&log)? {
         return Err(StartError::LogLost);
     }
     private_dir(raft_dir)?;
     Ok(RedbLogStore::open(log)?)
 }
 
-/// The Raft group ID that the log goes with: unknown beside a log that holds nothing, so no vote,
-/// no entry and no purge mark.
+/// The Raft group ID that the log in `data_dir` goes with: unknown beside a log that holds nothing,
+/// so no vote, no entry and no purge mark. Keeps the node ID of `opts` ([`keep_node_id`]), whose
+/// data that is.
 ///
 /// # Errors
 /// [`StartError::LogLost`] when there is a snapshot pair beside it (ruling M4d-Q113):
 /// Raft saves its vote before it installs a snapshot, and its log before it builds one, so only
 /// a lost log leaves that. Also when there is a group ID (ruling M4d-Q95), except for
 /// [`Bootstrap::Single`]: a founder that died before it initialised Raft leaves one, and draws
-/// another. Called before anything there is changed. Also when the group file cannot be read.
+/// another. Called before anything there is changed. Then those of [`keep_node_id`]; also when the
+/// group file cannot be read.
 async fn open_group(
     log: &mut RedbLogStore<TypeConfig>,
-    raft_dir: &Path,
-    bootstrap: &Bootstrap,
+    data_dir: &Path,
+    opts: &ServerOptions,
 ) -> Result<GroupFile, StartError> {
+    let raft_dir = data_dir.join("raft");
     let raft_error = |e: StorageError<u128>| StartError::Raft(e.to_string());
     let vote = log.read_vote().await.map_err(raft_error)?;
     // Its last log ID is the purge mark when the log is empty.
     let state = log.get_log_state().await.map_err(raft_error)?;
     if vote.unwrap_or_default() != Vote::default() || state.last_log_id.is_some() {
-        return GroupFile::open(raft_dir);
+        keep_node_id(data_dir, opts, true)?;
+        return GroupFile::open(&raft_dir);
     }
-    let named = *bootstrap != Bootstrap::Single && raft_dir.join("group").try_exists()?;
+    let named = opts.bootstrap != Bootstrap::Single && raft_dir.join("group").try_exists()?;
     if named || has_pair(&raft_dir.join("snapshots"))? {
         return Err(StartError::LogLost);
     }
-    Ok(GroupFile::unknown(raft_dir))
+    keep_node_id(data_dir, opts, false)?;
+    Ok(GroupFile::unknown(&raft_dir))
 }
 
 /// Initialises an empty log with the members of `opts.bootstrap` (ruling M4c-Q17).
@@ -1026,7 +1239,7 @@ async fn is_initialized(raft: &Raft<TypeConfig>) -> Result<bool, StartError> {
 }
 
 /// The leadership signal of [`Server::leadership`], following `raft`'s metrics until Raft
-/// stops or the machine halts (ruling M4d-Q16); then `None`.
+/// stops or the machine halts (ruling M4d-Q16); then `None`. Logs each new leader meanwhile.
 fn leadership(
     raft: &Raft<TypeConfig>,
     mut halted: watch::Receiver<bool>,
@@ -1034,8 +1247,13 @@ fn leadership(
     let (tx, rx) = watch::channel(None);
     let mut metrics = raft.metrics();
     tokio::spawn(async move {
+        let mut known = None;
         while !*halted.borrow() {
-            let now = leading(&metrics.borrow_and_update());
+            let now = {
+                let m = metrics.borrow_and_update();
+                log_leader(&m, &mut known);
+                leading(&m)
+            };
             tx.send_if_modified(|was| std::mem::replace(was, now) != now);
             tokio::select! {
                 changed = metrics.changed() => if changed.is_err() { break },
@@ -1046,6 +1264,19 @@ fn leadership(
         tx.send_replace(None);
     });
     rx
+}
+
+/// Logs the leader of `m`, once its address is known, when it is another one than `known`, the last
+/// that was logged. After a start that can be the leader of the saved vote, who may be gone.
+fn log_leader(m: &RaftMetrics<u128, BasicNode>, known: &mut Option<u128>) {
+    let members = m.membership_config.membership();
+    if let Some(id) = m.current_leader.filter(|id| Some(*id) != *known)
+        && let Some(node) = members.get_node(&id)
+    {
+        *known = Some(id);
+        // unsu text
+        tracing::info!(leader = %uuid::Uuid::from_u128(id), address = ?logged(&node.addr), "new Raft leader");
+    }
 }
 
 /// `LastContact` of `Status.RaftStats` (`rpc.md` §9.19): `0` on the leader, `never` before any
@@ -1180,32 +1411,76 @@ impl Server {
         .await
     }
 
-    /// Sets learner `id`'s address to `addr` in place with `SetNodes`: no removal, the voters
-    /// unchanged (ruling M4d-Q44 (c)). openraft warns that `SetNodes` on a voter can split the
-    /// cluster, so a voter is refused. `SetNodes` adds or replaces: a node that is no member
-    /// would be added back, so one is refused too. Both checks run under the membership lock,
-    /// so no promotion or removal of unsu's own comes between them and the change (ruling
-    /// M4d-Q61).
+    /// Whether another Raft member than `id` has address `addr`.
+    pub(crate) fn address_taken(&self, id: u128, addr: &str) -> bool {
+        let nodes = self.nodes().1;
+        nodes
+            .iter()
+            .any(|(other, n)| *other != id && n.addr == addr)
+    }
+
+    /// The address the Raft configuration has this server at, if that is not the one it
+    /// advertises.
+    pub(crate) fn elsewhere(&self) -> Option<String> {
+        let (me, mut nodes) = self.nodes();
+        let old = nodes.remove(&me)?.addr;
+        (old != self.0.rpc_addr).then_some(old)
+    }
+
+    /// Logs an ERROR when the Raft configuration has this server at another address than the one
+    /// it advertises (ruling M4d-Q124). No refusal: one moved server mostly heals ([`Self::elsewhere`]).
     ///
     /// # Errors
-    /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] for a voter or a node that is
-    /// no member.
-    pub(crate) async fn readdress_learner(
-        &self,
-        id: u128,
-        addr: String,
-    ) -> Result<(), MembershipError> {
+    /// [`StartError::Raft`] when Raft stopped.
+    pub(crate) async fn log_other_address(&self) -> Result<(), StartError> {
+        let me = self.0.raft.metrics().borrow().id;
+        // Not the metrics: they are empty until Raft's first round.
+        let old = self.0.raft.with_raft_state(move |st| {
+            let members = st.membership_state.effective().membership();
+            members.get_node(&me).map(|n| n.addr.clone())
+        });
+        let old = old.await.map_err(|e| StartError::Raft(e.to_string()))?;
+        if let Some(old) = old.filter(|old| *old != self.0.rpc_addr) {
+            // unsu text
+            tracing::error!(
+                old = ?logged(&old),
+                new = %self.0.rpc_addr,
+                "the Raft configuration has this server at another address than the one it \
+                 advertises. That is put right if it is the only server, or if it moved alone \
+                 and the others are a quorum without it. Otherwise no leader may be elected: \
+                 then start each moved server at its old address, and let one at a time leave \
+                 before it moves"
+            );
+        }
+        Ok(())
+    }
+
+    /// Sets the address of `id`, a learner or this server itself, to `addr` in place with
+    /// `SetNodes`: no removal, the voters unchanged (rulings M4d-Q44 (c), Q124). openraft warns
+    /// that `SetNodes` on a voter can split the cluster, so another voter is refused; this server
+    /// knows its own address, and a leader's vote goes over no network. `SetNodes` adds or
+    /// replaces: a node that is no member would be added back, so one is refused too. The checks
+    /// run under the membership lock, so no promotion or removal of unsu's own comes between them
+    /// and the change (ruling M4d-Q61). A joint membership stays joint.
+    ///
+    /// # Errors
+    /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] for another voter, a node that
+    /// is no member, or an address that another member has.
+    pub(crate) async fn readdress(&self, id: u128, addr: String) -> Result<(), MembershipError> {
         let raft = self.0.raft.clone();
         self.change(|| {
             let (member, voter) = self.membership_of(id);
             // unsu text
-            if voter {
+            if voter && (id != self.nodes().0 || addr != self.0.rpc_addr) {
                 return Err(MembershipError::Refused("a voter's address is not changed"));
             }
             if !member {
                 return Err(MembershipError::Refused(
                     "not a member of the Raft configuration",
                 ));
+            }
+            if self.address_taken(id, &addr) {
+                return Err(MembershipError::Refused(ADDRESS_TAKEN));
             }
             let nodes = BTreeMap::from([(id, BasicNode::new(addr))]);
             Ok(Some(async move {
@@ -1218,28 +1493,48 @@ impl Server {
 
     /// Finishes a joint membership a lost leader left behind (ruling M4c-Q109's uniform step):
     /// one change that adds no voter takes it to its new voters, and drops the removed ones as
-    /// [`Server::remove_server`] does. A uniform membership is not changed.
+    /// [`Server::remove_server`] does. A uniform membership is not changed. A server that it
+    /// drops may have come back since, so every member is reconciled at once.
     ///
     /// # Errors
     /// As [`Server::add_nonvoter`].
     pub(crate) async fn finish_joint(&self) -> Result<(), MembershipError> {
-        let joint = || {
+        let sets = || {
             let metrics = self.0.raft.metrics();
             let m = metrics.borrow();
-            m.membership_config.membership().get_joint_config().len() > 1
+            m.membership_config.membership().get_joint_config().clone()
         };
+        let joint = || sets().len() > 1;
         // The usual case does not wait for the lock.
         if !joint() {
             return Ok(());
         }
         let raft = self.0.raft.clone();
+        let mut open = None;
         self.change(|| {
-            Ok(joint().then_some(async move {
+            open = Some(sets()).filter(|sets| sets.len() > 1);
+            Ok(open.is_some().then_some(async move {
                 raft.change_membership(ChangeMembers::AddVoterIds(BTreeSet::new()), false)
                     .await
             }))
         })
-        .await
+        .await?;
+        if let Some([old, new]) = open.as_deref() {
+            let names = |a: &BTreeSet<u128>, b| {
+                let ids = a
+                    .difference(b)
+                    .map(|id| uuid::Uuid::from_u128(*id).to_string());
+                ids.collect::<Vec<_>>().join(", ")
+            };
+            // unsu text
+            tracing::info!(
+                added = names(new, old),
+                removed = names(old, new),
+                "finished a change of the Raft voters that an earlier leader had begun"
+            );
+            self.0.reconcile_kick.notify_one();
+        }
+        Ok(())
     }
 
     /// Whether `id` is a member, and a voter, of the membership now.
@@ -1249,6 +1544,47 @@ impl Server {
         let membership = m.membership_config.membership();
         let voter = membership.voter_ids().any(|v| v == id);
         (membership.get_node(&id).is_some(), voter)
+    }
+
+    /// Waits for at most `performance.leave_drain_time` until this server, which has left the
+    /// gossip pools, is out of the membership, and serves Raft meanwhile: with two servers its
+    /// vote commits its removal (ruling M4d-Q107). Whether it is out; the entry that removes it
+    /// may never reach it. While it leads nobody removes it, so that ends the wait.
+    pub(crate) async fn removed(&self) -> bool {
+        let wait = self.0.config.performance.leave_drain_time;
+        self.wait_for(tokio::time::Instant::now() + wait, |m| {
+            let member = m.membership_config.membership().get_node(&m.id).is_some();
+            (!member || m.state == ServerState::Leader).then_some(!member)
+        })
+        .await
+        .unwrap_or(false)
+    }
+
+    /// Says what the operator has to know when [`Server::removed`] was false: a leader stops
+    /// sending to a server that it has removed, but the entry often does not reach that server.
+    pub(crate) fn log_unseen_removal(&self) {
+        let (leads, alone) = {
+            let m = self.0.raft.metrics();
+            let m = m.borrow();
+            let mut voters = m.membership_config.membership().voter_ids();
+            (m.state == ServerState::Leader, voters.all(|v| v == m.id))
+        };
+        if alone {
+            return; // Nobody could remove it.
+        }
+        let late = 4 * raft_timings(&self.0.config).0.heartbeat_ms;
+        // unsu texts
+        if leads || self.contact_age() < Duration::from_millis(late) {
+            tracing::warn!(
+                "this server has left, but is probably still in the Raft configuration: ask \
+                 another server (operator raft list-peers) before its data is deleted"
+            );
+        } else {
+            tracing::info!(
+                "this server cannot tell whether it is out of the Raft configuration: ask another \
+                 server (operator raft list-peers) before its data is deleted"
+            );
+        }
     }
 
     /// The membership lock (ruling M4d-Q61), for the tests.
@@ -1328,6 +1664,8 @@ impl Server {
 /// What a membership change answers.
 type ChangeResult = Result<ClientWriteResponse<TypeConfig>, ChangeRaftError>;
 
+/// Why a member is not added or moved (rulings M4d-Q44, Q124). unsu text
+pub(crate) const ADDRESS_TAKEN: &str = "another Raft member has its address";
 /// unsu text: a change is in progress, in openraft or under the membership lock.
 const IN_PROGRESS: &str = "a Raft configuration change is in progress; try again";
 /// openraft's answer to a membership change.
@@ -1346,14 +1684,25 @@ fn membership_refusal(e: &ChangeMembershipError<u128>) -> &'static str {
     }
 }
 
+/// Why the Raft of `metrics` stopped, or `None` while it runs.
+pub(crate) fn stopped(
+    metrics: &watch::Receiver<RaftMetrics<u128, BasicNode>>,
+) -> Option<Fatal<u128>> {
+    // A core that panics says nothing, but its sender is gone.
+    let gone = metrics.has_changed().is_err();
+    let ended = metrics.borrow().running_state.clone().err();
+    ended.or_else(|| gone.then_some(Fatal::Panicked))
+}
+
 impl Endpoints for Server {
     fn call(
         &self,
         request: Request,
         body: Body,
         peer: SocketAddr,
+        forwarded: bool,
     ) -> impl Future<Output = ChargedReply> + Send {
-        self.handle(request, body, peer)
+        self.handle(request, body, peer, forwarded)
     }
 
     fn takes(&self, to: &Target) -> bool {
@@ -1377,6 +1726,118 @@ mod tests {
         Cluster, Opts, PORT, addr, config, env, heal, install, isolate, kv_set, read_all, sim,
         wait_until,
     };
+
+    fn mode(path: &Path) -> u32 {
+        fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_file_is_written_aside_without_following_a_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let elsewhere = tmp.path().join("elsewhere");
+        fs::write(&elsewhere, "untouched").unwrap();
+        for name in ["node-id", "group"] {
+            let file = tmp.path().join(name);
+            let aside = tmp.path().join(format!("{name}.tmp"));
+            std::os::unix::fs::symlink(&elsewhere, &aside).unwrap();
+            write_aside(&file, b"first").unwrap();
+            assert_eq!(fs::read(&elsewhere).unwrap(), b"untouched");
+            assert!(!file.is_symlink());
+            // Left by a crash, with a mode of its own.
+            fs::write(&aside, "stale").unwrap();
+            fs::set_permissions(&aside, fs::Permissions::from_mode(0o644)).unwrap();
+            write_aside(&file, b"second").unwrap();
+            assert_eq!(fs::read(&file).unwrap(), b"second");
+            assert_eq!(mode(&file), 0o600);
+            assert!(!aside.exists());
+        }
+    }
+
+    // req: SEC-004
+    #[test]
+    fn a_directory_of_another_user_is_warned_about() {
+        let dir = Path::new("/d/raft");
+        for (owner, me, warned) in [(0, 0, false), (7, 7, false), (7, 0, true), (0, 7, true)] {
+            let text = of_another(dir, owner, me);
+            assert_eq!(text.is_some(), warned, "{owner} {me}");
+            let want = format!("/d/raft belongs to user {owner}, ");
+            assert!(text.is_none_or(|t| t.starts_with(&want)));
+        }
+    }
+
+    // req: SEC-004
+    #[test]
+    fn an_existing_raft_directory_is_tightened() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [raft, target, link] = ["raft", "target", "link"].map(|n| tmp.path().join(n));
+        for dir in [&raft, &target] {
+            fs::create_dir(dir).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        drop(open_log(&raft).unwrap());
+        assert_eq!(mode(&raft), 0o700);
+        // As for `serf/`: no mode change reaches the target of a link.
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let e = open_log(&link).err().unwrap();
+        assert!(e.to_string().contains("is a symlink"), "{e}");
+        assert_eq!(mode(&target), 0o755);
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    }
+
+    // req: RFT-001
+    #[test]
+    fn a_leader_is_logged_once_until_another_leads() {
+        let nodes = |ids: &[u128]| {
+            let nodes = ids.iter().map(|&i| (i, BasicNode::new(format!("s{i}"))));
+            let nodes: BTreeMap<_, _> = nodes.collect();
+            let voters = nodes.keys().copied().collect();
+            StoredMembership::new(None, Membership::new(vec![voters], nodes))
+        };
+        let logs = crate::support::capture::Logs::default();
+        let seen = logs.clone();
+        tracing::subscriber::with_default(logs, || {
+            let mut known = None;
+            // The leader and the members, and whether that is a line.
+            for (leader, members, line) in [
+                (None, &[1, 2][..], false),
+                // Its address comes with the log.
+                (Some(1), &[], false),
+                (Some(1), &[1, 2], true),
+                (Some(1), &[1, 2, 3], false),
+                (None, &[1, 2], false),
+                (Some(1), &[1, 2], false),
+                (Some(2), &[1, 2], true),
+                (Some(1), &[1, 2], true),
+            ] {
+                let before = seen.lines().len();
+                let mut m = RaftMetrics::new_initial(9);
+                m.current_leader = leader;
+                m.membership_config = Arc::new(nodes(members));
+                log_leader(&m, &mut known);
+                let new = seen.lines().split_off(before);
+                assert_eq!(new.len(), usize::from(line), "{leader:?} {members:?}");
+                if let (Some(l), Some(id)) = (new.first(), leader) {
+                    let id = uuid::Uuid::from_u128(id);
+                    assert!(l.contains(&format!("leader={id}")), "{l}");
+                    assert!(l.contains(&format!("address=\"s{}\"", id.as_u128())), "{l}");
+                }
+            }
+        });
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_raft_directory_that_is_none_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [file, around] = ["file", "around"].map(|n| tmp.path().join(n));
+        fs::write(&file, "").unwrap();
+        std::os::unix::fs::symlink(&around, &around).unwrap();
+        for raft in [file, around] {
+            let e = open_log(&raft).err().unwrap().to_string();
+            assert!(e.contains(&format!("{}", raft.display())), "{e}");
+        }
+    }
 
     // req: RFT-003, FSM-3
     #[test]
@@ -1812,7 +2273,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
             let readdress = tokio::spawn({
                 let s = s.clone();
-                async move { s.readdress_learner(id, "192.0.2.9:8300".into()).await }
+                async move { s.readdress(id, "192.0.2.9:8300".into()).await }
             });
             tokio::time::sleep(Duration::from_secs(1)).await;
             assert!(!promote.is_finished() && !readdress.is_finished());

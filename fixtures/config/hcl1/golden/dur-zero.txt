@@ -1,0 +1,15 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/dur-zero.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'session_ttl_min' expected type 'string', got unconvertible type 'int'
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/dur-zero.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'session_ttl_min' expected type 'string', got unconvertible type 'int'
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: decoding failed due to the following error(s):
+stderr:
+stderr: 'session_ttl_min' expected type 'string', got unconvertible type 'int'

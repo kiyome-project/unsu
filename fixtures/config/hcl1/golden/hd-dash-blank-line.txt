@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+Logging.SyslogFacility = "    a\n\n    b\n"
+## agent, -hcl
+exit 1
+stderr: ==> failed to parse flags-0.hcl: At 5:8: heredoc not terminated

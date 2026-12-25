@@ -1,0 +1,9 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+ConfigEntryBootstrap = [{"Hash": 16751146771618528062, "Kind": "service-defaults", "Name": "a", "Protocol": "tcp"}, {"Hash": 16804622553151987331, "Kind": "service-defaults", "Name": "b", "Protocol": "tcp"}]
+## agent, -hcl
+running
+ConfigEntryBootstrap = [{"Hash": 16751146771618528062, "Kind": "service-defaults", "Name": "a", "Protocol": "tcp"}, {"Hash": 16804622553151987331, "Kind": "service-defaults", "Name": "b", "Protocol": "tcp"}]

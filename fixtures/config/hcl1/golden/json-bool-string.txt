@@ -1,0 +1,10 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-bool-string.json: decoding failed due to the following error(s):
+stderr:
+stderr: 'leave_on_terminate' expected type 'bool', got unconvertible type 'string'
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-bool-string.json: decoding failed due to the following error(s):
+stderr:
+stderr: 'leave_on_terminate' expected type 'bool', got unconvertible type 'string'

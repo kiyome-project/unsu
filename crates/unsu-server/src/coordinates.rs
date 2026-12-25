@@ -15,7 +15,7 @@ use unsu_state::node_key;
 use unsu_structs::Coordinate;
 
 use crate::endpoints::{batch_entry, batch_slices};
-use crate::raft::MAX_ENTRY;
+use crate::raft::{MAX_ENTRY, logged};
 use crate::{ProposeError, Server};
 
 /// Coordinates per `CoordinateBatchUpdate` entry (`server.md` §10).
@@ -183,7 +183,7 @@ pub(crate) async fn run(
                     }
                     Err(error) => {
                         // unsu text
-                        warn!(%error, nodes = slice.len(), "coordinate batch update failed");
+                        warn!(error = ?logged(&error.to_string()), nodes = slice.len(), "coordinate batch update failed");
                     }
                 },
             }
@@ -358,7 +358,8 @@ mod tests {
                     self.release.notified().await;
                     Ok(())
                 } else {
-                    Err(ProposeError::Timeout)
+                    // The reason of a halt can quote what a peer sent.
+                    Err(ProposeError::Halted("a\nforged".to_owned()))
                 }
             })
         }
@@ -413,6 +414,8 @@ mod tests {
         until(|| held.entries.lock().unwrap().len() == 5).await;
         let failed = |l: &String| l.contains("coordinate batch update failed");
         assert_eq!(logs.lines().iter().filter(|l| failed(l)).count(), 4);
+        let escaped = |l: &String| !failed(l) || l.contains(r"halted: a\nforged");
+        assert!(logs.lines().iter().all(escaped), "{:?}", logs.lines());
         // Re-armed after the flush: the next one takes n999.
         until(|| clock.pending_sleepers() == 1).await;
         clock.advance(PERIOD);

@@ -1,0 +1,9 @@
+## validate
+exit 1
+stderr: Config validation failed: datacenter cannot be empty
+## agent, file
+exit 1
+stderr: ==> datacenter cannot be empty
+## agent, -hcl
+exit 1
+stderr: ==> datacenter cannot be empty

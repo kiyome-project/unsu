@@ -62,9 +62,16 @@ fn record(l: Lens) -> RegisterRequest {
     }
 }
 
+/// The least of ten measurements, all equal but for what other threads allocate meanwhile: `dhat`
+/// counts every thread, and libtest's main thread allocates while the test starts.
+fn measure(l: Lens, again: bool) -> (u64, u64) {
+    let all = (0..10).map(|_| measure_once(l, again));
+    all.min().unwrap()
+}
+
 /// The bytes `register` allocates for `record(l)`, after that same record if `again`, and the
 /// count.
-fn measure(l: Lens, again: bool) -> (u64, u64) {
+fn measure_once(l: Lens, again: bool) -> (u64, u64) {
     let mut restore = Restore::new();
     if again {
         restore.register(record(l)).unwrap();

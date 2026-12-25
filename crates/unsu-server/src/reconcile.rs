@@ -26,7 +26,7 @@ use crate::group::{GroupTag, Groups, LOOK_AGAIN};
 use crate::health::{SerfState, serf_state};
 use crate::leader::{LeaderState, Members};
 use crate::raft::logged;
-use crate::server::Server;
+use crate::server::{ADDRESS_TAKEN, Server};
 
 /// How often every member is reconciled; the timer is armed again after each reconcile.
 pub(crate) const RECONCILE_INTERVAL: Duration = Duration::from_secs(60); // server.md §10
@@ -40,8 +40,6 @@ const PASSING: &str = "passing"; // server.md §5.1
 const CRITICAL: &str = "critical"; // server.md §5.2
 /// The service of every server (`server.md` §5.1).
 const CONSUL_SERVICE: &str = "consul"; // server.md §5.1
-/// Why a learner is not added or moved (ruling M4d-Q44). unsu text
-const ADDRESS_TAKEN: &str = "another Raft member has its address";
 /// The membership actions a warning is logged once for, per member and reason.
 const ADD: &str = "add";
 const REMOVE: &str = "remove";
@@ -149,11 +147,11 @@ impl Reconciler {
         }
     }
 
-    /// Reconciles every member now, once the group is named (ruling M4d-Q95) and every
-    /// [`RECONCILE_INTERVAL`] after, sooner to look at a member of another group again, and each
-    /// LAN event as it comes (`server.md` §4 step 5), until `stop`. Each handler is awaited before
-    /// the next, so membership changes are made one at a time (ruling M4d-Q34). Lost events are
-    /// logged; the next reconcile repairs them.
+    /// Reconciles every member now, once the group is named (ruling M4d-Q95), when
+    /// [`Server::finish_joint`] asks for it and every [`RECONCILE_INTERVAL`] after, sooner to look
+    /// at a member of another group again, and each LAN event as it comes (`server.md` §4 step 5),
+    /// until `stop`. Each handler is awaited before the next, so membership changes are made one
+    /// at a time (ruling M4d-Q34). Lost events are logged; the next reconcile repairs them.
     pub(crate) async fn run(
         self,
         stop: CancellationToken,
@@ -180,6 +178,7 @@ impl Reconciler {
                         biased;
                         () = &mut tick => break,
                         () = &mut named, if open => break,
+                        () = self.server.0.reconcile_kick.notified() => break,
                         e = events.recv() => e,
                     };
                     match e {
@@ -697,7 +696,7 @@ impl Reconciler {
     /// has that address: the leader would replicate to that member, or to itself, under a second
     /// node ID.
     async fn add(&self, m: &MemberView, id: u128, addr: &str) -> Result<(), String> {
-        if self.address_taken(id, addr) {
+        if self.server.address_taken(id, addr) {
             self.warn_once(m, ADD, ADDRESS_TAKEN, || {
                 // unsu text
                 warn!(member = ?m.name, ?addr, "not adding the server: {ADDRESS_TAKEN}");
@@ -726,18 +725,11 @@ impl Reconciler {
         }
     }
 
-    /// Whether another Raft member than `id` has address `addr`.
-    fn address_taken(&self, id: u128, addr: &str) -> bool {
-        let metrics = self.server.metrics();
-        let config = metrics.borrow();
-        let mut nodes = config.membership_config.membership().nodes();
-        nodes.any(|(other, n)| *other != id && n.addr == addr)
-    }
-
     /// Moves learner `m` to its gossip address `addr` in place, with `SetNodes`, when this
     /// term's binding shows `m` was that learner at its Raft address (ruling M4d-Q44). Every
     /// refusal is checked first, and logged once per member and reason; a voter is never moved,
-    /// nor removed for its new address: the operator or autopilot removes it, and it is added
+    /// nor removed for its new address, except this leader itself, which needs no word of the pool
+    /// (`autopilot`): the operator or autopilot removes it, and it is added
     /// again as a learner. Only a leave or a reap removes a voter ([`Reconciler::left`]).
     async fn readdress(
         &self,
@@ -750,6 +742,9 @@ impl Reconciler {
             let bindings = self.bindings.lock().unwrap_or_else(PoisonError::into_inner);
             bindings.get(&m.name).cloned()
         };
+        if id == raft.local && addr == self.server.0.rpc_addr {
+            return Ok(()); // The `autopilot` subsystem corrects it (ruling M4d-Q124).
+        }
         // unsu text
         let why = if id == raft.local {
             Some("its node ID is this server's")
@@ -757,7 +752,7 @@ impl Reconciler {
             // ruling: M4d-Q112: a failed holder does not count: it can be `m`'s old name, and a
             // move takes no member out.
             Some("another member holds its node ID")
-        } else if self.address_taken(id, addr) {
+        } else if self.server.address_taken(id, addr) {
             Some(ADDRESS_TAKEN)
         } else if raft.voter {
             Some("it is a voter: remove it with operator raft remove-peer, or autopilot does")
@@ -774,7 +769,7 @@ impl Reconciler {
             return Ok(());
         }
         self.server
-            .readdress_learner(id, addr.to_owned())
+            .readdress(id, addr.to_owned())
             .await
             .map_err(|e| e.to_string())?;
         self.bind(m, id, addr, true);
@@ -1389,9 +1384,7 @@ mod tests {
         let logs = with_reconciler(vec![], async move |r, s| {
             r.handle(&unsu("x", MemberStatus::Alive, 7), false).await;
             // A move that committed after the reconciler gave up on it.
-            s.readdress_learner(7, "192.0.2.8:8300".into())
-                .await
-                .unwrap();
+            s.readdress(7, "192.0.2.8:8300".into()).await.unwrap();
             // First seen at the learner's new address: the binding follows it.
             r.handle(&unsu("x", MemberStatus::Alive, 8), false).await;
             r.handle(&unsu("x", MemberStatus::Alive, 9), false).await;
@@ -1406,7 +1399,7 @@ mod tests {
         with_reconciler(vec![], async move |_, s| {
             s.add_nonvoter(7, "192.0.2.7:8300".into()).await.unwrap();
             s.remove_server(7).await.unwrap();
-            let moved = s.readdress_learner(7, "192.0.2.8:8300".into()).await;
+            let moved = s.readdress(7, "192.0.2.8:8300".into()).await;
             assert!(
                 matches!(moved, Err(MembershipError::Refused(_))),
                 "{moved:?}"

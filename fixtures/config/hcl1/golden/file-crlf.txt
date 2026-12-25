@@ -1,0 +1,19 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+ACLResolverSettings.Datacenter = "dc2"
+DNSAddrs = ["tcp://127.0.0.1:8601", "udp://127.0.0.1:8601"]
+DNSPort = 8601
+Datacenter = "dc2"
+PrimaryDatacenter = "dc2"
+RetryJoinLAN = ["192.0.2.1", "192.0.2.2"]
+## agent, -hcl
+running
+ACLResolverSettings.Datacenter = "dc2"
+DNSAddrs = ["tcp://127.0.0.1:8601", "udp://127.0.0.1:8601"]
+DNSPort = 8601
+Datacenter = "dc2"
+PrimaryDatacenter = "dc2"
+RetryJoinLAN = ["192.0.2.1", "192.0.2.2"]

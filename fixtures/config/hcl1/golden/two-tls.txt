@@ -1,0 +1,15 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+## agent, file
+running
+TLS.GRPC.TLSMinVersion = "TLSv1_1"
+TLS.HTTPS.ECDHCurves = ["X25519MLKEM768", "X25519", "P-256"]
+TLS.HTTPS.TLSMinVersion = "TLSv1_3"
+TLS.InternalRPC.TLSMinVersion = "TLSv1_1"
+## agent, -hcl
+running
+TLS.GRPC.TLSMinVersion = "TLSv1_1"
+TLS.HTTPS.ECDHCurves = ["X25519MLKEM768", "X25519", "P-256"]
+TLS.HTTPS.TLSMinVersion = "TLSv1_3"
+TLS.InternalRPC.TLSMinVersion = "TLSv1_1"

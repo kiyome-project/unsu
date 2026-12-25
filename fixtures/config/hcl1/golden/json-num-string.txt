@@ -1,0 +1,10 @@
+## validate
+exit 1
+stderr: Config validation failed: failed to parse /cfg/json-num-string.json: decoding failed due to the following error(s):
+stderr:
+stderr: 'syslog_facility' expected type 'string', got unconvertible type 'float64'
+## agent, file
+exit 1
+stderr: ==> failed to parse /cfg/json-num-string.json: decoding failed due to the following error(s):
+stderr:
+stderr: 'syslog_facility' expected type 'string', got unconvertible type 'float64'

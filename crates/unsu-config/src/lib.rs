@@ -5,16 +5,22 @@
 //! against the known-key table (ruling M4c-Q23), validates the result and
 //! returns the typed [`Config`].
 
+mod advertise;
 mod config;
 mod error;
 mod flags;
+mod hcl1;
 mod keys;
 mod merge;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+mod recorded;
 mod runtime;
 mod secret;
 mod tls;
 mod tree;
 
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
@@ -23,6 +29,7 @@ use crate::keys::Report;
 use crate::merge::{Lists, merge};
 use crate::tree::Map;
 
+pub use advertise::resolve_advertise;
 pub use config::{
     Autopilot, Config, Limits, Performance, Ports, REENCODE_EXTRA_BYTES_PER_UNIT,
     REENCODE_UNIT_GROWTH, RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING,
@@ -83,8 +90,11 @@ pub struct Loaded {
     pub config: Config,
     /// Warnings, as `consul validate` prints them.
     pub warnings: Vec<String>,
-    /// Known keys that unsu does not use, as dotted paths (ruling M4c-Q23).
+    /// Known keys that have no effect in unsu, as dotted paths (ruling M4c-Q23).
     pub ignored: Vec<String>,
+    /// The secrets that every user of this host can read, never a key itself: one line for the
+    /// command line, one per config file and one for `tls.internal_rpc.key_file`.
+    pub exposed: Vec<String>,
 }
 
 /// Loads, merges and validates `s`: files and directories in command-line
@@ -93,15 +103,54 @@ pub struct Loaded {
 /// # Errors
 /// The first problem found, as [`ConfigError`].
 pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
+    let (tree, mut report) = merged(s)?;
+    let config = config::build(tree, s.flags.dev, &mut report.warnings)?;
+    if let Some(key) = &config.tls.internal_rpc.key_file {
+        expose(key, "the TLS key of the RPC port", &mut report);
+    }
+    Ok(Loaded {
+        config,
+        warnings: report.warnings,
+        ignored: report.ignored.into_iter().collect(),
+        exposed: report.exposed,
+    })
+}
+
+/// Reports `path`, which holds `what`, when its mode lets others read it.
+fn expose(path: &Path, what: &str, report: &mut Report) {
+    let open = |m: std::fs::Metadata| m.permissions().mode() & 0o004 != 0;
+    if std::fs::metadata(path).is_ok_and(open) {
+        // unsu text
+        report.exposed.push(format!(
+            "every user of this host can read {}, which holds {what}: give it mode 0600",
+            path.display()
+        ));
+    }
+}
+
+/// The sources of `s`, each key-checked, as one tree.
+fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
     let mut report = Report::default();
     let mut tree = if s.flags.dev {
         flags::dev_defaults()
     } else {
         Map::new()
     };
-    let mut add = |mut later: Map, lists: Lists, report: &mut Report| {
-        keys::check(&mut later, "", report)?;
+    // Whether the source sets the gossip key.
+    let mut add = |mut later: Map, name: &str, lists: Lists, report: &mut Report| {
+        keys::check(&mut later, "", report).map_err(|e| ConfigError::Key {
+            source_name: name.to_owned(),
+            error: Box::new(e),
+        })?;
+        let key = later.contains_key("encrypt");
         merge(&mut tree, later, lists);
+        Ok::<_, ConfigError>(key)
+    };
+    let mut file = |path: &Path, format: Format, report: &mut Report| {
+        let name = path.display().to_string();
+        if add(read(path, &name, format)?, &name, Lists::Append, report)? {
+            expose(path, "the gossip key (encrypt)", report);
+        }
         Ok::<_, ConfigError>(())
     };
     for source in &s.sources {
@@ -109,12 +158,12 @@ pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
             Source::File(path) => {
                 let format = format_of(path, s.format)
                     .ok_or_else(|| ConfigError::UnknownExtension(path.clone()))?;
-                add(read(path, format)?, Lists::Append, &mut report)?;
+                file(path, format, &mut report)?;
             }
             Source::Dir(dir) => {
                 for path in dir_files(dir)? {
                     if let Some(format) = format_of(&path, s.format) {
-                        add(read(&path, format)?, Lists::Append, &mut report)?;
+                        file(&path, format, &mut report)?;
                     } else {
                         // config.md §3, observed
                         report.warnings.push(format!(
@@ -127,18 +176,26 @@ pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
             Source::Hcl(_) => {}
         }
     }
-    add(s.flags.tree(), Lists::Prepend, &mut report)?;
+    let mut typed = add(s.flags.tree(), "flags", Lists::Prepend, &mut report)?;
     for source in &s.sources {
         if let Source::Hcl(text) = source {
-            add(tree::parse_hcl(text, "-hcl")?, Lists::Append, &mut report)?;
+            typed |= add(
+                tree::parse_hcl(text, "-hcl")?,
+                "-hcl",
+                Lists::Append,
+                &mut report,
+            )?;
         }
     }
-    let config = config::build(tree, s.flags.dev, &mut report.warnings)?;
-    Ok(Loaded {
-        config,
-        warnings: report.warnings,
-        ignored: report.ignored.into_iter().collect(),
-    })
+    if typed {
+        // unsu text
+        report.exposed.push(
+            "every user of this host can read the command line, which holds the gossip key \
+             (-encrypt or -hcl): set encrypt in a file with mode 0600"
+                .to_owned(),
+        );
+    }
+    Ok((tree, report))
 }
 
 /// The format of `path`: `forced`, else by extension (config.md §3).
@@ -157,9 +214,10 @@ fn read_error(path: &Path, e: &std::io::Error) -> ConfigError {
     }
 }
 
-/// The largest config file read.
-// ruling: unsu limit, review of task 8 (M4); Consul states none.
-const MAX_FILE_BYTES: u64 = 16 << 20;
+/// The largest config file read. It bounds the memory of a file made to be bad: the tree took up
+/// to 325 bytes for a byte of text (block labels of one letter), 1.3 GiB here.
+// ruling: unsu limit, reviews of task 8 (M4) and task 38 (M1); Consul states none.
+const MAX_FILE_BYTES: u64 = 4 << 20;
 
 /// The files of `dir` in name order, symlinks followed; subdirectories and
 /// other non-regular entries are not read.
@@ -230,11 +288,10 @@ fn read_text(path: &Path) -> Result<Zeroizing<String>, ConfigError> {
     }
 }
 
-fn read(path: &Path, format: Format) -> Result<Map, ConfigError> {
+fn read(path: &Path, name: &str, format: Format) -> Result<Map, ConfigError> {
     let text = read_text(path)?;
-    let name = path.display().to_string();
     match format {
-        Format::Hcl => tree::parse_hcl(&text, &name),
-        Format::Json => tree::parse_json(&text, &name),
+        Format::Hcl => tree::parse_hcl(&text, name),
+        Format::Json => tree::parse_json(&text, name),
     }
 }

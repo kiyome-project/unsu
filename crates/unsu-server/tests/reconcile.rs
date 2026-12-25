@@ -19,14 +19,16 @@ use kiyome_gossip::{MemberStatus, Pool, TurmoilTransport};
 use kiyome_rpc::CallError;
 use serde_json::Value;
 use support::{
-    Cluster, NodeOpts, Result, SERF_LAN, addr, capture, enc, env, heal, host, isolate, node_uuid,
-    rpc, sim, transfer_leader, wait_until, within,
+    Cluster, NodeOpts, Result, SERF_LAN, addr, capture, enc, env, heal, host, ip_addr, isolate,
+    node_uuid, rpc, sim, transfer_leader, wait_until, within,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+use tracing::Level;
 use unsu_server::{GossipEvent, MemberView, gossip_options};
+use unsu_state::KvRead as _;
 use unsu_structs::{
     DCSpecificRequest, DeregisterRequest, HealthCheck, NodeService, RaftConfigurationResponse,
     RaftRemovePeerRequest, RaftServer, RegisterRequest, Session, SessionRequest,
@@ -334,6 +336,7 @@ fn isolate_agent(name: &str, n: usize) {
 // req: WIRE-001, CAT-001
 #[test]
 fn renamed_agent_joins_while_its_old_name_is_failed() -> Result {
+    // Its joins fail, and it tries again, until the servers drop the old name.
     let mut sim = sim(400);
     let c = Cluster::start_nodes(&mut sim, &three());
     let mut c1 = Agent::start(&mut sim, ("c1", 101), CLIENT_TAGS, 3);
@@ -893,4 +896,221 @@ fn membership_change_without_a_quorum_ends_at_the_propose_timeout() -> Result {
     });
     assert_eq!(failed.count(), 1, "{:?}", logs.lines());
     Ok(())
+}
+
+/// unsu texts (ruling M4d-Q124).
+const ELSEWHERE: &str = "the Raft configuration has this server at another address";
+const CORRECTED: &str = "corrected this server's address in the Raft configuration";
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// The Raft addresses host `i` knows, by node ID.
+fn raft_addrs(c: &Cluster, i: usize) -> BTreeMap<u128, String> {
+    let m = c.server(i).unwrap().metrics();
+    let m = m.borrow();
+    let nodes = m.membership_config.membership().nodes();
+    nodes.map(|(id, n)| (*id, n.addr.clone())).collect()
+}
+
+/// A write through each of `among`, tried until `limit`.
+async fn writes_through(c: &Cluster, among: &[usize], limit: Duration) -> Result {
+    let end = Instant::now() + limit;
+    for i in among {
+        let key = format!("through{i}");
+        let write = support::kv_set(&key, b"v".to_vec());
+        while let Err(e) = rpc(&addr(*i), "KVS.Apply", &write[1..]).await {
+            assert!(Instant::now() < end, "through s{i}: {e}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    let state = c.converged(among).await?;
+    let mut keys = among.iter().map(|i| format!("through{i}"));
+    assert!(keys.all(|k| state.kv_get(&k).0.is_some()));
+    Ok(())
+}
+
+/// Three servers and a host 4 that waits for one of them; with `stray` a host 5 beside them that
+/// founded a group of its own.
+fn three_and_a_spare(sim: &mut turmoil::Sim<'_>, multiplier: u32, stray: bool) -> Cluster {
+    let spare = "bootstrap = true";
+    let opts = NodeOpts {
+        performance: format!("raft_multiplier = {multiplier}"),
+        start_after: vec![Duration::ZERO, Duration::ZERO, Duration::ZERO, HOUR],
+        host_hcl: [vec![String::new(); 4], vec![spare.into()]].concat(),
+        ..three()
+    };
+    let c = Cluster::start_nodes(sim, &opts);
+    c.add_node(sim, &opts);
+    if stray {
+        c.add_node(sim, &opts);
+    }
+    c
+}
+
+fn a_leader_moves(multiplier: u32, stray: bool) {
+    // ruling: M4d-Q124: it leads on, as nobody was elected meanwhile.
+    let mut sim = sim(200);
+    let c = three_and_a_spare(&mut sim, multiplier, stray);
+    let (cc, logs) = (c.clone(), capture::Logs::default());
+    sim.client("test", async move {
+        let l = established(&c, &c.all()).await?;
+        if stray {
+            wait_until("the stray", || c.server(5).is_some()).await?;
+            wait_until("the pool", || support::alive(&c, l) == 4).await?;
+        }
+        let followers: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+        writes_through(&c, &followers, Duration::ZERO).await?;
+        c.move_node(l, 4, false);
+        wait_until("the new start", || c.server(4).is_some()).await?;
+        let now = [&followers[..], &[4]].concat();
+        writes_through(&c, &now, Duration::from_secs(5)).await?;
+        for i in now {
+            assert_eq!(raft_addrs(&c, i)[&node_uuid(l).as_u128()], ip_addr(4));
+            assert_eq!(raft_addrs(&c, i).len(), 3);
+        }
+        Ok(())
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(logs.count(Level::ERROR, ELSEWHERE), 1);
+    assert_eq!(logs.count(Level::INFO, CORRECTED), 1);
+    let lines = logs.lines();
+    let line = lines.iter().find(|l| l.contains(ELSEWHERE)).unwrap();
+    assert_eq!(line.matches(":8300").count(), 2, "{line}");
+    assert!(line.contains("one at a time"), "{line}");
+}
+
+// req: RFT-004
+#[test]
+fn a_leader_at_a_new_address_is_reached_through_the_others() {
+    a_leader_moves(1, false);
+}
+
+// req: RFT-004
+#[test]
+fn a_leader_at_a_new_address_is_reached_at_the_default_timings() {
+    a_leader_moves(5, false);
+}
+
+// req: RFT-004
+#[test]
+fn a_leader_at_a_new_address_beside_a_stray_is_reached() {
+    a_leader_moves(1, true);
+}
+
+fn a_follower_moves_and_is_elected(multiplier: u32) {
+    // ruling: M4d-Q124: all are down, and the leader stays so. The third starts once the moved one
+    // has asked for votes for many terms: nobody finds that one, so only it can be elected.
+    let mut sim = sim(300);
+    let c = three_and_a_spare(&mut sim, multiplier, false);
+    let cc = c.clone();
+    sim.client("test", async move {
+        let l = established(&c, &c.all()).await?;
+        let followers: Vec<_> = c.all().into_iter().filter(|i| *i != l).collect();
+        let [moved, third] = followers[..] else {
+            panic!("{followers:?}")
+        };
+        // With an entry that only the third has, the moved one could not be elected (`lib.rs`, "A
+        // server at a new address").
+        within(MINUTE, "the same log on all", || {
+            let last = |i| c.server(i).unwrap().metrics().borrow().last_log_index;
+            last(moved) == last(l) && last(third) == last(l)
+        })
+        .await?;
+        c.crash(third);
+        c.crash(l);
+        c.move_node(moved, 4, false);
+        wait_until("the new start", || c.server(4).is_some()).await?;
+        tokio::time::sleep(20 * Duration::from_secs(multiplier.into())).await;
+        c.restart(third);
+        wait_until("the third", || c.server(third).is_some()).await?;
+        writes_through(&c, &[third, 4], MINUTE).await?;
+        assert_eq!(c.wait_leader(&[third, 4]).await?, 4);
+        let id = node_uuid(moved).as_u128();
+        assert_eq!(raft_addrs(&c, third)[&id], ip_addr(4));
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-004
+#[test]
+fn a_moved_follower_that_is_elected_is_reached_through_the_other() {
+    a_follower_moves_and_is_elected(1);
+}
+
+// req: RFT-004
+#[test]
+fn a_moved_follower_that_is_elected_is_reached_at_the_default_timings() {
+    a_follower_moves_and_is_elected(5);
+}
+
+fn a_lone_server_moves(multiplier: u32) {
+    // ruling: M4d-Q124
+    let mut sim = sim(300);
+    let opts = NodeOpts {
+        n: 1,
+        performance: format!("raft_multiplier = {multiplier}"),
+        start_after: vec![Duration::ZERO, HOUR, Duration::from_secs(60)],
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    let cc = c.clone();
+    sim.client("test", async move {
+        established(&c, &[1]).await?;
+        c.move_node(1, 2, false);
+        wait_until("the new start", || c.server(2).is_some()).await?;
+        c.wait_leader(&[2]).await?;
+        support::until(MINUTE).await;
+        wait_until("the second server", || c.server(3).is_some()).await?;
+        writes_through(&c, &[3, 2], Duration::from_secs(20)).await?;
+        assert_eq!(raft_addrs(&c, 3)[&node_uuid(1).as_u128()], ip_addr(2));
+        Ok(())
+    });
+    cc.run(&mut sim);
+}
+
+// req: RFT-004
+#[test]
+fn a_lone_server_at_a_new_address_takes_a_second_one() {
+    a_lone_server_moves(1);
+}
+
+// req: RFT-004
+#[test]
+fn a_lone_server_at_a_new_address_takes_a_second_one_at_the_default_timings() {
+    a_lone_server_moves(5);
+}
+
+// req: RFT-004
+#[test]
+fn a_leader_and_a_follower_that_swap_addresses_are_found_again() {
+    // ruling: M4d-Q124: the follower's entry holds the leader's new address, and the follower
+    // itself is at the leader's old one, until dead-server cleanup removes that entry.
+    let mut sim = sim(300);
+    let c = Cluster::start_nodes(&mut sim, &three());
+    let (cc, logs) = (c.clone(), capture::Logs::default());
+    sim.client("test", async move {
+        let l = established(&c, &c.all()).await?;
+        let other = 1 + l % 3;
+        c.move_node(l, other, true);
+        wait_until("both starts", || c.running().len() == 3).await?;
+        within(4 * MINUTE, "both entries", || {
+            c.all().iter().all(|i| {
+                c.server(*i).is_some() && {
+                    let addrs = raft_addrs(&c, *i);
+                    addrs.get(&node_uuid(l).as_u128()) == Some(&ip_addr(other))
+                        && addrs.get(&node_uuid(other).as_u128()) == Some(&ip_addr(l))
+                }
+            })
+        })
+        .await?;
+        writes_through(&c, &c.all(), Duration::from_secs(20)).await
+    });
+    tracing::subscriber::with_default(logs.clone(), || cc.run(&mut sim));
+    assert_eq!(logs.count(Level::ERROR, ELSEWHERE), 2);
+    // Once per term, however many ticks it lasts, and only in its own words.
+    let kept = "the Raft configuration keeps the old address of this server";
+    assert_eq!(logs.count(Level::WARN, kept), 1);
+    assert_eq!(logs.count(Level::WARN, "its node ID is this server's"), 0);
 }

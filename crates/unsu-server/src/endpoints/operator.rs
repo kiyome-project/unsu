@@ -4,6 +4,7 @@
 //! gRPC `TransferLeader` (`rpc.md` §5.1, §9.14; ruling M4c-Q139).
 
 use std::collections::BTreeSet;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use kiyome_raft::openraft::ServerState;
@@ -20,6 +21,7 @@ use unsu_structs::{
 };
 
 use super::{Refusal, Served, WithMeta as _, entry, refused, unexpected};
+use crate::server::stopped;
 use crate::{MembershipError, ProposeError, Server};
 
 /// The system-metadata key whose `ModifyIndex` the feature gates report (`snapshot.md` §5;
@@ -168,19 +170,66 @@ impl Server {
                 _ => {}
             }
         }
-        let bound = self.transfer_bound();
         let _transfer = Transfer::begin(self)?;
-        let moved = self.wait_for(Instant::now() + bound, |m| {
-            m.current_leader.filter(|l| *l != m.id)
-        });
-        match moved.await {
-            Some(_) => Ok(()),
-            // unsu text
-            None => Err(format!(
-                "leadership transfer did not complete within {}",
-                format_go(bound)
-            )),
+        self.another_leads(Instant::now() + self.transfer_bound())
+            .await
+    }
+
+    /// Waits until `deadline`, one [`Server::transfer_bound`] after the start, for another leader.
+    async fn another_leads(&self, deadline: Instant) -> Result<(), String> {
+        let moved = self.wait_for(deadline, |m| m.current_leader.filter(|l| *l != m.id));
+        moved
+            .await
+            .map(|_| ())
+            .ok_or_else(|| self.not_transferred())
+    }
+
+    fn not_transferred(&self) -> String {
+        // unsu texts
+        if stopped(&self.0.raft.metrics()).is_some() {
+            return "leadership transfer did not complete: Raft stopped".to_owned();
         }
+        format!(
+            "leadership transfer did not complete within {}",
+            format_go(self.transfer_bound())
+        )
+    }
+
+    /// Steps down because this server is going away (`server.md` §9.7; ruling M4d-Q107), as
+    /// [`Server::transfer_leader`] without an `id` does, but it waits for a running transfer and
+    /// ignores the cooldown after a failed one. One [`Server::transfer_bound`] covers that wait
+    /// too: heartbeats are paused during it as well. `Ok` without a transfer when this server does
+    /// not lead or is the only voter. From the start of it, and for good, this server takes no
+    /// calls as the leader that would renew the followers' leases ([`Server::defers`]), sends no
+    /// heartbeats and starts no election; it still votes and takes entries.
+    ///
+    /// # Errors
+    /// No other server leads within the bound.
+    pub(crate) async fn hand_over(&self) -> Result<(), String> {
+        self.0.leaving.store(true, Ordering::SeqCst);
+        // Not `elect(false)`: that switch is `kiyome_raft::respond`'s, which sets it back after an
+        // install. The tick drives elections, heartbeats and the step-down of a removed leader.
+        self.0.raft.runtime_config().tick(false);
+        let deadline = Instant::now() + self.transfer_bound();
+        let _transfer = loop {
+            {
+                let m = self.0.raft.metrics();
+                let m = m.borrow();
+                let mut voters = m.membership_config.membership().voter_ids();
+                if m.state != ServerState::Leader || voters.all(|v| v == m.id) {
+                    return Ok(());
+                }
+            }
+            // ruling: M4d-Q107
+            self.0.transfers.send_modify(|t| t.refused_until = None);
+            // Refused only while one runs; another can begin again before this one does.
+            if let Ok(transfer) = Transfer::begin(self) {
+                break transfer;
+            }
+            let ended = tokio::time::timeout_at(deadline, self.unpaused()).await;
+            ended.map_err(|_| self.not_transferred())?;
+        };
+        self.another_leads(deadline).await
     }
 
     /// The membership in its order, with this server's `last_log_index` and name (ruling

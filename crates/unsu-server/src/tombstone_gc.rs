@@ -149,7 +149,7 @@ pub(crate) async fn run(
                 biased;
                 () = stop.cancelled() => break,
                 r = reap.reap(reap_index) => if let Err(error) = r {
-                    warn!(%error, reap_index, "tombstone reap failed"); // unsu text
+                    warn!(error = ?crate::raft::logged(&error), reap_index, "tombstone reap failed"); // unsu text
                 },
             }
         }

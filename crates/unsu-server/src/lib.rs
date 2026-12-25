@@ -7,6 +7,10 @@
 //!
 //! # Accepted risks
 //!
+//! The `unsu` binary has only `agent` and `version` yet: the commands that these rows and some
+//! errors and warnings name, `operator raft remove-peer` and `list-peers`, come with M7 and their
+//! HTTP routes with M5; until then only the RPC methods behind them serve.
+//!
 //! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
 //!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
 //! - **Raft is not authenticated without TLS** (WIRE-006). Any host that reaches port 8300
@@ -53,6 +57,37 @@
 //!   the leadership around move it again and again, and as each new leader starts its work anew
 //!   (a session gets its whole 2 × TTL again), that work can wait for as long as the calls go
 //!   on. With an `ID`, any other server may win.
+//! - **A leave** (`server.md` §9.7; ruling M4d-Q107). A leader that leaves
+//!   ([`ServerNode::shutdown`]) hands over as above first; for it alone the wait after a failed
+//!   transfer does not hold. The server then leaves gossip, and serves Raft until it is out of the
+//!   membership, for at most `performance.leave_drain_time`. As a rule it waits all of that, since
+//!   the entry that removes it does not reach it. From the start of a leave a server starts no
+//!   election and sends no heartbeats, but it still votes and takes entries. A leader takes no new
+//!   writes, user restores or consistent reads, so the load of the row above does not keep the
+//!   others from winning: it holds them as a server without a leader does, and passes them on once
+//!   another one leads. One that a follower forwards it refuses at once, and the follower holds it.
+//!   It ends no session, since it refuses the renewals. What is left:
+//!   - An election that is already under way as the leave begins can still be won. The server that
+//!     leaves then sends no heartbeats, so about one more election passes before another one leads:
+//!     6.5 to 7.8 s without a write were measured at a `raft_multiplier` of 1.
+//!   - Until another server leads, writes and consistent reads fail with `No cluster leader` after
+//!     their hold, which is shorter than an election at the default timings.
+//!   - A user restore that runs when the leave begins is finished first. If it takes longer than
+//!     the bound, no other server takes over, and the leader leaves all the same.
+//!   - When every voter leaves at once nobody can take over, so the leader waits its whole bound.
+//!     When the only voter leaves before autopilot has promoted the others, they have no leader
+//!     until it is back. When half of the voters or more leave at once, the servers left can end so
+//!     too: the removals need the votes of leaving servers, which may have stopped by then.
+//!   - A leader that is removed from the membership as it leaves does not step down: it answers
+//!     default reads from its own state until it stops, which the bounds of the leave limit.
+//!   - A server that comes back with its data directory is a voter in its own log. If it is not
+//!     taken back within an election timeout it calls elections. It wins none, but its term rises,
+//!     and once it is back it deposes the leader once.
+//! - **A slow link between servers** (rulings M4c-Q29, M4d-Q69). One `AppendEntries` has
+//!   `performance.raft_multiplier` × 100 ms for a frame of up to 4 MiB, so at the default of 5
+//!   (500 ms) the link needs about 70 Mbit/s (calculated). Below that a large entry, such as a
+//!   part of a user restore, times out and is sent again without end, and the follower gets
+//!   nothing after it. A higher multiplier gives each more time.
 //! - **`TransferLeader` relays** (ruling M4c-Q147). A follower relays at most 4 calls at once,
 //!   each on its own `0x08` connection to the leader. They count against the follower's per-IP
 //!   cap at the leader (`limits.rpc_max_conns_per_client`), which its Raft and forwarding dials
@@ -123,19 +158,24 @@
 //!   refused when it is replayed, and one with another node ID, or with a node name, a node,
 //!   service or check ID or a service name in another case, does something else (M4d-Q90, Q91,
 //!   Q93, Q111), so the servers' states could differ; a snapshot with two such nodes, or two such
-//!   services or checks on a node, is refused (M4d-Q109, Q111): the server does not start and
-//!   keeps every pair. Such nodes or services that are only in the log are merged without a line.
-//!   All servers upgrade together, as the Raft frames and the forwarded calls changed (M4d-Q70,
-//!   Q94, Q118).
+//!   services or checks on a node, is refused (M4d-Q109, Q111), and so is every snapshot pair of
+//!   that time, as its `.json` has no checksum: the server does not start and keeps every pair.
+//!   Such nodes or services that are only in the log are merged without a line. All servers
+//!   upgrade together, as the Raft frames and the forwarded calls changed (M4d-Q70, Q94, Q118).
 //! - **A node ID on two members** (rulings M4d-Q91, Q92, Q112). The catalog has one node for each
 //!   ID: a registration of the ID under another name removes the node that had it, with its
 //!   services, checks and sessions (`server.md` §5.6). A client that may register nodes can take a
 //!   node out this way. Of two live members with one ID, which can pass the LAN check at the same
 //!   moment, the leader registers the one the catalog has, and leaves the other out with a warning
-//!   until the first is gone. A failed member holds no ID. So without `encrypt` a failure, forged
-//!   or short, frees the ID at once, and a crafted member under another name can take it: the LAN
-//!   check then refuses the real node when it comes back, and the crafted member's registration,
-//!   a rename, removes the real node's entry with its services, checks and sessions.
+//!   until the first is gone. Meanwhile the join of any other node fails, as it finds both, and
+//!   has to be tried again. A failed member holds no ID, but a join that still finds it fails
+//!   in the same way: the member asked drops it after 30 s plus about one second for each live
+//!   member, some 9 minutes with 500. `retry_join` tries again every `retry_interval`; with
+//!   `retry_max` set, a server can run out of attempts in that time and stop. So without
+//!   `encrypt` a failure, forged or short, frees the ID at once, and a crafted member under
+//!   another name can take it: the LAN check then refuses the real node when it comes back, and
+//!   the crafted member's registration, a rename, removes the real node's entry with its
+//!   services, checks and sessions.
 //! - **Coordinate updates acknowledged before they are stored** (rulings M4d-Q51, Q82). A
 //!   leader change drops up to 5 s of updates, and one by a transfer those that came during it
 //!   too, up to 30 s by default. A user restore drops the pending ones as well, a slice whose
@@ -217,8 +257,9 @@
 //!   fail the build. A state over the ceiling, or a build that fails for another reason, such as a
 //!   full disk, logs an ERROR (`snapshot not built`) per threshold of entries, keeps the pair before
 //!   it, if there is one, and is tried again. Only when the failed pair's files cannot be removed (a
-//!   file system remounted read-only), Raft stops on that server, and only that ERROR shows it: no
-//!   halt reason is set. A user save (`0x05`) of a state over the ceiling fails.
+//!   file system remounted read-only), Raft stops on that server, without a halt reason, and the
+//!   node has to exit ([`ServerNode::fatal`]). A user save (`0x05`) of a state over the ceiling
+//!   fails.
 //! - **Installs hold the state in memory** (rulings M4d-Q75, Q101). Only builds, sends and saves
 //!   stream. A server that receives a snapshot or a user restore still needs memory for the archive
 //!   and the decoded state, and so does one that starts from its own pair: a server can build a
@@ -298,20 +339,25 @@
 //!   to the state machine before it is applied, openraft waits with the purge of the log: the
 //!   server answers no votes, heartbeats or appends, its metrics stand still, and a shutdown
 //!   waits too. It was behind the leader's log already, but it counts for no quorum meanwhile,
-//!   and there is no deadline. A server killed in between keeps its old pair and log and gets
-//!   the snapshot again.
+//!   and there is no deadline. A voter calls no election over it, however long it takes; if the
+//!   leader died meanwhile, the voter refuses its vote to others for up to one
+//!   `election_timeout_max` after the install (M4d-Q114). A server killed in between keeps its old
+//!   pair and log and gets the snapshot again.
 //! - **A lost snapshot pair can end a server** (ruling M4d-Q84). A server whose log is purged
 //!   beyond the newest pair that loads refuses to start: the entries between are gone. The older
 //!   pair helps only while the log reaches back to it, which it may not after a refused, failed
 //!   or slow build or an install. Each pair that did not load is logged with its error and
-//!   kept, so a passing read error or a repaired file lets the server start again. Otherwise:
+//!   kept, so a passing read error or a repaired file lets the server start again. Do not mix the
+//!   files of two pairs, servers or backups: nothing binds a `.snap` to its `.json`, so a mixed
+//!   pair can load, with a wrong state. Otherwise:
 //!   - If it is one of several servers, start the others first: "no leader" often means only
 //!     "not yet", and they may hold newer writes than any snapshot. Once they have a leader,
 //!     remove the server (`operator raft remove-peer`), take `bootstrap` or
 //!     `bootstrap_expect = 1` out of its config, move its data directory away and start it
 //!     again, so that it joins. The removal comes first: emptied but still a member under its
-//!     node ID, it could vote a second time in a term. With either key left in, it founds
-//!     a group of its own and does not join ("Group ID" below).
+//!     node ID, it could vote a second time in a term, and acknowledged writes can be lost (the
+//!     point on the same node ID in "Group ID" below). With either key left in, it founds a group
+//!     of its own and does not join.
 //!   - Only if it is the only server, or the others can never elect a leader again, give the
 //!     cluster up as a whole: stop every server, keep every data directory, start a new cluster
 //!     on empty ones, with `bootstrap` or `bootstrap_expect` set (without either it gets no
@@ -322,9 +368,9 @@
 //!   A server that has a snapshot but whose `raft.redb` holds no vote and no log (a deleted
 //!   file) refuses to start in the same way (M4d-Q113), and the same steps lead out. So does one
 //!   that has a group ID (`raft/group`) but no `raft.redb`, or, without `bootstrap = true`, one
-//!   that holds nothing: under its old node ID it has forgotten its vote. Never remove a single
-//!   file of `raft/`. Without a snapshot there is nothing to keep: once the server is removed from
-//!   the cluster, remove `raft/` as a whole and start it.
+//!   that holds nothing: under its old node ID it has forgotten its vote and the entries it had
+//!   confirmed. Never remove a single file of `raft/`. Without a snapshot there is nothing to
+//!   keep: once the server is removed from the cluster, remove `raft/` as a whole and start it.
 //! - **A data directory put back from a copy** (ruling M4d-Q113). Never put a copy of a server's
 //!   data directory (a file copy, a volume or VM snapshot) back while the cluster it belongs to
 //!   runs. It rolls the vote and the log back, which no Raft survives, and unsu cannot see it:
@@ -338,10 +384,15 @@
 //!   `raft/group` is, it is a voter there and knows no ID, so it refuses a leader that joined
 //!   later (ERROR `Raft connection refused: this voter knows no Raft group ID`) until a server
 //!   that it knows as a member leads. The same holds when `raft/group` could not be written
-//!   (ERROR `Raft group ID not stored`) and the server restarts. Empty its data directory again,
-//!   or give it a new node ID. Until a voter without an ID has applied its committed log, which
-//!   can hold the ID, it stays exposed to frames of another group that name a member it knows or
-//!   carry no ID; a server that is no voter serves only its leader in that time.
+//!   (ERROR `Raft group ID not stored`) and the server restarts. Empty its data directory again;
+//!   a new `node_id` alone refuses the start, as the data belongs to the old one (M4d-Q104). Until
+//!   a voter without an ID has applied its committed log, which can hold the ID, it stays exposed
+//!   to frames of another group that name a member it knows or carry no ID; a server that is no
+//!   voter serves only its leader in that time.
+//! - **A missing `node-id` file** (ruling M4d-Q104). A configured `node_id` is then believed, also
+//!   beside Raft data, and written to a new file with a WARN, as nothing tells whether the data
+//!   belongs to it. With a wrong one the server is not the member that its log and the other
+//!   servers know, and a lone one never leads: correct the ID in `node_id` and in the file.
 //! - **Group ID** (rulings M4d-Q88, Q94 to Q98). A random ID names each Raft group, in front of
 //!   every Raft frame and in the LAN tag [`GROUP_TAG`], so a server that founds a group of its own
 //!   beside a live cluster (an empty data directory with `bootstrap = true` or
@@ -377,7 +428,7 @@
 //!     server forwards, as that names its group and its leader (M4d-Q118): followers that still
 //!     name the rebuilt server as their leader answer `No cluster leader` until another one leads.
 //!     Two still forward to a stray: a follower that has lost its own ID, to one under the
-//!     leader's old node ID, and a server that joined the stray's group (last point of this list).
+//!     leader's old node ID, and a server that met only the stray (last point of this list).
 //!     The way out: first remove it from Raft (`operator raft remove-peer` on the live cluster, if
 //!     that lists it), then take either key out of the config, empty the data directory and start
 //!     it again. That deletes `node-id` too, so it comes back with a new node ID, unless `node_id`
@@ -393,9 +444,16 @@
 //!     with a lower vote, and tells it nothing (M4d-Q96). If the leader it follows was a stray's
 //!     that is gone, it stays out until the live cluster's term is higher, or until its data
 //!     directory is emptied.
-//!   - The same node ID on an empty data directory *without* `bootstrap` can still vote twice in a
-//!     term, and its vote can help elect a server that lacks acknowledged writes. Give a rebuilt
-//!     server a new node ID, or remove it from Raft before it starts again.
+//!   - The same node ID on an empty data directory *without* `bootstrap` joins again: the leader
+//!     refills it, also one that ran on meanwhile (M4d-Q120). Only a WARN of openraft on that
+//!     leader, `follower log is reverted`, tells of it, and nothing does if a new one leads by
+//!     then, or if the leader has purged its log past what the server held, as it then sends the
+//!     snapshot at once. Still give a rebuilt server a new node ID, or remove it from Raft before
+//!     it starts again. It has forgotten its vote, so it can vote twice in a term. It has also
+//!     forgotten the entries it had confirmed: if the leader dies before the refill, the others can
+//!     elect a server that lacks acknowledged writes. With six voters or more, if that server dies
+//!     again before its refill and just a majority is left, nothing is committed until a missing
+//!     voter returns or another leader is elected.
 //!   - A group formed by `bootstrap_expect` has no ID until its first leader's entry is applied,
 //!     which needs only a quorum.
 //!   - A leader that lost its `raft/group` file leads without an ID, and adds no server that has
@@ -414,11 +472,48 @@
 //!     before the 30 s began, or that replays its log for longer) is refused until it is wiped.
 //!   - A leader without an ID that removes itself from the voters while a stray's frame waits at
 //!     it can serve that frame.
-//!   - A server that starts empty while a stray is in the pool usually ends up in the stray's
-//!     group, also one rebuilt at its old address: the stray adds it before its own cluster does.
-//!     It then acknowledges its clients' writes, and they are not in the cluster. Start no server
-//!     while a leader logs `server belongs to another Raft group, not adding it`. The way out: once
-//!     the stray is gone, stop the server, empty its data directory and start it again.
+//!   - A server without an ID that is no voter, a new one or one that starts empty, follows a leader
+//!     only while the alive servers in its LAN pool are all of that leader's group (M4d-Q119); a
+//!     group that has no ID yet or lost it may have one other beside it. While a stray is there it
+//!     closes the Raft connections, answers its clients `No cluster leader`, and logs an ERROR,
+//!     `this server joins no Raft group`, that lists the servers of each group. It cannot tell
+//!     which group is the stray's, and nor does the number of servers. Look at the data: read a key
+//!     that was written before the trouble began and that no client writes again, with `stale`, at
+//!     every server of each group. The stray takes writes too, so a key in use proves nothing, and
+//!     a server that has just joined may not have the data yet. The logs help: a server that founded
+//!     a group says `new Raft group` with the ID (`bootstrap = true` or `bootstrap_expect = 1`), and
+//!     those that formed one together say `Found expected number of peers, attempting bootstrap`
+//!     (`bootstrap_expect` of 2 and more). The stray's is usually the later one, but not if clocks
+//!     differ, or if an old server of a cluster that was given up came back. Stop every server
+//!     listed with the stray's group, not only its founder: those that joined it keep it alive.
+//!     Empty no data directory before you know which group has the data. Then the held server
+//!     joins by itself. If it does not and logs `follows another leader with a higher vote`, it
+//!     followed the stray before (the point on M4d-Q96 above): empty its data directory, and that
+//!     of no other held server. The ERROR lists the servers of the moment it was logged. To see the
+//!     present ones, restart a server that stays held: it has nothing to lose, and it logs them
+//!     anew. A stray that crashed holds up nobody once it is `failed`. If the
+//!     ERROR says that no server is of the leader's group, there is no stray to stop: the server
+//!     has not joined that leader's LAN pool.
+//!   - Without `encrypt`, a forged tag does the same as a stray: no new server joins for as long as
+//!     it is there, so a dead voter is not replaced either. A server that stays without an ID for
+//!     long, and shows zeros, holds up new servers too.
+//!   - A cluster whose quorum needs the vote of such a server has none while the stray, or without
+//!     `encrypt` a forged tag, is there (M4d-Q119): a group that has just formed, when the stray
+//!     took the place of one of its servers before all had its log, and a cluster that had a voter
+//!     rebuilt empty while another voter is the stray, or is down. All its servers then answer `No
+//!     cluster leader` and commit nothing; the ERROR above is on the server that started empty.
+//!     Stop the stray's servers: the others then elect a leader, and none needs a restart.
+//!   - **A `retry_join` that names only the founder loses writes when the founder is rebuilt.** A
+//!     server that joins goes by what it sees. If it has met only the stray, as its `retry_join`
+//!     names no other server or the next one does not answer within a second, or if it sees the
+//!     cluster's servers as failed, it takes the stray's ID, for good. It then acknowledges its
+//!     clients' writes, and they are not in the cluster. This is the usual configuration: a
+//!     founder that comes back empty with `bootstrap = true` was alone in its pool for 14 to 44 s
+//!     (measured in simulation), until the others' gossip found it again, and a server that starts
+//!     in that time and knows only the founder joins the new group. So name several servers in
+//!     every `retry_join`, take `bootstrap` out of the configuration once the cluster stands, and
+//!     never start a rebuilt server with it. The way out: once the stray is gone, stop the server
+//!     that joined it, empty its data directory and start it again.
 //! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
 //!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
@@ -460,9 +555,28 @@
 //!   as it likes. A Raft removal on leave is bound to the live member that holds the node ID at
 //!   the entry's address (M4d-Q43). Gossip moves only a learner, in place, and only for the
 //!   member this leader added it for or first saw at its address this term (M4d-Q44); it never
-//!   moves a voter, nor removes one because its address changed: a voter at a new address is
-//!   left to `operator raft remove-peer` or to autopilot's dead-server cleanup, then comes back
-//!   as a learner and is promoted after the stabilisation time.
+//!   moves a voter, nor removes one because its address changed (the next row).
+//! - **A server at a new address** (rulings M4d-Q44, Q124). The Raft configuration holds the
+//!   address of each server, and the others reach it only there. A server that starts at another
+//!   one than that logs an ERROR with both. Move one server at a time, while all others are up,
+//!   and wait until it is a voter again: until then it counts as down. That heals only if the
+//!   others are a quorum without it. In a cluster of two they are not: after one write that the
+//!   leader could not replicate, no server can win an election, without end. There, let the server
+//!   leave first (`leave_on_terminate = true`), then start it at the new address.
+//!   - A follower hears nobody, and the leader does not move its entry. Dead-server cleanup removes
+//!     that, then the server is added as a learner and promoted after the stabilisation time. With
+//!     cleanup off, or refused for `min_quorum`, it takes `operator raft remove-peer`. Meanwhile
+//!     it calls elections. Measured under load at the default timings: 60 to 100 s until it is a
+//!     voter again, one or two elections, gaps of 7 to 17 s between writes, and 32 to 56 s in
+//!     which its own clients find no leader. If it wins an election, it is the leader below.
+//!   - The leader corrects its own entry as soon as it leads, also a lone server, and one that
+//!     starts so quickly that nobody was elected meanwhile. If the entry of another server has the
+//!     new address, that one goes first, by cleanup or by hand; until then every call that the
+//!     others forward to the leader fails, and it logs a WARN.
+//!   - If so many servers move at once that no candidate reaches a quorum at the old addresses, as
+//!     when all do, there is no leader, without end. Nothing is lost: start them at the old
+//!     addresses, then move one at a time. In a cluster of three with the third one down, the
+//!     election of a moved server can fail for good too; then the third has to come back.
 //! - **A forged leave removes a live voter** (ruling M4d-Q47; `gossip.md` §10.6). A leave does
 //!   remove a voter, and without `encrypt` any host can forge one for a live server, as in
 //!   Consul: the leader removes it from Raft at once. The server refutes the leave and comes
@@ -522,8 +636,13 @@
 //!   WIRE-005 reason once per member and leadership term. A crafted member that sets the tag is
 //!   the risk above, not this one. A Go leader, though, adds a joining unsu server as a
 //!   non-voter at once; its Raft replication to it fails, and the Go cluster's autopilot health
-//!   answers 429 until the unsu server leaves. unsu cannot keep itself out of a Go Raft group:
-//!   keep unsu and Go servers in separate LAN pools.
+//!   answers 429 until the unsu server leaves. When that server leads a group of its own, its
+//!   `consul:new-leader` event reaches the Go pool with the pool state, and the Go servers log
+//!   `New leader elected` with its name although their Raft leader has not changed. unsu cannot
+//!   keep itself out of a Go Raft group: keep unsu and Go servers in separate LAN pools.
+//! - **Announced gRPC ports without a listener** (`gossip.md` §4). The gossip tags name
+//!   `ports.grpc_tls` (8503 by default) and `ports.grpc` as Consul's do, but nothing listens there
+//!   yet, so whoever reads the tags and dials those ports is refused.
 //! - **Dropped member events** (ruling M4d-Q15). Past 256 queued events ([`EVENT_BUFFER`]),
 //!   events are dropped, as Consul's full channel drops them. The catalog can then be stale for
 //!   up to 60 s, until the next full reconcile.
@@ -573,4 +692,4 @@ pub use gossip::{
 pub use node::{GossipSockets, NodeOptions, ServerNode};
 pub use propose::ProposeError;
 pub use restore::RestoreError;
-pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError};
+pub use server::{Bootstrap, MembershipError, Server, ServerOptions, StartError, start_warnings};

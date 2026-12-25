@@ -1,0 +1,14 @@
+## validate
+exit 0
+stdout: Configuration is valid!
+stderr: The 'start_join' field is deprecated. Use the 'retry_join' field instead.
+## agent, file
+running
+RetryJoinLAN = ["192.0.2.1"]
+[WARN]  agent: The 'start_join' field is deprecated. Use the 'retry_join' field instead.
+[WARN]  agent.auto_config: The 'start_join' field is deprecated. Use the 'retry_join' field instead.
+## agent, -hcl
+running
+RetryJoinLAN = ["192.0.2.1"]
+[WARN]  agent: The 'start_join' field is deprecated. Use the 'retry_join' field instead.
+[WARN]  agent.auto_config: The 'start_join' field is deprecated. Use the 'retry_join' field instead.

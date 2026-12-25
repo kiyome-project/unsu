@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
@@ -13,19 +14,22 @@ use kiyome_raft::network::{
 use kiyome_raft::openraft::raft::AppendEntriesResponse;
 use kiyome_raft::openraft::{BasicNode, Raft, SnapshotMeta};
 use kiyome_rpc::rustls::pki_types::ServerName;
-use kiyome_rpc::{Body, ChargedReply, Conn, ErrorReply, Handler, ListenerConfig, serve_session};
+use kiyome_rpc::{
+    Body, ChargedReply, Closed, Conn, ErrorReply, Handler, ListenerConfig, Report, serve_session,
+};
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{
-    Endpoints, GROUP_LEN, Request, Route, RpcRouter, Target, authorize_server_conn, group_hex,
-    session_config,
+    Endpoints, GO_RAFT_REASON_0X01, GO_RAFT_REASON_0X09, GO_RAFT_REASON_ALPN_FORWARDING,
+    GO_RAFT_REASON_ALPN_RAFT, GROUP_LEN, Request, Route, RpcRouter, Target, authorize_server_conn,
+    group_hex, session_config,
 };
 
 use crate::Server;
 use crate::group::{GroupFile, follows_member, is_voter, serves};
 use crate::grpc_conn::serve_grpc;
-use crate::raft::{Machine, TypeConfig, UNSU_RAFT_FRAME};
+use crate::raft::{Machine, TypeConfig, UNSU_RAFT_FRAME, logged};
 use crate::server::Inner;
 use crate::snapshot_conn::serve_snapshot;
 
@@ -54,6 +58,33 @@ pub(crate) fn listener_config(c: &Config, tls: Option<&RpcTls>) -> ListenerConfi
         max_conns: None,
         // ruling: M4c-Q5.
         drain: c.performance.leave_drain_time,
+    }
+}
+
+/// Logs the connections of one listener. The first Go Raft connection it refuses is a WARN, and so
+/// is the first accept error; the others are DEBUG lines, as a Go leader comes back every 2.5 s, any
+/// host can open a connection, and an accept that fails is tried again every second.
+pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
+    const GO_RAFT: [&str; 4] = [
+        GO_RAFT_REASON_0X01,
+        GO_RAFT_REASON_0X09,
+        GO_RAFT_REASON_ALPN_RAFT,
+        GO_RAFT_REASON_ALPN_FORWARDING,
+    ];
+    let warned = AtomicBool::new(false);
+    let failed = AtomicBool::new(false);
+    move |report| match (&report.closed, report.peer) {
+        (Some(Closed::Accept(e)), _) if !failed.swap(true, Ordering::Relaxed) => {
+            // unsu text
+            tracing::warn!("cannot accept a connection (further errors are logged at debug): {e}");
+        }
+        (Some(Closed::Refused(reason)), Some(peer))
+            if GO_RAFT.contains(reason) && !warned.swap(true, Ordering::Relaxed) =>
+        {
+            // unsu text
+            tracing::warn!(%peer, "connection refused (further ones are logged at debug): {reason}");
+        }
+        _ => tracing::debug!(?report, "RPC connection"),
     }
 }
 
@@ -132,13 +163,14 @@ impl Handler<Route> for Serving {
                 cfg.draining = Some(conn.draining.clone());
                 let router = RpcRouter(Endpoint(self.server.clone()));
                 if let Err(e) = serve_session(conn.io, conn.peer, router, cfg).await {
-                    tracing::debug!("RPC session from {}: {e}", conn.peer);
+                    let e = logged(&e.to_string());
+                    tracing::debug!("RPC session from {}: {e:?}", conn.peer);
                 }
             }
             Route::Raft => {
                 let peer = conn.peer;
                 if let Err(why) = self.raft(conn).await {
-                    tracing::debug!("Raft connection from {peer}: {why}");
+                    tracing::debug!("Raft connection from {peer}: {:?}", logged(&why));
                 }
             }
             Route::Snapshot | Route::ForwardedSnapshot => {
@@ -304,6 +336,13 @@ impl Serving {
         if joining && behind && vote != current {
             // unsu text
             return Err("not this server's leader, and its log is not applied yet".to_owned());
+        }
+        if joining {
+            let server = self.server.upgrade().ok_or("server stopped")?;
+            if !Server(server).may_join(theirs, peer) {
+                // unsu text
+                return Err("joining, and not all servers here are of the sender's group".into());
+            }
         }
         if serves(own, theirs, vote.leader_id.node_id, members, me) {
             return Ok(joining.then_some(snapshot));
@@ -545,11 +584,12 @@ impl Endpoints for Endpoint {
         request: Request,
         body: Body,
         peer: SocketAddr,
+        forwarded: bool,
     ) -> impl Future<Output = ChargedReply> + Send {
         let server = self.0.upgrade();
         async move {
             match server {
-                Some(inner) => Server(inner).handle(request, body, peer).await,
+                Some(inner) => Server(inner).handle(request, body, peer, forwarded).await,
                 // unsu text
                 None => Err(ErrorReply::from("server stopped")),
             }
@@ -616,8 +656,8 @@ async fn run(
                         || joining.is_some() && is_voter(members, me)
                 }
                 // openraft answers a snapshot that it skips, and each chunk, with success too.
-                // The vote says nothing here: after a long install this server may have voted for
-                // itself.
+                // The vote says nothing here: this server may have granted a vote request that
+                // waited for the install.
                 (None, Some(sent)) => {
                     st.snapshot_meta == sent && joining.is_some_and(|before| before != sent)
                 }
