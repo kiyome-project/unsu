@@ -251,10 +251,14 @@ fn same_origin_and_plain_writes_pass_the_guard() {
     });
 }
 
-/// `r` with this line for `Sec-Fetch-Mode`.
-fn in_mode(mut r: Request<Body>, mode: &'static str) -> Request<Body> {
-    let mode = HeaderValue::from_static(mode);
-    r.headers_mut().insert("sec-fetch-mode", mode);
+/// `r` with these for `Sec-Fetch-Mode` and `Sec-Fetch-Dest`; no line for an empty one.
+fn loads(mut r: Request<Body>, mode: &'static str, dest: &'static str) -> Request<Body> {
+    for (name, value) in [("sec-fetch-mode", mode), ("sec-fetch-dest", dest)] {
+        if !value.is_empty() {
+            r.headers_mut()
+                .insert(name, HeaderValue::from_static(value));
+        }
+    }
     r
 }
 
@@ -266,6 +270,7 @@ fn what_a_foreign_page_loads_is_refused() {
     let other = r#"http_config { response_headers { "X-Own" = "1" } }"#;
     for (hcl, opened) in [("", false), (other, false), (open, true)] {
         on_server(hcl, async move |app| {
+            // The second as over HTTPS: a browser sends these headers there too.
             for local in [LOOPBACK, LAN] {
                 let asked = |method| asked(method, local, &["localhost:8500"], &[]);
                 for site in [
@@ -273,11 +278,22 @@ fn what_a_foreign_page_loads_is_refused() {
                     &["same-site"],
                     &["same-origin", "cross-site"],
                 ] {
-                    for mode in ["no-cors", "cors", "same-origin", "websocket", ""] {
+                    for (mode, dest) in [
+                        ("no-cors", "script"),
+                        ("no-cors", "document"),
+                        ("cors", "empty"),
+                        ("navigate", "iframe"),
+                        ("navigate", "frame"),
+                        ("navigate", "object"),
+                        ("navigate", "embed"),
+                        ("navigate", ""),
+                        ("", "document"),
+                        ("", ""),
+                    ] {
                         for method in ["GET", "HEAD", "OPTIONS", "PUT"] {
-                            let r = in_mode(from_site(asked(method), site), mode);
+                            let r = loads(from_site(asked(method), site), mode, dest);
                             let a = send(&app, r).await;
-                            let what = format!("{hcl} {local} {method} {site:?} {mode}");
+                            let what = format!("{hcl} {local} {method} {site:?} {mode} {dest}");
                             // Opened are the reads alone.
                             if opened && method != "PUT" {
                                 assert_ne!(a.status, 403, "{what}");
@@ -289,19 +305,30 @@ fn what_a_foreign_page_loads_is_refused() {
                             }
                         }
                     }
-                    // A link to the API, and a form that is none.
-                    let link = in_mode(from_site(asked("GET"), site), "navigate");
-                    assert_eq!(status(&app, link).await, 200, "{site:?}");
-                    let form = in_mode(from_site(asked("POST"), site), "navigate");
-                    assert_refused(&send(&app, form).await, "form");
+                    // A link to the API, and a form that writes.
+                    let link =
+                        |method| loads(from_site(asked(method), site), "navigate", "document");
+                    assert_eq!(status(&app, link("GET")).await, 200, "{site:?}");
+                    assert_refused(&send(&app, link("POST")).await, "form");
                 }
                 for site in [&["same-origin"][..], &["none"], &[]] {
-                    let r = in_mode(from_site(asked("GET"), site), "cors");
+                    let r = loads(from_site(asked("GET"), site), "cors", "empty");
                     assert_eq!(status(&app, r).await, 200, "{site:?}");
                 }
             }
         });
     }
+}
+
+// req: SEC-010
+#[test]
+fn over_plain_http_to_another_address_a_foreign_page_is_not_seen() {
+    // Not defended (ruling M5-Q42): the browser sends no `Sec-Fetch-*` there, and what a page
+    // loads as a script has no `Origin`.
+    on_server("", async |app| {
+        let script = asked("GET", LAN, &["10.0.0.5:8500"], &[]);
+        assert_eq!(status(&app, script).await, 200);
+    });
 }
 
 // req: SEC-010

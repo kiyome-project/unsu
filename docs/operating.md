@@ -58,6 +58,7 @@ A web page can send requests to every address that the browser showing it can re
 
 - On a **loopback** connection, to every request whose `Host` is not an IP address, `localhost`, a name that ends in `.localhost`, or the node name.
 - On **every** address, to a write whose `Origin` is another site than its `Host`. On an address that is not loopback, a write with an `Origin` also needs such a `Host`, unless the page came over HTTPS and the browser says that it is the same site (`Sec-Fetch-Site: same-origin`).
+- On **every** address, to whatever a page of another site loads (`Sec-Fetch-Site: cross-site` or `same-site`). The page could not read the answer, but it would learn whether there was one, and so whether a key exists. A link that somebody clicks still works, a frame does not.
 
 `curl`, Consul's Go client and Terraform send no `Origin` and normally use an IP address or `localhost`, so they notice nothing. Three set-ups do:
 
@@ -67,9 +68,18 @@ A web page can send requests to every address that the browser showing it can re
 | A proxy rewrites `Host`, and a browser writes through it: `Origin` is then another site. This matters once there are writes | Let the proxy pass `Host` on, serve its site over HTTPS, and connect to an address of unsu that is not loopback, with a firewall that lets in only the proxy |
 | A request on the machine to its own full name, which `/etc/hosts` points at a loopback address | Use `localhost`, an IP address or the node name |
 
-If none of that is possible, `compat_mode = true` turns both checks off, and nothing else. Any web page that a browser on the machine shows can then read the API, and write to it once there are writes. Consul does not start with this key in its config.
+**`Access-Control-Allow-Origin` in `http_config.response_headers` turns the third check off for reads**, and unsu logs a warning at the start. The sites that the header names can then read all data through any browser that reaches the API. Every other site still cannot read, but can find out which keys, nodes and services exist. Set it only if a web page of yours needs it.
 
-**What the checks do not stop:** on an address that is not loopback, a web page can still *read* everything, if its owner points the page's own name at that address (DNS rebinding). Any browser that can reach the address will do. Once `GET /v1/snapshot` exists, later in this milestone, that includes a snapshot with the private key of a Connect CA. Also, a name under `.localhost` and the node name are only as safe as the resolver that answers for them. So until there are ACLs keep the API on loopback, or behind a firewall that keeps browsers out too, or use HTTPS with `verify_incoming` and turn `ports.http` off.
+If none of that is possible, `compat_mode = true` turns all of these checks off, and nothing else. Any web page that a browser on the machine shows can then read the API, and write to it once there are writes. Consul does not start with this key in its config.
+
+**What the checks do not stop**, on an address that is not loopback:
+
+- A web page can still *read* everything, if its owner points the page's own name at that address (DNS rebinding). Any browser that can reach the address will do. Once `GET /v1/snapshot` exists, later in this milestone, that includes a snapshot with the private key of a Connect CA.
+- Over plain HTTP, any web page can find out whether a key, a node or a service exists. Browsers say which site a request comes from (`Sec-Fetch-Site`) only over HTTPS and to loopback addresses, so there unsu cannot tell such a request from one of `curl`. **If you open the API on another address, use HTTPS and turn plain HTTP off** (`ports.http = -1`).
+
+A name under `.localhost` and the node name are only as safe as the resolver that answers for them.
+
+So until there are ACLs keep the API on loopback, or behind a firewall that keeps browsers out too, or use HTTPS with `verify_incoming` and turn `ports.http` off.
 
 ## Limits
 

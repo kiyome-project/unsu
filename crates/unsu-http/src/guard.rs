@@ -4,7 +4,10 @@
 //! machine for any page it shows.
 //!
 //! Not defended: a page whose own name was pointed at an address that is not loopback can read,
-//! since apart from its `Host` such a request looks like any client's.
+//! since apart from its `Host` such a request looks like any client's. And over plain HTTP to such
+//! an address browsers send no `Sec-Fetch-*`, so there any page can load an answer as a script and
+//! learn whether it was a success. `Origin` and `Referer` are no help: a page can leave them out.
+//! HTTPS closes the second.
 
 use std::net::IpAddr;
 
@@ -62,11 +65,15 @@ pub(crate) fn check(config: &Config, own: &HeaderMap, req: &Request) -> Result<(
         ));
     }
     // A page cannot read what it loads from another site, as a script say, but it learns whether
-    // that loaded: whether a key exists, for one. Only browsers send these headers.
+    // that loaded: whether a key exists, for one. Only browsers send these headers, and only to
+    // HTTPS and loopback addresses. A link that a user follows is let through; not a frame, which
+    // tells the page around it something about the answer.
     let mut sites = req.headers().get_all("sec-fetch-site").iter();
     let foreign = sites.any(|s| s == "cross-site" || s == "same-site");
-    let mode = req.headers().get("sec-fetch-mode");
-    let link = req.method() == Method::GET && mode.is_some_and(|m| m == "navigate");
+    let says = |name, value| req.headers().get(name).is_some_and(|v| v == value);
+    let link = req.method() == Method::GET
+        && says("sec-fetch-mode", "navigate")
+        && says("sec-fetch-dest", "document");
     let opened = !writes && own.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN);
     if foreign && !link && !opened {
         // unsu text, ruling M5-Q42
