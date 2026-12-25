@@ -269,6 +269,7 @@ main() {
             for v in 'discovery_max_stale = 10' 'discovery_max_stale = "x"' 'discovery_max_stale = "-1s"' 'dns_config { discovery_max_stale = "10s" }' 'http_config { discovery_max_stale = "10s" }'; do start 1 -hcl "$v"; done ;;
         f17) f17 ;;
         f17-split) solo; probe f17-split ;;
+        reads) solo; for i in filter dc cache checkid; do echo "=== $i"; probe "reads-$i"; done ;;
         f18) f18 ;;
         f7) f7 ;;
         f7-verify)

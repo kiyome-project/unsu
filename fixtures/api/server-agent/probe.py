@@ -1843,6 +1843,124 @@ def f17_split():
             print(f"  {label}: {'answered' if h else 'no answer'} {json.dumps(h)}")
 
 
+# ---- reads: what the catalog and health reads left open -----------------------------------------------------------------
+@item
+def reads_filter():
+    A = {"Node": "n", "Address": "192.0.2.1"}
+    put("/v1/catalog/register", {**A, "Service": {"Service": "s"}, "Checks": [
+        {"Name": "ten", "ServiceID": "s", "Interval": "7s", "Definition": {"HTTP": "http://x", "Interval": "10s", "Timeout": "500ms", "DeregisterCriticalServiceAfter": "1m"}},
+        {"Name": "ttl", "ServiceID": "s", "Definition": {"Interval": "20s", "TTL": "5s"}},
+        {"Name": "none", "ServiceID": "s"}]})
+    fields = ["Interval", "Timeout", "DeregisterCriticalServiceAfter", "TTL"]
+    exprs = [f"Definition.Interval {x}" for x in ('== "10s"', "== 10s", "== 10000000000", '== "10000000000"', '!= "10s"', "!= 10000000000", "is empty", "is not empty", 'contains "10"', 'matches "10"')]
+    exprs += [f"Definition.{f}{x}" for f in fields[1:] for x in (' == "10s"', " == 10000000000", ' != "10s"', " is empty")]
+    exprs += [f"Definition.{f}Duration{x}" for f in fields for x in (' == "10s"', " == 10000000000", ' == "10000000000"', " is empty")]
+    exprs += ['Definition.HTTP == "http://x"', "Definition is empty", "Definition.Nope == 1", "Nope == 1"]
+    # the fields beside Definition, and how a literal or an operator that does not fit is refused
+    exprs += ['Interval == "7s"', 'Interval != "7s"', 'Interval contains "7"', 'Interval matches "7"', "Interval is empty", "Interval == 7", 'Timeout == ""', 'Type == "http"', "ExposedPort == 0", 'ExposedPort == "0"', 'ExposedPort == "abc"', "ExposedPort is empty", "ServiceTags is empty", 'Name == "ten"', "CreateIndex > 0", "Output == \"\" and Nope == 1"]
+    from urllib.parse import quote
+
+    def ask(route, e, extra=""):
+        r = raw("GET", f"{route}?filter={quote(e, safe='')}{extra}")
+        if r.code() != "200":
+            return f"{r.code()} {r.body.decode()!r}"
+        v = json.loads(r.body)
+        return "matches " + json.dumps([c["Name"] for c in v] if "/service/" not in route else [x["Service"]["Service"] for x in v])
+
+    for e in exprs:
+        got = {route: ask(route, e) for route in ("/v1/health/node/n", "/v1/health/checks/s", "/v1/health/state/any")}
+        first = got["/v1/health/node/n"]
+        # server-1 has checks of its own on state/any
+        same = all(g.replace(', "Serf Health Status"', "").replace('"Serf Health Status", ', "").replace('"Serf Health Status"', "") == first for g in got.values())
+        print(f"  {e}: " + (first if same else json.dumps(got)))
+    print("== /v1/health/service/s")
+    for pre, post in (("Checks.", ""), ("any Checks as c { c.", " }")):
+        for e in ["Definition.HTTP == \"http://x\"", 'Name == "ten"', "Status == critical"] + [x for x in exprs if x.startswith("Definition.") and "HTTP" not in x and not (pre != "Checks." and "Interval ==" not in x)]:
+            print(f"  {pre}{e}{post}: {ask('/v1/health/service/s', pre + e + post)}")
+    for e in ('all Checks as c { c.Definition.Interval != "30s" }', "Checks is empty", "Checks is not empty", "Nope == 1", "Checks.Nope == 1", "any Checks as c { c.Nope == 1 }", "Service.Nope == 1"):
+        print(f"  {e}: {ask('/v1/health/service/s', e)}")
+        print(f"    with ?cached: {ask('/v1/health/service/s', e, '&cached')}")
+    print("== the same over 0x04, Health.NodeChecks with Filter")
+    from rpc_probe import DC, Session, enc
+
+    sess = Session(S1)
+    for n, e in enumerate(x for x in exprs if "Interval" in x or "TTL" in x or "Nope" in x):
+        h, b, _ = sess.call(sess.open(), "Health.NodeChecks", enc({"Datacenter": DC, "Node": "n", "Filter": e}), n + 1)
+        print(f"  {e}: {h['Error']!r}" if h.get("Error") else f"  {e}: matches {json.dumps([c['Name'] for c in b['HealthChecks']])}")
+
+
+@item
+def reads_dc():
+    DC = json.loads(raw("GET", "/v1/catalog/datacenters").body)[0]
+    for q in ("", "?dc=", f"?dc={DC}", "?dc=nope", "?dc=nope&cached", "?dc=nope&stale", "?ns=x", "?index=abc", "?stale&consistent"):
+        show(f"GET /v1/catalog/datacenters{q}", raw("GET", f"/v1/catalog/datacenters{q}"))
+
+
+@item
+def reads_cache():
+    put("/v1/catalog/register", {"Node": "n", "Address": "192.0.2.1", "Service": {"Service": "s"}})
+    bad = "Nope%20%3D%3D%201"
+    for route, good in (("/v1/catalog/services", "ServiceName%20%3D%3D%20s"), ("/v1/catalog/service/s", "ServiceName%20%3D%3D%20s"), ("/v1/health/service/s", "Service.Service%20%3D%3D%20s"), ("/v1/catalog/datacenters", bad)):
+        for q in (*(("dc=nope", "index=1&wait=1s&dc=nope") if "health" in route else ()), f"filter={bad}", f"cached&filter={bad}", f"cached&filter={bad}", "cached&filter=%28", "cached&dc=nope", "cached&dc=nope", "cached", "cached", f"cached&filter={bad}", f"cached&filter={good}", f"cached&filter={good}", f"cached&stale&filter={bad}", f"cached&index=1&wait=1s&filter={bad}"):
+            t = time.monotonic()
+            try:
+                show(f"GET {route}?{q}", raw("GET", f"{route}?{q}", timeout=150))
+            except TimeoutError:
+                print(f"--- GET {route}?{q}\n    no answer")
+            if time.monotonic() - t > 0.9:
+                print(f"    after {time.monotonic() - t:.1f} s")
+
+
+@item
+def reads_checkid():
+    from rpc_probe import DC, Session, enc
+
+    sess = Session(S1)
+    seq = [0]
+
+    def call(method, body):
+        seq[0] += 1
+        h, b, _ = sess.call(sess.open(), method, enc({"Datacenter": DC, **body}), seq[0])
+        return h.get("Error") or b
+
+    A = {"Address": "192.0.2.1"}
+    cases = [
+        ("Name alone", {"Check": {"Name": "c x"}}),
+        ("CheckID alone", {"Check": {"CheckID": "id"}}),
+        ("neither", {"Check": {"Status": "passing"}}),
+        ("an empty Check", {"Check": {}}),
+        ("both empty", {"Check": {"Name": "", "CheckID": ""}}),
+        ("Name of spaces", {"Check": {"Name": " "}}),
+        ("in Checks, Name alone", {"Checks": [{"Name": "a"}, {"Name": "b"}]}),
+        ("in Checks, neither", {"Checks": [{"Name": "a"}, {"Output": "o"}]}),
+        ("in Checks, neither, twice", {"Checks": [{"Output": "1"}, {"Output": "2"}]}),
+        ("in Checks, the same Name twice", {"Checks": [{"Name": "a", "Output": "1"}, {"Name": "a", "Output": "2"}]}),
+        ("with a service, neither", {"Service": {"Service": "s"}, "Check": {"ServiceID": "s"}}),
+        ("with a service it does not name, Name alone", {"Service": {"Service": "s"}, "Check": {"Name": "c"}}),
+        ("Node of the check left out against another", {"Check": {"Name": "c", "Node": "other"}}),
+        ("ServiceID unknown", {"Check": {"Name": "c", "ServiceID": "none"}}),
+    ]
+    show_c = lambda c: {k: v for k, v in sorted(c.items()) if k in ("CheckID", "Name", "Node", "Output", "ServiceID", "ServiceName", "Status")}  # noqa: E731
+    for i, (label, extra) in enumerate(cases):
+        print(f"== {label}: {json.dumps(extra)}")
+        r = raw("PUT", "/v1/catalog/register", {"Node": f"h{i}", **A, **extra})
+        ans = f"{r.code()} {r.body.decode()!r}"
+        rpc = call("Catalog.Register", {"Node": f"r{i}", **A, **extra})
+        print(f"  HTTP answer: {ans}\n  RPC answer:  {rpc!r}")
+        stored = []
+        for how, n in (("HTTP", f"h{i}"), ("RPC", f"r{i}")):
+            b = call("Health.NodeChecks", {"Node": n})
+            stored.append([{**c, "Node": "<node>" if c["Node"] == n else c["Node"], "CreateIndex": 0, "ModifyIndex": 0} for c in b["HealthChecks"] or []])
+            node = call("Catalog.NodeServices", {"Node": n})["NodeServices"]
+            print(f"  sent by {how}, stored: node {'yes' if node else 'no'}, checks {json.dumps([show_c(c) for c in b['HealthChecks'] or []])}")
+        print(f"  the two stored alike in every field: {stored[0] == stored[1]}")
+        print(f"  on /v1/health/node: {json.dumps([show_c(c) for c in json.loads(raw('GET', f'/v1/health/node/h{i}').body)])}")
+    r = raw("PUT", "/v1/txn", [{"Check": {"Verb": "set", "Check": {"Node": "h0", "Name": "t"}}}])
+    print(f"== the same in a txn, Name alone: {r.code()} {short(r.body.decode())!r}")
+    r = raw("PUT", "/v1/txn", [{"Check": {"Verb": "set", "Check": {"Node": "h0"}}}])
+    print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
+
+
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------
 @item
 def f18(streaming):

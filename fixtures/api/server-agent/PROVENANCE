@@ -48,3 +48,5 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
                  2026-12-25 for the M4 mixed-cluster tests, sha256 b5f044fd22127f95d03ae66036ecac17fd1e3f95199a341f71dcf697ac860f4c
   f20            http_config, client_addr, addresses, ports.http
   f20-more       address lists, [::1], response_headers that name framing headers
+  reads          filters on checks, ?dc= on catalog/datacenters, X-Cache on errors, checks without a CheckID. Differs: the seconds
+                 until a streaming read of an unknown datacenter fails

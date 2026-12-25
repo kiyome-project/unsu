@@ -1,6 +1,6 @@
 # HTTP API core
 
-Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
+Status: M5 task 1, 2026-12-25 (section 9 is new: what a server agent answers, with corrections to 3.1, 3.2, 3.4, 3.7, 4.7, 5, 7.6 and 8; second round, item `reads`: 9.5, 9.14 and 9.17). M4d-2 task 18b, 2026-12-23 (section 4.3.1 is new, observed on 2.1.1: limits on node and service metadata in the catalog; section 4.7 gains the observed operation limit; section 7.4 gains the figures and `StableSince` of a dead server). M4d-2 task 16, 2026-12-23 (section 7.4 gains a dead server's status in the autopilot answers, observed on 2.1.1). Phase 1 M2, 2026-12-21 (sections 3.2 and 3.4 are extended in M2 task 2: consistency headers, per-table indexes and wakes, timing, restore, streaming and HTTP timeouts; sections 6 and 7 and the Phase 1 rows of section 1 are new; sections 1 to 5 keep their Phase 0 text of 2026-12-20 apart from the marked updates). Covers the status, agent, catalog, health, KV, session and transaction routes plus the conventions every route shares (Phase 0), and the coordinate, prepared query, operator Raft and Autopilot, snapshot, agent self/members/host routes and the `near` and `node-meta` parameters (Phase 1 M2). Section 8 (M2 task 8, 2026-12-21) is the `/v1/internal/*` inventory (OQ-09). Other route groups (ACL, config entries, connect, event, peering, discovery chain, ...) follow in the same form: scenario, recording, then this document. Gaps are marked *open*.
 
 ## 1. Sources (CR-1)
 
@@ -82,7 +82,7 @@ Header summary for a server-routed read (catalog, health): `X-Consul-Index`, `X-
 - `?dc=unsu-ref` is accepted; an unknown datacenter is 500 `rpc error making call: No path to datacenter` (also on `/v1/status/leader`). On `/v1/catalog/nodes` the failure still carries `X-Consul-Index: 1`, `X-Consul-KnownLeader: false`.
 - `?peer=` is accepted and ignored (200). `?ns=` and `?partition=` are 400 with `Invalid query parameter: "ns" - Namespaces are a Consul Enterprise feature` and `Invalid query parameter: "partition" - Partitions are a Consul Enterprise feature`.
 - Tokens: `X-Consul-Token`, `Authorization: Bearer` and `?token=` are all accepted with ACLs off (any value).
-- `?filter=` (go-bexpr): an unknown selector is **500** `Failed to create boolean expression evaluator: Selector "Nope" is not valid`; a syntax error is 500 with the parser's position text (`1:1 (0): no match found, expected: "(", ...`). Both were recorded on `/v1/agent/services` (agent-local, no RPC prefix) and, for the selector, `/v1/catalog/nodes` (with the doubled or single `rpc error making call: ` prefix).
+- `?filter=` (go-bexpr): an unknown selector is **500** `Failed to create boolean expression evaluator: Selector "Nope" is not valid`; a syntax error is 500 with the parser's position text (`1:1 (0): no match found, expected: "(", ...`). Both were recorded on `/v1/agent/services` (agent-local, no RPC prefix) and, for the selector, `/v1/catalog/nodes` (with the doubled or single `rpc error making call: ` prefix). Which fields and operators a check knows: 9.17.
 
 ### 3.4 Blocking queries (BQ-1, BQ-2, BQ-3, BQ-4)
 
@@ -628,12 +628,18 @@ Absent, `null` and empty values of a catalog registration, as the reads show the
 | `catalog/datacenters`, `catalog/services`, `catalog/service/:s`, `health/service/:s`, `query/:id/execute`; `health/connect/:s` (seen on a blocking read) | the first read `MISS` without `Age`, later ones `HIT` with `Age` |
 | `catalog/nodes`, `catalog/node/:n`, `catalog/node-services/:n`, `health/node/:n`, `health/checks/:s`, `health/state/:s`, `query`, `query/:id`, `query/:id/explain`, KV, session, coordinate, operator, status, agent | never; the parameter has no effect |
 
-- `Age` stays `0` on the catalog and health routes, which the agent keeps fresh by itself; on `query/:id/execute` it counts the seconds since the answer was fetched.
+- `Age` stays `0` on the catalog and health routes, which the agent keeps fresh by itself; on `query/:id/execute` and `catalog/datacenters` [`reads`] it counts the seconds since the answer was fetched.
 - `?cached&stale` is a `HIT` too, with `X-Consul-Effective-Consistency: stale`.
-- `catalog/datacenters` sends none of the index headers, with or without `?cached`.
+- `catalog/datacenters` sends none of the index headers, with or without `?cached`. It **ignores its parameters**: `?dc=nope`, `?dc=` with the own name, `?ns=x`, `?index=abc` and a bad `?filter=` are all 200 with the usual list. `?stale&consistent` alone is refused, with the usual 400 text but with the list appended to the body (a fault, no model) [`reads`].
+- **An error has no `X-Cache` and no `Age`** [`reads`]: `?cached` with a bad filter or with `?dc=nope`, the first time, again, and after a `HIT`, on `catalog/services`, `catalog/service/:s` and `health/service/:s`. The two catalog routes answer the same 500 and the same headers (9.6) as without `?cached`. A good filter is cached apart from the unfiltered read (`MISS`, then `HIT`).
 - **`Cache-Control` of a request** works only together with `?cached` (`max-age=0` is then a `MISS`). `max-age=` or `stale-if-error=` with something that is not a whole number (`abc`, empty, `1s`; the name in any case) is 400 `Invalid Cache-Control header.`, **also without `?cached`**. `max-age` alone, `max-age=-1` and unknown directives pass.
 
-**Streaming.** On a server, as on a client agent, `health/service/:s` and `health/connect/:s` with `?cached` or `index` above 0 answer `X-Consul-Query-Backend: streaming` and `X-Consul-Knownleader: false`. Without either, and on every other route, it is `blocking-query` and `true`.
+**Streaming.** On a server, as on a client agent, `health/service/:s` and `health/connect/:s` with `?cached` or `index` above 0 answer `X-Consul-Query-Backend: streaming` and `X-Consul-Knownleader: false`. Without either, and on every other route, it is `blocking-query` and `true`. A streaming read has errors of its own [`reads`], without any index header:
+
+| `health/service/:s` with `?cached` or `index` above 0, and | Answer |
+|---|---|
+| a bad filter | 500 with the bare text: `Selector "Nope" is not valid`, `1:2 (1): no match found, ...`; **no `Failed to create boolean expression evaluator: ` in front**, which the plain read has |
+| `?dc=nope` | With `?cached` **503 after 67 to 75 s**: `max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses`. With `?index=1&wait=1s` **200 `[]`** after the wait. The plain read is 500 `No path to datacenter` at once. No model for an implementation. |
 
 `?ns=default` on `/v1/status/leader`: see 9.10.
 
@@ -643,7 +649,7 @@ Absent, `null` and empty values of a catalog registration, as the reads show the
 |---|---|---|
 | In the leader's RPC handler (validation, filter, unknown session of a KV `acquire`, prepared query, coordinate, Raft peer) | the plain text | **one** `rpc error making call: ` in front, whatever the route or status (404 `rpc error making call: Query not found`) |
 | `?stale` reads, answered by the follower itself | the plain text | the plain text |
-| Unknown datacenter (`?dc=nope`), every route | 500 `No path to datacenter` | the same, no prefix |
+| Unknown datacenter (`?dc=nope`), every route but `catalog/datacenters`, which ignores the parameter, and the streaming reads of `health/service/:s` (both 9.5) | 500 `No path to datacenter` | the same, no prefix |
 | `PUT /v1/session/renew/<unknown>` (404), 409 of a txn, transfer to an unknown server, a snapshot that cannot be restored | the plain text | the same, no prefix |
 
 So a server never prefixes its own error; the prefix comes with the forwarding. The doubled prefix of 3.7 needs a client agent in front of a follower. `PUT /v1/catalog/register?dc=nope` and `PUT /v1/catalog/deregister?dc=nope` ignore the parameter (9.14).
@@ -753,11 +759,12 @@ The warnings, each logged by `agent` and once more by `agent.auto_config`: `The 
 
 **Names and values**
 
+- `catalog/datacenters` reads no parameter but `cached`, and `stale` with `consistent` (9.5).
 - Names are case-sensitive (`?Stale` does nothing). Of a repeated single parameter the first counts. Several `tag` must all match; `tag=` (empty) matches no service.
 - `+` in a query is a space, `%2B` a plus.
 - A query string that does not parse (`%zz`, or a `;`) is **500 with an empty body** (`text/plain`), and nothing is written.
 - `keys` wins over `recurse` and `raw`.
-- `ns=` and `partition=` are accepted when empty; any value, `default` included, is 400 (text in 3.3). **`/v1/status/leader` and `/v1/status/peers` ignore both** (200), but check `dc`, `index`, `wait` and `stale` with `consistent` like every route.
+- `ns=` and `partition=` are accepted when empty; any value, `default` included, is 400 (text in 3.3). **`/v1/status/leader` and `/v1/status/peers` ignore both** (200), but check `dc`, `index`, `wait` and `stale` with `consistent` like the other routes.
 
 **`max_stale`**
 
@@ -941,6 +948,19 @@ An unknown one is 500 `No path to datacenter`.
 | check `ServiceTags` | `null` | `[]` |
 | check `Status`, `CheckID` | `critical`, the name | the same |
 
+**A check without `CheckID`** [`reads`], in `Check` or in `Checks`, sent as `PUT /v1/catalog/register` and as `Catalog.Register` on `0x04`: both store the same and refuse with the same text, so the texts are the server's, not the HTTP layer's (500 on HTTP).
+
+| `CheckID`, `Name` | Result |
+|---|---|
+| only `Name` | the name is the `CheckID`, taken as it is (`c x`, and a single space) |
+| only `CheckID` | stored with `Name` `""` |
+| neither, or both `""`; also as one of several `Checks` | `failed inserting check on node "h2": failed health check lookup: index error: object is missing a value for this index`; **nothing is stored**, not the node either |
+| the same `Name` twice in `Checks` | one check, the last one |
+| a `Node` other than the request's | `Node 'other' for check 'c' doesn't match register request node 'h12'`; nothing stored |
+| an unknown `ServiceID` | `Unknown service ID 'none' for check ID 'c'`; nothing stored |
+
+A check that names no `ServiceID` is a node check, also beside a `Service` in the same request. In `PUT /v1/txn` a check with only `Name` gets its `CheckID` in the same way; with neither it is 409 `check lookup failed: failed check lookup: index error: object is missing a value for this index`.
+
 `Catalog.ServiceNodes` alone turns `ServiceTags` and `ServiceMeta` into `[]` and `{}` in its RPC answer. So `ServiceMeta` `{}` on `/v1/catalog/service/:s` comes from the RPC method, not from the store. An agent's own service is stored with `TaggedAddresses` `{}`.
 
 ### 9.15 Metadata of a transaction's answer [`f14`]
@@ -970,3 +990,29 @@ The body names a service and its manual virtual IPs. `UnassignedFrom` is `null` 
 | `ManualVIPs` not a list, an unknown key, malformed or empty | 400 `Request decode failed: ...` as in 9.14 |
 
 `GET` and `POST` are 405, `Allow: OPTIONS,PUT`. The rest of the body rules is in 9.14.
+
+### 9.17 `?filter=` on checks [`reads`]
+
+A node with one check whose `Definition` has `Interval` `10s`, `Timeout` `500ms` and `DeregisterCriticalServiceAfter` `1m`, one with a `TTL`, and one without a definition. `/v1/health/node/:n`, `/v1/health/checks/:s`, `/v1/health/state/any` and `Health.NodeChecks` on `0x04` agree.
+
+**`Definition` cannot be filtered on at all.** Every selector below it, `Interval`, `Timeout`, `DeregisterCriticalServiceAfter`, `TTL`, the four with `Duration` at the end, `HTTP`, an unknown one, and `Definition` itself, is refused with every operator and literal tried (`==`, `!=`, `is empty`, `is not empty`, `contains`, `matches`; `"10s"`, `10000000000`, `"10000000000"`): 500 `Failed to create boolean expression evaluator: Selector "Definition" is not valid`. The message names `Definition` alone, not the whole selector.
+
+| Filter | Answer |
+|---|---|
+| `Definition.Interval == 10s` (not quoted) | 500 `...evaluator: 1:26 (25): rule "number": Invalid number literal`: the syntax is checked before the selector |
+| `Nope == 1`; `Output == "" and Nope == 1` | 500 `...evaluator: Selector "Nope" is not valid` |
+| the check's own `Interval` and `Timeout` (9.4) | strings: `==`, `!=`, `contains`, `matches` work. A number is compared as text (`Interval == 7` does not match `7s`, and is no error). |
+| `Interval is empty`, `ExposedPort is empty` | 500 `...evaluator: Invalid match operator "Is Empty" for selector "Interval"`. It works on lists (`ServiceTags is empty`). |
+| `ExposedPort == 0`, `ExposedPort == "0"` | both match |
+| `ExposedPort == "abc"` | 500 `...evaluator: Failed to coerce value "abc" for selector "ExposedPort": strconv.ParseInt: parsing "abc": invalid syntax` |
+| `CreateIndex > 0` | 500 `...evaluator: 1:13 (12): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \t\r\n]`: there is no `>` |
+
+**`/v1/health/service/:s`**: the fields of the checks are `Checks.Name`, `Checks.Status` and so on, true when **any** check of the instance matches; `Checks is empty` works.
+
+| Filter | Answer |
+|---|---|
+| `Checks.Definition.<anything>` | 500 `...evaluator: Selector "Checks.Definition" is not valid` |
+| `Checks.Nope == 1`, `Service.Nope == 1` | 500 `...evaluator: Selector "Checks.Nope" is not valid`, `Selector "Service.Nope" is not valid` |
+| `any Checks as c { ... }`, `all Checks as c { ... }` | 500 `...evaluator: 1:5 (4): no match found, expected: "!=", ...`: 2.1.1 does not know the form |
+
+With `?cached` the texts lose the part up to `evaluator: ` (9.5).

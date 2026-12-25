@@ -1,0 +1,883 @@
+# item reads, docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c8060c70310127b045ab9073b97e7bbeb81da63906c8e23738e04
+=== filter
+  Definition.Interval == "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval == 10s: 500 'Failed to create boolean expression evaluator: 1:26 (25): rule "number": Invalid number literal'
+  Definition.Interval == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval != "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval != 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval is empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval is not empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval contains "10": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval matches "10": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Timeout == "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Timeout == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Timeout != "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Timeout is empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.DeregisterCriticalServiceAfter == "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.DeregisterCriticalServiceAfter == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.DeregisterCriticalServiceAfter != "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.DeregisterCriticalServiceAfter is empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTL == "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTL == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTL != "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTL is empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.IntervalDuration == "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.IntervalDuration == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.IntervalDuration == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.IntervalDuration is empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TimeoutDuration == "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TimeoutDuration == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TimeoutDuration == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TimeoutDuration is empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.DeregisterCriticalServiceAfterDuration == "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.DeregisterCriticalServiceAfterDuration == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.DeregisterCriticalServiceAfterDuration == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.DeregisterCriticalServiceAfterDuration is empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTLDuration == "10s": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTLDuration == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTLDuration == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTLDuration is empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.HTTP == "http://x": 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition is empty: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Nope == 1: 500 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Nope == 1: 500 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+  Interval == "7s": matches ["ten"]
+  Interval != "7s": matches ["none", "ttl"]
+  Interval contains "7": matches ["ten"]
+  Interval matches "7": matches ["ten"]
+  Interval is empty: 500 'Failed to create boolean expression evaluator: Invalid match operator "Is Empty" for selector "Interval"'
+  Interval == 7: matches []
+  Timeout == "": matches ["none", "ten", "ttl"]
+  Type == "http": matches ["ten"]
+  ExposedPort == 0: matches ["none", "ten", "ttl"]
+  ExposedPort == "0": matches ["none", "ten", "ttl"]
+  ExposedPort == "abc": 500 'Failed to create boolean expression evaluator: Failed to coerce value "abc" for selector "ExposedPort": strconv.ParseInt: parsing "abc": invalid syntax'
+  ExposedPort is empty: 500 'Failed to create boolean expression evaluator: Invalid match operator "Is Empty" for selector "ExposedPort"'
+  ServiceTags is empty: matches ["none", "ten", "ttl"]
+  Name == "ten": matches ["ten"]
+  CreateIndex > 0: 500 'Failed to create boolean expression evaluator: 1:13 (12): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  Output == "" and Nope == 1: 500 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+== /v1/health/service/s
+  Checks.Definition.HTTP == "http://x": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Name == "ten": matches ["s"]
+  Checks.Status == critical: matches ["s"]
+  Checks.Definition.Interval == "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Interval == 10s: 500 'Failed to create boolean expression evaluator: 1:33 (32): rule "number": Invalid number literal'
+  Checks.Definition.Interval == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Interval == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Interval != "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Interval != 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Interval is empty: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Interval is not empty: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Interval contains "10": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Interval matches "10": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Timeout == "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Timeout == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Timeout != "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Timeout is empty: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.DeregisterCriticalServiceAfter == "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.DeregisterCriticalServiceAfter == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.DeregisterCriticalServiceAfter != "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.DeregisterCriticalServiceAfter is empty: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TTL == "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TTL == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TTL != "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TTL is empty: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.IntervalDuration == "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.IntervalDuration == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.IntervalDuration == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.IntervalDuration is empty: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TimeoutDuration == "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TimeoutDuration == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TimeoutDuration == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TimeoutDuration is empty: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.DeregisterCriticalServiceAfterDuration == "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.DeregisterCriticalServiceAfterDuration == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.DeregisterCriticalServiceAfterDuration == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.DeregisterCriticalServiceAfterDuration is empty: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TTLDuration == "10s": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TTLDuration == 10000000000: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TTLDuration == "10000000000": 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.TTLDuration is empty: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  Checks.Definition.Nope == 1: 500 'Failed to create boolean expression evaluator: Selector "Checks.Definition" is not valid'
+  any Checks as c { c.Definition.HTTP == "http://x" }: 500 'Failed to create boolean expression evaluator: 1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  any Checks as c { c.Name == "ten" }: 500 'Failed to create boolean expression evaluator: 1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  any Checks as c { c.Status == critical }: 500 'Failed to create boolean expression evaluator: 1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  any Checks as c { c.Definition.Interval == "10s" }: 500 'Failed to create boolean expression evaluator: 1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  any Checks as c { c.Definition.Interval == 10s }: 500 'Failed to create boolean expression evaluator: 1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  any Checks as c { c.Definition.Interval == 10000000000 }: 500 'Failed to create boolean expression evaluator: 1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  any Checks as c { c.Definition.Interval == "10000000000" }: 500 'Failed to create boolean expression evaluator: 1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  all Checks as c { c.Definition.Interval != "30s" }: 500 'Failed to create boolean expression evaluator: 1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+    with ?cached: 500 '1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  Checks is empty: matches []
+    with ?cached: matches []
+  Checks is not empty: matches ["s"]
+    with ?cached: matches ["s"]
+  Nope == 1: 500 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+    with ?cached: 500 'Selector "Nope" is not valid'
+  Checks.Nope == 1: 500 'Failed to create boolean expression evaluator: Selector "Checks.Nope" is not valid'
+    with ?cached: 500 'Selector "Checks.Nope" is not valid'
+  any Checks as c { c.Nope == 1 }: 500 'Failed to create boolean expression evaluator: 1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+    with ?cached: 500 '1:5 (4): no match found, expected: "!=", "==", "contains", "in", "is", "matches", "not" or [ \\t\\r\\n]'
+  Service.Nope == 1: 500 'Failed to create boolean expression evaluator: Selector "Service.Nope" is not valid'
+    with ?cached: 500 'Selector "Service.Nope" is not valid'
+== the same over 0x04, Health.NodeChecks with Filter
+  Definition.Interval == "10s": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval == 10s: 'Failed to create boolean expression evaluator: 1:26 (25): rule "number": Invalid number literal'
+  Definition.Interval == 10000000000: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval == "10000000000": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval != "10s": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval != 10000000000: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval is empty: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval is not empty: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval contains "10": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Interval matches "10": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTL == "10s": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTL == 10000000000: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTL != "10s": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTL is empty: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.IntervalDuration == "10s": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.IntervalDuration == 10000000000: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.IntervalDuration == "10000000000": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.IntervalDuration is empty: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTLDuration == "10s": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTLDuration == 10000000000: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTLDuration == "10000000000": 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.TTLDuration is empty: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Definition.Nope == 1: 'Failed to create boolean expression evaluator: Selector "Definition" is not valid'
+  Nope == 1: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+  Interval == "7s": matches ["ten"]
+  Interval != "7s": matches ["none", "ttl"]
+  Interval contains "7": matches ["ten"]
+  Interval matches "7": matches ["ten"]
+  Interval is empty: 'Failed to create boolean expression evaluator: Invalid match operator "Is Empty" for selector "Interval"'
+  Interval == 7: matches []
+  Output == "" and Nope == 1: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+=== dc
+--- GET /v1/catalog/datacenters
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?dc=
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?dc=unsu-ref
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?dc=nope
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?dc=nope&cached
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: MISS
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?dc=nope&stale
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?ns=x
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?index=abc
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?stale&consistent
+    HTTP/1.1 400 Bad Request
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 74
+    Content-Type: text/plain; charset=utf-8
+    body 74: 'Cannot specify ?stale with ?consistent, conflicting semantics.["unsu-ref"]'
+=== cache
+--- GET /v1/catalog/services?filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/services?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/services?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/services?cached&filter=%28
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 143
+    body 143: 'Failed to create boolean expression evaluator: 1:2 (1): no match found, expected: "(", "-", "0", "\\"", "`", "not", [ \\t\\r\\n], [1-9] or [a-zA-Z]'
+--- GET /v1/catalog/services?cached&dc=nope
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- GET /v1/catalog/services?cached&dc=nope
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- GET /v1/catalog/services?cached
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: MISS
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 20
+    body 20: '{"consul":[],"s":[]}'
+--- GET /v1/catalog/services?cached
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 20
+    body 20: '{"consul":[],"s":[]}'
+--- GET /v1/catalog/services?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/services?cached&filter=ServiceName%20%3D%3D%20s
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: MISS
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 8
+    body 8: '{"s":[]}'
+--- GET /v1/catalog/services?cached&filter=ServiceName%20%3D%3D%20s
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 8
+    body 8: '{"s":[]}'
+--- GET /v1/catalog/services?cached&stale&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/services?cached&index=1&wait=1s&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/service/s?filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/service/s?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/service/s?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/service/s?cached&filter=%28
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 143
+    body 143: 'Failed to create boolean expression evaluator: 1:2 (1): no match found, expected: "(", "-", "0", "\\"", "`", "not", [ \\t\\r\\n], [1-9] or [a-zA-Z]'
+--- GET /v1/catalog/service/s?cached&dc=nope
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- GET /v1/catalog/service/s?cached&dc=nope
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- GET /v1/catalog/service/s?cached
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: MISS
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 497
+    body 497: '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"NodeMeta":null,"ServiceKind":"","ServiceID":"s","ServiceName":"s","ServiceTags":[],"ServiceAddress":"","ServiceWeights":{"Passing":1,"Warning":1},"ServiceMeta":{},"ServicePort":0,"ServicePorts":null,"ServiceSocketPath":"","ServiceEnableTagOverride":false,"ServiceProxy":{"Mode":"","MeshGateway":{},"Expose":{}},"ServiceConnect":{},"ServiceAI":null,"ServiceLocality":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/catalog/service/s?cached
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 497
+    body 497: '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"NodeMeta":null,"ServiceKind":"","ServiceID":"s","ServiceName":"s","ServiceTags":[],"ServiceAddress":"","ServiceWeights":{"Passing":1,"Warning":1},"ServiceMeta":{},"ServicePort":0,"ServicePorts":null,"ServiceSocketPath":"","ServiceEnableTagOverride":false,"ServiceProxy":{"Mode":"","MeshGateway":{},"Expose":{}},"ServiceConnect":{},"ServiceAI":null,"ServiceLocality":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/catalog/service/s?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/service/s?cached&filter=ServiceName%20%3D%3D%20s
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: MISS
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 497
+    body 497: '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"NodeMeta":null,"ServiceKind":"","ServiceID":"s","ServiceName":"s","ServiceTags":[],"ServiceAddress":"","ServiceWeights":{"Passing":1,"Warning":1},"ServiceMeta":{},"ServicePort":0,"ServicePorts":null,"ServiceSocketPath":"","ServiceEnableTagOverride":false,"ServiceProxy":{"Mode":"","MeshGateway":{},"Expose":{}},"ServiceConnect":{},"ServiceAI":null,"ServiceLocality":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/catalog/service/s?cached&filter=ServiceName%20%3D%3D%20s
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: true
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 497
+    body 497: '[{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"NodeMeta":null,"ServiceKind":"","ServiceID":"s","ServiceName":"s","ServiceTags":[],"ServiceAddress":"","ServiceWeights":{"Passing":1,"Warning":1},"ServiceMeta":{},"ServicePort":0,"ServicePorts":null,"ServiceSocketPath":"","ServiceEnableTagOverride":false,"ServiceProxy":{"Mode":"","MeshGateway":{},"Expose":{}},"ServiceConnect":{},"ServiceAI":null,"ServiceLocality":null,"CreateIndex":N,"ModifyIndex":N}]'
+--- GET /v1/catalog/service/s?cached&stale&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/catalog/service/s?cached&index=1&wait=1s&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: blocking-query
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/health/service/s?dc=nope
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 21
+    body 21: 'No path to datacenter'
+--- GET /v1/health/service/s?index=1&wait=1s&dc=nope
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: streaming
+    Content-Length: 2
+    body 2: '[]'
+    after 1.0 s
+--- GET /v1/health/service/s?filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 75
+    body 75: 'Failed to create boolean expression evaluator: Selector "Nope" is not valid'
+--- GET /v1/health/service/s?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 28
+    body 28: 'Selector "Nope" is not valid'
+--- GET /v1/health/service/s?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 28
+    body 28: 'Selector "Nope" is not valid'
+--- GET /v1/health/service/s?cached&filter=%28
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 96
+    body 96: '1:2 (1): no match found, expected: "(", "-", "0", "\\"", "`", "not", [ \\t\\r\\n], [1-9] or [a-zA-Z]'
+--- GET /v1/health/service/s?cached&dc=nope
+    HTTP/1.1 503 Service Unavailable
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 216
+    body 216: 'max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses'
+    after 70.3 s
+--- GET /v1/health/service/s?cached&dc=nope
+    HTTP/1.1 503 Service Unavailable
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 216
+    body 216: 'max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = resolver error: resolver produced no addresses'
+    after 67.1 s
+--- GET /v1/health/service/s?cached
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: MISS
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: streaming
+    Content-Length: 1252
+    body 1252: '[{"Node":{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"s","Service":"s","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"n","CheckID":"none","Name":"none","Status":"critical","Notes":"","Output":"","ServiceID":"s","ServiceName":"s","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"... (1242 chars)'
+--- GET /v1/health/service/s?cached
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: streaming
+    Content-Length: 1252
+    body 1252: '[{"Node":{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"s","Service":"s","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"n","CheckID":"none","Name":"none","Status":"critical","Notes":"","Output":"","ServiceID":"s","ServiceName":"s","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"... (1242 chars)'
+--- GET /v1/health/service/s?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 28
+    body 28: 'Selector "Nope" is not valid'
+--- GET /v1/health/service/s?cached&filter=Service.Service%20%3D%3D%20s
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: MISS
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: streaming
+    Content-Length: 1252
+    body 1252: '[{"Node":{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"s","Service":"s","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"n","CheckID":"none","Name":"none","Status":"critical","Notes":"","Output":"","ServiceID":"s","ServiceName":"s","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"... (1242 chars)'
+--- GET /v1/health/service/s?cached&filter=Service.Service%20%3D%3D%20s
+    HTTP/1.1 200 OK
+    Age: 0
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    X-Consul-Effective-Consistency: leader
+    X-Consul-Index: N
+    X-Consul-Knownleader: false
+    X-Consul-Lastcontact: 0
+    X-Consul-Query-Backend: streaming
+    Content-Length: 1252
+    body 1252: '[{"Node":{"ID":"","Node":"n","Address":"192.0.2.1","Datacenter":"unsu-ref","TaggedAddresses":null,"Meta":null,"CreateIndex":N,"ModifyIndex":N},"Service":{"ID":"s","Service":"s","Tags":[],"Address":"","Meta":null,"Weights":{"Passing":1,"Warning":1},"EnableTagOverride":false,"Proxy":{"Mode":"","MeshGateway":{},"Expose":{}},"Connect":{},"PeerName":"","CreateIndex":N,"ModifyIndex":N},"Checks":[{"Node":"n","CheckID":"none","Name":"none","Status":"critical","Notes":"","Output":"","ServiceID":"s","ServiceName":"s","ServiceTags":[],"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"... (1242 chars)'
+--- GET /v1/health/service/s?cached&stale&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 28
+    body 28: 'Selector "Nope" is not valid'
+--- GET /v1/health/service/s?cached&index=1&wait=1s&filter=Nope%20%3D%3D%201
+    HTTP/1.1 500 Internal Server Error
+    Content-Type: text/plain; charset=utf-8
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 28
+    body 28: 'Selector "Nope" is not valid'
+--- GET /v1/catalog/datacenters?filter=Nope%20%3D%3D%201
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&filter=%28
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&dc=nope
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&dc=nope
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&filter=Nope%20%3D%3D%201
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&stale&filter=Nope%20%3D%3D%201
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+--- GET /v1/catalog/datacenters?cached&index=1&wait=1s&filter=Nope%20%3D%3D%201
+    HTTP/1.1 200 OK
+    Age: N
+    Content-Type: application/json
+    Vary: Accept-Encoding
+    X-Cache: HIT
+    X-Consul-Default-Acl-Policy: allow
+    Content-Length: 12
+    body 12: '["unsu-ref"]'
+=== checkid
+== Name alone: {"Check": {"Name": "c x"}}
+  HTTP answer: 200 'true'
+  RPC answer:  {}
+  sent by HTTP, stored: node yes, checks [{"CheckID": "c x", "Name": "c x", "Node": "h0", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  sent by RPC, stored: node yes, checks [{"CheckID": "c x", "Name": "c x", "Node": "r0", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  the two stored alike in every field: True
+  on /v1/health/node: [{"CheckID": "c x", "Name": "c x", "Node": "h0", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+== CheckID alone: {"Check": {"CheckID": "id"}}
+  HTTP answer: 200 'true'
+  RPC answer:  {}
+  sent by HTTP, stored: node yes, checks [{"CheckID": "id", "Name": "", "Node": "h1", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  sent by RPC, stored: node yes, checks [{"CheckID": "id", "Name": "", "Node": "r1", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  the two stored alike in every field: True
+  on /v1/health/node: [{"CheckID": "id", "Name": "", "Node": "h1", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+== neither: {"Check": {"Status": "passing"}}
+  HTTP answer: 500 'failed inserting check on node "h2": failed health check lookup: index error: object is missing a value for this index'
+  RPC answer:  'failed inserting check on node "r2": failed health check lookup: index error: object is missing a value for this index'
+  sent by HTTP, stored: node no, checks []
+  sent by RPC, stored: node no, checks []
+  the two stored alike in every field: True
+  on /v1/health/node: []
+== an empty Check: {"Check": {}}
+  HTTP answer: 500 'failed inserting check on node "h3": failed health check lookup: index error: object is missing a value for this index'
+  RPC answer:  'failed inserting check on node "r3": failed health check lookup: index error: object is missing a value for this index'
+  sent by HTTP, stored: node no, checks []
+  sent by RPC, stored: node no, checks []
+  the two stored alike in every field: True
+  on /v1/health/node: []
+== both empty: {"Check": {"Name": "", "CheckID": ""}}
+  HTTP answer: 500 'failed inserting check on node "h4": failed health check lookup: index error: object is missing a value for this index'
+  RPC answer:  'failed inserting check on node "r4": failed health check lookup: index error: object is missing a value for this index'
+  sent by HTTP, stored: node no, checks []
+  sent by RPC, stored: node no, checks []
+  the two stored alike in every field: True
+  on /v1/health/node: []
+== Name of spaces: {"Check": {"Name": " "}}
+  HTTP answer: 200 'true'
+  RPC answer:  {}
+  sent by HTTP, stored: node yes, checks [{"CheckID": " ", "Name": " ", "Node": "h5", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  sent by RPC, stored: node yes, checks [{"CheckID": " ", "Name": " ", "Node": "r5", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  the two stored alike in every field: True
+  on /v1/health/node: [{"CheckID": " ", "Name": " ", "Node": "h5", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+== in Checks, Name alone: {"Checks": [{"Name": "a"}, {"Name": "b"}]}
+  HTTP answer: 200 'true'
+  RPC answer:  {}
+  sent by HTTP, stored: node yes, checks [{"CheckID": "a", "Name": "a", "Node": "h6", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}, {"CheckID": "b", "Name": "b", "Node": "h6", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  sent by RPC, stored: node yes, checks [{"CheckID": "a", "Name": "a", "Node": "r6", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}, {"CheckID": "b", "Name": "b", "Node": "r6", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  the two stored alike in every field: True
+  on /v1/health/node: [{"CheckID": "a", "Name": "a", "Node": "h6", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}, {"CheckID": "b", "Name": "b", "Node": "h6", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+== in Checks, neither: {"Checks": [{"Name": "a"}, {"Output": "o"}]}
+  HTTP answer: 500 'failed inserting check on node "h7": failed health check lookup: index error: object is missing a value for this index'
+  RPC answer:  'failed inserting check on node "r7": failed health check lookup: index error: object is missing a value for this index'
+  sent by HTTP, stored: node no, checks []
+  sent by RPC, stored: node no, checks []
+  the two stored alike in every field: True
+  on /v1/health/node: []
+== in Checks, neither, twice: {"Checks": [{"Output": "1"}, {"Output": "2"}]}
+  HTTP answer: 500 'failed inserting check on node "h8": failed health check lookup: index error: object is missing a value for this index'
+  RPC answer:  'failed inserting check on node "r8": failed health check lookup: index error: object is missing a value for this index'
+  sent by HTTP, stored: node no, checks []
+  sent by RPC, stored: node no, checks []
+  the two stored alike in every field: True
+  on /v1/health/node: []
+== in Checks, the same Name twice: {"Checks": [{"Name": "a", "Output": "1"}, {"Name": "a", "Output": "2"}]}
+  HTTP answer: 200 'true'
+  RPC answer:  {}
+  sent by HTTP, stored: node yes, checks [{"CheckID": "a", "Name": "a", "Node": "h9", "Output": "2", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  sent by RPC, stored: node yes, checks [{"CheckID": "a", "Name": "a", "Node": "r9", "Output": "2", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  the two stored alike in every field: True
+  on /v1/health/node: [{"CheckID": "a", "Name": "a", "Node": "h9", "Output": "2", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+== with a service, neither: {"Service": {"Service": "s"}, "Check": {"ServiceID": "s"}}
+  HTTP answer: 500 'failed inserting check on node "h10": failed health check lookup: index error: object is missing a value for this index'
+  RPC answer:  'failed inserting check on node "r10": failed health check lookup: index error: object is missing a value for this index'
+  sent by HTTP, stored: node no, checks []
+  sent by RPC, stored: node no, checks []
+  the two stored alike in every field: True
+  on /v1/health/node: []
+== with a service it does not name, Name alone: {"Service": {"Service": "s"}, "Check": {"Name": "c"}}
+  HTTP answer: 200 'true'
+  RPC answer:  {}
+  sent by HTTP, stored: node yes, checks [{"CheckID": "c", "Name": "c", "Node": "h11", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  sent by RPC, stored: node yes, checks [{"CheckID": "c", "Name": "c", "Node": "r11", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+  the two stored alike in every field: True
+  on /v1/health/node: [{"CheckID": "c", "Name": "c", "Node": "h11", "Output": "", "ServiceID": "", "ServiceName": "", "Status": "critical"}]
+== Node of the check left out against another: {"Check": {"Name": "c", "Node": "other"}}
+  HTTP answer: 500 "Node 'other' for check 'c' doesn't match register request node 'h12'"
+  RPC answer:  "Node 'other' for check 'c' doesn't match register request node 'r12'"
+  sent by HTTP, stored: node no, checks []
+  sent by RPC, stored: node no, checks []
+  the two stored alike in every field: True
+  on /v1/health/node: []
+== ServiceID unknown: {"Check": {"Name": "c", "ServiceID": "none"}}
+  HTTP answer: 500 "Unknown service ID 'none' for check ID 'c'"
+  RPC answer:  "Unknown service ID 'none' for check ID 'c'"
+  sent by HTTP, stored: node no, checks []
+  sent by RPC, stored: node no, checks []
+  the two stored alike in every field: True
+  on /v1/health/node: []
+== the same in a txn, Name alone: 200 '{"Results":[{"Check":{"Node":"h0","CheckID":"t","Name":"t","Status":"critical","Notes":"","Output":"","ServiceID":"","ServiceName":"","ServiceTags":null,"Type":"","Interval":"","Timeout":"","ExposedPort":0,"Definition":{},"CreateIndex":N,"ModifyIndex":N}}],"Errors":null}'
+== the same in a txn, neither: 409 '{"Results":null,"Errors":[{"OpIndex":0,"What":"check lookup failed: failed check lookup: index error: object is missing a value for this index"}]}'
