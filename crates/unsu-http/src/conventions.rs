@@ -11,6 +11,7 @@ use axum::routing::MethodRouter;
 use kiyome_http::{Coding, indent};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde::Serialize;
+use tokio::sync::Semaphore;
 use unsu_config::{Config, HttpConfig};
 
 use crate::Api;
@@ -254,6 +255,9 @@ fn refuse_enterprise(path: &str, query: &Query) -> Result<(), Response> {
 const GZIP_FROM: usize = 1_400;
 /// Longer bodies are encoded off the runtime's threads (ARC-3; unsu value).
 const INLINE_MAX: usize = 64 << 10;
+/// How many bodies are encoded there at once. A job goes on when its client is gone, so without
+/// a limit abandoned requests would pile up jobs, each with its body (unsu value).
+static ENCODERS: Semaphore = Semaphore::const_new(4);
 
 /// `?pretty` for JSON, then gzip (http-api.md §3.1, §9.2), for a body that is held in memory;
 /// another goes out as it is.
@@ -270,8 +274,15 @@ async fn finish(res: Response, pretty: bool, gzip: bool) -> Response {
     };
     let (body, zipped) = if plain.len() > INLINE_MAX {
         let sent = plain.clone();
-        let encoded = tokio::task::spawn_blocking(move || encode(plain, pretty, gzip));
-        encoded.await.unwrap_or((sent, false))
+        let job = async {
+            let slot = ENCODERS.acquire().await.ok()?;
+            let job = tokio::task::spawn_blocking(move || {
+                let _slot = slot;
+                encode(plain, pretty, gzip)
+            });
+            job.await.ok()
+        };
+        job.await.unwrap_or((sent, false))
     } else {
         encode(plain, pretty, gzip)
     };
@@ -315,6 +326,10 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
     use axum::body::Body;
 
     use super::*;
@@ -470,6 +485,49 @@ mod tests {
             let error = "e".repeat(plain.len());
             let res = text(StatusCode::BAD_REQUEST, error.clone());
             assert_eq!(zipped(res, true).await, (true, error.into_bytes()));
+        }
+    }
+
+    /// A body that counts itself while something holds it.
+    struct Held(Arc<AtomicUsize>, Vec<u8>);
+
+    impl AsRef<[u8]> for Held {
+        fn as_ref(&self) -> &[u8] {
+            &self.1
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    // req: ARC-6, API-008
+    #[tokio::test]
+    async fn dropped_requests_leave_few_jobs_behind() {
+        let held = Arc::new(AtomicUsize::new(0));
+        let list = serde_json::to_vec(&(0..200_000).collect::<Vec<u32>>()).unwrap();
+        let answer = || {
+            held.fetch_add(1, Ordering::SeqCst);
+            let body = Bytes::from_owner(Held(Arc::clone(&held), list.clone()));
+            let json = [(header::CONTENT_TYPE, "application/json")];
+            finish((json, body).into_response(), true, true)
+        };
+        for _ in 0..50 {
+            // Polled once, then dropped, as when the client goes away.
+            let gone = tokio::time::timeout(Duration::ZERO, answer()).await;
+            assert!(gone.is_err());
+        }
+        // Only a job that runs still holds a body.
+        assert!(held.load(Ordering::SeqCst) <= 4, "{held:?}");
+        // They give their places back.
+        for _ in 0..5 {
+            let res = answer().await;
+            assert_eq!(res.headers()[header::CONTENT_ENCODING], "gzip");
+        }
+        while held.load(Ordering::SeqCst) > 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
     }
 
