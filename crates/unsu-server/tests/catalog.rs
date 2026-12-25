@@ -1645,12 +1645,26 @@ fn a_native_service_needs_a_port() {
     });
 }
 
+/// An entry of `Ports`.
+fn port(name: &str, port: i64, default: bool) -> Value {
+    json!({"Default": default, "Name": name, "Port": port})
+}
+
+/// The text of a registration with one fault.
+fn one(text: &str) -> String {
+    format!("1 error occurred:\n\t* {text}\n\n")
+}
+
+/// The text of a registration with two faults.
+fn two(a: &str, b: &str) -> String {
+    format!("2 errors occurred:\n\t* {a}\n\t* {b}\n\n")
+}
+
 // req: CAT-001, WIRE-004
 #[test]
 fn ports_are_checked() {
     on_reference(async |s| {
         // http-api.md §9.20, `w14` and `w16`
-        let port = |name: &str, port: i64, default: bool| json!({"Default": default, "Name": name, "Port": port});
         let (a, b) = (port("a", 80, true), port("b", 81, false));
         for (i, (service, want)) in [
             (json!({"Ports": [a]}), 80),
@@ -1672,7 +1686,6 @@ fn ports_are_checked() {
             assert_eq!(got.port, want, "{service}");
             assert_eq!(serde_json::to_value(got.ports)?, service["Ports"]);
         }
-        let one = |text: &str| format!("1 error occurred:\n\t* {text}\n\n");
         for (service, text) in [
             (json!({"Ports": [null]}), "Ports.Name cannot be empty"),
             (
@@ -1716,7 +1729,16 @@ fn ports_are_checked() {
             service["Service"] = "s".into();
             refuses(&s, "n", json!({"Service": service}), &one(text)).await;
         }
-        let two = |a: &str, b: &str| format!("2 errors occurred:\n\t* {a}\n\t* {b}\n\n");
+        Ok(())
+    });
+}
+
+// req: CAT-001, WIRE-004
+#[test]
+fn several_faults_of_ports_are_one_text() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w16`
+        let (a, b) = (port("a", 80, true), port("b", 81, false));
         for (ports, text) in [
             (json!([b]), "One of the Ports must be marked as Default"),
             (
@@ -1794,8 +1816,6 @@ fn a_connect_proxy_needs_a_port_and_a_destination() {
             "Port or SocketPath must be set for a connect-proxy",
             "Proxy.DestinationServiceName must be non-empty for Connect proxy services",
         );
-        let one = |a: &str| format!("1 error occurred:\n\t* {a}\n\n");
-        let two = |a: &str, b: &str| format!("2 errors occurred:\n\t* {a}\n\t* {b}\n\n");
         let mut with_port = proxy("x", "Ports", &ports);
         with_port["Service"]["Port"] = 80.into();
         for (sent, text) in [
