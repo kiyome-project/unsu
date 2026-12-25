@@ -175,6 +175,7 @@ impl<T: Transport> ServerNode<T> {
     ///
     /// # Errors
     /// [`StartError`] from [`Server::start`] or [`Membership::start`].
+    #[allow(clippy::too_many_lines, reason = "one step after the other")]
     pub async fn start<N: Net>(
         net: N,
         rpc: N::Listener,
@@ -186,6 +187,7 @@ impl<T: Transport> ServerNode<T> {
         let root = Supervisor::new("node");
         let pools = root.child("membership");
         let started = Box::pin(async {
+            server.log_other_address().await?;
             // ruling: M4d-Q97: from the first moment of the pool.
             let group = server.group_tag().await?;
             let tags = &mut opts.gossip.lan.serf.tags;

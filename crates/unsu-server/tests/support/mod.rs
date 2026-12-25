@@ -286,6 +286,9 @@ enum Request {
     RestartNode(usize),
     /// Crash host `i` and start it again on a new empty data directory.
     ReplaceNode(usize),
+    /// Crash both hosts and start the second as the server of the first; with `true` also the
+    /// first as that of the second.
+    MoveNode(usize, usize, bool),
 }
 
 /// The running servers by host number; hosts register on start, the run loop removes them on
@@ -304,6 +307,8 @@ pub struct Cluster {
     stops: Arc<Mutex<BTreeMap<usize, Stops>>>,
     /// The node ID of each host [`Cluster::replace_node`] replaced, and whether it bootstraps.
     replaced: Arc<Mutex<BTreeMap<usize, (uuid::Uuid, bool)>>>,
+    /// Whose server runs on each host that [`Cluster::move_node`] touched: its first host.
+    moved: Arc<Mutex<BTreeMap<usize, usize>>>,
     requests: Arc<Mutex<Vec<Request>>>,
     /// The Raft frames each host received.
     frames: Vec<Frames>,
@@ -332,6 +337,7 @@ impl Cluster {
             starts: Arc::default(),
             stops: Arc::default(),
             replaced: Arc::default(),
+            moved: Arc::default(),
             requests: Arc::default(),
             frames: (0..n).map(|_| Frames::default()).collect(),
             accepted: (0..n).map(|_| Accepted::default()).collect(),
@@ -583,6 +589,20 @@ impl Cluster {
                         self.dirs.lock().unwrap()[i - 1] = tempfile::tempdir().unwrap();
                         sim.bounce(host(i));
                     }
+                    Request::MoveNode(from, to, swap) => {
+                        for i in [from, to] {
+                            self.servers.lock().unwrap().remove(&i);
+                            self.nodes.lock().unwrap().remove(&i);
+                            sim.crash(host(i));
+                        }
+                        self.dirs.lock().unwrap().swap(from - 1, to - 1);
+                        let (a, b) = (self.first_host(from), self.first_host(to));
+                        self.moved.lock().unwrap().extend([(to, a), (from, b)]);
+                        sim.bounce(host(to));
+                        if swap {
+                            sim.bounce(host(from));
+                        }
+                    }
                 }
             }
             if sim.step().unwrap() {
@@ -648,6 +668,7 @@ impl Cluster {
             starts: Arc::default(),
             stops: Arc::default(),
             replaced: Arc::default(),
+            moved: Arc::default(),
             requests: Arc::default(),
             frames: Vec::new(),
             accepted: Vec::new(),
@@ -673,9 +694,11 @@ impl Cluster {
             let (c, o) = (c.clone(), o.clone());
             async move {
                 let delay = o.start_after.get(i - 1).copied().unwrap_or_default();
-                // A restarted host does not wait again.
+                // A restarted host does not wait again, nor one that a server moved to.
                 let elapsed = turmoil::sim_elapsed().unwrap_or_default();
-                tokio::time::sleep(delay.saturating_sub(elapsed)).await;
+                if c.first_host(i) == i {
+                    tokio::time::sleep(delay.saturating_sub(elapsed)).await;
+                }
                 let node = Box::pin(c.run_node(i, &o)).await?;
                 // ruling: M4d-Q97: from the first moment of the pool.
                 let tags = node.membership().lan().local_member().tags;
@@ -712,10 +735,11 @@ impl Cluster {
         let ip = turmoil::lookup(host(i));
         let replaced = self.replaced.lock().unwrap().get(&i).copied();
         let bootstraps = replaced.is_some_and(|(_, b)| b);
+        let first = self.first_host(i);
         let mut extra = format!(
             "node_name = \"{}\"\nnode_id = \"{}\"\nbind_addr = \"{ip}\"\nadvertise_addr = \"{ip}\"\n",
-            host(i),
-            replaced.map_or_else(|| node_uuid(i), |(id, _)| id)
+            host(first),
+            replaced.map_or_else(|| node_uuid(first), |(id, _)| id)
         );
         let added = i > o.n;
         let hcl = o.host_hcl.get(i - 1).map_or("", String::as_str);
@@ -779,6 +803,18 @@ impl Cluster {
     /// the simulation.
     pub fn restart_node(&self, i: usize) {
         self.requests.lock().unwrap().push(Request::RestartNode(i));
+    }
+
+    /// Crashes hosts `from` and `to` and starts the server of `from` on `to`, when
+    /// [`Cluster::run`] drives the simulation: its data, name and node ID at another address.
+    /// With `swap` the server of `to` starts on `from`, else that host stays down.
+    pub fn move_node(&self, from: usize, to: usize, swap: bool) {
+        let moved = Request::MoveNode(from, to, swap);
+        self.requests.lock().unwrap().push(moved);
+    }
+
+    fn first_host(&self, i: usize) -> usize {
+        self.moved.lock().unwrap().get(&i).copied().unwrap_or(i)
     }
 
     /// Crashes host `i` and starts it again, when [`Cluster::run`] drives the simulation, at the

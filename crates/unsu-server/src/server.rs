@@ -51,7 +51,7 @@ use crate::listen::{IpSlots, Serving, WriteSlots, listener_config, log_reports};
 use crate::propose::ProposeError;
 use crate::raft::{
     APPLY_RESTORE_LIMITS, HaltCell, Machine, MachineError, RAFT_BUDGET, TypeConfig,
-    UNSU_RAFT_FRAME, has_pair, sync_dir,
+    UNSU_RAFT_FRAME, has_pair, logged, sync_dir,
 };
 use crate::session_ttl::SessionTimers;
 
@@ -228,7 +228,8 @@ impl ServerOptions {
         };
         Ok(Self {
             node_id: known.unwrap_or_else(|| ids.generate().as_u128()),
-            rpc_addr: SocketAddr::new(ip, port).to_string(),
+            // As gossip announces it, so that both name this server the same way.
+            rpc_addr: SocketAddr::new(ip.to_canonical(), port).to_string(),
             bootstrap: if cfg.bootstrap {
                 Bootstrap::Single
             } else {
@@ -1376,32 +1377,75 @@ impl Server {
         .await
     }
 
-    /// Sets learner `id`'s address to `addr` in place with `SetNodes`: no removal, the voters
-    /// unchanged (ruling M4d-Q44 (c)). openraft warns that `SetNodes` on a voter can split the
-    /// cluster, so a voter is refused. `SetNodes` adds or replaces: a node that is no member
-    /// would be added back, so one is refused too. Both checks run under the membership lock,
-    /// so no promotion or removal of unsu's own comes between them and the change (ruling
-    /// M4d-Q61).
+    /// Whether another Raft member than `id` has address `addr`.
+    pub(crate) fn address_taken(&self, id: u128, addr: &str) -> bool {
+        let nodes = self.nodes().1;
+        nodes
+            .iter()
+            .any(|(other, n)| *other != id && n.addr == addr)
+    }
+
+    /// The address the Raft configuration has this server at, if that is not the one it
+    /// advertises.
+    pub(crate) fn elsewhere(&self) -> Option<String> {
+        let (me, mut nodes) = self.nodes();
+        let old = nodes.remove(&me)?.addr;
+        (old != self.0.rpc_addr).then_some(old)
+    }
+
+    /// Logs an ERROR when the Raft configuration has this server at another address than the one
+    /// it advertises (ruling M4d-Q124). No refusal: one moved server heals ([`Self::elsewhere`]).
     ///
     /// # Errors
-    /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] for a voter or a node that is
-    /// no member.
-    pub(crate) async fn readdress_learner(
-        &self,
-        id: u128,
-        addr: String,
-    ) -> Result<(), MembershipError> {
+    /// [`StartError::Raft`] when Raft stopped.
+    pub(crate) async fn log_other_address(&self) -> Result<(), StartError> {
+        let me = self.0.raft.metrics().borrow().id;
+        // Not the metrics: they are empty until Raft's first round.
+        let old = self.0.raft.with_raft_state(move |st| {
+            let members = st.membership_state.effective().membership();
+            members.get_node(&me).map(|n| n.addr.clone())
+        });
+        let old = old.await.map_err(|e| StartError::Raft(e.to_string()))?;
+        if let Some(old) = old.filter(|old| *old != self.0.rpc_addr) {
+            // unsu text
+            tracing::error!(
+                old = ?logged(&old),
+                new = %self.0.rpc_addr,
+                "the Raft configuration has this server at another address than the one it \
+                 advertises. If it moved alone, the cluster puts that right. If so many servers \
+                 moved at once that no leader is elected, start them at their old addresses and \
+                 move them one at a time"
+            );
+        }
+        Ok(())
+    }
+
+    /// Sets the address of `id`, a learner or this server itself, to `addr` in place with
+    /// `SetNodes`: no removal, the voters unchanged (rulings M4d-Q44 (c), Q124). openraft warns
+    /// that `SetNodes` on a voter can split the cluster, so another voter is refused; this server
+    /// knows its own address, and a leader's vote goes over no network. `SetNodes` adds or
+    /// replaces: a node that is no member would be added back, so one is refused too. The checks
+    /// run under the membership lock, so no promotion or removal of unsu's own comes between them
+    /// and the change (ruling M4d-Q61). A joint membership stays joint.
+    ///
+    /// # Errors
+    /// As [`Server::add_nonvoter`]; [`MembershipError::Refused`] for another voter, a node that
+    /// is no member, or an address that another member has.
+    pub(crate) async fn readdress(&self, id: u128, addr: String) -> Result<(), MembershipError> {
         let raft = self.0.raft.clone();
         self.change(|| {
             let (member, voter) = self.membership_of(id);
             // unsu text
-            if voter {
+            if voter && (id != self.nodes().0 || addr != self.0.rpc_addr) {
                 return Err(MembershipError::Refused("a voter's address is not changed"));
             }
             if !member {
                 return Err(MembershipError::Refused(
                     "not a member of the Raft configuration",
                 ));
+            }
+            if self.address_taken(id, &addr) {
+                return Err(MembershipError::Refused(ADDRESS_TAKEN));
             }
             let nodes = BTreeMap::from([(id, BasicNode::new(addr))]);
             Ok(Some(async move {
@@ -1585,6 +1629,8 @@ impl Server {
 /// What a membership change answers.
 type ChangeResult = Result<ClientWriteResponse<TypeConfig>, ChangeRaftError>;
 
+/// Why a member is not added or moved (rulings M4d-Q44, Q124). unsu text
+pub(crate) const ADDRESS_TAKEN: &str = "another Raft member has its address";
 /// unsu text: a change is in progress, in openraft or under the membership lock.
 const IN_PROGRESS: &str = "a Raft configuration change is in progress; try again";
 /// openraft's answer to a membership change.
@@ -2138,7 +2184,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
             let readdress = tokio::spawn({
                 let s = s.clone();
-                async move { s.readdress_learner(id, "192.0.2.9:8300".into()).await }
+                async move { s.readdress(id, "192.0.2.9:8300".into()).await }
             });
             tokio::time::sleep(Duration::from_secs(1)).await;
             assert!(!promote.is_finished() && !readdress.is_finished());

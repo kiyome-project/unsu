@@ -551,9 +551,25 @@
 //!   as it likes. A Raft removal on leave is bound to the live member that holds the node ID at
 //!   the entry's address (M4d-Q43). Gossip moves only a learner, in place, and only for the
 //!   member this leader added it for or first saw at its address this term (M4d-Q44); it never
-//!   moves a voter, nor removes one because its address changed: a voter at a new address is
-//!   left to `operator raft remove-peer` or to autopilot's dead-server cleanup, then comes back
-//!   as a learner and is promoted after the stabilisation time.
+//!   moves a voter, nor removes one because its address changed (the next row).
+//! - **A server at a new address** (rulings M4d-Q44, Q124). The Raft configuration holds the
+//!   address of each server, and the others reach it only there. A server that starts at another
+//!   one than that logs an ERROR with both. Move one server at a time, while all others are up,
+//!   and wait until it is a voter again: until then it counts as down.
+//!   - A follower hears nobody, and the leader does not move its entry. Dead-server cleanup removes
+//!     that, then the server is added as a learner and promoted after the stabilisation time. With
+//!     cleanup off, or refused for `min_quorum`, it takes `operator raft remove-peer`. Meanwhile
+//!     it calls elections. Measured under load at the default timings: 60 to 90 s until it is a
+//!     voter again, one or two elections, gaps of 7 to 17 s between writes, and 32 to 56 s in
+//!     which its own clients find no leader. If it wins an election, it is the leader below.
+//!   - The leader corrects its own entry as soon as it leads, also a lone server, and one that
+//!     starts so quickly that nobody was elected meanwhile. If the entry of another server has the
+//!     new address, that one goes first, by cleanup or by hand; until then every call that the
+//!     others forward to the leader fails, and it logs a WARN.
+//!   - If so many servers move at once that no candidate reaches a quorum at the old addresses, as
+//!     when all do, there is no leader, without end. Nothing is lost: start them at the old
+//!     addresses, then move one at a time. In a cluster of three with the third one down, the
+//!     election of a moved server can fail for good too; then the third has to come back.
 //! - **A forged leave removes a live voter** (ruling M4d-Q47; `gossip.md` §10.6). A leave does
 //!   remove a voter, and without `encrypt` any host can forge one for a live server, as in
 //!   Consul: the leader removes it from Raft at once. The server refutes the leave and comes

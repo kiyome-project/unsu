@@ -14,12 +14,12 @@ use unsu_config::Config;
 use unsu_fsm::MessageType;
 use unsu_structs::{AutopilotConfig, AutopilotSetConfigRequest};
 
-use crate::Server;
 use crate::endpoints::{autopilot_defaults, entry};
 use crate::health::{HealthState, SerfState, ServerHealth, serf_state};
 use crate::leader::Members;
 use crate::raft::logged;
 use crate::reconcile::{ServerMember, server_member};
+use crate::{MembershipError, Server};
 
 /// How often autopilot promotes and prunes (`server.md` §10, the membership interval).
 pub(crate) const AUTOPILOT_INTERVAL: Duration = Duration::from_secs(10);
@@ -181,7 +181,8 @@ pub(crate) fn caught_up(
 /// [`AUTOPILOT_INTERVAL`] from its start, the phase fixed then, finishes a joint membership a
 /// lost leader left, promotes and then prunes; a kick ([`Server::kick_autopilot`]) prunes the
 /// learners at once (ruling M4d-Q72 (b)). Each step waits for the end of a leadership transfer
-/// (ruling M4d-Q82). `stop` ends it within one await.
+/// (ruling M4d-Q82). At once and at every tick, a leader that the Raft configuration has at another
+/// address corrects that (ruling M4d-Q124). `stop` ends it within one await.
 pub(crate) async fn run(
     server: Server,
     lan: Arc<dyn Members>,
@@ -191,6 +192,8 @@ pub(crate) async fn run(
     let started = clock.monotonic();
     let ticks = async {
         let mut sleep = clock.sleep(AUTOPILOT_INTERVAL);
+        let mut refused = None;
+        correct_address(&server, &mut refused).await;
         loop {
             tokio::select! {
                 biased;
@@ -205,6 +208,7 @@ pub(crate) async fn run(
                 // unsu text
                 warn!(error = ?logged(&e.to_string()), "failed to finish a membership change");
             }
+            correct_address(&server, &mut refused).await;
             promote(&server, &*lan, &*clock, started).await;
             prune(&server, &*lan, Steps::All).await;
             // The next tick keeps the phase, whatever the wall clock does.
@@ -213,6 +217,27 @@ pub(crate) async fn run(
         }
     };
     stop.run_until_cancelled(ticks).await;
+}
+
+/// Puts this leader's entry in the Raft configuration at the address it advertises (ruling
+/// M4d-Q124): the other servers forward their clients' calls to that entry. While another member
+/// has the address, cleanup has to remove that one first. `refused` is the last failure logged.
+async fn correct_address(server: &Server, refused: &mut Option<MembershipError>) {
+    let Some(old) = server.elsewhere() else {
+        return;
+    };
+    let (me, new) = (server.nodes().0, &server.0.rpc_addr);
+    // unsu texts
+    match server.readdress(me, new.clone()).await {
+        Ok(()) => {
+            info!(old = ?logged(&old), %new, "corrected this server's address in the Raft configuration");
+        }
+        Err(e) if refused.as_ref() != Some(&e) => {
+            warn!(error = %e, old = ?logged(&old), %new, "the Raft configuration keeps the old address of this server: no other server reaches it as the leader");
+            *refused = Some(e);
+        }
+        Err(_) => {}
+    }
 }
 
 /// What [`promotions`] gives now: the stored config, the health loop's last tick, the learners
@@ -417,6 +442,7 @@ pub(crate) async fn run_config(server: Server, clock: Arc<dyn Clock>, stop: Canc
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::future::Future;
     use std::pin::Pin;
     use std::sync::Mutex;
@@ -429,6 +455,7 @@ mod tests {
     use super::*;
     use crate::gossip::MemberView;
     use crate::health::{ServerHealth, Stats};
+    use crate::server::ADDRESS_TAKEN;
     use crate::support::{
         Cluster, NodeOpts, Opts, SimClock, addr, capture, config, enc, kv_set, node_id, rpc, sim,
         wait_until, within,
@@ -1394,6 +1421,54 @@ mod tests {
             finished[0].contains(&format!("removed={dropped}")),
             "{finished:?}"
         );
+    }
+
+    // req: RFT-004
+    #[test]
+    fn a_leader_corrects_its_address_in_an_open_change() {
+        // ruling: M4d-Q124: the change can be finished as before.
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 4, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let (me, own) = (s.nodes().0, s.0.rpc_addr.clone());
+            let gone = others(&s)[0];
+            let wrong = BTreeMap::from([(me, BasicNode::new("192.0.2.9:8300"))]);
+            let raft = s.0.raft.clone();
+            raft.change_membership(ChangeMembers::SetNodes(wrong), true)
+                .await?;
+            wait_until("the wrong address", || s.elsewhere().is_some()).await?;
+            joint_step(&s, ChangeMembers::RemoveVoters(BTreeSet::from([gone]))).await;
+            wait_until("the end of the joint step", || {
+                let m = s.metrics();
+                let m = m.borrow();
+                m.last_applied.map(|a| a.index) == m.last_log_index
+            })
+            .await?;
+            s.readdress(me, own.clone()).await?;
+            assert_eq!((s.elsewhere(), joint_sets(&s)), (None, 2));
+            s.finish_joint().await?;
+            assert_eq!((s.elsewhere(), joint_sets(&s)), (None, 1));
+            assert!(!s.nodes().1.contains_key(&gone));
+            // Not another address, and not another voter.
+            for (id, to) in [(me, "192.0.2.8:8300"), (others(&s)[0], &own)] {
+                let e = s.readdress(id, to.to_owned()).await.unwrap_err();
+                assert_eq!(
+                    e,
+                    MembershipError::Refused("a voter's address is not changed")
+                );
+            }
+            // Nor one that another member has.
+            let both = [(me, "192.0.2.9:8300"), (77, &own)].map(|(i, a)| (i, BasicNode::new(a)));
+            raft.change_membership(ChangeMembers::SetNodes(both.into()), true)
+                .await?;
+            let e = s.readdress(me, own.clone()).await.unwrap_err();
+            assert_eq!(e, MembershipError::Refused(ADDRESS_TAKEN));
+            Ok(())
+        });
+        sim.run().unwrap();
     }
 
     /// A clock whose wall time a test moves; its monotonic time is the simulation's.

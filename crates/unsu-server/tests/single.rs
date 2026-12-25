@@ -449,9 +449,12 @@ fn unspecified_advertise_address_refuses_start() {
             .starts_with("advertise_addr 0.0.0.0 is unspecified"),
         "{e}"
     );
-    let hcl = "bind_addr = \"0.0.0.0\"\nadvertise_addr = \"192.0.2.9\"";
-    let opts = ServerOptions::from_config(config(tmp.path(), "", hcl), &SeqIdGen::default());
-    assert_eq!(opts.unwrap().rpc_addr, "192.0.2.9:8300");
+    // Gossip announces a mapped address as the IPv4 one.
+    for ip in ["192.0.2.9", "::ffff:192.0.2.9"] {
+        let hcl = format!("bind_addr = \"0.0.0.0\"\nadvertise_addr = \"{ip}\"");
+        let opts = ServerOptions::from_config(config(tmp.path(), "", &hcl), &SeqIdGen::default());
+        assert_eq!(opts.unwrap().rpc_addr, "192.0.2.9:8300");
+    }
 }
 
 /// Opens a `0x55` connection to `s1` and sends `bytes` after the type byte and a group ID of

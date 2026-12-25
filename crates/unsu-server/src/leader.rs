@@ -627,8 +627,7 @@ mod tests {
             start!("reconciler", |s| s
                 .propose_own(crate::support::register("n1")));
             start!("add", |s| s.add_nonvoter(8, "192.0.2.8:8300".into()));
-            start!("readdress", |s| s
-                .readdress_learner(7, "192.0.2.9:8300".into()));
+            start!("readdress", |s| s.readdress(7, "192.0.2.9:8300".into()));
             start!("promote", |s| s.promote(BTreeMap::new));
             start!("remove", |s| s.remove_server(9));
             tokio::time::sleep(Duration::from_secs(8)).await;
