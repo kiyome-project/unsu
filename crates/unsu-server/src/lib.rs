@@ -211,10 +211,18 @@
 //!   decoded (seconds to minutes for a large archive) is logged behind it and removes the
 //!   restored tombstones up to its index, up to 15 min early, so a prefix's index falls early
 //!   (`server.md` §7).
-//! - **Filter cost** (rulings M4c-Q126, Q141). A read's `Filter` is at most 64 KiB, 256 terms,
-//!   64 levels deep and 16 distinct regular expressions. It is evaluated on every instance or
-//!   entry the read lists, again on every wake of a blocking read, so many blocked reads with
-//!   large filters on a large service cost CPU at each write that wakes them.
+//! - **Filter cost** (rulings M4c-Q126, Q141, M5-Q40). A read's `Filter` is at most 64 KiB, 256
+//!   terms and 64 levels deep, with at most 16 `matches` or `not matches` among them. It is
+//!   evaluated on every instance or entry the read lists, again on every rerun of a blocking read.
+//!   One evaluation takes at most 5 s, looked at before each item: the item then in work is still
+//!   finished, so an item with a very long field can add to that.
+//! - **Long reads** (ruling M5-Q40). Filters, KV lists, reruns whose last run took 1 ms and the
+//!   encoding and decoding of replies from 64 KiB on run off the runtime's threads, four at a time
+//!   in the process, and wait for each other in turn. Four clients with slow filters hold up the
+//!   others' filtered reads and long lists for some seconds, nothing else. A blocked read runs
+//!   again ten times the length of its last run after that at the earliest, at most 1 s, so under
+//!   steady writes it hears of a change that much later. The first run of an unfiltered catalog or
+//!   health read, whatever its size, is on the runtime's threads.
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
@@ -320,8 +328,9 @@
 //!     at most one per connection, and bounds those (M5-Q39).
 //!   - The request and the reply are each encoded and decoded once more. A large list takes up to
 //!     about three times its size in memory while it is decoded.
-//!   - What a reply holds until written (the row above) goes when the call returns. The decoded
-//!     value that the caller then holds counts against no budget and no IP.
+//!   - What a reply holds until written (the row above) goes when the call returns. What the caller
+//!     then holds counts against no IP, and against no budget here. The HTTP API has one of its own
+//!     (M5-Q43).
 //!   - The request holds no listener budget, and the 4 MiB limit of a request body does not apply:
 //!     the leader refuses a larger write by the size of its entry, but a call that a follower
 //!     forwards fails with `rpc error making call: stream closed before the reply`.
@@ -671,13 +680,14 @@
 //! - **Dropped member events** (ruling M4d-Q15). Past 256 queued events ([`EVENT_BUFFER`]),
 //!   events are dropped, as Consul's full channel drops them. The catalog can then be stale for
 //!   up to 60 s, until the next full reconcile.
-//! - **Default reads on an isolated leader** (rulings M4c-Q59, M5-Q38). It answers them from its
-//!   own state until a quorum has not answered for openraft's lease, `raft_multiplier` × 2 s;
+//! - **Default reads on an isolated leader** (rulings M4c-Q59, M5-Q38, Q41). It answers them from
+//!   its own state until a quorum has not answered for openraft's lease, `raft_multiplier` × 2 s;
 //!   no other server can lead before that. Then it answers as a server without a leader does. If
-//!   the followers of a healthy leader all stall for that long, its calls are held too. While a
-//!   leadership transfer or a leave pauses its heartbeats, the lease is not asked: a leader cut
-//!   off in that time answers from its own state until the pause ends, `raft_multiplier` × 6 s
-//!   at most.
+//!   the followers of a healthy leader all stall for that long, its calls are held too. A blocked
+//!   read is asked for this again when its wait ends: it then goes to the new leader, with the
+//!   rest of its wait, or fails after the hold. While a leadership transfer or a leave pauses its
+//!   heartbeats, the lease is not asked: a leader cut off in that time answers from its own state
+//!   until the pause ends, `raft_multiplier` × 6 s at most.
 //! - **Bounded stale reads beside an isolated leader** (ruling M5-Q38). With four or more servers,
 //!   a follower on its side still gets its heartbeats. A stale read there says that a leader is
 //!   known and was heard just now, so it passes every `max_stale` for as long as the partition

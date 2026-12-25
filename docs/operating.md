@@ -24,6 +24,7 @@ What to do:
 - `client_addr` (or `-client`) is 127.0.0.1 by default. It takes several IP addresses, separated by spaces. `addresses.http` and `addresses.https` override it for one of the two.
 - `0.0.0.0` is IPv4 only, unlike in Consul. `::` is IPv6 and IPv4.
 - `0.0.0.0` already includes 127.0.0.1, and HTTP and HTTPS need different ports. Otherwise the start ends with `Address already in use`, although no other program has the port.
+- **A published container port is not loopback for unsu.** With `-p 127.0.0.1:8500:8500` the container runtime takes the connection on the host's loopback address and passes it on to the container's own address. unsu sees only that one, so its protection of reads from web pages with a moved name (DNS rebinding, below) does not work there, although only the host can connect. Keep browsers off such a host, or use HTTPS with client certificates.
 - Unix sockets and `{{ }}` templates are refused at the start. Write the address.
 - `ports.http = -1` turns HTTP off. HTTPS is off until you set `ports.https`.
 
@@ -85,11 +86,17 @@ So until there are ACLs keep the API on loopback, or behind a firewall that keep
 
 - **Connections of one client: 200**, HTTP and HTTPS together. The next one gets a 429, on HTTPS it is closed without an answer. All programs on the machine share the 200 of 127.0.0.1, and all clients behind one proxy or NAT share those of its address. Change `limits.http_max_conns_per_client`; 0 is no limit.
 - **Connections of all clients: half of the files the agent may open.** The next one gets a 503, on HTTPS it is closed. unsu raises its soft limit to the hard one by itself, so raise the hard one (`LimitNOFILE=` in a systemd unit). With 1024 that is 512 connections, which three clients can use up.
+- **Large answers: 1 GiB of memory**, all clients together. An answer above 64 KiB counts from the moment it is made until its client has read all of it. One that does not fit any more gets a 503, small answers go on. Clients that ask for large lists and then do not read them can use this up for up to 15 minutes. Ask for less: a prefix, or `?keys` instead of `?recurse`.
+- **Filters:** at most 16 `matches` or `not matches` in one `?filter=`, and 5 seconds to go through one list. After that the read fails with a 500 that says so. Join several expressions into one with `|`, and use `==` where that is enough.
+- **`?separator=` takes at most 512 bytes**, more is a 400.
+- **Blocking queries on data that changes all the time** (`?index=`) answer the first change at once. After that they may take up to a second to notice the next one, if the list is long or the filter slow.
 - **A raw `#` in a URL is refused** with a 400. Send `%23`. A `#` ends the path of a URL, so `config#1` would name the key `config`. Many clients, `curl` among them, cut the URL there themselves, and unsu cannot notice that.
 
 ## A leader without its quorum
 
 A leader that has not heard from a majority of the servers for a while (10 s at the default `raft_multiplier`) no longer answers as a leader. Ordinary reads and `?consistent` then fail with `No cluster leader`, as on every server without one. `?stale` still answers, with `X-Consul-Knownleader: false`. Bring the majority back, and the leader or a new one answers again.
+
+This holds for blocking queries too. A read with `?index=` that waits on such a leader ends with the same error, up to 7 seconds after its wait, and not with old data. Clients of Consul ask again after an error. If the leadership only moves to another server, as when you stop the leader with a leave, waiting reads go on at the new leader and end when they would have ended anyway.
 
 `?stale&max_stale=` does not catch one case. With four or more servers, a *follower* that is cut off together with the old leader still hears from it. It takes its data for fresh and passes every `max_stale`, although the majority has moved on. Where old data does harm, read without `?stale`: such a read fails there instead.
 
@@ -99,8 +106,9 @@ A leader that has not heard from a majority of the servers for a while (10 s at 
 - **Moving a server to another address:** one at a time, with all others running, and wait until it is a voter again before the next: `GET /v1/status/peers` lists the addresses of the voters. That works only if the others are a majority without it.
 - **A cluster of two does not heal** when one of its servers moves: it can stay without a leader for good. Let the server leave first: restart it at the old address with `leave_on_terminate = true`, stop it with SIGTERM, wait until it has ended with exit code 0 and without the warning `probably still in the Raft configuration`, then start it at the new address.
 
-## Stopping a server
+## Starting and stopping a server
 
+- **While a server starts, clients that connect wait, they are not refused.** The API has its port open before the server is ready, and answers when the start is done. After that an ordinary read waits up to 7 seconds for a leader, then fails with `No cluster leader`. A health check or a load balancer that only opens a connection therefore takes a server for ready too early. Let it ask for `/v1/status/leader` with a timeout, and count an empty answer (`""`) as not ready.
 - The API closes first: blocked reads are answered at once, other open requests get 5 s, new connections are refused.
 - SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
 - **A leader that leaves needs time**, about 30 s at the default `raft_multiplier`, because it hands over the leadership first. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
