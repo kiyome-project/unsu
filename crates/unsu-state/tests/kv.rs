@@ -168,6 +168,9 @@ fn set_get_flags_and_indexes() {
         )
     );
     assert_eq!(snap.kv_keys("nothing/", "/"), (vec![], 6));
+    // A separator as long as the rest of the key, and one longer.
+    assert_eq!(snap.kv_keys("app/s", "ub/c").0, ["app/sub/c"]);
+    assert_eq!(snap.kv_keys("app/s", "ub/c/").0, ["app/sub/c"]);
 
     // The same value and flags again write nothing and wake nobody.
     let (ok, snap) = kv(&mut store, 7, &r);
@@ -291,6 +294,21 @@ fn delete_leaves_a_tombstone_and_moves_the_prefix_index() {
     })
     .unwrap();
     assert_eq!(snap.table_index_for(&[Table::Tombstones]), 57);
+}
+
+// req: KV-001, ARC-6
+#[test]
+fn a_separator_longer_than_the_keys_costs_nothing() {
+    let mut store = Store::new();
+    for i in 1..=2_000 {
+        set(&mut store, i, &format!("k{i:04}"), "v");
+    }
+    let snap = store.snapshot();
+    // ruling: M5-Q40: searched for, it costs its length once for every key.
+    let separator = "a".repeat(8 << 20);
+    let start = std::time::Instant::now();
+    assert_eq!(snap.kv_keys("", &separator).0.len(), 2_000);
+    assert!(start.elapsed().as_secs() < 1, "{:?}", start.elapsed());
 }
 
 // req: STS-4, KV-001

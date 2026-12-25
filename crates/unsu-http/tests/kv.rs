@@ -238,3 +238,16 @@ fn refused_keys_are_named() {
         assert_eq!((a.status.as_u16(), a.text()), (400, text));
     });
 }
+
+// req: API-004, ARC-6
+#[test]
+fn a_separator_has_a_limit() {
+    on_server("", async |app| {
+        // ruling: M5-Q40
+        let keys = async |n| get(&app, &format!("/v1/kv/?keys&separator={}", "a".repeat(n))).await;
+        assert_eq!(keys(512).await.text(), "[]");
+        let a = keys(513).await;
+        let text = "Invalid separator: it is longer than 512 bytes";
+        assert_eq!((a.status.as_u16(), a.text()), (400, text));
+    });
+}

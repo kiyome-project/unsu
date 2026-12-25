@@ -15,6 +15,9 @@ use crate::params::ReadParams;
 use crate::read::{Kind, query_options, read};
 
 const KV: &str = "/v1/kv/";
+/// The longest `?separator=`, in bytes: every key is searched for it (unsu value).
+// ruling: M5-Q40
+const SEPARATOR_MAX: usize = 512;
 
 pub(super) fn router() -> Router<Api> {
     route_below(KV, GET, get(entries))
@@ -72,6 +75,11 @@ async fn entries(
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     if keys {
         let separator = query.get("separator").unwrap_or_default();
+        if separator.len() > SEPARATOR_MAX {
+            // unsu text
+            let problem = format!("Invalid separator: it is longer than {SEPARATOR_MAX} bytes");
+            return Err(text(StatusCode::BAD_REQUEST, problem));
+        }
         let read = read::<IndexedKeyList>(&api, conn, &p, Kind::Kv, |p| {
             Request::KvsListKeys(Box::new(query_options!(KeyListRequest, p, {
                 prefix: key.clone(),
