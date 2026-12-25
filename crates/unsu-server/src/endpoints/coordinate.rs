@@ -2,6 +2,8 @@
 //! `Coordinate.Node` (`rpc.md` §5.1, §9.17 o; `http-api.md` §7.1; `server.md` §8.1). The reads
 //! watch table `Coordinates` and report its index.
 
+use std::sync::Arc;
+
 use kiyome_rpc::{EMPTY_MAP, ErrorReply, Reply};
 use unsu_fsm::{Applied, IGNORE_UNKNOWN_FLAG, MessageType};
 use unsu_rpc::{Method, encode_reply};
@@ -9,10 +11,10 @@ use unsu_state::{Snapshot, Table, TableIndexFor as _, folds_equal};
 use unsu_structs::go::quote;
 use unsu_structs::{
     Coordinate, CoordinateCoordinate, CoordinateUpdateRequest, DCSpecificRequest, DatacenterMap,
-    IndexedCoordinates, NodeSpecificRequest,
+    IndexedCoordinates, NodeSpecificRequest, QueryMeta,
 };
 
-use super::{Served, WithMeta as _, encode, entry, refused, unexpected};
+use super::{Served, WithMeta as _, copied, encode_list, entry, refused, unexpected};
 use crate::Server;
 use crate::coordinates::{BATCH_SIZE, MAX_UPDATE, lock};
 
@@ -25,13 +27,28 @@ const DIMENSIONS: usize = 8;
 /// `Coordinates` index.
 fn listed<'a>(
     s: &Snapshot,
-    found: impl Iterator<Item = &'a std::sync::Arc<Coordinate>>,
-) -> (Option<Vec<Coordinate>>, u64) {
-    let list: Vec<Coordinate> = found.map(|c| (**c).clone()).collect();
+    found: impl Iterator<Item = &'a Arc<Coordinate>>,
+) -> (Option<Vec<Arc<Coordinate>>>, u64) {
+    let list: Vec<_> = found.cloned().collect();
     (
         (!list.is_empty()).then_some(list),
         s.table_index_for(&[Table::Coordinates]),
     )
+}
+
+async fn coordinates_reply(
+    method: Method,
+    coordinates: Option<Vec<Arc<Coordinate>>>,
+    meta: &QueryMeta,
+) -> Reply {
+    encode_list(method, coordinates, copied, |coordinates| {
+        let reply = IndexedCoordinates {
+            coordinates,
+            ..IndexedCoordinates::default()
+        };
+        reply.with_meta(meta)
+    })
+    .await
 }
 
 /// The entry of `slice`: `0x80 | 6`, a `CoordinateBatchUpdate` older servers skip
@@ -179,11 +196,7 @@ impl Server {
                 listed(s, s.coordinates())
             })
             .await;
-        let reply = IndexedCoordinates {
-            coordinates,
-            ..IndexedCoordinates::default()
-        };
-        encode(Method::CoordinateListNodes, reply.with_meta(&meta)).await
+        coordinates_reply(Method::CoordinateListNodes, coordinates, &meta).await
     }
 
     /// The coordinates of `Node`, in any spelling (`server.md` §5.6), every segment.
@@ -196,11 +209,7 @@ impl Server {
                 listed(s, s.coordinates().filter(|c| folds_equal(&c.node, &r.node)))
             })
             .await;
-        let reply = IndexedCoordinates {
-            coordinates,
-            ..IndexedCoordinates::default()
-        };
-        encode(Method::CoordinateNode, reply.with_meta(&meta)).await
+        coordinates_reply(Method::CoordinateNode, coordinates, &meta).await
     }
 }
 

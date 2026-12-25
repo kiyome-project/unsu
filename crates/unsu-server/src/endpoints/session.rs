@@ -17,7 +17,9 @@ use unsu_structs::{
 };
 
 use super::read::query_meta;
-use super::{APPLY_FAILED, Served, WithMeta as _, encode, entry, failed, refused, unexpected};
+use super::{
+    APPLY_FAILED, Served, WithMeta as _, copied, encode_list, entry, failed, refused, unexpected,
+};
 use crate::Server;
 
 /// The session TTL bounds without `session_ttl_min` (`server.md` §6.1).
@@ -33,8 +35,8 @@ pub(super) const DRAWS: usize = 16;
 fn listed<'a>(
     s: &Snapshot,
     found: impl Iterator<Item = &'a Arc<Session>>,
-) -> (Option<Vec<Session>>, u64) {
-    let list: Vec<Session> = found.map(|x| (**x).clone()).collect();
+) -> (Option<Vec<Arc<Session>>>, u64) {
+    let list: Vec<_> = found.cloned().collect();
     (
         (!list.is_empty()).then_some(list),
         s.table_index_for(&[Table::Sessions]),
@@ -180,10 +182,13 @@ fn answer(applied: Applied) -> Reply {
     }
 }
 
-async fn reply(method: Method, sessions: Option<Vec<Session>>, meta: &QueryMeta) -> Reply {
-    let reply = IndexedSessions {
-        sessions,
-        ..IndexedSessions::default()
-    };
-    encode(method, reply.with_meta(meta)).await
+async fn reply(method: Method, sessions: Option<Vec<Arc<Session>>>, meta: &QueryMeta) -> Reply {
+    encode_list(method, sessions, copied, |sessions| {
+        let reply = IndexedSessions {
+            sessions,
+            ..IndexedSessions::default()
+        };
+        reply.with_meta(meta)
+    })
+    .await
 }

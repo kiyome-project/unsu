@@ -222,7 +222,8 @@
 //!   others' filtered reads and long lists for some seconds, nothing else. A blocked read runs
 //!   again ten times the length of its last run after that at the earliest, at most 1 s, so under
 //!   steady writes it hears of a change that much later. The first run of an unfiltered catalog or
-//!   health read, whatever its size, is on the runtime's threads.
+//!   health read, whatever its size, is on the runtime's threads; of a long list it copies only
+//!   the names and tags of `Catalog.ListServices`, the rest under a permit (ruling M5-Q43).
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
 //!   are read with no size or element limit, so a node always restarts. A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with

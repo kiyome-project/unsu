@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use kiyome_codec::Options;
 use kiyome_rpc::{Body, CallError, ChargedReply, ErrorReply, HeldReply, ReadError, Reply};
 use kiyome_state::WatchSet;
-use serde::Serialize;
+use serde::{Serialize, Serializer as _};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
@@ -720,24 +720,53 @@ pub(crate) fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<
 
 /// `method`'s reply body; a large one is encoded off the runtime's threads (ruling M5-Q40).
 async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
-    offload(is_large(&reply), move || encode_reply(method, &reply)).await
+    offload(is_large(|out| reply.serialize(out)), move || {
+        encode_reply(method, &reply)
+    })
+    .await
 }
 
-/// Whether `reply` has [`LARGE`] bytes, as JSON, of which no more than those are made.
-fn is_large(reply: &impl Serialize) -> bool {
-    struct Room(usize);
-    impl io::Write for Room {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            let left = self.0.checked_sub(bytes.len());
-            self.0 = left.ok_or(io::ErrorKind::WriteZero)?;
-            Ok(bytes.len())
-        }
+/// [`encode`] of a list: `reply` of the `item` of each of `rows`, which hold the store's `Arc`s.
+/// The copies are made with the permit, so what waits for one is small (ruling M5-Q43).
+async fn encode_list<R, T: Serialize, U: Serialize>(
+    method: Method,
+    rows: Option<Vec<R>>,
+    item: impl Fn(&R) -> T,
+    reply: impl FnOnce(Option<Vec<T>>) -> U,
+) -> Reply {
+    let long = is_large(|out| out.collect_seq(rows.iter().flatten().map(&item)));
+    offload(long, move || {
+        let list = rows.map(|rows| rows.iter().map(&item).collect());
+        encode_reply(method, &reply(list))
+    })
+    .await
+}
 
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
+/// A copy of what the store holds: the `item` of a list of it.
+fn copied<T: Clone>(row: &Arc<T>) -> T {
+    (**row).clone()
+}
+
+/// Whether what `write` writes has [`LARGE`] bytes, as JSON, of which no more than those are made.
+fn is_large(
+    write: impl FnOnce(&mut serde_json::Serializer<Room>) -> Result<(), serde_json::Error>,
+) -> bool {
+    write(&mut serde_json::Serializer::new(Room(LARGE))).is_err()
+}
+
+/// Takes this many bytes, then fails.
+struct Room(usize);
+
+impl io::Write for Room {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let left = self.0.checked_sub(bytes.len());
+        self.0 = left.ok_or(io::ErrorKind::WriteZero)?;
+        Ok(bytes.len())
     }
-    serde_json::to_writer(Room(LARGE), reply).is_err()
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// A failed proposal, answered with `prefix` (ruling M4c-Q65) unless [`handle`] routes it
@@ -934,6 +963,92 @@ mod tests {
             drop(held);
             for method in [FILTERED[0], Method::KvsList, Method::KvsListKeys] {
                 rpc(&addr(1), method.name(), &body(method, "Node != x")).await?;
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-3
+    #[test]
+    fn a_list_that_waits_for_a_permit_holds_no_copies() {
+        use std::time::Duration;
+
+        use unsu_structs::{
+            ChecksInStateRequest, DCSpecificRequest, HealthCheck, NodeService, NodeSpecificRequest,
+            RegisterRequest, ServiceSpecificRequest,
+        };
+
+        use crate::offload::all_permits;
+        use crate::support::{Cluster, Opts, addr, enc, rpc, sim};
+
+        let mut sim = sim(120);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            // Six bytes each as JSON.
+            let long = "\u{1}".repeat(LARGE / 5);
+            let register = RegisterRequest {
+                node: "n1".into(),
+                address: long.clone(),
+                service: Some(Box::new(NodeService {
+                    service: "web".into(),
+                    address: long.clone(),
+                    ..NodeService::default()
+                })),
+                check: Some(Box::new(HealthCheck {
+                    check_id: "c".into(),
+                    service_id: "web".into(),
+                    output: long.clone(),
+                    ..HealthCheck::default()
+                })),
+                ..RegisterRequest::default()
+            };
+            let method = Method::CatalogRegister.name();
+            rpc(&addr(1), method, &enc(&register)).await?;
+            let state = c.server(1).unwrap().reader().snapshot();
+            let node = state.node("n1").unwrap();
+            let service = state.node_services("n1").next().unwrap();
+            let check = state.node_checks("n1").next().unwrap();
+            let kept = || {
+                let service = Arc::strong_count(service);
+                [Arc::strong_count(node), service, Arc::strong_count(check)]
+            };
+
+            let of_node = enc(&NodeSpecificRequest {
+                node: "n1".into(),
+                ..NodeSpecificRequest::default()
+            });
+            let of_service = enc(&ServiceSpecificRequest {
+                service_name: "web".into(),
+                ..ServiceSpecificRequest::default()
+            });
+            let of_state = enc(&ChecksInStateRequest {
+                state: "any".into(),
+                ..ChecksInStateRequest::default()
+            });
+            let of_all = enc(&DCSpecificRequest::default());
+            // ruling: M5-Q43: what waits has the store's own node, service and check.
+            let before = kept();
+            let _held = all_permits().await;
+            for (method, request, more) in [
+                (Method::CatalogListNodes, &of_all, [1, 0, 0]),
+                (Method::CatalogServiceNodes, &of_service, [1, 1, 0]),
+                (Method::CatalogNodeServices, &of_node, [1, 1, 0]),
+                (Method::CatalogNodeServiceList, &of_node, [1, 1, 0]),
+                (Method::HealthNodeChecks, &of_node, [0, 0, 1]),
+                (Method::HealthServiceChecks, &of_service, [0, 0, 1]),
+                (Method::HealthServiceNodes, &of_service, [1, 1, 1]),
+                (Method::HealthChecksInState, &of_state, [0, 0, 1]),
+            ] {
+                let at = addr(1);
+                let call = rpc(&at, method.name(), request);
+                let mut call = std::pin::pin!(call);
+                let waits = tokio::time::timeout(Duration::from_secs(1), &mut call).await;
+                assert!(waits.is_err(), "{}", method.name());
+                let want: Vec<_> = before.iter().zip(more).map(|(b, m)| b + m).collect();
+                assert_eq!(kept().to_vec(), want, "{}", method.name());
             }
             Ok(())
         });
