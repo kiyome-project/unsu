@@ -7,6 +7,10 @@
 //!
 //! # Accepted risks
 //!
+//! The `unsu` binary has only `agent` and `version` yet: the commands that these rows and some
+//! errors and warnings name, `operator raft remove-peer` and `list-peers`, come with M7 and their
+//! HTTP routes with M5; until then only the RPC methods behind them serve.
+//!
 //! - **Dead peers** (ruling M4c-Q6). unsu sends no yamux keepalive: yamux 0.14.1 exposes no
 //!   ping. A dead session lingers until TCP keepalive gives up, about 11 min on Linux defaults.
 //! - **Raft is not authenticated without TLS** (WIRE-006). Any host that reaches port 8300
@@ -633,6 +637,9 @@
 //!   `consul:new-leader` event reaches the Go pool with the pool state, and the Go servers log
 //!   `New leader elected` with its name although their Raft leader has not changed. unsu cannot
 //!   keep itself out of a Go Raft group: keep unsu and Go servers in separate LAN pools.
+//! - **Announced gRPC ports without a listener** (`gossip.md` §4). The gossip tags name
+//!   `ports.grpc_tls` (8503 by default) and `ports.grpc` as Consul's do, but nothing listens there
+//!   yet, so whoever reads the tags and dials those ports is refused.
 //! - **Dropped member events** (ruling M4d-Q15). Past 256 queued events ([`EVENT_BUFFER`]),
 //!   events are dropped, as Consul's full channel drops them. The catalog can then be stale for
 //!   up to 60 s, until the next full reconcile.
