@@ -111,7 +111,7 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 ## Starting and stopping a server
 
 - **While a server starts, clients that connect wait, they are not refused.** The API has its port open before the server is ready, and answers when the start is done. After that an ordinary read waits up to 7 seconds for a leader, then fails with `No cluster leader`. A health check or a load balancer that only opens a connection therefore takes a server for ready too early. Let it ask for `/v1/status/leader` with a timeout, and count an empty answer (`""`) as not ready.
-- The API closes first: blocked reads are answered at once, other open requests get 5 s, new connections are refused.
+- The API closes first: blocked reads are answered at once, other open requests get 5 s, new connections are refused. A filter that still works on a very long text after that is left without an answer, so that it cannot hold up the stop.
 - SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
 - **A leader that leaves needs time**, about 30 s at the default `raft_multiplier`, because it hands over the leadership first. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
 
