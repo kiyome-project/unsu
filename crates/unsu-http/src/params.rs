@@ -65,7 +65,6 @@ impl Query {
     }
 
     /// `passing`, the one flag whose value counts (http-api.md §9.10).
-    #[allow(dead_code, reason = "Task 6")]
     pub(crate) fn passing(&self) -> Result<bool, Response> {
         match self.get("passing") {
             Some("" | "1" | "t" | "T" | "TRUE" | "true" | "True") => Ok(true),
@@ -77,7 +76,6 @@ impl Query {
 
 /// The parameters of a read. Not `Debug`, for its token (SEC-004).
 #[derive(Clone)]
-#[allow(dead_code, reason = "Task 6")]
 pub(crate) struct ReadParams {
     pub dc: String,
     pub token: String,

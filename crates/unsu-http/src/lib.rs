@@ -6,7 +6,6 @@
 mod conventions;
 mod guard;
 mod params;
-#[allow(dead_code, unused_imports, unused_macros, reason = "the routes")]
 mod read;
 mod routes;
 

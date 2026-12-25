@@ -40,12 +40,24 @@ pub(crate) fn text(status: StatusCode, text: impl Into<String>) -> Response {
 ///
 /// # Errors
 /// 400 when it is not UTF-8 (ruling M5-Q16).
-#[allow(dead_code, reason = "Task 6")]
 pub(crate) fn rest(uri: &Uri, prefix: &str) -> Result<String, Response> {
     let sent = uri.path().strip_prefix(prefix).unwrap_or_default();
     let decoded = decode(sent).and_then(|bytes| String::from_utf8(bytes).ok());
     // unsu text
     decoded.ok_or_else(|| text(StatusCode::BAD_REQUEST, "The path must be valid UTF-8"))
+}
+
+/// [`rest`] as the one parameter of a route. Handlers read it before the query's parameters,
+/// so of two faults this one is named; that order is unsu's choice.
+///
+/// # Errors
+/// Its 400, or one with `missing` when it is empty (http-api.md §9.3).
+pub(crate) fn param(uri: &Uri, prefix: &str, missing: &'static str) -> Result<String, Response> {
+    let param = rest(uri, prefix)?;
+    if param.is_empty() {
+        return Err(text(StatusCode::BAD_REQUEST, missing));
+    }
+    Ok(param)
 }
 
 /// A 400 after which the connection closes (http-api.md §9.3, §9.9).
@@ -192,6 +204,17 @@ pub(crate) fn route(
     let handler = handler.layer(from_fn(move |req, next| known(methods, req, next)));
     #[expect(clippy::disallowed_methods, reason = "with what every route shares")]
     Router::new().route(path, handler)
+}
+
+/// [`route`] for `prefix`, which ends in a slash, and every path below it; [`param`] or [`rest`]
+/// reads what follows.
+pub(crate) fn route_below(
+    prefix: &str,
+    methods: &'static [Method],
+    handler: MethodRouter<Api>,
+) -> Router<Api> {
+    let below = route(&format!("{prefix}{{*rest}}"), methods, handler.clone());
+    route(prefix, methods, handler).merge(below)
 }
 
 async fn known(methods: &[Method], mut req: Request, next: Next) -> Response {

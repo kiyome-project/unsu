@@ -1,0 +1,455 @@
+//! Blocking, stale and consistent reads and their headers (http-api.md §3.2, §3.4, §9.5, §9.6,
+//! §9.10), on `/v1/catalog/nodes` and `/v1/health/service/web`.
+#![allow(clippy::unwrap_used, clippy::panic)] // test-only crate
+
+mod common;
+
+use std::time::Duration;
+
+use axum::http::{HeaderValue, Uri, header};
+use common::support::{kv_set, wait_until, within};
+use common::{Answer, Host, Three, blocked, get, on_host, on_three, register, request, send};
+use serde_json::{Value, json};
+use tokio::time::Instant;
+
+const NODES: &str = "/v1/catalog/nodes";
+const WEB: &str = "/v1/health/service/web";
+const AT_ONCE: Duration = Duration::from_millis(100);
+
+fn web(node: &str) -> Value {
+    json!({ "Node": node, "Address": "192.0.2.51", "Service": { "Service": "web" } })
+}
+
+/// Registers the service `web` on `ext-1`, on both servers when this returns.
+async fn with_web(t: &Three) {
+    register(&t.leader.server, web("ext-1")).await;
+    t.converged().await;
+}
+
+fn consistency(a: &Answer) -> &str {
+    a.header("x-consul-effective-consistency").unwrap()
+}
+
+/// `X-Consul-Lastcontact`, in milliseconds.
+fn contact(a: &Answer) -> u64 {
+    let ms = a.header("x-consul-lastcontact").unwrap();
+    ms.parse().unwrap()
+}
+
+/// `X-Consul-Query-Backend` and `X-Consul-Knownleader`.
+fn backend(a: &Answer) -> (&str, &str) {
+    let header = |name| a.header(name).unwrap();
+    (
+        header("x-consul-query-backend"),
+        header("x-consul-knownleader"),
+    )
+}
+
+/// The answer to a read that is a 200.
+async fn ok(host: &Host, path: &str) -> Answer {
+    let a = get(&host.app, path).await;
+    assert_eq!(a.status, 200, "{path}: {}", a.text());
+    a
+}
+
+// req: API-004, API-006
+#[test]
+fn read_headers_by_mode() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        for host in [&t.leader, &t.follower] {
+            for path in [NODES, WEB] {
+                for (mode, want) in [
+                    ("", "leader"),
+                    ("?consistent", "consistent"),
+                    ("?stale", "stale"),
+                ] {
+                    let a = ok(host, &format!("{path}{mode}")).await;
+                    assert_eq!(consistency(&a), want, "{path}{mode}");
+                    // http-api.md §3.2.
+                    assert_eq!(backend(&a), ("blocking-query", "true"), "{path}{mode}");
+                    assert!(a.index() > 1, "{path}{mode}");
+                    let most = if want == "stale" { 1_000 } else { 0 };
+                    assert!(contact(&a) <= most, "{path}{mode}: {}", contact(&a));
+                }
+            }
+        }
+    });
+}
+
+// req: API-006
+#[test]
+fn max_stale_falls_back_to_the_leader() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        // http-api.md §9.10; ruling: M5-Q9.
+        for (path, again) in [(NODES, "leader"), (WEB, "stale")] {
+            let a = ok(&t.follower, &format!("{path}?stale&max_stale=1ns")).await;
+            assert_eq!((consistency(&a), contact(&a)), (again, 0), "{path}");
+            assert_eq!(backend(&a), ("blocking-query", "true"), "{path}");
+            for query in ["stale&max_stale=10s", "max_stale=10s"] {
+                let a = ok(&t.follower, &format!("{path}?{query}")).await;
+                assert_eq!(consistency(&a), "stale", "{path}?{query}");
+            }
+        }
+    });
+}
+
+// req: API-006
+#[test]
+fn discovery_max_stale_makes_reads_stale() {
+    on_three("discovery_max_stale = \"10s\"\n", async |t| {
+        with_web(&t).await;
+        // http-api.md §9.10.
+        for host in [&t.leader, &t.follower] {
+            for path in [NODES, WEB] {
+                for (query, want) in [
+                    ("", "stale"),
+                    ("index=1&wait=1s", "stale"),
+                    ("max_stale=0s", "stale"),
+                    ("consistent", "consistent"),
+                    ("cached", "leader"),
+                ] {
+                    let a = ok(host, &format!("{path}?{query}")).await;
+                    assert_eq!(consistency(&a), want, "{path}?{query}");
+                }
+            }
+        }
+    });
+    on_three("discovery_max_stale = \"1ns\"\n", async |t| {
+        with_web(&t).await;
+        for (query, want) in [
+            ("", "leader"),
+            ("stale", "stale"),
+            ("max_stale=10s", "stale"),
+        ] {
+            let a = ok(&t.follower, &format!("{NODES}?{query}")).await;
+            assert_eq!(consistency(&a), want, "{query}");
+        }
+    });
+}
+
+// req: API-004, BQ-1
+#[test]
+fn health_service_says_streaming() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        for host in [&t.leader, &t.follower] {
+            // http-api.md §9.5.
+            for (path, want) in [
+                ("/v1/health/service/web?index=1", ("streaming", "false")),
+                ("/v1/health/service/web?cached", ("streaming", "false")),
+                ("/v1/health/service/web?index=0", ("blocking-query", "true")),
+                (WEB, ("blocking-query", "true")),
+                ("/v1/catalog/nodes?index=1", ("blocking-query", "true")),
+                ("/v1/catalog/nodes?cached", ("blocking-query", "true")),
+            ] {
+                assert_eq!(backend(&ok(host, path).await), want, "{path}");
+            }
+        }
+    });
+}
+
+// req: API-006
+#[test]
+fn max_stale_fallback_does_not_wait_twice() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        let index = ok(&t.follower, NODES).await.index();
+        let start = Instant::now();
+        let path = format!("{NODES}?stale&max_stale=1ns&index={index}&wait=2s");
+        let a = ok(&t.follower, &path).await;
+        // ruling: M5-Q9.
+        let took = start.elapsed();
+        assert!(took >= Duration::from_secs(2), "{took:?}");
+        assert!(took <= Duration::from_millis(2_200), "{took:?}");
+        assert_eq!((consistency(&a), a.index()), ("leader", index));
+    });
+}
+
+// req: API-004, API-006
+#[test]
+fn cached_is_a_miss() {
+    on_host("", async |host| {
+        register(&host.server, web("ext-1")).await;
+        // http-api.md §9.5; ruling: M5-Q8.
+        for path in [
+            "/v1/catalog/datacenters",
+            "/v1/catalog/services",
+            "/v1/catalog/service/web",
+            WEB,
+        ] {
+            assert_eq!(ok(&host, path).await.header("x-cache"), None, "{path}");
+            let cached = || request("GET", &format!("{path}?cached"));
+            let mut again = cached();
+            let minute = HeaderValue::from_static("max-age=60");
+            again.headers_mut().insert(header::CACHE_CONTROL, minute);
+            for request in [cached(), again] {
+                let a = send(&host.app, request).await;
+                assert_eq!((a.status.as_u16(), a.header("age")), (200, None), "{path}");
+                assert_eq!(a.header("x-cache"), Some("MISS"), "{path}");
+            }
+        }
+        for path in [
+            NODES,
+            "/v1/catalog/node/ext-1",
+            "/v1/catalog/node-services/ext-1",
+            "/v1/health/node/ext-1",
+            "/v1/health/checks/web",
+            "/v1/health/state/any",
+        ] {
+            let a = ok(&host, &format!("{path}?cached")).await;
+            assert_eq!(a.header("x-cache"), None, "{path}");
+        }
+    });
+}
+
+// req: API-004, BQ-1
+#[test]
+fn blocking_read_wakes_on_its_table() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        for (host, node) in [(&t.leader, "ext-2"), (&t.follower, "ext-3")] {
+            let index = ok(host, NODES).await.index();
+            let path = format!("{NODES}?index={index}&wait=30s");
+            let read = blocked(&host.app, &path, &t.leader.server).await;
+            // http-api.md §3.4.2.
+            let all = t.cluster.all();
+            let set = kv_set("k", node.as_bytes().to_vec());
+            t.cluster.propose(&all, set).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(!read.is_finished());
+            register(&t.leader.server, web(node)).await;
+            let a = tokio::time::timeout(AT_ONCE, read).await.unwrap().unwrap();
+            assert!(a.index() > index);
+            assert!(a.text().contains(node), "{}", a.text());
+        }
+    });
+}
+
+// req: API-004, BQ-1
+#[test]
+fn index_zero_never_waits() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        for path in [NODES, WEB] {
+            // http-api.md §9.10.
+            for index in ["index=0&wait=30s", "index=&wait=30s"] {
+                let start = Instant::now();
+                ok(&t.follower, &format!("{path}?{index}")).await;
+                assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+            }
+        }
+    });
+}
+
+// req: API-004, BQ-1
+#[test]
+fn index_ahead_waits_the_whole_wait() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        for path in [NODES, WEB] {
+            let index = ok(&t.leader, path).await.index();
+            let start = Instant::now();
+            let ahead = format!("{path}?index=18446744073709551615&wait=1s");
+            let a = ok(&t.leader, &ahead).await;
+            // http-api.md §3.4, §3.4.1: up to 1/16 more.
+            let took = start.elapsed();
+            assert!(took >= Duration::from_secs(1), "{took:?}");
+            assert!(took <= Duration::from_micros(1_062_500), "{took:?}");
+            assert_eq!(a.index(), index, "{path}");
+        }
+    });
+}
+
+// req: API-004
+#[test]
+fn index_out_of_range_is_400() {
+    on_host("", async |host| {
+        for path in [NODES, WEB] {
+            let a = get(&host.app, &format!("{path}?index=18446744073709551616")).await;
+            assert_eq!((a.status.as_u16(), a.text()), (400, "Invalid index"));
+            // http-api.md §3.4: with the headers of every route only.
+            assert_eq!(a.header("x-consul-index"), None);
+            assert_eq!(a.header("x-consul-query-backend"), None);
+        }
+    });
+}
+
+// req: API-004, ARC-6
+#[test]
+fn dropped_client_ends_the_blocking_read() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        let (l, f) = (&t.leader.server, &t.follower.server);
+        let index = ok(&t.follower, NODES).await.index();
+        let path = format!("{NODES}?index={index}&wait=30s");
+        let read = blocked(&t.follower.app, &path, l).await;
+        assert_eq!(f.detached_reads(), 1);
+        read.abort();
+        within(Duration::from_secs(1), "the read to end", || {
+            f.detached_reads() == 0 && l.blocking_reads() == 0
+        })
+        .await
+        .unwrap();
+    });
+}
+
+// req: API-006
+#[test]
+fn reads_without_a_leader() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        let Three {
+            cluster,
+            leader,
+            follower,
+            numbers,
+        } = t;
+        drop(leader);
+        cluster.crash(numbers[0]);
+        cluster.crash(numbers[2]);
+        wait_until("the last server to know no leader", || {
+            let metrics = follower.server.metrics();
+            let leader = metrics.borrow().current_leader;
+            leader.is_none()
+        })
+        .await
+        .unwrap();
+        let start = Instant::now();
+        let a = get(&follower.app, NODES).await;
+        assert_eq!((a.status.as_u16(), a.text()), (500, "No cluster leader"));
+        // rpc.md §9.3: `performance.rpc_hold_timeout`, 7 s.
+        let took = start.elapsed();
+        assert!(took >= Duration::from_secs(7), "{took:?}");
+        assert!(took <= Duration::from_millis(7_100), "{took:?}");
+        let start = Instant::now();
+        let a = ok(&follower, &format!("{NODES}?stale")).await;
+        assert!(start.elapsed() <= AT_ONCE, "{:?}", start.elapsed());
+        assert_eq!(backend(&a), ("blocking-query", "false"));
+        assert!(contact(&a) > 0 && a.text().contains("ext-1"));
+    });
+}
+
+// req: API-003, API-004
+#[test]
+fn errors_carry_the_headers_of_their_kind() {
+    const HEADERS: [&str; 4] = [
+        "x-consul-index",
+        "x-consul-knownleader",
+        "x-consul-lastcontact",
+        "x-consul-query-backend",
+    ];
+    on_three("", async |t| {
+        with_web(&t).await;
+        // http-api.md §3.3, §9.6.
+        let selector =
+            "Failed to create boolean expression evaluator: Selector \"Nope\" is not valid";
+        let forwarded = format!("rpc error making call: {selector}");
+        for (host, filtered) in [(&t.leader, selector), (&t.follower, &*forwarded)] {
+            for (path, want) in [
+                (
+                    NODES,
+                    [Some("1"), Some("false"), Some("0"), Some("blocking-query")],
+                ),
+                (WEB, [None; 4]),
+            ] {
+                for (query, text) in [
+                    ("dc=nope", "No path to datacenter"),
+                    ("filter=Nope==1", filtered),
+                    ("filter=Nope==1&stale", selector),
+                ] {
+                    let a = get(&host.app, &format!("{path}?{query}")).await;
+                    assert_eq!((a.status.as_u16(), a.text()), (500, text), "{path}?{query}");
+                    assert_eq!(HEADERS.map(|h| a.header(h)), want, "{path}?{query}");
+                    assert_eq!(a.header("x-consul-effective-consistency"), None);
+                }
+            }
+        }
+    });
+}
+
+// req: ARC-6, API-004
+#[test]
+fn pretty_of_nested_json_is_capped() {
+    on_host("", async |host| {
+        // 64 KiB; more lists would pass the element budget of a request (ruling M4c-Q21).
+        let deep = (0..200).fold(json!("0123456789"), |inner, _| json!([inner]));
+        let lists = vec![deep; 160];
+        let mut body = web("ext-1");
+        body["Service"]["Service"] = "nested".into();
+        body["Service"]["Proxy"] = json!({ "Config": { "lists": lists } });
+        register(&host.server, body).await;
+        let plain = ok(&host, "/v1/catalog/service/nested").await;
+        assert!(plain.body.len() > 64 << 10, "{}", plain.body.len());
+        // ruling: M5-Q31.
+        let pretty = ok(&host, "/v1/catalog/service/nested?pretty").await;
+        assert_eq!(pretty.body, plain.body);
+
+        let services = (0..1_000).map(|i| {
+            let mut body = web(&format!("n{i}"));
+            body["Service"]["Tags"] = json!(["v1"]);
+            body
+        });
+        for body in services {
+            register(&host.server, body).await;
+        }
+        let plain = ok(&host, "/v1/catalog/service/web").await;
+        let pretty = ok(&host, "/v1/catalog/service/web?pretty").await;
+        assert_eq!(pretty.json().as_array().unwrap().len(), 1_000);
+        assert_eq!(pretty.json(), plain.json());
+        assert!(pretty.text().starts_with("[\n    {\n        \"Address\""));
+    });
+}
+
+// req: API-005, ARC-6
+#[test]
+fn filter_limits_answer_500() {
+    on_host("", async |host| {
+        let nodes = async |filter: &str| get(&host.app, &format!("{NODES}?filter={filter}")).await;
+        // http-api.md §3.3.
+        let a = nodes("Nope%20==%201").await;
+        let text = "Failed to create boolean expression evaluator: Selector \"Nope\" is not valid";
+        assert_eq!((a.status.as_u16(), a.text()), (500, text));
+        // `kiyome_bexpr::MAX_DEPTH` is 64.
+        let nested = |n| format!("{}Node==a{}", "(".repeat(n), ")".repeat(n));
+        assert_eq!(nodes(&nested(64)).await.status, 200);
+        let a = nodes(&nested(65)).await;
+        assert_eq!(a.status, 500);
+        assert!(a.text().contains("nested too deeply"), "{}", a.text());
+        // A filter of 64 KiB + 1 does not fit into a request target, so the server's own limit
+        // (ruling M4c-Q141) is out of reach here. The longest that fits is read.
+        let of = |target: usize| {
+            let rest = NODES.len() + "?filter=Node==".len();
+            format!("{NODES}?filter=Node=={}", "a".repeat(target - rest))
+        };
+        assert!(of(65_535).parse::<Uri>().is_err());
+        assert_eq!(get(&host.app, &of(65_534)).await.text(), "[]");
+    });
+}
+
+// req: API-004, BQ-1
+#[test]
+fn stopping_answers_blocked_reads() {
+    on_three("", async |t| {
+        with_web(&t).await;
+        for host in [&t.leader, &t.follower] {
+            let mut reads = Vec::new();
+            for path in [NODES, WEB] {
+                let now = ok(host, path).await;
+                let path = format!("{path}?index={}&wait=30s", now.index());
+                let read = blocked(&host.app, &path, &t.leader.server).await;
+                reads.push((now, read));
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(reads.iter().all(|(_, read)| !read.is_finished()));
+            host.api.stopping().cancel();
+            // ruling: M5-Q15; http-api.md §9.11.
+            for (now, read) in reads {
+                let a = tokio::time::timeout(AT_ONCE, read).await.unwrap().unwrap();
+                assert_eq!((a.status.as_u16(), a.index()), (200, now.index()));
+                assert_eq!(a.body, now.body);
+            }
+        }
+    });
+}

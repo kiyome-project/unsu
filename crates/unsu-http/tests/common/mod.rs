@@ -9,41 +9,140 @@
 )] // each test crate uses a different part
 
 use std::path::Path;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
 use kiyome_xtask::fixtures::Scenario;
 use regex::Regex;
+use serde::de::IgnoredAny;
 use serde_json::Value;
+use tokio::task::JoinHandle;
 use tower::ServiceExt as _;
 use unsu_http::{Api, ConnInfo, router};
+use unsu_server::Server;
+use unsu_structs::RegisterRequest;
 
 #[path = "../../../unsu-server/tests/support/mod.rs"]
 pub mod support;
 
 pub const DC: &str = "datacenter = \"unsu-ref\"\nnode_name = \"node-1\"\n";
 
+/// A server and its API.
+#[derive(Clone)]
+pub struct Host {
+    pub server: Server,
+    pub api: Api,
+    pub app: Router,
+}
+
+impl Host {
+    fn new(c: &support::Cluster, i: usize, hcl: &str) -> Self {
+        let server = c.server(i).unwrap();
+        let api = Api::new(server.clone(), support::config(&c.dir(i), "", hcl));
+        let app = router(api.clone());
+        Self { server, api, app }
+    }
+}
+
+/// Three servers that all know their leader.
+pub struct Three {
+    pub cluster: support::Cluster,
+    pub leader: Host,
+    pub follower: Host,
+    /// Their host numbers, and the third's.
+    pub numbers: [usize; 3],
+}
+
+impl Three {
+    /// Waits until both have applied the same.
+    pub async fn converged(&self) {
+        let [leader, follower, _] = self.numbers;
+        self.cluster.converged(&[leader, follower]).await.unwrap();
+    }
+}
+
+fn cluster(sim: &mut turmoil::Sim<'_>, n: usize, hcl: &str) -> support::Cluster {
+    let opts = support::Opts {
+        hcl: hcl.into(),
+        ..support::Opts::default()
+    };
+    support::Cluster::start(sim, n, &opts)
+}
+
 /// Runs `test` with the router of a single server that leads, with [`DC`] and `hcl`.
 pub fn on_server<T: Future<Output = ()> + 'static>(
     hcl: &str,
     test: impl FnOnce(Router) -> T + 'static,
 ) {
+    on_host(hcl, |host| test(host.app));
+}
+
+/// As [`on_server`], for tests that also write.
+pub fn on_host<T: Future<Output = ()> + 'static>(
+    hcl: &str,
+    test: impl FnOnce(Host) -> T + 'static,
+) {
     let hcl = format!("{DC}{hcl}");
     let mut sim = support::sim(60);
-    let opts = support::Opts {
-        hcl: hcl.clone(),
-        ..support::Opts::default()
-    };
-    let c = support::Cluster::start(&mut sim, 1, &opts);
+    let c = cluster(&mut sim, 1, &hcl);
     sim.client("test", async move {
         c.started().await?;
         c.wait_leader(&[1]).await?;
-        let config = support::config(&c.dir(1), "", &hcl);
-        test(router(Api::new(c.server(1).unwrap(), config))).await;
+        test(Host::new(&c, 1, &hcl)).await;
         Ok(())
     });
     sim.run().unwrap();
+}
+
+/// Runs `test` with three servers of [`DC`] and `hcl`; it may crash them.
+pub fn on_three<T: Future<Output = ()> + 'static>(
+    hcl: &str,
+    test: impl FnOnce(Three) -> T + 'static,
+) {
+    let hcl = format!("{DC}{hcl}");
+    let mut sim = support::sim(120);
+    let c = cluster(&mut sim, 3, &hcl);
+    let driver = c.clone();
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        let to = support::addr(leader);
+        let knows = |i: &usize| c.server(*i).and_then(|s| s.leader_addr()) == Some(to.clone());
+        support::wait_until("every server to know the leader", || {
+            c.all().iter().all(knows)
+        })
+        .await?;
+        let mut others = c.all().into_iter().filter(|i| *i != leader);
+        let numbers = [leader, others.next().unwrap(), others.next().unwrap()];
+        test(Three {
+            leader: Host::new(&c, leader, &hcl),
+            follower: Host::new(&c, numbers[1], &hcl),
+            cluster: c,
+            numbers,
+        })
+        .await;
+        Ok(())
+    });
+    driver.run(&mut sim);
+}
+
+/// Registers `body`, a request of `PUT /v1/catalog/register`, as that route will.
+pub async fn register(server: &Server, body: Value) {
+    let mut r: RegisterRequest = serde_json::from_value(body).unwrap();
+    r.datacenter = "unsu-ref".into();
+    let request = unsu_rpc::Request::CatalogRegister(Box::new(r));
+    let client = "127.0.0.1:40000".parse().unwrap();
+    let done = server.call::<IgnoredAny>(request, client).await;
+    done.unwrap();
+}
+
+/// Registers the bodies of these steps of `scenario`.
+pub async fn register_recorded(server: &Server, scenario: &str, steps: &[&str]) {
+    for step in steps {
+        register(server, recorded(scenario, step).body).await;
+    }
 }
 
 /// An HTTP/1.1 request to `127.0.0.1:8500`, from there.
@@ -70,6 +169,15 @@ impl Answer {
         std::str::from_utf8(&self.body).unwrap()
     }
 
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap()
+    }
+
+    /// `X-Consul-Index`.
+    pub fn index(&self) -> u64 {
+        self.header("x-consul-index").unwrap().parse().unwrap()
+    }
+
     /// The header's only value; `None` without the header.
     pub fn header(&self, name: &str) -> Option<&str> {
         let mut values = self.headers.get_all(name).iter();
@@ -92,12 +200,27 @@ pub async fn get(app: &Router, path: &str) -> Answer {
     send(app, request("GET", path)).await
 }
 
+/// Sends a read of `path` that blocks on `server`, and waits until it does.
+pub async fn blocked(app: &Router, path: &str, server: &Server) -> JoinHandle<Answer> {
+    let (app, path) = (app.clone(), path.to_owned());
+    let before = server.blocking_reads();
+    let read = tokio::spawn(async move { get(&app, &path).await });
+    support::within(Duration::from_secs(1), "the read to block", || {
+        server.blocking_reads() > before
+    })
+    .await
+    .unwrap();
+    read
+}
+
 /// One step of a scenario against a server that leads (http-api.md §9.13).
 pub struct Step {
     pub name: String,
     method: String,
     path: String,
     headers: HeaderMap,
+    /// The body of the request, `null` without one; `<uuid:n>` is a fixed UUID.
+    pub body: Value,
     /// The headers the scenario records.
     recorded: Vec<String>,
     response: Value,
@@ -123,8 +246,12 @@ pub fn recorded(scenario: &str, step: &str) -> Step {
         let name = HeaderName::from_bytes(k.as_bytes()).unwrap();
         (name, HeaderValue::from_str(&v).unwrap())
     };
+    let uuid = Regex::new(r"<uuid:(\d)>").unwrap();
+    let body = got["request"]["body"].to_string();
+    let body = uuid.replace_all(&body, "${1}0000000-0000-4000-8000-000000000000");
     Step {
         name: format!("{scenario} {step}"),
+        body: serde_json::from_str(&body).unwrap(),
         method: sent.method,
         path: sent.path,
         headers: sent.headers.into_iter().map(header).collect(),
