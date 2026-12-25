@@ -1961,7 +1961,7 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
-# ---- W1 to W13: what the write routes left open -----------------------------------------------------------------------
+# ---- W1 to W14: what the write routes left open -----------------------------------------------------------------------
 NODE = {"Address": "192.0.2.1"}
 
 
@@ -2569,6 +2569,107 @@ def w13():
     for rx in (r"^\w$", r"^\W$", r"^\d$", r"^\D$", r"^\s$", r"^\S$", r"^[\w]$", r"^[^\w]$", r"^[\d_]$", r"\ba", r"\Ba", "(?i)^k$", "^[[:alpha:]]$", r"^\pL$", "^.$", "^[[]$", "^[a[]$", r"\Qa.b\E", "(?P<x>a)", "(?<x>a)", "a{1001}", "(a{100}){100}", r"\C", r"\z", r"\Z", "a(", "a{1000}", "(a{10}){100}", "(a{11}){100}"):
         r = raw("GET", "/v1/health/state/any?filter=" + quote(f"Output matches `{rx}`", safe=""))
         print(f"  {rx}: {r.code()} " + (ascii(mine(r.body)) if r.code() == "200" else repr(r.body.decode())))
+
+
+@item
+def w14():
+    """Lists of ports, checks of a sidecar, keys sent twice, long values in a refusal; all on PUT /v1/catalog/register."""
+    from rpc_probe import DC, Session, enc
+
+    n = [0]
+    one = Session(S1)  # one connection for all reads: a connection each runs into the limit of the server
+    rpc = lambda method, body: one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)[1]  # noqa: E731
+
+    def keep(d):
+        """d without the fields that hold nothing, and without the indexes."""
+        if not isinstance(d, dict):
+            return [keep(x) for x in d] if isinstance(d, list) else d
+        return {k: v for k, v in ((k, keep(v)) for k, v in sorted(d.items())) if v not in (None, "", 0, False, [], {}) and not k.endswith("Index")}
+
+    def reg(rest, base='"Address":"192.0.2.1",', ports=False):
+        """Registers a node of its own with the keys rest; shows what is stored, over HTTP and over 0x04."""
+        n[0] += 1
+        name = f"d{n[0]}"
+        r = raw("PUT", "/v1/catalog/register", '{"Node":"%s",%s%s}' % (name, base, rest))
+        if r.code() != "200":
+            left = raw("GET", f"/v1/catalog/node/{name}").body
+            say(rest, r, "not stored" if json.loads(left) is None else "stored")
+            return
+        say(rest, r)
+        node = json.loads(raw("GET", f"/v1/catalog/node/{name}").body)
+        rn = rpc("Catalog.NodeServices", {"Node": name})["NodeServices"]
+        http, wire = [{"node": keep(v["Node"]), "services": keep(v["Services"])} for v in (node, rn)]
+        for v, checks in ((http, json.loads(raw("GET", f"/v1/health/node/{name}").body)), (wire, rpc("Health.NodeChecks", {"Node": name})["HealthChecks"])):
+            v["checks"] = keep(checks or [])
+        # a check's durations are text on HTTP and numbers on 0x04
+        print("      HTTP:", json.dumps(keep(http)))
+        print("      0x04:", "the same" if http == wire else json.dumps(keep(wire)))
+        if ports:
+            def named(d):
+                """The keys of d that name ports, as sent, below Proxy too."""
+                return {k: named(v) if k.endswith("Proxy") else v for k, v in d.items() if "Port" in k or k.endswith("Proxy")}
+
+            print("      all keys with Port: catalog/node", json.dumps(named(node["Services"]["s"])))
+            print("        catalog/service", json.dumps([named(x) for x in json.loads(raw("GET", "/v1/catalog/service/s").body) if x["Node"] == name]))
+            print("        health/service", json.dumps([named(x["Service"]) for x in json.loads(raw("GET", "/v1/health/service/s").body) if x["Node"]["Node"] == name]))
+            print("        0x04", json.dumps(named(rn["Services"]["s"])))
+
+    lists = ('[{"Name":"a","Port":80,"Default":true}]', '[{"name":"a","port":80,"default":true}]', '[{"Name":"a","Port":80,"Default":true,"Nope":1}]', '[{"Name":"a","Port":"80","Default":true}]', '[{"Name":"a","Port":80.5,"Default":true}]',
+             '[{"Name":5,"Port":80}]', '[{"Name":"a","Port":80,"Default":"x"}]', "[5]", "[null]", "[]", "null", "{}", '[{"Name":"a","Port":80,"Default":true},{"Name":"a","Port":81}]', '[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81,"Default":true}]',
+             '[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}]', '[{"Name":"a","Port":80}]', '[{"Name":"a","Port":80},{"Name":"b","Port":81}]', '[{"Port":80,"Default":true}]', '[{"Name":"a","Default":true}]', '[{"Name":"a","Port":70000,"Default":true},{"Name":"A","Port":80}]')
+    print("== 1. Service.Ports")
+    for v in lists:
+        reg('"Service":{"Service":"s","Ports":%s}' % v, ports=True)
+    reg('"Service":{"Service":"s","Port":70,"Ports":%s}' % lists[0], ports=True)
+    reg('"Service":{"Service":"s","Port":80,"Ports":%s}' % lists[0], ports=True)
+    reg('"Service":{"Service":"s","Port":70,"Ports":[]}', ports=True)
+    print("== 1. Service.Proxy.LocalServicePorts")
+    for v in lists:
+        reg('"Service":{"Service":"s","Proxy":{"LocalServicePorts":%s}}' % v, ports=True)
+    reg('"Service":{"Service":"s","Proxy":{"LocalServicePort":70,"LocalServicePorts":%s}}' % lists[0], ports=True)
+    reg('"Service":{"Service":"s","Proxy":{"local_service_ports":%s}}' % lists[0], ports=True)
+    print("== 1. both, in a connect-proxy")
+    reg('"Service":{"Service":"s","Kind":"connect-proxy","Ports":%s,"Proxy":{"DestinationServiceName":"x","LocalServicePorts":%s}}' % (lists[0], lists[0]), ports=True)
+    reg('"Service":{"Service":"s","Kind":"connect-proxy","Port":1,"Proxy":{"DestinationServiceName":"x","LocalServicePorts":%s}}' % lists[0], ports=True)
+
+    print("== 2. checks of Connect.SidecarService")
+    for c in ('{"Nope":1}', '{"Interval":"1s","Nope":1}', '{"SuccessBeforePassing":"1s"}', '{"Interval":5}', '{"Interval":true}', '{"Interval":"x"}', '{"TTL":5}', '{"HTTP":5}', '{"Interval":"1s","HTTP":"http://x"}', '{"http":"http://x","interval":"1s"}', "5", "null"):
+        reg('"Service":{"Service":"s","Connect":{"SidecarService":{"Check":%s}}}' % c)
+        reg('"Service":{"Service":"s","Connect":{"SidecarService":{"Checks":[%s]}}}' % c)
+    reg('"Service":{"Service":"s","Connect":{"SidecarService":{"Checks":{}}}}')
+
+    print("== 3. a fault in a value that a later equal key replaces")
+    reg('"Address":5,"Address":"192.0.2.1"', base="")
+    for rest in ('"Service":{"Nope":1},"Service":{"Service":"s"}', '"Service":{"Port":"x"},"service":{"Service":"s"}', '"Service":5,"Service":{"Service":"s"}', '"Service":{"Service":"s","Port":"x","Port":1}', '"Service":{"Service":"s","Weights":{"Nope":1},"Weights":{"Passing":2}}',
+                 '"Service":{"Service":"s","Proxy":{"Nope":1},"Proxy":{"LocalServicePort":1}}', '"Service":{"Service":"s","Proxy":{"LocalServicePort":"x"},"Proxy":{"LocalServicePort":1}}', '"Check":{"Name":"c","Definition":{"HTTP":5},"Definition":{"HTTP":"http://x"}}', '"Check":{"Name":"c","Definition":{"Interval":"x"},"Definition":{"Interval":"1s"}}',
+                 '"Check":{"Name":"c","Definition":{"Interval":"x","Interval":"1s"}}', '"NodeMeta":{"a":5},"NodeMeta":{"a":"1"}', '"NodeMeta":{"a":5,"a":"1"}', '"Service":{"Port":"x"},"Service":{"Nope":1}'):
+        reg(rest)
+
+    print("== 4. the same key twice with good values")
+    pairs = [("Service", '{"Service":"s","Port":1}', '{"Address":"a"}'), ("Check", '{"Name":"c","Notes":"n"}', '{"Output":"o"}'), ("Checks", '[{"Name":"c","Notes":"n"},{"Name":"d"}]', '[{"Name":"e"}]'), ("NodeMeta", '{"a":"1"}', '{"b":"2"}'), ("TaggedAddresses", '{"lan":"192.0.2.7"}', '{"wan":"192.0.2.8"}'), ("Locality", '{"Region":"r"}', '{"Zone":"z"}')]
+    svc = [("Tags", '["a","b"]', '["c"]'), ("Weights", '{"Passing":3}', '{"Warning":2}'), ("Meta", '{"a":"1"}', '{"b":"2"}'), ("TaggedAddresses", '{"lan":{"Address":"192.0.2.7"}}', '{"lan":{"Port":7}}'), ("Ports", '[{"Name":"a","Port":80,"Default":true},{"Name":"b","Port":81}]', '[{"Name":"c","Default":true}]'),
+           ("Proxy", '{"LocalServicePort":1}', '{"LocalServiceAddress":"192.0.2.7"}')]
+    prox = [("Config", '{"a":1,"c":{"x":1}}', '{"b":2,"c":{"y":1}}'), ("MeshGateway", '{"Mode":"local"}', "{}"), ("Expose", '{"Checks":true}', '{"Paths":[{"Path":"/"}]}'), ("Upstreams", '[{"DestinationName":"u","LocalBindPort":1},{"DestinationName":"v","LocalBindPort":2}]', '[{"Datacenter":"d"}]')]
+    defs = [("Header", '{"a":["1","2"]}', '{"b":["3"]}'), ("HTTP", '"http://x"', '""')]
+    for rows, wrap in ((pairs, "%s"), (svc, '"Service":{"Service":"s",%s}'), ([("Connect", '{"Native":true}', "{}")], '"Service":{"Service":"s","Port":1,%s}'), (prox, '"Service":{"Service":"s","Proxy":{%s}}'), ([("Definition", '{"HTTP":"http://x"}', '{"Method":"GET"}')], '"Check":{"Name":"c",%s}'), (defs, '"Check":{"Name":"c","Definition":{%s}}')):
+        for key, a, b in rows:
+            for second in dict.fromkeys((b, "null", "[]" if a[0] == "[" else "{}" if a[0] == "{" else "null")):
+                reg(wrap % f'"{key}":{a},"{key}":{second}')
+    reg('"Service":{"Service":"s","Port":1},"Service":{"Service":"t"}')
+    reg('"Service":{"Service":"s","Port":1},"service":{"Address":"a"}')
+    reg('"Service":{"Service":"s","Port":1},"Service":null,"Service":{"Address":"a"}')
+    reg('"Service":{"Service":"s","Port":1,"Port":null}')
+    say("PUT /v1/txn, Service twice", raw("PUT", "/v1/txn", '[{"Service":{"Verb":"set","Node":"d1","Service":{"Service":"tx","Port":1,"Meta":{"a":"1"}},"Service":{"Address":"a","Meta":{"b":"2"}}}}]'))
+    print("  null once")
+    for rest in ('"Proxy":null', '"Connect":null', '"Connect":{"SidecarService":null}', '"Weights":null'):
+        reg('"Service":{"Service":"s",%s}' % rest)
+
+    print("== 5. long values (<x*N>: N times x)")
+    for size in (2000, 100000):
+        for path, body in (("/v1/catalog/register", '{"%s":1}'), ("/v1/txn", '[{"KV":{"%s":1}}]'), ("/v1/catalog/register", '{"Node":"long","Address":"192.0.2.1","Check":{"Name":"c","ServiceID":"%s"}}')):
+            r = raw("PUT", path, body % ("x" * size))
+            say(f"PUT {path} {short(body % ('x' * size))}", r, f"{len(r.body)} bytes, Content-Length {r.get('Content-Length')}")
+    one.close()
 
 
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------

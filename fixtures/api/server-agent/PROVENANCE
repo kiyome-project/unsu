@@ -64,3 +64,4 @@ Items, each run twice (-1, -2) on fresh servers, equal apart from what is named 
   w12            DELETE with a body, acquire and release with flags, prepared queries, checks with the node in another case.
                  Differs: which instance a query with limit=%2B1 returns, and the order of the instances
   w13            regular expressions in a filter
+  w14            lists of ports, checks of a sidecar, keys sent twice, long values in a refusal
