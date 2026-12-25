@@ -613,8 +613,10 @@
 //!   WIRE-005 reason once per member and leadership term. A crafted member that sets the tag is
 //!   the risk above, not this one. A Go leader, though, adds a joining unsu server as a
 //!   non-voter at once; its Raft replication to it fails, and the Go cluster's autopilot health
-//!   answers 429 until the unsu server leaves. unsu cannot keep itself out of a Go Raft group:
-//!   keep unsu and Go servers in separate LAN pools.
+//!   answers 429 until the unsu server leaves. When that server leads a group of its own, its
+//!   `consul:new-leader` event reaches the Go pool with the pool state, and the Go servers log
+//!   `New leader elected` with its name although their Raft leader has not changed. unsu cannot
+//!   keep itself out of a Go Raft group: keep unsu and Go servers in separate LAN pools.
 //! - **Dropped member events** (ruling M4d-Q15). Past 256 queued events ([`EVENT_BUFFER`]),
 //!   events are dropped, as Consul's full channel drops them. The catalog can then be stale for
 //!   up to 60 s, until the next full reconcile.
