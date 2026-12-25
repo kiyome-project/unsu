@@ -434,6 +434,7 @@ mod tests {
             for _ in 0..64 {
                 client.write_all(b"\r\n").await.unwrap();
             }
+            sleep(S).await;
             client.write_all(&get("/")).await.unwrap();
             assert_eq!(read_answer(&mut client).await.1, b"ok0");
         }
@@ -605,5 +606,49 @@ mod tests {
         for want in ["ok2", "ok1", "", "ok3"] {
             assert_eq!(read_answer(&mut client).await.1, want.as_bytes());
         }
+
+        // The last is no early one, also when it came before the answer in front was out.
+        client
+            .write_all(&[get("/big"), get("/")].concat())
+            .await
+            .unwrap();
+        assert_eq!(read_answer(&mut client).await.1.len(), 1 << 20);
+        assert_eq!(read_answer(&mut client).await.1, b"ok0");
+        assert_at(Instant::now(), closed(&mut client).await, 120);
+    }
+
+    // req: ARC-6, API-001
+    #[tokio::test(start_paused = true)]
+    async fn an_early_request_is_early_once() {
+        let (_, exchange) = Timed::new(());
+        exchange.state().received(&[get("/"), get("/")].concat());
+        // hyper can take the second before the first answer is out.
+        for _ in 0..2 {
+            assert!(!exchange.begin(Some(0)));
+            exchange.end();
+        }
+        exchange.state().flushed();
+        assert!(matches!(exchange.state().phase, Phase::Idle(_)));
+    }
+
+    // req: ARC-6, API-003
+    #[tokio::test(start_paused = true)]
+    async fn what_hyper_should_not_do_ends_the_connection() {
+        let (client, server) = tokio::io::duplex(1024);
+        let (mut timed, exchange) = Timed::new(server);
+        // A request that nobody saw.
+        assert!(exchange.begin(Some(0)));
+        // What follows one of unknown length is not kept.
+        exchange.state().received(b"GET / HTTP/1.1\r\n\r\n");
+        assert!(!exchange.begin(None));
+        exchange.state().received(b"1\n\n\nx");
+        assert!(matches!(exchange.state().part, Part::Body(_)));
+        // No read when the time is over.
+        exchange.end();
+        timed.flush().await.unwrap();
+        sleep(121 * S).await;
+        let kind = timed.flush().await.unwrap_err().kind();
+        assert_eq!(kind, io::ErrorKind::TimedOut);
+        drop(client);
     }
 }
