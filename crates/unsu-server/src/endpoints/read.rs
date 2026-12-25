@@ -44,10 +44,10 @@ fn clamped(max_query_time: i64) -> u64 {
 /// Runs `run` on the latest snapshot and answers when the index it reports is above
 /// `min_index`, at once for `min_index` 0 or when `run` says so with its flag, or when `wait` has
 /// passed. Between runs it waits for a change to what `run` put in the watch set (ruling
-/// M4c-Q58). A rerun after a wake that reports an index below the first run's answers at once:
+/// M4c-Q58). A rerun after a wake that reports an index below the previous run's answers at once:
 /// what it watched went away, as a deregistered node reports 1 (`http-api.md` §4.3; ruling
-/// M4c-Q148). A first run below `min_index` is only a state behind the client's, as on a lagging
-/// follower.
+/// M4c-Q148). An index that is only below `min_index` is a state behind the client's, as on a
+/// lagging follower.
 ///
 /// A restore wakes it with the answer it had (`http-api.md` §3.4.3 run R).
 ///
@@ -63,7 +63,7 @@ pub(crate) async fn block<T>(
     let mut set = WatchSet::new();
     let snapshot = reader.snapshot();
     let mut answer = run(&snapshot, &mut set);
-    let first = answer.1;
+    let mut last = answer.1;
     let (mut index, restored_at) = (snapshot.index(), snapshot.restored_at());
     drop(snapshot);
     while min_index > 0 && !answer.2 && answer.1 <= min_index {
@@ -79,9 +79,10 @@ pub(crate) async fn block<T>(
         answer = run(&snapshot, &mut set);
         index = snapshot.index();
         // ruling: M4c-Q148
-        if answer.1 < first {
+        if answer.1 < last {
             break;
         }
+        last = answer.1;
     }
     (answer.0, answer.1)
 }
@@ -158,8 +159,8 @@ with_meta!(
 mod tests {
     use kiyome_testkit::SeededRng;
     use tokio::time::Instant;
-    use unsu_state::{KvRead as _, Restore, Store, write};
-    use unsu_structs::{DirEntry, IndexEntry, KVSRequest};
+    use unsu_state::{IndexKey, KvRead as _, Restore, Store, WatchKey, node_key, write};
+    use unsu_structs::{DeregisterRequest, DirEntry, IndexEntry, KVSRequest, RegisterRequest};
 
     use super::*;
 
@@ -285,6 +286,46 @@ mod tests {
             took >= Duration::from_secs(1) && took <= Duration::from_millis(1010),
             "{took:?}"
         );
+    }
+
+    // req: WIRE-004, CAT-001
+    #[tokio::test(start_paused = true)]
+    async fn an_index_that_rose_and_fell_back_ends_the_wait() {
+        // http-api.md §4.3: an unknown node reports 1; ruling: M4c-Q148. The client's index 12 is
+        // from a server further ahead.
+        let mut store = Store::new();
+        set_r_a(&mut store, 3);
+        let reader = store.reader();
+        let start = Instant::now();
+        let blocked = tokio::spawn(async move {
+            block(&reader, 12, Duration::from_secs(300), |s, set| {
+                set.key(&WatchKey::node("n1"));
+                let index = s.index_entry(&IndexKey::Node(node_key("n1")));
+                ((), index.max(1), false)
+            })
+            .await
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let mut w = write(&mut store, 10).unwrap();
+        w.ensure_registration(&RegisterRequest {
+            node: "n1".into(),
+            address: "192.0.2.1".into(),
+            ..RegisterRequest::default()
+        })
+        .unwrap();
+        w.commit();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!blocked.is_finished());
+        let mut w = write(&mut store, 15).unwrap();
+        w.deregister(&DeregisterRequest {
+            node: "n1".into(),
+            ..DeregisterRequest::default()
+        })
+        .unwrap();
+        w.commit();
+        assert_eq!(blocked.await.unwrap(), ((), 1));
+        let took = start.elapsed();
+        assert!(took <= Duration::from_millis(2010), "{took:?}");
     }
 
     // req: WIRE-004
