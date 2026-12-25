@@ -46,6 +46,10 @@ use crate::{Api, ConnInfo, router};
 /// How long a request may still take when the API stops (ruling M5-Q15; Consul: 1 s, http-api.md
 /// §9.11).
 const GRACE: Duration = Duration::from_secs(5);
+/// The time for all connections to end at the stop, a second more than each takes at the most.
+/// Work that does not yield, as a filter on a very long text, keeps its connection from seeing
+/// that its [`GRACE`] is over: it is left behind, and the end of the process cuts it.
+const STOP_MAX: Duration = Duration::from_secs(6);
 /// The wait after a failed accept, doubled by each further one up to [`RETRY_MAX`] (unsu values).
 const RETRY_MIN: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(1);
@@ -93,11 +97,16 @@ impl HttpServer {
     }
 
     /// Stops accepting, lets blocked reads answer, gives the rest 5 s, then closes (ruling
-    /// M5-Q15). Cancels [`Api::stopping`].
+    /// M5-Q15). Work that goes on for longer is not waited for. Cancels [`Api::stopping`].
     pub async fn shutdown(self) {
         self.stopping.cancel();
         self.tasks.close();
-        self.tasks.wait().await;
+        if timeout(STOP_MAX, self.tasks.wait()).await.is_err() {
+            warn!(
+                requests = self.tasks.len(),
+                "the API stops with requests still at work"
+            );
+        }
     }
 }
 
@@ -386,6 +395,11 @@ mod tests {
                 "/body" => to_bytes(body, 1024).await.unwrap().into_response(),
                 "/big" => vec![b'x'; 1 << 20].into_response(),
                 "/none" => StatusCode::NOT_FOUND.into_response(),
+                "/work" => tokio::task::block_in_place(|| {
+                    count.add_permits(1);
+                    std::thread::sleep(9 * S);
+                    "worked".into_response()
+                }),
                 "/header" => [("x-consul-knownleader", "true")].into_response(),
                 "/wait" => {
                     count.add_permits(1);
@@ -855,6 +869,19 @@ mod tests {
         file.rewind().unwrap();
         file.read_to_string(&mut log).unwrap();
         log
+    }
+
+    // req: API-001, ARC-6
+    #[tokio::test(flavor = "multi_thread")]
+    async fn work_that_does_not_yield_holds_up_the_stop_for_6_s_at_most() {
+        let (server, addrs, waiting) = start(0, &[None]).await;
+        let mut io = TcpStream::connect(addrs[0]).await.unwrap();
+        io.write_all(&get("/work")).await.unwrap();
+        let _at_work = timeout(20 * S, waiting.acquire()).await.unwrap().unwrap();
+        let begin = Instant::now();
+        server.shutdown().await;
+        let took = begin.elapsed();
+        assert!(took >= 5 * S && took < 7 * S, "{took:?}");
     }
 
     // req: SEC-004
