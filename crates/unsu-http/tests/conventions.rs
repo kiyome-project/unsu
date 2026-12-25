@@ -229,6 +229,11 @@ fn response_headers_follow_the_recording() {
             assert_eq!(a.header("x-b"), Some("1"), "{what}");
             assert_eq!(a.headers["x-c"].as_bytes(), "é".as_bytes(), "{what}");
         }
+        let evil = with(request("PUT", LEADER), header::ORIGIN, "null");
+        let a = send(&app, evil).await;
+        assert_eq!((a.status.as_u16(), a.header("vary")), (403, Some("own")));
+        assert_eq!((a.header("x-a"), a.header("x-b")), (Some("1"), Some("1")));
+        assert_eq!(a.header("content-type"), Some(text));
         let mut no_host = request("GET", LEADER);
         no_host.headers_mut().remove(header::HOST);
         assert_no_own(&send(&app, no_host).await, 400);

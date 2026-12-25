@@ -1,0 +1,203 @@
+//! The browser guard (ruling M5-Q10; http-api.md §9.12).
+#![allow(clippy::unwrap_used, clippy::panic)] // test-only crate
+
+mod common;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, Version, header};
+use common::{Answer, on_server, request, send};
+use unsu_http::ConnInfo;
+
+const LEADER: &str = "/v1/status/leader";
+const LOOPBACK: &str = "127.0.0.1:8500";
+const LAN: &str = "10.0.0.5:8500";
+
+/// A request that reaches the listener at `local` with these lines for `Host` and `Origin`.
+fn asked(method: &str, local: &str, hosts: &[&str], origins: &[&str]) -> Request<Body> {
+    let mut r = request(method, LEADER);
+    let client = "127.0.0.1:40000".parse().unwrap();
+    r.extensions_mut()
+        .insert(ConnInfo::new(client, local.parse().unwrap()));
+    r.headers_mut().remove(header::HOST);
+    for (name, values) in [(header::HOST, hosts), (header::ORIGIN, origins)] {
+        for value in values {
+            r.headers_mut().append(&name, value.parse().unwrap());
+        }
+    }
+    r
+}
+
+/// The 403 names the way out, and holds nothing of the server.
+fn assert_refused(a: &Answer, what: &str) {
+    assert_eq!(a.status, 403, "{what}: {}", a.text());
+    assert!(a.text().contains("compat_mode"), "{what}: {}", a.text());
+    let kind = a.header("content-type");
+    assert_eq!(kind, Some("text/plain; charset=utf-8"), "{what}");
+    assert_eq!(a.header("allow"), None, "{what}");
+}
+
+async fn status(app: &Router, r: Request<Body>) -> u16 {
+    send(app, r).await.status.as_u16()
+}
+
+// req: SEC-010
+#[test]
+fn foreign_host_on_loopback_is_refused() {
+    on_server("", async |app| {
+        for host in [
+            "evil.example:8500",
+            "evil.example",
+            "localhost.evil.example",
+            "evillocalhost",
+            "127.0.0.1.evil.example",
+            "127.0.0.1@evil.example",
+            "node-1.evil.example",
+            ":8500",
+        ] {
+            for method in ["GET", "PUT", "OPTIONS"] {
+                let a = send(&app, asked(method, LOOPBACK, &[host], &[])).await;
+                assert_refused(&a, &format!("{method} {host}"));
+            }
+        }
+        // A page there is of the same origin as its own name.
+        let r = asked("PUT", LOOPBACK, &["evil.example"], &["http://evil.example"]);
+        assert_refused(&send(&app, r).await, "same origin");
+        let mut unknown = asked("GET", LOOPBACK, &["evil.example"], &[]);
+        *unknown.uri_mut() = "/v1/nope".parse().unwrap();
+        assert_refused(&send(&app, unknown).await, "unknown path");
+    });
+}
+
+// req: SEC-010
+#[test]
+fn a_mapped_loopback_is_loopback() {
+    on_server("", async |app| {
+        for local in ["[::ffff:127.0.0.1]:8500", "[::1]:8500", "127.0.0.2:8500"] {
+            let a = send(&app, asked("GET", local, &["evil.example:8500"], &[])).await;
+            assert_refused(&a, local);
+        }
+    });
+}
+
+// req: SEC-010
+#[test]
+fn a_request_without_its_connection_is_checked() {
+    on_server("", async |app| {
+        let mut r = asked("GET", LAN, &["evil.example"], &[]);
+        r.extensions_mut().remove::<ConnInfo>();
+        assert_refused(&send(&app, r).await, "no ConnInfo");
+    });
+}
+
+// req: SEC-010
+#[test]
+fn what_no_browser_sends_is_refused() {
+    on_server("", async |app| {
+        let own = "http://localhost:8500";
+        for local in [LOOPBACK, LAN] {
+            let two = asked("PUT", local, &["localhost:8500"], &[own, own]);
+            assert_refused(&send(&app, two).await, "two origins");
+            let mut old = asked("PUT", local, &[], &[own]);
+            *old.version_mut() = Version::HTTP_10;
+            assert_refused(&send(&app, old).await, "no host");
+            let empty = asked("PUT", local, &[""], &[own]);
+            assert_refused(&send(&app, empty).await, "an empty host");
+        }
+    });
+}
+
+// req: SEC-010
+#[test]
+fn tools_pass_the_browser_guard() {
+    on_server("", async |app| {
+        for host in [
+            "127.0.0.1:8500",
+            "[::1]:8500",
+            "[::1]",
+            "192.0.2.7",
+            "localhost",
+            "LOCALHOST:8500",
+            "a.localhost",
+            "node-1",
+            "NODE-1:8500",
+            "",
+        ] {
+            let r = asked("GET", LOOPBACK, &[host], &[]);
+            assert_eq!(status(&app, r).await, 200, "{host}");
+        }
+        let mut old = asked("GET", LOOPBACK, &[], &[]);
+        *old.version_mut() = Version::HTTP_10;
+        assert_eq!(status(&app, old).await, 200);
+        let named = asked("GET", LAN, &["consul.example"], &[]);
+        assert_eq!(status(&app, named).await, 200);
+        // A page may read what its browser lets it read.
+        let read = asked("GET", LOOPBACK, &["localhost"], &["https://evil.example"]);
+        assert_eq!(status(&app, read).await, 200);
+    });
+}
+
+// req: SEC-010
+#[test]
+fn cross_origin_write_is_refused() {
+    let open = r#"http_config { response_headers { "access-control-allow-origin" = "*" } }"#;
+    for hcl in ["", open] {
+        on_server(hcl, async |app| {
+            for local in [LOOPBACK, LAN] {
+                for origin in [
+                    "https://evil.example",
+                    "null",
+                    "",
+                    "http://localhost",
+                    "http://localhost:8501",
+                    "https://localhost",
+                    "http://localhost:8500.evil.example",
+                    "http://localhost:8500@evil.example",
+                    "http://localhost:8500/",
+                    "ftp://localhost:8500",
+                    "localhost:8500",
+                ] {
+                    for method in ["POST", "PUT", "DELETE", "PATCH"] {
+                        let r = asked(method, local, &["localhost:8500"], &[origin]);
+                        let what = format!("{method} {origin:?} {local}");
+                        assert_refused(&send(&app, r).await, &what);
+                    }
+                }
+            }
+        });
+    }
+}
+
+// req: SEC-010
+#[test]
+fn same_origin_and_plain_writes_pass_the_guard() {
+    on_server("", async |app| {
+        for (local, host, origin) in [
+            (LOOPBACK, "localhost:8500", Some("http://localhost:8500")),
+            (LOOPBACK, "LocalHost:8500", Some("http://localhost:8500")),
+            (LOOPBACK, "[::1]:8500", Some("http://[::1]:8500")),
+            (LAN, "consul.example", Some("https://consul.example")),
+            (LAN, "consul.example:443", Some("https://consul.example")),
+            (LAN, "consul.example", Some("http://consul.example:80")),
+            (LOOPBACK, "localhost:8500", None),
+            (LAN, "consul.example", None),
+        ] {
+            let origins: Vec<_> = origin.into_iter().collect();
+            let r = asked("PUT", local, &[host], &origins);
+            assert_eq!(status(&app, r).await, 405, "{host} {origin:?}");
+        }
+    });
+}
+
+// req: SEC-010
+#[test]
+fn compat_mode_turns_the_guard_off() {
+    on_server("compat_mode = true", async |app| {
+        let read = asked("GET", LOOPBACK, &["evil.example"], &[]);
+        assert_eq!(status(&app, read).await, 200);
+        for origin in ["https://evil.example", "null"] {
+            let write = asked("PUT", LOOPBACK, &["evil.example"], &[origin]);
+            assert_eq!(status(&app, write).await, 405);
+        }
+    });
+}

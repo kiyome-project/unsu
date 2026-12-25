@@ -4,6 +4,7 @@
 //! extensions of each request.
 
 mod conventions;
+mod guard;
 mod params;
 mod routes;
 
@@ -38,7 +39,6 @@ impl Api {
 #[derive(Debug, Clone, Copy)]
 pub struct ConnInfo {
     client: SocketAddr,
-    #[allow(dead_code, reason = "the guard")]
     local: SocketAddr,
 }
 
@@ -57,7 +57,6 @@ impl ConnInfo {
         self.client
     }
 
-    #[allow(dead_code, reason = "the guard")]
     pub(crate) fn local(&self) -> SocketAddr {
         self.local
     }
@@ -66,6 +65,7 @@ impl ConnInfo {
 /// What every request goes through before it reaches a route.
 #[derive(Clone)]
 struct Front {
+    config: Arc<Config>,
     own_headers: Arc<HeaderMap>,
     routes: Router,
 }
@@ -73,6 +73,7 @@ struct Front {
 /// The routes over `api`.
 pub fn router(api: Api) -> Router {
     let front = Front {
+        config: Arc::clone(&api.config),
         own_headers: Arc::new(conventions::own_headers(&api.config.http_config)),
         routes: routes::router()
             .fallback(conventions::unknown_path)
@@ -87,7 +88,12 @@ async fn answer(State(front): State<Front>, request: Request) -> Response {
     if let Err(refusal) = conventions::check_host(&request) {
         return refusal;
     }
-    let Ok(mut answer) = front.routes.oneshot(request).await;
+    let mut answer = if let Err(refusal) = guard::check(&front.config, &request) {
+        refusal
+    } else {
+        let Ok(answer) = front.routes.oneshot(request).await;
+        answer
+    };
     conventions::add_own_headers(answer.headers_mut(), &front.own_headers);
     answer
 }
