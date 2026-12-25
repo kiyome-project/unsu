@@ -232,6 +232,9 @@ impl Args {
                 serf_lan_port: self.serf_lan_port,
                 serf_wan_port: self.serf_wan_port,
                 server_port: self.server_port,
+                // Of [`UNSUPPORTED`] until the agent serves the API.
+                http_port: None,
+                https_port: None,
                 client: self.client,
                 datacenter: self.datacenter,
                 encrypt: self.encrypt,

@@ -5,6 +5,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use http::{HeaderName, HeaderValue};
 use kiyome_gotypes::duration::parse_go_signed;
 use kiyome_gotypes::quote;
 
@@ -50,6 +51,15 @@ pub struct Config {
     pub domain: String,
     /// `ports` (§5.2).
     pub ports: Ports,
+    /// `addresses` (§5.2).
+    pub addresses: Addresses,
+    /// `http_config`.
+    pub http_config: HttpConfig,
+    /// `disable_http_unprintable_char_filter` (http-api.md §9.3), false.
+    pub disable_http_unprintable_char_filter: bool,
+    /// `compat_mode` (unsu only), false: as Consul where unsu is stricter by default.
+    // ruling: M5-Q11
+    pub compat_mode: bool,
     /// `retry_join` (§4), flag entries first (§9.4).
     pub retry_join: Vec<String>,
     /// `retry_interval` (§5.1).
@@ -91,7 +101,7 @@ pub struct Config {
     pub encrypt_verify_outgoing: bool,
     /// `disable_keyring_file` (§9.2).
     pub disable_keyring_file: bool,
-    /// `tls.defaults` and `tls.internal_rpc` (§5.4).
+    /// `tls.defaults`, `tls.internal_rpc` and `tls.https` (§5.4).
     pub tls: TlsKeys,
     /// `autopilot` (§5.1).
     pub autopilot: Autopilot,
@@ -125,6 +135,23 @@ pub struct Ports {
     pub grpc: i32,
     /// `ports.grpc_tls`, 8503.
     pub grpc_tls: i32,
+}
+
+/// `addresses` (config.md §5.2), each at least one address; unset follows `client_addr`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Addresses {
+    /// `addresses.http`.
+    pub http: Vec<IpAddr>,
+    /// `addresses.https`.
+    pub https: Vec<IpAddr>,
+}
+
+/// `http_config`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpConfig {
+    /// `response_headers`, names as written. [`load`](crate::load) has checked each with
+    /// `HeaderName::from_bytes` and `HeaderValue::from_bytes`; two names may differ in case only.
+    pub response_headers: BTreeMap<String, String>,
 }
 
 /// `performance` (config.md §5.7, §9.2).
@@ -182,6 +209,10 @@ pub const RESTORE_USER_MAX_ELEMENTS: u64 = {
 /// `limits` (config.md §5.7; the restore keys are ruling M4c-Q10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
+    /// `http_max_conns_per_client`, 200; 0 is no limit (ruling M5-Q13).
+    pub http_max_conns_per_client: u32,
+    /// `https_handshake_timeout`, 5 s.
+    pub https_handshake_timeout: Duration,
     /// `rpc_handshake_timeout`, 5 s.
     pub rpc_handshake_timeout: Duration,
     /// `rpc_client_timeout`, 60 s.
@@ -222,7 +253,7 @@ pub struct Tls {
     pub tls_min_version: String,
 }
 
-/// `tls.defaults` and `tls.internal_rpc`; `internal_rpc` inherits `defaults`
+/// `tls.defaults`, `tls.internal_rpc` and `tls.https`; the last two inherit `defaults`
 /// key by key (config.md §5.4), and `ca_file` with `ca_path` as one unit
 /// (ruling M4c-Q46).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,6 +262,8 @@ pub struct TlsKeys {
     pub defaults: Tls,
     /// `tls.internal_rpc`.
     pub internal_rpc: Tls,
+    /// `tls.https`; `verify_server_hostname` has no meaning here.
+    pub https: Tls,
 }
 
 /// `autopilot` (config.md §5.1).
@@ -435,6 +468,33 @@ fn addr(key: &str, s: &str) -> Result<IpAddr, ConfigError> {
         .map_err(|_| ConfigError::Invalid(format!("{key}: invalid ip address: {s}")))
 }
 
+/// One or more addresses separated by spaces (ruling M5-Q18).
+fn addrs(key: &str, s: &str) -> Result<Vec<IpAddr>, ConfigError> {
+    // A template may hold spaces.
+    if s.contains("{{") {
+        return Ok(vec![addr(key, s)?]);
+    }
+    let addrs = s
+        .split_whitespace()
+        .map(|a| {
+            if a.starts_with("unix:") {
+                // unsu text
+                return Err(ConfigError::Invalid(format!(
+                    "{key}: unix sockets are not supported: {a}"
+                )));
+            }
+            addr(key, a)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if addrs.is_empty() {
+        // unsu text
+        return Err(ConfigError::Invalid(format!(
+            "{key}: at least one ip address is needed"
+        )));
+    }
+    Ok(addrs)
+}
+
 fn opt_addr(t: &Tree, key: &str) -> Result<Option<IpAddr>, ConfigError> {
     t.str(key).map(|s| addr(key, s)).transpose()
 }
@@ -510,6 +570,24 @@ pub(crate) fn check_tls_min_version(
     }
 }
 
+/// Whether every header can be sent (ruling M5-Q19). An error leaves the value out.
+pub(crate) fn check_response_headers(c: &HttpConfig) -> Result<(), ConfigError> {
+    for (name, value) in &c.response_headers {
+        let problem = if HeaderName::from_bytes(name.as_bytes()).is_err() {
+            format!("{} is not a header name", quote(name))
+        } else if HeaderValue::from_bytes(value.as_bytes()).is_err() {
+            format!("the value of {} is not a header value", quote(name))
+        } else {
+            continue;
+        };
+        // unsu text
+        return Err(ConfigError::Invalid(format!(
+            "http_config.response_headers: {problem}"
+        )));
+    }
+    Ok(())
+}
+
 /// The typed config of a merged, key-checked `tree`, with its warnings.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn build(
@@ -546,14 +624,14 @@ pub(crate) fn build(
             "advertise_addr_wan cannot be 0.0.0.0, :: or [::]".to_owned(),
         ));
     }
-    let client = t.str("client_addr").unwrap_or("127.0.0.1");
-    let client_addr = if client.contains("{{") {
-        vec![addr("client_addr", client)?]
-    } else {
-        client
-            .split_whitespace()
-            .map(|a| addr("client_addr", a))
-            .collect::<Result<_, _>>()?
+    let client_addr = addrs("client_addr", t.str("client_addr").unwrap_or("127.0.0.1"))?;
+    let listen = |key: &str| {
+        t.str(key)
+            .map_or_else(|| Ok(client_addr.clone()), |s| addrs(key, s))
+    };
+    let addresses = Addresses {
+        http: listen("addresses.http")?,
+        https: listen("addresses.https")?,
     };
 
     let expect = t.int("bootstrap_expect").unwrap_or(0);
@@ -616,6 +694,7 @@ pub(crate) fn build(
         "tls_min_version",
         "tls.defaults.tls_min_version",
         "tls.internal_rpc.tls_min_version",
+        "tls.https.tls_min_version",
     ] {
         if let Some(v) = t.str(key) {
             check_tls_min_version(key, v, warnings)?;
@@ -627,6 +706,11 @@ pub(crate) fn build(
         rpc_fallback.verify_incoming = v;
     }
     let internal_rpc = t.tls("internal_rpc", &rpc_fallback);
+    let mut https_fallback = defaults.clone();
+    if let Some(v) = t.bool("verify_incoming_https") {
+        https_fallback.verify_incoming = v;
+    }
+    let https = t.tls("https", &https_fallback);
 
     let mut bootstrap = t.bool("bootstrap").unwrap_or(false);
     let data_dir = t
@@ -741,6 +825,14 @@ pub(crate) fn build(
         serf_wan: opt_addr(&t, "serf_wan")?,
         domain: t.str("domain").unwrap_or("consul.").to_owned(),
         ports,
+        addresses,
+        http_config: HttpConfig {
+            response_headers: t.str_map("http_config.response_headers"),
+        },
+        disable_http_unprintable_char_filter: t
+            .bool("disable_http_unprintable_char_filter")
+            .unwrap_or(false),
+        compat_mode: t.bool("compat_mode").unwrap_or(false),
         retry_join: t.strings("retry_join"),
         retry_interval: t.positive_dur_or("retry_interval", Duration::from_secs(30))?,
         retry_max: t.num("retry_max", 0)?,
@@ -757,6 +849,9 @@ pub(crate) fn build(
                 .positive_dur_or("performance.leave_drain_time", Duration::from_secs(5))?,
         },
         limits: Limits {
+            http_max_conns_per_client: t.num("limits.http_max_conns_per_client", 200)?,
+            https_handshake_timeout: t
+                .positive_dur_or("limits.https_handshake_timeout", Duration::from_secs(5))?,
             rpc_handshake_timeout: t
                 .positive_dur_or("limits.rpc_handshake_timeout", Duration::from_secs(5))?,
             rpc_client_timeout: t
@@ -790,6 +885,7 @@ pub(crate) fn build(
         tls: TlsKeys {
             defaults,
             internal_rpc,
+            https,
         },
         autopilot: Autopilot {
             cleanup_dead_servers: t.bool("autopilot.cleanup_dead_servers").unwrap_or(true),

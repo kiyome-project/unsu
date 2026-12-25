@@ -5,9 +5,10 @@
 mod common;
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::time::Duration;
 
 use common::{err, golden, hcl, server_hcl, sources_from_cmd};
-use unsu_config::{Config, Flags, Secret, Source, Sources, load, resolve_advertise};
+use unsu_config::{Config, ConfigError, Flags, Secret, Source, Sources, load, resolve_advertise};
 
 const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -396,6 +397,7 @@ fn zero_and_negative_timeouts_are_refused() {
     // These bound every RPC connection and propose in M4c-1: zero would
     // close or time out each at once.
     for (block, key) in [
+        ("limits", "https_handshake_timeout"),
         ("limits", "rpc_handshake_timeout"),
         ("limits", "rpc_client_timeout"),
         ("performance", "leave_drain_time"),
@@ -529,4 +531,130 @@ fn a_set_advertise_address_is_never_replaced() {
         assert_eq!(c.advertise_addr, Some(PRIVATE.into()));
         assert_eq!(c.advertise_addr_wan, Some([192, 0, 2, 8].into()));
     }
+}
+
+// req: AGT-001
+#[test]
+fn http_addresses_follow_client_addr() {
+    let addresses = |hcl: &str| load(&server_hcl(hcl)).unwrap().config.addresses;
+    let both: [IpAddr; 2] = [LOCALHOST, "::1".parse().unwrap()];
+    let ten: IpAddr = [10, 0, 0, 1].into();
+
+    let a = addresses("");
+    assert_eq!((a.http, a.https), (vec![LOCALHOST], vec![LOCALHOST]));
+    let a = addresses("client_addr = \"127.0.0.1 ::1\"");
+    assert_eq!((a.http, a.https), (both.to_vec(), both.to_vec()));
+    // config.md §5.2
+    let a = addresses("client_addr = \"127.0.0.1 ::1\"\naddresses {\n  http = \"10.0.0.1\"\n}");
+    assert_eq!((a.http, a.https), (vec![ten], both.to_vec()));
+    let a = addresses("addresses {\n  https = \"10.0.0.1 ::1\"\n}");
+    assert_eq!((a.http, a.https), (vec![LOCALHOST], vec![ten, both[1]]));
+}
+
+// req: AGT-001, ARC-6
+#[test]
+fn unix_and_template_addresses_are_refused() {
+    // ruling: M5-Q18
+    for (value, why) in [
+        (
+            "unix:///run/x.sock",
+            "unix sockets are not supported: unix:///run/x.sock",
+        ),
+        (
+            "127.0.0.1 unix:///run/x.sock",
+            "unix sockets are not supported: unix:///run/x.sock",
+        ),
+        (
+            "{{ GetPrivateIP }}",
+            "go-sockaddr templates are not supported: {{ GetPrivateIP }}",
+        ),
+        ("127.0.0.1:8500", "invalid ip address: 127.0.0.1:8500"),
+        (" ", "at least one ip address is needed"),
+    ] {
+        for key in ["http", "https"] {
+            let s = server_hcl(&format!("addresses {{\n  {key} = \"{value}\"\n}}"));
+            let e = load(&s).unwrap_err();
+            assert!(matches!(e, ConfigError::Invalid(_)), "{e:?}");
+            assert_eq!(e.to_string(), format!("addresses.{key}: {why}"));
+        }
+        let e = err(&server_hcl(&format!("client_addr = \"{value}\"")));
+        assert_eq!(e, format!("client_addr: {why}"));
+    }
+}
+
+// req: AGT-001
+#[test]
+fn http_limits_have_the_documented_defaults() {
+    // config.md §5.7
+    let limits = |hcl: &str| load(&server_hcl(hcl)).unwrap().config.limits;
+    let l = limits("");
+    assert_eq!(l.http_max_conns_per_client, 200);
+    assert_eq!(l.https_handshake_timeout, Duration::from_secs(5));
+    let l =
+        limits("limits {\n  http_max_conns_per_client = 0\n  https_handshake_timeout = \"2s\"\n}");
+    // ruling: M5-Q13, no limit
+    assert_eq!(l.http_max_conns_per_client, 0);
+    assert_eq!(l.https_handshake_timeout, Duration::from_secs(2));
+}
+
+// req: AGT-001
+#[test]
+fn response_headers_keep_their_case_and_take_strings_only() {
+    let headers =
+        |inner: &str| server_hcl(&format!("http_config {{ response_headers {{ {inner} }} }}"));
+    let c = load(&headers("X-A = \"1\", x-b = \"2 é\\t\""))
+        .unwrap()
+        .config;
+    let pairs = [("X-A", "1"), ("x-b", "2 é\t")].map(|(k, v)| (k.to_owned(), v.to_owned()));
+    assert_eq!(c.http_config.response_headers, pairs.into());
+    // config.md §3.2, row "string"
+    assert_eq!(
+        err(&headers("x-b = 2")),
+        "'http_config.response_headers.x-b' expected type 'string', got unconvertible type 'int'"
+    );
+}
+
+// req: AGT-001, ARC-6
+#[test]
+fn invalid_response_headers_refuse_the_start() {
+    // ruling: M5-Q19
+    for (header, why) in [
+        ("\"a b\" = \"v\"", "\"a b\" is not a header name"),
+        ("\"\" = \"v\"", "\"\" is not a header name"),
+        ("é = \"v\"", "\"é\" is not a header name"),
+        (
+            "X-A = \"secret\\nX-B: 1\"",
+            "the value of \"X-A\" is not a header value",
+        ),
+        (
+            "X-A = \"\\u0000\"",
+            "the value of \"X-A\" is not a header value",
+        ),
+    ] {
+        let s = server_hcl(&format!(
+            "http_config {{ response_headers {{ {header} }} }}"
+        ));
+        assert_eq!(err(&s), format!("http_config.response_headers: {why}"));
+    }
+}
+
+// req: AGT-001
+#[test]
+fn the_unprintable_filter_is_on_by_default() {
+    // http-api.md §9.3
+    let off = |hcl: &str| {
+        let c = load(&server_hcl(hcl)).unwrap().config;
+        c.disable_http_unprintable_char_filter
+    };
+    assert!(!off(""));
+    assert!(off("disable_http_unprintable_char_filter = true"));
+}
+
+// req: SEC-010
+#[test]
+fn compat_mode_is_off_by_default() {
+    // ruling: M5-Q11
+    assert!(!load(&server_hcl("")).unwrap().config.compat_mode);
+    let c = load(&server_hcl("compat_mode = true")).unwrap().config;
+    assert!(c.compat_mode);
 }

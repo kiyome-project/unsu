@@ -2506,6 +2506,7 @@ dependencies = [
 name = "unsu-config"
 version = "0.1.0"
 dependencies = [
+ "http",
  "kiyome-gotypes",
  "proptest",
  "rcgen",

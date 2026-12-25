@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+http.workspace = true
 kiyome-gotypes.workspace = true
 # tls12: the workspace entry has no TLS 1.2, the tls_min_version default (M4c-Q44).
 rustls = { workspace = true, features = ["tls12"] }

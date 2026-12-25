@@ -44,7 +44,7 @@ const KEYS: &[Key] = &[
     Key("server", Ty::Bool, U),
     Key("bootstrap_expect", Ty::Int, U),
     Key("bind_addr", Ty::Str, U),
-    Key("client_addr", Ty::Str, I),
+    Key("client_addr", Ty::Str, U),
     Key("retry_join", Ty::List, U),
     Key("log_level", Ty::Str, U),
     Key("enable_script_checks", Ty::Bool, I),
@@ -89,8 +89,8 @@ const KEYS: &[Key] = &[
     Key("enable_debug", Ty::Bool, I),
     // §5.2: ports and addresses
     Key("ports.dns", Ty::Int, I),
-    Key("ports.http", Ty::Int, I),
-    Key("ports.https", Ty::Int, I),
+    Key("ports.http", Ty::Int, U),
+    Key("ports.https", Ty::Int, U),
     Key("ports.grpc", Ty::Int, U),
     Key("ports.grpc_tls", Ty::Int, U),
     Key("ports.serf_lan", Ty::Int, U),
@@ -101,8 +101,8 @@ const KEYS: &[Key] = &[
     Key("ports.expose_min_port", Ty::Int, I),
     Key("ports.expose_max_port", Ty::Int, I),
     Key("addresses.dns", Ty::Any, I),
-    Key("addresses.http", Ty::Any, I),
-    Key("addresses.https", Ty::Any, I),
+    Key("addresses.http", Ty::Str, U),
+    Key("addresses.https", Ty::Str, U),
     Key("addresses.grpc", Ty::Any, I),
     Key("addresses.grpc_tls", Ty::Any, I),
     // §5.3: acl
@@ -124,7 +124,7 @@ const KEYS: &[Key] = &[
     Key("acl.tokens.replication", Ty::Str, I),
     Key("acl.tokens.master", Ty::Str, I),
     Key("acl.tokens.agent_master", Ty::Str, I),
-    // §5.4: tls; `defaults` and `internal_rpc` are read, `https` and `grpc` not
+    // §5.4: tls; `grpc` is not read
     Key("tls.defaults.ca_file", Ty::Str, U),
     Key("tls.defaults.ca_path", Ty::Str, U),
     Key("tls.defaults.cert_file", Ty::Str, U),
@@ -145,14 +145,14 @@ const KEYS: &[Key] = &[
     Key("tls.internal_rpc.verify_incoming", Ty::Bool, U),
     Key("tls.internal_rpc.verify_outgoing", Ty::Bool, U),
     Key("tls.internal_rpc.verify_server_hostname", Ty::Bool, U),
-    Key("tls.https.ca_file", Ty::Any, I),
-    Key("tls.https.ca_path", Ty::Any, I),
-    Key("tls.https.cert_file", Ty::Any, I),
-    Key("tls.https.key_file", Ty::Any, I),
-    Key("tls.https.tls_min_version", Ty::Any, I),
+    Key("tls.https.ca_file", Ty::Str, U),
+    Key("tls.https.ca_path", Ty::Str, U),
+    Key("tls.https.cert_file", Ty::Str, U),
+    Key("tls.https.key_file", Ty::Str, U),
+    Key("tls.https.tls_min_version", Ty::Str, U),
     Key("tls.https.tls_cipher_suites", Ty::Any, I),
     Key("tls.https.tls_ecdh_curves", Ty::Any, I),
-    Key("tls.https.verify_incoming", Ty::Any, I),
+    Key("tls.https.verify_incoming", Ty::Bool, U),
     Key("tls.https.verify_outgoing", Ty::Any, I),
     Key("tls.grpc.ca_file", Ty::Any, I),
     Key("tls.grpc.ca_path", Ty::Any, I),
@@ -171,7 +171,7 @@ const KEYS: &[Key] = &[
     Key("verify_outgoing", Ty::Bool, U),
     Key("verify_server_hostname", Ty::Bool, U),
     Key("verify_incoming_rpc", Ty::Bool, U),
-    Key("verify_incoming_https", Ty::Any, I),
+    Key("verify_incoming_https", Ty::Bool, U),
     Key("tls_min_version", Ty::Str, U),
     Key("tls_cipher_suites", Ty::Any, I),
     Key("tls_prefer_server_cipher_suites", Ty::Any, I),
@@ -227,8 +227,8 @@ const KEYS: &[Key] = &[
     // whole block is accepted; list its keys when unsu reads telemetry.
     Key("telemetry", Ty::Obj, I),
     // §5.7: limits and performance
-    Key("limits.http_max_conns_per_client", Ty::Int, I),
-    Key("limits.https_handshake_timeout", Ty::Dur, I),
+    Key("limits.http_max_conns_per_client", Ty::Int, U),
+    Key("limits.https_handshake_timeout", Ty::Dur, U),
     Key("limits.rpc_handshake_timeout", Ty::Dur, U),
     Key("limits.rpc_client_timeout", Ty::Dur, U),
     Key("limits.rpc_max_conns_per_client", Ty::Int, U),
@@ -256,7 +256,11 @@ const KEYS: &[Key] = &[
     Key("checks", Ty::Objs, I),
     Key("watches", Ty::Objs, I),
     // §3.2, the fixtures' map of strings
-    Key("http_config.response_headers", Ty::StrMap, I),
+    Key("http_config.response_headers", Ty::StrMap, U),
+    // http-api.md §9.3
+    Key("disable_http_unprintable_char_filter", Ty::Bool, U),
+    // ruling: M5-Q11 (unsu only)
+    Key("compat_mode", Ty::Bool, U),
     // §9.2: server subset
     Key("raft_protocol", Ty::Int, U),
     Key("raft_snapshot_threshold", Ty::Int, U),

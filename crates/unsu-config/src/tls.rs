@@ -1,17 +1,19 @@
-//! RPC TLS material from `tls.internal_rpc` (config.md §5.4; rpc.md §8.3,
-//! §8.4; ruling M4c-Q22). No error or `Debug` output carries key material
+//! TLS material from `tls.internal_rpc` (config.md §5.4; rpc.md §8.3, §8.4;
+//! ruling M4c-Q22) and `tls.https` (ruling M5-Q14). No error or `Debug` output carries key material
 //! (SEC-004): a file that does not parse is named by its path only.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::server::WebPkiClientVerifier;
-use rustls::{ClientConfig, RootCertStore, ServerConfig};
+use rustls::version::{TLS12, TLS13};
+use rustls::{ClientConfig, RootCertStore, ServerConfig, SupportedProtocolVersion};
 
-use crate::config::{Config, check_tls_min_version};
+use crate::config::{Config, Tls, check_tls_min_version};
 use crate::error::ConfigError;
 use crate::{dir_files, read_bytes, refuse};
 
@@ -52,108 +54,21 @@ impl fmt::Debug for RpcTls {
 /// not form a pair.
 pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     let t = &c.tls.internal_rpc;
-    let (cert_file, key_file) = match (&t.cert_file, &t.key_file) {
-        (Some(cert_file), Some(key_file)) => (cert_file, key_file),
-        (None, None) => return Ok(None),
-        // A half pair would otherwise mean plaintext without a word.
-        // unsu text
-        _ => {
-            return Err(ConfigError::Invalid(
-                "tls.internal_rpc: cert_file and key_file must be set together".to_owned(),
-            ));
-        }
-    };
-    // ruling: M4c-Q44, checked again: `Config` fields are public, so this one
-    // may not have come from `load` (its warning was given there).
-    check_tls_min_version(
-        "tls.internal_rpc.tls_min_version",
-        &t.tls_min_version,
-        &mut Vec::new(),
-    )?;
     // ruling: M4c-Q45. Outgoing Raft TLS verifies the server even with
     // `verify_outgoing = false` (M4c-Q22): Raft runs only between unsu
     // servers (WIRE-005), so the CA is required.
-    // ruling: M4c-Q46. The effective `ca_file` wins over `ca_path`; the
-    // two are never combined, so the trust store is never widened.
-    let mut ca = Vec::new();
-    if let Some(ca_file) = &t.ca_file {
-        ca.push((ca_file.clone(), certs(ca_file)?));
-    } else if let Some(ca_path) = &t.ca_path {
-        for file in dir_files(ca_path)? {
-            let found = pem_certs(&file)?;
-            if !found.is_empty() {
-                ca.push((file, found));
-            }
-        }
-    }
-    if ca.is_empty() {
-        // unsu text
-        return Err(ConfigError::Invalid(
-            "tls.internal_rpc: ca_file or ca_path must be set with cert_file and key_file"
-                .to_owned(),
-        ));
-    }
-    let mut roots = RootCertStore::empty();
-    for (file, ders) in ca {
-        for der in ders {
-            roots
-                .add(der)
-                // unsu text
-                .map_err(|e| refuse(&file, format!("invalid CA certificate: {e}")))?;
-        }
-    }
-    let roots = Arc::new(roots);
-    let chain = certs(cert_file)?;
-    let key = {
-        let bytes = read_bytes(key_file)?;
-        // The PEM error can quote the file, so only the path is reported.
-        // unsu text
-        PrivateKeyDer::from_pem_slice(&bytes)
-            .map_err(|_| refuse(key_file, "no valid PEM private key".to_owned()))?
+    let Some(m) = material("tls.internal_rpc", t, Some("cert_file and key_file"))? else {
+        return Ok(None);
     };
-    // unsu text
-    let invalid = |e: &dyn fmt::Display| {
-        ConfigError::Invalid(format!(
-            "tls.internal_rpc: {} and {}: {e}",
-            cert_file.display(),
-            key_file.display()
-        ))
-    };
-
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    // ruling: M4c-Q44. Other values were refused above; rustls has no
-    // TLS 1.0 or 1.1, so those mean 1.2. `TLS12` needs rustls' `tls12`.
-    let versions: &[&rustls::SupportedProtocolVersion] = if t.tls_min_version == "TLSv1_3" {
-        &[&rustls::version::TLS13]
-    } else {
-        &[&rustls::version::TLS13, &rustls::version::TLS12]
-    };
-    let client_certs =
-        WebPkiClientVerifier::builder_with_provider(Arc::clone(&roots), Arc::clone(&provider));
-    let verifier = if t.verify_incoming {
-        client_certs.build().map_err(|e| invalid(&e))?
-    } else if t.verify_server_hostname {
-        // ruling: M4c-Q22. A Raft peer's certificate name is checked (rpc.md §8.3), so it is
-        // asked for and verified when sent; a client without one is still accepted.
-        client_certs
-            .allow_unauthenticated()
-            .build()
-            .map_err(|e| invalid(&e))?
-    } else {
-        WebPkiClientVerifier::no_client_auth()
-    };
-    let server = ServerConfig::builder_with_provider(Arc::clone(&provider))
-        .with_protocol_versions(versions)
-        .map_err(|e| invalid(&e))?
-        .with_client_cert_verifier(verifier)
-        .with_single_cert(chain.clone(), key.clone_key())
-        .map_err(|e| invalid(&e))?;
-    let client = ClientConfig::builder_with_provider(provider)
-        .with_protocol_versions(versions)
-        .map_err(|e| invalid(&e))?
-        .with_root_certificates(roots)
-        .with_client_auth_cert(chain, key)
-        .map_err(|e| invalid(&e))?;
+    // ruling: M4c-Q22. A Raft peer's certificate name is checked (rpc.md §8.3), so it is
+    // asked for and verified when sent; a client without one is still accepted.
+    let server = m.server(t.verify_incoming, t.verify_server_hostname)?;
+    let client = ClientConfig::builder_with_provider(m.provider)
+        .with_protocol_versions(m.versions)
+        .map_err(|e| m.pair.invalid(&e))?
+        .with_root_certificates(m.roots)
+        .with_client_auth_cert(m.chain, m.key)
+        .map_err(|e| m.pair.invalid(&e))?;
 
     let name = format!("server.{}.{}", c.datacenter, c.domain.trim_end_matches('.'));
     let server_name = ServerName::try_from(name.as_str())
@@ -167,6 +82,175 @@ pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
         verify_incoming: t.verify_incoming,
         verify_server_hostname: t.verify_server_hostname,
     }))
+}
+
+/// The TLS config of the HTTPS listeners of `c`, or `None` when `ports.https` is 0 or below
+/// (ruling M5-Q14).
+///
+/// # Errors
+/// No `cert_file` or `key_file`, or a problem with `tls.https` as for [`rpc_tls`]; a CA is
+/// needed, and read, only with `verify_incoming`.
+pub fn https_tls(c: &Config) -> Result<Option<Arc<ServerConfig>>, ConfigError> {
+    if c.ports.https <= 0 {
+        return Ok(None);
+    }
+    let t = &c.tls.https;
+    let ca_for = t.verify_incoming.then_some("verify_incoming");
+    let Some(m) = material("tls.https", t, ca_for)? else {
+        // unsu text
+        return Err(ConfigError::Invalid(
+            "tls.https: cert_file and key_file must be set when ports.https is above 0".to_owned(),
+        ));
+    };
+    let mut server = m.server(t.verify_incoming, false)?;
+    server.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(Some(Arc::new(server)))
+}
+
+const FROM_1_3: &[&SupportedProtocolVersion] = &[&TLS13];
+// `TLS12` needs rustls' `tls12`.
+const FROM_1_2: &[&SupportedProtocolVersion] = &[&TLS13, &TLS12];
+
+/// What the files and `tls_min_version` of a TLS block give.
+struct Material<'a> {
+    pair: Pair<'a>,
+    provider: Arc<CryptoProvider>,
+    versions: &'static [&'static SupportedProtocolVersion],
+    /// Empty when no CA was asked for.
+    roots: Arc<RootCertStore>,
+    chain: Vec<CertificateDer<'static>>,
+    key: PrivateKeyDer<'static>,
+}
+
+/// Where a certificate and its key come from.
+struct Pair<'a> {
+    block: &'a str,
+    cert_file: &'a Path,
+    key_file: &'a Path,
+}
+
+impl Pair<'_> {
+    fn invalid(&self, e: &dyn fmt::Display) -> ConfigError {
+        // unsu text
+        ConfigError::Invalid(format!(
+            "{}: {} and {}: {e}",
+            self.block,
+            self.cert_file.display(),
+            self.key_file.display()
+        ))
+    }
+}
+
+impl Material<'_> {
+    /// A server that demands a client certificate of the CA when `required`, and takes a client
+    /// without one, but verifies one that is sent, when only `asked`.
+    fn server(&self, required: bool, asked: bool) -> Result<ServerConfig, ConfigError> {
+        let verifier = if required || asked {
+            let client_certs = WebPkiClientVerifier::builder_with_provider(
+                Arc::clone(&self.roots),
+                Arc::clone(&self.provider),
+            );
+            let client_certs = if required {
+                client_certs
+            } else {
+                client_certs.allow_unauthenticated()
+            };
+            client_certs.build().map_err(|e| self.pair.invalid(&e))?
+        } else {
+            WebPkiClientVerifier::no_client_auth()
+        };
+        ServerConfig::builder_with_provider(Arc::clone(&self.provider))
+            .with_protocol_versions(self.versions)
+            .map_err(|e| self.pair.invalid(&e))?
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(self.chain.clone(), self.key.clone_key())
+            .map_err(|e| self.pair.invalid(&e))
+    }
+}
+
+/// The material of the TLS block `t`, which errors call `block`, or `None` when it sets neither
+/// `cert_file` nor `key_file`. `ca_for` names the keys that need a CA; without them none is read.
+fn material<'a>(
+    block: &'a str,
+    t: &'a Tls,
+    ca_for: Option<&str>,
+) -> Result<Option<Material<'a>>, ConfigError> {
+    let pair = match (&t.cert_file, &t.key_file) {
+        (Some(cert_file), Some(key_file)) => Pair {
+            block,
+            cert_file,
+            key_file,
+        },
+        (None, None) => return Ok(None),
+        // A half pair would otherwise mean plaintext without a word.
+        // unsu text
+        _ => {
+            return Err(ConfigError::Invalid(format!(
+                "{block}: cert_file and key_file must be set together"
+            )));
+        }
+    };
+    // ruling: M4c-Q44, checked again: `Config` fields are public, so this one
+    // may not have come from `load` (its warning was given there).
+    check_tls_min_version(
+        &format!("{block}.tls_min_version"),
+        &t.tls_min_version,
+        &mut Vec::new(),
+    )?;
+    let mut roots = RootCertStore::empty();
+    if let Some(keys) = ca_for {
+        for (file, ders) in ca(t)? {
+            for der in ders {
+                roots
+                    .add(der)
+                    // unsu text
+                    .map_err(|e| refuse(&file, format!("invalid CA certificate: {e}")))?;
+            }
+        }
+        if roots.is_empty() {
+            // unsu text
+            return Err(ConfigError::Invalid(format!(
+                "{block}: ca_file or ca_path must be set with {keys}"
+            )));
+        }
+    }
+    let chain = certs(pair.cert_file)?;
+    let bytes = read_bytes(pair.key_file)?;
+    // The PEM error can quote the file, so only the path is reported.
+    // unsu text
+    let key = PrivateKeyDer::from_pem_slice(&bytes)
+        .map_err(|_| refuse(pair.key_file, "no valid PEM private key".to_owned()))?;
+    Ok(Some(Material {
+        pair,
+        provider: Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+        // ruling: M4c-Q44. Other values were refused above; rustls has no
+        // TLS 1.0 or 1.1, so those mean 1.2.
+        versions: if t.tls_min_version == "TLSv1_3" {
+            FROM_1_3
+        } else {
+            FROM_1_2
+        },
+        roots: Arc::new(roots),
+        chain,
+        key,
+    }))
+}
+
+/// The CA certificates of `t`, by file; perhaps none.
+fn ca(t: &Tls) -> Result<Vec<(PathBuf, Vec<CertificateDer<'static>>)>, ConfigError> {
+    // ruling: M4c-Q46. The effective `ca_file` wins over `ca_path`; the
+    // two are never combined, so the trust store is never widened.
+    if let Some(ca_file) = &t.ca_file {
+        return Ok(vec![(ca_file.clone(), certs(ca_file)?)]);
+    }
+    let mut ca = Vec::new();
+    if let Some(ca_path) = &t.ca_path {
+        for file in dir_files(ca_path)? {
+            let found = pem_certs(&file)?;
+            ca.push((file, found));
+        }
+    }
+    Ok(ca)
 }
 
 // unsu text
