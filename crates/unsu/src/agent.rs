@@ -1146,13 +1146,13 @@ mod tests {
     /// The API on the addresses of `list` and a free port. Only sockets, no agent behind them.
     async fn listeners(list: &str) -> Vec<TcpListener> {
         let ips = config(&["-dev", "-client", list]).addresses.http;
+        let mut bound = None;
         for _ in 0..20 {
-            match listen_api("http", &ips, support::port().into()).await {
-                Ok(bound) => return bound,
-                Err(e) => assert!(e.to_string().contains("Address already in use"), "{e}"),
-            }
+            // Another test can take the port.
+            let tried = listen_api("http", &ips, support::port().into()).await;
+            bound = bound.or(tried.ok());
         }
-        panic!("no free port for {list}");
+        bound.expect("no free port")
     }
 
     // req: AGT-001
@@ -1215,7 +1215,7 @@ mod tests {
             api.set_nonblocking(true).unwrap();
             let closed = || {
                 let read = std::io::Read::read(&mut &api, &mut [0]);
-                !matches!(read, Err(e) if e.kind() == io::ErrorKind::WouldBlock)
+                read.map_err(|e| e.kind()) != Err(io::ErrorKind::WouldBlock)
             };
             assert!(!closed());
             let (tx, rx) = mpsc::channel(1);

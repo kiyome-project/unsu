@@ -959,7 +959,7 @@ fn https_serves_with_the_configured_certificate() {
         "-https-port=HTTP_PORT",
         "-http-port=-1",
     ];
-    let agent = Agent::start(&args, dir.path());
+    let mut agent = Agent::start(&args, dir.path());
 
     let mut roots = RootCertStore::empty();
     roots.add(own.cert.der().clone()).unwrap();
@@ -978,6 +978,8 @@ fn https_serves_with_the_configured_certificate() {
     assert_eq!(agent.listening(), 4);
     assert_eq!(agent.started("http"), "off");
     assert_eq!(agent.started("https"), agent.http_addr());
+    agent.signal(Signal::SIGTERM);
+    assert_eq!(agent.ended().0, Some(1));
 }
 
 // req: API-004, RFT-004
