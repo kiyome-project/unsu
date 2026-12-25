@@ -1008,6 +1008,13 @@ fn a_follower_moves_and_is_elected(multiplier: u32) {
         let [moved, third] = followers[..] else {
             panic!("{followers:?}")
         };
+        // With an entry that only the third has, the moved one could not be elected (`lib.rs`, "A
+        // server at a new address").
+        within(MINUTE, "the same log on all", || {
+            let last = |i| c.server(i).unwrap().metrics().borrow().last_log_index;
+            last(moved) == last(l) && last(third) == last(l)
+        })
+        .await?;
         c.crash(third);
         c.crash(l);
         c.move_node(moved, 4, false);
