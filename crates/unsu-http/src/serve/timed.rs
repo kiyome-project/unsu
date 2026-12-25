@@ -1,5 +1,6 @@
 //! The timers of a connection's socket (http-api.md §9.7; ruling M5-Q12). They are absolute: a
-//! client that sends or reads a little now and then does not extend them.
+//! client that sends or reads a little now and then does not extend them. The body of a request that
+//! stops coming is not cut yet; that comes with the routes that read one (Task 11 of M5).
 //!
 //! [`Timed`] is the stream hyper works on. It shares its [`State`] with the [`Exchange`], by
 //! which the service tells where a request begins and its answer ends. hyper polls the stream on

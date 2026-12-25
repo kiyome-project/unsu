@@ -105,7 +105,7 @@ pub(crate) fn param(uri: &Uri, prefix: &str, missing: &'static str) -> Result<St
 
 /// A 400 after which the connection closes; its text is the end of the status line too
 /// (http-api.md §9.3, §9.9; `fixtures/api/server-agent/logs/f10-1.txt`).
-fn bad_request(problem: &'static str) -> Response {
+fn bad_request_close(problem: &'static str) -> Response {
     let mut res = text(StatusCode::BAD_REQUEST, problem);
     let close = HeaderValue::from_static("close");
     res.headers_mut().insert(header::CONNECTION, close);
@@ -120,7 +120,7 @@ fn bad_request(problem: &'static str) -> Response {
 /// `PUT /v1/kv/config#1` would write `config` (ruling M5-Q16).
 pub(crate) fn number_sign() -> Response {
     // unsu text
-    bad_request("400 Bad Request: a # in the URL must be sent as %23")
+    bad_request_close("400 Bad Request: a # in the URL must be sent as %23")
 }
 
 /// The 400 for a missing or malformed `Host`, with `compat_mode` too (http-api.md §9.9, §9.12;
@@ -128,12 +128,12 @@ pub(crate) fn number_sign() -> Response {
 pub(crate) fn check_host(req: &Request) -> Result<(), Response> {
     let mut hosts = req.headers().get_all(header::HOST).iter();
     match (hosts.next(), hosts.next()) {
-        (None, _) if req.version() == Version::HTTP_11 => {
-            Err(bad_request("400 Bad Request: missing required Host header"))
-        }
-        (Some(_), Some(_)) => Err(bad_request("400 Bad Request")),
+        (None, _) if req.version() == Version::HTTP_11 => Err(bad_request_close(
+            "400 Bad Request: missing required Host header",
+        )),
+        (Some(_), Some(_)) => Err(bad_request_close("400 Bad Request")),
         (Some(host), None) if !host.is_empty() && Authority::try_from(host.as_bytes()).is_err() => {
-            Err(bad_request("400 Bad Request: malformed Host header"))
+            Err(bad_request_close("400 Bad Request: malformed Host header"))
         }
         _ => Ok(()),
     }
@@ -143,7 +143,7 @@ pub(crate) fn check_host(req: &Request) -> Result<(), Response> {
 /// that do not print, and `//`, `/./` and `/../`.
 pub(crate) fn check_path(config: &Config, req: &Request) -> Result<(), Response> {
     let path = req.uri().path();
-    let decoded = decode(path).ok_or_else(|| bad_request("400 Bad Request"))?;
+    let decoded = decode(path).ok_or_else(|| bad_request_close("400 Bad Request"))?;
     let filter = !config.disable_http_unprintable_char_filter;
     if filter && String::from_utf8_lossy(&decoded).contains(unprintable) {
         return Err(StatusCode::BAD_REQUEST.into_response());
