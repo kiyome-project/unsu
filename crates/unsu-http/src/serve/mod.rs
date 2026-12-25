@@ -15,7 +15,7 @@ mod limit;
 mod timed;
 
 use std::convert::Infallible;
-use std::io::{self, Write as _};
+use std::io;
 use std::net::SocketAddr;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
@@ -159,7 +159,9 @@ impl Accepting {
             let Some(slot) = self.open.take(&conn, self.limits.per_client) else {
                 // http-api.md §9.8; ruling: M5-Q13: before TLS there is nothing to say.
                 if listener.tls.is_none() {
-                    refuse(tcp);
+                    // One write, for which the empty buffer of a new socket has room. The
+                    // locked tokio (1.54.2) tries it at once; 1.53.3 first waited for an event.
+                    let _ = tcp.try_write(TOO_MANY);
                 }
                 continue;
             };
@@ -188,15 +190,6 @@ fn prepare(tcp: &TcpStream, client: SocketAddr) -> io::Result<ConnInfo> {
     let _ = tcp.set_nodelay(true);
     // ruling: M5-Q10: not the listener's address, which on `0.0.0.0` is not loopback.
     Ok(ConnInfo::new(client, tcp.local_addr()?))
-}
-
-/// Sends [`TOO_MANY`] with one write, for which the empty buffer of a new socket has room, and
-/// closes. Not with tokio's `try_write`, which writes nothing before the runtime has seen that
-/// the socket is writable.
-fn refuse(tcp: TcpStream) {
-    if let Ok(mut tcp) = tcp.into_std() {
-        let _ = tcp.write(TOO_MANY);
-    }
 }
 
 /// Serves one connection, the TLS handshake included, until it ends or [`GRACE`] after
