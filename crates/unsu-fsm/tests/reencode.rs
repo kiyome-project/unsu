@@ -210,7 +210,7 @@ fn reencoded_size_per_element_is_bounded() {
 
         let mut fsm = Fsm::new();
         fsm.install_restore(
-            prepare_restore(archive.as_slice(), NO_RESTORE_LIMITS).unwrap(),
+            prepare_restore(|| Ok(archive.as_slice()), NO_RESTORE_LIMITS).unwrap(),
             1,
         )
         .unwrap();
@@ -295,7 +295,7 @@ fn restored(kind: M, records: &[Json]) -> (unsu_fsm::PreparedRestore, Fsm) {
         StateBin::write_record(&mut bin, kind.id(), &kiyome_codec::to_vec(r).unwrap());
     }
     let archive = write_archive(Vec::new(), &meta(), &bin, 0).unwrap();
-    let prepared = || prepare_restore(archive.as_slice(), NO_RESTORE_LIMITS).unwrap();
+    let prepared = || prepare_restore(|| Ok(archive.as_slice()), NO_RESTORE_LIMITS).unwrap();
     let mut fsm = Fsm::new();
     fsm.install_restore(prepared(), 1).unwrap();
     (prepared(), fsm)
@@ -450,14 +450,15 @@ fn restore_copies_are_charged_to_the_byte_budget() {
     let budget = limits(1 << 22, 1 << 20);
     let long = archive(&"x".repeat(16 << 10));
     assert_eq!(
-        prepare_restore(long.as_slice(), budget)
+        prepare_restore(|| Ok(long.as_slice()), budget)
             .unwrap_err()
             .to_string(),
         "snapshot restore copies more than 1048576 bytes of names into its records \
          (limits.restore_max_bytes)"
     );
     // A short name with the same checks fits.
-    prepare_restore(archive("n").as_slice(), budget).unwrap();
+    let short = archive("n");
+    prepare_restore(|| Ok(short.as_slice()), budget).unwrap();
 }
 
 proptest! {
@@ -496,11 +497,11 @@ proptest! {
         let saved = save_snapshot(&snap, Vec::new(), &meta(), 0, limits);
         prop_assert_eq!(saved.is_ok(), fits);
         if let Ok(saved) = saved {
-            prop_assert!(prepare_restore(saved.as_slice(), limits).is_ok());
+            prop_assert!(prepare_restore(|| Ok(saved.as_slice()), limits).is_ok());
         } else {
             // And what it refuses, the install refuses too.
             let any = save_snapshot(&snap, Vec::new(), &meta(), 0, NO_RESTORE_LIMITS).unwrap();
-            prop_assert!(prepare_restore(any.as_slice(), limits).is_err());
+            prop_assert!(prepare_restore(|| Ok(any.as_slice()), limits).is_err());
         }
     }
 }

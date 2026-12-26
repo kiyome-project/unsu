@@ -251,7 +251,8 @@
 //!   8 to 16 bytes for each row: 100 000 entries and 1000 blocked reads of them take 0.8 to 1.6 GB.
 //!   Their copies are made under a permit (ruling M5-Q43).
 //! - **Restore limits and installs** (rulings M4c-Q51, Q53, Q117). The node's own snapshot pairs
-//!   are read with no size or element limit, so a node always restarts. A Raft install from
+//!   are read with no size or element limit, so a node always restarts; a pair whose files cannot
+//!   be read ends the start with an error that names the file (M5-Q76). A Raft install from
 //!   the leader is unlimited only when peers are authenticated servers (TLS with
 //!   `verify_server_hostname`); otherwise the install is held to the cluster-wide apply
 //!   ceiling (16 GiB of `state.bin`, 2^28 elements, and a staging of at most 4 GiB), not to the
@@ -303,21 +304,15 @@
 //!   file system remounted read-only), Raft stops on that server, without a halt reason, and the
 //!   node has to exit ([`ServerNode::fatal`]). A user save (`0x05`) of a state over the ceiling
 //!   fails.
-//! - **Installs hold the state in memory** (rulings M4d-Q75, Q101, M5-Q72). Only builds, sends and
-//!   saves stream. A server that receives a snapshot or a user restore still needs memory for the
-//!   archive and the decoded state, and so does one that starts from its own pair: a server can
-//!   build a snapshot that it has not the memory to start from. Records repeat their node's
-//!   fields, up to about 100 KiB for each service and check of a node, so some MB of small writes
-//!   are enough for a `state.bin` at the size limit above. Until ACLs exist any host that reaches
-//!   port 8300 can send them, and so can any that may write to the HTTP API, for which TLS with
-//!   `verify_incoming` on port 8300 is no defence. The OOM killer can then stop every server that
-//!   restarts or installs, again and again. Measured with 8 GiB: 1.2 MB in 44
-//!   requests gave a `state.bin` of 5.9 GiB, and a start took 6.1 GiB; 1.7 MB in 66 requests gave
-//!   8.9 GiB, and no start succeeded, while the running server had used 0.3 GiB. A start takes about
-//!   the size of `state.bin` and that of the running server together, so with many small checks
-//!   several times the first: 1.3 GiB for 0.4 GiB. The size limit does not help a server with less
-//!   memory than that. The way out is to delete the node while the servers run and to wait for the
-//!   next snapshot, as a start loads the last one (`docs/operating.md`).
+//! - **Installs hold the archive in memory** (rulings M4d-Q75, Q101, M5-Q72, Q76). `state.bin` is
+//!   never held whole: builds, sends and saves stream, and a start, an install and a restore decode
+//!   record by record. A start needs what the running server takes and one record; an install and a
+//!   restore need that twice, for the old state and the new one. An archive from the leader or from
+//!   a user is also held as it came, compressed. Records repeat their node's fields, up to about
+//!   100 KiB for each service and check of a node, so some MB of small writes are enough for a
+//!   `state.bin` at the size limit above; it costs disk and time. Measured with 1 GiB of memory:
+//!   90 000 checks on such a node, 8.9 GiB of `state.bin` in an archive of 112 MiB, started in
+//!   14.6 s and took 167 MiB. With 600 000 small checks a start took 993 MiB, as much as it kept.
 //! - **Large request bodies hold listener budget** (rulings M4c-Q88, Q111). A body of at most
 //!   4 KiB is released once decoded; a larger one, up to 4 MiB, stays charged to the `0x04`
 //!   listener budget of 256 MiB until its call ends, for a blocking read its whole wait, up to
@@ -602,14 +597,15 @@
 //!     every `retry_join`, take `bootstrap` out of the configuration once the cluster stands, and
 //!     never start a rebuilt server with it. The way out: once the stray is gone, stop the server
 //!     that joined it, empty its data directory and start it again.
-//! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry reads the whole staging (up to 4
-//!   GiB) and decodes up to 16 GiB of `state.bin` on every server. The decode may add up to
+//! - **Restore memory** (rulings M4c-Q91, Q115). A `Restore` entry decodes the staging (up to 4
+//!   GiB) from its file, up to 16 GiB of `state.bin`, on every server. The decode may add up to
 //!   16 GiB of copied node names (M4d-Q76), and its structs take their elements times the
 //!   struct's size, whatever their encoded length: a one-byte `{}` can become a few hundred
 //!   bytes (M4c-Q9), so 2^23 elements can take a few GiB. The index of the sessions of a check
 //!   (M5-Q66) is in no byte budget: it has one small entry for each check that a session names, at
-//!   most the 2^28 elements. Snapshot builds, sends and saves
-//!   hold neither archive nor `state.bin` in memory (M4d-Q101).
+//!   most the 2^28 elements. Neither
+//!   the archive nor `state.bin` is held in memory (M5-Q76), but the server that a user asks holds
+//!   the archive as it came.
 //!   Up to four versions of the state exist at once (M4d-Q80): the current one, one a
 //!   build writes, one captured for the next build, and one being checked. They share what has
 //!   not changed between them, which after a user restore is nothing. A captured one can stay

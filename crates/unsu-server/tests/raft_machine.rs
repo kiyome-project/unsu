@@ -1371,6 +1371,42 @@ async fn pair_with_staging_reopens_with_it() {
     assert_eq!(std::fs::read(&stage).unwrap(), before);
 }
 
+// req: RFT-004, FSM-3
+#[tokio::test]
+async fn a_staged_restore_is_read_from_its_file() {
+    // ruling: M5-Q76. The pair holds all parts, and the `Restore` entry comes after the start.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = open(tmp.path(), clock());
+    let archive = small_archive();
+    let p = thirds(&archive);
+    let parts = (0..3).map(|k| part(3 + k as u64, ID, &p, k));
+    m.apply([membership(1), kv_set(2, "a")]).await.unwrap();
+    m.apply(parts).await.unwrap();
+    m.build_snapshot().await.unwrap();
+    let before = (m.applied(), m.staged(), (**m.reader().snapshot()).clone());
+    drop(m);
+    let mut m = open(tmp.path(), clock());
+    let after = (m.applied(), m.staged(), (**m.reader().snapshot()).clone());
+    assert_eq!(after, before);
+    assert_eq!(std::fs::read(tmp.path().join("staging")).unwrap(), archive);
+    // A later part would go on from there; what the file has beyond the staging is not read.
+    let staging = std::fs::OpenOptions::new()
+        .append(true)
+        .open(tmp.path().join("staging"));
+    std::io::Write::write_all(&mut staging.unwrap(), b"more").unwrap();
+    let out = m.apply([restore(6, ID, archive.len())]).await.unwrap();
+    assert_eq!(out[0].applied, Applied::None);
+    assert_eq!(**m.reader().snapshot(), **restored(&archive).snapshot());
+    drop(m);
+
+    let stage = tmp.path().join(&ends(tmp.path(), ".stage")[0]);
+    std::fs::write(&stage, &archive[1..]).unwrap();
+    let halt = HaltCell::default();
+    let refused = Machine::open(tmp.path(), DEFAULT_RESTORE_LIMITS, halt, clock());
+    let refused = refused.map(drop).unwrap_err();
+    assert!(matches!(refused, MachineError::ShortStage(_)), "{refused}");
+}
+
 // req: RFT-003
 #[tokio::test]
 async fn build_during_staging_copies_only_the_captured_length() {

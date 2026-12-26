@@ -138,7 +138,7 @@ Four things are different from Consul for a program that writes:
 - **Only eight transactions that read run at a time on a server**, those of all clients together, and the others wait their turn. A transaction reads if it has a `get`, `get-tree` or `get-or-empty`, or if it writes a check of a service, as its answer then has the tags of the service. All others wait for none. One client that sends slow ones on many connections makes those of everybody else wait. One that has waited 7 seconds (`performance.rpc_hold_timeout`) gets a 503 and was not done, so send it again. With answers of 32 MB and 200 connections of one client the process reached 1.9 GiB, with 1024 connections of 16 clients 2.4 GiB.
 - **`?separator=` takes at most 512 bytes**, more is a 400.
 - **The state of the cluster: 12 GiB**, counted as its snapshot unpacked. Beyond that every write that adds something fails with `the cluster state has reached its size limit: delete data before writing more`, the registrations of agents too. Deletes and checks that change go on. In a snapshot each service and each check repeats the fields of its node, so one node with the largest fields allowed, some 100 KiB, and 130 000 checks reaches the limit, with less than 3 MB of requests. Delete such a node with `/v1/catalog/deregister`.
-- **A start needs about as much memory as the last snapshot has unpacked plus what the running server takes**, and so does a server that gets one from the leader. That can be many times what it takes while it runs: 6.1 GiB after 0.2 GiB. With less the kernel kills the server at every try, and 2 MB of requests are enough to bring a server with 8 GiB there. See below.
+- **A start needs about as much memory as the running server takes**, whatever its snapshot has unpacked. A server that gets a snapshot from the leader, or a restore, needs that twice for a moment, for the old state and the new one, and in addition the compressed snapshot. A restore through the API is held compressed too, by the server that you ask. How long a start takes goes by the unpacked size, see below.
 - **Disk:** the log, `raft/raft.redb` in the data directory, keeps the last writes whole and can reach 4 GiB after some 6000 writes of 512 KiB. A full disk stops Raft on that server, and one that stands still ends writes in `No cluster leader`.
 - **Blocking queries on data that changes all the time** (`?index=`) answer the first change at once. After that they may take up to a second to notice the next one, if the list is long or the filter slow.
 - **A raw `#` in a URL is refused** with a 400. Send `%23`. A `#` ends the path of a URL, so `config#1` would name the key `config`. Many clients, `curl` among them, cut the URL there themselves, and unsu cannot notice that.
@@ -164,21 +164,17 @@ This holds for blocking queries too. A read with `?index=` that waits on such a 
 - SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
 - **A leader that leaves needs time**, about 30 s at the default `raft_multiplier`, because it hands over the leadership first. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
 
-### A snapshot that is too large for a start
+### A large snapshot
 
-Look at the size before you restart or upgrade a server if programs that you do not trust can write. In the data directory, for the file with the highest number:
+No version of unsu needs the memory for its unpacked snapshot any more, only the time to read it. Measured starts:
 
-```sh
-zcat raft/snapshots/<number>.snap | wc -c
-```
+| State | Snapshot | Unpacked | Start | Memory |
+|---|---|---|---|---|
+| 100 000 keys of 1 KiB | 1 MiB | 105 MiB | 0.6 s | 144 MiB |
+| 600 000 small checks | 4.4 MiB | 371 MiB | 5.3 s | 993 MiB |
+| 90 000 checks on a node with the largest fields allowed | 112 MiB | 8.9 GiB | 14.6 s | 167 MiB |
 
-Add the memory that the running server takes (`VmRSS` in `/proc/<pid>/status`): a start needs about the sum. With many small checks the snapshot is the smaller part of it. Measured starts took between 1.03 and 3.7 times the unpacked size. If the server has less, do not restart it yet:
-
-1. Find the node with much metadata and many services or checks, and delete it with `/v1/catalog/deregister`.
-2. Wait until each server has a newer snapshot, a small one. **Deleting alone does not help:** a start loads the last snapshot, and the next one comes only after 16 384 more writes (`raft_snapshot_threshold`). Any write counts, such as a `PUT` of one key again and again.
-3. Then restart.
-
-A server that no longer starts needs that memory until it has a small snapshot of its own.
+`zcat raft/snapshots/<number>.snap | wc -c` in the data directory gives the unpacked size; the file with the highest number is the last snapshot. On disk snapshots stay compressed, the last two of them.
 
 ## Changes to the config need a restart
 

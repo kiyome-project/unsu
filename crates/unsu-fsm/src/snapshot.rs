@@ -2,7 +2,8 @@
 //! (FSM-3, SNAP-001, SNAP-002; `docs/protocol/snapshot.md` §4 to §6).
 //!
 //! `state.bin` is the header `{LastIndex}` and then `[type][msgpack value]`
-//! records. Restore decodes every record into a [`Restore`] off the store
+//! records. Restore reads the archive twice and holds one record at a time
+//! (ruling M5-Q76): it decodes every record into a [`Restore`] off the store
 //! and installs it only when all of them decoded, so a failed restore leaves
 //! the store, its index and its watches as they were. Records of types unsu
 //! does not model are kept as they are and written back on save (ruling
@@ -16,7 +17,8 @@ use std::io::{self, Read, Write};
 use MessageType as M;
 use kiyome_codec::{Budget, Options};
 use kiyome_snapshot::{
-    ArchiveError, Limits, SnapshotMeta, StateBin, StateBinError, write_archive_with,
+    ArchiveError, Limits, RecordReader, SnapshotMeta, StateBin, StateBinError,
+    read_archive_streamed, write_archive_with,
 };
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
@@ -58,7 +60,7 @@ pub struct RestoreLimits {
     /// Decode units all of `state.bin`'s records may cost together: one per
     /// record, plus its elements under the rules of
     /// `kiyome_codec::Options::max_elements`. Checked by a pass
-    /// that allocates nothing, before any record is decoded.
+    /// that keeps nothing, before any record is decoded.
     pub max_elements: u64,
 }
 
@@ -610,8 +612,8 @@ impl Fsm {
     /// that is not persisted (§5.1), a record that does not decode, two
     /// nodes with one ID ([`SnapshotError::State`]), or index 0. The store
     /// is then unchanged.
-    pub fn restore<R: Read>(&mut self, input: R) -> Result<SnapshotMeta, SnapshotError> {
-        self.restore_within(input, self.restore_limits)
+    pub fn restore(&mut self, archive: &[u8]) -> Result<SnapshotMeta, SnapshotError> {
+        self.restore_within(archive, self.restore_limits)
     }
 
     /// [`restore`](Self::restore) under `limits` instead of this machine's
@@ -620,12 +622,12 @@ impl Fsm {
     ///
     /// # Errors
     /// As [`restore`](Self::restore).
-    pub fn restore_within<R: Read>(
+    pub fn restore_within(
         &mut self,
-        input: R,
+        archive: &[u8],
         limits: RestoreLimits,
     ) -> Result<SnapshotMeta, SnapshotError> {
-        let prepared = prepare_restore(input, limits)?;
+        let prepared = prepare_restore(|| Ok(archive), limits)?;
         let meta = prepared.meta.clone();
         self.install_restore(prepared, meta.index)?;
         Ok(meta)
@@ -688,57 +690,96 @@ impl PreparedRestore {
     }
 }
 
+/// One pass over the archive that `open` gives: its metadata, and what `state` made of `state.bin`,
+/// which counts only as the archive held.
+fn read_state<R: Read, T>(
+    open: impl Fn() -> io::Result<R>,
+    limits: Limits,
+    state: impl FnOnce(RecordReader<&mut dyn Read>) -> T,
+) -> Result<(SnapshotMeta, T), SnapshotError> {
+    let input = open().map_err(ArchiveError::Io)?;
+    let read = read_archive_streamed(input, limits, |bin| {
+        Ok::<_, ArchiveError>(state(RecordReader::new(bin)))
+    });
+    read.map_err(|e| match e {
+        // Both follow `limits.restore_max_bytes`; the small members have no key.
+        ArchiveError::TooLarge {
+            member: member @ ("state.bin" | "archive"),
+            limit,
+        } => SnapshotError::TooLarge { member, limit },
+        e => SnapshotError::Archive(e),
+    })
+}
+
 /// Reads, checks and decodes an archive as [`Fsm::restore_within`] does,
-/// without installing it, and counts what its state saves as.
+/// without installing it, and counts what its state saves as. `open` gives the archive from its
+/// start. It is called twice, so that `state.bin` is never held whole: the first pass checks the
+/// archive, the header and the element budget and keeps nothing, the second decodes record by
+/// record (ruling M5-Q76).
 ///
 /// # Errors
-/// As [`Fsm::restore`], but for index 0, which only the install refuses.
+/// As [`Fsm::restore`], but for index 0, which only the install refuses;
+/// [`ArchiveError::Io`] when `open` fails.
 pub fn prepare_restore<R: Read>(
-    input: R,
+    open: impl Fn() -> io::Result<R>,
     limits: RestoreLimits,
 ) -> Result<PreparedRestore, SnapshotError> {
-    let archive =
-        kiyome_snapshot::read_archive_with_limits(input, limits.archive).map_err(|e| match e {
-            // Both follow `limits.restore_max_bytes`; the small members have no key.
-            ArchiveError::TooLarge {
-                member: member @ ("state.bin" | "archive"),
-                limit,
-            } => SnapshotError::TooLarge { member, limit },
-            e => SnapshotError::Archive(e),
-        })?;
-    let (last_index, records) = StateBin::parse(&archive.state_bin)?;
-    if last_index > archive.meta.index {
+    // ruling: M4c-Q9; this pass allocates nothing but the reader's buffer, so a state too large to
+    // decode is refused before any record is.
+    let (meta, (last_index, charged)) = read_state(&open, limits.archive, |mut records| {
+        let last_index = StateBin::read_header(&mut records);
+        (last_index, charge_all(records, limits.max_elements))
+    })?;
+    let last_index = last_index?;
+    if last_index > meta.index {
         return Err(SnapshotError::IndexMismatch {
             header: last_index,
-            meta: archive.meta.index,
+            meta: meta.index,
         });
     }
-    // ruling: M4c-Q9; this pass allocates nothing, so a state too large to decode is refused
-    // before any record is.
-    let mut budget = Budget::new(limits.max_elements);
-    for rec in records.clone() {
-        let rec = rec?;
-        charge(rec.kind, rec.raw, &mut budget, limits.max_elements)?;
-    }
-    let mut restore = Restore::new();
-    // ruling: M4d-Q76: the copies share the byte budget of `state.bin`.
-    let mut copies = Copies {
-        limit: limits.archive.state_bin,
-        used: 0,
-    };
-    for rec in records {
-        let rec = rec?;
-        restore_record(&mut restore, rec.kind, rec.raw, &mut copies)?;
-    }
+    charged?;
+    let (meta, restore) = read_state(&open, limits.archive, |records| {
+        restore_all(records, limits.archive.state_bin)
+    })?;
+    let restore = restore?;
     // `Data` is persistent maps, so the clone is cheap; the scratch store is dropped.
     let state = restore
         .clone()
-        .install(&mut Store::new(), archive.meta.index.max(1))?;
+        .install(&mut Store::new(), meta.index.max(1))?;
     Ok(PreparedRestore {
         size: saved_size(&state, u64::MAX)?,
         restore,
-        meta: archive.meta,
+        meta,
     })
+}
+
+/// Charges every record to a budget of `limit` ([`charge`]).
+fn charge_all<R: Read>(mut records: RecordReader<R>, limit: u64) -> Result<(), SnapshotError> {
+    let mut budget = Budget::new(limit);
+    while let Some(rec) = records.next() {
+        let rec = rec?;
+        charge(rec.kind, rec.raw, &mut budget, limit)?;
+    }
+    Ok(())
+}
+
+/// The state in `records`, which begin with the header. It may copy `max_copies` bytes of names.
+fn restore_all<R: Read>(
+    mut records: RecordReader<R>,
+    max_copies: u64,
+) -> Result<Restore, SnapshotError> {
+    StateBin::read_header(&mut records)?;
+    let mut restore = Restore::new();
+    // ruling: M4d-Q76: the copies share the byte budget of `state.bin`.
+    let mut copies = Copies {
+        limit: max_copies,
+        used: 0,
+    };
+    while let Some(rec) = records.next() {
+        let rec = rec?;
+        restore_record(&mut restore, rec.kind, rec.raw, &mut copies)?;
+    }
+    Ok(restore)
 }
 
 #[cfg(test)]
@@ -776,7 +817,7 @@ mod tests {
     // req: RFT-003, SNAP-001
     #[test]
     fn prepared_restore_installs_at_the_given_index() {
-        let prepared = prepare_restore(PHASE1, NO_RESTORE_LIMITS).unwrap();
+        let prepared = prepare_restore(|| Ok(PHASE1), NO_RESTORE_LIMITS).unwrap();
         assert_eq!(prepared.meta().index, 50);
         let mut fsm = Fsm::new();
         fsm.install_restore(prepared, 400).unwrap();

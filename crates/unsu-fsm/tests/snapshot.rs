@@ -7,10 +7,14 @@
     clippy::indexing_slicing
 )] // test-only
 
+use std::cell::Cell;
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use kiyome_codec::{Options, Value};
-use kiyome_snapshot::{Configuration, Limits, SnapshotMeta, StateBin, read_archive, write_archive};
+use kiyome_snapshot::{
+    ArchiveError, Configuration, Limits, SnapshotMeta, StateBin, read_archive, write_archive,
+};
 use kiyome_state::WatchSet;
 use proptest::prelude::*;
 use serde::Serialize;
@@ -717,7 +721,7 @@ fn an_archive_with_an_id_twice_or_folded_names_is_refused() {
         ),
     ] {
         let twice = archive_of(5, &[(0, first), (0, second)]);
-        let err = prepare_restore(twice.as_slice(), NO_RESTORE_LIMITS).unwrap_err();
+        let err = prepare_restore(|| Ok(twice.as_slice()), NO_RESTORE_LIMITS).unwrap_err();
         assert_eq!(err.to_string(), text);
         let err = refused(&mut with_one_key(Fsm::new()), &twice);
         assert_eq!(err.to_string(), text);
@@ -1253,5 +1257,170 @@ fn restore_limit_errors_name_the_config_key() {
     assert_eq!(
         err,
         "snapshot needs more than 10 decoded elements (limits.restore_max_elements)"
+    );
+}
+
+/// `archive` with another checksum for `state.bin`.
+fn with_a_wrong_sum(archive: &[u8]) -> Vec<u8> {
+    let mut tar = Vec::new();
+    flate2::read::GzDecoder::new(archive)
+        .read_to_end(&mut tar)
+        .unwrap();
+    // `snapshot.md` §1: `<64 hex digits>  state.bin`.
+    let line = b"  state.bin\n";
+    let at = tar.windows(line.len()).rposition(|w| w == line).unwrap() - 1;
+    tar[at] = if tar[at] == b'0' { b'1' } else { b'0' };
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar).unwrap();
+    gz.finish().unwrap()
+}
+
+/// A record that no session decodes from; it costs one unit.
+const NO_SESSION: (u8, &[u8]) = (3, &[0x01]);
+
+// req: FSM-3, SNAP-001, ARC-6
+#[test]
+fn errors_keep_their_order() {
+    let kv = kv_rec("k", b"v", "");
+    // `LastIndex` over `Index` 6 or not, a record that does not decode, and one that does.
+    let bin = |last_index| {
+        let mut bin = Vec::new();
+        StateBin::write_header(&mut bin, last_index).unwrap();
+        StateBin::write_record(&mut bin, NO_SESSION.0, NO_SESSION.1);
+        StateBin::write_record(&mut bin, 2, &kv);
+        bin
+    };
+    let pack = |bin: &[u8]| write_archive(Vec::new(), &meta(6), bin, 0).unwrap();
+    let bad_header = [&[0xc1][..], &bin(7)].concat();
+    let size = bin(7).len() as u64;
+    let many = 1 << 22;
+    let cases: [(&str, Vec<u8>, RestoreLimits, Is); 6] = [
+        (
+            "the size before the sum",
+            with_a_wrong_sum(&pack(&bin(7))),
+            limits(size - 1, 1),
+            |e| {
+                matches!(
+                    e,
+                    SnapshotError::TooLarge {
+                        member: "state.bin",
+                        ..
+                    }
+                )
+            },
+        ),
+        (
+            "the sum before the header",
+            with_a_wrong_sum(&pack(&bad_header)),
+            limits(1 << 30, 1),
+            |e| {
+                matches!(
+                    e,
+                    SnapshotError::Archive(ArchiveError::Checksum("state.bin"))
+                )
+            },
+        ),
+        (
+            "the header before the rest",
+            pack(&bad_header),
+            limits(1 << 30, 1),
+            |e| matches!(e, SnapshotError::StateBin(_)),
+        ),
+        (
+            "the index before the budget",
+            pack(&bin(7)),
+            limits(1 << 30, 1),
+            |e| matches!(e, SnapshotError::IndexMismatch { header: 7, meta: 6 }),
+        ),
+        (
+            "the budget before the record",
+            pack(&bin(6)),
+            limits(1 << 30, 1),
+            |e| matches!(e, SnapshotError::Budget { limit: 1 }),
+        ),
+        ("the record", pack(&bin(6)), limits(1 << 30, many), |e| {
+            matches!(e, SnapshotError::Decode { kind: 3, .. })
+        }),
+    ];
+    for (name, archive, limits, is) in cases {
+        let mut fsm = with_one_key(Fsm::new().with_restore_limits(limits));
+        let err = refused(&mut fsm, &archive);
+        assert!(is(&err), "{name}: {err}");
+    }
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn nothing_is_decoded_before_the_budget() {
+    let kv = kv_rec("k", b"v", "");
+    let need = 2 + units(&kiyome_codec::from_slice::<Value>(&kv).unwrap());
+    let archive = archive_of(6, &[(NO_SESSION.0, NO_SESSION.1.to_vec()), (2, kv)]);
+    let prepare = |units| prepare_restore(|| Ok(&archive[..]), limits(1 << 30, units));
+    let err = prepare(need - 1).unwrap_err();
+    assert!(
+        matches!(err, SnapshotError::Budget { limit } if limit == need - 1),
+        "{err}"
+    );
+    let err = prepare(need).unwrap_err();
+    assert!(
+        matches!(err, SnapshotError::Decode { kind: 3, .. }),
+        "{err}"
+    );
+}
+
+// req: FSM-3, SNAP-001, ARC-6
+#[test]
+fn an_archive_is_opened_twice() {
+    // ruling: M5-Q76
+    let good = archive(PHASE1);
+    let opened = Cell::new(0);
+    let prepare = |archive: &[u8], limits, fails_at| {
+        opened.set(0);
+        prepare_restore(
+            || {
+                opened.set(opened.get() + 1);
+                if opened.get() == fails_at {
+                    return Err(io::Error::other("gone"));
+                }
+                Ok(archive)
+            },
+            limits,
+        )
+    };
+    assert_eq!(
+        prepare(&good, NO_RESTORE_LIMITS, 0).unwrap().meta().index,
+        55
+    );
+    assert_eq!(opened.get(), 2);
+    for (bad, limits) in [
+        (&b"not gzip"[..], NO_RESTORE_LIMITS),
+        (&with_a_wrong_sum(&good)[..], NO_RESTORE_LIMITS),
+        (&good[..], limits(1 << 30, 10)),
+    ] {
+        prepare(bad, limits, 0).unwrap_err();
+        assert_eq!(opened.get(), 1);
+    }
+    for at in [1, 2] {
+        let err = prepare(&good, NO_RESTORE_LIMITS, at).unwrap_err();
+        assert_eq!(opened.get(), at);
+        assert!(
+            matches!(&err, SnapshotError::Archive(ArchiveError::Io(e)) if e.to_string() == "gone"),
+            "{err}"
+        );
+    }
+}
+
+// req: FSM-3, ARC-6
+#[test]
+fn a_list_longer_than_its_struct_is_refused() {
+    // Index records (type 16) as `[Key, Value]`, and with a third element.
+    let list = |raw: &[u8]| archive_of(6, &[(16, raw.to_vec())]);
+    let mut fsm = Fsm::new();
+    fsm.restore(&list(b"\x92\xa3kvs\x05")).unwrap();
+    assert_eq!(fsm.snapshot().table_index(Table::Kvs), 5);
+    let err = refused(&mut fsm, &list(b"\x93\xa3kvs\x05\x07"));
+    assert!(
+        matches!(err, SnapshotError::Decode { kind: 16, .. }),
+        "{err}"
     );
 }
