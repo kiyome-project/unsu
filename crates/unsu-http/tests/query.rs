@@ -430,6 +430,12 @@ fn execute_parameters() {
             (&first["Service"]["Tags"], &first["Checks"]),
             (&json!([]), &Value::Null)
         );
+        let check = json!({ "Node": "ext-2", "Address": "192.0.2.52",
+            "Check": { "CheckID": "k", "ServiceID": "web", "Status": "passing" } });
+        register(&host.server, check).await;
+        let a = get(app, &format!("{QUERY}/qn/execute")).await;
+        let checks = &a.json()["Nodes"][0]["Checks"];
+        assert_eq!(checks[0]["ServiceTags"], json!([]), "{checks}");
 
         // http-api.md §9.5
         for (path, cache) in [
