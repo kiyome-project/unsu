@@ -74,6 +74,12 @@ impl Formatter for Numbers {
     }
 }
 
+/// 200 with an empty body (http-api.md §3.1).
+pub(crate) fn no_content() -> Response {
+    let empty = "application/json; charset=utf-8";
+    [(header::CONTENT_TYPE, empty)].into_response()
+}
+
 /// `text` as `text/plain; charset=utf-8`, which axum sets for a string (http-api.md §3.1).
 pub(crate) fn text(status: StatusCode, text: impl Into<String>) -> Response {
     (status, text.into()).into_response()
@@ -340,8 +346,7 @@ fn admit(methods: &[Method], req: &Request) -> Result<Query, Response> {
     if !methods.contains(method) {
         // http-api.md §3.5.
         let mut res = if method == Method::OPTIONS {
-            let empty = "application/json; charset=utf-8";
-            [(header::CONTENT_TYPE, empty)].into_response()
+            no_content()
         } else {
             let problem = format!("method {method} not allowed");
             text(StatusCode::METHOD_NOT_ALLOWED, problem)

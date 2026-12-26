@@ -3,14 +3,9 @@
 //! [`router`] serves the routes of an [`Api`]. The listener puts a [`ConnInfo`] into the
 //! extensions of each request.
 
-#[cfg_attr(not(test), expect(dead_code, reason = "for the write routes of M5b"))]
 mod body;
 mod budget;
 mod conventions;
-#[cfg_attr(
-    not(any(test, fuzzing)),
-    expect(dead_code, reason = "for the write routes of M5b")
-)]
 mod decode;
 mod guard;
 mod params;
@@ -177,7 +172,7 @@ mod tests {
     use unsu_structs::{DirEntry, KVSRequest};
 
     use super::*;
-    use crate::budget::{ALL, room};
+    use crate::budget::{ALL, body_room, room};
     use crate::support::{Cluster, Opts, config, sim};
 
     // req: API-003, WIRE-004
@@ -266,6 +261,47 @@ mod tests {
                 let answer = api.call::<unsu_structs::IndexedDirEntries>(get, conn).await;
                 let (_reply, charge) = answer.unwrap_or_else(|_| panic!());
                 assert_eq!(charge.permit.is_long(), long, "{key}");
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: ARC-6, SEC-003
+    #[test]
+    fn a_write_holds_its_charge_until_the_call_returns() {
+        let mut sim = sim(60);
+        let opts = Opts {
+            no_bootstrap: true,
+            ..Opts::default()
+        };
+        let c = Cluster::start(&mut sim, 1, &opts);
+        sim.client("test", async move {
+            c.started().await?;
+            let app = router(Api::new(c.server(1).unwrap(), config(&c.dir(1), "", "")));
+            let conn = ConnInfo::new("127.0.0.1:40000".parse()?, "127.0.0.1:8500".parse()?);
+            let free = body_room();
+            for path in [
+                "/v1/catalog/register",
+                "/v1/catalog/deregister",
+                "/v1/coordinate/update",
+            ] {
+                let body = format!(r#"{{"Node":"{}"}}"#, "n".repeat(200 << 10));
+                let request = Request::put(path)
+                    .extension(conn)
+                    .header("host", "localhost");
+                let answer = app.clone().oneshot(request.body(Body::from(body)).unwrap());
+                tokio::pin!(answer);
+                // It waits for a leader. ruling: M5-Q60
+                let second = std::time::Duration::from_secs(1);
+                let waited = tokio::time::timeout(second, &mut answer).await;
+                assert!(waited.is_err(), "{path}");
+                assert_eq!(free - body_room(), 201, "{path}");
+                let res = answer.await.unwrap();
+                assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+                let text = axum::body::to_bytes(res.into_body(), 1_024).await?;
+                assert_eq!(text, "No cluster leader", "{path}");
+                assert_eq!(body_room(), free, "{path}");
             }
             Ok(())
         });

@@ -9,7 +9,9 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderValue, Request, Uri, Version, header};
-use common::{Answer, assert_steps, get, on_server, recorded, request, same, same_body, send};
+use common::{
+    Answer, assert_steps, get, on_server, recorded, request, same, same_body, send, send_body,
+};
 use proptest::prelude::*;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
@@ -515,6 +517,13 @@ fn no_token_reaches_the_log() {
             let r = with(r, header::AUTHORIZATION, "Bearer seekrit-3");
             let token = header::HeaderName::from_static("x-consul-token");
             send(&app, with(r, token, "seekrit-4")).await;
+        }
+        for (body, status) in [
+            (r#"{"Node":"n","Address":"x","Token":"seekrit-5"}"#, 200),
+            (r#"{"Node":"n","seekrit-6":1}"#, 400),
+        ] {
+            let path = "/v1/catalog/register?token=seekrit-7";
+            assert_eq!(send_body(&app, "PUT", path, body).await.status, status);
         }
         tracing::trace!("the last line");
         drop(guard);

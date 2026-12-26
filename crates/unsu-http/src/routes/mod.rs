@@ -19,6 +19,7 @@ use crate::read::query_options;
 use crate::{Api, ConnInfo};
 
 const GET: &[Method] = &[Method::GET];
+const PUT: &[Method] = &[Method::PUT];
 
 /// What the handler of a read takes, as its one argument.
 type Args = (
@@ -29,8 +30,9 @@ type Args = (
     Uri,
 );
 
-/// What the handler of a write takes, as its one argument.
-#[cfg_attr(not(test), expect(dead_code, reason = "for the write routes of M5b"))]
+/// What the handler of a write takes, as its one argument. It keeps the bytes of its body until the
+/// call has returned: what it decoded from them is as large, and only they are charged (ruling
+/// M5-Q60).
 pub(super) type WriteArgs = (
     State<Api>,
     Extension<ConnInfo>,
@@ -48,6 +50,13 @@ pub(crate) fn router() -> Router<Api> {
         .merge(kv::router())
         .merge(session::router())
         .merge(coordinate::router())
+}
+
+/// Puts `given`, from beside the body, in place of what the body says, unless it is empty.
+fn overrule(field: &mut String, given: String) {
+    if !given.is_empty() {
+        *field = given;
+    }
 }
 
 /// `X-Cache` for `?cached`, on the routes that send it; an error has none (http-api.md §9.5).

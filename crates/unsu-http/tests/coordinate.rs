@@ -1,10 +1,12 @@
-//! The coordinate reads (http-api.md §7.1; server.md §5.6).
+//! The coordinate routes (http-api.md §7.1; server.md §5.6); what their write shares with those of
+//! the catalog is in `catalog.rs`.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)] // test-only crate
 
 mod common;
 
 use common::{
-    Host, assert_steps, get, on_host, on_server, recorded, register, register_recorded, support,
+    Host, assert_steps, get, on_host, on_server, recorded, register, register_recorded, send_body,
+    support,
 };
 use serde_json::{Value, json};
 use unsu_structs::Coordinate;
@@ -45,6 +47,70 @@ fn recorded_coordinate_reads_match() {
             "datacenters-put",
         ];
         assert_steps(&host.app, "coordinate", &steps).await;
+    });
+}
+
+// req: API-001, API-002, API-003, CAT-003
+#[test]
+fn coordinate_writes_answer_as_recorded() {
+    on_host("", async |host| {
+        let steps = [
+            "register-ext1",
+            "update-ext1",
+            "update-ghost",
+            "node-ext1",
+            "update-ext1-again",
+            "node-ext1-replaced",
+            "node-ghost",
+            "update-short-vec",
+            "update-bad-json",
+            "update-bad-type",
+            "update-empty-body",
+            "update-dc-unknown",
+            "update-post",
+            "node-ext1-stale",
+        ];
+        assert_steps(&host.app, "coordinate", &steps).await;
+        // http-api.md §7.1
+        let a = get(&host.app, "/v1/coordinate/update").await;
+        assert_eq!(
+            (a.status.as_u16(), a.header("allow")),
+            (405, Some("OPTIONS,PUT"))
+        );
+    });
+}
+
+// req: API-003
+#[test]
+fn the_query_names_the_datacenter_before_the_body() {
+    on_server("", async |app| {
+        let update = async |query: &str, dc: &str| {
+            let mut body = recorded("coordinate", "update-ghost").body;
+            body["Datacenter"] = dc.into();
+            let path = format!("/v1/coordinate/update{query}");
+            let a = send_body(&app, "PUT", &path, body.to_string()).await;
+            (a.status.as_u16(), a.text().to_owned())
+        };
+        // http-api.md §9.14
+        for (query, dc, status) in [
+            ("?dc=nope", "", 500),
+            ("?dc=nope", "unsu-ref", 500),
+            ("", "nope", 500),
+            ("?dc=", "nope", 500),
+            ("?dc=unsu-ref", "nope", 200),
+            ("", "unsu-ref", 200),
+        ] {
+            let text = if status == 200 {
+                ""
+            } else {
+                "No path to datacenter"
+            };
+            assert_eq!(
+                update(query, dc).await,
+                (status, text.into()),
+                "{query} {dc}"
+            );
+        }
     });
 }
 

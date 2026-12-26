@@ -71,6 +71,8 @@ pub(crate) struct Shape {
     pub ignored: &'static [(&'static str, &'static str)],
     /// Whether unknown keys of the root are ignored (session create).
     pub is_lenient: bool,
+    /// Whether the text for an unknown `Namespace` says more (§9.14, §9.20).
+    pub explains_namespace: bool,
 }
 
 impl Shape {
@@ -82,6 +84,7 @@ impl Shape {
             is_alias: false,
             ignored: &[],
             is_lenient: false,
+            explains_namespace: false,
         }
     }
 
@@ -788,8 +791,13 @@ fn known(
             if is_lenient || shape.ignored.iter().any(is_ignored) {
                 continue;
             }
+            let end = if shape.explains_namespace && sent == "Namespace" {
+                " - Namespaces are a Consul Enterprise feature"
+            } else {
+                ""
+            };
             let sent = kiyome_gotypes::quote(&cut(sent));
-            known.push(refuse(format!("json: unknown field {sent}")));
+            known.push(refuse(format!("json: unknown field {sent}{end}")));
             break;
         };
         let new = Member {
@@ -998,10 +1006,13 @@ mod tests {
     use super::*;
     use crate::budget::Charge;
 
-    const R: Shape = Shape::new("structs.RegisterRequest");
+    const R: Shape = Shape {
+        explains_namespace: true,
+        ..Shape::new("structs.RegisterRequest")
+    };
     const API: Shape = Shape {
         package: Package::Api,
-        ..R
+        ..Shape::new("structs.RegisterRequest")
     };
     const DEREGISTER: Shape = Shape {
         is_alias: true,
@@ -1234,9 +1245,7 @@ mod tests {
                 let got = service(&sent);
                 if let Some(recorded) = answer.strip_prefix("400 ") {
                     let recorded = recorded.strip_prefix(R.prefix).unwrap();
-                    // The tail comes with the route.
-                    let end = " - Namespaces are a Consul Enterprise feature";
-                    let mut recorded = recorded.trim_end_matches(end).to_owned();
+                    let mut recorded = recorded.to_owned();
                     if path.ends_with("/Checks/0") {
                         recorded = recorded.replace(".Check.", ".Checks.");
                     }
