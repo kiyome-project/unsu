@@ -18,6 +18,8 @@
 //!   (§9.20). Only the arguments of a check may come twice.
 //! - The `AI` of a sidecar is shown with all its keys; Consul leaves out the empty ones (§9.20, log
 //!   `w15`).
+//! - `Ports`, `AI` and `Connect` of a service in a transaction are kept, and checked as those of a
+//!   registration; Consul drops them without a word (M5-Q55, §9.21).
 //! - An error text repeats at most 1 KiB of what was sent; Consul repeats all of it (M5-Q62,
 //!   §9.14).
 
@@ -73,6 +75,8 @@ pub(crate) struct Shape {
     pub is_lenient: bool,
     /// Whether the text for an unknown `Namespace` says more (§9.14, §9.20).
     pub explains_namespace: bool,
+    /// Keys that the route takes and drops: the struct and the key (§9.21).
+    pub ignored: &'static [(&'static str, &'static str)],
 }
 
 impl Shape {
@@ -84,6 +88,7 @@ impl Shape {
             is_alias: false,
             is_lenient: false,
             explains_namespace: false,
+            ignored: &[],
         }
     }
 
@@ -308,12 +313,17 @@ impl Spelling {
 }
 
 impl Shape {
+    /// Whether every value of `field` is read, one that does not count too (§9.21).
+    fn is_api_duration(&self, owner: &str, field: &str) -> bool {
+        self.package == Package::Api && owner == DEFINITION && DURATIONS.contains(&field)
+    }
+
     fn go_type(&self, owner: &str, field: &str) -> Option<&'static str> {
         let row = GO_TYPES.iter().find(|row| (row.0, row.1) == (owner, field));
         let go = row.map(|row| row.2)?;
         match self.package {
             Package::Api if field == "Definition" => Some(API_DEFINITION),
-            Package::Api if go.contains("types.") => None,
+            Package::Api if go.contains("types.") || field == "SidecarService" => None,
             _ => Some(go),
         }
     }
@@ -324,6 +334,9 @@ impl Shape {
             ("CoordinateCoordinate", _) => "Coordinate",
             ("NodeService", Package::Api) => "AgentService",
             ("Weights", Package::Api) => "AgentWeights",
+            ("AI", Package::Api) => "AgentServiceAI",
+            ("ServiceConnect", Package::Api) => "AgentServiceConnect",
+            ("ServiceDefinition", Package::Api) => "AgentServiceRegistration",
             _ => name,
         }
     }
@@ -394,6 +407,50 @@ pub(crate) fn duration(sent: String) -> Result<i64, String> {
     })
 }
 
+/// The bytes of `text`, the standard base64 with padding and line breaks anywhere, or the byte
+/// where it stops being that (http-api.md §9.21).
+fn base64(text: &str) -> Result<Vec<u8>, usize> {
+    let bytes = text.bytes().enumerate();
+    let mut rest = bytes.filter(|(_, b)| !matches!(b, b'\r' | b'\n'));
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    loop {
+        let (mut group, mut begin) = (0, 0);
+        for place in 0..4 {
+            let Some((at, byte)) = rest.next() else {
+                return if place == 0 { Ok(out) } else { Err(begin) };
+            };
+            if place == 0 {
+                begin = at;
+            }
+            let bits = match byte {
+                b'A'..=b'Z' => byte - b'A',
+                b'a'..=b'z' => byte - b'a' + 26,
+                b'0'..=b'9' => byte - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                b'=' if place > 1 => {
+                    if place == 2 {
+                        match rest.next() {
+                            Some((_, b'=')) => {}
+                            Some((at, _)) => return Err(at - 1),
+                            None => return Err(text.len()),
+                        }
+                    }
+                    if let Some((at, _)) = rest.next() {
+                        return Err(at);
+                    }
+                    let group: u32 = group << (6 * (4 - place));
+                    out.extend(group.to_be_bytes().into_iter().skip(1).take(place - 1));
+                    return Ok(out);
+                }
+                _ => return Err(at),
+            };
+            group = group << 6 | u32::from(bits);
+        }
+        out.extend(group.to_be_bytes().into_iter().skip(1));
+    }
+}
+
 /// A text for the client.
 #[derive(Debug)]
 struct Error(String);
@@ -424,7 +481,7 @@ impl<'a> Word<'a> {
     /// `key` of the struct at `path`.
     fn new(path: Option<&'a Word<'a>>, key: Spelling) -> Self {
         // A second spelling stands beside the `Alias` (§9.19).
-        let alias = path.filter(|_| key.rank > 0);
+        let alias = path.filter(|word| key.rank > 0 && word.text == "Alias");
         Self {
             before: alias.map_or(path, |alias| alias.before),
             text: key.word,
@@ -503,7 +560,11 @@ impl At<'_> {
     fn wrong(&self, kind: Option<&str>, go: &str) -> Error {
         let mut go = self.go.unwrap_or(go).to_owned();
         if self.shape.package == Package::Api {
-            go = go.replace("structs.", "api.");
+            go = if go == AI {
+                "api.AgentServiceAI".to_owned()
+            } else {
+                go.replace("structs.", "api.")
+            };
         }
         Error(match kind {
             None => go,
@@ -630,6 +691,13 @@ impl De<'_> {
             Some(Node::Null) => Ok(String::new()),
             Some(Node::String(text)) => Ok(text),
             other => Err(self.at.wrong(kind(other.as_ref()), "string")),
+        }
+    }
+
+    fn base64_text(self) -> Result<String, Error> {
+        match self.node {
+            Some(Node::Null | Node::String(_)) => self.string(),
+            other => Err(self.at.wrong(kind(other.as_ref()), "[]uint8")),
         }
     }
 
@@ -799,13 +867,16 @@ impl<'de> Deserializer<'de> for De<'_> {
         visitor: V,
     ) -> Result<V::Value, Error> {
         let shape = self.at.shape;
-        let go = || match name {
-            "CoordinateCoordinate" => "coordinate.Coordinate".to_owned(),
+        let go_name = shape.go_name(name);
+        // In package `api` some have a name, and then no key is ignored in them (§9.19, §9.21).
+        let is_one_of = |list: &[&str]| list.contains(&name) && go_name == name;
+        let go = || match go_name {
+            "Coordinate" => "coordinate.Coordinate".to_owned(),
             "CheckType" => CHECK_TYPE.to_owned(),
             "ConnectProxyConfig" => PROXY.to_owned(),
             "ServiceConnect" => CONNECT.to_owned(),
             "AIMCPServer" => MCP_SERVER.to_owned(),
-            _ => format!("structs.{}", shape.go_name(name)),
+            _ => format!("structs.{go_name}"),
         };
         self.at.refuse_later(|| Some(go()));
         let members = match self.node {
@@ -835,13 +906,13 @@ impl<'de> Deserializer<'de> for De<'_> {
         at.structs += 1;
         if is_root && shape.is_alias {
             at.path = Some(&alias);
-        } else if NAMELESS.contains(&name) {
+        } else if is_one_of(NAMELESS) {
             at.path = Some(&alias);
             at.is_frozen = true;
         } else if !at.is_frozen {
-            at.first = shape.go_name(name);
+            at.first = go_name;
         }
-        let is_lenient = LENIENT.contains(&name) || is_root && shape.is_lenient;
+        let is_lenient = is_one_of(LENIENT) || is_root && shape.is_lenient;
         visitor.visit_map(Fields {
             members: Cell::new(known(shape, name, fields, is_lenient, members).into()),
             value: None,
@@ -851,15 +922,20 @@ impl<'de> Deserializer<'de> for De<'_> {
     }
 
     /// What a type that reads base64 asks for.
+    #[expect(
+        clippy::redundant_closure_for_method_calls,
+        reason = "`De::base64_text` alone is of one lifetime"
+    )]
     fn deserialize_bytes<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_string(self.counted(|de| match de.node {
-            Some(Node::Null | Node::String(_)) => de.string(),
-            other => Err(de.at.wrong(kind(other.as_ref()), "[]uint8")),
-        })?)
+        visitor.visit_string(self.counted(|de| de.base64_text())?)
     }
 
+    /// The bytes themselves, with the errors of Go's base64.
     fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        self.deserialize_bytes(visitor)
+        visitor.visit_byte_buf(self.counted(|de| {
+            base64(&de.base64_text()?)
+                .map_err(|at| Error(format!("illegal base64 data at input byte {at}")))
+        })?)
     }
 
     serde::forward_to_deserialize_any! {
@@ -921,6 +997,10 @@ fn known(
     // Of each field the first member, and the last of each spelling by its rank.
     let mut places: BTreeMap<&str, (usize, BTreeMap<usize, usize>)> = BTreeMap::new();
     for (sent, node) in members {
+        let is_ignored = |row: &(&str, &str)| row.0 == owner && same(&sent, row.1);
+        if shape.ignored.iter().any(is_ignored) {
+            continue;
+        }
         let Some(key) = shape.spelling(owner, fields, &sent) else {
             if is_lenient {
                 continue;
@@ -935,6 +1015,16 @@ fn known(
             known.push(Member::new(Err(Error(problem)), Node::Null));
             break;
         };
+        // http-api.md §9.21; `TTL` is none of the three.
+        if node == Node::Null
+            && key.rank == 0
+            && key.field != "TTL"
+            && shape.is_api_duration(owner, key.field)
+        {
+            let problem = "strconv.ParseFloat: parsing \"null\": invalid syntax";
+            known.push(Member::new(Err(Error(problem.to_owned())), node));
+            break;
+        }
         // http-api.md §9.14: as if absent, but for what came before.
         if node == Node::Null {
             let last = places
@@ -967,7 +1057,12 @@ fn known(
                 }
             })
         };
-        let counts = last.into_values().min_by_key(|&i| is_empty(i));
+        let mut last: Vec<_> = last.into_values().collect();
+        if shape.is_api_duration(owner, field) {
+            // The one with `Duration` comes first (§9.21).
+            last.reverse();
+        }
+        let counts = last.into_iter().min_by_key(|&i| is_empty(i));
         let counts = counts.unwrap_or(first);
         let is_reset = known.get(counts).is_some_and(|member| member.is_reset);
         if let Some(member) = known.get_mut(first) {
@@ -1011,6 +1106,15 @@ impl<'de> MapAccess<'de> for Fields<'_> {
             if !member.is_later {
                 self.value = Some((key, member.is_reset, member.node));
                 return seed.deserialize(key.field.into_deserializer()).map(Some);
+            }
+            if self.at.shape.is_api_duration(self.owner, key.field) {
+                let (node, at) = (Some(member.node), self.at);
+                let path = Some(&Word::new(at.path, key));
+                De {
+                    node,
+                    at: At { path, ..at },
+                }
+                .duration()?;
             }
         }
         Ok(None)
@@ -1202,6 +1306,12 @@ mod tests {
     fn unknown(key: &str) -> String {
         format!("json: unknown field \"{key}\"")
     }
+
+    /// Some of what `PUT /v1/txn` ignores.
+    const TXN: Shape = Shape {
+        ignored: &[("NodeService", "Namespace"), ("NodeService", "ContentHash")],
+        ..API
+    };
 
     /// A line of `w2-1.txt` as its body.
     fn sent(what: &str) -> String {
@@ -1654,9 +1764,41 @@ mod tests {
                 "number",
                 "HealthCheck.Check.Definition.Alias.HTTP of type string",
             ),
+            // Log `w17`
+            (
+                r#"{"Service":{"AI":5}}"#,
+                "number",
+                "AgentService.Service.AI of type api.AgentServiceAI",
+            ),
+            (
+                r#"{"Service":{"Ports":5}}"#,
+                "number",
+                "AgentService.Service.Ports of type api.ServicePorts",
+            ),
+            (
+                r#"{"Service":{"Connect":5}}"#,
+                "number",
+                "AgentService.Service.Connect of type api.AgentServiceConnect",
+            ),
+            (
+                r#"{"Service":{"Connect":{"SidecarService":5}}}"#,
+                "number",
+                "AgentServiceConnect.Service.Connect.SidecarService of type \
+                 api.AgentServiceRegistration",
+            ),
         ] {
             let text = format!("json: cannot unmarshal {kind} into Go struct field {field}");
             assert_eq!(read::<RegisterRequest>(sent, &API).unwrap_err(), text);
+        }
+        for sent in [
+            r#"{"AI":{"Nope":1}}"#,
+            r#"{"Ports":[{"Nope":1}]}"#,
+            r#"{"Connect":{"Nope":1}}"#,
+            r#"{"Connect":{"SidecarService":{"Nope":1}}}"#,
+        ] {
+            let sent = format!(r#"{{"Service":{sent}}}"#);
+            let got = read::<RegisterRequest>(&sent, &API).unwrap_err();
+            assert_eq!(got, unknown("Nope"), "{sent}");
         }
         // An item of a body that is a list.
         let list = Shape::new("structs.Weights");
@@ -1838,6 +1980,17 @@ mod tests {
         assert_eq!(got.unwrap_err(), unknown("Nope"));
         let sent = r#"{"Nope":5,"Datacenter":"x","Name":"s"}"#;
         assert_eq!(read::<Session>(sent, &SESSION).unwrap().name, "s");
+        for sent in [
+            r#"{"Namespace":"x","Service":"s"}"#,
+            r#"{"namespace":null,"contenthash":{},"Service":"s"}"#,
+        ] {
+            let sent = format!(r#"{{"Service":{sent}}}"#);
+            let got = read::<RegisterRequest>(&sent, &TXN).unwrap();
+            assert_eq!(got.service.unwrap().service, "s", "{sent}");
+            assert!(r(&sent).is_err(), "{sent}");
+        }
+        let got = read::<RegisterRequest>(r#"{"Namespace":"x"}"#, &TXN);
+        assert_eq!(got.unwrap_err(), unknown("Namespace"));
         let sent = r#"{"ServiceChecks":[{"Nope":5,"id":"c"}]}"#;
         let checks = read::<Session>(sent, &SESSION).unwrap().service_checks;
         assert_eq!(checks.unwrap()[0].id, "c");
@@ -2141,11 +2294,11 @@ mod tests {
             ("10000000000", 10_000_000_000),
             (r#""-1s""#, -1_000_000_000),
             ("1.5", 1),
-            ("null", 0),
         ] {
             assert_eq!(all(sent, &R).unwrap(), nanos, "{sent}");
             assert_eq!(all(sent, &API).unwrap(), nanos, "{sent}");
         }
+        assert_eq!(all("null", &R).unwrap(), 0);
         for sent in ["true", "[]", "{}"] {
             assert_eq!(all(sent, &R).unwrap(), 0, "{sent}");
             let text = format!("strconv.ParseFloat: parsing \"{sent}\": invalid syntax");
@@ -2155,21 +2308,6 @@ mod tests {
             let text = format!("time: invalid duration {sent}");
             assert_eq!(all(sent, &R).unwrap_err(), text);
             assert_eq!(all(sent, &API).unwrap_err(), text);
-        }
-        // http-api.md §9.21
-        for (sent, nanos) in [
-            (r#"{"IntervalDuration":5}"#, 5),
-            (r#"{"IntervalDuration":5,"Interval":6}"#, 6),
-            (r#"{"Interval":6,"IntervalDuration":5}"#, 6),
-            (r#"{"TTLDuration":5}"#, 0),
-        ] {
-            assert_eq!(
-                definition(sent, &API).unwrap(),
-                HealthCheckDefinition {
-                    interval: nanos,
-                    ..HealthCheckDefinition::default()
-                }
-            );
         }
         // In a sidecar's check the other whole numbers are none.
         let check = |sent: &str| {
@@ -2185,6 +2323,55 @@ mod tests {
                 .unwrap_err()
                 .ends_with(" of type int")
         );
+    }
+
+    // req: API-003
+    #[test]
+    fn two_spellings_of_a_duration_in_a_transaction() {
+        // http-api.md §9.21
+        let log = include_str!("../../../fixtures/api/server-agent/logs/w20-1.txt");
+        let section = log.split("\n== ").find(|s| s.starts_with("3. ")).unwrap();
+        let (mut stored, mut refused) = (0, 0);
+        for line in section.lines().skip(1) {
+            let (sent, answer) = line.split_once("}: ").unwrap();
+            let sent = format!("{}}}", sent.trim_start());
+            let got = definition(&sent, &API);
+            if let Some(text) = answer.strip_prefix("400 'Failed to parse body: ") {
+                assert_eq!(got.unwrap_err(), text.trim_end_matches('\''), "{sent}");
+                refused += 1;
+            } else {
+                let nanos = answer.rsplit(' ').next().unwrap().parse().unwrap();
+                let mut want = HealthCheckDefinition::default();
+                *if sent.contains("\"Interval") {
+                    &mut want.interval
+                } else if sent.contains("\"Timeout") {
+                    &mut want.timeout
+                } else {
+                    &mut want.deregister_critical_service_after
+                } = nanos;
+                assert_eq!(got.unwrap(), want, "{sent}");
+                stored += 1;
+            }
+        }
+        assert_eq!((stored, refused), (54, 30));
+        for (sent, nanos) in [
+            (r#"{"TTLDuration":5}"#, 0),
+            // Not recorded: as §9.14 has it for other keys.
+            (
+                r#"{"Interval":6,"IntervalDuration":5,"IntervalDuration":null}"#,
+                6,
+            ),
+            (r#"{"IntervalDuration":5,"IntervalDuration":7}"#, 7),
+        ] {
+            assert_eq!(definition(sent, &API).unwrap().interval, nanos, "{sent}");
+        }
+        for sent in [
+            r#"{"Interval":"x","Interval":"1s"}"#,
+            r#"{"IntervalDuration":"x","Interval":"1s","IntervalDuration":"y"}"#,
+        ] {
+            let got = definition(sent, &API).unwrap_err();
+            assert_eq!(got, r#"time: invalid duration "x""#, "{sent}");
+        }
     }
 
     // req: API-003
@@ -2269,6 +2456,42 @@ mod tests {
         assert_eq!(get("5").unwrap_err(), text);
         let list = read::<Vec<Bytes>>(r#"[null,"dg=="]"#, &shape).unwrap();
         assert_eq!(list, [Bytes(vec![]), Bytes(b"v".to_vec())]);
+    }
+
+    // req: API-003, TXN-001
+    #[test]
+    fn base64_is_read_as_recorded() {
+        // http-api.md §9.21, log `w8`
+        let log = include_str!("../../../fixtures/api/server-agent/logs/w8-1.txt");
+        let text = |s: &str| {
+            s.replace("\\n", "\n")
+                .replace("\\r", "\r")
+                .replace("\\x00", "\0")
+        };
+        let (mut good, mut bad) = (0, 0);
+        for line in log.lines().skip(1) {
+            let (sent, answer) = line.trim_start().split_once("': ").unwrap();
+            let sent = text(&sent[1..]);
+            let got = base64(&sent);
+            if let Some(stored) = answer.strip_prefix("200 stored b'") {
+                let mut stored = text(stored.trim_end_matches('\'')).into_bytes();
+                if stored == br"\xfb\xff" {
+                    stored = vec![0xfb, 0xff];
+                }
+                assert_eq!(got, Ok(stored), "{sent:?}");
+                good += 1;
+            } else {
+                let (_, at) = answer.rsplit_once("at input byte ").unwrap();
+                let at = at.trim_end_matches('\'').parse().unwrap();
+                assert_eq!(got, Err(at), "{sent:?}");
+                bad += 1;
+            }
+        }
+        assert_eq!((good, bad), (10, 28));
+        assert_eq!(base64(""), Ok(vec![]));
+        let all = (0..=255).collect::<Vec<u8>>();
+        let shown = serde_json::to_value(Bytes(all.clone())).unwrap();
+        assert_eq!(base64(shown.as_str().unwrap()), Ok(all));
     }
 
     // req: API-003
