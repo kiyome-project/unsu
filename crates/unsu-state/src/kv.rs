@@ -142,8 +142,8 @@ fn entry(req: &DirEntry, session: String, lock_index: u64) -> DirEntry {
 impl Write<'_> {
     /// Applies a `KVS.Apply` (`http-api.md` §4.5, `rpc.md` §5.1) by `Op`:
     ///
-    /// - `set` writes the value and flags, keeping the key's lock but not its
-    ///   count: `LockIndex` becomes 0 (`http-api.md` §9.24);
+    /// - `set` writes the value, the flags and the `LockIndex` it carries, 0
+    ///   over HTTP, and keeps the key's lock (`http-api.md` §9.24);
     /// - `cas` does so only if `ModifyIndex` is the key's (0: the key is
     ///   absent);
     /// - `delete` removes the key and leaves a tombstone; `delete-cas` only
@@ -179,9 +179,7 @@ impl Write<'_> {
             .map_or((String::new(), 0), |o| (o.session.clone(), o.lock_index));
         match req.op.as_str() {
             "cas" | "delete-cas" if e.modify_index != current => return Ok(false),
-            // ruling: a `cas` is a plain write too, and so is one of a free key that was held
-            // before; §9.24 shows only the `set` of a held one.
-            "set" | "cas" => self.put_kv(entry(e, session, 0), old.as_deref()),
+            "set" | "cas" => self.put_kv(entry(e, session, e.lock_index), old.as_deref()),
             "delete" | "delete-cas" => {
                 if self.remove_kv(&e.key) {
                     self.tombstone(&e.key);

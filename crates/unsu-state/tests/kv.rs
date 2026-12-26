@@ -15,6 +15,7 @@ use unsu_state::{
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     DirEntry, HealthCheck, KVSRequest, RegisterRequest, Session, SessionRequest, TombstoneRequest,
+    TxnKVOp, TxnOp, TxnRequest,
 };
 
 /// Applies `f` in one write at `index` and commits it.
@@ -406,8 +407,7 @@ fn acquire_sets_session_and_lock_index() {
     assert_eq!(snap.kv_get("lock/x").0.unwrap().session, "s1");
     assert_eq!(value(&snap, "lock/x").unwrap(), "held2");
 
-    // http-api.md §9.24: a plain set keeps the lock and resets its count; so does a CAS, which no
-    // log shows.
+    // http-api.md §9.24: a plain set keeps the lock and resets its count; so does a CAS.
     let snap = set(&mut store, 12, "lock/x", "plain");
     let e = snap.kv_get("lock/x").0.unwrap();
     assert_eq!((e.session.as_str(), e.lock_index), ("s1", 0));
@@ -467,6 +467,165 @@ fn release_clears_session_keeps_lock_index() {
     assert_eq!(snap.kv_list("lock/").1, 14);
     assert!(watch_key("lock/x").changed_after(&snap, 13));
     assert!(snap.session("s1").is_none());
+}
+
+/// The key `k` in a new store, locked `n` times by `s1` and then held, or released if not `held`.
+fn locked(n: u64, held: bool, behavior: &str) -> Store {
+    let mut store = Store::new();
+    node(&mut store, 1);
+    for (index, id) in [(2, "s1"), (3, "s2")] {
+        let create = SessionRequest {
+            op: "create".into(),
+            session: Session {
+                id: id.into(),
+                node: "n1".into(),
+                behavior: behavior.into(),
+                ..Session::default()
+            },
+            ..SessionRequest::default()
+        };
+        apply(&mut store, index, |w| w.session_apply(&create)).unwrap();
+    }
+    for i in 0..n {
+        assert!(kv(&mut store, 4 + 2 * i, &lock("lock", "k", "v", "s1")).0);
+        if i + 1 < n || !held {
+            assert!(kv(&mut store, 5 + 2 * i, &lock("unlock", "k", "v", "s1")).0);
+        }
+    }
+    store
+}
+
+/// Applies `r` at `index` by itself, or in a transaction; whether it was carried out.
+fn send(store: &mut Store, index: u64, r: &KVSRequest, in_txn: bool) -> bool {
+    if !in_txn {
+        return kv(store, index, r).0;
+    }
+    let op = TxnOp {
+        kv: Some(Box::new(TxnKVOp {
+            verb: r.op.clone(),
+            dir_ent: r.dir_ent.clone(),
+        })),
+        ..TxnOp::default()
+    };
+    let request = TxnRequest {
+        ops: Some(vec![op]),
+        ..TxnRequest::default()
+    };
+    let mut w = write(store, index).unwrap();
+    let done = w.txn(&request).is_ok();
+    if done {
+        w.commit();
+    }
+    done
+}
+
+/// `LockIndex` and `Session` of the key `k`.
+fn lock_of(store: &Store) -> (u64, String) {
+    let e = store.snapshot().kv_get("k").0.unwrap();
+    (e.lock_index, e.session.clone())
+}
+
+// req: KV-001, TXN-001
+#[test]
+fn a_write_stores_the_lock_index_it_carries() {
+    // http-api.md §9.24, `w18`: what is written, whether it is, `LockIndex` then and after the next
+    // acquire by the holder, or by `s2` of a free key.
+    for in_txn in [false, true] {
+        for (n, held, sent) in [1, 2]
+            .into_iter()
+            .flat_map(|n| [(n, true), (n, false)])
+            .flat_map(|(n, held)| [(n, held, 0), (n, held, 7)])
+        {
+            let taken = |i| if held { i } else { i + 1 };
+            for (op, session, want) in [
+                ("set", "", Some((sent, taken(sent)))),
+                // Neither locks nor unlocks, nor has to be the holder.
+                ("set", "s1", Some((sent, taken(sent)))),
+                ("cas", "s2", Some((sent, taken(sent)))),
+                ("stale cas", "", None),
+                ("lock", "s1", Some((taken(n), taken(n)))),
+                ("unlock", "s1", held.then_some((n, n + 1))),
+                ("unlock", "s2", None),
+            ] {
+                let what = format!("{op} {session:?}, {n}, {held}, {sent}, {in_txn}");
+                let mut store = locked(n, held, "release");
+                let before = store.snapshot().kv_get("k").0.unwrap();
+                let mut r = lock(op.trim_start_matches("stale "), "k", "w", session);
+                r.dir_ent.lock_index = sent;
+                r.dir_ent.create_index = 7;
+                r.dir_ent.modify_index = match op {
+                    "stale cas" => 1,
+                    _ => before.modify_index,
+                };
+                assert_eq!(send(&mut store, 20, &r, in_txn), want.is_some(), "{what}");
+                let after = store.snapshot().kv_get("k").0.unwrap();
+                if want.is_none() {
+                    assert_eq!(after, before, "{what}");
+                }
+                let (now, next) = want.unwrap_or((n, taken(n)));
+                assert_eq!(after.lock_index, now, "{what}");
+                assert_eq!(after.create_index, before.create_index, "{what}");
+                let still_held = match op {
+                    "lock" => true,
+                    "unlock" if want.is_some() => false,
+                    _ => held,
+                };
+                assert_eq!(after.session == "s1", still_held, "{what}");
+                let holder = if still_held { "s1" } else { "s2" };
+                assert!(send(
+                    &mut store,
+                    21,
+                    &lock("lock", "k", "x", holder),
+                    in_txn
+                ));
+                assert_eq!(lock_of(&store), (next, holder.into()), "{what}");
+            }
+        }
+    }
+}
+
+// req: KV-001, TXN-001
+#[test]
+fn a_destroyed_session_leaves_the_lock_index() {
+    // http-api.md §9.24, `w18`: `LockIndex` before the destroy, after it, and after the next
+    // acquire by `s2`; `None` is no key.
+    for in_txn in [false, true] {
+        for n in [1, 2] {
+            for (behavior, held, plain, then, next) in [
+                ("release", true, false, Some(n), n + 1),
+                ("release", true, true, Some(0), 1),
+                ("release", false, false, Some(n), n + 1),
+                ("delete", true, false, None, 1),
+                ("delete", true, true, None, 1),
+                ("delete", false, false, Some(n), n + 1),
+            ] {
+                let what = format!("{behavior}, {n}, {held}, {plain}, {in_txn}");
+                let mut store = locked(n, held, behavior);
+                if plain {
+                    assert!(send(&mut store, 20, &req("set", "k", Some("w")), in_txn));
+                }
+                let before = store.snapshot().kv_get("k").0.unwrap();
+                apply(&mut store, 21, |w| w.session_apply(&destroy("s1"))).unwrap();
+                let after = store.snapshot().kv_get("k").0;
+                assert_eq!(after.as_ref().map(|e| e.lock_index), then, "{what}");
+                if let Some(after) = after {
+                    assert_eq!(after.session, "", "{what}");
+                    assert_eq!(after.value, before.value, "{what}");
+                    let moved = if held { 21 } else { before.modify_index };
+                    assert_eq!(after.modify_index, moved, "{what}");
+                }
+                // A plain write in between resets the count.
+                let mut reset = locked(n, held, behavior);
+                apply(&mut reset, 21, |w| w.session_apply(&destroy("s1"))).unwrap();
+                assert!(send(&mut reset, 22, &req("set", "k", Some("w")), in_txn));
+                assert_eq!(lock_of(&reset), (0, String::new()), "{what}");
+                for (mut store, next) in [(store, next), (reset, 1)] {
+                    assert!(send(&mut store, 23, &lock("lock", "k", "x", "s2"), in_txn));
+                    assert_eq!(lock_of(&store), (next, "s2".into()), "{what}");
+                }
+            }
+        }
+    }
 }
 
 // req: KV-001
