@@ -164,12 +164,66 @@ fn one_txn_copies_64_mib_into_checks() {
     let err = run(&mut store, 2, ops).err().unwrap();
     let text = "the checks would copy more than 67108864 bytes of service names and tags, \
                 register fewer at once";
-    assert_eq!(what(&err), [(64, text), (65, text)]);
+    let mut want: Vec<_> = (31..64).map(|i| (i, TOO_LARGE)).collect();
+    want.extend([(64, text), (65, text), (66, TOO_LARGE)]);
+    assert_eq!(what(&err), want);
     let after = store.snapshot();
     assert!(**after == **before && after.index() == before.index());
 
-    let (results, _) = run(&mut store, 2, checks(64)).unwrap();
-    assert_eq!(results.len(), 64);
+    // ruling: M5-Q64: the answer holds as many copies.
+    let (results, _) = run(&mut store, 2, checks(31)).unwrap();
+    assert_eq!(results.len(), 31);
+}
+
+/// The refusal of ruling M5-Q64.
+const TOO_LARGE: &str =
+    "the answer to the transaction would take more than 33554432 bytes, ask for less at once";
+
+// req: TXN-001, ARC-6
+#[test]
+fn the_results_of_a_txn_are_limited() {
+    // ruling: M5-Q64
+    const MIB: usize = 1 << 20;
+    let mut store = Store::new();
+    let mut large = check("set", "n", "large", "");
+    large.check.as_mut().unwrap().check.output = "x".repeat(MIB);
+    let mut many = check("set", "n", "many", "");
+    many.check.as_mut().unwrap().check.service_tags = Some(vec![String::new(); 60_000]);
+    let value = "v".repeat(MIB);
+    let mut ops = vec![node("set", "n"), large, many];
+    ops.extend((0..31).map(|i| kv("set", &format!("k/{i}"), Some(&value), 0)));
+    run(&mut store, 1, ops).unwrap();
+    let get = |id: &str| check("get", "n", id, "");
+    // What still fits, and one more. An element counts 64 bytes.
+    let tree = kv("get-tree", "k/", None, 0);
+    for (fits, more, results) in [
+        (vec![get("large"); 31], get("large"), 31),
+        (vec![get("many"); 8], get("many"), 8),
+        (vec![tree.clone()], tree.clone(), 31),
+        (vec![tree], kv("get", "k/0", None, 0), 31),
+    ] {
+        let last = i64::try_from(fits.len()).unwrap();
+        let index = store.snapshot().index();
+        let mut over = fits.clone();
+        over.extend([more, get("none"), kv("set", "new", None, 0)]);
+        let err = run(&mut store, index + 1, over).err().unwrap();
+        // What comes after it is still looked at, and its own error is shown.
+        let none = "check \"none\" on node \"n\" doesn't exist";
+        let want = [(last, TOO_LARGE), (last + 1, none), (last + 2, TOO_LARGE)];
+        assert_eq!(what(&err), want);
+        assert_eq!(store.snapshot().index(), index);
+        assert!(store.snapshot().kv_get("new").0.is_none());
+        let (got, _) = run(&mut store, index + 1, fits).unwrap();
+        assert_eq!(got.len(), results);
+    }
+    // Texts that quote a long name.
+    let long = "k".repeat(MIB);
+    let index = store.snapshot().index();
+    let gets = vec![kv("get", &long, None, 0); 128];
+    let err = run(&mut store, index + 1, gets).err().unwrap();
+    let shown = err.iter().filter(|e| e.what.contains("doesn't exist"));
+    assert_eq!((err.len(), shown.count()), (128, 31));
+    assert_eq!(err[31].what, TOO_LARGE);
 }
 
 // req: TXN-001

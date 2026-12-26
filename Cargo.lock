@@ -2851,6 +2851,7 @@ dependencies = [
  "regex",
  "regex-automata",
  "regex-syntax",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "unsu-structs",

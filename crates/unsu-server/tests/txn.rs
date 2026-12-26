@@ -13,7 +13,7 @@ mod support;
 
 use kiyome_rpc::CallError;
 use serde_json::{Value, json};
-use support::{Cluster, Opts, Result, addr, enc, rpc, sim, w17};
+use support::{Cluster, Opts, Result, addr, enc, kv_set, rpc, sim, w17, wait_until};
 use unsu_rpc::Request;
 use unsu_server::raft::MAX_ENTRY;
 use unsu_server::{REQUEST_TOO_LARGE, Server};
@@ -280,4 +280,45 @@ fn a_txn_that_would_grow_too_large_is_refused() {
         assert_eq!(stored_check(&s, "c").notes.len(), fits);
         Ok(())
     });
+}
+
+// req: TXN-001, ARC-6
+#[test]
+fn the_results_of_a_txn_are_limited() {
+    // ruling: M5-Q64
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        let leader = c.wait_leader(&c.all()).await?;
+        for i in 0..32 {
+            let set = kv_set(&format!("k/{i:02}"), vec![b'v'; 1 << 20]);
+            c.propose(&c.all(), set).await?;
+        }
+        wait_until("every server to know the leader", || {
+            let known = |i: &usize| c.server(*i).and_then(|s| s.leader_addr());
+            c.all().iter().all(|i| known(i) == Some(addr(leader)))
+        })
+        .await?;
+        let index = c.converged(&c.all()).await?.index();
+        let kv = |verb: &str, key: &str| json!({"KV": {"Verb": verb, "DirEnt": {"Key": key}}});
+        let follower = c.all().into_iter().find(|i| *i != leader).unwrap();
+        for i in [leader, follower] {
+            let answer = txn(i, &[kv("set", "new"), kv("get-tree", "k/")]).await;
+            let text = "the answer to the transaction would take more than 33554432 bytes, \
+                        ask for less at once";
+            let errors = answer.errors.unwrap();
+            let got: Vec<_> = errors.iter().map(|e| (e.op_index, &*e.what)).collect();
+            assert_eq!((got, answer.results), (vec![(1, text)], None), "s{i}");
+            assert_eq!(c.server(leader).unwrap().reader().snapshot().index(), index);
+        }
+        c.propose(&c.all(), kv_set("k/31", b"v".to_vec())).await?;
+        for i in [leader, follower] {
+            let answer = txn(i, &[kv("get-tree", "k/")]).await;
+            assert_eq!(answer.errors, None, "s{i}");
+            assert_eq!(answer.results.unwrap().len(), 32, "s{i}");
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
 }

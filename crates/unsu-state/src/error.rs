@@ -3,6 +3,7 @@
 use unsu_structs::go::quote;
 
 use crate::data::CHECK_COPIES_MAX;
+use crate::txn::TXN_ANSWER_MAX;
 
 /// What [`StateError::InsertingNode`] puts before the refusal of a registration's node
 /// (`server.md` §5.6). No other error's text begins with it.
@@ -140,6 +141,13 @@ pub enum StateError {
          register fewer at once"
     )]
     CheckCopiesTooLarge,
+    // ruling: M5-Q64: the text is unsu's. It repeats nothing of the request, as above.
+    /// The results or the errors of one transaction would take more than 32 MiB.
+    #[error(
+        "the answer to the transaction would take more than {TXN_ANSWER_MAX} bytes, ask for less \
+         at once"
+    )]
+    TxnAnswerTooLarge,
     // ruling: the session text is unrecorded — `http-api.md` §4.7 records only the KV form for
     // txn, and unsu reuses it with `session` for `Session.Apply`.
     /// A KV or session request with an operation unsu does not know (the
