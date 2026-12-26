@@ -1,11 +1,13 @@
 //! Sessions and their invalidation (KV-001; `http-api.md` §4.5, §4.6).
 
+use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hasher as _};
 use std::sync::Arc;
 
 use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{DirEntry, Session, SessionRequest};
 
-use crate::catalog::{CRITICAL, exact_key, folds_equal, key, node_key};
+use crate::catalog::{CRITICAL, exact_key, folds_equal, key, lower, node_key};
 use crate::data::{Data, Write};
 use crate::error::StateError;
 use crate::table::Table;
@@ -40,6 +42,31 @@ fn checks_of(session: &Session) -> impl Iterator<Item = &str> {
         )
 }
 
+/// `hasher` after `name`, alike for every spelling of it, as [`fold`](crate::fold).
+fn hash_name(mut hasher: DefaultHasher, name: &str) -> DefaultHasher {
+    lower(name).for_each(|c| hasher.write_u32(c.into()));
+    // No character: the end of the name.
+    hasher.write_u32(u32::MAX);
+    hasher
+}
+
+/// The hash that files the check `check` of `node` in `sessions_by_check`. It only finds
+/// candidates, so servers may differ in it and two checks may share one.
+pub(crate) fn check_hash(node: &str, check: &str) -> u64 {
+    hash_name(hash_name(DefaultHasher::new(), node), check).finish()
+}
+
+/// The entries of `session` in `sessions_by_check`: [`check_hash`] for each check, with the node's
+/// name read once. In their order, in which many are stored and removed in half the time.
+fn check_entries(session: &Session) -> impl Iterator<Item = (u64, Arc<str>)> {
+    let node = hash_name(DefaultHasher::new(), &session.node);
+    let hashes: BTreeSet<u64> = checks_of(session)
+        .map(|c| hash_name(node.clone(), c).finish())
+        .collect();
+    let id: Arc<str> = session.id.as_str().into();
+    hashes.into_iter().map(move |hash| (hash, Arc::clone(&id)))
+}
+
 impl Data {
     /// The session with this ID.
     #[must_use]
@@ -52,15 +79,24 @@ impl Data {
         self.sessions.values()
     }
 
-    /// Stores `session` under its ID with its node index, replacing the one
+    /// Stores `session` under its ID with its node and check indexes, replacing the one
     /// there.
     pub(crate) fn put_session(&mut self, session: Arc<Session>) {
         let id = session.id.clone();
-        if let Some(old) = self.sessions.get(&id) {
-            self.sessions_by_node.remove(&exact_key(&old.node, &id));
-        }
+        self.remove_session(&id);
         self.sessions_by_node.insert(exact_key(&session.node, &id));
+        self.sessions_by_check.extend(check_entries(&session));
         self.sessions.insert(id, session);
+    }
+
+    /// Removes the session `id` and its entries in the node and check indexes.
+    fn remove_session(&mut self, id: &str) -> Option<Arc<Session>> {
+        let old = self.sessions.remove(id)?;
+        self.sessions_by_node.remove(&exact_key(&old.node, id));
+        for entry in check_entries(&old) {
+            self.sessions_by_check.remove(&entry);
+        }
+        Some(old)
     }
 
     /// The sessions of `node`, by ID.
@@ -70,6 +106,16 @@ impl Data {
             .range((node.clone(), String::new())..)
             .take_while(move |(n, _)| *n == node)
             .filter_map(|(_, id)| self.sessions.get(id))
+    }
+
+    /// The sessions filed under the [`check_hash`] of `node` and `check`, by ID: those that name
+    /// the check, and any whose check has the same hash.
+    fn check_sessions(&self, node: &str, check: &str) -> impl Iterator<Item = &Arc<Session>> {
+        let hash = check_hash(node, check);
+        self.sessions_by_check
+            .range((hash, Arc::from(""))..)
+            .take_while(move |(h, _)| *h == hash)
+            .filter_map(|(_, id)| self.sessions.get(&**id))
     }
 }
 
@@ -155,13 +201,11 @@ impl Write<'_> {
     // unlock does not — `LockDelay` guards against a holder that lost its session, while an
     // unlock is the holder's own act (§4.5 leaves the delay unrecorded).
     pub fn invalidate_session(&mut self, id: &str) {
-        let data = self.data_mut();
-        let Some(s) = data.sessions.remove(id) else {
+        let Some(s) = self.data_mut().remove_session(id) else {
             return;
         };
         self.prune_lock_delays();
-        let data = self.data_mut();
-        data.sessions_by_node.remove(&exact_key(&s.node, id));
+        let data = self.data();
         let held: Vec<DirEntry> = data
             .kvs_by_session
             .range((id.to_owned(), String::new())..)
@@ -184,12 +228,166 @@ impl Write<'_> {
     pub(crate) fn invalidate_check_sessions(&mut self, node: &str, check: &str) {
         let ids: Vec<String> = self
             .data()
-            .node_sessions(node)
-            .filter(|s| checks_of(s).any(|c| folds_equal(c, check)))
+            .check_sessions(node, check)
+            .filter(|s| folds_equal(&s.node, node) && checks_of(s).any(|c| folds_equal(c, check)))
             .map(|s| s.id.clone())
             .collect();
         for id in ids {
             self.invalidate_session(&id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use unsu_structs::{HealthCheck, RegisterRequest, ServiceCheck};
+
+    use super::*;
+    use crate::data::{Snapshot, Store, write};
+    use crate::restore::Restore;
+
+    /// `node` with the checks `ids` in `status`.
+    fn checks(node: &str, ids: &[&str], status: &str) -> RegisterRequest {
+        let check = |id: &&str| HealthCheck {
+            check_id: (*id).into(),
+            status: status.into(),
+            ..HealthCheck::default()
+        };
+        RegisterRequest {
+            node: node.into(),
+            address: "192.0.2.51".into(),
+            checks: Some(ids.iter().map(check).collect()),
+            ..RegisterRequest::default()
+        }
+    }
+
+    fn commit(store: &mut Store, f: impl FnOnce(&mut Write<'_>)) -> Snapshot {
+        let mut w = write(store, store.snapshot().index() + 1).unwrap();
+        f(&mut w);
+        w.commit()
+    }
+
+    /// How many sessions a change of the check compares its name with.
+    fn compared(snap: &Snapshot, node: &str, check: &str) -> usize {
+        snap.check_sessions(node, check).count()
+    }
+
+    fn ids(snap: &Snapshot) -> Vec<&str> {
+        snap.sessions().map(|s| s.id.as_str()).collect()
+    }
+
+    // M5-Q66.
+    // req: ARC-6, CAT-001
+    #[test]
+    fn a_critical_check_finds_its_sessions() {
+        // `own` and 40 000 more, which only a restore takes without their checks.
+        let session = |id: &str, node: &str, own: &str| Session {
+            id: id.into(),
+            node: node.into(),
+            node_checks: Some((0..40_000).map(|i| format!("x{i}")).collect()),
+            checks: Some(vec![own.into()]),
+            ..Session::default()
+        };
+        let mut restore = Restore::new();
+        for node in ["n1", "n2"] {
+            let all = checks(node, &["a", "b", "c", "K"], "passing");
+            restore.register(all).unwrap();
+        }
+        // Replaced by the record after it.
+        restore.session(session("s1", "n2", "b"));
+        for (id, node, own) in [
+            ("s1", "n1", "a"),
+            ("s2", "N1", "A"),
+            ("s3", "n1", "b"),
+            ("s4", "n2", "a"),
+            ("s5", "n1", "\u{212a}"),
+        ] {
+            restore.session(session(id, node, own));
+        }
+        let mut store = Store::new();
+        restore.install(&mut store, 1).unwrap();
+        let snap = commit(&mut store, |w| {
+            let session = Session {
+                id: "s6".into(),
+                node: "n1".into(),
+                service_checks: Some(vec![ServiceCheck {
+                    id: "C".into(),
+                    ..ServiceCheck::default()
+                }]),
+                ..Session::default()
+            };
+            let request = SessionRequest {
+                op: "create".into(),
+                session,
+                ..SessionRequest::default()
+            };
+            w.session_apply(&request).unwrap();
+        });
+        for (node, check, want) in [
+            ("n1", "other", 0),
+            // Without an end, a node and a check could be cut elsewhere.
+            ("n", "1a", 0),
+            ("n2", "b", 0),
+            ("n1", "x39999", 4),
+            ("n1", "a", 2),
+            ("N2", "A", 1),
+            ("n1", "k", 1),
+            ("n1", "c", 1),
+        ] {
+            assert_eq!(compared(&snap, node, check), want, "{node} {check}");
+        }
+
+        let critical = |node, id| checks(node, &[id], "critical");
+        let snap = commit(&mut store, |w| {
+            w.ensure_registration(&critical("n1", "other")).unwrap();
+            w.ensure_registration(&critical("n2", "b")).unwrap();
+        });
+        assert_eq!(ids(&snap), ["s1", "s2", "s3", "s4", "s5", "s6"]);
+        let snap = commit(&mut store, |w| {
+            w.ensure_registration(&critical("n1", "a")).unwrap();
+        });
+        assert_eq!(ids(&snap), ["s3", "s4", "s5", "s6"]);
+        let snap = commit(&mut store, |w| w.delete_check("N1", "k"));
+        assert_eq!(ids(&snap), ["s3", "s4", "s6"]);
+        let snap = commit(&mut store, |w| w.delete_node("n1"));
+        assert_eq!(ids(&snap), ["s4"]);
+        assert_eq!(compared(&snap, "n1", "x1"), 0);
+        assert_eq!(compared(&snap, "n2", "x1"), 1);
+        let snap = commit(&mut store, |w| w.invalidate_session("s4"));
+        assert!(snap.sessions_by_check.is_empty());
+    }
+
+    // M5-Q66.
+    // req: CAT-001
+    #[test]
+    fn a_shared_hash_ends_no_session() {
+        let mut store = Store::new();
+        let snap = commit(&mut store, |w| {
+            for node in ["n1", "n2"] {
+                w.ensure_registration(&checks(node, &["a"], "passing"))
+                    .unwrap();
+                w.data_mut().put_session(Arc::new(Session {
+                    id: format!("on-{node}"),
+                    node: node.into(),
+                    checks: Some(vec!["a".into()]),
+                    ..Session::default()
+                }));
+            }
+            // As if the check `b` of `n1` had the hash of both.
+            for id in ["on-n1", "on-n2"] {
+                let entry = (check_hash("n1", "b"), id.into());
+                w.data_mut().sessions_by_check.insert(entry);
+            }
+            let entry = (check_hash("n1", "a"), "on-n2".into());
+            w.data_mut().sessions_by_check.insert(entry);
+        });
+        assert_eq!(compared(&snap, "n1", "b"), 2);
+        let snap = commit(&mut store, |w| {
+            w.ensure_registration(&checks("n1", &["b"], "critical"))
+                .unwrap();
+        });
+        assert_eq!(ids(&snap), ["on-n1", "on-n2"]);
+        let snap = commit(&mut store, |w| w.delete_check("n1", "a"));
+        assert_eq!(ids(&snap), ["on-n2"]);
     }
 }

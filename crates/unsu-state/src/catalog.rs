@@ -43,7 +43,7 @@ pub(crate) const CRITICAL: &str = "critical";
 const SERF_HEALTH: &str = "serfHealth";
 
 /// Each character of `text` in lower case, alone and as one character: only `İ` has more.
-fn lower(text: &str) -> impl Iterator<Item = char> {
+pub(crate) fn lower(text: &str) -> impl Iterator<Item = char> {
     text.chars().map(|c| c.to_lowercase().next().unwrap_or(c))
 }
 

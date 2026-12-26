@@ -59,6 +59,11 @@ pub struct Data {
     pub(crate) sessions: OrdMap<String, Arc<Session>>,
     /// `(node, session ID)` of every session.
     pub(crate) sessions_by_node: OrdSet<(String, String)>,
+    /// `(hash of node and check, session ID)` for every check that a session names, by
+    /// [`check_hash`](crate::session::check_hash). A name can be long and is in the session
+    /// already; the ID is shared by the entries of a session.
+    // ruling: M5-Q66
+    pub(crate) sessions_by_check: OrdSet<(u64, Arc<str>)>,
     /// Coordinates by `(node, segment)`; by node is a range of this map.
     pub(crate) coordinates: OrdMap<Key, Arc<Coordinate>>,
     /// Prepared queries by ID.
@@ -99,6 +104,7 @@ impl PartialEq for Data {
             lock_delays: _,
             sessions,
             sessions_by_node,
+            sessions_by_check,
             coordinates,
             queries,
             queries_by_name,
@@ -121,6 +127,7 @@ impl PartialEq for Data {
             && *tombstones == other.tombstones
             && *sessions == other.sessions
             && *sessions_by_node == other.sessions_by_node
+            && *sessions_by_check == other.sessions_by_check
             && *coordinates == other.coordinates
             && *queries == other.queries
             && *queries_by_name == other.queries_by_name
@@ -287,7 +294,7 @@ mod tests {
     #[test]
     fn equality_compares_every_field_but_lock_delays() {
         let base = Data::default();
-        let changes: [fn(&mut Data); 21] = [
+        let changes: [fn(&mut Data); 22] = [
             |d| _ = d.nodes.insert(String::new(), Arc::default()),
             |d| _ = d.nodes_by_id.insert(String::new(), String::new()),
             |d| _ = d.services.insert(Key::default(), Arc::default()),
@@ -300,6 +307,7 @@ mod tests {
             |d| _ = d.tombstones.insert(String::new(), Arc::default()),
             |d| _ = d.sessions.insert(String::new(), Arc::default()),
             |d| _ = d.sessions_by_node.insert(Key::default()),
+            |d| _ = d.sessions_by_check.insert((0, Arc::from(""))),
             |d| _ = d.coordinates.insert(Key::default(), Arc::default()),
             |d| _ = d.queries.insert(String::new(), Arc::default()),
             |d| _ = d.queries_by_name.insert(String::new(), String::new()),
