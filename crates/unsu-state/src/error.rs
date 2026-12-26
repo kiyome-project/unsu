@@ -168,9 +168,10 @@ pub enum StateError {
     /// A session naming a check its node does not have.
     #[error("Missing check '{0}' registration")]
     MissingCheckRegistration(String),
-    // ruling: a session cannot be created on a critical check — it would be invalid at once (a
-    // check turning critical invalidates its sessions); the text is unsu's, none is recorded.
-    /// A session naming a check that is critical.
+    /// A session naming a check without a name (`http-api.md` §9.14).
+    #[error("failed check lookup: index error: object is missing a value for this index")]
+    UnnamedCheck,
+    /// A session naming a check that is critical (`http-api.md` §9.14): it would be invalid at once.
     #[error("Check '{0}' is in critical state")]
     CriticalCheck(String),
     /// A prepared query that fails the checks `http-api.md` §7.2 records

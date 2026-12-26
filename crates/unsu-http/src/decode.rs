@@ -156,8 +156,8 @@ const NAMELESS: &[&str] = &[
     "AIMCPServer",
 ];
 const DEFINITION: &str = "HealthCheckDefinition";
-/// Unknown keys are ignored in them (§9.20).
-const LENIENT: &[&str] = &[DEFINITION, "ServiceConnect"];
+/// Unknown keys are ignored in them (§9.14, §9.20).
+const LENIENT: &[&str] = &[DEFINITION, "ServiceConnect", "ServiceCheck"];
 /// The second spellings (§9.20): the struct, the key and the field. Of two for one field, the first
 /// here counts.
 #[rustfmt::skip]
@@ -1838,11 +1838,9 @@ mod tests {
         assert_eq!(got.unwrap_err(), unknown("Nope"));
         let sent = r#"{"Nope":5,"Datacenter":"x","Name":"s"}"#;
         assert_eq!(read::<Session>(sent, &SESSION).unwrap().name, "s");
-        let sent = r#"{"ServiceChecks":[{"Nope":5}]}"#;
-        assert_eq!(
-            read::<Session>(sent, &SESSION).unwrap_err(),
-            unknown("Nope")
-        );
+        let sent = r#"{"ServiceChecks":[{"Nope":5,"id":"c"}]}"#;
+        let checks = read::<Session>(sent, &SESSION).unwrap().service_checks;
+        assert_eq!(checks.unwrap()[0].id, "c");
     }
 
     // req: API-003

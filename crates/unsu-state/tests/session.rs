@@ -343,6 +343,10 @@ fn a_session_names_its_checks_in_any_case() {
     let critical = sess("s", "n1", "release", &["serfHealth"]);
     let err = apply(&mut store, 4, |w| w.session_apply(&create(critical))).unwrap_err();
     assert_eq!(err, StateError::CriticalCheck("serfHealth".into()));
+    // http-api.md §9.14
+    let unnamed = sess("s", "n1", "release", &[""]);
+    let err = apply(&mut store, 4, |w| w.session_apply(&create(unnamed))).unwrap_err();
+    assert_eq!(err, StateError::UnnamedCheck);
 }
 
 // req: KV-001, CAT-001

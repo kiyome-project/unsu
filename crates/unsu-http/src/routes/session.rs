@@ -40,7 +40,8 @@ pub(super) fn router() -> Router<Api> {
         .merge(route_below(NODE, GET, get(node)))
 }
 
-/// The session that `body` asks for (http-api.md §9.14).
+/// The session that `body` asks for (http-api.md §9.14). Its lists of checks are made here: the
+/// leader stores what it gets.
 fn asked(body: &[u8]) -> Result<Session, Response> {
     let mut sent = if body.is_empty() {
         Node::Null
@@ -59,12 +60,18 @@ fn asked(body: &[u8]) -> Result<Session, Response> {
     session.lock_delay = lock_delay(delay).map_err(|problem| CREATE.refuse(&problem))?;
     // The server draws one.
     session.id.clear();
-    let checks = session.checks.take().unwrap_or_default();
-    if has_checks {
-        // Beside `NodeChecks` nothing is recorded: unsu drops no name.
-        session.node_checks.get_or_insert_default().extend(checks);
-    } else if !has_node_checks {
-        session.node_checks = Some(vec!["serfHealth".to_owned()]);
+    let default = Some(vec!["serfHealth".to_owned()]);
+    if !has_checks {
+        session.checks.clone_from(&default);
+    }
+    if !has_node_checks {
+        session.node_checks.clone_from(&default);
+    }
+    let is_empty = |list: &Option<Vec<String>>| list.as_ref().is_none_or(Vec::is_empty);
+    if is_empty(&session.checks) {
+        session.node_checks = Some(Vec::new());
+    } else if is_empty(&session.node_checks) || session.checks == default {
+        session.checks = None;
     }
     Ok(session)
 }

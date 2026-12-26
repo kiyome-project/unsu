@@ -20,12 +20,9 @@ const DELETE: &str = "delete";
 const MIN_TTL: i64 = 10_000_000_000;
 const MAX_TTL: i64 = 24 * 3_600_000_000_000;
 
-/// Every check ID `session` uses: its `NodeChecks`, the IDs of its
-/// `ServiceChecks` and the legacy `Checks`, all checks of its node.
-// ruling: the legacy `Checks` list counts as node checks — a create body's `Checks` came back as
-// `NodeChecks` (`session` recording, create-full); a snapshot from an older writer may carry it.
-// ruling: a `ServiceChecks` ID is a check ID on the session's node; `Namespace` is ignored (no
-// namespaces in Phase 1).
+/// Every check ID `session` uses: those of `NodeChecks`, `Checks` and `ServiceChecks`, all checks
+/// of its node. No list says what a check belongs to, and `Namespace` counts for nothing
+/// (`http-api.md` §9.14).
 fn checks_of(session: &Session) -> impl Iterator<Item = &str> {
     session
         .node_checks
@@ -132,7 +129,7 @@ impl Write<'_> {
     /// [`StateError::InvalidSessionId`], [`StateError::InvalidBehavior`],
     /// [`StateError::InvalidDuration`], [`StateError::InvalidSessionTtl`],
     /// [`StateError::MissingNodeRegistration`],
-    /// [`StateError::MissingCheckRegistration`],
+    /// [`StateError::MissingCheckRegistration`], [`StateError::UnnamedCheck`],
     /// [`StateError::CriticalCheck`], or [`StateError::UnknownOperation`]
     /// for another `Op`.
     // ruling: the TTL is validated and kept as given; when a session expires (§4.6 leaves "after
@@ -183,6 +180,7 @@ impl Write<'_> {
                 continue;
             }
             match self.data().checks.get(&k) {
+                None if id.is_empty() => return Err(StateError::UnnamedCheck),
                 None => return Err(StateError::MissingCheckRegistration(id.to_owned())),
                 Some(c) if c.status == CRITICAL => {
                     return Err(StateError::CriticalCheck(id.to_owned()));

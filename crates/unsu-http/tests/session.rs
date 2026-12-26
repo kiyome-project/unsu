@@ -1,5 +1,5 @@
 //! The session routes (http-api.md §4.6, §9.3, §9.14, §9.18, §9.24).
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)] // test-only crate
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)] // test-only crate
 
 mod common;
 
@@ -15,7 +15,7 @@ use common::{
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use unsu_rpc::Request;
-use unsu_structs::{Session, SessionRequest};
+use unsu_structs::{IndexedSessions, Session, SessionRequest, SessionSpecificRequest};
 
 const CREATE: &str = "/v1/session/create";
 const UNKNOWN: &str = "00000000-0000-4000-8000-0000000000ff";
@@ -181,38 +181,218 @@ fn a_default_session() {
     });
 }
 
+/// The lines of section `n` of the recording for http-api.md §9.14.
+fn recording(n: u8) -> impl Iterator<Item = &'static str> {
+    let log = include_str!("../../../fixtures/api/server-agent/logs/w19-1.txt");
+    let (_, rest) = log.split_once(&format!("\n== {n}. ")).unwrap();
+    let section = rest.split("\n== ").next().unwrap();
+    section.lines().skip(1).map(str::trim_start)
+}
+
+/// The body of a line, and what follows it.
+fn sent(line: &str) -> (&str, &str) {
+    let at = line.find("}: ").unwrap() + 1;
+    (&line[..at], &line[at + 2..])
+}
+
+/// A text without the quotes around it.
+fn quoted(text: &str) -> &str {
+    &text[1..text.len() - 1]
+}
+
+/// `body` for the node [`with_base`] registers, without a lock delay.
+fn on_base(body: &str) -> String {
+    let comma = if body == "{}" { "" } else { "," };
+    format!(r#"{{"Node":"base","LockDelay":0{comma}{}"#, &body[1..])
+}
+
+/// Registers the node of the recording with these checks, which pass, but for `critical`.
+async fn with_base(host: &Host, checks: &[&str], critical: &str) {
+    let checks = checks.iter().map(|id| {
+        let service = if *id == "svc1" { "svc" } else { "" };
+        let status = if *id == critical {
+            "critical"
+        } else {
+            "passing"
+        };
+        json!({ "CheckID": id, "Name": id, "ServiceID": service, "Status": status })
+    });
+    let checks: Vec<_> = checks.collect();
+    let body = json!({ "Node": "base", "Address": "192.0.2.51",
+        "Service": { "ID": "svc", "Service": "svc" }, "Checks": checks });
+    register(&host.server, body).await;
+}
+
+const CHECKS: [&str; 4] = ["serfHealth", "chk1", "chk2", "svc1"];
+
+/// Creates a session on the RPC port; its ID, or the error.
+async fn applied(host: &Host, body: &str) -> Result<String, String> {
+    let request = SessionRequest {
+        op: "create".into(),
+        session: serde_json::from_str(&on_base(body)).unwrap(),
+        ..SessionRequest::default()
+    };
+    let request = Request::SessionApply(Box::new(request));
+    let client = "127.0.0.1:40000".parse().unwrap();
+    let reply = host.server.call(request, client).await?;
+    let permit = reply.permit().await;
+    reply.decode(&permit)
+}
+
+/// Whether the lists of the session `id` are those of `; info ...; Session.Get ...`, without the
+/// second where both are alike.
+async fn assert_lists(host: &Host, id: &str, want: &str, body: &str) {
+    let want = want.strip_prefix("; info ").unwrap();
+    let (info, stored) = want.split_once("; Session.Get ").unwrap_or((want, want));
+    let [info, stored]: [Value; 2] = [info, stored].map(|s| serde_json::from_str(s).unwrap());
+    let got = shown(&host.app, id).await;
+    let list = |key| got.get(key).cloned().unwrap_or_else(|| "NO KEY".into());
+    let got = json!({ "Checks": list("Checks"), "NodeChecks": list("NodeChecks"),
+        "ServiceChecks": list("ServiceChecks") });
+    assert_eq!(got, info, "{body}");
+    let request = SessionSpecificRequest {
+        session_id: id.into(),
+        ..SessionSpecificRequest::default()
+    };
+    let request = Request::SessionGet(Box::new(request));
+    let got: IndexedSessions = call(&host.server, request).await;
+    let got = &got.sessions.unwrap()[0];
+    let got = json!({ "Checks": got.checks, "NodeChecks": got.node_checks,
+        "ServiceChecks": got.service_checks });
+    assert_eq!(got, stored, "{body}");
+}
+
 // req: API-001, API-003
 #[test]
-fn checks_as_sent() {
+fn a_create_gives_the_recorded_lists() {
+    on_three("", async |t| {
+        with_base(&t.leader, &CHECKS, "").await;
+        let mut lines = (1..=4).flat_map(recording).peekable();
+        let mut seen = 0;
+        while let Some(line) = lines.next() {
+            let (number, line) = line.split_once(". ").unwrap();
+            let (body, on_leader) = sent(line);
+            let on_follower = lines.next_if(|line| line.starts_with("on the follower: "));
+            let on_follower = on_follower.map(|line| line.split_once(": ").unwrap().1);
+            for (host, want) in [
+                (&t.leader, on_leader),
+                (&t.follower, on_follower.unwrap_or(on_leader)),
+            ] {
+                let a = send_body(&host.app, "PUT", CREATE, on_base(body)).await;
+                if number == "71" {
+                    // ruling: M5-Q46
+                    let text = "Request decode failed: null is no object in Alias.ServiceChecks";
+                    assert_eq!(outcome(&a), refused(400, text));
+                } else if let Some(lists) = want.strip_prefix("200") {
+                    assert_lists(host, &id(&a), lists, body).await;
+                } else {
+                    let (status, text) = want.split_once(' ').unwrap();
+                    let want = refused(status.parse().unwrap(), quoted(text));
+                    assert_eq!(outcome(&a), want, "{body}");
+                }
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 72);
+    });
+}
+
+// req: API-001, API-003
+#[test]
+fn the_leader_adds_no_check() {
+    on_host("", async |host| {
+        with_base(&host, &CHECKS, "").await;
+        let mut seen = 0;
+        for line in recording(6) {
+            let (body, want) = sent(line);
+            let got = applied(&host, body).await;
+            if let Some(lists) = want.strip_prefix("stored") {
+                assert_lists(&host, &got.unwrap(), lists, body).await;
+            } else {
+                let text = want.strip_prefix("Error ").unwrap();
+                assert_eq!(got.unwrap_err(), quoted(text), "{body}");
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 25);
+    });
+}
+
+// req: API-001, API-003
+#[test]
+fn a_missing_or_critical_check_refuses_the_sessions_that_name_it() {
+    on_host("", async |host| {
+        let mut seen = 0;
+        for line in recording(7) {
+            let (state, line) = line.split_once(", ").unwrap();
+            let (way, line) = line.split_once(' ').unwrap();
+            let (body, want) = sent(line);
+            if state == "no serfHealth" {
+                with_base(&host, &CHECKS[1..], "").await;
+            } else {
+                with_base(&host, &CHECKS, state.strip_suffix(" critical").unwrap()).await;
+            }
+            let got = if way == "HTTP" {
+                let a = send_body(&host.app, "PUT", CREATE, on_base(body)).await;
+                if a.status == 200 {
+                    "200".into()
+                } else {
+                    format!("{} \"{}\"", a.status.as_u16(), a.text())
+                }
+            } else {
+                match applied(&host, body).await {
+                    Ok(_) => "stored".into(),
+                    Err(text) => format!("Error \"{text}\""),
+                }
+            };
+            assert_eq!(got, want, "{state}, {way} {body}");
+            seen += 1;
+        }
+        assert_eq!(seen, 56);
+    });
+}
+
+// req: API-001, KV-001, CAT-001
+#[test]
+fn a_critical_check_ends_the_sessions_that_name_it() {
+    on_host("", async |host| {
+        let mut seen = 0;
+        for line in recording(5) {
+            let on_the_port = line.strip_prefix("0x04 ");
+            let (body, ends) = sent(on_the_port.unwrap_or(line));
+            for end in ends.split("; ") {
+                let (check, end) = end.split_once(": ").unwrap();
+                with_base(&host, &CHECKS, "").await;
+                let id = if on_the_port.is_some() {
+                    applied(&host, body).await.unwrap()
+                } else {
+                    create(&host.app, &on_base(body)).await
+                };
+                let lock = format!("/v1/kv/l?acquire={id}");
+                assert_eq!(write(&host.app, &lock, "v").await, done(true));
+                with_base(&host, &CHECKS, check).await;
+                let is_alive = !shown(&host.app, &id).await.is_null();
+                let key = get(&host.app, "/v1/kv/l").await.json();
+                let got = match (is_alive, key[0].get("Session")) {
+                    (true, Some(holder)) if *holder == id => "alive, lock held",
+                    (false, None) => "gone, lock released",
+                    other => panic!("{line} {check}: {other:?}"),
+                };
+                assert_eq!(got, end, "{line} {check}");
+                let destroy = format!("/v1/session/destroy/{id}");
+                assert_eq!(write(&host.app, &destroy, "").await, done(true));
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 84);
+    });
+}
+
+// req: API-003
+#[test]
+fn a_list_of_checks_comes_once() {
     on_host("", async |host| {
         with_node(&host, "node-1", &["serfHealth", "c", "d"]).await;
-        let own = json!(["serfHealth"]);
-        // http-api.md §9.14; of both lists together nothing is recorded, unsu keeps the names of
-        // both.
-        for (body, node, service) in [
-            (r#"{"NodeChecks":null}"#, json!(null), json!(null)),
-            (r#"{"NodeChecks":[]}"#, json!([]), json!(null)),
-            (r#"{"Checks":[]}"#, json!([]), json!(null)),
-            (r#"{"Checks":null}"#, json!([]), json!(null)),
-            (r#"{"Checks":["c"]}"#, json!(["c"]), json!(null)),
-            (r#"{"checks":["c"],"checks":null}"#, json!([]), json!(null)),
-            (
-                r#"{"Checks":["c"],"nodechecks":["d"]}"#,
-                json!(["d", "c"]),
-                json!(null),
-            ),
-            (r#"{"ServiceChecks":[]}"#, own.clone(), json!([])),
-            (
-                r#"{"ServiceChecks":[{"ID":"c"}]}"#,
-                own,
-                json!([{ "ID": "c", "Namespace": "" }]),
-            ),
-        ] {
-            let id = create(&host.app, body).await;
-            let got = shown(&host.app, &id).await;
-            assert_eq!(got["NodeChecks"], node, "{body}");
-            assert_eq!(got["ServiceChecks"], service, "{body}");
-        }
         // ruling: M5-Q62
         for key in ["Checks", "NodeChecks"] {
             let other = key.to_lowercase();
@@ -221,6 +401,9 @@ fn checks_as_sent() {
             let got = write(&host.app, CREATE, body).await;
             assert_eq!(got, refused(400, text));
         }
+        // http-api.md §9.14: a `null` empties it.
+        let id = create(&host.app, r#"{"checks":["c"],"Checks":null}"#).await;
+        assert_eq!(shown(&host.app, &id).await["NodeChecks"], json!([]));
     });
 }
 
