@@ -7,7 +7,7 @@ use axum::routing::{get, put};
 use axum::{Extension, Router};
 use kiyome_http::gojson::Node;
 use unsu_rpc::Request;
-use unsu_structs::{IndexedSessions, Session, SessionRequest};
+use unsu_structs::{IndexedSessions, Session, SessionRequest, SessionSpecificRequest};
 
 use super::{Args, GET, PUT, WriteArgs};
 use crate::body::{Cap, bytes};
@@ -139,6 +139,15 @@ async fn apply(
     api.call(request, conn).await
 }
 
+/// A request for the session `id`.
+fn by_id(p: &ReadParams, id: &str) -> SessionSpecificRequest {
+    // rpc.md §5.1: the ID in both.
+    query_options!(SessionSpecificRequest, p, {
+        session: id.to_owned(),
+        session_id: id.to_owned(),
+    })
+}
+
 /// Without index headers. Checks the parameters of a read (http-api.md §9.18); of the body only the
 /// size counts (§9.14).
 async fn renew(
@@ -147,12 +156,7 @@ async fn renew(
     let id = param(&uri, RENEW, "Missing session")?;
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     let _body = bytes(&api.config.limits, body, Cap::General).await?;
-    // rpc.md §5.1: the ID in both.
-    let request = query_options!(SessionSpecificRequest, p, {
-        session: id.clone(),
-        session_id: id.clone(),
-    });
-    let request = Request::SessionRenew(Box::new(request));
+    let request = Request::SessionRenew(Box::new(by_id(&p, &id)));
     let (reply, charge) = api.call::<IndexedSessions>(request, conn).await?;
     let sessions = reply.sessions.unwrap_or_default();
     if sessions.is_empty() {
@@ -169,8 +173,7 @@ async fn info(
     let id = param(&uri, INFO, "Missing session")?;
     let p = ReadParams::parse(&query, &headers, &api.config.node_name)?;
     let read = read(&api, conn, &p, Kind::Plain, |p| {
-        let request = query_options!(SessionSpecificRequest, p, { session_id: id.clone() });
-        Request::SessionGet(Box::new(request))
+        Request::SessionGet(Box::new(by_id(p, &id)))
     });
     Ok(answer(read.await?))
 }
@@ -204,6 +207,17 @@ fn answer((headers, reply, charge): (HeaderMap, IndexedSessions, Charge)) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // req: API-001
+    #[test]
+    fn a_session_is_asked_by_both_names() {
+        // rpc.md §5.1, for `Session.Renew` and `Session.Get`.
+        let query = Query::parse(None).unwrap();
+        let p = ReadParams::parse(&query, &HeaderMap::new(), "node-1");
+        let p = p.unwrap_or_else(|_| panic!("refused"));
+        let request = by_id(&p, "s1");
+        assert_eq!((&*request.session, &*request.session_id), ("s1", "s1"));
+    }
 
     // req: API-003
     #[test]
