@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use kiyome_codec::Options;
 use kiyome_rpc::{Body, CallError, ChargedReply, ErrorReply, HeldReply, ReadError, Reply};
 use kiyome_state::WatchSet;
-use serde::{Serialize, Serializer as _};
+use serde::Serialize;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
@@ -676,9 +676,14 @@ impl Server {
             let _blocking = Counted::new(&self.0.blocking_reads);
             block(&self.reader(), min_index, wait, kind, at_least_1).await
         };
+        (answer, self.meta(index))
+    }
+
+    /// The query meta of an answer with `index`.
+    fn meta(&self, index: u64) -> QueryMeta {
         let (known_leader, last_contact) = self.contact_meta();
         // rpc.md §9.16 g: `ConsistencyLevel` "" in every mode; ruling: M4c-Q62.
-        (answer, query_meta(index, known_leader, last_contact, ""))
+        query_meta(index, known_leader, last_contact, "")
     }
 }
 
@@ -701,6 +706,73 @@ impl Server {
             .await;
         Ok((answer?, meta))
     }
+
+    /// The reply of a read of a list: its `rows`, `encoded`, which is long work if they are `large`.
+    /// `watch` gives the index that the read reports, and whether there are [`many`] rows.
+    ///
+    /// The wait keeps no list of many: each blocked client would hold one. They are read after it,
+    /// and encoded in the same piece of long work, so none wait for a permit either. A restore thus
+    /// answers such a read from the state it brought, not with the answer from before (`http-api.md`
+    /// §3.4.3 run R).
+    // ruling: M5-Q40, M5-Q43
+    async fn read_list<T>(
+        &self,
+        asked: Asked,
+        watch: impl Fn(&Snapshot, &mut WatchSet<Table>) -> (u64, bool),
+        rows: impl Fn(&Snapshot) -> Result<T, ErrorReply>,
+        large: impl Fn(&T) -> bool,
+        encoded: impl FnOnce(T, &QueryMeta) -> Reply,
+    ) -> Reply {
+        let Asked {
+            min_index,
+            max_query_time,
+            filtered,
+        } = asked;
+        let kind = Kind::filter(filtered);
+        let (few, meta) = self
+            .read_or_fail(min_index, max_query_time, kind, |s, set| {
+                let (index, many) = watch(s, set);
+                let few = if !many {
+                    rows(s).map(Some)
+                } else if filtered && index <= min_index {
+                    // A filter that fails does so at once.
+                    rows(s).map(|_| None)
+                } else {
+                    Ok(None)
+                };
+                (few, index)
+            })
+            .await?;
+        if let Some(few) = few {
+            return offload(large(&few), || encoded(few, &meta)).await;
+        }
+        let kind = if filtered { Kind::Filter } else { Kind::Long };
+        offload(kind, || {
+            let snapshot = self.reader().snapshot();
+            let (index, _) = watch(&snapshot, &mut WatchSet::new());
+            let found = rows(&snapshot)?;
+            drop(snapshot);
+            encoded(found, &self.meta(index.max(1)))
+        })
+        .await
+    }
+}
+
+/// What a read of a list is asked: to wait for an index above `min_index` for so many nanoseconds,
+/// and whether it has a filter.
+struct Asked {
+    min_index: u64,
+    max_query_time: i64,
+    filtered: bool,
+}
+
+/// From so many rows on, a list is made and encoded in one piece of long work (unsu value).
+// ruling: M5-Q40
+const MANY: usize = 1000;
+
+/// Whether there are [`MANY`] of these; walks no further.
+fn many<T>(mut rows: impl Iterator<Item = T>) -> bool {
+    rows.nth(MANY - 1).is_some()
 }
 
 /// One in a count, until dropped.
@@ -736,10 +808,8 @@ pub(crate) fn entry<T: Serialize>(kind: MessageType, request: &T) -> Result<Vec<
 
 /// `method`'s reply body; a large one is encoded off the runtime's threads (ruling M5-Q40).
 async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
-    offload(exceeds(LARGE, |out| reply.serialize(out)), move || {
-        encode_reply(method, &reply)
-    })
-    .await
+    let large = !Room(LARGE).takes(&reply);
+    offload(large, move || encode_reply(method, &reply)).await
 }
 
 /// The most bytes, as JSON, of an answer with the instances of a service. Each repeats the data of
@@ -748,54 +818,52 @@ async fn encode<T: Serialize>(method: Method, reply: T) -> Reply {
 // ruling: M5-Q73
 const INSTANCES_MAX: usize = 64 << 20;
 
-/// [`encode`] of a list: `reply` of the `item` of each of `rows`, which hold the store's `Arc`s.
-/// The copies are made with the permit, so what waits for one is small (ruling M5-Q43).
-async fn encode_list<R, T: Serialize, U: Serialize>(
+/// [`encode`] of a list of what the store holds: `reply` of a copy of each of `rows`. The copies are
+/// made with the permit, so what waits for one is small (ruling M5-Q43).
+async fn encode_list<T: Serialize + Clone, U: Serialize>(
     method: Method,
-    rows: Option<Vec<R>>,
-    item: impl Fn(&R) -> T,
+    rows: Option<Vec<Arc<T>>>,
     reply: impl FnOnce(Option<Vec<T>>) -> U,
 ) -> Reply {
-    encode_rows(method, rows, None, item, reply).await
-}
-
-/// [`encode_list`] of the instances of a service, refused above [`INSTANCES_MAX`]. They are counted
-/// one by one before the list is made (ruling M5-Q73).
-async fn encode_instances<R, T: Serialize, U: Serialize>(
-    method: Method,
-    rows: Option<Vec<R>>,
-    item: impl Fn(&R) -> T,
-    reply: impl FnOnce(Option<Vec<T>>) -> U,
-) -> Reply {
-    encode_rows(method, rows, Some(INSTANCES_MAX), item, reply).await
-}
-
-async fn encode_rows<R, T: Serialize, U: Serialize>(
-    method: Method,
-    rows: Option<Vec<R>>,
-    most: Option<usize>,
-    item: impl Fn(&R) -> T,
-    reply: impl FnOnce(Option<Vec<T>>) -> U,
-) -> Reply {
-    let above = |most| {
-        exceeds(most, |out| {
-            out.collect_seq(rows.iter().flatten().map(&item))
-        })
-    };
-    let long = above(LARGE);
-    offload(long, || {
-        if long && most.is_some_and(above) {
-            // unsu text
-            return Err(ErrorReply::from(format!(
-                "the answer is larger than {} MiB; a filter makes it smaller, and so does the \
-                 limit of a prepared query",
-                INSTANCES_MAX >> 20
-            )));
-        }
-        let list = rows.as_ref().map(|rows| rows.iter().map(&item).collect());
-        encode_reply(method, &reply(list))
+    offload(are_large(rows.as_deref()), || {
+        encode_rows(method, rows, copied, reply)
     })
     .await
+}
+
+/// Whether the reply with `rows` is a [`LARGE`] one.
+fn are_large<T: Serialize>(rows: Option<&[Arc<T>]>) -> bool {
+    !Room(LARGE).takes_all(rows, |row, room| room.takes(&**row))
+}
+
+/// `method`'s reply body: `reply` of the `item` of each of `rows`.
+fn encode_rows<R, T, U: Serialize>(
+    method: Method,
+    rows: Option<Vec<R>>,
+    item: impl Fn(&R) -> T,
+    reply: impl FnOnce(Option<Vec<T>>) -> U,
+) -> Reply {
+    encode_reply(method, &reply(rows.map(|r| r.iter().map(item).collect())))
+}
+
+/// [`encode_rows`] of the instances of a service, refused above [`INSTANCES_MAX`]. Their `parts` are
+/// counted one by one before the list is made (ruling M5-Q73).
+fn encode_instances<R, T, U: Serialize>(
+    method: Method,
+    rows: Option<Vec<R>>,
+    parts: impl Fn(&R, &mut Room) -> bool,
+    item: impl Fn(&R) -> T,
+    reply: impl FnOnce(Option<Vec<T>>) -> U,
+) -> Reply {
+    if !Room(INSTANCES_MAX).takes_all(rows.as_deref(), parts) {
+        // unsu text
+        return Err(ErrorReply::from(format!(
+            "the answer is larger than {} MiB; a filter makes it smaller, and so does the limit of \
+             a prepared query",
+            INSTANCES_MAX >> 20
+        )));
+    }
+    encode_rows(method, rows, item, reply)
 }
 
 /// A copy of what the store holds: the `item` of a list of it.
@@ -803,17 +871,21 @@ fn copied<T: Clone>(row: &Arc<T>) -> T {
     (**row).clone()
 }
 
-/// Whether what `write` writes has more than `most` bytes, as JSON, of which no more than those are
-/// made.
-fn exceeds(
-    most: usize,
-    write: impl FnOnce(&mut serde_json::Serializer<Room>) -> Result<(), serde_json::Error>,
-) -> bool {
-    write(&mut serde_json::Serializer::new(Room(most))).is_err()
-}
-
-/// Takes this many bytes, then fails.
+/// The bytes that are left for an answer, as JSON.
 struct Room(usize);
+
+impl Room {
+    /// Whether `part` fits, of which no more is made than fits.
+    fn takes(&mut self, part: &impl Serialize) -> bool {
+        part.serialize(&mut serde_json::Serializer::new(self))
+            .is_ok()
+    }
+
+    /// Whether the `parts` of all `rows` fit.
+    fn takes_all<R>(&mut self, rows: Option<&[R]>, parts: impl Fn(&R, &mut Self) -> bool) -> bool {
+        rows.into_iter().flatten().all(|row| parts(row, self))
+    }
+}
 
 impl io::Write for Room {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -1588,8 +1660,8 @@ mod tests {
                 query_id_or_name: "q".into(),
                 ..PreparedQueryExecuteRequest::default()
             });
-            // ruling: M5-Q40
-            for (more, waits) in [(0..999, false), (999..1000, true)] {
+            // ruling: M5-Q40. The check of the node counts with each instance.
+            for (more, waits) in [(0..499, false), (499..500, true)] {
                 for i in more {
                     s.propose(entry(MessageType::Register, &register(i)).unwrap())
                         .await?;

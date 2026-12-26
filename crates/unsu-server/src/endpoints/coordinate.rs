@@ -14,7 +14,7 @@ use unsu_structs::{
     IndexedCoordinates, NodeSpecificRequest, QueryMeta,
 };
 
-use super::{Served, WithMeta as _, copied, encode_list, entry, refused, unexpected};
+use super::{Served, WithMeta as _, encode_list, entry, refused, unexpected};
 use crate::Server;
 use crate::coordinates::{BATCH_SIZE, MAX_UPDATE, lock};
 
@@ -41,7 +41,7 @@ async fn coordinates_reply(
     coordinates: Option<Vec<Arc<Coordinate>>>,
     meta: &QueryMeta,
 ) -> Reply {
-    encode_list(method, coordinates, copied, |coordinates| {
+    encode_list(method, coordinates, |coordinates| {
         let reply = IndexedCoordinates {
             coordinates,
             ..IndexedCoordinates::default()

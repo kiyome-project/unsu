@@ -17,13 +17,13 @@ use unsu_structs::{
     PreparedQueryRequest, PreparedQuerySpecificRequest, QueryMeta, ServiceQuery,
 };
 
-use super::catalog::{distinct, many, meta_matches, pairs_match};
-use super::health::{Instance, check_service_node, with_checks};
+use super::catalog::{distinct, meta_matches, pairs_match};
+use super::health::{Instance, check_service_node, many_checked, with_checks};
 use super::near::by_distance;
 use super::session::DRAWS;
 use super::{
-    RAFT_APPLY_FAILED, Served, WithMeta as _, copied, encode, encode_instances, encode_list, entry,
-    failed, refused, unexpected,
+    RAFT_APPLY_FAILED, Served, WithMeta as _, encode, encode_instances, encode_list, entry, failed,
+    refused, unexpected,
 };
 use crate::Server;
 use crate::offload::{Kind, offload};
@@ -95,7 +95,7 @@ async fn queries_reply(
     queries: Option<Vec<Arc<PreparedQuery>>>,
     meta: &unsu_structs::QueryMeta,
 ) -> Reply {
-    encode_list(method, queries, copied, |queries| {
+    encode_list(method, queries, |queries| {
         let reply = IndexedPreparedQueries {
             queries,
             ..IndexedPreparedQueries::default()
@@ -314,30 +314,35 @@ impl Server {
     /// The instances of the query `QueryIDOrName` names (`http-api.md` §7.2, ruling M4c-Q136),
     /// with `Index` 1.
     pub(super) async fn query_execute(&self, r: &PreparedQueryExecuteRequest) -> Reply {
-        let ((many, q), meta) = self
-            .read_resolved(r, |s, q| (many(s, &q.service.service), q))
-            .await?;
+        let (q, meta) = self.read_resolved(r, |_, q| q).await?;
         let (query, dns, rng) = (q.service, q.dns, &*self.0.rng);
+        let name = query.service.clone();
         // Of the state as it is once there is a permit: a snapshot kept until then would keep all
         // that is overwritten meanwhile.
-        let nodes = offload(many, || {
-            instances(&self.reader().snapshot(), &query, r, rng)
-        })
-        .await;
-        let nodes = (!nodes.is_empty()).then_some(nodes);
-        let method = Method::PreparedQueryExecute;
-        encode_instances(method, nodes, check_service_node, |nodes| {
-            let reply = PreparedQueryExecuteResponse {
-                service: query.service,
-                nodes,
-                dns,
-                // http-api.md §7.2: missing failover datacenters are skipped.
-                datacenter: self.0.config.datacenter.clone(),
-                ..PreparedQueryExecuteResponse::default()
-            };
-            reply.with_meta(&meta)
-        })
-        .await
+        let rows = || {
+            let found = instances(&self.reader().snapshot(), &query, r, rng);
+            (!found.is_empty()).then_some(found)
+        };
+        let encoded = |rows| {
+            let method = Method::PreparedQueryExecute;
+            encode_instances(method, rows, Instance::fits, check_service_node, |nodes| {
+                let reply = PreparedQueryExecuteResponse {
+                    service: name,
+                    nodes,
+                    dns,
+                    // http-api.md §7.2: missing failover datacenters are skipped.
+                    datacenter: self.0.config.datacenter.clone(),
+                    ..PreparedQueryExecuteResponse::default()
+                };
+                reply.with_meta(&meta)
+            })
+        };
+        // As in `read_list`: many wait for no permit of their own.
+        if many_checked(&self.reader().snapshot(), &query.service) {
+            return offload(true, || encoded(rows())).await;
+        }
+        let few = rows();
+        offload(Instance::are_large(few.as_deref()), || encoded(few)).await
     }
 
     /// The query `QueryIDOrName` names, a template expanded for it (`http-api.md` §7.2), with

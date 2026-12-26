@@ -1,17 +1,19 @@
-//! What answers take that repeat a node's data for each of its instances (rulings M5-Q40,
-//! M5-Q73). Its own test binary, so `dhat` can be the global allocator.
+//! What answers take that repeat a node's data for each of its instances, and what reads take that
+//! wait for a permit or for a change (rulings M5-Q40, M5-Q43, M5-Q73). Its own test binary, so `dhat` can be the global allocator.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // test-only crate
 
 mod support;
 
+use std::time::Duration;
+
 use support::{Cluster, Opts, Result, enc, raw, sim};
 use unsu_rpc::Request;
 use unsu_server::{Permit, Server};
 use unsu_structs::{
-    HealthCheck, IndexedCheckServiceNodes, IndexedServiceNodes, NodeService, PreparedQuery,
-    PreparedQueryExecuteRequest, PreparedQueryExecuteResponse, PreparedQueryRequest,
-    RegisterRequest, ServiceQuery, ServiceSpecificRequest,
+    ChecksInStateRequest, HealthCheck, IndexedCheckServiceNodes, IndexedServiceNodes, NodeService,
+    NodeSpecificRequest, PreparedQuery, PreparedQueryExecuteRequest, PreparedQueryExecuteResponse,
+    PreparedQueryRequest, QueryMeta, RegisterRequest, ServiceQuery, ServiceSpecificRequest,
 };
 
 #[global_allocator]
@@ -147,6 +149,140 @@ fn an_answer_that_repeats_a_node_is_limited() {
         let one = called(&s, Request::CatalogServiceNodes(Box::new(filtered))).await?;
         let one: IndexedServiceNodes = one.decode(&Permit::default())?;
         assert_eq!(one.service_nodes.map(|n| n.len()), Some(1));
+        Ok(())
+    });
+}
+
+/// The reads that answer checks, those of the instances of `x` among them, from `min_query_index` on
+/// for 5 s.
+fn reads_of_checks(min_query_index: u64) -> Vec<Request> {
+    let max_query_time = 5_000_000_000;
+    let of_service = || {
+        Box::new(ServiceSpecificRequest {
+            min_query_index,
+            max_query_time,
+            ..*of_service("x", 0)
+        })
+    };
+    vec![
+        Request::HealthServiceNodes(of_service()),
+        Request::HealthServiceChecks(of_service()),
+        Request::HealthNodeChecks(Box::new(NodeSpecificRequest {
+            node: "a".into(),
+            min_query_index,
+            max_query_time,
+            ..NodeSpecificRequest::default()
+        })),
+        Request::HealthChecksInState(Box::new(ChecksInStateRequest {
+            state: "any".into(),
+            min_query_index,
+            max_query_time,
+            ..ChecksInStateRequest::default()
+        })),
+    ]
+}
+
+// req: ARC-3, ARC-6, CAT-003, PQ-001
+#[test]
+fn a_read_of_many_checks_takes_nothing_while_it_waits() {
+    on_leader(async |s| {
+        // 20 000 checks of the node and as many of its one instance.
+        node(&s, "a", 0, (0, ""), (1, "x")).await?;
+        for (of, service_id) in ["", "x0000"].into_iter().enumerate() {
+            for part in 0..10 {
+                let checks = (0..2000).map(|i| HealthCheck {
+                    node: "a".into(),
+                    check_id: format!("c-{of}-{part}-{i}"),
+                    status: "passing".into(),
+                    service_id: service_id.into(),
+                    ..HealthCheck::default()
+                });
+                let request = RegisterRequest {
+                    node: "a".into(),
+                    skip_node_update: true,
+                    checks: Some(checks.collect()),
+                    ..RegisterRequest::default()
+                };
+                s.propose(raw(0, &enc(&request))).await?;
+            }
+        }
+        let (second, mut failed) = (Duration::from_secs(1), Vec::new());
+        let mut permits = Vec::new();
+        for _ in 0..4 {
+            permits.push(Permit::acquire(true).await);
+        }
+        // For a permit: nothing is copied, listed or counted before, which would be megabytes.
+        for request in reads_of_checks(0).into_iter().chain([execute("x", 0)]) {
+            let method = request.method();
+            let _profiler = dhat::Profiler::builder().testing().build();
+            let waits = tokio::time::timeout(second, called(&s, request)).await;
+            let took = dhat::HeapStats::get().total_bytes;
+            if waits.is_ok() || took > 400_000 {
+                failed.push(format!(
+                    "{method:?}: waits {}, {took} bytes",
+                    waits.is_err()
+                ));
+            }
+        }
+        drop(permits);
+        // For a change: 100 of them hold no list, which would be 160 kB in each.
+        for request in reads_of_checks(1 << 20) {
+            let method = request.method();
+            let _profiler = dhat::Profiler::builder().testing().build();
+            let blocked: Vec<_> = (0..100)
+                .map(|_| {
+                    let (s, request) = (s.clone(), request.clone());
+                    tokio::spawn(async move { called(&s, request).await.is_ok() })
+                })
+                .collect();
+            tokio::time::sleep(second).await;
+            let held = dhat::HeapStats::get().curr_bytes;
+            assert!(blocked.iter().all(|b| !b.is_finished()), "{method:?}");
+            if held > 2 << 20 {
+                failed.push(format!("{method:?}: 100 blocked ones hold {held} bytes"));
+            }
+            for b in blocked {
+                b.abort();
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
+        // And they do answer with every check: at once, after a change, and when their time is over.
+        let index = async |request| -> std::result::Result<u64, String> {
+            let reply = called(&s, request).await?;
+            assert!(reply.len() > 20_000 * 100, "{}", reply.len());
+            Ok(reply.decode::<QueryMeta>(&Permit::default())?.index)
+        };
+        index(execute("x", 0)).await?;
+        for (i, request) in reads_of_checks(0).into_iter().enumerate() {
+            let method = request.method();
+            let before = index(request).await?;
+            let start = tokio::time::Instant::now();
+            let again = || reads_of_checks(before).swap_remove(i);
+            assert_eq!(index(again()).await?, before, "{method:?}");
+            assert!(start.elapsed() >= Duration::from_secs(5), "{method:?}");
+            let change = RegisterRequest {
+                node: "a".into(),
+                skip_node_update: true,
+                check: Some(Box::new(HealthCheck {
+                    node: "a".into(),
+                    check_id: "c-1-0-0".into(),
+                    status: "passing".into(),
+                    service_id: "x0000".into(),
+                    output: format!("{method:?}"),
+                    ..HealthCheck::default()
+                })),
+                ..RegisterRequest::default()
+            };
+            let start = tokio::time::Instant::now();
+            let write = async {
+                tokio::time::sleep(second).await;
+                s.propose(raw(0, &enc(&change))).await
+            };
+            let (after, written) = tokio::join!(index(again()), write);
+            written?;
+            assert!(after? > before, "{method:?}");
+            assert!(start.elapsed() < Duration::from_secs(3), "{method:?}");
+        }
         Ok(())
     });
 }
