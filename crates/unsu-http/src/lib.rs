@@ -271,6 +271,7 @@ mod tests {
 
     // req: ARC-6, TXN-001
     #[test]
+    #[expect(clippy::too_many_lines, reason = "each case needs the same server")]
     fn an_applied_txn_without_room_says_so() {
         let mut sim = sim(60);
         let c = Cluster::start(&mut sim, 1, &Opts::default());
@@ -318,6 +319,35 @@ mod tests {
                     // One that only reads may be sent again.
                     assert_eq!(txn("", &json!([get]), free).await.0, 503);
                 }
+            }
+
+            // Nor does it hold the reply until a permit is free: all four are taken again as soon
+            // as the server has made it, by those that waited longer.
+            let acquire = || unsu_server::Permit::acquire(true);
+            let held = [
+                acquire().await,
+                acquire().await,
+                acquire().await,
+                acquire().await,
+            ];
+            let cas = json!({ "KV": { "Verb": "cas", "Key": "d", "Value": "dg==" } });
+            let ops = json!([cas, get]);
+            let answer = txn("", &ops, 50);
+            tokio::pin!(answer);
+            let second = std::time::Duration::from_secs(1);
+            assert!(tokio::time::timeout(second, &mut answer).await.is_err());
+            assert!(is_stored("d"));
+            let others = [(); 4].map(|()| tokio::spawn(acquire()));
+            assert!(tokio::time::timeout(second, &mut answer).await.is_err());
+            drop(held);
+            let (status, _, text) = tokio::time::timeout(second, answer).await?;
+            assert_eq!(status, 500);
+            assert!(
+                text.starts_with("unsu: the transaction was applied"),
+                "{text}"
+            );
+            for other in others {
+                assert!(other.await?.is_long());
             }
 
             // Without a `get`, and where `?pretty` alone needs more.

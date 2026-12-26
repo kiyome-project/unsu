@@ -6,9 +6,8 @@ use axum::response::Response;
 use axum::routing::put;
 use axum::{Extension, Router};
 use serde::Deserialize;
-use serde::de::{Deserializer, IgnoredAny, Visitor};
+use serde::de::{Deserializer, Visitor};
 use unsu_rpc::Request;
-use unsu_server::RawReply;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     DirEntry, TxnCheckOp, TxnKVOp, TxnNodeOp, TxnReadResponse, TxnRequest, TxnResponse,
@@ -178,20 +177,6 @@ fn check_key(key: &str) -> Result<(), Response> {
     Err(text(StatusCode::BAD_REQUEST, problem))
 }
 
-/// Whether the transaction that `reply` answers was applied. Its results are passed over, not
-/// decoded.
-async fn is_applied(reply: RawReply) -> Result<bool, Response> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "PascalCase")]
-    struct Outcome {
-        errors: Option<IgnoredAny>,
-    }
-
-    let permit = reply.permit().await;
-    let outcome: Outcome = reply.decode(&permit).map_err(refused)?;
-    Ok(outcome.errors.is_none())
-}
-
 /// The order of the checks is that of http-api.md §9.21. One that only reads goes the same way as
 /// a write.
 async fn txn(
@@ -224,8 +209,8 @@ async fn txn(
     let reply = reply.map_err(refused)?;
     let mut charge = match Charge::new(reply.len()) {
         Ok(charge) => charge,
-        // ruling: M5-Q68
-        Err(_) if meta == Meta::None && is_applied(reply).await? => return Err(applied()),
+        // ruling: M5-Q68; without a wait, which would hold the reply outside the budget.
+        Err(_) if meta == Meta::None && !reply.is_failed_txn() => return Err(applied()),
         Err(no_room) => return Err(no_room),
     };
     charge.permit = reply.permit().await;

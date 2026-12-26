@@ -31,6 +31,15 @@ impl RawReply {
         self.body.len()
     }
 
+    /// Whether this reply of `Txn.Apply` says that nothing was applied. Read from its first bytes,
+    /// so without a permit: the keys are sorted, and `Errors`, the first of the two, is nil after a
+    /// transaction that was applied (rpc.md §4, §5).
+    #[must_use]
+    pub fn is_failed_txn(&self) -> bool {
+        let errors = self.body.strip_prefix(b"\x82\xa6Errors");
+        errors.is_some_and(|errors| errors.first() != Some(&0xc0))
+    }
+
     /// Waits until it may be decoded: a large one takes one of the permits for long work (ruling
     /// M5-Q40).
     pub async fn permit(&self) -> Permit {
@@ -93,6 +102,9 @@ impl Server {
 mod tests {
     use std::time::Duration;
 
+    use unsu_rpc::encode_reply;
+    use unsu_structs::{TxnError, TxnResponse};
+
     use super::*;
     use crate::offload::all_permits;
 
@@ -100,6 +112,29 @@ mod tests {
     #[test]
     fn the_refusal_names_the_limit() {
         assert!(REQUEST_TOO_LARGE.contains(&format!(" {MAX_ENTRY} bytes ")));
+    }
+
+    // req: TXN-001, WIRE-004
+    #[test]
+    fn the_first_bytes_tell_a_failed_txn() {
+        let is_failed = |body| {
+            let method = Method::TxnApply;
+            RawReply { method, body }.is_failed_txn()
+        };
+        // rpc.md §5: what Consul's leader sent after one that was applied.
+        let sent = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/wire/rpc/consul-2.1.1-phase1/conns/000.s2c"
+        ));
+        let begin = b"\x82\xa6Errors";
+        let at = sent.windows(begin.len()).position(|w| w == begin);
+        assert!(!is_failed(Body::new(sent[at.unwrap()..].to_vec())));
+        let error = TxnError::default();
+        for (errors, failed) in [(None, false), (Some(vec![error]), true)] {
+            let results = None;
+            let reply = encode_reply(Method::TxnApply, &TxnResponse { errors, results });
+            assert_eq!(is_failed(Body::new(reply.unwrap())), failed);
+        }
     }
 
     // req: ARC-3
