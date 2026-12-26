@@ -406,10 +406,19 @@ fn acquire_sets_session_and_lock_index() {
     assert_eq!(snap.kv_get("lock/x").0.unwrap().session, "s1");
     assert_eq!(value(&snap, "lock/x").unwrap(), "held2");
 
-    // A plain set keeps the lock.
+    // http-api.md §9.24: a plain set keeps the lock and resets its count; so does a CAS, which no
+    // log shows.
     let snap = set(&mut store, 12, "lock/x", "plain");
     let e = snap.kv_get("lock/x").0.unwrap();
-    assert_eq!((e.session.as_str(), e.lock_index), ("s1", 1));
+    assert_eq!((e.session.as_str(), e.lock_index), ("s1", 0));
+    let (_, snap) = kv(&mut store, 13, &lock("unlock", "lock/x", "", "s1"));
+    assert_eq!(snap.kv_get("lock/x").0.unwrap().lock_index, 0);
+    let (_, snap) = kv(&mut store, 14, &lock("lock", "lock/x", "held", "s2"));
+    assert_eq!(snap.kv_get("lock/x").0.unwrap().lock_index, 1);
+    let (ok, snap) = kv(&mut store, 15, &cas("lock/x", "swapped", 14));
+    assert!(ok);
+    let e = snap.kv_get("lock/x").0.unwrap();
+    assert_eq!((e.session.as_str(), e.lock_index), ("s2", 0));
 }
 
 // req: KV-001, BQ-2
@@ -424,6 +433,12 @@ fn release_clears_session_keeps_lock_index() {
     // Not the holder, or no such key: false.
     assert!(!kv(&mut store, 10, &lock("unlock", "lock/x", "", "s2")).0);
     assert!(!kv(&mut store, 11, &lock("unlock", "lock/none", "", "s1")).0);
+    // http-api.md §9.10: without a session it is an error, on a missing key too.
+    for key in ["lock/x", "lock/none"] {
+        let r = lock("unlock", key, "", "");
+        let refused = apply(&mut store, 12, |w| w.kvs_apply(&r)).map(|(ok, _)| ok);
+        assert_eq!(refused, Err(StateError::MissingSession), "{key}");
+    }
 
     let (ok, snap) = kv(&mut store, 12, &lock("unlock", "lock/x", "free", "s1"));
     assert!(ok);

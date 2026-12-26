@@ -142,7 +142,8 @@ fn entry(req: &DirEntry, session: String, lock_index: u64) -> DirEntry {
 impl Write<'_> {
     /// Applies a `KVS.Apply` (`http-api.md` §4.5, `rpc.md` §5.1) by `Op`:
     ///
-    /// - `set` writes the value and flags, keeping the key's lock;
+    /// - `set` writes the value and flags, keeping the key's lock but not its
+    ///   count: `LockIndex` becomes 0 (`http-api.md` §9.24);
     /// - `cas` does so only if `ModifyIndex` is the key's (0: the key is
     ///   absent);
     /// - `delete` removes the key and leaves a tombstone; `delete-cas` only
@@ -162,7 +163,7 @@ impl Write<'_> {
     /// this bool through only for `cas`, `delete-cas`, `lock` and `unlock`.
     ///
     /// # Errors
-    /// [`StateError::MissingSession`] for a lock without a session,
+    /// [`StateError::MissingSession`] for a lock or unlock without a session,
     /// [`StateError::InvalidSession`] for a lock by a session that does not
     /// exist, [`StateError::UnknownOperation`] for another `Op`.
     // ruling: deleting a missing key writes nothing, not even a tombstone — DELETE answers true
@@ -178,7 +179,9 @@ impl Write<'_> {
             .map_or((String::new(), 0), |o| (o.session.clone(), o.lock_index));
         match req.op.as_str() {
             "cas" | "delete-cas" if e.modify_index != current => return Ok(false),
-            "set" | "cas" => self.put_kv(entry(e, session, lock_index), old.as_deref()),
+            // ruling: a `cas` is a plain write too, and so is one of a free key that was held
+            // before; §9.24 shows only the `set` of a held one.
+            "set" | "cas" => self.put_kv(entry(e, session, 0), old.as_deref()),
             "delete" | "delete-cas" => {
                 if self.remove_kv(&e.key) {
                     self.tombstone(&e.key);
@@ -195,11 +198,9 @@ impl Write<'_> {
                     self.tombstone(&e.key);
                 }
             }
+            // rpc.md §9.16 l; http-api.md §9.10, §9.21: before the lookup.
+            "lock" | "unlock" if e.session.is_empty() => return Err(StateError::MissingSession),
             "lock" => {
-                // rpc.md §9.16 l: before the lookup.
-                if e.session.is_empty() {
-                    return Err(StateError::MissingSession);
-                }
                 if !self.data().sessions.contains_key(&e.session) {
                     return Err(StateError::InvalidSession(e.session.clone()));
                 }
@@ -215,7 +216,7 @@ impl Write<'_> {
                 }
             }
             "unlock" => {
-                if session.is_empty() || session != e.session {
+                if session != e.session {
                     return Ok(false);
                 }
                 self.put_kv(entry(e, String::new(), lock_index), old.as_deref());

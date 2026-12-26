@@ -230,6 +230,8 @@ fn txn_results_shapes() {
 fn kv_error_texts() {
     let mut store = Store::new();
     run(&mut store, 2, vec![kv("set", "t/b", Some("b"), 0)]).unwrap();
+    let mut unlock = kv("unlock", "t/b", None, 0);
+    unlock.kv.as_mut().unwrap().dir_ent.session = "s1".into();
     let err = run(
         &mut store,
         3,
@@ -241,6 +243,7 @@ fn kv_error_texts() {
             kv("frobnicate", "t/x", None, 0),
             kv("lock", "t/b", None, 0),
             kv("unlock", "t/b", None, 0),
+            unlock,
         ],
     )
     .unwrap_err();
@@ -256,11 +259,11 @@ fn kv_error_texts() {
     assert_eq!(w[2], (2, "key \"t/none\" doesn't exist"));
     assert_eq!(w[3], (3, "failed to delete key \"t/b\", index is stale"));
     assert_eq!(w[4], (4, "unknown KV operation: frobnicate"));
-    // ruling (Plan 30da3d2): `StateError::MissingSession` also changes the txn-lock text for an
-    // empty session (unrecorded): a txn lock shares the KV write.
+    // http-api.md §9.21
     assert_eq!(w[5], (5, "missing session"));
+    assert_eq!(w[6], (6, "missing session"));
     assert!(
-        w[6].1
+        w[7].1
             .starts_with("unlock of key \"t/b\" failed: not held by session")
     );
 }
