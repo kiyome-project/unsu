@@ -392,7 +392,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         let but = if cfg.http_config.block_endpoints.is_empty() {
             ""
         } else {
-            ", but for the paths in http_config.block_endpoints"
+            "; http_config.block_endpoints closes paths, not the data behind them"
         };
         // unsu text
         all.push(format!(

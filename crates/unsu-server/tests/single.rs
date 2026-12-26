@@ -1488,7 +1488,7 @@ fn an_api_open_to_others_warns_that_they_read_what_they_may_not_write() {
         let plain = got.swap_remove(0);
         let mut got = start_warnings(&config(tmp.path(), "", &blocked));
         got.retain(|w| w.contains(" API "));
-        let but = ", but for the paths in http_config.block_endpoints";
+        let but = "; http_config.block_endpoints closes paths, not the data behind them";
         assert_eq!(got[0], format!("{plain}{but}"));
     }
 }
