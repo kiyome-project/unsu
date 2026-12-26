@@ -584,7 +584,7 @@ fn restore_refusals_follow_section_9_17_r() {
         });
         let padded = repack(&good, |tar| tar.extend_from_slice(&[0; 3072]));
         // rpc.md §9.17 r; ruling: M4c-Q105.
-        let cases: [(Vec<u8>, &str, bool); 7] = [
+        let cases: [(Vec<u8>, &str, bool); 9] = [
             (Vec::new(), "failed to decompress snapshot: EOF", true),
             (
                 vec![0; 100],
@@ -603,7 +603,17 @@ fn restore_refusals_follow_section_9_17_r() {
                 true,
             ),
             (padded, "3072 unread uncompressed bytes remain", true),
-            // http-api.md §7.5, ruling: M5-Q80: shorter than a gzip header.
+            // http-api.md §7.5, §9.26, ruling: M5-Q80: shorter than a gzip header.
+            (
+                vec![b'x'; 9],
+                "failed to decompress snapshot: unexpected EOF",
+                true,
+            ),
+            (
+                vec![b'x'; 10],
+                "failed to decompress snapshot: gzip: invalid header",
+                true,
+            ),
             (
                 b"garbage".to_vec(),
                 "failed to decompress snapshot: unexpected EOF",

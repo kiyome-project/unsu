@@ -721,7 +721,7 @@ fn bare(e: &MachineError) -> bool {
 }
 
 /// The answer to an input that is not gzip (`1f 8b 08`, `rpc.md` §6, §9.17 r), or is shorter than
-/// its header (`http-api.md` §7.5; ruling M5-Q80).
+/// its header (`http-api.md` §7.5, §9.26; ruling M5-Q80).
 fn not_gzip(archive: &[u8]) -> Option<&'static str> {
     match archive {
         [] => Some("failed to decompress snapshot: EOF"),
