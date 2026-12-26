@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Shows every Catalog.Register request that names a service, and every Session.Apply that creates one, with the reply, on the 0x04 connections to port 8300 of the
-container whose network namespace it shares (items w16 and w19 of run.sh). Reads packets only (AF_PACKET); must run before the
+"""Shows every Catalog.Register request that names a service, every Session.Apply that creates one, and every other Session.* request, with the reply, on the 0x04 connections to port 8300 of the
+container whose network namespace it shares (items w16, w19 and w20 of run.sh). Reads packets only (AF_PACKET); must run before the
 other side connects, since yamux cannot be read from the middle. Python standard library."""
 import json
 import re
@@ -47,6 +47,8 @@ def value(flow, sid, v, state={}):
     method, body = calls[client, sid].pop(0)
     if method == "Session.Apply" and body["Op"] == "create":
         print(f"from {client[0]}: {json.dumps(body['Session'], sort_keys=True)}; reply Error {json.dumps(header['Error'])}", flush=True)
+    if method.startswith("Session.") and method != "Session.Apply":
+        print(f"from {client[0]}: {method} {json.dumps(body, sort_keys=True)}; reply Error {json.dumps(header['Error'])}", flush=True)
     s = body.get("Service") if method == "Catalog.Register" else None
     if not s:
         return

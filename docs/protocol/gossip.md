@@ -1,6 +1,6 @@
 # Consul gossip delta (Serf over memberlist)
 
-Status: M4d task 1, 2026-12-23: section 4 records a member with the extra tag `unsu` (observed, answers M4d-Q10). Phase 0 draft 2026-12-20; extended 2026-12-21 (M4a task 1; M4b task 2 adds the observed Serf datagrams, member status values and old-event replay) with the memberlist and Serf behaviour a full member needs (sections 8 to 15). Sections 1 to 7 are a **delta** to ronin's `docs/protocol/gossip.md` at commit fc89c6f (Nomad 2.0.7); "ronin" below always means that commit. Sections 8 to 15 restate what a full implementation needs, so they can be read without ronin's document. Gaps are marked *open*. The Go library versions are the same as Nomad's, so one implementation serves both products (`kiyome-gossip`).
+Status: M5b, 2026-12-26: section 12.4 records the push/pull state of a pool with failed, leaving and left members. M4d task 1, 2026-12-23: section 4 records a member with the extra tag `unsu` (observed, answers M4d-Q10). Phase 0 draft 2026-12-20; extended 2026-12-21 (M4a task 1; M4b task 2 adds the observed Serf datagrams, member status values and old-event replay) with the memberlist and Serf behaviour a full member needs (sections 8 to 15). Sections 1 to 7 are a **delta** to ronin's `docs/protocol/gossip.md` at commit fc89c6f (Nomad 2.0.7); "ronin" below always means that commit. Sections 8 to 15 restate what a full implementation needs, so they can be read without ronin's document. Gaps are marked *open*. The Go library versions are the same as Nomad's, so one implementation serves both products (`kiyome-gossip`).
 
 ## Sources (CR-1)
 
@@ -504,8 +504,21 @@ The `UserStateLen` bytes of a memberlist push/pull are `[2][msgpack]` of the pus
 ```
 
 - `LTime`, `EventLTime`, `QueryLTime`: the current value of the three clocks.
-- `StatusLTimes`: the status time of every known member (any status). Observed (obs, six captured push/pull replies of 3 or 4 alive members, `Join` true and false, plaintext and encrypted; `pushpull-response.plain.hex`, `pushpull-join-response.plain.hex` and `run2/` of it, `serf-run{1,2}/encrypted-pushpull-join-response.plain.hex`): **every alive node entry of the memberlist node list has a `StatusLTimes` key, and the key set is exactly the node-name set** (no extra and no missing key; the server's own entry is present with value 0). Not observed: a pool with a failed, leaving or left member.
+- `StatusLTimes`: the status time of every known member (any status). Observed (obs, six captured push/pull replies of 3 or 4 alive members, `Join` true and false, plaintext and encrypted; `pushpull-response.plain.hex`, `pushpull-join-response.plain.hex` and `run2/` of it, `serf-run{1,2}/encrypted-pushpull-join-response.plain.hex`): in a pool where all are alive **every alive node entry of the memberlist node list has a `StatusLTimes` key, and the key set is exactly the node-name set** (no extra and no missing key; the server's own entry is present with value 0). 
 - `LeftMembers`: names of members in the left state.
+- **Failed, leaving and left members** (obs, 2026-12-26, two runs with two leaves each; item `w20` of `fixtures/api/server-agent/`, `logs/w20-{1,2}.txt`): two servers and three client agents; `client-3` was killed, then `client-2` left, then `client-1` (`PUT /v1/agent/leave`). The replies of the leaving agent to a push/pull request, asked every 50 ms:
+
+  | Moment | Own entry in the node list | Own `StatusLTimes` | Own name in `LeftMembers` |
+  |---|---|---|---|
+  | leaving, its intent sent (seen in three of the four leaves) | alive | the time of the leave intent (`LTime` - 1) | **no** |
+  | from 0.1 to 0.3 s after the request | **left** | the same | **yes** |
+  | from 3.3 to 3.5 s | the port is closed | | |
+
+  - `StatusLTimes` holds **every** member all the time: alive, failed, leaving, left, and the leaving agent itself.
+  - A failed member is `dead` in the node list and is not in `LeftMembers`; a member that left before is `left` and in `LeftMembers`.
+  - The other agents answer the same after the leave (`client-1`, `s1`).
+  - **The node list forgets first**: later the replies of `s1` had no entry for `client-3`, and in one run none for `client-2`, while `StatusLTimes` had both and `LeftMembers` still had `client-2`. So the two key sets are equal only while nobody is gone for long.
+  - *Not recorded:* a push/pull that the leaving agent starts itself (these are its replies), a server that leaves, and the state after a force-leave.
 - `Events`: the whole event buffer, one slot per event time modulo 512; a slot is nil or `{LTime, Events [{Name, Payload}]}`. An absent slot is msgpack nil (`c0`). Array length 512 (obs).
 - Merging a received state (`witness` values are below):
   1. Witness `LTime - 1`, `EventLTime - 1` and `QueryLTime - 1` on the three clocks (only when the value is above 0).

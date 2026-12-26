@@ -173,7 +173,7 @@ Common parts. A read request carries the twelve `QueryOptions` keys (section 5) 
 | `GET /v1/kv/:prefix?recurse` | `KVS.List` | `KeyRequest` | `IndexedDirEntries` | `Key` is the prefix | |
 | `GET /v1/kv/:prefix?keys` | `KVS.ListKeys` | `KeyListRequest` | `IndexedKeyList` | request `Prefix`, `Seperator` (this misspelling is the wire key; empty, no separator parameter was sent); reply `Keys` list of strings | |
 | `PUT /v1/session/create`, `PUT /v1/session/destroy/:id` | `Session.Apply` | `SessionRequest` | `string` | request `Op` (`create`, `destroy`), `Session` {`Behavior`, `Checks`, `CreateIndex`, `ID`, `LockDelay`, `ModifyIndex`, `Name`, `Node`, `NodeChecks`, `ServiceChecks`, `TTL`} | Create reply: the new ID; destroy reply `""`. On create the request carries `Node` `client-1`, `NodeChecks` `["serfHealth"]` and `LockDelay` 15e9 ns, none of which the HTTP body had |
-| `PUT /v1/session/renew/:id` | `Session.Renew` | `SessionSpecificRequest` | `IndexedSessions` | request `Session` and `SessionID` (both the ID); reply `Sessions` (nil for an unknown ID) | |
+| `PUT /v1/session/renew/:id` | `Session.Renew` | `SessionSpecificRequest` | `IndexedSessions` | request `Session` and `SessionID` (both the ID, also from an HTTP follower; `Session.List` leaves both empty; [`w20` of `fixtures/api/server-agent/`]); reply `Sessions` (nil for an unknown ID) | |
 | `GET /v1/session/info/:id` | `Session.Get` | `SessionSpecificRequest` | `IndexedSessions` | as above | |
 | `GET /v1/session/list` | `Session.List` | `SessionSpecificRequest` | `IndexedSessions` | `Session` and `SessionID` empty | |
 | `GET /v1/session/node/:node` | `Session.NodeSessions` | `NodeSpecificRequest` | `IndexedSessions` | `Node` | |

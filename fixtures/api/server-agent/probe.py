@@ -1961,7 +1961,7 @@ def reads_checkid():
     print(f"== the same in a txn, neither: {r.code()} {short(r.body.decode())!r}")
 
 
-# ---- W1 to W19: what the write routes left open -----------------------------------------------------------------------
+# ---- W1 to W20: what the write routes left open -----------------------------------------------------------------------
 NODE = {"Address": "192.0.2.1"}
 
 
@@ -3201,6 +3201,168 @@ def w19():
                 n[0] += 1
                 register(f"m{n[0]}", **kw)
                 print(f"  {label}, {how} {{{f}}}: {create(f, f'm{n[0]}', host)[1]}")
+
+
+@item
+def w20():
+    """Namespaces on reads, the ID of a node, two spellings of a duration in a transaction, a delete with cas of nothing, the order of the checks of a transaction that reads, Session.* on a follower."""
+    from rpc_probe import DC, Session, enc
+
+    one = Session(S1)
+
+    def rpc(method, body):
+        h, v, _ = one.call(one.open(), method, enc({"Datacenter": DC, **body}), 1)
+        return h["Error"], v
+
+    print("== 1. ns and partition on GET")
+    qid = json.loads(raw("POST", "/v1/query", {"Name": "q", "Service": {"Service": "consul"}}).body)["ID"]
+    for path in ("/v1/query", "/v1/query/QID", "/v1/query/QID/execute", "/v1/query/QID/explain", "/v1/query/q/execute", "/v1/operator/autopilot/configuration", "/v1/operator/autopilot/health", "/v1/operator/autopilot/state", "/v1/operator/raft/configuration"):
+        for qs in ("", "ns=x", "ns=default", "ns=", "partition=x", "partition=default", "ns=x&partition=x", "index=abc"):
+            r = raw("GET", f"{path.replace('QID', qid)}?{qs}")
+            print(f"  {path}?{qs}: {r.code()}", "the usual answer" if r.code() == "200" else repr(r.body.decode()))
+
+    print("== 2. the ID of a node")
+    up = "ABCDEF01-2345-4678-9ABC-DEF012345678"
+    ids = ["x", "", up[:35].lower(), "g" * 36, "abcdef01-2345-4678-9abc-def01234567g", "abcdef0123454678-9abc-def012345678--", up.lower() + "0", up.lower().replace("-", ""), "{" + up.lower() + "}", up, "aBCDEF01-2345-4678-9abc-def012345679"]
+    for how in ("HTTP", "0x04", "HTTP txn"):
+        for k, i in enumerate(ids):
+            name = f"{how.replace(' ', '')}-{k}"
+            if len(i) == 36 and i.lower() != i:
+                i = i[:-3] + f"{how[1]}{k}".replace("T", "0").replace("x", "1").rjust(3, "2")  # its own ID for each node
+                i = i if how != "HTTP txn" else i[:-4] + "F" + i[-3:]
+            body = {"Node": name, "Address": "192.0.2.1", "ID": i}
+            if how == "0x04":
+                got = "Error " + json.dumps(rpc("Catalog.Register", body)[0])
+            else:
+                r = raw("PUT", *(("/v1/txn", [{"Node": {"Verb": "set", "Node": body}}]) if "txn" in how else ("/v1/catalog/register", body)))
+                got = f"{r.code()} " + ("" if r.code() == "200" else repr(r.body.decode()))
+            v = json.loads(raw("GET", f"/v1/catalog/node/{name}").body)
+            w = rpc("Catalog.NodeServices", {"Node": name})[1]["NodeServices"]
+            print(f"  {how} ID {i!r}: {got}; " + (f"HTTP shows {v['Node']['ID']!r}, 0x04 {w['Node']['ID']!r}" if v else "not stored"))
+    print("-- the same ID in small and in capital letters")
+    for name, i in (("same", up), ("same", up.lower()), ("same", "BBCDEF01-2345-4678-9ABC-DEF012345678"), ("other", up.lower()), ("other2", up)):
+        r = raw("PUT", "/v1/catalog/register", {"Node": name, "Address": "192.0.2.1", "ID": i})
+        print(f"  {name} with {i}: {r.code()} {r.body.decode()!r}; the nodes with it:", [(x["Node"], x["ID"]) for x in json.loads(raw("GET", "/v1/catalog/nodes").body) if x["ID"].lower()[1:] == up.lower()[1:]])
+
+    print("== 3. two spellings of a duration in the Definition of a check, in a transaction")
+    put("/v1/catalog/register", {"Node": "n", **NODE})
+    n = 0
+    for plain in ("Interval", "Timeout", "DeregisterCriticalServiceAfter"):
+        other = plain + "Duration"
+        for o in [f'"{plain}":"10s"', f'"{other}":"20s"', f'"{other}":20000000000', f'"{plain}":10000000000'] + [x for a, b in (('"10s"', '"20s"'), ('"10s"', "20000000000"), ('""', '"20s"'), ('"0s"', '"20s"'), ("0", '"20s"'), ("null", '"20s"'), ('"10s"', '"0s"'), ('"10s"', "0"), ('"10s"', '""'), ('"10s"', "null"), ('"x"', '"20s"'), ('"10s"', '"x"')) for x in (f'"{plain}":{a},"{other}":{b}', f'"{other}":{b},"{plain}":{a}')]:
+            n += 1
+            r = raw("PUT", "/v1/txn", '[{"Check":{"Verb":"set","Check":{"Node":"n","CheckID":"c%d","Name":"c","Definition":{%s}}}}]' % (n, o))
+            if r.code() != "200":
+                print(f"  {{{o}}}: {r.code()} {r.body.decode()!r}")
+                continue
+            c = next(x for x in json.loads(raw("GET", "/v1/health/node/n").body) if x["CheckID"] == f"c{n}")
+            w = next(x for x in rpc("Health.NodeChecks", {"Node": "n"})[1]["HealthChecks"] if x["CheckID"] == f"c{n}")
+            print(f"  {{{o}}}: 200, the answer {json.dumps(json.loads(r.body)['Results'][0]['Check']['Definition'])}; /v1/health/node {json.dumps(c['Definition'])}; 0x04 {plain} {w['Definition'][plain]}")
+
+    print("== 4. a delete with cas of a key that is missing")
+
+    def indexes():
+        return {p: int(raw("GET", p).get("X-Consul-Index")) for p in ("/v1/kv/none", "/v1/kv/keep", "/v1/kv/?recurse", "/v1/kv/?keys")}
+
+    def log():
+        return int(json.loads(raw("GET", "/v1/agent/self").body)["Stats"]["raft"]["last_log_index"])
+
+    put("/v1/kv/keep", "v")
+    put("/v1/kv/gone", "v")
+    raw("DELETE", "/v1/kv/gone")
+    for m, path, body in (("GET", "/v1/kv/keep?raw", None), ("DELETE", "/v1/kv/none?cas=5", None), ("DELETE", "/v1/kv/none?cas=0", None), ("DELETE", "/v1/kv/none", None), ("DELETE", "/v1/kv/none?recurse", None), ("DELETE", "/v1/kv/gone?cas=5", None), ("DELETE", "/v1/kv/gone?cas=0", None), ("DELETE", "/v1/kv/keep?cas=5", None), ("DELETE", "/v1/kv/keep?cas=0", None),
+                          ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"none","Index":5}}]'), ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"none","Index":0}}]'), ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"none"}}]'), ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"gone","Index":5}}]'), ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete","Key":"none"}}]'),
+                          ("PUT", "/v1/txn", '[{"KV":{"Verb":"delete-cas","Key":"keep","Index":5}}]'), ("DELETE", "/v1/kv/keep", None)):
+        a, la = indexes(), log()
+        r = raw(m, path, body)
+        lb, b = log(), indexes()
+        print(f"  {m} {path} {body or ''}: {r.code()} {r.body.decode()!r}; X-Consul-Index moved: {[p for p in a if a[p] != b[p]] or 'nowhere'}; Raft log grew: {'yes' if lb > la else 'no'}")
+    print("  X-Consul-Index is the same on none, keep, ?recurse and ?keys:", len(set(indexes().values())) == 1)
+
+    print("== 5. PUT /v1/txn with a bad parameter and another fault")
+    get, write = '{"KV":{"Verb":"get","Key":"KEY"}}', '{"KV":{"Verb":"set","Key":"KEY","Value":"dg=="}}'
+    for label, body in (("a get", f"[{get}]"), ("a get of /a", f"[{get.replace('KEY', '/a')}]"), ("129 gets", "[" + ",".join([get] * 129) + "]"), ("malformed", "[{"), ("malformed after a get", f"[{get},"), ("an unknown key", '[{"KV":{"Verb":"get","Key":"k","Nope":1}}]'), ("a body of 600000 bytes", f"[{get}]" + " " * 600000), ("no operation", "[]"), ("an unknown verb", f"[{get.replace('get', 'nope')}]"),
+                        ("a set", f"[{write}]"), ("a set of /a", f"[{write.replace('KEY', '/a')}]"), ("129 sets", "[" + ",".join([write] * 129) + "]")):
+        for qs in ("", "index=abc", "wait=abc", "stale&consistent", "index=abc&dc=nope", "dc=nope"):
+            say(f"{label}, ?{qs}", raw("PUT", f"/v1/txn?{qs}", body), limit=130)
+
+    print("== 6. sessions on a follower")
+    s2 = f"{P}.12"
+    sid = json.loads(put("/v1/session/create", {"NodeChecks": [], "TTL": "600s"}).body)["ID"]
+    time.sleep(2)  # s2 has it too: the stale read
+    for m, path in (("GET", f"/v1/session/info/{sid}"), ("PUT", f"/v1/session/renew/{sid}"), ("GET", f"/v1/session/info/{sid}?consistent"), ("GET", f"/v1/session/info/{sid}?stale"), ("GET", f"/v1/session/info/{sid}?index=1&wait=1s"), ("PUT", "/v1/session/renew/00000000-0000-4000-8000-0000000000ff"), ("GET", "/v1/session/info/00000000-0000-4000-8000-0000000000ff"), ("GET", "/v1/session/info/x"), ("PUT", "/v1/session/renew/x"), ("GET", "/v1/session/list"), ("GET", "/v1/session/node/server-1")):
+        r = raw(m, path, host=s2)
+        print(f"  {m} {path.replace(sid, 'SID')}: {r.code()} {short(r.body.decode().replace(sid, 'SID'), 250)!r}")
+    print(f"  SID is {sid}")
+
+
+@item
+def w20_members(count, status):
+    """Waits until s1 shows this many members with this status (alive, failed)."""
+    want = {"alive": 1, "failed": 4}[status]
+    for _ in range(90):
+        if sum(m["Status"] == want for m in json.loads(raw("GET", "/v1/agent/members").body)) == int(count):
+            time.sleep(3)
+            return
+        time.sleep(1)
+    print("!!! the members did not get there")
+
+
+@item
+def w20_leave():
+    """The push/pull state of a client agent while it leaves; client-2 left before, client-3 failed. The probe asks with an empty push/pull (Join false) on port 8301."""
+    from gossiplib import boolean, dec, mmap, uncompress_msg
+
+    def state(host):
+        with socket.create_connection((host, 8301), 2) as s:
+            s.settimeout(2)
+            s.sendall(b"\x06" + mmap([("Join", boolean(False)), ("Nodes", b"\x00"), ("UserStateLen", b"\x00")]))
+            data = b""
+            while d := s.recv(65536):
+                data += d
+        p = uncompress_msg(data) if data[0] == 9 else data
+        h, i = dec(p, 1)
+        nodes = {}
+        for _ in range(h["Nodes"]):
+            x, i = dec(p, i)
+            nodes[x["Name"].decode()] = ("alive", "suspect", "dead", "left")[x["State"]]
+        u, _ = dec(p, i + 1)
+        return {"nodes": dict(sorted(nodes.items())), "StatusLTimes": sorted(u["StatusLTimes"]), "LeftMembers": [x.decode() for x in u["LeftMembers"] or []]}, u["StatusLTimes"], u["LTime"]
+
+    def members(host):
+        return {m["Name"]: {1: "alive", 2: "leaving", 3: "left", 4: "failed"}[m["Status"]] for m in json.loads(raw("GET", "/v1/agent/members", host=host, timeout=2).body)}
+
+    def watch(label, host, until):
+        """Asks host every 50 ms and prints each new answer, with the seconds since the start and the status that host's own /v1/agent/members gives it."""
+        t0, last = time.monotonic(), None
+        while time.monotonic() - t0 < until:
+            try:
+                st, times, ltime = state(host)
+                now = f"{json.dumps(st)}; times {json.dumps(dict(sorted(times.items())))}, LTime {ltime}"
+            except (OSError, IndexError) as e:
+                now = f"no answer: {type(e).__name__}"
+            try:
+                now = f"itself {members(host)[label]}; {now}"
+            except (OSError, ValueError, AttributeError):
+                now = f"no HTTP; {now}"
+            if now != last:
+                print(f"  {label} +{time.monotonic() - t0:.1f} s: {now}", flush=True)
+                last = now
+            time.sleep(0.05)
+
+    c1, c2 = f"{P}.31", f"{P}.32"
+    print("== 7. push/pull states; before anybody leaves, client-3 failed")
+    print("  members of client-1:", json.dumps(members(c1)))
+    print("  client-1:", json.dumps(state(c1)[0]))
+    for who, host in (("client-2", c2), ("client-1", c1)):
+        print(f"-- {who} leaves")
+        th = threading.Thread(target=raw, args=("PUT", "/v1/agent/leave"), kwargs={"host": host})
+        th.start()
+        watch(who, host, 15)
+        th.join()
+        for name, h in (("client-1", c1), ("s1", S1))[who == "client-1":]:
+            print(f"  then members of {name}:", json.dumps(members(h)))
+            print(f"  then {name}:", json.dumps(state(h)[0]))
 
 
 # ---- F18: a 2.1.1 client agent against an unsu server -------------------------------------------------------------------

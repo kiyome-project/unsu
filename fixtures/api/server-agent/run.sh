@@ -84,7 +84,7 @@ certs() { # a throwaway CA, a server certificate for each address and a client c
 probe() { # ITEM ARGS...
     podman run --rm --name "$C-probe" --network "$NET" --ip "$P.50" -e P="$P" \
         -v "$HERE/probe.py:/probe/probe.py:ro,z" -v "$ROOT/fixtures/wire/rpc-port/rpc_probe.py:/probe/rpc_probe.py:ro,z" \
-        -v "$HERE/conf:/m5f:ro,z" ${TLS:+-v "$TLS:/tls:ro,z"} --entrypoint python3 "$PROBE_IMAGE" -W ignore -I /probe/probe.py "$@" || echo "!!! the probe failed"
+        -v "$ROOT/fixtures/wire/gossip/consul-2.1.1-wire/gossiplib.py:/probe/gossiplib.py:ro,z" -v "$HERE/conf:/m5f:ro,z" ${TLS:+-v "$TLS:/tls:ro,z"} --entrypoint python3 "$PROBE_IMAGE" -W ignore -I /probe/probe.py "$@" || echo "!!! the probe failed"
 }
 
 f7() {
@@ -310,6 +310,20 @@ main() {
             echo "== 8. the Session of each Session.Apply that s1 received from s2; Name is the number of the body in 1 to 4"
             podman logs "$C-tap" 2>&1 | grep "^from $P.12:"
             [ "$(podman inspect "$C-tap" --format '{{.State.Running}}')" = true ] || echo "!!! the tap failed" ;;
+        w20)
+            tapped
+            probe w20
+            echo "== 6. the Session.Get and Session.Renew that s1 received from s2"
+            podman logs "$C-tap" 2>&1 | grep "^from $P.12: Session\."
+            [ "$(podman inspect "$C-tap" --format '{{.State.Running}}')" = true ] || echo "!!! the tap failed"
+            for n in 1 2 3; do
+                podman run -d --name "$C-client$n" --network "$NET" --ip "$P.3$n" "$CONSUL_IMAGE" agent -datacenter=unsu-ref -data-dir=/consul/data -bind="$P.3$n" -client=0.0.0.0 -node="client-$n" \
+                    -retry-join="$P.11" -hcl 'disable_update_check = true' >/dev/null
+            done
+            probe w20-members 5 alive
+            podman kill "$C-client3" >/dev/null
+            probe w20-members 1 failed
+            probe w20-leave ;;
         w18) solo; probe w18
             echo "== the lines of agent.http in the server's log for the requests with token="
             podman logs "$C-s1" 2>&1 | grep 'agent.http.*[Tt]oken' | sed "s/^[^ ]* //; s/from=$P.50:[0-9]*/from=PROBE/" ;;
