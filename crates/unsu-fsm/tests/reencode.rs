@@ -56,6 +56,7 @@ const PROBES: &[(M, &str)] = &[
         "Service.Connect.SidecarService.Connect.SidecarService.Connect.SidecarService",
     ),
     (M::Register, "Service.Connect.SidecarService.Locality"),
+    (M::Register, "Service.Connect.SidecarService.Ports[]"),
     (M::Register, "Service.Connect.SidecarService.Proxy"),
     (
         M::Register,

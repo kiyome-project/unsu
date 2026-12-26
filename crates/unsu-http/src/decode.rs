@@ -185,6 +185,7 @@ const GO_TYPES: &[(&str, &str, &str)] = &[
     ("ServiceConnect", "SidecarService", r#"struct { EnableTagOverrideSnake bool "json:\"enable_tag_override\""; TaggedAddressesSnake map[string]structs.ServiceAddress "json:\"tagged_addresses\""; *structs.Alias }"#),
     ("ServiceDefinition", "Kind", "structs.ServiceKind"),
     ("ServiceDefinition", "Checks", "structs.CheckTypes"),
+    ("ServiceDefinition", "Ports", PORTS),
     ("ConnectProxyConfig", "Mode", "structs.ProxyMode"),
     ("ConnectProxyConfig", "Config", "map[string]interface {}"),
     ("ConnectProxyConfig", "LocalServicePorts", PORTS),
@@ -1114,7 +1115,7 @@ mod tests {
                         "{row:?}"
                     );
                 } else if !basic.contains(&base) && get(base).is_none() {
-                    assert_eq!((name, key), ("NodeService", "AI"), "{go}");
+                    assert_eq!(key, "AI", "{name} {go}");
                 }
                 if ["int", "time.Duration"].contains(&go) && key != "LockDelay" {
                     assert_eq!(

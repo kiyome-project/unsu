@@ -23,7 +23,10 @@ use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
-use support::{Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, rpc, sim};
+use support::{
+    Cluster, Opts, Raw, Result, TICK, addr, coordinate_batch, enc, rpc, sim, snapshot_call,
+    snapshot_header,
+};
 use tokio::time::Instant;
 use unsu_rpc::Request;
 use unsu_server::raft::MAX_ENTRY;
@@ -1869,6 +1872,61 @@ fn an_agent_that_repeats_its_ports_changes_nothing() {
         rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
         assert_eq!(stored_service(&s, "client-1").await, first);
         assert_eq!(index(), at);
+        Ok(())
+    });
+}
+
+// req: CAT-001, SNAP-001, WIRE-004
+#[test]
+fn the_fields_of_a_sidecar_and_an_upstream_are_kept() {
+    on_reference(async |s| {
+        // http-api.md §9.20, `w15`
+        let ai = json!({
+            "Agent": null,
+            "InferenceModel": {"Defaults": null, "Path": "", "Protocol": ""},
+            "MCPServer": {"Path": "", "ProtocolVersion": "", "Transport": ""},
+            "Role": ""
+        });
+        let sent = [
+            ("/Connect/SidecarService/Check/TCPUseTLS", json!(true)),
+            (
+                "/Connect/SidecarService/Ports",
+                json!([port("a", 80, true)]),
+            ),
+            ("/Connect/SidecarService/AI", ai),
+            ("/Proxy/Upstreams/0/DestinationPort", json!("v")),
+        ];
+        let service = json!({
+            "Service": "s",
+            "Connect": {"SidecarService": {
+                "Check": {"TCPUseTLS": true}, "Ports": sent[1].1, "AI": sent[2].1
+            }},
+            "Proxy": {"Upstreams": [{"DestinationPort": "v"}]}
+        });
+        let r = json!({"Node": "wire", "Address": "192.0.2.1", "Service": service});
+        rpc(&addr(1), "Catalog.Register", &enc(&r)).await?;
+        put(&s, "json", json!({"Service": service})).await?;
+        let check = async || {
+            for node in ["wire", "json"] {
+                let got = serde_json::to_value(stored_service(&s, node).await).unwrap();
+                for (path, want) in &sent {
+                    assert_eq!(got.pointer(path), Some(want), "{node} {path}");
+                }
+            }
+        };
+        check().await;
+        // rpc.md §6: 0 saves, 1 restores.
+        let save = snapshot_header(0, false, "unsu-ref");
+        let (_, archive) = snapshot_call(&addr(1), &save, None, false).await?;
+        for node in ["wire", "json"] {
+            let r = json!({"Node": node});
+            rpc(&addr(1), "Catalog.Deregister", &enc(&r)).await?;
+            assert_eq!(stored(&s, node).await.0, None);
+        }
+        let restore = snapshot_header(1, false, "unsu-ref");
+        let (reply, _) = snapshot_call(&addr(1), &restore, Some(&archive), true).await?;
+        assert_eq!(reply.error, "");
+        check().await;
         Ok(())
     });
 }
