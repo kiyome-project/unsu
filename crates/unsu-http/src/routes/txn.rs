@@ -8,6 +8,7 @@ use axum::{Extension, Router};
 use serde::Deserialize;
 use serde::de::{Deserializer, Visitor};
 use tokio::sync::Semaphore;
+use tokio::time::timeout;
 use unsu_rpc::Request;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
@@ -18,7 +19,7 @@ use unsu_structs::{
 use super::kv::{ABSOLUTE, TRAVERSAL};
 use super::{PUT, WriteArgs};
 use crate::body::{Cap, bytes};
-use crate::budget::Charge;
+use crate::budget::{Charge, no_room};
 use crate::conventions::{Applied, applied, json, route, text, too_large};
 use crate::decode::{Package, Shape, decode};
 use crate::params::{ReadParams, dc, token};
@@ -229,9 +230,12 @@ async fn txn(
         // Good ones change nothing (§9.15).
         ReadParams::parse(&query, &headers, &api.config.node_name)?;
     }
-    // ruling: M5-Q71: waited for with nothing but the request in hand. The semaphore is never closed.
+    // ruling: M5-Q71: waited for with nothing but the request in hand, as long as a call waits for a
+    // leader. Nothing is proposed then. The semaphore is never closed.
     let place = if ops.iter().any(reads) {
-        READING.acquire().await.ok()
+        let hold = api.config.performance.rpc_hold_timeout;
+        let place = timeout(hold, READING.acquire()).await;
+        place.map_err(|_| no_room())?.ok()
     } else {
         None
     };
@@ -257,7 +261,7 @@ async fn txn(
         Ok(charge) => charge,
         // ruling: M5-Q68; without a wait, which would hold the reply outside the budget.
         Err(_) if meta == Meta::None && !reply.is_failed_txn() => return Err(applied()),
-        Err(no_room) => return Err(no_room),
+        Err(refusal) => return Err(refusal),
     };
     charge.place = place;
     charge.permit = reply.permit().await;
@@ -304,7 +308,6 @@ mod tests {
     use axum::body::Body;
     use axum::extract::Request;
     use serde_json::{Value, json};
-    use tokio::time::timeout;
     use tower::ServiceExt as _;
     use unsu_server::Permit;
 
@@ -407,6 +410,27 @@ mod tests {
             assert_eq!(timeout(SECOND, waits).await, Ok(StatusCode::OK));
             // Those whose clients went while they waited hold none.
             assert_eq!(READING.available_permits(), 8);
+        });
+    }
+
+    // req: ARC-6, SEC-003, TXN-001
+    #[test]
+    fn the_wait_for_a_place_ends() {
+        on_server(async |request, app| {
+            // ruling: M5-Q71
+            let held = READING.acquire_many(8).await.unwrap();
+            let start = tokio::time::Instant::now();
+            let ops = json!([kv("set", "a"), kv("get", "big")]);
+            let res = app.clone().oneshot(request("PUT", "/v1/txn", &ops));
+            let res = timeout(8 * SECOND, res).await.unwrap().unwrap();
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert!(start.elapsed() >= 7 * SECOND, "{:?}", start.elapsed());
+            drop(held);
+            assert_eq!(READING.available_permits(), 8);
+            // Not proposed.
+            tokio::time::sleep(SECOND).await;
+            let a = app.oneshot(request("GET", "/v1/kv/a", &json!(0)));
+            assert_eq!(a.await.unwrap().status(), StatusCode::NOT_FOUND);
         });
     }
 

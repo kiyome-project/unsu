@@ -69,6 +69,11 @@ pub(crate) struct Charge {
     pub place: Option<SemaphorePermit<'static>>,
 }
 
+/// The 503 of an answer that has no room.
+pub(crate) fn no_room() -> Response {
+    (ANSWERS.no_room)()
+}
+
 impl Charge {
     /// For an answer of `size` bytes.
     ///
