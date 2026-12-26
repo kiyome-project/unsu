@@ -65,6 +65,8 @@ pub(crate) struct Charge {
     budget: &'static Budget,
     held: SemaphorePermit<'static>,
     pub permit: Permit,
+    /// The place of a transaction that reads, until its answer is made (ruling M5-Q71).
+    pub place: Option<SemaphorePermit<'static>>,
 }
 
 impl Charge {
@@ -90,6 +92,7 @@ impl Charge {
             budget,
             held: held.map_err(|_| (budget.no_room)())?,
             permit: Permit::default(),
+            place: None,
         };
         charge.resize(size)?;
         Ok(charge)
@@ -120,7 +123,7 @@ impl Charge {
 
     /// `res`, whose body becomes this answer, with the charge.
     pub(crate) fn on(self, mut res: Response) -> Response {
-        if self.held.num_permits() > 0 || self.permit.is_long() {
+        if self.held.num_permits() > 0 || self.permit.is_long() || self.place.is_some() {
             // An extension can be cloned.
             res.extensions_mut().insert(Arc::new(self));
         }

@@ -349,11 +349,14 @@
 //!   advertised address, so a multi-homed server, or one behind NAT, is held to 64. A write
 //!   whose wait for a slot reaches the hold answers `No cluster leader`, also on a healthy
 //!   cluster.
-//! - **Large answers of transactions** (rulings M5-Q40, M5-Q64, M5-Q68).
+//! - **Large answers of transactions** (rulings M5-Q40, M5-Q64, M5-Q68, M5-Q71).
 //!   - The results of a transaction, up to 32 MiB, are held while they wait for a permit for long
-//!     work, in no budget. Only the write slots above bound them: 64 for a client IP, so 2 GiB, and
-//!     1024 in all, so 32 GiB. The IP of a Raft member has 256, so 8 GiB for what one follower
-//!     forwards. It needs somebody who keeps the permits busy ("Long reads").
+//!     work, in no budget. The HTTP API of each server runs at most 8 at once whose results can be
+//!     large. The RPC port has no such limit before it gets a budget for its replies (M8): there
+//!     only the write slots above bound them, 64 for a client IP and 1024 in all. Before the limit
+//!     200 connections, each with an answer of 32 MiB, got a server with 8 GiB killed.
+//!   - One that waits for its place in the HTTP API waits without an end of its own. Without a
+//!     leader each of the 8 takes the whole hold to fail.
 //!   - A follower stops waiting 14 s after a call came (the hold and `propose_timeout`), also when
 //!     the leader has applied the transaction and only the answer waits for its permit. The client
 //!     then reads `RPC call timed out`, which does not say that it was applied.

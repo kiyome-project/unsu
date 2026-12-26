@@ -497,6 +497,7 @@ async fn finish_charged(
     }
     // Made; from here on it waits for an encoder or for its client.
     charge.permit = Permit::default();
+    charge.place = None;
     let mut zipped = None;
     if gzip && body.len() > LARGE {
         // ruling: M5-Q43: no queue.
